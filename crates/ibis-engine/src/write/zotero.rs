@@ -358,6 +358,21 @@ fn checked_child<'a>(
     }
 }
 
+/// The Zotero app sets fields in the order they come, and refuses a file name
+/// before the link mode. A [`Value`] would sort them.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NewAttachment<'a> {
+    key: &'a str,
+    version: u64,
+    item_type: &'a str,
+    parent_item: &'a str,
+    link_mode: &'a str,
+    title: &'a str,
+    content_type: &'a str,
+    filename: &'a str,
+}
+
 impl Client {
     pub(super) fn library_version(&self, library: Library) -> Result<u64, WriteError> {
         let response = self.get(&format!("{}/items?format=versions&limit=1", self.prefix(library)))?;
@@ -387,11 +402,12 @@ impl Client {
             arxiv.as_ref().map(|id| id.value.as_str()),
         );
         let item_type = item["itemType"].as_str().ok_or(WriteProblem::Invalid)?.to_owned();
-        let template: Value = read_json(self.get(&format!("items/new?itemType={item_type}"))?)?;
-        let template = template
-            .as_object()
-            .filter(|template| template.get("itemType") == Some(&item["itemType"]))
-            .ok_or(WriteProblem::ZoteroWrite)?;
+        // The Zotero app has no `items/new`; only zotero.org does.
+        let known: Vec<Value> = read_json(self.get(&format!("itemTypeFields?itemType={item_type}"))?)?;
+        let takes = |name: &str| known.iter().any(|field| field["field"] == name);
+        if known.is_empty() {
+            return Err(WriteProblem::ZoteroWrite.into());
+        }
         if let Some(creators) = item["creators"].as_array_mut() {
             let creator_types: Vec<Value> =
                 read_json(self.get(&format!("itemTypeCreatorTypes?itemType={item_type}"))?)?;
@@ -409,14 +425,14 @@ impl Client {
             .map_or_else(Vec::new, |text| text.lines().map(str::to_owned).collect());
         for (source, name) in [("DOI", "DOI"), ("ISBN", "ISBN"), ("PMID", "PMID"), ("PMCID", "PMCID")] {
             let stated = |line: &String| line.split_once(':').is_some_and(|(label, _)| label == name);
-            if !template.contains_key(name)
+            if !takes(name)
                 && !extra.iter().any(stated)
                 && let Some(value) = fields.get(source).and_then(Value::as_str)
             {
                 extra.push(format!("{name}: {value}"));
             }
         }
-        if !template.contains_key("originalDate")
+        if !takes("originalDate")
             && let Some(date) = item_fields.get("originalDate").and_then(Value::as_str)
         {
             extra.push(format!("original-date: {date}"));
@@ -424,14 +440,14 @@ impl Client {
         // Zotero has a field for it since version 8. Before, Better BibTeX reads
         // it from Extra, and Zotero moves it from there when it is updated.
         match citation_key {
-            Some(key) if template.contains_key("citationKey") => {
+            Some(key) if takes("citationKey") => {
                 item_fields.insert("citationKey".into(), json!(key));
             }
             Some(key) => extra.push(format!("Citation Key: {key}")),
             None => {}
         }
-        item_fields.retain(|name, _| template.contains_key(name));
-        if !extra.is_empty() && template.contains_key("extra") {
+        item_fields.retain(|name, _| matches!(name.as_str(), "itemType" | "creators") || takes(name));
+        if !extra.is_empty() && takes("extra") {
             item_fields.insert("extra".into(), json!(extra.join("\n")));
         }
         let collection = if marked {
@@ -510,11 +526,16 @@ impl Client {
         version: u64,
         pdf: &Pdf,
     ) -> Result<u64, WriteError> {
-        let item = json!({
-            "key": key, "version": 0, "itemType": "attachment", "parentItem": parent,
-            "linkMode": "imported_file", "title": pdf.title, "filename": pdf.title,
-            "contentType": "application/pdf", "tags": [], "relations": {},
-        });
+        let item = NewAttachment {
+            key,
+            version: 0,
+            item_type: "attachment",
+            parent_item: parent,
+            link_mode: "imported_file",
+            title: &pdf.title,
+            content_type: "application/pdf",
+            filename: &pdf.title,
+        };
         let (created, created_version) = self.create(&format!("{library}/items"), version, item)?;
         if created != key {
             return Err(WriteProblem::ZoteroWrite.into());
@@ -678,7 +699,7 @@ impl Client {
         }
     }
 
-    fn create(&self, path: &str, version: u64, object: Value) -> Result<(String, u64), WriteError> {
+    fn create(&self, path: &str, version: u64, object: impl Serialize) -> Result<(String, u64), WriteError> {
         let (body, version) = self.post_objects(path, version, &[object])?;
         Ok((
             written_key(&body, 0).ok_or(WriteProblem::ZoteroWrite)?.to_owned(),
@@ -1555,6 +1576,29 @@ pub(super) mod tests {
         SERVED.get()
     }
 
+    /// What the Zotero app answers, from `server_localAPI.js` of 10.0.11, as
+    /// far as Ibis asks for it. zotero.org answers more, such as `items/new`.
+    fn offered(line: &str) -> bool {
+        let (method, target) = line.split_once(' ').unwrap();
+        let path = target.split('?').next().unwrap().strip_prefix("/api/").unwrap();
+        let parts: Vec<&str> = path.split('/').collect();
+        match (method, parts.as_slice()) {
+            ("GET", ["" | "itemTypeFields" | "itemTypeCreatorTypes"])
+            | ("POST", ["local", "authorize"] | ["local", "uploads", _]) => true,
+            (_, ["users" | "groups", _, rest @ ..]) => match rest {
+                ["items" | "collections"] => matches!(method, "GET" | "POST" | "DELETE"),
+                ["items" | "collections", "top"] => method == "GET",
+                ["items" | "collections", key] if valid_key(key) => {
+                    matches!(method, "GET" | "PATCH" | "PUT" | "DELETE")
+                }
+                ["items", key, "children"] | ["collections", key, "items"] if valid_key(key) => method == "GET",
+                ["items", key, "file"] if valid_key(key) => matches!(method, "GET" | "POST" | "PATCH"),
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
     pub(super) fn respond(req: ureq::http::Request<ureq::SendBody>, _: ureq::middleware::MiddlewareNext) -> Reply {
         let (parts, body) = req.into_parts();
         let mut data = vec![];
@@ -1568,6 +1612,11 @@ pub(super) mod tests {
                 .collect(),
             body: data,
         };
+        assert!(
+            offered(&request.line),
+            "the Zotero app does not answer {}",
+            request.line
+        );
         SCRIPT.with_borrow_mut(|script| script.as_mut().expect("unscripted Zotero request")(&request))
     }
 
@@ -1839,10 +1888,10 @@ pub(super) mod tests {
                     json!({}),
                 ),
                 1 => (
-                    "GET /api/items/new?itemType=book".into(),
+                    "GET /api/itemTypeFields?itemType=book".into(),
                     "200 OK",
                     7,
-                    json!({"itemType":"book","title":"","extra":"","creators":[]}),
+                    json!([{"field":"title"},{"field":"extra"}]),
                 ),
                 2 => (
                     "GET /api/itemTypeCreatorTypes?itemType=book".into(),
@@ -1980,10 +2029,10 @@ pub(super) mod tests {
                     json!({}),
                 ),
                 1 => (
-                    "GET /api/items/new?itemType=book".into(),
+                    "GET /api/itemTypeFields?itemType=book".into(),
                     "200 OK",
                     3,
-                    json!({"itemType":"book","title":"","creators":[]}),
+                    json!([{"field":"title"}]),
                 ),
                 2 => (
                     "GET /api/itemTypeCreatorTypes?itemType=book".into(),
@@ -2024,6 +2073,11 @@ pub(super) mod tests {
                     assert_eq!(payload[0]["key"], attachment_key);
                     assert_eq!(payload[0]["parentItem"], item_key);
                     assert_eq!(payload[0]["linkMode"], "imported_file");
+                    let at = |name: &str| str::from_utf8(&request.body).unwrap().find(name).unwrap();
+                    assert!(
+                        at("linkMode") < at("filename"),
+                        "the Zotero app refuses the other order"
+                    );
                     assert_eq!(payload[0]["title"], "invented.pdf");
                     (
                         "POST /api/users/0/items".into(),
