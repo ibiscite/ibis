@@ -51,7 +51,7 @@ pub(super) fn ready_library() -> PickerOpening {
     }
 }
 
-pub(super) fn session(engine: &Engine, format: &str) -> PickerSession {
+pub(crate) fn session(engine: &Engine, format: &str) -> PickerSession {
     let mut session = PickerSession::default();
     session.open(
         engine,
@@ -64,7 +64,7 @@ pub(super) fn session(engine: &Engine, format: &str) -> PickerSession {
     session
 }
 
-pub(super) fn act(session: &mut PickerSession, engine: &Engine, intent: serde_json::Value) -> PickerState {
+pub(crate) fn act(session: &mut PickerSession, engine: &Engine, intent: serde_json::Value) -> PickerState {
     session.act(engine, serde_json::from_value(intent).unwrap()).unwrap()
 }
 

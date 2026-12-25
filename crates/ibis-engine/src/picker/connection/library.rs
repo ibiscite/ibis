@@ -426,6 +426,7 @@ impl<'a> Connection<'a> {
         &mut self,
         request: ibis_core::contract::home::HomeOverviewRequest,
     ) -> Result<ibis_core::contract::home::HomeLibraryOverview, EngineError> {
+        self.home.browse.shown = self.history().shown.clone();
         let saved = settings::load(&self.settings);
         let selection = saved
             .cites()

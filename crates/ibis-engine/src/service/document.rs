@@ -359,6 +359,7 @@ fn zotero_item<'a>(
 /// A manuscript's kind, its citations as its markers write them, its links
 /// when asked, and the citations Word or Writer keeps up to date.
 type Manuscripts = (
+    Fingerprint,
     ManuscriptKind,
     Manuscript,
     ibis_sources::document::DirectLinks,
@@ -502,6 +503,7 @@ fn resolve(
     }
     findings.sort_by_key(|finding| finding.place);
     Ok(Ok(Scanned {
+        fingerprint: None,
         state,
         kind,
         manuscript,
@@ -513,6 +515,7 @@ fn resolve(
 
 /// A manuscript's citations, and which of its keys the libraries hold.
 pub(super) struct Scanned {
+    pub(super) fingerprint: Option<Fingerprint>,
     pub(super) state: Arc<State>,
     kind: ManuscriptKind,
     manuscript: Manuscript,
@@ -663,6 +666,7 @@ fn write_export(input: &Path, destination: &Path, bytes: &[u8], cancel: &Cancell
 }
 
 pub(crate) struct OnlineDocument {
+    pub fingerprint: Option<Fingerprint>,
     pub snapshot: Arc<ibis_core::contract::Snapshot>,
     pub items: Option<BTreeSet<ItemRef>>,
     pub links: ibis_sources::document::DirectLinks,
@@ -672,6 +676,7 @@ pub(crate) struct OnlineDocument {
 impl Scanned {
     fn online(&self) -> OnlineDocument {
         OnlineDocument {
+            fingerprint: self.fingerprint.clone(),
             snapshot: self.state.index.snapshot().clone(),
             items: (!self.manuscript.cites_everything)
                 .then(|| self.found().into_iter().map(|found| found.item.clone()).collect()),
@@ -722,14 +727,16 @@ impl Engine {
         online_links: bool,
         cancel: &Cancellation,
     ) -> Result<Result<Scanned, Refusal>, EngineError> {
-        let (kind, mut manuscript, links, live) = match self.read_manuscript(document, online_links, cancel)? {
-            Ok(read) => read,
-            Err(refusal) => return Ok(Err(refusal)),
-        };
+        let (fingerprint, kind, mut manuscript, links, live) =
+            match self.read_manuscript(document, online_links, cancel)? {
+                Ok(read) => read,
+                Err(refusal) => return Ok(Err(refusal)),
+            };
         let state = self.state()?;
         let works = add_live(&state, &mut manuscript, live);
         resolve(state, kind, manuscript, &works, cancel).map(|result| {
             result.map(|mut scanned| {
+                scanned.fingerprint = Some(fingerprint);
                 scanned.links = links;
                 scanned
             })
@@ -740,7 +747,7 @@ impl Engine {
     /// them. Refused when its citations cannot all be read.
     pub(crate) fn manuscript_keys(&self, document: &Path, cancel: &Cancellation) -> Result<Vec<String>, EngineError> {
         let unresolved = || EngineError::because(ErrorCode::BadInput, ErrorReason::DocumentCitations);
-        let (_, mut manuscript, _, live) = self
+        let (_, _, mut manuscript, _, live) = self
             .read_manuscript(document, false, cancel)?
             .map_err(|_| unresolved())?;
         // Word and Writer keep no key, so a library must know the reference.
@@ -797,22 +804,29 @@ impl Engine {
             if online_links && let Err(refusal) = links.text(&text) {
                 return Ok(Err(refusal));
             }
-            return Ok(Ok((kind.into(), manuscript, links, Vec::new())));
+            return Ok(Ok((
+                Fingerprint::of_bytes(text.as_bytes()),
+                kind.into(),
+                manuscript,
+                links,
+                Vec::new(),
+            )));
         }
         let Some(kind) = ibis_sources::document::Kind::of(document) else {
             return Ok(Err(Refusal::Unsupported));
         };
         let read = ibis_sources::document::read(document, ibis_sources::document::MAX_OFFICE_BYTES, stop(cancel))
             .and_then(|bytes| {
-                if online_links {
+                let read = if online_links {
                     reader.scan_office_links(&bytes, &*stop(cancel))
                 } else {
                     reader.scan_office(&bytes, &*stop(cancel))
-                }
+                };
+                read.map(|office| (Fingerprint::of_bytes(&bytes), office))
             });
         cancel.check()?;
-        let office = match read {
-            Ok(office) if office.kind == kind => office,
+        let (fingerprint, office) = match read {
+            Ok(pair) if pair.1.kind == kind => pair,
             Ok(_) => return Ok(Err(Refusal::Unsupported)),
             Err(refusal) => return Ok(Err(refusal)),
         };
@@ -855,7 +869,7 @@ impl Engine {
             ibis_sources::document::Kind::Docx => ManuscriptKind::Docx,
             ibis_sources::document::Kind::Odt => ManuscriptKind::Odt,
         };
-        Ok(Ok((kind, manuscript, office.links, office.live)))
+        Ok(Ok((fingerprint, kind, manuscript, office.links, office.live)))
     }
 
     /// Scan a manuscript's text in the document child and look up every key it cites.
