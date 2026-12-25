@@ -849,7 +849,7 @@ fn libraries(engine: &Engine, session: &Session, _: &Map<String, Value>, _: &Can
                 "name": view::clean(&engine.picker_library_name(&library.id).unwrap_or_default()),
                 "kind": library.kind,
                 "references": library.objects,
-                "can_add": adding && writing::can_add(library),
+                "can_add": adding && writing::can_add(engine, library),
                 "problems": problems,
                 "problems_total": library.warnings_total,
             })

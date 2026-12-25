@@ -8,7 +8,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use super::Budget;
-use super::lexer::{Block, Part, RawEntry, parse_entry, parse_string, split_blocks};
+use super::lexer::{Block, Part, RawEntry, find_close, parse_entry, parse_string, split_blocks};
 
 const MAX_DAMAGED_LINES: usize = 32;
 
@@ -36,6 +36,11 @@ pub(crate) struct KeyScan {
     commented: HashMap<String, usize>,
     /// Lines the scan could not read, in file order.
     pub damaged: Vec<usize>,
+    /// The first line of something that is never closed, so what follows it may
+    /// be part of it.
+    pub open: Option<usize>,
+    /// Too much was unreadable to look at all of it.
+    pub full: bool,
     /// The scan stopped before the end of the file.
     pub limited: bool,
 }
@@ -112,7 +117,7 @@ fn keys_in(value: &str) -> impl Iterator<Item = &str> {
 
 /// Whether the key ends as BibTeX needs: at a comma, or at the end of the entry.
 /// The parser takes `@book{k title={x}}` as key `k`; BibTeX refuses it.
-fn key_is_delimited(block: &Block<'_>) -> bool {
+pub(super) fn key_is_delimited(block: &Block<'_>) -> bool {
     let rest = block.body.trim_start();
     let after = rest
         .find(|c: char| c == ',' || c.is_whitespace())
@@ -137,7 +142,14 @@ fn unrecognised_entries(gap: &str, first_line: usize, scan: &mut KeyScan) {
         if kind > 0 && (after.starts_with('{') || after.starts_with('(')) {
             line += gap[counted_to..at].matches('\n').count();
             counted_to = at;
-            if !scan.damage(line) {
+            let bracket = gap.len() - after.len();
+            let more = scan.damage(line);
+            if find_close(gap.as_bytes(), bracket).is_none() {
+                scan.open.get_or_insert(line);
+                return;
+            }
+            if !more {
+                scan.full = true;
                 return;
             }
         }
@@ -173,6 +185,7 @@ pub(crate) fn scan(text: &str) -> KeyScan {
         }
         if !block.complete {
             scan.damage(block.line);
+            scan.open.get_or_insert(block.line);
             continue;
         }
         match block.kind.as_str() {

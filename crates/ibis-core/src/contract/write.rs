@@ -31,6 +31,10 @@ pub enum WriteProblem {
     FolderChanged,
     KeyTaken,
     Damaged,
+    /// Something in the file is never closed, so nothing after it is safe.
+    NotClosed,
+    /// An entry that can't be read looks like the reference to add.
+    SameUnread,
     Repeated,
     Unreadable,
     BackupFailed,
@@ -65,6 +69,16 @@ impl WriteProblem {
         self.about(None)
     }
 
+    /// [`Self::problem`], naming the line in the way.
+    pub fn on_line(self, line: Option<std::num::NonZeroU32>) -> Problem {
+        let Problem { code, info } = self.problem();
+        let info = match line {
+            Some(line) => info.argument("line", line.to_string()),
+            _ => info,
+        };
+        Problem { code, info }
+    }
+
     /// [`Self::problem`], naming the input `field` that was refused.
     pub fn about(self, field: Option<&str>) -> Problem {
         use Recovery as R;
@@ -92,7 +106,12 @@ impl WriteProblem {
             | Self::LinkMoved
             | Self::KeptByBetterBibtex => R::ChooseLibrary,
             Self::UnknownReference | Self::AlreadyInLibrary => R::SearchReferences,
-            Self::Damaged | Self::Repeated | Self::Unreadable | Self::StringConflict => R::ReviewLibrary,
+            Self::Damaged
+            | Self::NotClosed
+            | Self::SameUnread
+            | Self::Repeated
+            | Self::Unreadable
+            | Self::StringConflict => R::ReviewLibrary,
             Self::AddingDisabled | Self::ZoteroAuthorization => R::ReviewLibrary,
         };
         let code = self.name();
@@ -111,6 +130,7 @@ impl WriteProblem {
             Self::TooMany => info = info.argument("count", MAX_PENDING.to_string()),
             Self::TooLarge => info = info.argument("kib", (MAX_PROPOSAL_BYTES / 1024).to_string()),
             Self::NotPutBack => info = info.argument("files", ""),
+            Self::NotClosed | Self::SameUnread => info = info.argument("line", "none"),
             _ => {}
         }
         Problem { code, info }

@@ -386,7 +386,11 @@ impl ZoteroTable {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ErrorDetail {
-    pub table: ZoteroTable,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table: Option<ZoteroTable>,
+    /// The line of the library file that is in the way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<std::num::NonZeroU32>,
 }
 
 /// The fact that prevents a strict citation, retained for every client.

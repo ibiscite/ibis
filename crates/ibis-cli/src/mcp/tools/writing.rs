@@ -279,11 +279,8 @@ fn additions(_: &Engine, session: &Session, _: &Map<String, Value>, _: &Cancella
 }
 
 /// Whether Ibis can add a reference to this library.
-pub(super) fn can_add(library: &LibraryInfo) -> bool {
-    library.zotero.is_some()
-        || library
-            .capabilities
-            .contains(&ibis_sources::SourceCapability::Proposals)
+pub(super) fn can_add(engine: &Engine, library: &LibraryInfo) -> bool {
+    library.zotero.is_some() || engine.takes_entries(&library.id)
 }
 
 /// The projects whose bibliography the person lets additions go to, by name.

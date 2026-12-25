@@ -511,6 +511,25 @@ fn a_relocated_copy_is_not_the_append_named_by_undo() {
 }
 
 #[test]
+fn undo_leaves_the_added_text_where_it_became_part_of_another_entry() {
+    let fixture = messy(MESSY);
+    let new = json!({"type":"book", "title":"Quiet Signals of the Coast"});
+    let Ok(AddOutcome::Added { proposal, .. }) = fixture.add_by_person(new) else {
+        panic!("added")
+    };
+    let after = fs::read_to_string(&fixture.bib).unwrap();
+    let added = &after[MESSY.len()..];
+    // The text before it is as long as it was, and now opens a value around it.
+    let opening = "@misc{other, note={";
+    let filler = "%".repeat(MESSY.len() - opening.len() - 1);
+    let edited = format!("{filler}\n{opening}{added}}}}}\n{}", added.trim());
+    fs::write(&fixture.bib, &edited).unwrap();
+    let undone = (fixture.engine).undo_addition(&fixture.settings, &proposal.id, &Cancellation::default());
+    assert_eq!(undone.unwrap_err().kind(), WriteProblem::Changed);
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), edited);
+}
+
+#[test]
 fn an_unconfirmed_zotero_addition_has_no_undo_or_replay() {
     let fixture = Fixture::new();
     let mut proposal = fixture.add("codex", "Invented study").unwrap();
@@ -567,4 +586,163 @@ fn a_new_reference_goes_to_no_group_unless_it_is_the_only_library() {
     assert_eq!(goes_to(&[one.clone(), online.clone()]), Some(id("online")));
     assert_eq!(goes_to(&[online, one, mine, two]), Some(id("mine")));
     assert_eq!(goes_to(&[file]), None);
+}
+
+/// A shared library as it comes: a key used twice and two entries that can't
+/// be read, all closed.
+const MESSY: &str = "@book{twin, title={One Harbor Twin}}\n@book{twin, title={Another Lighthouse Twin}}\n\
+@article{lost, title={Lost {Comma} at Sea}\n  doi={10.0000/lost.comma}\n}\n\
+@article{watson, title={A Folded Ladder of Lamps}, doi={10.0000/ladder}, year={1953}}\n\
+@my-type{odd, title={Odd kind}}\n";
+
+fn messy(text: &str) -> Fixture {
+    let fixture = Fixture::new();
+    fs::write(&fixture.bib, text).unwrap();
+    let _ = fixture.engine.reload_libraries(None, &Cancellation::default());
+    fixture
+}
+
+impl Fixture {
+    fn add_by_person(&self, fields: Value) -> Result<AddOutcome, WriteError> {
+        let target = self.engine.add_destination(&self.settings, None)?;
+        let proposal = Proposal::by_person(target, fields.as_object().unwrap().clone());
+        self.engine
+            .add(&self.settings, proposal, Review::None, None, &Cancellation::default())
+    }
+
+    fn takes_entries(&self) -> bool {
+        let library = &self.engine.libraries().unwrap().libraries[0].id;
+        self.engine.takes_entries(library)
+    }
+}
+
+#[test]
+fn a_messy_library_takes_additions_and_undo_leaves_every_byte() {
+    let fixture = messy(MESSY);
+    assert!(fixture.takes_entries());
+    let new = json!({"type":"book", "title":"Quiet Signals of the Coast"});
+    let Ok(AddOutcome::Added { proposal, .. }) = fixture.add_by_person(new) else {
+        panic!("a closed damaged entry doesn't stop an addition")
+    };
+    let after = fs::read_to_string(&fixture.bib).unwrap();
+    assert!(after.starts_with(MESSY) && after.len() > MESSY.len(), "{after}");
+    fixture
+        .engine
+        .undo_addition(&fixture.settings, &proposal.id, &Cancellation::default())
+        .unwrap();
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), MESSY);
+}
+
+#[test]
+fn a_paper_already_in_a_messy_library_is_found_or_its_line_is_named() {
+    let fixture = messy(MESSY);
+    let there = json!({"type":"article-journal", "title":"Folded ladder", "DOI":"10.0000/LADDER"});
+    assert!(matches!(fixture.add_by_person(there), Ok(AddOutcome::Existing(_))));
+    for (fields, line) in [
+        (
+            json!({"type":"article-journal", "title":"Other words", "DOI":"10.0000/lost.comma"}),
+            3,
+        ),
+        (json!({"type":"article-journal", "title":"Lost comma at sea"}), 3),
+        (json!({"type":"book", "title":"Another lighthouse twin"}), 2),
+    ] {
+        let refused = fixture.add_by_person(fields.clone()).err().unwrap();
+        assert_eq!(refused.kind(), WriteProblem::SameUnread, "{fields}");
+        let problem = Problem::from(EngineError::from(refused));
+        let words = crate::catalogue::message(&problem.info.message, crate::catalogue::Audience::Cli);
+        assert!(
+            crate::catalogue::unmarked(&words).contains(&format!("line {line} ")),
+            "{words}"
+        );
+    }
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), MESSY);
+}
+
+#[test]
+fn a_paper_that_only_bibtex_reads_is_not_added_twice() {
+    for (text, line) in [
+        (
+            "@book{old, title={The Clockwork Atlas}, doi={10.0000/atlas}, note={Bought for $5}}\n",
+            1,
+        ),
+        ("@book{one, title={One}}\n@book{one, doi={10.0000/atlas}}\n", 2),
+        (
+            "@string{pub = {Press}\n\n@book{old, title={The Clockwork Atlas}}\n}\n",
+            1,
+        ),
+        ("Notes\n\n@my-type{old, title={The Clockwork Atlas}}\n", 3),
+    ] {
+        let fixture = messy(text);
+        let same = json!({"type":"book", "title":"The Clockwork Atlas", "DOI":"10.0000/atlas"});
+        let refused = fixture.add_by_person(same).err().expect(text);
+        assert_eq!(refused.kind(), WriteProblem::SameUnread, "{text}");
+        let detail = EngineError::from(refused).detail.unwrap();
+        assert_eq!(detail.line, std::num::NonZeroU32::new(line), "{text}");
+        assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), text);
+    }
+}
+
+#[test]
+fn an_added_entry_that_changed_since_is_not_said_to_be_removed() {
+    for change in ["comma", "case"] {
+        let fixture = messy("");
+        let new = json!({"type":"book", "title":"Quiet Signals of the Coast"});
+        let Ok(AddOutcome::Added { proposal, .. }) = fixture.add_by_person(new) else {
+            panic!("added")
+        };
+        let added = fs::read_to_string(&fixture.bib).unwrap();
+        let key = added.split(['{', ',']).nth(1).unwrap();
+        let changed = match change {
+            "comma" => added.replacen(&format!("{key},"), key, 1),
+            _ => added.replacen(key, &key.to_uppercase(), 1),
+        };
+        assert_ne!(changed, added);
+        fs::write(&fixture.bib, &changed).unwrap();
+        let undone = (fixture.engine).undo_addition(&fixture.settings, &proposal.id, &Cancellation::default());
+        assert_eq!(undone.unwrap_err().kind(), WriteProblem::Changed, "{changed}");
+        assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), changed);
+    }
+}
+
+#[test]
+fn an_addition_beside_repeated_keys_is_the_only_change_shown() {
+    let after = format!("{MESSY}\n@book{{new, title={{New}}}}\n");
+    let shown = super::bibtools::change_set("library.bib", MESSY, &after, &[], Fingerprint::of_bytes(b""));
+    let entries: Vec<_> = shown.entries.iter().map(|entry| entry.key.as_str()).collect();
+    assert_eq!(entries, ["new"]);
+}
+
+#[test]
+fn an_ai_app_hears_that_a_paper_is_there_without_a_lookup() {
+    let fixture = messy(MESSY);
+    let ask = |identifier: &str| {
+        let request = AddReference::Library {
+            library: None,
+            identifier: Some(identifier.into()),
+            fields: Map::new(),
+        };
+        let settings = &fixture.settings;
+        let answer = (fixture.engine).add_from_ai(settings, Some("codex"), "App", request, &Cancellation::default());
+        answer.unwrap_err().kind()
+    };
+    assert_eq!(ask("https://doi.org/10.0000/LADDER"), WriteProblem::AlreadyInLibrary);
+    assert_eq!(ask("10.0000/elsewhere"), WriteProblem::LookupOff);
+}
+
+#[test]
+fn an_entry_that_is_never_closed_stops_an_addition_and_is_named() {
+    let text = format!("{MESSY}@article{{open, title={{Never closed\n");
+    let fixture = messy(&text);
+    assert!(!fixture.takes_entries());
+    let refused = fixture
+        .add_by_person(json!({"type":"book", "title":"Quiet Signals of the Coast"}))
+        .err()
+        .unwrap();
+    assert_eq!(refused.kind(), WriteProblem::NotClosed);
+    let detail = EngineError::from(refused).detail.unwrap();
+    assert_eq!(detail.line, std::num::NonZeroU32::new(8));
+    // What is there is still found.
+    let there = json!({"type":"article-journal", "title":"Folded ladder", "DOI":"10.0000/ladder"});
+    assert!(matches!(fixture.add_by_person(there), Ok(AddOutcome::Existing(_))));
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), text);
 }

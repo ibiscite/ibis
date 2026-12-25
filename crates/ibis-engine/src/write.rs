@@ -41,7 +41,8 @@ use crate::{Cancellation, Engine};
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::change::ChangeSet;
 use ibis_core::contract::{
-    EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, LibraryId, Problem, Record, usable_citation_key,
+    EngineError, ErrorCode, ErrorDetail, ErrorReason, Fingerprint, ItemRef, LibraryId, Problem, Record,
+    usable_citation_key,
 };
 use ibis_core::{identifier, zotero::Library as ZoteroLibrary};
 use ibis_sources::bibtex_edit::BibFile;
@@ -49,6 +50,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 
 const FORMAT: u32 = 4;
@@ -320,6 +322,8 @@ pub struct WriteError {
     kind: WriteProblem,
     problem: Box<Problem>,
     pub credential: Option<ibis_os::secrets::SecretError>,
+    /// The line of the library file that is in the way.
+    line: Option<NonZeroU32>,
 }
 
 impl WriteError {
@@ -344,6 +348,7 @@ impl From<WriteProblem> for WriteError {
             kind: problem,
             problem: Box::new(problem.problem()),
             credential: None,
+            line: None,
         }
     }
 }
@@ -354,6 +359,18 @@ impl WriteError {
             kind: WriteProblem::Invalid,
             problem: Box::new(WriteProblem::Invalid.about(Some(field))),
             credential: None,
+            line: None,
+        }
+    }
+
+    /// Refused for what stands on `line` of the library file; 0 when not known.
+    fn on_line(kind: WriteProblem, line: usize) -> Self {
+        let line = u32::try_from(line).ok().and_then(NonZeroU32::new);
+        Self {
+            kind,
+            problem: Box::new(kind.on_line(line)),
+            credential: None,
+            line,
         }
     }
 
@@ -369,6 +386,7 @@ impl WriteError {
                 info: info.argument("files", files),
             }),
             credential: None,
+            line: None,
         }
     }
 
@@ -392,7 +410,11 @@ impl From<WriteError> for Problem {
 /// that front ends also tell apart by reason keeps that reason.
 impl From<WriteError> for EngineError {
     fn from(error: WriteError) -> Self {
-        let refused = EngineError::from(error.kind);
+        let mut refused = EngineError::from(error.kind);
+        refused.detail = error.line.map(|line| ErrorDetail {
+            table: None,
+            line: Some(line),
+        });
         let reason = match error.kind {
             WriteProblem::AddingDisabled => ErrorReason::AiAddingDisabled,
             WriteProblem::ZoteroAuthorization => ErrorReason::ZoteroAddAuthorization,
@@ -554,7 +576,14 @@ impl Engine {
             }
         };
         let engine = self.clone().with_online_settings(settings_path.to_path_buf());
-        let (fields, unverified) = resolve(&engine, fields, explicit.as_deref(), cancel)?;
+        let (fields, unverified) =
+            resolve(&engine, fields, explicit.as_deref(), cancel).map_err(|error| match explicit.as_deref() {
+                // Without an answer from the service, the library still knows its own.
+                Some(id) if error.kind != WriteProblem::Cancelled && self.holds(target.library(), id) => {
+                    WriteProblem::AlreadyInLibrary.into()
+                }
+                _ => error,
+            })?;
         let proposal = Proposal {
             ibis_proposal: FORMAT,
             id: String::new(),
@@ -570,6 +599,22 @@ impl Engine {
             notified: false,
         };
         self.submit_add(settings_path, proposal, cancel)
+    }
+
+    /// Whether a reference in `library` states this identifier. An ISBN can be
+    /// a chapter's, so it doesn't settle which work it is.
+    fn holds(&self, library: &LibraryId, identifier: &str) -> bool {
+        let Some(id) = identifier::parse_lookup(identifier).filter(|id| id.kind != "isbn") else {
+            return false;
+        };
+        self.snapshot().is_ok_and(|snapshot| {
+            let own = snapshot
+                .objects()
+                .iter()
+                .filter(|row| row.object.id().library == *library);
+            own.filter_map(|row| row.object.as_record())
+                .any(|record| identifiers(record).contains(&id))
+        })
     }
 
     pub(crate) fn add_verified_citation(
@@ -759,6 +804,16 @@ impl Engine {
         Ok(Destination::Bibtex { file, project: None })
     }
 
+    /// Whether a new entry can go into this library file as it is now.
+    pub fn takes_entries(&self, library: &LibraryId) -> bool {
+        let place = self.proposal_path(library).and_then(|path| Chosen::file(&path).ok());
+        place.and_then(|path| Target::of(path).ok()).is_some_and(|file| {
+            bib::ours(&file.resolved).is_ok()
+                && std::fs::metadata(&file.resolved).is_ok_and(|file| !file.permissions().readonly())
+                && bib::read(&file.path).is_ok_and(|text| BibFile::for_adding(&text).is_ok())
+        })
+    }
+
     fn plan_add(
         &self,
         settings_path: &Path,
@@ -770,18 +825,24 @@ impl Engine {
         match &proposal.target {
             Destination::Bibtex { file, .. } => {
                 let before = bib::read(&file.path)?;
-                let bibliography = BibFile::read(&before).map_err(bib::problem)?;
-                let current = bib::sound(file, &before)?;
+                let current = bib::load(file, &before)?;
                 if let Some(identity) = identity
                     && let Some(record) = existing(current.snapshot.objects(), identity, cancel)?
                 {
                     return Ok(Planned::Existing(record));
                 }
+                let bibliography = bib::to_add(&current, &before)?;
+                if let Some(line) = identity.and_then(|identity| identity.unread_in(&bibliography, &current)) {
+                    return Err(WriteError::on_line(WriteProblem::SameUnread, line));
+                }
                 let fields = CitableFields::new(proposal.fields.clone());
                 let key = match &proposal.preferred_key {
+                    // A key that was chosen, or that a document cites, may be a missing parent's.
                     Some(key) if bibliography.key_taken(key) => return Err(WriteProblem::KeyTaken.into()),
                     Some(key) => key.clone(),
-                    None => KeyStyle::infer(current.snapshot.objects()).key(&fields, |key| bibliography.key_taken(key)),
+                    None => {
+                        KeyStyle::infer(current.snapshot.objects()).key(&fields, |key| !bibliography.key_unused(key))
+                    }
                 };
                 let mut fields = proposal.fields.clone();
                 if proposal.source.is_some() {
@@ -793,7 +854,7 @@ impl Engine {
                     fields.insert("keyword".into(), Value::String(marked));
                 }
                 let entry = bib::entry(&bibliography, &key, &fields)?;
-                let after = bibliography.append(&entry);
+                let after = bib::appended(&bibliography, &entry, &[&key])?;
                 let appended = &after[before.len()..];
                 let receipt = Receipt::Bibtex {
                     key,
@@ -1253,6 +1314,43 @@ impl Identity {
             year,
             book: get("type").and_then(Value::as_str) == Some("book"),
         }
+    }
+
+    /// The line of an entry this work may be in though the library doesn't show
+    /// it: one that can't be read, or one whose key an earlier entry has.
+    fn unread_in(&self, file: &BibFile<'_>, library: &ibis_sources::LoadedLibrary) -> Option<usize> {
+        let repeat = library.repeats.iter().find(|record| self.matches(&Self::of(record)));
+        let repeat = repeat
+            .and_then(|record| record.csl.get("title"))
+            .and_then(Value::as_str);
+        // A short title is in many texts that are not this work.
+        let title = (self.title.split(' ').count() > 2).then(|| format!(" {} ", self.title));
+        let same = |text: &str| {
+            let lower = text.to_lowercase().replace('\\', "");
+            let plain = ibis_core::same_paper::words(&text.replace(['{', '}'], "")).join(" ");
+            self.ids
+                .iter()
+                .filter(|id| authority(id) && (id.kind != "isbn" || self.book))
+                .any(|id| lower.contains(&id.value.to_lowercase()))
+                || title.as_ref().is_some_and(|title| format!(" {plain} ").contains(title))
+        };
+        let unread = file.unread().iter().find(|(_, text)| same(text)).map(|(line, _)| *line);
+        let mut keys = std::collections::BTreeMap::<String, usize>::new();
+        for entry in file.entries() {
+            *keys.entry(entry.key.to_lowercase()).or_default() += 1;
+        }
+        let hidden = |key: &str| library.damaged_keys.contains_key(key) || keys[&key.to_lowercase()] > 1;
+        let mut entries = file.entries().iter().filter(|entry| hidden(&entry.key));
+        let unread = unread.or_else(|| entries.find(|entry| same(entry.text())).map(|entry| entry.line()));
+        unread.or_else(|| {
+            let title = ibis_core::same_paper::words(repeat?);
+            let mut entries = file.entries().iter();
+            let entry = entries.rfind(|entry| {
+                let written = entry.literal("title").and_then(Result::ok).unwrap_or_default();
+                ibis_core::same_paper::words(&written.replace(['{', '}'], "")) == title
+            });
+            Some(entry.map_or(0, |entry| entry.line()))
+        })
     }
 
     pub(crate) fn shares_identifier(&self, other: &Self) -> bool {

@@ -380,6 +380,20 @@ refusal-changed = { reason-addition-changed }
 refusal-folder-changed = The PDF folder or its bibliography changed while Ibis was keeping PDFs. Run the command again.
 refusal-key-taken = Another entry now uses this citation key; nothing was written.
     .agent = { -proposal-choose-library }
+refusal-not-closed = { $line ->
+        [none] An entry in the file is never closed
+       *[other] The entry on line { $line } is never closed
+    }, so Ibis can’t tell where a new one may go.
+    .cli = Close it in the library file, then try again.
+    .app = Close it in the library file, then try again.
+    .agent = Ask the user to close it in the library file, then try again.
+refusal-same-unread = { $line ->
+        [none] An entry in the file
+       *[other] The entry on line { $line }
+    } looks like this reference, but Ibis can’t use it as it is.
+    .cli = Mend that entry instead of adding another. See what is wrong with: ibis bib check
+    .app = Mend that entry in the library file instead of adding another.
+    .agent = Say so, and that the entry needs mending in the library file. The libraries tool names what is wrong with it.
 refusal-damaged = Some entry in the file can’t be read, so Ibis leaves the file alone.
     .cli = Check the library for malformed entries.
     .app = Check the library for malformed entries.

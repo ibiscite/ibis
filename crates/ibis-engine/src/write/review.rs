@@ -37,7 +37,7 @@ impl Proposals {
             let published = match (&proposal.target, proposal.receipt.as_ref()) {
                 (Destination::Bibtex { file, .. }, Some(Receipt::Bibtex { key, entry, .. })) => bib::read(&file.path)
                     .and_then(|text| {
-                        let file = BibFile::read(&text).map_err(bib::problem)?;
+                        let file = BibFile::for_adding(&text).map_err(bib::problem)?;
                         Ok(file
                             .entry(key)
                             .is_ok_and(|current| Fingerprint::of_bytes(current.text().as_bytes()) == *entry))
