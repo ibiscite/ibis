@@ -80,6 +80,7 @@ struct View {
     confirmed: BTreeMap<u32, String>,
     offset: Option<i32>,
     place: Option<PreviewPlace>,
+    unplaced: Option<Unplaced>,
     leases: BTreeMap<u64, TileLease>,
     selection: Option<Selection>,
     /// Where the last citation began. Citing through a page starts here.
@@ -96,6 +97,14 @@ struct View {
     labels: Option<Vec<Option<String>>>,
     /// The number every page shows, once a printed page was asked for.
     shown: Option<Vec<Option<String>>>,
+}
+
+/// The page shown although a search's words were not found in the PDF.
+struct Unplaced {
+    page: u32,
+    /// Peek has no page field, so it never cites this page. A window asks once
+    /// and then takes the number that its field shows.
+    peek: bool,
 }
 
 /// What a citation changes once it is made.
@@ -134,6 +143,7 @@ struct IssuedAnchor {
     item: ItemRef,
     picker: u64,
     anchor: PreviewAnchor,
+    sought: Option<Sought>,
 }
 
 impl IssuedAnchor {
@@ -577,22 +587,31 @@ impl Shell {
             PreviewTarget::Item { item, .. } => Some(item.clone()),
             PreviewTarget::File(_) => None,
         };
-        let (printed, quote, handoff) = match (open.peek, open.handoff) {
+        let (printed, quote, words, handoff) = match (open.peek, open.handoff) {
             (Some(revision), handoff) => {
                 let Some(ItemSelector::Id(id)) = &item else {
                     return Err(ErrorCode::BadInput.into());
                 };
                 if let Some(anchor) = handoff {
                     let peek = self.last_peek.as_ref().filter(|p| p.issued(id, revision, &anchor));
-                    (None, None, Some(Box::new(peek.ok_or(ErrorCode::BadInput)?.clone())))
+                    (
+                        None,
+                        None,
+                        None,
+                        Some(Box::new(peek.ok_or(ErrorCode::BadInput)?.clone())),
+                    )
                 } else {
                     let picker = cx.picker.as_ref().ok_or(ErrorCode::BadInput)?;
-                    let (printed, quote) = picker.peek_location(revision, id)?;
-                    (printed, quote, None)
+                    let at = picker.peek_location(revision, id)?;
+                    (at.printed, at.quote, at.words, None)
                 }
             }
             (None, Some(_)) => return Err(ErrorCode::BadInput.into()),
-            (None, None) => (open.printed, None, None),
+            (None, None) => (open.printed, None, open.words, None),
+        };
+        let passage = match (&item, words) {
+            (Some(ItemSelector::Id(id)), Some(words)) => cx.engine.passage(&words, id),
+            _ => None,
         };
         let known = match &item {
             Some(ItemSelector::Id(id)) => Some(cx.engine.snapshot()?.get(id).is_some()),
@@ -634,6 +653,7 @@ impl Shell {
             target,
             printed: printed.clone(),
             quote,
+            passage,
             library,
             profile: cx.profile.take(),
         };
@@ -851,7 +871,7 @@ impl Shell {
                 if let Some(labels) = info.shown.clone() {
                     view.show(labels);
                 }
-                let (named, choose) = match requested.filter(|_| info.at.is_none()) {
+                let (named, choose) = match requested.filter(|_| info.at.is_none() && info.hit.is_none()) {
                     Some(printed) => match view.go_to(&printed, info.pages) {
                         PreviewGoTo::Page { page } => (Some(page), None),
                         PreviewGoTo::Choose { value } => (None, Some(value)),
@@ -867,20 +887,36 @@ impl Shell {
                     .unwrap_or(PreviewPlace { page: 1, y: 0 });
                 let expanded = handoff.is_some();
                 let handoff = handoff.filter(|peek| peek.anchor.revision == info.revision);
-                let anchor = handoff.map(|peek| peek.anchor).unwrap_or_else(|| PreviewAnchor {
-                    revision: info.revision.clone(),
-                    place: info.hit.as_ref().map_or(at, |hit| hit.place),
-                    quote: info.hit.as_ref().map(|hit| hit.snippet.clone()),
-                    hit: info.hit.clone(),
+                let (anchor, sought) = handoff.map(|peek| (peek.anchor, peek.sought)).unwrap_or_else(|| {
+                    let anchor = PreviewAnchor {
+                        revision: info.revision.clone(),
+                        place: info.hit.as_ref().map_or(at, |hit| hit.place),
+                        // What a search found is not a quotation someone kept.
+                        quote: info
+                            .hit
+                            .as_ref()
+                            .filter(|_| info.sought.is_none())
+                            .map(|hit| hit.snippet.clone()),
+                        hit: info.hit.clone(),
+                    };
+                    (anchor, info.sought)
                 });
                 if let (Some(picker), Some(item)) = (peek.filter(|_| !expanded), &source.reference) {
                     self.last_peek = Some(IssuedAnchor {
                         item: item.clone(),
                         picker,
                         anchor: anchor.clone(),
+                        sought,
                     });
                 }
                 view.place = Some(anchor.place);
+                // A window opened from Peek already says so beside its page field.
+                view.unplaced = sought
+                    .filter(|sought| sought.pages == 0 && !expanded)
+                    .map(|_| Unplaced {
+                        page: anchor.place.page,
+                        peek: peek.is_some(),
+                    });
                 if let Ok(first) = &info.first {
                     view.keep(first.clone());
                 }
@@ -899,7 +935,11 @@ impl Shell {
                     value: Box::new(Opened {
                         doc: pending.doc,
                         identity: source.identity.clone(),
-                        handle_key: source.handle_key(&info.revision, view.links.key().as_ref()),
+                        // An open window goes to the found words with this document, not its own.
+                        handle_key: match sought {
+                            Some(_) => Fingerprint::of_bytes(format!("sought {}", pending.doc).as_bytes()),
+                            None => source.handle_key(&info.revision, view.links.key().as_ref()),
+                        },
                         title: source.title.clone().unwrap_or_else(|| word("preview-window", &[])),
                         authors: source.authors.clone(),
                         year: source.year.clone(),
@@ -917,6 +957,7 @@ impl Shell {
                         peek_open_label: peek.map(|_| word("preview-open-window", &[])),
                         zotero,
                         choose,
+                        passage: sought.and_then(passage_notice),
                     }),
                 };
                 view.opening = id;
@@ -1315,6 +1356,7 @@ impl View {
 
     /// Only a citation that was made changes a number, or is one to cite through from.
     fn cited(&mut self, made: Made, cx: &mut Context<'_>) {
+        self.unplaced = None;
         if let Some((page, label)) = made.learned {
             self.remember(page, Some(label), cx);
         }
@@ -1485,6 +1527,13 @@ impl View {
                 _ => return ready(refused("preview-page-not-citable")),
             },
         };
+        if typed.is_none()
+            && selection.is_none()
+            && self.unplaced.as_ref().is_some_and(|unplaced| unplaced.page == page)
+        {
+            self.unplaced.take_if(|unplaced| !unplaced.peek);
+            return ready(refused("preview-passage-unplaced"));
+        }
         let learned = typed
             .iter()
             .flatten()
@@ -1649,6 +1698,34 @@ pub(super) fn quote_hit(page: u32, text: &PageText, quote: &str) -> Option<Previ
         place: PreviewPlace { page, y },
         rects,
         snippet: quote.into(),
+    })
+}
+
+/// Where a search's words are on a page, to mark them there.
+pub(super) fn passage_hit(page: u32, text: &PageText, place: &PassagePlace) -> PreviewHit {
+    let rects: Vec<_> = place
+        .found
+        .iter()
+        .flat_map(|found| text_rects(text, found.start, found.end))
+        .collect();
+    let snippet = |found: &std::ops::Range<usize>| text.text.chars().skip(found.start).take(found.len()).collect();
+    PreviewHit {
+        place: PreviewPlace {
+            page,
+            y: rects.first().map_or(0, |rect| rect.top),
+        },
+        rects,
+        snippet: place.found.iter().map(snippet).collect::<Vec<String>>().join(" … "),
+    }
+}
+
+/// What to say about the page a search's words opened. Nothing when it is the only one.
+fn passage_notice(sought: Sought) -> Option<String> {
+    Some(match sought {
+        Sought { pages: 0, .. } => word("preview-passage-missing", &[]),
+        Sought { whole: false, .. } => word("preview-passage-partly", &[]),
+        Sought { pages: 1, .. } => return None,
+        Sought { pages, .. } => word("preview-passage-several", &[("count", &pages.to_string())]),
     })
 }
 
@@ -2009,6 +2086,7 @@ mod tests {
                 first: Err(RenderError::Page),
                 at: None,
                 hit: None,
+                sought: None,
                 shown: None,
             })),
             labels: Some(vec![None, None, Some("xiv".into())]),
@@ -2062,6 +2140,102 @@ mod tests {
     }
 
     #[test]
+    fn a_page_shown_without_the_found_words_is_cited_only_once_the_person_names_it() {
+        let root = crate::test_support::scratch().unwrap();
+        let bib = root.path().join("voyage.bib");
+        std::fs::write(root.path().join("sea.pdf"), b"%PDF-1.7\ninvented").unwrap();
+        std::fs::write(
+            &bib,
+            "@book{tide,title={Wind},author={Vale, Ada},year={2026},file={:sea.pdf:PDF}}",
+        )
+        .unwrap();
+        let settings = root.path().join("settings.json");
+        let unplaced = |peek| Some(Unplaced { page: 1, peek });
+        let cancel = Cancellation::default();
+        let engine = Engine::new().unwrap().without_file_watches();
+        engine.open_file_id(&bib, &cancel).unwrap();
+        let target = PreviewTarget::Item {
+            item: ItemSelector::Key("tide".into()),
+            attachment: None,
+        };
+        let (source, revision, _) = engine.preview_snapshot(target, &cancel).unwrap();
+        let mut view = View {
+            info: Some(Arc::new(PreviewDocument {
+                source,
+                revision,
+                pages: 3,
+                first: Err(RenderError::Page),
+                at: None,
+                hit: None,
+                sought: Some(Sought { pages: 0, whole: true }),
+                shown: None,
+            })),
+            labels: Some(vec![Some("41".into()), Some("42".into()), Some("43".into())]),
+            unplaced: unplaced(true),
+            ..View::default()
+        };
+        let act = |view: &mut View, act: Value| {
+            let act = decode(act).unwrap();
+            let mut cx = Context {
+                engine: &engine,
+                settings: &settings,
+                picker: None,
+                places: None,
+                library: None,
+                links: Default::default(),
+                profile: None,
+                output: crate::outputs::find("chicago-notes-bibliography").map(|found| found.output.clone()),
+                output_locale: None,
+                loaded: true,
+            };
+            match view.act(act, &mut cx).unwrap() {
+                Reply::Effect {
+                    value: Effect::Copy { text, .. },
+                    ..
+                } => Ok(text),
+                Reply::Effect {
+                    value: Effect::Page { problem },
+                    ..
+                } => Err(problem),
+                _ => panic!(),
+            }
+        };
+        let asked = Err(word("preview-passage-unplaced", &[]));
+        for action in ["cite", "cite-through"] {
+            assert_eq!(act(&mut view, json!({"doc":1,"action":action,"page":1})), asked);
+        }
+        // Another page is one the person went to.
+        assert!(
+            act(&mut view, json!({"doc":1,"action":"cite","page":2}))
+                .unwrap()
+                .contains("42")
+        );
+        view.unplaced = unplaced(true);
+        let named = json!({"doc":1,"action":"cite","page":1,"pages":{"text":"40"}});
+        assert!(act(&mut view, named).unwrap().contains("40"));
+        // A window asks once. Its field shows the number that the next press cites.
+        view.unplaced = unplaced(false);
+        let shown = json!({"doc":1,"action":"cite","page":1,"pages":{"text":"41","filled":"41"}});
+        assert_eq!(act(&mut view, shown.clone()), asked);
+        assert!(act(&mut view, shown).is_ok());
+        assert!(
+            act(&mut view, json!({"doc":1,"action":"cite","page":1}))
+                .unwrap()
+                .contains("41")
+        );
+    }
+
+    #[test]
+    fn only_a_place_that_may_not_be_the_one_is_remarked_on() {
+        let notice = |pages, whole| passage_notice(Sought { pages, whole });
+        assert_eq!(notice(1, true), None);
+        assert_eq!(notice(0, true), Some(word("preview-passage-missing", &[])));
+        assert_eq!(notice(0, false), notice(0, true));
+        assert_eq!(notice(1, false), Some(word("preview-passage-partly", &[])));
+        assert!(notice(3, true).unwrap().contains('3'));
+    }
+
+    #[test]
     fn an_open_reader_goes_on_citing_while_its_library_changes() {
         let root = crate::test_support::scratch().unwrap();
         let settings = root.path().join("settings.json");
@@ -2095,6 +2269,7 @@ mod tests {
                 first: Err(RenderError::Page),
                 at: None,
                 hit: None,
+                sought: None,
                 shown: None,
             })),
             labels: Some(vec![None, None, Some("xiv".into())]),
@@ -2333,6 +2508,7 @@ mod tests {
             item: item.clone(),
             picker: 8,
             anchor: anchor.clone(),
+            sought: None,
         };
         assert!(issued.issued(&item, 8, &anchor));
         assert!(!issued.issued(&item, 9, &anchor));

@@ -16,11 +16,13 @@ use crate::identifier::{self, Identifier};
 use crate::model::{Name, is_cjk_char};
 
 mod content;
+mod passage;
 mod pasted;
 pub mod query;
 mod readings;
 mod snapshot;
 pub use content::{SearchContent, TextAccess};
+pub use passage::{Passage, PassageFit, PassagePlace, PassageSearch};
 pub use query::without_filters;
 use query::{ParsedQuery, Sort, TextTerm, Years};
 use snapshot::Entry;

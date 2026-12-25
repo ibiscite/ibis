@@ -213,6 +213,8 @@ pub struct PreviewDocument {
     pub first: Option<PreviewPageReply>,
     /// What to show when the requested printed page is not one page.
     pub choose: Option<PreviewPageChoices>,
+    /// What to say when this may not be the page with the words the search found.
+    pub passage: Option<String>,
     pub anchor: PreviewAnchor,
     pub peek_open_label: Option<String>,
     pub zotero: bool,
