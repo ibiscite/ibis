@@ -186,12 +186,17 @@ fn change(
         }
         "change" => return writer.hand_over(),
         "entries" => {
-            let (list, entries) = document::entries(&writer.read()?, FieldsApp::Libreoffice, &mut fields)?;
+            let snapshot = writer.read()?;
+            let (list, entries) = document::entries(&snapshot, FieldsApp::Libreoffice, &mut fields)?;
             let changes = writer.ask(json!({"action":"entries", "entries":entries}))?;
             let changes: BTreeMap<String, Option<String>> =
                 serde_json::from_value(changes).map_err(|_| Problem::Word(None))?;
             if changes.is_empty() {
-                return Ok(document::Outcome::nothing());
+                return Err(Problem::Refused("cancelled".into()));
+            }
+            // The entries were shown for the document as it was then.
+            if writer.read()? != snapshot {
+                return Err(Problem::Changed);
             }
             Edit::Revise(list, ibis_engine::FieldSet::EditBibliography(changes))
         }

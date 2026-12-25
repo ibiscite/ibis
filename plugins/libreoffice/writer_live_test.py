@@ -468,6 +468,30 @@ class WriterLiveTest(unittest.TestCase):
         self.document.getUndoManager().undo()
         self.assertEqual(self.body.getString().splitlines()[-1], own)
 
+    def test_looking_at_the_entries_leaves_word_fields_pasted_elsewhere(self):
+        self.type("First.")
+        self.command("add_bibliography")
+        self.view().gotoStart(False)
+        self.paste_from_word()
+        before = self.everything()
+        self.assertEqual(self.edit_entries(lambda _: None)[0], [])
+        self.assertEqual(self.everything(), before)
+        self.assertEqual(len(self.writer.from_word(self.document)), 1)
+
+    def test_entries_are_written_only_into_the_document_they_were_shown_for(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        self.type(" And")
+        self.cite(FEN)
+        self.command("add_bibliography")
+
+        def meanwhile(words):
+            words.write(1, "My own words.")
+            self.mark().setString("")
+
+        self.assertEqual(self.edit_entries(meanwhile)[0], [self.words["field-changed"]])
+        self.assertNotIn("My own words.", self.body.getString())
+
     def test_a_bibliography_changed_by_hand_is_not_written_over_by_one_entry(self):
         self.type("Claim.")
         self.cite(VALE)
@@ -533,7 +557,8 @@ class WriterLiveTest(unittest.TestCase):
         self.assertEqual(self.mark().getString(), "(Vale, 2024)")
         self.assertEqual(self.items(), [held])
 
-    def test_edit_citation_leaves_word_fields_pasted_elsewhere_until_the_answer(self):
+    def paste_from_word(self):
+        """A citation from a Word file after two sentences, the first with a citation of Writer's."""
         self.type("Mine.")
         self.cite(VALE)
         self.type(" And")
@@ -548,6 +573,9 @@ class WriterLiveTest(unittest.TestCase):
         cursor.goLeft(1, False)
         self.body.insertString(cursor, "(Fen, 2023)", False)
         self.assertEqual(len(self.writer.from_word(self.document)), 1)
+
+    def test_edit_citation_leaves_word_fields_pasted_elsewhere_until_the_answer(self):
+        self.paste_from_word()
         self.document.setModified(False)
         asked = self.ask_to_edit()
         self.assertEqual(len(self.writer.from_word(self.document)), 1)
