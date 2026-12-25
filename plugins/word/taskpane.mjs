@@ -149,45 +149,38 @@ export function mountPane(page, office, word, host, platform) {
   const status = get("status");
   const welcome = get("welcome");
   const systemDark = page.defaultView.matchMedia("(prefers-color-scheme: dark)");
-  let appliedTheme;
+  let appliedTheme, followsSystem;
   function applyTheme(theme) {
     const background = luminance(theme?.bodyBackgroundColor);
     const foreground = luminance(theme?.bodyForegroundColor);
-    const dark = background == null ? systemDark.matches
+    followsSystem = background == null;
+    const dark = followsSystem ? systemDark.matches
       : foreground == null || background === foreground ? background < 0.179 : background < foreground;
     const next = dark ? "dark" : "light";
     if (next === appliedTheme) return;
     appliedTheme = page.documentElement.dataset.theme = next;
     globalThis.Fluent.setTheme(dark ? webDarkTheme : webLightTheme);
   }
-  const officeTheme = office.context?.officeTheme;
-  applyTheme(officeTheme);
-  // The theme Office last reported. Word for Mac keeps the one it opened with
-  // when the system changes appearance, so then the system's own is followed.
-  let reported = JSON.stringify(officeTheme ?? null);
-  const fromOffice = (theme) => {
-    reported = JSON.stringify(theme ?? null);
+  let reported;
+  // Windows can change Office colours without sending OfficeThemeChanged.
+  function refreshTheme(theme = office.context?.officeTheme) {
+    const now = JSON.stringify(theme ?? null);
+    if (now === reported) return false;
+    reported = now;
     applyTheme(theme);
-  };
-  systemDark.addEventListener("change", () => {
-    const theme = office.context?.officeTheme;
-    if (JSON.stringify(theme ?? null) === reported) applyTheme(undefined);
-    else fromOffice(theme);
-  });
-  // Word for Windows updates officeTheme without raising OfficeThemeChanged,
-  // so also check when the pane gains focus or becomes visible.
-  if (officeTheme) {
-    const again = () => {
-      const theme = office.context.officeTheme;
-      if (JSON.stringify(theme ?? null) !== reported) fromOffice(theme);
-    };
-    page.defaultView?.addEventListener("focus", again);
-    page.addEventListener?.("visibilitychange", again);
+    return true;
   }
+  refreshTheme();
+  systemDark.addEventListener("change", () => {
+    // Word for Mac follows the system but keeps reporting the theme it opened with.
+    if (!refreshTheme() && (followsSystem || platform === office.PlatformType.Mac)) applyTheme(undefined);
+  });
+  page.defaultView.addEventListener("focus", () => refreshTheme());
+  page.addEventListener("visibilitychange", () => refreshTheme());
   const themeChanged = office.EventType?.OfficeThemeChanged;
-  if (officeTheme && themeChanged) {
+  if (themeChanged) {
     try {
-      office.context.document?.addHandlerAsync?.(themeChanged, (event) => fromOffice(event.officeTheme));
+      office.context.document?.addHandlerAsync?.(themeChanged, (event) => refreshTheme(event.officeTheme));
     } catch {
       // Some hosts expose the theme without supporting its change event.
     }
@@ -889,6 +882,7 @@ export function mountPane(page, office, word, host, platform) {
   // The engine's citation: what Return cites, and the references added to it.
   const preview = get("preview");
   const notes = get("picker-notes");
+  let zoteroCheck;
   function showCitation(state, highlighted, leading) {
     const tokens = new Map(state.screen.tokens.map((token) => [JSON.stringify(token.item), token]));
     const added = state.citation.filter((entry) => entry.added);
@@ -918,6 +912,18 @@ export function mountPane(page, office, word, host, platform) {
     const said = [...state.status, ...(state.screen.preview?.warnings ?? [])].map(({ text: line }) => line);
     notes.replaceChildren(...[...new Set(said)].filter(Boolean).map((line) => statusNote(line)));
     if (notice?.text && !said.includes(notice.text)) notes.append(statusNote(notice.text, notice.kind === "problem" ? "warning" : "info"));
+    clearTimeout(zoteroCheck);
+    if (notice?.status?.fix === "open-zotero" && notice.action_label) {
+      const open = element("a", null, notice.action_label);
+      open.href = "zotero://select/library";
+      notes.append(open);
+      if (notice.remaining_ms) {
+        zoteroCheck = setTimeout(function check() {
+          if (busy || !cite.idle() || page.hidden) zoteroCheck = setTimeout(check, notice.remaining_ms);
+          else void library.act({ intent: "refresh-notice" }).catch(showError);
+        }, notice.remaining_ms);
+      }
+    }
     // A reference just added from a lookup can be taken out again, as in the desktop pickers.
     const undo = state.screen.notice?.command === "undo-lookup" && state.screen.actions.find(({ id, enabled }) => id === "undo-lookup" && enabled);
     if (undo) notes.append(button(null, undo.label, () => void library.act({ intent: "online", command: "undo-lookup" }).catch(showError)));
@@ -1017,6 +1023,7 @@ export function mountPane(page, office, word, host, platform) {
   more.addEventListener("click", () => {
     options.hidden = !options.hidden;
     more.setAttribute("aria-expanded", String(!options.hidden));
+    if (!options.hidden) options.scrollIntoView({ block: "nearest" });
     more.querySelector("use").setAttribute("href", `#icon-chevron-${options.hidden ? "down" : "up"}`);
   });
   // The picker formats in the document's style, or the one chosen here for a document without one.
