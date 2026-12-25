@@ -322,6 +322,7 @@ pub(super) fn resolve_action_label(notice: &mut PickerNotice, language: Language
                 PickerFix::AllowPaste => PickerActionId::AllowPaste,
                 PickerFix::AllowFileAccess => PickerActionId::AllowFileAccess,
                 PickerFix::DeliverAgain => PickerActionId::Deliver,
+                PickerFix::SaveCitationKeys => PickerActionId::SaveCitationKeys,
                 PickerFix::AllowScreenRecording | PickerFix::UseCopiedScreenshot | PickerFix::AllowAutomation => {
                     return None;
                 }

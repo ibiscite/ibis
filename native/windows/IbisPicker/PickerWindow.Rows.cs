@@ -175,7 +175,7 @@ public sealed partial class PickerWindow
     internal void OpenManuscript(PickerLaunch request) => OpenIbisWindow()?.OpenManuscript(request);
 
     /// <summary>Opens My Library or brings the existing Ibis window forward.</summary>
-    private IbisWindow? OpenIbisWindow(bool citedSinceOpening = false)
+    private IbisWindow? OpenIbisWindow(HomeLibraryListId? list = null)
     {
         if (closing.IsCancellationRequested)
             return null;
@@ -183,8 +183,8 @@ public sealed partial class PickerWindow
             HidePopup();
         if (ibisWindow is { } open)
         {
-            if (citedSinceOpening)
-                open.ShowCitedSinceOpening();
+            if (list is not null)
+                open.ShowLibraryList(list);
             BringForward(open, true);
             return open;
         }
@@ -193,9 +193,9 @@ public sealed partial class PickerWindow
             OpenReferencePreview = (item, library) => OpenPreviewWindow(WinPreviewTarget.Reference(item), libraryFile: library),
             LookUpPdf = path => LookUp(new PickerIntentLookupPdf(path)),
         };
-        if (citedSinceOpening)
-            window.ShowCitedSinceOpening();
-        window.BindSyncReview(ShowSyncSettings, syncPending);
+        window.StartReferences = () => StartLibraryFile(window);
+        if (list is not null)
+            window.ShowLibraryList(list);
         ibisWindow = window;
         ApplyAppearance(window);
         window.Closed += (_, _) => ibisWindow = null;

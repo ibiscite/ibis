@@ -17,7 +17,7 @@ use gtk::{gdk, gio, glib};
 use ibis_core::contract::picker::PickerActionId;
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsDetailTarget, SettingsEditorEndpoint, SettingsFile, SettingsLibrarySourceId,
-    SettingsLibrarySources, SettingsResult,
+    SettingsLibrarySources, SettingsManagerLine, SettingsResult,
 };
 use ibis_core::contract::system_actions::{
     IntegrationAction, IntegrationButton, IntegrationResult, MaintenanceAction, MaintenanceOutcome, MaintenanceRequest,
@@ -70,9 +70,10 @@ pub enum SettingsAct {
 }
 
 pub enum LibraryChoice {
+    /// A library file, or a folder of PDFs.
     File(String),
-    /// Only My Library, without another one beside it.
-    Mine,
+    /// A new, empty `.bib` at this path.
+    New(String),
     Zotero,
     /// The previous Nightly's Zotero choice, offered once.
     PreviousZotero,
@@ -248,7 +249,6 @@ impl Settings {
         let pages = adw::ViewStack::new();
         let navigation = adw::NavigationView::new();
         let detail = detail::Host {
-            sync: Default::default(),
             window: window.downgrade(),
             navigation: navigation.downgrade(),
             pages: pages.downgrade(),
@@ -324,7 +324,7 @@ impl Settings {
                             button.reset_relation(gtk::AccessibleRelation::LabelledBy);
                             button.update_property(&[gtk::accessible::Property::Label(&declaration.words[choose])]);
                             let rendered = view.row.clone();
-                            inline_pages.push(view.found.clone());
+                            inline_pages.extend([view.found.clone(), view.manager.clone()]);
                             library = Some(view);
                             rendered
                         }
@@ -589,12 +589,6 @@ impl Settings {
             states,
             portal,
             detail,
-        }
-    }
-
-    pub fn refresh_sync(&self) {
-        if let Some(content) = self.detail.sync.borrow().upgrade() {
-            content.read(None);
         }
     }
 
@@ -961,6 +955,9 @@ pub struct LibraryRow {
     /// Libraries other reference managers have open, each one click away.
     found: adw::PreferencesGroup,
     found_rows: RefCell<Vec<(String, adw::ActionRow)>>,
+    /// Where to collect and organize papers, which Ibis leaves to a reference manager.
+    manager: adw::PreferencesGroup,
+    manager_line: std::cell::OnceCell<gtk::Label>,
     select: Rc<dyn Fn(LibraryChoice)>,
 }
 
@@ -976,6 +973,8 @@ impl LibraryRow {
                 .visible(false)
                 .build(),
             found_rows: RefCell::default(),
+            manager: adw::PreferencesGroup::new(),
+            manager_line: Default::default(),
             select,
         }
     }
@@ -1031,6 +1030,13 @@ impl LibraryRow {
         self.row.set_tooltip_text(file);
         self.problem.set_visible(false);
         self.show_found(state);
+        if let Some(sheet) = &state.library_sources
+            && self.manager_line.get().is_none()
+        {
+            let line = manager_line(&sheet.manager);
+            self.manager.add(&line);
+            let _ = self.manager_line.set(line);
+        }
     }
 
     /// The engine refused the chosen library, in its own words.
@@ -1044,34 +1050,146 @@ impl LibraryRow {
     }
 }
 
-/// The engine's Choose Library sheet as a GNOME dialog: one response per way,
-/// in its order and words, then Cancel.
+/// What a person chose in the Choose Library sheet.
+#[derive(Clone, Copy)]
+pub enum LibraryWay {
+    Source(SettingsLibrarySourceId),
+    /// A folder of PDFs, beside the way for a file: one GTK dialog cannot offer both.
+    Folder,
+}
+
+/// The engine's Choose Library sheet, with the same rows as Welcome.
 pub fn offer_sources(
     parent: &impl IsA<gtk::Widget>,
     sheet: &SettingsLibrarySources,
-    chosen: impl Fn(SettingsLibrarySourceId) + 'static,
+    chosen: impl Fn(LibraryWay) + 'static,
 ) {
-    let dialog = adw::AlertDialog::new(Some(&sheet.title), Some(&sheet.hint));
-    let ids: Vec<(String, SettingsLibrarySourceId)> = sheet
-        .sources
-        .iter()
-        .enumerate()
-        .map(|(index, source)| (format!("source-{index}"), source.id))
-        .collect();
-    for ((response, _), source) in ids.iter().zip(&sheet.sources) {
-        dialog.add_response(response, &source.label);
+    let dialog = adw::Dialog::builder().title(&sheet.title).content_width(560).build();
+    let picked = Rc::new(Cell::new(None));
+    let rows = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .build();
+    let choose = Rc::new(glib::clone!(
+        #[weak]
+        dialog,
+        #[strong]
+        picked,
+        move |way: LibraryWay| {
+            picked.set(Some(way));
+            dialog.close();
+        }
+    ));
+    for source in &sheet.sources {
+        let row = way_row(source_icon(source.id), &source.label, &source.line);
+        let (id, pick) = (source.id, Rc::clone(&choose));
+        row.connect_activated(move |_| pick(LibraryWay::Source(id)));
+        if id == SettingsLibrarySourceId::File {
+            let pick = Rc::clone(&choose);
+            folder_button(&row).connect_clicked(move |_| pick(LibraryWay::Folder));
+        }
+        rows.append(&row);
     }
-    dialog.add_response("cancel", &sheet.cancel);
-    dialog.set_close_response("cancel");
-    if let Some((first, _)) = ids.first() {
-        dialog.set_default_response(Some(first));
-        dialog.set_response_appearance(first, adw::ResponseAppearance::Suggested);
+    let content = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(design::GAP_GROUP)
+        .margin_top(design::GAP_RELATED)
+        .margin_bottom(design::GAP_GROUP)
+        .margin_start(design::GAP_GROUP)
+        .margin_end(design::GAP_GROUP)
+        .build();
+    if !sheet.hint.is_empty() {
+        let hint = gtk::Label::builder()
+            .label(&sheet.hint)
+            .wrap(true)
+            .xalign(0.0)
+            .css_classes(["dim-label"])
+            .build();
+        content.append(&hint);
     }
-    dialog.choose(Some(parent), gio::Cancellable::NONE, move |response| {
-        if let Some((_, id)) = ids.iter().find(|(name, _)| *name == response) {
-            chosen(*id);
+    content.append(&rows);
+    content.append(&manager_line(&sheet.manager));
+    let cancel = gtk::Button::with_label(&sheet.cancel);
+    cancel.connect_clicked(glib::clone!(
+        #[weak]
+        dialog,
+        move |_| {
+            dialog.close();
+        }
+    ));
+    let header = adw::HeaderBar::builder()
+        .show_start_title_buttons(false)
+        .show_end_title_buttons(false)
+        .build();
+    header.pack_start(&cancel);
+    let view = adw::ToolbarView::new();
+    view.add_top_bar(&header);
+    let scroller = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .propagate_natural_height(true)
+        .child(&content)
+        .build();
+    view.set_content(Some(&scroller));
+    dialog.set_child(Some(&view));
+    AdwDialogExt::set_focus(&dialog, rows.first_child().as_ref());
+    dialog.connect_closed(move |_| {
+        if let Some(way) = picked.take() {
+            chosen(way);
         }
     });
+    dialog.present(Some(parent));
+}
+
+/// One way to a library: what it is, and what happens to the references in it.
+fn way_row(icon: &str, title: &str, line: &str) -> adw::ActionRow {
+    let row = adw::ActionRow::builder()
+        .title(title)
+        .subtitle(line)
+        .use_markup(false)
+        .activatable(true)
+        .build();
+    row.add_prefix(&welcome::symbol_small(icon));
+    row.add_suffix(&welcome::symbol_small("go-next-symbolic"));
+    row
+}
+
+fn source_icon(id: SettingsLibrarySourceId) -> &'static str {
+    use SettingsLibrarySourceId::*;
+    match id {
+        Zotero | PreviousZotero => "accessories-dictionary-symbolic",
+        ZoteroWeb => "network-server-symbolic",
+        File => "text-x-generic-symbolic",
+        NewFile => "document-new-symbolic",
+    }
+}
+
+/// Before the row's chevron: the same way, for a folder.
+fn folder_button(row: &adw::ActionRow) -> gtk::Button {
+    let name = word("intake-folder");
+    let button = gtk::Button::builder()
+        .icon_name("folder-symbolic")
+        .tooltip_text(&name)
+        .css_classes(["flat"])
+        .valign(gtk::Align::Center)
+        .build();
+    button.update_property(&[gtk::accessible::Property::Label(&name)]);
+    row.add_suffix(&button);
+    if let Some(suffixes) = button.parent().and_downcast::<gtk::Box>() {
+        suffixes.reorder_child_after(&button, None::<&gtk::Widget>);
+    }
+    button
+}
+
+/// The quiet line for someone who wants to collect and organize papers.
+fn manager_line(manager: &SettingsManagerLine) -> gtk::Label {
+    let [line, link, url] = [&manager.line, &manager.link, &manager.url].map(|text| glib::markup_escape_text(text));
+    gtk::Label::builder()
+        .label(format!("{line} <a href=\"{url}\">{link}</a>"))
+        .use_markup(true)
+        .wrap(true)
+        .xalign(0.0)
+        .css_classes(["dim-label", "caption"])
+        .build()
 }
 
 fn action_row(row: &Row, words: &BTreeMap<&'static str, String>) -> adw::ActionRow {
@@ -1575,17 +1693,40 @@ pub fn choose_file(
         dialog.set_filters(Some(&filters));
     }
     dialog.open(Some(parent), gio::Cancellable::NONE, move |file| {
-        selected(match file {
-            Ok(file) => file
-                .path()
-                .and_then(|path| absolute_filename(path.as_os_str()).ok())
-                .map_or(FileChoice::Unavailable, FileChoice::Selected),
-            Err(error) if error.matches(gtk::DialogError::Dismissed) || error.matches(gio::IOErrorEnum::Cancelled) => {
-                FileChoice::Dismissed
-            }
-            Err(_) => FileChoice::Unavailable,
-        });
+        selected(file_choice(file))
     });
+}
+
+/// A folder of PDFs, in which Ibis writes the `.bib` that lists them.
+pub fn choose_folder(parent: &impl IsA<gtk::Window>, selected: impl FnOnce(FileChoice) + 'static) {
+    let dialog = gtk::FileDialog::builder()
+        .title(word("intake-folder"))
+        .modal(true)
+        .build();
+    dialog.select_folder(Some(parent), gio::Cancellable::NONE, move |folder| {
+        selected(file_choice(folder))
+    });
+}
+
+/// Where a new, empty `.bib` goes. The engine writes it.
+pub fn start_file(parent: &impl IsA<gtk::Window>, name: &str, selected: impl FnOnce(FileChoice) + 'static) {
+    let dialog = gtk::FileDialog::builder().initial_name(name).modal(true).build();
+    dialog.save(Some(parent), gio::Cancellable::NONE, move |file| {
+        selected(file_choice(file))
+    });
+}
+
+fn file_choice(file: Result<gio::File, glib::Error>) -> FileChoice {
+    match file {
+        Ok(file) => file
+            .path()
+            .and_then(|path| absolute_filename(path.as_os_str()).ok())
+            .map_or(FileChoice::Unavailable, FileChoice::Selected),
+        Err(error) if error.matches(gtk::DialogError::Dismissed) || error.matches(gio::IOErrorEnum::Cancelled) => {
+            FileChoice::Dismissed
+        }
+        Err(_) => FileChoice::Unavailable,
+    }
 }
 
 #[cfg(test)]
@@ -1734,7 +1875,7 @@ mod tests {
         settings.window.set_default_size(600, 400);
         settings.window.present();
         let context = glib::MainContext::default();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while !split.is_collapsed() {
             assert!(std::time::Instant::now() < deadline, "Settings did not collapse");
             context.iteration(false);
@@ -1790,7 +1931,7 @@ mod tests {
             .ancestor(gtk::Viewport::static_type())
             .and_downcast::<gtk::Viewport>()
             .unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while !text_size.compute_bounds(&viewport).is_some_and(|bounds| {
             bounds.height() > 0.0 && bounds.y() >= 0.0 && bounds.y() + bounds.height() <= viewport.height() as f32
         }) {

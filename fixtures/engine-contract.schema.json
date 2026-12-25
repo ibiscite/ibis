@@ -1309,11 +1309,6 @@
           "const": "project-name"
         },
         {
-          "description": "The highlight's note was changed in another window or app since it was shown.",
-          "type": "string",
-          "const": "highlight-changed"
-        },
-        {
           "description": "The operating system did not let Ibis open the library file.",
           "type": "string",
           "const": "file-permission"

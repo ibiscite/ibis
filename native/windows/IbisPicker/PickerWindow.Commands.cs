@@ -14,6 +14,10 @@ public sealed partial class PickerWindow
 {
     private readonly Button noticeAction = new();
     private PickerScreen? screen;
+    // Kept while the picker opens again: right after a citation that takes seconds, and typing doesn't wait.
+    private PickerKeyChord? addKey;
+    // A command's key pressed before the first answer, which brings the commands. Run then, never lost.
+    private string? earlyKey;
     private PickerNotice? notice;
     private (ulong Opening, NoticePrompt Prompt)? reportedNotice;
     private PickerPalette? palette;
@@ -92,6 +96,8 @@ public sealed partial class PickerWindow
     private void ShowScreen(PickerState? state)
     {
         screen = state?.Screen;
+        if (screen is not null)
+            addKey = screen.AddKey;
         palette = state?.Palette;
         ShowSearchPrompt();
         ShowBands();
@@ -111,6 +117,24 @@ public sealed partial class PickerWindow
             }
             ToolTipService.SetToolTip(CopyCitation, tip);
         }
+        if (screen is not null && earlyKey is not null)
+            dispatcher.TryEnqueue(RunEarlyKey);
+    }
+
+    private void RunEarlyKey()
+    {
+        if (earlyKey is not { } pressed || !AppWindow.IsVisible)
+            return;
+        // Only what opens something. A citation the person had not seen yet is never taken for them.
+        var action = screen?.Actions.FirstOrDefault(action => PickerKeys.Has(action.Keys, pressed) && action.Id is PickerActionId.Format
+            or PickerActionId.OpenIbisWindow or PickerActionId.AddReference or PickerActionId.ChooseLibrary
+            or PickerActionId.KeyboardHelp or PickerActionId.SearchFromScreen or PickerActionId.ReopenLast);
+        // The library may still be opening, and the command with it.
+        if (action is { Enabled: false })
+            return;
+        earlyKey = null;
+        if (action is not null && CanRun(action.Id))
+            Run(action.Id, Search);
     }
 
     private void ShowSearchPrompt()
@@ -203,7 +227,10 @@ public sealed partial class PickerWindow
                 OpenSettings(origin ?? ActionsButton);
                 break;
             case PickerActionId.Actions:
-                SubmitAct(palette is null ? new PickerIntentOpenPalette(FocusedCitation()) : new PickerIntentClosePalette());
+                if (palette is null)
+                    OpenCommands();
+                else
+                    SubmitAct(new PickerIntentClosePalette());
                 Search.Focus(FocusState.Programmatic);
                 break;
             case PickerActionId.LargerText:
@@ -299,7 +326,7 @@ public sealed partial class PickerWindow
                 OpenIbisWindow();
                 break;
             case PickerActionId.CitedSinceOpening:
-                OpenIbisWindow(citedSinceOpening: true);
+                OpenIbisWindow(new HomeLibraryListIdCitedSinceOpening());
                 break;
             case PickerActionId.KeyboardHelp:
                 // Every key, where each can also be changed, as Help's Keyboard Shortcuts.
@@ -392,10 +419,21 @@ public sealed partial class PickerWindow
     {
         if (menuOpen || reviewingAddition || PickerKeys.Pressed(args.Key, args.KeyStatus.ScanCode) is not { } pressed)
             return false;
+        if (!args.KeyStatus.WasKeyDown)
+            earlyKey = screen is null && Search.IsEnabled && !Practicing ? pressed : null;
         var origin = FocusManager.GetFocusedElement(Layout.XamlRoot) as Control;
         bool inSearch = Search.FocusState != FocusState.Unfocused;
-        if (screen is null && ((savedSettings?.Keys.FirstOrDefault(key => key.Command == PickerActionId.Settings) is { } settingsKey)
-            ? PickerKeys.Has(settingsKey.Keys, pressed) : pressed == "Control+,"))
+        // Before the first answer there is no screen to ask. A key pressed right after the picker opens must not be lost:
+        // the words typed after it would land in the search.
+        bool Early(PickerActionId id, string key) => screen is null &&
+            (savedSettings?.Keys.FirstOrDefault(row => row.Command == id) is { } saved ? PickerKeys.Has(saved.Keys, pressed) : pressed == key);
+        if (Search.IsEnabled && Early(PickerActionId.Actions, "Control+K"))
+        {
+            if (!args.KeyStatus.WasKeyDown)
+                OpenCommands();
+            return true;
+        }
+        if (Early(PickerActionId.Settings, "Control+,"))
         {
             if (!args.KeyStatus.WasKeyDown)
                 OpenSettings(origin ?? ActionsButton);
@@ -414,7 +452,7 @@ public sealed partial class PickerWindow
         if (PickerKeys.Has(Action(PickerActionId.Copy)?.Keys, pressed) &&
             origin is TextBox { SelectionLength: > 0 } field && !(searchSelectionIsSeeded && field == Search))
             return false;
-        if (!formatOpen && screen?.AddKey is { } add && PickerKeys.Has([add], pressed))
+        if (!formatOpen && (screen is not null || Search.IsEnabled) && addKey is { } add && PickerKeys.Has([add], pressed))
         {
             if (!args.KeyStatus.WasKeyDown)
                 AddAndSearch();
@@ -688,13 +726,14 @@ public sealed partial class PickerWindow
         {
             System.Action choose = source.Id switch
             {
-                SettingsLibrarySourceId.MyLibrary => () => QueueLibraryChoice(() => new SettingsChangeRequestUseMyLibrary()),
                 SettingsLibrarySourceId.PreviousZotero => () => QueueLibraryChoice(() => new SettingsChangeRequestRestoreNightly()),
                 SettingsLibrarySourceId.Zotero => () => QueueLibraryChoice(() => new SettingsChangeRequestChooseZotero()),
                 SettingsLibrarySourceId.ZoteroWeb => () => ShowLibraryDetail(new SettingsDetailTargetZoteroWeb()),
                 SettingsLibrarySourceId.File => () => ChooseLibraryFile(this),
+                SettingsLibrarySourceId.NewFile => () => StartLibraryFile(this),
             };
             var item = new MenuFlyoutItem { Text = source.Label };
+            SettingsRows.Describe(item, source);
             item.Click += (_, _) => chosen = choose;
             menu.Items.Add(item);
         }

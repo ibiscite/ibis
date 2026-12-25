@@ -629,21 +629,19 @@ impl<'a> Libraries<'a> {
     }
 
     fn opened(&self) -> Result<Opened<'a>, Failure> {
-        let settings = settings_stamp();
-        // A disconnected import must never stop a document using Ibis.
-        // Explicit CLI library arguments still describe a standalone snapshot.
-        let backend = match self.matches {
-            Some(matches) if self.defaults == Defaults::App && !names_library(matches) => {
-                self.engine.open_document_library()?;
-                Backend::Local(self.engine)
+        let mut settings = settings_stamp();
+        let mut backend = Backend::new(self.engine, self.defaults == Defaults::App);
+        if let Some(matches) = self.matches
+            && let Err(failure) = crate::open_libraries(&backend, matches, "word", self.defaults)
+        {
+            if self.defaults != Defaults::App || names_library(matches) {
+                return Err(failure);
             }
-            Some(matches) => {
-                let backend = Backend::new(self.engine, self.defaults == Defaults::App);
-                crate::open_libraries(&backend, matches, "word", self.defaults)?;
-                backend
-            }
-            None => Backend::Local(self.engine),
-        };
+            // A library that can't be read must never stop a document that
+            // carries its own details. With no stamp the next request tries again.
+            backend = Backend::Local(self.engine);
+            settings = None;
+        }
         Ok(Opened {
             backend,
             settings,

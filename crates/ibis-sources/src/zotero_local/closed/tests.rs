@@ -142,7 +142,8 @@ fn an_items_annotations_come_in_reading_order_from_its_own_library_only() {
           (25,1,'ANNO0006',1,5,'2020-01-01 00:00:00','2020-05-01 00:00:00');
         INSERT INTO itemAnnotations VALUES
           (15,14,1,NULL,'Second on the page.',NULL,'#FFD400','42','00001|000200|00100','{}',0),
-          (19,14,5,NULL,'First on the page.','Key claim','#2ea8e5','42','00001|000100|00100','{}',0),
+          (19,14,5,NULL,'First on the page.','Key claim','#2ea8e5','42','00001|000100|00100',
+            '{\"pageIndex\":3,\"rects\":[[72,700.5,300.25,712]],\"nextPageRects\":[[72,90,120,102]]}',0),
           (20,14,2,NULL,NULL,'Check the method',NULL,'43','00002|000100|00100','{}',0),
           (22,21,1,NULL,'A group highlight.',NULL,NULL,'44','00001|000100|00100','{}',0),
           (24,14,3,NULL,NULL,NULL,NULL,'45','00003|000100|00100','{}',0),
@@ -174,6 +175,19 @@ fn an_items_annotations_come_in_reading_order_from_its_own_library_only() {
     );
     assert_eq!(found[0].attachment, "FILE0001");
     assert_eq!(found[1].color.as_deref(), Some("#ffd400"));
+    let places: Vec<_> = found[0]
+        .places
+        .iter()
+        .map(|place| (place.page, place.rects.clone()))
+        .collect();
+    assert_eq!(
+        places,
+        [
+            (4, vec![[72_000, 700_500, 300_250, 712_000]]),
+            (5, vec![[72_000, 90_000, 120_000, 102_000]])
+        ]
+    );
+    assert!(found[1].places.is_empty() && found[2].places.is_empty());
     // The same key in a group library names the group's own item.
     let group = annotations(source.path(), Library::Group(4321), "SYNTH001", Arc::new(|| false)).unwrap();
     assert_eq!(group.len(), 1);

@@ -145,7 +145,8 @@ pub enum Turn {
     NoticeShown(u64, NoticePrompt),
     ChooseLibrary(String),
     ChooseZotero,
-    UseMyLibrary,
+    /// Make an empty `.bib` here and choose it.
+    StartLibrary(String),
     RestoreNightly,
     Discover,
     Edit(PickerIntent),
@@ -301,13 +302,13 @@ impl Stream {
             // Undo can bring back another library, so the picker opens it here too.
             Turn::ChooseLibrary(_)
             | Turn::ChooseZotero
-            | Turn::UseMyLibrary
+            | Turn::StartLibrary(_)
             | Turn::RestoreNightly
             | Turn::UndoReset(_) => {
                 let request = match turn {
                     Turn::ChooseLibrary(file) => SettingsChangeRequest::ChooseFile { file },
                     Turn::ChooseZotero => SettingsChangeRequest::ChooseZotero {},
-                    Turn::UseMyLibrary => SettingsChangeRequest::UseMyLibrary {},
+                    Turn::StartLibrary(file) => SettingsChangeRequest::StartFile { file },
                     Turn::RestoreNightly => SettingsChangeRequest::RestoreNightly {},
                     Turn::UndoReset(token) => SettingsChangeRequest::UndoReset { token },
                     _ => unreachable!(),

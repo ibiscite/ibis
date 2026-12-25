@@ -219,7 +219,6 @@ impl Notices {
             | Event::AiAdditions { .. }
             | Event::ProjectAdditions { .. }
             | Event::Update { .. }
-            | Event::SyncAttention { .. }
                 if scoped =>
             {
                 Notice::Worker(Box::new(change))
@@ -227,7 +226,6 @@ impl Notices {
             Event::Editor { .. }
             | Event::AiAdditions { .. }
             | Event::ProjectAdditions { .. }
-            | Event::SyncAttention { .. }
             | Event::Update { .. }
             | Event::WordSuggestion { .. }
             | Event::Job { .. }

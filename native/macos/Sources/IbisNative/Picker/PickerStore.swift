@@ -255,6 +255,10 @@ final class PickerStore: ObservableObject {
         send(.suggest(source: .clipboard, text: text.utf8.count <= 2048 ? text : ""))
     }
     private var editedDuringOpen = false
+    /// Another library was chosen and is being checked. What is typed meanwhile is a search in it.
+    var libraryComing = false {
+        didSet { if libraryComing { editedDuringOpen = false } }
+    }
     /// The app's selection on its way into the search, and whether typing or a kept search came first.
     /// Ibis pastes only over text the person saw.
     private var selectionIsComing = false
@@ -479,6 +483,7 @@ final class PickerStore: ObservableObject {
             // failed one again), or the Settings that turn one on.
             if notice.command == .startOver { startOver() }
             else if notice.command == .settings { panel?.openSettings?() }
+            else if notice.command == .saveCitationKeys { saveCitationKeys() }
             else if let command = notice.command,
                     [.lookupOnline, .enableOnlineLookup, .retractionCheck, .findFreeCopy, .deadLinkCheck, .archiveLink, .saveArchiveLink,
                      .addLookupBibtex, .addLookupZotero, .undoLookup].contains(command) {
@@ -648,6 +653,8 @@ final class PickerStore: ObservableObject {
     }
 
     func useSavedLibrary() {
+        let typed = libraryComing && editedDuringOpen
+        libraryComing = false
         endPractice()
         file = nil
         failure = nil
@@ -658,6 +665,7 @@ final class PickerStore: ObservableObject {
                                historyDocument: opening.historyDocument, identity: opening.identity, language: opening.language,
                                presentation: opening.editor == nil ? initialPresentation() : nil,
                                reload: nil, resume: true, rowsFirst: opening.rowsFirst, site: opening.site, summoned: false))
+        editedDuringOpen = typed
     }
 
     func reportLibraryChoice(_ libraries: LibrarySources) { failure = .libraryChoice(libraries) }
@@ -1054,7 +1062,7 @@ final class PickerStore: ObservableObject {
         guard text != query else { return }
         inputs &+= 1
         if readingScreen { cancelScreenSearch() }
-        if isOpening { editedDuringOpen = true }
+        if isOpening || libraryComing { editedDuringOpen = true }
         if selectionIsComing { selectionShown(false) }
         highlightHidden = true
         searchSelectionIsSeeded = false
@@ -1062,6 +1070,15 @@ final class PickerStore: ObservableObject {
         pendingReturn = nil
         failure = nil
         send(.type(query: text))
+    }
+
+    /// Commands start with an empty Search at once: what is typed from here on looks for a command.
+    func openCommands() {
+        // A second press while they open must not take back what was typed since the first.
+        guard inFlight?.opensPalette != true, !outbox.contains(where: { $0.intent.opensPalette }) else { return }
+        let sent = inputs
+        send(.openPalette(target: focusedEdit))
+        if inputs != sent { query = "" }
     }
 
     func runWhenOpened(_ command: PickerCommand) async {
@@ -1624,7 +1641,7 @@ final class PickerStore: ObservableObject {
 
     private func openHomeWithCitation() {
         guard settled, !citation.isEmpty, let panel, let open = panel.openHome else { return }
-        let references = citation.map { HomeReference(item: $0.row.id, title: $0.row.title) }
+        let references = citation.map { $0.row.id }
         panel.dismiss()
         open(references)
     }
@@ -2092,7 +2109,8 @@ private extension PickerIntent {
     var isAddition: Bool {
         switch self {
         case .lookupPdf, .lookupText, .lookupBibtex, .confirmLookup, .cancelLookupPreview, .dismissOnlineResult,
-             .online(.enableOnlineLookup), .online(.addLookupBibtex), .online(.addLookupZotero), .online(.undoLookup):
+             .online(.enableOnlineLookup), .online(.addLookupBibtex), .online(.addLookupZotero), .online(.undoLookup),
+             .saveCitationKeys:
             true
         default: false
         }

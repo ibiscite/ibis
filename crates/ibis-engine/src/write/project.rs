@@ -219,7 +219,7 @@ mod tests {
 
     fn cited(key: &str, title: &str) -> Record {
         let text = format!("@book{{{key},title={{{title}}},author={{Vale, Ada}},year={{2026}}}}\n");
-        let dir = tempfile::tempdir().unwrap();
+        let dir = crate::test_support::scratch().unwrap();
         let path = dir.path().join("cited.bib");
         std::fs::write(&path, text).unwrap();
         keys(&path, None).record(key).unwrap().clone()
@@ -303,5 +303,33 @@ mod tests {
         assert_eq!(clashes, [(0, "Invented Harbor".into()), (2, "Imagined Bridge".into())]);
         let written = std::fs::read_to_string(&path).unwrap();
         assert!(written.starts_with(harbor) && written.matches("@book{bridge,").count() == 1);
+    }
+
+    /// Settings are asked first, so a save by another editor just before Ibis
+    /// writes is still seen.
+    #[test]
+    fn a_file_saved_in_the_last_instant_is_not_overwritten() {
+        let dir = crate::test_support::scratch().unwrap();
+        let path = dir.path().join("project.bib");
+        let store = Proposals::beside(&dir.path().join("settings.json"));
+        let harbor = "@book{harbor,title={Invented Harbor},author={Fen, Mira},year={2019}}\n";
+        std::fs::write(&path, "").unwrap();
+        let saved = std::cell::Cell::new(false);
+        let stands = || {
+            if !saved.replace(true) {
+                std::fs::write(&path, harbor).unwrap();
+            }
+            true
+        };
+        settle(
+            &store,
+            &path,
+            None,
+            &[cited("lantern", "Invented Lantern")],
+            &stands,
+            |_| {},
+        );
+        assert!(saved.get());
+        assert!(std::fs::read_to_string(&path).unwrap().contains("Invented Harbor"));
     }
 }

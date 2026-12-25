@@ -20,7 +20,7 @@ from gi.repository import GLib
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from native_check import Try, library, say, until
+from native_check import Try, library, say, say_one, until
 
 
 def plain(name):
@@ -646,10 +646,12 @@ def tab_until(node, label):
 
 
 def click(root, label, *, item=False):
-    """`item` is one in an open menu, whose button can have the same name."""
+    """`item` is one in an open menu. Another button in the window can have the same name."""
+    items = (pyatspi.ROLE_MENU_ITEM, pyatspi.ROLE_CHECK_MENU_ITEM, pyatspi.ROLE_RADIO_MENU_ITEM)
+
     def action():
         for node in walk(root):
-            if (plain(node.name) == label and not (item and node.getRole() == pyatspi.ROLE_TOGGLE_BUTTON)
+            if (plain(node.name) == label and (not item or node.getRole() in items)
                     and node.getState().contains(pyatspi.STATE_SHOWING)
                     and node.getState().contains(pyatspi.STATE_SENSITIVE)):
                 try:
@@ -663,6 +665,15 @@ def click(root, label, *, item=False):
 
     actions, index = wait(action, f"{label} did not become available")
     assert actions.doAction(index), f"{label} could not be activated"
+
+
+def take_way(root, label):
+    """Presses one of the ways to a library. It is a list row, which GTK gives no accessible action."""
+    row = wait(lambda: next((node for node in walk(root) if plain(node.name) == label
+                             and node.getRole() == pyatspi.ROLE_LIST_ITEM
+                             and node.getState().contains(pyatspi.STATE_SHOWING)), None), f"{label} was not offered")
+    tab_until(row, label)
+    key("Return")
 
 
 def citing_settings(desktop, app_id, environment):
@@ -1058,23 +1069,14 @@ class LibraryPage:
         return row
 
     def press(self, name):
+        if name == say("home-attach-pdf"):
+            key("Return")  # The chosen reference's details have its commands.
         click(self.window, name)
 
     def menu(self, button, *entries):
         click(self.window, button)
         for name in entries:
             click(self.window, name, item=True)
-
-    def filter(self, shown, *entries):
-        self.menu(shown, *entries)
-
-    def act(self, *entries):
-        # The chosen references have their own More menu, below the list's.
-        more = wait(lambda: len(found := self.shown(say("picker-more"), pyatspi.ROLE_TOGGLE_BUTTON)) == 2 and found[1],
-                    "nothing was chosen")
-        assert more.queryAction().doAction(0)
-        for name in entries:
-            click(self.window, name)
 
     def save(self, button=None):
         if button:
@@ -1103,6 +1105,8 @@ class LibraryPage:
         wait(lambda: field.queryText().getText(0, -1) == text, f"{name} did not take the typed text")
 
     def pick(self, file, title=say("home-local-import")):
+        if title == say("home-attach-pdf"):
+            title = title.rstrip("…")  # Its button has the same words.
         dialog = wait(lambda: output("xdotool", "search", "--onlyvisible", "--name", f"^{title}$"),
                       "the file dialog did not open")
         output("xdotool", "windowactivate", "--sync", dialog)
@@ -1143,29 +1147,9 @@ class LibraryPage:
     def sort(self, by):
         self.menu(say("home-local-sort"), by)
 
-    def keep_search(self, name):
-        self.menu(say("picker-more"), say("home-local-save-search"))
-        self.fill(say("home-local-name"), name)
-        self.save()
-
     def order(self, *titles):
         wait(lambda: [title for row in self.rows() for title in titles if row.startswith(f"{title}\n")] == [*titles],
              f"the list was not in the order {', '.join(titles)}")
-
-    def merge(self, keep, _other):
-        self.act(say("local-merge"))
-        circle = wait(lambda: self.shown(keep, pyatspi.ROLE_RADIO_BUTTON), f"the merge did not offer {keep}")[0]
-        for step in ("Tab", "Tab", "Tab", "Down", "Down"):  # By keyboard: GTK gives this circle no action to press.
-            if any(node.getState().contains(pyatspi.STATE_FOCUSED) for node in self.shown(keep)):
-                break
-            key(step)
-            time.sleep(.2)
-        key("space")
-        wait(lambda: circle.getState().contains(pyatspi.STATE_CHECKED), f"the merge did not take {keep}")
-        self.save(say("local-merge"))
-
-    def restore(self):
-        self.press(say("home-local-restore"))
 
     def row(self, title, *details):
         try:
@@ -1178,8 +1162,10 @@ class LibraryPage:
             raise AssertionError(f"the list did not show {' '.join((title, *details))}, but {shown}, with {searched} in Search") from None
 
     def gone(self, title):
-        wait(lambda: (rows := self.rows()) and not any(row.startswith(f"{title}\n") for row in rows),
-             f"the list was empty or still showed {title}")
+        # A list with no rows has loaded once its page says that nothing matches.
+        wait(lambda: ((rows := self.rows()) or self.shown(say("home-local-no-matches")))
+             and not any(row.startswith(f"{title}\n") for row in rows),
+             f"the list had not loaded or still showed {title}")
 
     def choose(self, *titles):
         for title in titles:
@@ -1200,9 +1186,6 @@ class LibraryPage:
         """What the running app was started with."""
         return re.search(rf"\0{name}=([^\0]+)", Path(f"/proc/{self.app.pid}/environ").read_text())[1]
 
-    def library_file(self):
-        return next(Path(self.running("IBIS_CONFIG_DIR")).rglob("library.sqlite"))
-
     @contextmanager
     def engine_held(self):
         """Nothing the Library asks for is answered until this ends."""
@@ -1214,17 +1197,13 @@ class LibraryPage:
             os.kill(engine, signal.SIGCONT)
 
     def counted(self, number):
-        wait(lambda: self.shown(str(number)), f"the commands were not for {number} references")
-
-    def edit(self, title):
-        self.click_row(title, times=2)
-        self.press(say("home-local-edit"))
-
-    def back(self):
-        self.press(say("home-local-back"))
+        # Only several references have a count. One is the row that is chosen.
+        wait(lambda: self.shown(str(number)) if number > 1 else not self.shown(say("home-cancel")) and
+             len([row for row in self.rows().values() if row.getState().contains(pyatspi.STATE_SELECTED)]) == 1,
+             f"the commands were not for {number} references")
 
     def undo(self, button):
-        self.press(button)
+        self.tool(button)
 
     def said(self, message):
         wait(lambda: self.shown(message), f"the Library did not say {message}")
@@ -1246,35 +1225,23 @@ class LibraryPage:
         return next((frame for frame in walk(self.desktop) if frame.getRole() == pyatspi.ROLE_FRAME
                      and named(frame, say("preview-page-text"))), None)
 
-    def page_text(self, title):
+    def page_text(self, title, words):
         self.choose(title)
+        key("Return")
         self.press(say("home-open-reference"))
         frame = wait(self.reader, "the Reader did not show the PDF")
         output("xdotool", "windowactivate", "--sync", output("xdotool", "search", "--onlyvisible", "--name", f"^{frame.name}$"))
         click(frame, say("preview-window"))
         # Each page has a part by this name too, so look for the one in the menu.
-        beside = wait(lambda: named(frame, say("preview-passages")), "the Reader's commands did not open")
+        beside = wait(lambda: named(frame, say("preview-print")), "the Reader's commands did not open")
         click(beside.parent, say("preview-page-text"))
 
-    def review(self):
-        return (node for node in walk(self.reader()) if node.getRole() in (pyatspi.ROLE_DIALOG, pyatspi.ROLE_ALERT))
+        def shown():
+            dialogs = (node for node in walk(self.reader()) if node.getRole() in (pyatspi.ROLE_DIALOG, pyatspi.ROLE_ALERT))
+            return any(words in node.queryText().getText(0, -1) for part in dialogs for node in walk(part)
+                       if node.getRole() == pyatspi.ROLE_TEXT)
 
-    def can_highlight(self):
-        try:
-            # The strip over the page has this button too, hidden until something is selected there.
-            save = next((save for part in self.review() if (save := named(part, say("preview-highlight")))), None)
-            return save and save.getState().contains(pyatspi.STATE_SENSITIVE)
-        except GLib.Error:
-            return None
-
-    def select_text(self):
-        text = next(node for part in self.review() for node in walk(part)
-                    if node.getRole() == pyatspi.ROLE_TEXT and node.queryText().characterCount)
-        # In a dialog GTK gives these a little off, so aim for the middle.
-        box = text.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
-        output("xdotool", "mousemove", "--window", output("xdotool", "getactivewindow"),
-               str(box.x + box.width // 2), str(box.y + box.height // 2), "click", "1")
-        key("ctrl+a")
+        wait(shown, f"Page Text did not say {words}")
 
     def leave_reader(self):
         key("Escape")
@@ -1282,7 +1249,7 @@ class LibraryPage:
         wait(lambda: not self.reader(), "the Reader did not close")
 
     def tool(self, name):
-        self.press(name)
+        self.menu(say("picker-native-main-menu"), name)
 
     def to_library(self):
         self.reopen()
@@ -1311,6 +1278,8 @@ class LibraryPage:
             return False
 
     def take(self, name):
+        if name == say("choice-library-file"):
+            return take_way(self.frame, name)
         click(self.frame, name)
         if name == say("picker-commands"):  # GTK holds a button pressed this way down for a moment first.
             wait(lambda: named(self.frame, say("palette-search-actions")), "Commands did not open")
@@ -1401,7 +1370,7 @@ def first_run(binary, look):
 
                 welcome = welcome_frame()
                 look()
-                assert named(welcome, say("home-my-library")), "Welcome did not show the library in use"
+                assert named(welcome, say("settings-welcome-library-none")), "Welcome did not say that nothing is chosen"
                 wait(lambda: named(welcome, say("choice-library-file")), "Welcome did not offer a library file")
                 click(welcome, say("onboarding-card-close"))
                 wait(lambda: not welcome.getState().contains(pyatspi.STATE_SHOWING), "Welcome did not close")
@@ -1521,7 +1490,7 @@ def zotero_first(binary, look):
                 offered = [plain(node.name) for node in walk(welcome) if node.getRole() == pyatspi.ROLE_LIST_ITEM]
                 choices = [name for name in offered if name in (use, opened.name, opened.stem, say("choice-library-file"))]
                 assert len(choices) == 3 and choices[0] == use, f"Zotero did not come first: {offered}"
-                assert named(welcome, say("home-my-library")), "a library was chosen without asking"
+                assert named(welcome, say("settings-welcome-library-none")), "a library was chosen without asking"
                 look()
                 click(welcome, say("onboarding-card-close"))
                 wait(lambda: not welcome.getState().contains(pyatspi.STATE_SHOWING), "Welcome did not close")
@@ -1529,7 +1498,7 @@ def zotero_first(binary, look):
                 settings = settings_page(desktop, app_id, environment, "settings-libraries")
                 click(settings, say("picker-choose-library-menu"))
                 wait(lambda: named(desktop, say("picker-native-choose-title")), "Settings did not offer the choices")
-                click(desktop, use)
+                take_way(settings, use)
                 wait(lambda: any(plain(node.name).startswith("Zotero ·") and node.getState().contains(pyatspi.STATE_SHOWING)
                                  for node in walk(settings)), "Settings did not show Zotero as the library in use")
                 assert database.read_bytes() == before, "choosing Zotero changed its library"

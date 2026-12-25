@@ -53,6 +53,10 @@ fn gaps([mac, windows, gnome]: [&str; 3]) -> BTreeSet<String> {
     for (system, _, label) in SYSTEMS {
         let (_, unrun) = missing.iter().find(|(of, _)| *of == system).unwrap();
         for command in keys::COMMANDS {
+            // A command no system offers rests; it is no gap between them.
+            if SYSTEMS.iter().all(|&(of, ..)| !keys::available(command, of)) {
+                continue;
+            }
             let item = name(command);
             if (!keys::available(command, system) || unrun.contains(&command))
                 && !not_applicable(label, "picker", &item)
@@ -210,6 +214,8 @@ fn named_non_copy(path: &str, before: &str, text: &str) -> bool {
         "plugins/word/mac.mjs" => &["Microsoft Word"],
         // The app's name before a title the catalogue gives.
         "plugins/libreoffice/extension/python/ibis.py" => &["Ibis: {title}…"],
+        // Automation ids of two menus, whose titles the catalogue gives.
+        "native/windows/IbisPicker/IbisWindow.Browse.cs" => &["LibraryExport", "LibraryStyle"],
         // Fixed archive paths from service/share.rs, as in the Mac's HomeStore.
         "native/windows/IbisPicker/IbisWindow.References.cs" => &["Reading list.html", "Reading list.txt"],
         // A protocol invariant in the copy-only path, never a UI label.

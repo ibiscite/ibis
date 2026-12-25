@@ -16,35 +16,22 @@ public partial class App : Application
 
     internal void Quit() => picker?.Close();
 
-    internal void Notify(bool sync)
+    internal void Notify()
     {
         try
         {
             if (notifications is { } manager)
-                SettingsUpdates.Notify(manager, sync);
+                SettingsUpdates.Notify(manager);
         }
         catch (Exception error) when (SettingsUpdates.NotificationUnavailable(error))
         {
-            // The in-app review remains available if alerts are denied.
+            // Settings still shows the update if alerts are denied.
         }
     }
 
-    internal async Task ClearSyncAlert()
-    {
-        try
-        {
-            if (notifications is { } manager)
-                await manager.RemoveByTagAsync("sync");
-        }
-        catch (Exception error) when (SettingsUpdates.NotificationUnavailable(error))
-        {
-        }
-    }
-
-    internal static Action? Destination(string argument, Action updates, Action sync) => argument switch
+    internal static Action? Destination(string argument, Action updates) => argument switch
     {
         "action=updates" => updates,
-        "action=sync" => sync,
         _ => null,
     };
 
@@ -52,7 +39,7 @@ public partial class App : Application
     {
         void Invoked(AppNotificationManager sender, AppNotificationActivatedEventArgs args)
         {
-            if (Destination(args.Argument, window.ShowUpdateSettings, window.ShowSyncSettings) is { } open)
+            if (Destination(args.Argument, window.ShowUpdateSettings) is { } open)
                 dispatcher.TryEnqueue(() => { if (picker is not null) open(); });
         }
 
@@ -85,7 +72,7 @@ public partial class App : Application
             var activation = AppInstance.GetCurrent().GetActivatedEventArgs();
             return activation.Kind == ExtendedActivationKind.AppNotification
                 && activation.Data is AppNotificationActivatedEventArgs args
-                ? Destination(args.Argument, window.ShowUpdateSettings, window.ShowSyncSettings) : null;
+                ? Destination(args.Argument, window.ShowUpdateSettings) : null;
         }
         catch (Exception error) when (SettingsUpdates.NotificationUnavailable(error))
         {
@@ -281,11 +268,9 @@ public partial class App : Application
 #endif
         UseAccent(Accent.System);
         picker = new PickerWindow();
+        WordPane.StartServer();  // Where Word was never set up, it says so and ends.
         if (!WindowsLoginItem.TestProfile)
-        {
-            WordPane.StartServer();
             _ = GoogleDocs.ServeAsync();
-        }
         void Dispatch(PickerLaunch? request)
         {
             if (picker is not { } window) return;

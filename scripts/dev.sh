@@ -207,7 +207,7 @@ case "$system:$command" in
   windows:shots) out=${1:-.local/shots/windows}; shift || true
     exec python native/windows/qualification/shots.py "$windows_app" "$out" ${1:+--only "$@"} ;;
   windows:try)
-    exec "$PYTHON" -B native/windows/qualification/check-home.py "$windows_app" --try "$(cygpath -w "$BASH")" "$@" ;;
+    exec "$PYTHON" -B scripts/kept_clipboard.py "$PYTHON" -B native/windows/qualification/check-home.py "$windows_app" --try "$(cygpath -w "$BASH")" "$@" ;;
   windows:check)
     bash scripts/dev.sh build
     dotnet run --project native/windows/ContractTests

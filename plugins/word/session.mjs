@@ -175,13 +175,15 @@ export function pickerSession(opening, call, unavailable, { follow, suggestions 
     opened = null;
     session = crypto.randomUUID();
   }
+  // Ibis stopped, or its answer broke off. The browser's own words for that help nobody.
+  const stopped = (cause) => { throw new Error(unavailable, { cause }); };
   async function listen(signal) {
-    const response = await follow(session, signal);
+    const response = await follow(session, signal).catch(stopped);
     if (!response.ok || !response.body) throw Error(unavailable);
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     let pending = "", sequence = 0, epoch;
     while (!signal.aborted) {
-      const { value, done } = await reader.read();
+      const { value, done } = await reader.read().catch(stopped);
       if (done) throw Error(unavailable);
       pending += value;
       let end;

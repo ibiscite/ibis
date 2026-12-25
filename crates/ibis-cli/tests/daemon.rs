@@ -3074,33 +3074,37 @@ fn intake_job(engine: &mut PrivateEngine, frames: &mut Vec<Value>, work: Value) 
     }
 }
 
-/// An engine whose Library is in a folder this test can read too.
-fn intake_engine(home: &Home) -> PrivateEngine {
-    let config = home.config();
-    std::fs::create_dir_all(&config).unwrap();
-    PrivateEngine::spawn(home.command().env("IBIS_CONFIG_DIR", config).arg("__picker_stdio"))
-}
-
-/// The bytes of the PDF that Open shows for a reference.
-fn opened(home: &Home, engine: &mut PrivateEngine, item: &Value) -> Vec<u8> {
-    let open = json!({"action":"open-reference","item":item});
-    assert_eq!(intake_job(engine, &mut vec![], open)["outcome"], "read");
-    // Only the folder counts: the Library is kept beside these settings.
-    let settings = home.config().join("settings.json");
-    let item = serde_json::from_value(item.clone()).unwrap();
-    let (path, _) = ibis_engine::library::store::LocalLibrary::saved_pdf(&settings, &item, None, &Default::default())
-        .unwrap()
-        .unwrap();
-    std::fs::read(path).unwrap()
+/// An engine that has `library` chosen, as its windows leave it.
+fn intake_engine(home: &Home, library: &Path) -> PrivateEngine {
+    let mut engine = PrivateEngine::start(home);
+    let chosen = json!({"operation":"choose-file","file":library});
+    engine.call("settings/change", chosen);
+    engine
 }
 
 fn intake_change(change: Value) -> Value {
     json!({"action":"library-change","change":change})
 }
 
+fn read_intake(paths: Value, text: &str) -> Value {
+    intake_change(json!({"action":"read-intake","paths":paths,"text":text}))
+}
+
+/// Save everything the review starts with ticked, as pressing Save at once does.
+fn save_ticked(review: &Value) -> Value {
+    let rows = review["review"]["rows"].as_array().unwrap().iter().enumerate();
+    let picks: Vec<usize> = rows
+        .filter(|(_, row)| row["state"] == "selected")
+        .map(|(index, _)| index)
+        .collect();
+    intake_change(json!({"action":"save-intake","revision":review["review"]["revision"],"picks":picks}))
+}
+
 #[test]
-fn intake_reviews_one_folder_keeps_copies_and_undoes_the_batch() {
+fn a_folder_is_reviewed_added_to_the_chosen_file_and_taken_out_by_undo() {
     let home = Home::new();
+    let library = home.library();
+    let before = std::fs::read_to_string(&library).unwrap();
     let folder = home.0.path().join("invented intake");
     std::fs::create_dir(&folder).unwrap();
     let paper = |title: &str| {
@@ -3112,145 +3116,58 @@ fn intake_reviews_one_folder_keeps_copies_and_undoes_the_batch() {
     std::fs::write(&lake, paper("Lake")).unwrap();
     std::fs::write(folder.join("bad.pdf"), b"%PDF-1.4\nBroken").unwrap();
     std::fs::write(folder.join("data.bib"), "@book{river,title={River},file={river.pdf}}").unwrap();
-    let mut engine = intake_engine(&home);
+    let mut engine = intake_engine(&home, &library);
     let mut transcript = shell_turn(&mut engine, "changes/subscribe", json!({}));
-    let read = intake_change(json!({"action":"read-intake","paths":[folder],"text":""}));
-    let review = intake_job(&mut engine, &mut transcript, read);
-    let rows = review["review"]["rows"].as_array().unwrap();
-    assert_eq!(rows.len(), 3, "{review}");
-    let picks = rows
-        .iter()
-        .enumerate()
-        .filter(|(_, row)| row["state"] == "selected")
-        .map(|(index, _)| json!({"index":index}))
-        .collect::<Vec<_>>();
-    assert_eq!(picks.len(), 2, "{review}");
-    let save = |review: &Value| {
-        intake_change(json!({"action":"save-intake","revision":review["review"]["revision"],"picks":picks}))
-    };
+    let review = intake_job(&mut engine, &mut transcript, read_intake(json!([folder]), ""));
+    assert_eq!(review["review"]["rows"].as_array().unwrap().len(), 3, "{review}");
+    assert_eq!(
+        std::fs::read_to_string(&library).unwrap(),
+        before,
+        "a review writes nothing"
+    );
     std::fs::write(&lake, paper("Lake revised")).unwrap();
-    let refreshed = intake_job(&mut engine, &mut transcript, save(&review));
+    let refreshed = intake_job(&mut engine, &mut transcript, save_ticked(&review));
     assert!(refreshed["review"]["message"].is_string(), "{refreshed}");
-    let saved = intake_job(&mut engine, &mut transcript, save(&refreshed));
+    let saved = intake_job(&mut engine, &mut transcript, save_ticked(&refreshed));
     assert!(saved["message"].as_str().unwrap().contains('2'), "{saved}");
-    engine.close();
-    let papers =
-        [("River", &river), ("Lake revised", &lake)].map(|(title, file)| (title, std::fs::read(file).unwrap()));
+    // The person's own files can go: the library has its copies.
     std::fs::remove_dir_all(&folder).unwrap();
-    let mut engine = intake_engine(&home);
-    let mut transcript = shell_turn(&mut engine, "changes/subscribe", json!({}));
-    let query = json!({"language":"en-US","query":{"query":"","trash":false,"offset":0,"pdf":"with"}});
+
+    engine.call("home/overview", json!({"language":"en-US"}));
+    let query = json!({"language":"en-US","query":{"query":"","offset":0,"pdf":"with"}});
     let page = engine.call("home/browse", query.clone());
     assert_eq!(page["total"], 2, "{page}");
-    for row in page["rows"].as_array().unwrap() {
-        let paper = papers.iter().find(|(title, _)| row["title"] == *title).unwrap();
-        assert_eq!(opened(&home, &mut engine, &row["item"]), paper.1, "{row}");
-    }
-    let undo = library_undo(&mut engine)["change"].clone();
+    let mut titles: Vec<_> = page["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| &row["title"])
+        .collect();
+    titles.sort_by_key(ToString::to_string);
+    assert_eq!(titles, ["Lake revised", "River"]);
+    let undo = page["undo"]["change"].clone();
     intake_job(
         &mut engine,
         &mut transcript,
         intake_change(json!({"action":"undo","change":undo})),
     );
+    engine.call("home/overview", json!({"language":"en-US"}));
     assert_eq!(engine.call("home/browse", query)["total"], 0);
-    engine.close();
-}
-
-/// What the Library page offers to take back.
-fn library_undo(engine: &mut PrivateEngine) -> Value {
-    let query = json!({"query":"","offset":0,"trash":false});
-    engine.call("home/browse", json!({"language":"en-US","query":query}))["undo"].clone()
-}
-
-#[test]
-fn intake_replacement_assigns_a_new_id_preference_and_unlink_are_reversible() {
-    let home = Home::new();
-    let mut engine = intake_engine(&home);
-    let mut frames = shell_turn(&mut engine, "changes/subscribe", json!({}));
-    let pdf = home.0.path().join("first.pdf");
-    let another = home.0.path().join("second.pdf");
-    let bytes =
-        |title: &str| ibis_sources::pdf::invented::invented_pdf_with_details(&["Invented"], &[("Title", title)], None);
-    std::fs::write(&pdf, bytes("First")).unwrap();
-    std::fs::write(&another, bytes("Second")).unwrap();
-    let mut change = |engine: &mut PrivateEngine, change| intake_job(engine, &mut frames, intake_change(change));
-    let install = |engine: &mut PrivateEngine, path: &Path, target: Value| {
-        let mut transcript = vec![];
-        let review = intake_job(
-            engine,
-            &mut transcript,
-            intake_change(json!({"action":"read-intake","paths":[path],"text":"","target":target})),
-        );
-        intake_job(
-            engine,
-            &mut transcript,
-            intake_change(
-                json!({"action":"save-intake","revision":review["review"]["revision"],"picks":[{"index":0}]}),
-            ),
-        )
-    };
-    let item = install(&mut engine, &pdf, Value::Null)["item"].clone();
-    let actions = |engine: &mut PrivateEngine| {
-        engine.call(
-            "home/browse",
-            json!({"language":"en-US","query":{"query":"","offset":0,"trash":false,"selected":item}}),
-        )["selected"]["pdf_actions"]
-            .clone()
-    };
-    let attach = actions(&mut engine)[0]["target"].clone();
-    assert_eq!(install(&mut engine, &another, attach)["item"], item);
-    let target = |engine: &mut PrivateEngine, operation: &str| {
-        actions(engine)
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|a| a["operation"] == operation && a["label"].as_str().unwrap().contains("second.pdf"))
-            .unwrap()["target"]
-            .clone()
-    };
-    assert!(
-        library_undo(&mut engine)["label"]
-            .as_str()
-            .unwrap()
-            .contains("Attach PDF")
-    );
-    let file = target(&mut engine, "prefer");
-    change(&mut engine, json!({"action":"prefer-pdf","file":file}));
-    // The same choice made again is another change, so a page that still shows the first cannot undo it.
-    let shown = library_undo(&mut engine)["change"].clone();
-    change(&mut engine, json!({"action":"undo","change":shown}));
-    change(&mut engine, json!({"action":"prefer-pdf","file":file}));
-    assert_ne!(library_undo(&mut engine)["change"], shown);
-    assert_eq!(opened(&home, &mut engine, &item), bytes("Second"));
-    std::fs::write(&another, bytes("Replacement")).unwrap();
-    assert_eq!(install(&mut engine, &another, file.clone())["item"], item);
-    assert!(
-        library_undo(&mut engine)["label"]
-            .as_str()
-            .unwrap()
-            .contains("Replace PDF")
-    );
-    let new = target(&mut engine, "unlink");
-    assert_ne!(file["item"], new["item"]);
-    assert_eq!(opened(&home, &mut engine, &item), bytes("Replacement"));
-    change(&mut engine, json!({"action":"unlink-pdf","file":new}));
-    assert_eq!(opened(&home, &mut engine, &item), bytes("First"));
-    let undo = library_undo(&mut engine)["change"].clone();
-    change(&mut engine, json!({"action":"undo","change":undo}));
-    assert_eq!(opened(&home, &mut engine, &item), bytes("Replacement"));
+    assert_eq!(std::fs::read_to_string(&library).unwrap(), before);
     engine.close();
 }
 
 #[test]
-fn intake_ignores_the_doi_of_a_cited_work_and_never_attaches_a_paper_twice() {
+fn intake_ignores_the_doi_of_a_cited_work_and_never_adds_a_paper_twice() {
     let home = Home::new();
-    let mut engine = intake_engine(&home);
+    let mut engine = intake_engine(&home, &home.library());
     engine.call(
         "settings/change",
         json!({"operation":"set","key":"online_actions","value":false}),
     );
     let mut frames = shell_turn(&mut engine, "changes/subscribe", json!({}));
-    let mut run = |engine: &mut PrivateEngine, change| intake_job(engine, &mut frames, intake_change(change));
+    let mut run = |change| intake_job(&mut engine, &mut frames, change);
+    let state = |review: &Value, row: usize| review["review"]["rows"][row]["state"].clone();
     let paper = home.0.path().join("harbor.pdf");
     std::fs::write(
         &paper,
@@ -3261,76 +3178,38 @@ fn intake_ignores_the_doi_of_a_cited_work_and_never_attaches_a_paper_twice() {
         ),
     )
     .unwrap();
-    let read = |paths: Value, text: &str| json!({"action":"read-intake","paths":paths,"text":text});
-    let save = |review: &Value, pick: Value| json!({"action":"save-intake","revision":review["review"]["revision"],"picks":[pick]});
 
     let cited = "@book{cited,title={A different invented work},doi={10.5555/cited.work}}";
-    let review = run(&mut engine, read(json!([]), cited));
-    run(&mut engine, save(&review, json!({"index":0})));
-    let review = run(&mut engine, read(json!([paper]), ""));
-    assert_eq!(review["review"]["rows"][0]["state"], "selected", "{review}");
-    let item = run(&mut engine, save(&review, json!({"index":0})))["item"].clone();
-
-    let review = run(&mut engine, read(json!([paper]), ""));
-    // Already here with this very file: nothing to add.
-    assert_eq!(review["review"]["rows"][0]["state"], "available", "{review}");
-    assert_eq!(review["review"]["rows"][0]["choices"][0]["choice"], "both", "{review}");
-    // Nor can the same file be attached to it again by hand.
-    let query = json!({"language":"en-US","query":{"query":"","offset":0,"trash":false,"selected":item}});
-    let attach = engine.call("home/browse", query)["selected"]["pdf_actions"][0]["target"].clone();
-    let direct = json!({"action":"read-intake","paths":[paper],"text":"","target":attach});
-    let review = run(&mut engine, direct);
-    assert_eq!(review["review"]["rows"][0]["state"], "unreadable", "{review}");
-
-    // Two chapters in one book's PDF are two works, each with the file.
-    let book = home.0.path().join("book.bib");
-    std::fs::write(
-        &book,
-        "@incollection{one,title={Invented reeds},file={harbor.pdf}}\n\
-         @incollection{two,title={Invented rushes},file={harbor.pdf}}",
-    )
-    .unwrap();
-    let review = run(&mut engine, read(json!([book]), ""));
-    let states = review["review"]["rows"].as_array().unwrap().iter();
-    assert_eq!(
-        states.map(|row| &row["state"]).collect::<Vec<_>>(),
-        ["selected", "selected"],
-        "{review}"
-    );
+    let review = run(read_intake(json!([]), cited));
+    run(save_ticked(&review));
+    let review = run(read_intake(json!([paper]), ""));
+    assert_eq!(state(&review, 0), "selected", "{review}");
+    run(save_ticked(&review));
+    // Here already with this very title: nothing is ticked for the person.
+    let review = run(read_intake(json!([paper]), ""));
+    assert_ne!(state(&review, 0), "selected", "{review}");
 
     // The name of a PDF that states no title is shown, but says nothing about
-    // which paper it is. The same file again is known by its contents.
+    // which paper it is.
     let unnamed = home.0.path().join("Invented harbors.pdf");
     let pdf = ibis_sources::pdf::invented::invented_pdf_with_details(&["Another text"], &[], None);
     std::fs::write(&unnamed, pdf).unwrap();
-    let review = run(&mut engine, read(json!([unnamed]), ""));
-    let row = &review["review"]["rows"][0];
-    assert_eq!(row["title"], "Invented harbors", "{review}");
-    assert_eq!(row["state"], "selected", "{review}");
-    assert_eq!(row["choices"], json!([]), "{review}");
-    run(&mut engine, save(&review, json!({"index":0})));
-    let review = run(&mut engine, read(json!([unnamed]), ""));
-    assert_eq!(review["review"]["rows"][0]["state"], "available", "{review}");
-    let both = save(&review, json!({"index":0,"choice":"both"}));
-    assert_eq!(run(&mut engine, both)["review"], Value::Null, "saved, not asked again");
+    let review = run(read_intake(json!([unnamed]), ""));
+    assert_eq!(review["review"]["rows"][0]["title"], "Invented harbors", "{review}");
+    assert_eq!(state(&review, 0), "selected", "{review}");
 
     // Two papers that fit one saved reference: only a person knows which it is.
     let vague = "@article{vague,title={Invented tides},author={Reed, Ana},year={2026}}";
-    let review = run(&mut engine, read(json!([]), vague));
-    run(&mut engine, save(&review, json!({"index":0})));
+    let review = run(read_intake(json!([]), vague));
+    run(save_ticked(&review));
     let two = "@article{a,title={Invented tides},author={Reed, Ana},year={2026},doi={10.5555/tides.one}}\n\
                @article{b,title={Invented tides},author={Reed, Ana},year={2026},doi={10.5555/tides.two}}";
-    let review = run(&mut engine, read(json!([]), two));
-    let states = review["review"]["rows"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|row| &row["state"]);
-    assert_eq!(states.collect::<Vec<_>>(), ["available", "available"], "{review}");
-
-    let bytes = std::fs::read(&paper).unwrap();
-    std::fs::remove_file(&paper).unwrap();
-    assert_eq!(opened(&home, &mut engine, &item), bytes);
+    let review = run(read_intake(json!([]), two));
+    assert_eq!(
+        [state(&review, 0), state(&review, 1)],
+        ["available", "available"],
+        "{review}"
+    );
     engine.close();
 }
 
@@ -3819,21 +3698,21 @@ fn shell_replies_are_captured_for_the_shells() {
         engine,
         "home/browse",
         json!({"language":"en-US","select_all":true,
-        "query":{"query":"lantern","trash":false,"offset":0}}),
+        "query":{"query":"lantern","offset":0}}),
     );
     let page = reply(&browse);
     assert_eq!(page["result"]["total"], 1, "{page}");
-    let selected = &page["result"]["selection"][0]["item"];
+    let selected = &page["result"]["selection"][0];
     assert_eq!(*selected, page["result"]["rows"][0]["item"]);
     window.extend(browse);
-    let record = shell_turn(engine, "home/record", json!({"language":"en-US", "item":selected}));
-    assert_eq!(reply(&record)["result"]["original"]["item"], *selected);
+    let record = shell_turn(engine, "home/record", json!({"language":"en-US"}));
+    assert!(reply(&record)["result"]["fields"].is_array(), "{}", reply(&record));
     window.extend(record);
     window.extend(shell_turn(
         engine,
         "home/browse",
         json!({"language":"en-US",
-        "query":{"query":"","trash":false,"offset":0,"selected":selected}}),
+        "query":{"query":"","offset":0,"selected":selected}}),
     ));
     let mut window_engine = PrivateEngine::start(&home);
     let subscription = shell_turn(&mut window_engine, "changes/subscribe", json!({}));
@@ -3871,18 +3750,10 @@ fn shell_replies_are_captured_for_the_shells() {
     let proposal = intake_job(
         &mut window_engine,
         &mut window,
-        intake_change(json!({
-            "action":"read-intake","paths":[],"text":"@book{reed,title={Invented Reed}}"
-        })),
+        read_intake(json!([]), "@book{reed,title={Invented Reed}}"),
     );
     assert_eq!(proposal["review"]["rows"][0]["state"], "selected", "{proposal}");
-    let saved = intake_job(
-        &mut window_engine,
-        &mut window,
-        intake_change(json!({
-            "action":"save-intake","revision":proposal["review"]["revision"],"picks":[{"index":0}]
-        })),
-    );
+    let saved = intake_job(&mut window_engine, &mut window, save_ticked(&proposal));
     assert_eq!(saved["outcome"], "library-changed");
     window_engine.close();
     transcripts.push(("home-model.document", window));
@@ -4554,12 +4425,12 @@ fn the_diagnostics_report_keeps_refusals_and_never_library_text() {
 
     let result = &report["result"];
     assert_eq!(result["engine"], "private", "{report}");
-    // The chosen file, and Ibis's own library that it is linked into.
+    // The chosen file, and nothing of Ibis's own.
     let kinds = result["sources"].as_array().unwrap().iter().map(|source| {
         assert_eq!(source["references"], 1, "{report}");
         source["kind"].as_str().unwrap()
     });
-    assert_eq!(kinds.collect::<Vec<_>>(), ["snapshot", "file"], "{report}");
+    assert_eq!(kinds.collect::<Vec<_>>(), ["file"], "{report}");
     assert_eq!(result["problems"][0]["method"], "picker/forms", "{report}");
     assert_ne!(result["problems"][0]["code"], "cancelled", "{report}");
     let raw = report.to_string();
@@ -5034,16 +4905,16 @@ fn a_broken_reply_closes_the_relay_without_replaying_a_change() {
 }
 
 #[test]
-fn welcome_and_picker_agree_on_the_default_library() {
+fn welcome_and_picker_agree_that_nothing_is_chosen_yet() {
     let home = Home::new();
     let mut shell = PrivateEngine::start(&home);
     let settings = shell.call("settings/read", json!({"operation":"read"}));
     let opened = shell.call("library/open", json!({"language":"en-US"}));
     assert_eq!(settings["first_run"], true);
     assert_eq!(opened["first_run"], settings["first_run"]);
-    assert_eq!(opened["libraries"][0]["name"], "Ibis Library");
-    assert_eq!(opened["libraries"][0]["condition"], "ready");
-    assert_eq!(settings["tray_library"]["summary"], opened["libraries"][0]["name"]);
+    // Nothing is chosen for the person.
+    assert_eq!(opened["libraries"], json!([]));
+    assert_eq!(settings["tray_library"]["summary"], "No library chosen");
     let file = home.library();
     let chosen = shell.call("settings/change", json!({"operation":"choose-file","file":file}));
     assert_eq!(chosen["first_run"], false);
@@ -7052,23 +6923,17 @@ fn a_pdf_picked_through_a_link_is_the_real_file() {
 fn the_reader_knows_a_reference_that_was_added_while_the_picker_was_open() {
     let home = Home::new();
     let library = home.library();
-    let mut engine = intake_engine(&home);
+    let mut engine = intake_engine(&home, &library);
     let mut frames = shell_turn(&mut engine, "changes/subscribe", json!({}));
-    let mut picker = intake_engine(&home);
-    picker.call("library/open", json!({"language":"en-US","file":library}));
+    let mut picker = PrivateEngine::start(&home);
+    picker.call("library/open", json!({"language":"en-US"}));
     picker.call("changes/subscribe", json!({}));
-    let text = "@book{reed,title={Invented Reed}}";
     let review = intake_job(
         &mut engine,
         &mut frames,
-        intake_change(json!({"action":"read-intake","paths":[],"text":text})),
+        read_intake(json!([]), "@book{reed,title={Invented Reed}}"),
     );
-    let mut save = |engine: &mut PrivateEngine, review: Value| {
-        let picks = json!([{"index":0}]);
-        let save = json!({"action":"save-intake","revision":review["review"]["revision"],"picks":picks});
-        intake_job(engine, &mut frames, intake_change(save))["item"].clone()
-    };
-    let item = save(&mut engine, review);
+    let item = intake_job(&mut engine, &mut frames, save_ticked(&review))["item"].clone();
     assert!(item.is_object(), "{item}");
     let open = |picker: &mut PrivateEngine| {
         let open = json!({"target":{"kind":"item","item":{"by":"id","value":item}}});
@@ -7082,19 +6947,15 @@ fn the_reader_knows_a_reference_that_was_added_while_the_picker_was_open() {
     };
     let answer = open(&mut picker);
     assert_eq!(answer["no_pdf"], true, "{answer}");
-    // Opened again, the picker has the reference. Then the Library gets its PDF.
-    let opened = picker.call("library/open", json!({"language":"en-US"}));
-    assert_eq!(opened["libraries"][0]["name"], "Ibis Library");
+    // Opened again, the picker has the reference. Then the file names a PDF for it.
+    picker.call("library/open", json!({"language":"en-US"}));
     assert_eq!(open(&mut picker)["no_pdf"], true);
-    let pdf = home.0.path().join("reed.pdf");
     let bytes = ibis_sources::pdf::invented::invented_pdf_with_details(&["Invented"], &[("Title", "Reed")], None);
-    std::fs::write(&pdf, bytes).unwrap();
-    let query = json!({"query":"","offset":0,"trash":false,"selected":item});
-    let shown = engine.call("home/browse", json!({"language":"en-US","query":query}));
-    let target = shown["selected"]["pdf_actions"][0]["target"].clone();
-    let read = json!({"action":"read-intake","paths":[pdf],"text":"","target":target});
-    let review = intake_job(&mut engine, &mut vec![], intake_change(read));
-    assert_eq!(save(&mut engine, review), item);
+    std::fs::write(home.0.path().join("reed.pdf"), bytes).unwrap();
+    let text = std::fs::read_to_string(&library).unwrap();
+    let named = text.replace("@book{reed,", "@book{reed, file={reed.pdf},");
+    assert_ne!(named, text);
+    std::fs::write(&library, named).unwrap();
     let answer = open(&mut picker);
     assert_ne!(answer["no_pdf"], true, "{answer}");
     picker.close();

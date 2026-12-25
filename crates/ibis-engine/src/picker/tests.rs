@@ -2272,7 +2272,8 @@ fn picker_screen_distinguishes_an_empty_library_from_first_run() {
     );
     let empty = state.screen.empty.unwrap();
     assert!(matches!(empty.kind, PickerEmptyKind::NewLibrary));
-    assert!(matches!(empty.primary.unwrap().id, PickerActionId::OpenIbisWindow));
+    assert!(matches!(empty.primary.unwrap().id, PickerActionId::ChooseLibrary));
+    assert!(matches!(state.screen.enter_action, Some(PickerEnterAction::Recovery)));
 
     let practice = act(
         &mut picker,
@@ -2564,7 +2565,8 @@ fn picker_open_names_the_library_and_offers_its_fix() {
         )
     };
     let local = open(None, None);
-    assert!(local.state.screen.search_prompt.is_some());
+    // With nothing chosen there is nothing to search.
+    assert!(local.state.screen.search_prompt.is_none());
     assert!(matches!(
         local.state.screen.empty.unwrap().kind,
         PickerEmptyKind::NewLibrary
@@ -3104,8 +3106,21 @@ fn a_word_receipt_gives_words_own_reason_and_never_advises_fixed_text() {
     };
     use WordRefusal::*;
     let reasons = [
-        Automation, NotInFront, NoDocument, Changed, Selection, Protected, Zotero, Unreadable, Reference, Citation,
-        Locator, Style, TooLarge, Failed,
+        Automation,
+        NotInFront,
+        NoDocument,
+        Changed,
+        Selection,
+        Protected,
+        Zotero,
+        Unreadable,
+        Reference,
+        AnotherWork,
+        Citation,
+        Locator,
+        Style,
+        TooLarge,
+        Failed,
     ];
     for language in Language::ALL {
         let mut said = std::collections::BTreeSet::new();
@@ -3958,6 +3973,7 @@ fn reference_actions_copy_each_export_format_and_open_the_doi() {
 
 #[test]
 fn flagged_rows_name_the_notice_before_a_dead_link_and_open_it() {
+    crate::resting::wake();
     use crate::online::{LinkStatus, UpdateKind, WorkUpdate, status};
     let capture = "https://web.archive.org/web/20250102030405/https://example.org/harbours";
     let (dir, engine) = library(vec![
@@ -4178,8 +4194,7 @@ fn local_suggestions_are_unique_dismissible_and_leave_the_draft_intact() {
 }
 
 #[test]
-fn an_edit_saved_in_the_library_is_what_an_open_picker_finds_and_the_file_keeps_its_words() {
-    use crate::library::store::LocalLibrary;
+fn an_open_picker_finds_what_its_file_says_now() {
     use crate::picker::connection::{Access, Checks, Connection, Histories, Services, Turned};
     use crate::{method::ShellMethod, settings};
     use std::sync::{Arc, mpsc};
@@ -4199,7 +4214,7 @@ fn an_edit_saved_in_the_library_is_what_an_open_picker_finds_and_the_file_keeps_
         .unwrap();
     let (send, loaded) = mpsc::channel();
     let services = Services {
-        engine: &|| Ok(Engine::new()?.without_file_watches()),
+        engine: &|| Engine::new(),
         settings: &|_| owner.clone(),
         histories: &Histories::default(),
         problems: &crate::diagnostics::Problems::default(),
@@ -4233,53 +4248,46 @@ fn an_edit_saved_in_the_library_is_what_an_open_picker_finds_and_the_file_keeps_
     let before = find(&mut picker, "tides");
     assert_eq!(before[0].1, "Invented Tides");
 
-    let mut library = LocalLibrary::open_in(home.path()).unwrap();
-    let edit = |library: &mut LocalLibrary, title: &str| {
-        library.refresh().unwrap();
-        let snapshot = library.engine().snapshot().unwrap();
-        let row = snapshot.get(&before[0].0).unwrap();
-        let mut fields = row.object.as_record().unwrap().csl.clone();
-        fields.insert("title".into(), json!(title));
-        library
-            .edit(&before[0].0, &row.fingerprints.full, fields, None)
-            .unwrap()
-            .published
-            .unwrap();
-    };
-    edit(&mut library, "Lantern Almanac");
-    let after = find(&mut picker, "lantern almanac");
-    assert_eq!(after[0], (before[0].0.clone(), "Lantern Almanac".into()));
-    edit(&mut library, "Harbour Ledger");
-    assert_eq!(find(&mut picker, "harbour ledger")[0].1, "Harbour Ledger");
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), original);
+    // Another program saves the file; the picker looks at it when it opens.
+    for title in ["Lantern Almanac", "Harbour Ledger"] {
+        std::fs::write(&file, original.replace("Invented Tides", title)).unwrap();
+        let start = std::time::Instant::now();
+        while find(&mut picker, title).first() != Some(&(before[0].0.clone(), title.into())) {
+            assert!(start.elapsed().as_secs() < 5, "{title}");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
 }
 
 #[test]
-fn an_older_window_on_ibis_own_library_never_writes_the_kept_bib() {
-    use crate::library::store::LocalLibrary;
+fn an_older_window_never_writes_the_kept_bib() {
     use crate::picker::connection::{Access, Checks, Connection, Histories, Services};
     use crate::{method::ShellMethod, settings};
-    use std::{sync::Arc, time::Duration};
+    use std::{
+        sync::{Arc, mpsc},
+        time::Duration,
+    };
 
     let home = crate::test_support::TestHome::new().unwrap();
     let path = home.path().join("settings.json");
     let owner = Arc::new(settings::Owner::open(path.clone()));
     let kept = crate::kept::accepts(&home.path().join("kept.bib")).unwrap();
+    let file = home.path().join("invented.bib");
     owner
         .change(|saved| {
             saved.device.kept_bib = Some(kept.clone());
+            saved.portable.library = Some(settings::LibrarySetting::Bibtex(file.clone()));
             Ok::<_, settings::SettingsError>(())
         })
         .unwrap();
-    let mut library = LocalLibrary::open_in(home.path()).unwrap();
-    let mut add = |key: &str| {
-        let fields = json!({"type":"book","title":format!("Invented {key}")});
-        let saved = library.add(serde_json::from_value(fields).unwrap(), Some(key), None);
-        saved.unwrap().published.unwrap();
+    let add = |key: &str| {
+        let before = std::fs::read_to_string(&file).unwrap_or_default();
+        std::fs::write(&file, format!("{before}@book{{{key},title={{Invented {key}}}}}\n")).unwrap();
     };
-    let (engine, histories) = (|| Ok(Engine::new()?.without_file_watches()), Histories::default());
+    let (engine, histories) = (|| Engine::new(), Histories::default());
     let (problems, checks) = (crate::diagnostics::Problems::default(), Checks::default());
     let settings = |_| owner.clone();
+    let (send, loaded) = mpsc::channel();
     let window = || {
         let services = Services {
             engine: &engine,
@@ -4288,7 +4296,10 @@ fn an_older_window_on_ibis_own_library_never_writes_the_kept_bib() {
             problems: &problems,
             checks: &checks,
             wake_changes: Arc::new(|| {}),
-            library_changed: Arc::new(|_| {}),
+            library_changed: {
+                let send = send.clone();
+                Arc::new(move |read| send.send(read).unwrap())
+            },
         };
         Connection::new(services, Access::Private { paste: false }, path.clone()).unwrap()
     };
@@ -4305,13 +4316,19 @@ fn an_older_window_on_ibis_own_library_never_writes_the_kept_bib() {
         }
     };
     let open = |window: &mut Connection| call(window, ShellMethod::Open, json!({"language":"en-US"}));
+    let first = |window: &mut Connection| {
+        open(window);
+        let read = loaded.recv_timeout(Duration::from_secs(5)).unwrap();
+        window.complete_library(read).unwrap();
+        open(window);
+    };
 
     add("tides");
     let mut older = window();
-    open(&mut older);
+    first(&mut older);
     holds("tides");
     add("harbour");
-    open(&mut window());
+    first(&mut window());
     holds("harbour");
     let typed = json!(PickerIntent::Type { query: "tides".into() });
     call(&mut older, ShellMethod::Act, typed);
@@ -4319,8 +4336,12 @@ fn an_older_window_on_ibis_own_library_never_writes_the_kept_bib() {
     assert!(read().contains("harbour"), "{}", read());
     // Opened again it shows the newest save, and the file follows.
     add("lantern");
-    open(&mut older);
-    holds("lantern");
+    let start = std::time::Instant::now();
+    while !read().contains("lantern") {
+        assert!(start.elapsed() < Duration::from_secs(5), "{}", read());
+        open(&mut older);
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 #[test]
@@ -4956,4 +4977,305 @@ fn a_locator_starts_at_the_kind_that_suits_the_reference_until_one_is_chosen() {
         );
         assert_eq!(chosen.citation[0].locator_kind, LocatorTerm::Chapter, "{query}");
     }
+}
+
+/// Rows on screen over Word or Writer, their citation not formatted yet.
+fn pending_over(
+    engine: &Engine,
+    app: &str,
+    format: &str,
+    refusal: Option<ibis_core::destination::CopyReason>,
+    query: &str,
+) -> (PickerSession, PickerState) {
+    let mut picker = PickerSession::default();
+    let mut opening = ready_library();
+    opening.target_app = Some(ibis_core::destination::AppId {
+        system: ibis_core::destination::System::Windows,
+        id: app.into(),
+    });
+    opening.presentation.paste_ready = true;
+    picker.open(engine, opening, scope(format), Vec::new(), Language::English, None);
+    picker.set_paste_refusal(refusal, app == "soffice.bin");
+    picker.defer_preview(true);
+    let state = act(&mut picker, engine, json!({"intent":"type","query":query}));
+    assert!(state.screen.preview.is_none() && state.screen.preview_pending);
+    (picker, state)
+}
+
+fn returns_on(engine: &Engine, picker: &mut PickerSession, state: &PickerState) -> PickerState {
+    act(
+        picker,
+        engine,
+        json!({"intent":"enter","shown":state.revision,"seen":state.highlight,"run_action":true}),
+    )
+}
+
+#[test]
+fn a_return_before_the_citation_is_formatted_keeps_what_the_button_will_say() {
+    use ibis_core::contract::picker::DeliveryAction;
+    use ibis_core::contract::picker::DeliveryIntent;
+    use ibis_core::destination::CopyReason;
+    let (_dir, engine) = two_books();
+    for (app, refusal) in [
+        ("soffice.bin", Some(CopyReason::PasteOff)),
+        ("soffice.bin", None),
+        ("winword.exe", None),
+    ] {
+        let (mut picker, pending) = pending_over(&engine, app, "apa", refusal, "lanterns");
+        let said = |state: &PickerState| {
+            (
+                state.screen.delivery_plan.action,
+                state.screen.delivery_plan.title.clone(),
+            )
+        };
+        assert_eq!(
+            said(&pending),
+            (DeliveryAction::Paste, "Insert Editable Citation".into()),
+            "{app}"
+        );
+        let entered = returns_on(&engine, &mut picker, &pending);
+        assert_eq!(said(&entered), said(&pending), "{app}");
+        let intent = entered.deliver.expect(app).intent;
+        assert!(
+            matches!(
+                intent,
+                DeliveryIntent::Return {
+                    shown: DeliveryAction::Paste,
+                    ..
+                }
+            ),
+            "{app}"
+        );
+        assert!(picker.promises_editable(), "{app}: plain text may follow");
+    }
+}
+
+#[test]
+fn a_citation_that_turns_out_plain_is_shown_before_it_goes_anywhere() {
+    use ibis_core::contract::picker::DeliveryAction;
+    use ibis_core::destination::CopyReason;
+    let (_dir, engine) = two_books();
+    for (app, refusal, then) in [
+        ("soffice.bin", Some(CopyReason::PasteOff), DeliveryAction::Copy),
+        ("soffice.bin", None, DeliveryAction::Paste),
+        ("winword.exe", None, DeliveryAction::Paste),
+    ] {
+        let (mut picker, pending) = pending_over(&engine, app, "apa", refusal, "lanterns");
+        // Switched off between the rows and the finished citation.
+        picker.set_choices(
+            &engine,
+            PickerChoices {
+                word_fields: false,
+                ..PickerChoices::default()
+            },
+        );
+        let redrawn = returns_on(&engine, &mut picker, &pending);
+        assert!(redrawn.deliver.is_none(), "{app}");
+        assert_eq!(redrawn.screen.delivery_plan.action, then, "{app}");
+        assert_ne!(redrawn.screen.delivery_plan.title, "Insert Editable Citation", "{app}");
+        assert_eq!(redrawn.screen.preview.as_ref().unwrap().text, "(Vale, 2024)", "{app}");
+        assert!(returns_on(&engine, &mut picker, &redrawn).deliver.is_some(), "{app}");
+    }
+    // A format without fields never promises them.
+    let (_, keys) = pending_over(&engine, "winword.exe", "pandoc", None, "lanterns");
+    assert_ne!(keys.screen.delivery_plan.title, "Insert Editable Citation");
+}
+
+/// A Zotero with `Invented lanterns`, which has no citation key, and `other`,
+/// where a write shows in the next read.
+fn keyless_zotero(
+    fields: serde_json::Value,
+) -> (
+    crate::service::sources::zotero_fixture::Server,
+    tempfile::TempDir,
+    Engine,
+) {
+    let server = crate::service::sources::zotero_fixture::Server::new();
+    *server.added.lock().unwrap() = Some(fields);
+    let kept = server.added.clone();
+    crate::write::serve_zotero(move |line, sent| {
+        let mut item = kept.lock().unwrap();
+        let item = item.as_mut().unwrap();
+        let version = item["version"].as_u64().unwrap_or(2);
+        if line.starts_with("PATCH") {
+            assert!(line.ends_with("/items/SYNTH567"), "{line}");
+            assert_eq!(sent.as_object().unwrap().len(), 1, "only the key is sent: {sent}");
+            item["citationKey"] = sent["citationKey"].clone();
+            item["version"] = json!(version + 1);
+            return (204, version + 1, json!(null));
+        }
+        (200, version, json!({"key":"SYNTH567","version":version,"data":item}))
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let settings = dir.path().join("settings.json");
+    let engine = Engine::with_zotero_port(server.port)
+        .unwrap()
+        .with_online_settings(settings);
+    engine
+        .dispatch(
+            crate::Method::Libraries,
+            &json!({"action":"open-zotero"}),
+            &Default::default(),
+        )
+        .unwrap();
+    (server, dir, engine)
+}
+
+fn invented_lanterns() -> serde_json::Value {
+    json!({"itemType":"book","title":"Invented lanterns","date":"2024",
+        "creators":[{"creatorType":"author","firstName":"Mira","lastName":"Vale"}]})
+}
+
+#[test]
+fn a_format_that_cites_by_key_saves_a_missing_one_in_zotero_only_when_asked() {
+    let (server, _dir, engine) = keyless_zotero(invented_lanterns());
+    let mut picker = session(&engine, "pandoc");
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let notice = state.screen.notice.clone().unwrap();
+    let status = notice.status.unwrap();
+    assert!(status.cause == PickerProblemKind::NoCitationKey);
+    assert!(status.fix == Some(PickerFix::SaveCitationKeys));
+    assert_eq!(
+        notice.text,
+        "\u{201c}\u{2068}Invented lanterns\u{2069}\u{201d} has no citation key. \
+         Save \u{2068}vale2024invented\u{2069} as its key in Zotero?"
+    );
+    assert_eq!(notice.command, Some(PickerActionId::SaveCitationKeys));
+    assert_eq!(notice.action_label.as_deref(), Some("Save in Zotero"));
+    assert!(server.added.lock().unwrap().as_ref().unwrap()["citationKey"].is_null());
+
+    let state = act(&mut picker, &engine, answer(&state));
+    assert_eq!(
+        state.screen.notice.unwrap().text,
+        "Saved in Zotero: \u{2068}vale2024invented\u{2069}"
+    );
+    assert_eq!(
+        server.added.lock().unwrap().as_ref().unwrap()["citationKey"],
+        "vale2024invented"
+    );
+    assert_eq!(state.query, "lanterns");
+    assert_eq!(state.screen.preview.unwrap().text, "[@vale2024invented]");
+}
+
+/// The first time, the button has Zotero ask, and the same button then saves.
+#[test]
+fn zotero_is_asked_for_permission_by_the_button_that_needs_it() {
+    let (server, _dir, engine) = keyless_zotero(invented_lanterns());
+    crate::write::allow_in_zotero(false);
+    let mut picker = session(&engine, "pandoc");
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let state = act(&mut picker, &engine, answer(&state));
+    let again = answer(&state);
+    let notice = state.screen.notice.unwrap();
+    assert!(
+        notice.text.starts_with("Choose Always Allow in Zotero") && notice.text.contains("Save in Zotero"),
+        "{}",
+        notice.text
+    );
+    assert_eq!(notice.command, Some(PickerActionId::SaveCitationKeys));
+    assert!(server.added.lock().unwrap().as_ref().unwrap()["citationKey"].is_null());
+    assert!(crate::write::allow_in_zotero(true), "Zotero was asked");
+
+    let state = act(&mut picker, &engine, again);
+    assert_eq!(state.screen.preview.unwrap().text, "[@vale2024invented]");
+}
+
+/// The edit the message's button carries.
+fn answer(state: &PickerState) -> serde_json::Value {
+    let mut actions = state.screen.actions.iter();
+    let save = actions.find(|action| action.id == PickerActionId::SaveCitationKeys);
+    json!(save.and_then(|action| action.intent.clone()).unwrap())
+}
+
+/// The offer for one work, pressed after `meanwhile` changed something.
+fn press_a_key_offer_after(meanwhile: impl FnOnce(&mut serde_json::Value)) -> (serde_json::Value, bool) {
+    // A style never prints this article's address, as it has pages.
+    let mut article = invented_lanterns();
+    article["itemType"] = json!("journalArticle");
+    article["pages"] = json!("1-9");
+    article["url"] = json!("https://example.org/draft");
+    let (server, _dir, engine) = keyless_zotero(article);
+    let mut picker = session(&engine, "pandoc");
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let pressed = serde_json::from_value(answer(&state)).unwrap();
+    let mut item = server.added.lock().unwrap().clone().unwrap();
+    meanwhile(&mut item);
+    *server.added.lock().unwrap() = Some(item.clone());
+    let said = picker.act(&engine, pressed).ok();
+    let saved = said.and_then(|state| state.screen.notice);
+    let saved = saved.is_some_and(|notice| notice.text.starts_with("Saved"));
+    let now = server.added.lock().unwrap().clone().unwrap();
+    assert_eq!(saved, now != item, "{now}");
+    (now, saved)
+}
+
+#[test]
+fn a_key_added_in_zotero_meanwhile_is_kept() {
+    assert!(press_a_key_offer_after(|_| {}).1);
+    let (item, _) = press_a_key_offer_after(|item| item["citationKey"] = json!("own-key"));
+    assert_eq!(item["citationKey"], "own-key");
+    for extra in [
+        "Citation Key: own",
+        "citation-key: own",
+        "citationKey: own",
+        "Read. {:citation-key: own}",
+    ] {
+        let (item, saved) = press_a_key_offer_after(|item| item["extra"] = json!(extra));
+        assert!(!saved && item["citationKey"].is_null(), "{extra}");
+    }
+}
+
+#[test]
+fn an_offered_key_is_saved_only_for_the_reference_as_it_was() {
+    let title = json!("Invented lanterns of the coast");
+    for (field, now) in [("title", title), ("url", json!("https://example.org/lanterns"))] {
+        assert!(!press_a_key_offer_after(|item| item[field] = now).1, "{field}");
+    }
+}
+
+#[test]
+fn an_offered_key_that_another_reference_took_is_not_saved() {
+    let (server, dir, engine) = keyless_zotero(invented_lanterns());
+    let engine = engine.without_file_watches();
+    let file = dir.path().join("other.bib");
+    std::fs::write(&file, "@book{bridge,title={Imagined bridge}}\n").unwrap();
+    engine.open_file(&file, &Default::default()).unwrap();
+    let mut picker = session(&engine, "pandoc");
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    // Another program saves the file, and Ibis has not read it again yet.
+    std::fs::write(&file, "@book{vale2024invented,title={Imagined bridge}}\n").unwrap();
+    let _ = picker.act(&engine, serde_json::from_value(answer(&state)).unwrap());
+    assert!(server.added.lock().unwrap().as_ref().unwrap()["citationKey"].is_null());
+}
+
+#[test]
+fn an_offered_key_is_not_saved_when_the_library_cannot_be_read_again() {
+    let (server, _dir, engine) = keyless_zotero(invented_lanterns());
+    let mut picker = session(&engine, "pandoc");
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    server.added.lock().unwrap().as_mut().unwrap()["title"] = json!("Paper bridges");
+    server.sharing_off.store(true, std::sync::atomic::Ordering::Relaxed);
+    let _ = picker.act(&engine, serde_json::from_value(answer(&state)).unwrap());
+    assert!(server.added.lock().unwrap().as_ref().unwrap()["citationKey"].is_null());
+}
+
+#[test]
+fn only_the_offer_the_button_showed_is_answered() {
+    let (server, _dir, engine) = keyless_zotero(invented_lanterns());
+    let mut picker = session(&engine, "pandoc");
+    act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let older = json!({"intent":"save-citation-keys","offer":ibis_core::contract::Fingerprint::of_bytes(b"older")});
+    for pressed in [older, json!({"intent":"online","command":"save-citation-keys"})] {
+        assert!(picker.act(&engine, serde_json::from_value(pressed).unwrap()).is_err());
+    }
+    assert!(server.added.lock().unwrap().as_ref().unwrap()["citationKey"].is_null());
+}
+
+#[test]
+fn a_style_never_asks_for_a_citation_key() {
+    let (_server, _dir, engine) = keyless_zotero(invented_lanterns());
+    let mut picker = session(&engine, "apa");
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    assert_eq!(state.screen.preview.unwrap().text, "(Vale, 2024)");
+    assert!(state.screen.notice.is_none_or(|notice| notice.status.is_none()));
 }

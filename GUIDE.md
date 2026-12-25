@@ -24,12 +24,20 @@ Release notes come from the titles.
   `scripts/dev.sh try ROW pass|fail [NOTE]` records what you checked by hand, with the
   commit. Copy the other machines' `.local/try/` here, and `compare` shows one row for each
   check, with a column for each system: pass, part, fail or untried. A step of `try` passes
-  a row only when it does all of it; `scripts/native_check.py` says which.
+  a row only when it does all of it; `scripts/native_check.py` says which. Start any script of
+  your own that cites or copies with `python3 scripts/kept_clipboard.py`: it gives back what the
+  person had copied, also when the script fails.
 - CLI: `cargo run -p ibis -- --help`.
 - Mac: `bash scripts/native-macos.sh build` or `bash scripts/native-macos.sh test`.
 - Windows: `dotnet build native/windows/IbisPicker/IbisPicker.csproj -p:Platform=x64`.
 - Linux: `cargo build --locked --manifest-path native/linux/Cargo.toml`, then
   `xvfb-run -a dbus-run-session -- python3 native/linux/check-picker.py target/debug/ibis-gtk`.
+- The paper test writes one invented paper of 30 citations in the real apps and compares every
+  citation after each step: `native/linux/paper-test.py BUILD OUT --app writer|latex --source bib|zotero`,
+  started like `check-picker.py`,
+  and `native/windows/qualification/paper-test.py APP OUT --source bib|zotero` in Word with its pane.
+  The steps and the comparing are in `scripts/paper.py`, so the
+  Mac or Windows needs only its own `Run.app`: the hands that type, click and save.
 - Website: `node website/build.mjs`.
 
 ## Add or change a feature

@@ -42,7 +42,8 @@ pub struct Demo {
     /// Summons the picker over the document, for those without the shortcut yet.
     pub cite: &'static str,
     pub end: &'static str,
-    pub present: &'static str,
+    /// None while presentation mode rests.
+    pub present: Option<&'static str>,
     pub end_presentation: &'static str,
     pub presenter_notes: &'static str,
     pub replay_scene: &'static str,
@@ -275,7 +276,7 @@ pub fn demo(system: System) -> Demo {
         library: "setup-sample-title",
         cite: "demo-cite",
         end: "demo-end",
-        present: "demo-present",
+        present: crate::resting::offered(crate::resting::Resting::Presentation).then_some("demo-present"),
         end_presentation: "demo-end-presentation",
         presenter_notes: "demo-presenter-notes",
         replay_scene: "demo-replay-scene",
@@ -458,7 +459,6 @@ impl Demo {
             self.library,
             self.cite,
             self.end,
-            self.present,
             self.end_presentation,
             self.presenter_notes,
             self.replay_scene,
@@ -486,6 +486,7 @@ impl Demo {
             self.example_continue,
         ]
         .into_iter()
+        .chain(self.present)
         .chain(
             self.tabs
                 .iter()

@@ -168,18 +168,21 @@ def edit(command, *args):
         say(WORDS["copied"])
 
 
-# The Ibis picker sends a citation here, with the time of its Return, and `ibis`
-# holds what it chose. It belongs in the document that was in front then: with
+# The Ibis picker sends a citation here, with the time of its Return and how many
+# windows LibreOffice had then (0 for unknown), and `ibis` holds what it chose. It belongs in the document that was in front then: with
 # another one there since, it stays unclaimed and the picker keeps it.
 def insert(*args):
     # What the URL names comes last, after anything of LibreOffice's own.
-    token, pressed = args[-2:] if len(args) > 1 else (None, "")
+    token, pressed, windows = args[-3:] if len(args) > 2 else (None, "", "")
     front = watch_front(XSCRIPTCONTEXT.getComponentContext(), writer_document())  # noqa: F821
-    if not (isinstance(token, str) and len(token) == 32 and token.isalnum() and str(pressed).isdecimal()):
+    if not (isinstance(token, str) and len(token) == 32 and token.isalnum() and str(pressed + windows).isdecimal()):
         return
     pressed = int(pressed)
-    # Nobody knows which one was in front before the add-on was there to see it.
-    if front.moved_since(pressed) or front.started >= pressed and len(open_texts()) > 1:
+    # Nobody knows which one was in front before the add-on was there to see it:
+    # with several open, or fewer windows than at Return, it may be another one.
+    now_open = XSCRIPTCONTEXT.getDesktop().getFrames().getCount()  # noqa: F821
+    late = front.started >= pressed
+    if front.moved_since(pressed) or late and (len(open_texts()) > 1 or int(windows) > now_open):
         return
     edit("insert", token)
 

@@ -371,6 +371,9 @@ macro_rules! resolved {
             self.interface_language
                 .as_deref()
                 .and_then(InterfaceLanguage::from_id)
+                .filter(|language| {
+                    ibis_core::contract::Language::from_tag(language.id()).is_none_or(|language| language.offered())
+                })
                 .unwrap_or_default()
         }
     };
@@ -644,28 +647,6 @@ impl Settings {
 /// actions on, and update checks wait to be asked.
 pub use ibis_os::paths::test_profile;
 
-/// An isolated settings profile (including a demo) owns a separate store.
-/// The installed profile always uses private local app data, even when
-/// settings backups travel through a shared folder.
-pub(crate) fn library_root(settings: &Path) -> Result<PathBuf, ibis_core::contract::EngineError> {
-    if ibis_os::paths::settings_file().as_deref() == Some(settings) {
-        return crate::library::store::LocalLibrary::data_root();
-    }
-    Ok(settings
-        .parent()
-        .ok_or(ibis_core::contract::ErrorCode::BadInput)?
-        .to_owned())
-}
-
-pub fn has_saved_records(file: &Path) -> Result<bool, ibis_core::contract::EngineError> {
-    crate::library::store::LocalLibrary::has_records(&library_root(file)?)
-}
-
-/// An unreadable store is not evidence of an empty profile.
-pub(crate) fn first_run(file: &Path, settings: &Settings) -> bool {
-    settings.portable.library.is_none() && has_saved_records(file).is_ok_and(|has_records| !has_records)
-}
-
 fn online_default() -> bool {
     // Unit tests check the real default; their HTTP client refuses every outside host.
     if cfg!(test) {
@@ -713,6 +694,7 @@ impl Portable {
     pub fn online_service(&self, service: ibis_core::contract::settings::OnlineService) -> bool {
         use ibis_core::contract::settings::OnlineService;
         self.online_actions()
+            && crate::resting::service_offered(service)
             && self.online_services().contains(&service)
             && (service != OnlineService::Unpaywall || self.unpaywall_email.is_some())
     }

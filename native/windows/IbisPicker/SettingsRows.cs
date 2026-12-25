@@ -11,7 +11,7 @@ namespace IbisPicker;
 
 /// <summary>Draws declared Settings rows and keeps their controls in sync with engine replies.</summary>
 internal sealed class SettingsRows(Window window, InfoBar status, Action<SettingsRows, SettingsChangeRequest> submit,
-    Action<Window, SettingsRows, string?> chooseFile, Action reloadLibrary, OpeningShortcutHost opening,
+    Action<Window, SettingsRows, SettingsLibrarySourceId> chooseFile, Action reloadLibrary, OpeningShortcutHost opening,
     Action<SettingsRows>? openFile = null)
 {
     internal sealed record RenderedRow(SettingsCard Card, Control? Focus);
@@ -40,6 +40,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     private (Panel Panel, int FoundLimit)? libraryCards;
     private string? shownLibraries;
     private StackPanel? foundPanel;
+    private ContentControl? managerLine;
     private readonly List<(string File, SettingsCard Card, Button Use)> foundRows = [];
     private Action? showRecommended;
     private bool editable;
@@ -48,7 +49,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     private bool choosing;
     private bool libraryRequestPending;
     private bool clearingHistory;
-    private bool chooseFileAfterMenu;
+    private SettingsLibrarySourceId? fileAfterMenu;
     private bool closed;
     private int pendingPreferences;
     private PickerActionId? recording;
@@ -307,7 +308,10 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         if (warning is not null)
             parent.Children.Add(warning);
         if (library)
+        {
             parent.Children.Add(FoundPanel());
+            parent.Children.Add(managerLine = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, IsTabStop = false });
+        }
         return new RenderedRow(card, focus);
     }
 
@@ -651,10 +655,10 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         reload = AddChoice(Text("tryAgain"), reloadLibrary);
         libraryChoices.Closed += (_, _) =>
         {
-            if (!chooseFileAfterMenu)
+            if (fileAfterMenu is not { } source)
                 return;
-            chooseFileAfterMenu = false;
-            window.DispatcherQueue.TryEnqueue(() => chooseFile(window, this, null));
+            fileAfterMenu = null;
+            window.DispatcherQueue.TryEnqueue(() => chooseFile(window, this, source));
         };
         return chooseLibrary;
     }
@@ -683,17 +687,19 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                 AddCard(library.Name, library.FoundIn, Symbol.Library, () => SubmitLibrary(new SettingsChangeRequestChooseFile(library.File)), library.File);
             foreach (var source in offered.Where(source => !source.First))
                 Offer(source);
+            if (saved?.LibrarySources?.Manager is { } manager)
+                panel.Children.Add(ManagerLine(manager));
         }
         foreach (var card in panel.Children.OfType<SettingsCard>())
             card.IsEnabled = connected && editable && !choosing;
 
         void Offer(SettingsLibrarySource source) => AddCard(source.Label, source.Line, source.Id switch
         {
-            SettingsLibrarySourceId.MyLibrary => Symbol.Home,
             SettingsLibrarySourceId.ZoteroWeb => Symbol.World,
             SettingsLibrarySourceId.File => Symbol.OpenFile,
+            SettingsLibrarySourceId.NewFile => Symbol.Add,
             _ => Symbol.Library,
-        }, SourceAction(source.Id, () => chooseFile(window, this, null)));
+        }, SourceAction(source.Id, file => chooseFile(window, this, file)));
 
         void AddCard(string name, string line, Symbol symbol, Action choose, string? file = null)
         {
@@ -708,13 +714,28 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         }
     }
 
-    private Action SourceAction(SettingsLibrarySourceId source, Action pickFile) => source switch
+    private Action SourceAction(SettingsLibrarySourceId source, Action<SettingsLibrarySourceId> pickFile) => source switch
     {
-        SettingsLibrarySourceId.MyLibrary => () => SubmitLibrary(new SettingsChangeRequestUseMyLibrary()),
         SettingsLibrarySourceId.PreviousZotero => () => SubmitLibrary(new SettingsChangeRequestRestoreNightly()),
         SettingsLibrarySourceId.Zotero => () => SubmitLibrary(new SettingsChangeRequestChooseZotero()),
         SettingsLibrarySourceId.ZoteroWeb => () => ZoteroWeb?.Invoke(),
-        SettingsLibrarySourceId.File => pickFile,
+        SettingsLibrarySourceId.File or SettingsLibrarySourceId.NewFile => () => pickFile(source),
+    };
+
+    /// <summary>The quiet line for someone who wants to collect and organize papers.</summary>
+    private static StackPanel ManagerLine(SettingsManagerLine manager) => new()
+    {
+        Margin = new Thickness(0, DesignTokens.GapGroup, 0, 0),
+        Children =
+        {
+            new TextBlock
+            {
+                Text = manager.Line, TextWrapping = TextWrapping.Wrap,
+                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+                Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+            },
+            new HyperlinkButton { Content = manager.Link, NavigateUri = new Uri(manager.Url), Padding = new Thickness(0, DesignTokens.GapTight, 0, DesignTokens.GapTight) },
+        },
     };
 
     /// <summary>One switch over the declared rows, on while each of them is. Off, it names what it would turn on.</summary>
@@ -825,16 +846,27 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         return item;
     }
 
+    /// <summary>What choosing this does, such as the file Ibis adds to a folder of PDFs.</summary>
+    internal static void Describe(MenuFlyoutItem item, SettingsLibrarySource source)
+    {
+        ToolTipService.SetToolTip(item, source.Line);
+        AutomationProperties.SetHelpText(item, source.Line);
+    }
+
     /// <summary>One menu item per way the engine offers, in its order and words.</summary>
     private void ShowSources(SettingsLibrarySources declared)
     {
         sources = declared;
+        if (managerLine is { } manager)
+            manager.Content = ManagerLine(declared.Manager);
         foreach (var item in sourceItems)
             libraryChoices.Items.Remove(item);
         sourceItems.Clear();
         foreach (var source in declared.Sources)
         {
-            sourceItems.Add(AddChoice(source.Label, SourceAction(source.Id, () => chooseFileAfterMenu = true)));
+            var item = AddChoice(source.Label, SourceAction(source.Id, file => fileAfterMenu = file));
+            Describe(item, source);
+            sourceItems.Add(item);
         }
     }
 
@@ -843,7 +875,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         if (!connected)
             reloadLibrary();
         else if (sources is null && reload?.Visibility != Visibility.Visible)
-            chooseFile(window, this, null);
+            chooseFile(window, this, SettingsLibrarySourceId.File);
         else if (chooseLibrary is { } action)
             libraryChoices.ShowAt(action);
     }

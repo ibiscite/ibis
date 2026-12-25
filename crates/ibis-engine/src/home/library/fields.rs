@@ -1,5 +1,4 @@
-//! The Library inspector and editor share this description. Only editable
-//! text crosses back. The record and any extra name parts stay here.
+//! What the Library says about a reference, and the form for a new one.
 use super::*;
 use RecordControl::*;
 use ibis_core::{
@@ -73,7 +72,6 @@ const FIELDS: &[(&str, &str, RecordControl, &[&str])] = &[
     ),
     ("URL", "record-url", Web, &[]),
     ("abstract", "record-abstract", Multiline, &[]),
-    ("note", "home-local-notes", Multiline, &[]),
     (KEY, "local-key", Line, &[]),
 ];
 
@@ -164,27 +162,16 @@ fn names(record: &Record) -> impl Iterator<Item = (RecordRole, &Value)> {
     })
 }
 
-fn person(i: usize, (role, v): (RecordRole, &Value)) -> RecordPerson {
-    let n = Name::from_csl(v);
-    let name = match n.literal {
-        Some(name) => RecordName::Organization { name },
-        None => RecordName::Person {
-            family: n.family.unwrap_or_default(),
-            given: n.given.unwrap_or_default(),
-        },
-    };
-    RecordPerson {
-        origin: Some(i),
-        role,
-        name,
-    }
-}
-
 fn extra(record: &Record) -> BTreeSet<String> {
     let mut kept: BTreeSet<_> = record
         .csl
         .keys()
-        .filter(|id| id.as_str() != "type" && !FIELDS.iter().any(|f| f.0 == *id) && !ROLES.iter().any(|r| r.1 == *id))
+        .filter(|id| {
+            id.as_str() != "type"
+                && !FIELDS.iter().any(|f| f.0 == *id)
+                && *id != "note"
+                && !ROLES.iter().any(|r| r.1 == *id)
+        })
         .cloned()
         .collect();
     for (_, v) in names(record) {
@@ -207,14 +194,10 @@ fn extra(record: &Record) -> BTreeSet<String> {
     kept
 }
 
-pub(super) fn details(
+pub(super) fn details<'a>(
     record: &Record,
     words: Words,
-    objects: &[LibraryObject],
-    review: &merge::Review,
-    sources: &[HomeLibrarySource],
-    links: &[String],
-    listed: &[Attachment],
+    objects: impl Iterator<Item = &'a LibraryObject>,
 ) -> Vec<RecordProperty> {
     let mut rows = vec![];
     let mut push = |label: String, value: String, link: Option<String>| {
@@ -243,10 +226,12 @@ pub(super) fn details(
             }
         }
     }
+    push(
+        words.get("home-local-notes"),
+        strip_markup(&value(record, "note")),
+        None,
+    );
     push(words.get("record-aliases"), record.aliases.join(", "), None);
-    for source in sources.iter().filter(|s| links.contains(&s.id)) {
-        push(words.get("local-origin"), source.name.clone(), None);
-    }
     let file = |a: &Attachment| {
         if !a.title.is_empty() {
             a.title.clone()
@@ -256,17 +241,12 @@ pub(super) fn details(
             a.media_type.clone()
         }
     };
-    for attachment in listed {
-        push(words.get("picker-row-files"), file(attachment), None);
-    }
     for object in objects {
         match object {
-            LibraryObject::Attachment(a)
-                if a.parent.as_ref() == Some(&record.id) && review.resolve(&a.id) == Some(&a.id) =>
-            {
+            LibraryObject::Attachment(a) if a.parent.as_ref() == Some(&record.id) => {
                 push(words.get("picker-row-files"), file(a), None);
             }
-            LibraryObject::Note(n) if n.parent.as_ref() == Some(&record.id) && review.resolve(&n.id) == Some(&n.id) => {
+            LibraryObject::Note(n) if n.parent.as_ref() == Some(&record.id) => {
                 push(words.get("home-local-notes"), n.text.clone(), None);
             }
             _ => {}
@@ -281,99 +261,49 @@ pub(super) fn details(
                 .filter(|url| crate::actions::home::web_link(url)),
         );
     }
-    for key in extra(record) {
-        if let Some(v) = record.csl.get(&key) {
-            push(key, scalar(v), None)
+    // What only a program reads, such as the source's own number, says nothing here.
+    for key in extra(record).into_iter().filter(|key| key != "id") {
+        match record.csl.get(&key) {
+            Some(date @ Value::Object(_)) if key == "accessed" => {
+                push(words.get("record-accessed"), date_text(date), None);
+            }
+            Some(v @ (Value::String(_) | Value::Number(_))) => push(key, scalar(v), None),
+            _ => {}
         }
     }
     rows
 }
 
-impl Browse {
-    pub(crate) fn record(&mut self, request: HomeRecordRequest, settings: &Path) -> Result<RecordForm, EngineError> {
-        let words = Words(request.language);
-        let id = request
-            .draft
-            .as_ref()
-            .and_then(|d| d.original.as_ref().map(|o| &o.item))
-            .or(request.item.as_ref());
-        let Some(id) = id.cloned() else {
-            return Ok(form(words, None, request.draft, None, false));
-        };
-        let (read, cache) = self.snapshot(settings)?;
-        let revisions = Revisions::new(&read, &cache.review, &cache.objects)?;
-        let prior = cache
-            .objects
-            .iter()
-            .filter_map(LibraryObject::as_record)
-            .find(|r| r.id == id);
-        let original = if request.draft.is_none() {
-            Some(HomeLibraryItem {
-                item: id.clone(),
-                revision: revisions.get(&id)?,
-            })
-        } else {
-            None
-        };
-        let mut shown = form(words, prior, request.draft, original, revisions.key_only(&id));
-        if let Some(o) = &shown.original
-            && (cache.review.resolve(&id) != Some(&id) || revisions.get(&id).ok().as_ref() != Some(&o.revision))
-        {
-            shown.problem = Some(words.error(stale_edit()));
-        }
-        Ok(shown)
-    }
+pub(crate) fn record_form(request: HomeRecordRequest) -> RecordForm {
+    form(Words(request.language), request.draft)
 }
 
-pub(super) fn form(
-    words: Words,
-    prior: Option<&Record>,
-    draft: Option<RecordDraft>,
-    original: Option<HomeLibraryItem>,
-    key_only: bool,
-) -> RecordForm {
+pub(super) fn form(words: Words, draft: Option<RecordDraft>) -> RecordForm {
     let word = |id: &str| words.get(id);
-    let saved = prior
-        .map(|r| field(r, "type"))
-        .filter(|t| !t.is_empty())
-        .unwrap_or(DEFAULT_TYPE);
     let RecordDraft {
-        original,
         item_type,
         people,
         values,
     } = draft.unwrap_or_else(|| RecordDraft {
-        original,
-        item_type: saved.into(),
+        item_type: DEFAULT_TYPE.into(),
         values: vec![],
-        people: prior
-            .into_iter()
-            .flat_map(names)
-            .enumerate()
-            .map(|(i, v)| person(i, v))
-            .collect(),
+        people: vec![],
     });
-    let mut types = vec![];
-    for &id in TYPES.iter().chain([&saved, &item_type.as_str()]) {
-        if !types.iter().any(|t: &RecordTypeChoice| t.id == id) {
-            types.push(RecordTypeChoice {
-                id: id.into(),
-                label: type_label(words, id),
-            });
-        }
-    }
+    let types = TYPES
+        .iter()
+        .map(|&id| RecordTypeChoice {
+            id: id.into(),
+            label: type_label(words, id),
+        })
+        .collect();
     let fields = FIELDS
         .iter()
         .map(|&(id, label, control, applies)| {
             let value = values
                 .iter()
                 .find(|v| v.id == id)
-                .map_or_else(|| prior.map_or_else(String::new, |r| value(r, id)), |v| v.value.clone());
-            let visible = prior.is_some_and(|r| r.csl.contains_key(id))
-                || applies.is_empty()
-                || applies.contains(&item_type.as_str())
-                || item_type == "document"
-                || !TYPES.contains(&item_type.as_str());
+                .map_or_else(String::new, |v| v.value.clone());
+            let visible = applies.is_empty() || applies.contains(&item_type.as_str()) || item_type == "document";
             RecordField {
                 id: id.into(),
                 label: word(label),
@@ -384,29 +314,10 @@ pub(super) fn form(
             }
         })
         .collect();
-    let kept = prior
-        .map(|r| {
-            let mut keys = extra(r);
-            if !r.aliases.is_empty() {
-                keys.insert(format!("{} ({})", word("record-aliases"), r.aliases.join(", ")));
-            }
-            keys.extend(r.identifiers.iter().map(|id| id.kind.to_uppercase()));
-            keys
-        })
-        .filter(|keys| !keys.is_empty())
-        .map(|keys| {
-            words.with(
-                "record-kept",
-                &[("fields", &keys.into_iter().collect::<Vec<_>>().join(", "))],
-            )
-        });
-    let editing = original.is_some();
-    let mut form = RecordForm {
-        original,
+    RecordForm {
         item_type,
         types,
         fields,
-        kept,
         problem: None,
         roles: ROLES
             .iter()
@@ -434,100 +345,45 @@ pub(super) fn form(
             remove: word("session-remove"),
             up: word("record-up"),
             down: word("record-down"),
-            save: word(if editing {
-                "record-save"
-            } else {
-                "picker-online-confirm-save"
-            }),
+            save: word("picker-online-confirm-save"),
             cancel: word("home-cancel"),
-            heading: word(if editing {
-                "home-local-edit"
-            } else {
-                "home-add-reference"
-            }),
+            heading: word("home-add-reference"),
         },
-    };
-    // The choices and fields we offer are also the ones we accept on save.
-    if key_only {
-        form.item_type = saved.into();
-        form.types.clear();
-        form.roles.clear();
-        form.people.clear();
-        form.fields.retain(|field| field.id == KEY);
-    }
-    form
-}
-
-fn update(csl: &mut Csl, key: &str, new: Option<Value>) {
-    if let Some(v) = new {
-        csl.insert(key.into(), v);
-    } else {
-        csl.remove(key);
     }
 }
 
-fn people(form: &mut RecordForm, words: Words, prior: Option<&Record>, csl: &mut Csl) {
-    let originals: Vec<_> = prior.into_iter().flat_map(names).map(|(_, v)| v).collect();
-    let mut seen = BTreeSet::new();
-    for &(role, id, _) in ROLES {
-        let mut out = vec![];
-        for row in form.people.iter_mut().filter(|r| r.person.role == role) {
-            let old = row
-                .person
-                .origin
-                .and_then(|i| originals.get(i).filter(|_| seen.insert(i)))
-                .copied();
-            if row.person.origin.is_some() && old.is_none() {
-                row.problem = Some(words.error(stale_edit()));
-                continue;
-            }
-            let mut parts = old.and_then(Value::as_object).cloned().unwrap_or_default();
-            let (family, given, literal) = match &row.person.name {
-                RecordName::Person { family, given } => (family.as_str(), given.as_str(), ""),
-                RecordName::Organization { name } => ("", "", name.as_str()),
-            };
-            if let Some(v) = old
-                && let Some(i) = row.person.origin
-                && person(i, (role, v)).name == row.person.name
-            {
-                out.push(v.clone());
-                continue;
-            }
-            if [family, given, literal].iter().all(|v| v.trim().is_empty()) {
-                row.problem = Some(words.get("record-empty-name"));
-            }
-            for (key, v) in [("family", family), ("given", given), ("literal", literal)] {
-                if parts.get(key).and_then(Value::as_str).unwrap_or_default() == v {
-                    continue;
-                }
-                if text(v, 4096).is_err() {
-                    row.problem = Some(words.get("record-length"));
-                }
-                if v.trim().is_empty() {
-                    parts.remove(key);
-                } else {
-                    parts.insert(key.into(), json!(v.trim()));
-                }
-            }
-            out.push(Value::Object(parts));
-        }
-        if !out.is_empty() || csl.get(id).and_then(Value::as_array).is_some_and(|a| !a.is_empty()) {
-            update(csl, id, (!out.is_empty()).then_some(Value::Array(out)));
-        }
-    }
-}
-
-pub(super) fn checked(form: &mut RecordForm, words: Words, prior: Option<&Record>) -> Option<(Csl, Option<String>)> {
-    let mut csl = prior.map(|r| r.csl.clone()).unwrap_or_default();
-    if !TYPES.contains(&form.item_type.as_str()) && prior.is_none_or(|r| field(r, "type") != form.item_type) {
-        form.problem = Some(words.error(stale_edit()));
+/// The CSL of what was typed, and its citation key when one was. `None` leaves
+/// the problems in the form.
+pub(super) fn checked(form: &mut RecordForm, words: Words) -> Option<(Csl, Option<String>)> {
+    let mut csl = Csl::new();
+    if !TYPES.contains(&form.item_type.as_str()) {
+        form.problem = Some(words.error(stale()));
         return None;
     }
-    if !form.types.is_empty() {
-        csl.insert("type".into(), json!(form.item_type));
-    }
-    if !form.roles.is_empty() {
-        people(form, words, prior, &mut csl);
+    csl.insert("type".into(), json!(form.item_type));
+    for &(role, id, _) in ROLES {
+        let mut names = vec![];
+        for row in form.people.iter_mut().filter(|row| row.person.role == role) {
+            let parts = match &row.person.name {
+                RecordName::Person { family, given } => vec![("family", family), ("given", given)],
+                RecordName::Organization { name } => vec![("literal", name)],
+            };
+            if parts.iter().any(|(_, part)| text(part, 4096).is_err()) {
+                row.problem = Some(words.get("record-length"));
+            }
+            let parts = parts.into_iter().map(|(key, part)| (key, part.trim()));
+            let name: serde_json::Map<_, _> = parts
+                .filter(|(_, part)| !part.is_empty())
+                .map(|(key, part)| (key.to_owned(), json!(part)))
+                .collect();
+            if name.is_empty() {
+                row.problem = Some(words.get("record-empty-name"));
+            }
+            names.push(Value::Object(name));
+        }
+        if !names.is_empty() {
+            csl.insert(id.into(), Value::Array(names));
+        }
     }
     let mut key = None;
     for f in &mut form.fields {
@@ -535,9 +391,6 @@ pub(super) fn checked(form: &mut RecordForm, words: Words, prior: Option<&Record
         let v = f.value.trim();
         if id == "title" && v.is_empty() {
             f.problem = Some(words.get("record-empty-title"));
-            continue;
-        }
-        if prior.is_some_and(|r| value(r, id) == f.value) {
             continue;
         }
         let limit = match (id, f.control) {
@@ -550,36 +403,32 @@ pub(super) fn checked(form: &mut RecordForm, words: Words, prior: Option<&Record
             f.problem = Some(words.get("record-length"));
             continue;
         }
-        if id == KEY {
-            if !v.is_empty() {
-                if !ibis_core::contract::usable_citation_key(v) {
-                    f.problem = Some(words.get("record-invalid-key"));
-                }
-                key = Some(v.into());
-            }
+        if v.is_empty() {
             continue;
         }
         let new = match id {
-            _ if v.is_empty() => None,
-            "issued" => date(v).or_else(|| {
-                f.problem = Some(words.get("record-invalid-date"));
-                None
-            }),
-            "DOI" => identifier::public_doi(v).map(Value::String).or_else(|| {
-                f.problem = Some(words.get("record-invalid-doi"));
-                None
-            }),
-            _ if f.control == Multiline => Some(json!(f.value)),
-            _ => Some(json!(v)),
+            KEY => {
+                if !ibis_core::contract::usable_citation_key(v) {
+                    f.problem = Some(words.get("record-invalid-key"));
+                }
+                key = Some(v.to_owned());
+                continue;
+            }
+            "issued" => date(v).ok_or("record-invalid-date"),
+            "DOI" => identifier::public_doi(v).map(Value::String).ok_or("record-invalid-doi"),
+            _ if f.control == Multiline => Ok(json!(f.value)),
+            _ => Ok(json!(v)),
         };
-        update(&mut csl, id, new);
+        match new {
+            Ok(new) => {
+                csl.insert(id.into(), new);
+            }
+            Err(problem) => f.problem = Some(words.get(problem)),
+        }
     }
     for field in &mut form.fields {
         field.visible |= field.problem.is_some();
     }
-    if form.fields.iter().any(|f| f.problem.is_some()) || form.people.iter().any(|p| p.problem.is_some()) {
-        None
-    } else {
-        Some((csl, key))
-    }
+    let fine = form.fields.iter().all(|f| f.problem.is_none()) && form.people.iter().all(|p| p.problem.is_none());
+    fine.then_some((csl, key))
 }

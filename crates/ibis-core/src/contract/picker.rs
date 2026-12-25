@@ -77,7 +77,7 @@ pub struct PickerOpenResult {
     pub revision: u64,
     /// The same Welcome decision as settings/read, suppressed for explicit files.
     pub first_run: bool,
-    /// The selected source or the built-in library.
+    /// The chosen library, if there is one.
     pub libraries: Vec<PickerLibrary>,
     pub status: Vec<PickerStatus>,
     pub format_scope: PickerFormatScope,
@@ -378,6 +378,8 @@ pub enum PickerProblemKind {
     FormatUnavailable,
     InvalidLocator,
     InvalidCitation,
+    /// The format cites by key, and a chosen reference has none.
+    NoCitationKey,
     NoSelection,
     OrderUnavailable,
     NothingToUndo,
@@ -440,6 +442,8 @@ pub enum PickerFix {
     AllowFileAccess,
     /// Deliver the citation once more, as Return does.
     DeliverAgain,
+    /// Save the keys the notice names in Zotero.
+    SaveCitationKeys,
 }
 
 impl PickerFix {
@@ -459,6 +463,7 @@ impl PickerFix {
             Self::AllowAutomation => "picker-allow-automation",
             Self::AllowFileAccess => "picker-allow-file-access",
             Self::DeliverAgain => "picker-try-again",
+            Self::SaveCitationKeys => "picker-save-citation-keys",
         }
     }
 }
@@ -694,6 +699,9 @@ pub struct PickerWordReference {
     /// Shows only the year, as the Year form does.
     #[serde(default)]
     pub suppress_author: bool,
+    /// Zotero never gives this identity to another work. A file's citation key can move.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_zotero: bool,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -895,6 +903,8 @@ pub enum WordRefusal {
     Unreadable,
     /// The libraries cannot give the reference.
     Reference,
+    /// The document cites another work that had the reference's citation key.
+    AnotherWork,
     /// The style cannot print this citation.
     Citation,
     /// The style prints the citation without its page or section.
@@ -1506,6 +1516,11 @@ pub enum PickerIntent {
     /// Run an explicitly selected online action on the current query or reference.
     Online {
         command: PickerActionId,
+    },
+    /// Save the citation keys the shown message offers. The command carries this
+    /// edit already bound: a press on an older offer saves nothing.
+    SaveCitationKeys {
+        offer: super::Fingerprint,
     },
     /// Read a dropped PDF locally, then look up its identifier with consent.
     LookupPdf {

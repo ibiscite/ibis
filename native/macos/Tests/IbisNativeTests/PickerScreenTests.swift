@@ -130,6 +130,16 @@ final class PickerScreenTests: XCTestCase {
         XCTAssertTrue(store.escape())
         try await eventually { !store.inPalette && store.settled && store.query == "north" }
 
+        // Typed before Commands have opened, a word still looks for a command and is not added to the search.
+        XCTAssertTrue(store.run(.actions))
+        XCTAssertEqual(store.query, "")
+        store.searchInput("citation details")
+        XCTAssertTrue(store.run(.actions))
+        try await eventually { store.inPalette && store.settled && store.rows.contains { $0.command == .citationDetails } }
+        XCTAssertEqual(store.query, "citation details")
+        XCTAssertTrue(store.escape())
+        try await eventually { !store.inPalette && store.settled && store.query == "north" }
+
         XCTAssertTrue(store.run(.clearSearch))
         try await eventually { store.settled && store.query.isEmpty && store.state?.query == "" }
 

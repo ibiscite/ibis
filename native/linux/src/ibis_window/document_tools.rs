@@ -112,9 +112,6 @@ impl Home {
             .title_selectable(true)
             .use_markup(false)
             .build();
-        if section == HomeSection::Cited {
-            shown.set_header_suffix(Some(&self.copy_bibliography(&words.copy_bibliography, section)));
-        }
         shown.add(&row);
         self.page.append(&shown);
     }
@@ -186,7 +183,7 @@ impl Home {
     }
 
     pub(super) fn export_references(self: &Rc<Self>, items: Vec<ItemRef>, export: &HomeExport) {
-        let (format, style) = (export.format, self.style(HomeSection::Cited));
+        let (format, style) = (export.format, self.style(self.section.get()));
         self.save(filename(&export.file), move |destination| HomeWork::ExportReferences {
             items,
             format,

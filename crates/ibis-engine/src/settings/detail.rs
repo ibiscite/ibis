@@ -45,7 +45,6 @@ pub(crate) fn read(
     saved: SettingsResult,
     recent_formats: &[String],
     engine: &crate::Engine,
-    sync: &crate::sync::health::Review,
     assistants: impl FnOnce() -> Result<SettingsAiResult, EngineError>,
 ) -> Result<Page, EngineError> {
     let query = request.query;
@@ -69,7 +68,11 @@ pub(crate) fn read(
             | Target::ProjectFormat { .. }
     );
     let mut page = match request.target {
-        Target::Library {} => library(&saved, &ibis_sources::zotero_source::better_bibtex()),
+        Target::Library {} => library(
+            &saved,
+            &ibis_sources::zotero_source::better_bibtex(),
+            crate::write::zotero_allows,
+        ),
         Target::ZoteroGroups {} => zotero_groups(&saved, engine)?,
         Target::ZoteroWeb {} => zotero_web(&saved, engine),
         Target::ZoteroProfile {} => choices(
@@ -159,7 +162,6 @@ pub(crate) fn read(
         Target::Export {} => backup(false),
         Target::KeptBib {} => kept_bib(&saved),
         Target::BackupFolder {} => backup_folder(&saved),
-        Target::LibrarySync { folder } => sync.page(folder, &saved.file.path),
         Target::InstallCli {} => install_page()?,
         Target::ProjectLicence {} => licence(None)?,
         Target::Licences {} => licences()?,
@@ -334,6 +336,9 @@ fn online_services(saved: &SettingsResult) -> Page {
         })
         .collect();
     let mut page = Page::new("settings-online-services", rows);
+    if !crate::resting::offered(crate::resting::Resting::Uploads) {
+        return page;
+    }
     let say = |id| crate::catalogue::say(None, id, &[]);
     let mut rows = Vec::new();
     for account in accounts::UPLOADS {
@@ -474,7 +479,7 @@ pub(super) fn install_cli(directory: Option<&str>) -> Result<(), EngineError> {
     }
 }
 
-fn library(saved: &SettingsResult, better_bibtex: &BetterBibtex) -> Page {
+fn library(saved: &SettingsResult, better_bibtex: &BetterBibtex, allowed: impl FnOnce() -> bool) -> Page {
     let Some(source) = saved.libraries.first() else {
         return Page::new(
             "settings-library-details",
@@ -523,6 +528,14 @@ fn library(saved: &SettingsResult, better_bibtex: &BetterBibtex) -> Page {
         ),
     ]);
     if saved.zotero_selection.is_some() {
+        let adding = Row::new("adding", crate::catalogue::say(None, "settings-zotero-adding", &[]));
+        rows.push(if allowed() {
+            adding.help(crate::catalogue::say(None, "ai-add-zotero-authorized", &[]))
+        } else {
+            adding
+                .help(crate::catalogue::say(None, "zotero-asks", &[]))
+                .button("settings-zotero-ask", change(Change::AskZotero {}))
+        });
         rows.push(
             Row::new("profile", crate::catalogue::say(None, "settings-zotero-profile", &[]))
                 .help(crate::catalogue::say(None, "settings-zotero-profile-line", &[]))
@@ -1845,7 +1858,6 @@ fn about_copies_the_displayed_version_and_opens_notices_by_name_version_and_lice
             saved,
             &[],
             &engine,
-            &owner.sync,
             || unreachable!(),
         )
         .unwrap()
@@ -1897,7 +1909,7 @@ mod tests {
                     }),
                 });
             }
-            let page = super::library(&saved, &BetterBibtex::default());
+            let page = super::library(&saved, &BetterBibtex::default(), || false);
             let status = &page.groups[0].rows[0];
             assert!(status.controls.is_empty());
             if missing {
@@ -1990,6 +2002,7 @@ mod online_services_tests {
 
     #[test]
     fn service_switches_are_dimmed_while_online_actions_is_off() {
+        crate::resting::wake();
         let directory = tempfile::tempdir().unwrap();
         let owner = Owner::open(directory.path().join("settings.json"));
         let set = |on| {
@@ -2044,7 +2057,6 @@ fn ai_access_reports_current_state_and_offers_the_opposite_action() {
             saved,
             &[],
             &engine,
-            &owner.sync,
             || unreachable!(),
         )
         .unwrap();

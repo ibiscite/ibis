@@ -24,8 +24,10 @@ can change a language from `Machine` to `Reviewed`.
 
 ### Keeping the catalogues current
 
-When English changes, run `node scripts/translations.mjs stale`. Check new
-and stale messages against English, including variables, references,
+The drafts rest until after the first release. A new message needs none:
+English says it. When English changes, run `node scripts/translations.mjs stale`,
+then remove the old draft and its record, or redo it. To redo one, check it
+against English, including variables, references,
 selectors, plural forms and platform names. Record reviewed IDs with
 `node scripts/translations.mjs record TAG ID ...` and regenerate with
 `node scripts/gen.mjs`.
@@ -114,13 +116,7 @@ late results. Measure idle CPU before and after.
 - Check the Claude plugin directory listing once the verified organisation
   is ready.
 
-## 9. Folder sync
-
-The engine's side is in `crates/ibis-engine/src/sync/`. No app shows it yet, so
-`restore_review` and `approve_restore` in `folder.rs`, which wait for a person
-to look at restored changes, have no screen. They get one with folder sync.
-
-## 10. Ideas
+## 9. Ideas
 
 - Build a Zotero collection from a manuscript's citations and export Wikipedia
   `{{cite Q}}` from a Wikidata QID.

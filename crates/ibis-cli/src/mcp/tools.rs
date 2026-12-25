@@ -325,6 +325,7 @@ fn tools() -> impl Iterator<Item = &'static Tool> {
         .chain(reading::TOOLS)
         .chain(online::TOOLS)
         .chain(writing::TOOLS)
+        .filter(|tool| !matches!(tool.answer, Answer::Action(method, _) if !method.offered()))
 }
 
 // Lazy so a call checks only its own grant and listing reads each grant once.

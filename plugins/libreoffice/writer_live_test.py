@@ -107,14 +107,14 @@ class WriterLiveTest(unittest.TestCase):
         self.body.insertString(self.body.getEnd(), text, False)
         self.view().gotoRange(self.body.getEnd(), False)
 
-    def cite(self, *references, style="apa", pressed=None):
+    def cite(self, *references, style="apa", pressed=None, windows=0):
         type(self).serial += 1
         token = str(self.serial).zfill(32)
         request = self.requests / f"{token}.json"
         request.touch(mode=0o600)
         request.write_text(json.dumps({"token": token, "until_ms": int(time.time() * 1000) + 4900, "citation": {
             "style": style, "references": references}}))
-        said = self.command("insert", token, str(pressed or self.session.now()))
+        said = self.command("insert", token, str(pressed or self.session.now()), str(windows))
         self.waits = request.exists()  # Unclaimed: the picker takes it back.
         return said
 
@@ -242,8 +242,27 @@ class WriterLiveTest(unittest.TestCase):
         self.assertFalse(self.waits, "Try Again")
 
     def test_an_add_on_that_was_not_loaded_yet_takes_the_only_document(self):
+        for windows in (0, 1):
+            self.session.front = None
+            self.body.setString("")
+            self.cite(VALE, windows=windows)
+            self.assertEqual(self.body.getString(), "(Vale, 2024)", windows)
+
+    def test_a_window_that_is_no_text_document_is_no_reason_to_refuse(self):
+        window = self.desktop.findFrame("_blank", 0)
+        self.addCleanup(lambda: window.close(True))
         self.session.front = None
-        self.cite(VALE)
+        self.cite(VALE, windows=2)
+        self.assertEqual(self.body.getString(), "(Vale, 2024)")
+
+    def test_the_only_document_left_does_not_stand_for_the_one_that_was_closed(self):
+        self.session.front = None
+        self.cite(VALE, windows=2)  # The document in front at Return is closed since.
+        self.assertTrue(self.waits)
+        self.assertEqual(self.body.getString(), "")
+        time.sleep(0.02)
+        self.cite(VALE, windows=1)
+        self.assertFalse(self.waits, "Try Again")
         self.assertEqual(self.body.getString(), "(Vale, 2024)")
 
     # A citation in a caption's frame or a header.

@@ -2,8 +2,10 @@
 //! checks the destination, and journals only appends. Native review can remove
 //! an unchanged entry created by this journal.
 
+mod batch;
 pub(crate) mod bib;
 pub mod bibtools;
+mod citation_keys;
 mod files;
 mod folder;
 mod key;
@@ -15,25 +17,32 @@ mod store;
 #[cfg(test)]
 mod tests;
 pub(crate) mod zotero;
+pub(crate) use batch::{Batch, BatchUndo, MAX_ZOTERO, NewWork};
+pub(crate) use citation_keys::{SuggestedKey, offer as key_offer};
 pub(crate) use zotero::Pdf;
 pub use zotero::{CollectionReceipt, CollectionReport, Route};
+#[cfg(test)]
+pub(crate) use zotero::{allow_in_zotero, serve_zotero};
 
 pub(crate) use folder::csl as pdf_fields;
 pub use folder::{KEEP_BATCH, Kept};
 pub use ibis_core::contract::write::{
     MAX_PENDING, MAX_PROPOSAL_BYTES, WriteOutcome, WriteProblem, WriteStatus, WriteTarget,
 };
+pub(crate) use key::KeyStyle;
 pub use key::citation_key;
-pub(crate) use key::{ImportKeys, KeyStyle};
 pub(crate) use review::{authorize_zotero, state as review_state};
 pub use store::{MAX_BACKUPS, Proposals};
+pub(crate) use zotero::authorized as zotero_allows;
 
 use crate::chosen::Chosen;
 use crate::settings::{self, agent_access};
 use crate::{Cancellation, Engine};
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::change::ChangeSet;
-use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, LibraryId, Problem, Record};
+use ibis_core::contract::{
+    EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, LibraryId, Problem, Record, usable_citation_key,
+};
 use ibis_core::{identifier, zotero::Library as ZoteroLibrary};
 use ibis_sources::bibtex_edit::BibFile;
 use schemars::JsonSchema;
@@ -425,6 +434,24 @@ fn clean_label(text: &str) -> String {
         .join(" ")
 }
 
+/// The person's own Zotero library, or the one there is. Several groups give none:
+/// what goes into one is seen by its members, so nothing picks it for the person.
+fn own_or_only(
+    libraries: impl Iterator<Item = (LibraryId, Option<ZoteroLibrary>, Option<ibis_core::zotero::WebLibrary>)>,
+) -> Option<LibraryId> {
+    use ibis_core::zotero::WebLibrary;
+    let mut zotero: Vec<_> = libraries
+        .filter(|(_, here, web)| here.is_some() || web.is_some())
+        .collect();
+    if zotero.len() > 1 {
+        zotero.retain(|(_, here, web)| *here == Some(ZoteroLibrary::User) || matches!(web, Some(WebLibrary::User(_))));
+    }
+    zotero
+        .into_iter()
+        .min_by_key(|(_, here, _)| here.is_none())
+        .map(|(id, ..)| id)
+}
+
 impl Engine {
     /// Configuration may nominate an open library or an append-enabled project.
     /// The application name in an MCP message never grants write access.
@@ -548,15 +575,36 @@ impl Engine {
         pdf: Option<Pdf>,
         cancel: &Cancellation,
     ) -> Result<AddOutcome, WriteError> {
+        let library = proposal.target.library().clone();
+        let outcome = self.add_unread(settings_path, proposal, false, review, pdf, cancel)?;
+        if matches!(&outcome, AddOutcome::Added { proposal, .. } if proposal.receipt.is_some()) {
+            let _ = self.reload_libraries(Some(&library), &Cancellation::default());
+        }
+        Ok(outcome)
+    }
+
+    /// [`Engine::add`], for a caller that reads the library again itself.
+    /// `apart` adds what looks like a work that is there: the person said so.
+    fn add_unread(
+        &self,
+        settings_path: &Path,
+        proposal: Proposal,
+        apart: bool,
+        review: Review,
+        pdf: Option<Pdf>,
+        cancel: &Cancellation,
+    ) -> Result<AddOutcome, WriteError> {
         let store = Proposals::beside(settings_path);
         let _lock = store.lock()?;
         permit_commit(settings_path, &proposal, |_| Ok(()))?;
         let working = store.recover(store.list()?, settings_path, &self.zotero_root())?;
-        let identity = Identity::new(&proposal.fields);
-        if let Some(same) = working.iter().find(|other| {
-            matches!(other.status, Status::Pending | Status::Writing)
-                && other.target.same_library(&proposal.target)
-                && identity.matches(&Identity::new(&other.fields))
+        let identity = (!apart).then(|| Identity::new(&proposal.fields));
+        if let Some(same) = identity.as_ref().and_then(|identity| {
+            working.iter().find(|other| {
+                matches!(other.status, Status::Pending | Status::Writing)
+                    && other.target.same_library(&proposal.target)
+                    && identity.matches(&Identity::new(&other.fields))
+            })
         }) {
             if same.status == Status::Pending && proposal.source.is_some() && same.source == proposal.source {
                 return Ok(AddOutcome::Added {
@@ -567,7 +615,7 @@ impl Engine {
             }
             return Err(WriteProblem::AlreadyInLibrary.into());
         }
-        let plan = match self.plan_add(settings_path, &proposal, &identity, pdf, cancel)? {
+        let plan = match self.plan_add(settings_path, &proposal, identity.as_ref(), pdf, cancel)? {
             Planned::Existing(record) => return Ok(AddOutcome::Existing(record)),
             Planned::New(plan) => *plan,
         };
@@ -642,7 +690,7 @@ impl Engine {
         &self,
         settings_path: &Path,
         proposal: &Proposal,
-        identity: &Identity,
+        identity: Option<&Identity>,
         pdf: Option<Pdf>,
         cancel: &Cancellation,
     ) -> Result<Planned, WriteError> {
@@ -650,15 +698,10 @@ impl Engine {
             Destination::Bibtex { file, .. } => {
                 let before = bib::read(&file.path)?;
                 let bibliography = BibFile::read(&before).map_err(bib::problem)?;
-                let current = ibis_sources::load_text(file.library.clone(), "library.bib", &before)
-                    .map_err(|_| WriteProblem::Damaged)?;
-                if !current.duplicate_keys.is_empty() {
-                    return Err(WriteProblem::Repeated.into());
-                }
-                if current.cut_short || !current.damaged_keys.is_empty() {
-                    return Err(WriteProblem::Damaged.into());
-                }
-                if let Some(record) = existing(current.snapshot.objects(), identity, cancel)? {
+                let current = bib::sound(file, &before)?;
+                if let Some(identity) = identity
+                    && let Some(record) = existing(current.snapshot.objects(), identity, cancel)?
+                {
                     return Ok(Planned::Existing(record));
                 }
                 let fields = CitableFields::new(proposal.fields.clone());
@@ -694,7 +737,9 @@ impl Engine {
                 let client = zotero::connect(settings_path, &self.zotero_root(), route, *zotero)?;
                 let version = client.library_version(*zotero)?;
                 cancelled(cancel)?;
-                if let Some(key) = client.lookup(*zotero, &proposal.fields)? {
+                if identity.is_some()
+                    && let Some(key) = client.lookup(*zotero, &proposal.fields)?
+                {
                     let item = ItemRef {
                         library: library.clone(),
                         key,
@@ -706,7 +751,14 @@ impl Engine {
                         .ok_or(WriteProblem::AlreadyInLibrary)?;
                     return Ok(Planned::Existing(Box::new(record.clone())));
                 }
-                let plan = client.prepare(*zotero, version, &proposal.fields, proposal.source.is_some(), pdf)?;
+                let plan = client.prepare(
+                    *zotero,
+                    version,
+                    &proposal.fields,
+                    proposal.preferred_key.as_deref(),
+                    proposal.source.is_some(),
+                    pdf,
+                )?;
                 Ok(Planned::New(Box::new(Plan::Zotero { client, plan })))
             }
         }
@@ -779,13 +831,34 @@ impl Engine {
         }
         proposal.status = status;
         let _ = store.save(proposal);
-        let _ = self.reload_libraries(Some(proposal.target.library()), &Cancellation::default());
         Ok(attachment_saved)
+    }
+
+    /// Have the Zotero on this computer ask the person whether Ibis may write.
+    pub(crate) fn ask_zotero(&self) -> Result<(), WriteError> {
+        let settings = self.write_settings()?;
+        match self.zotero_destination(&settings, None)? {
+            Destination::Zotero {
+                route: Route::Local { .. },
+                ..
+            } => zotero::ask(&self.zotero_root()),
+            _ => Err(WriteProblem::ZoteroAuthorization.into()),
+        }
     }
 
     /// The desktop write API of the Zotero this engine reads.
     pub(crate) fn zotero_root(&self) -> String {
         zotero::root(self.zotero_port())
+    }
+
+    fn zotero_library(&self) -> Option<LibraryId> {
+        let libraries = self.libraries().ok()?.libraries.into_iter();
+        own_or_only(libraries.map(|info| (info.id, info.zotero, info.zotero_web)))
+    }
+
+    /// The library new references go to when the person names none.
+    pub(crate) fn add_library(&self) -> Option<LibraryId> {
+        self.default_add_library().or_else(|| self.zotero_library())
     }
 
     /// The Zotero library a person's addition goes to: the one named, or
@@ -797,27 +870,34 @@ impl Engine {
     ) -> Result<Destination, WriteError> {
         let id = match library {
             Some(id) => id.clone(),
-            None => {
-                let libraries = self.libraries().map_err(|_| WriteProblem::NoTarget)?.libraries;
-                let mut zotero: Vec<_> = libraries
-                    .into_iter()
-                    .filter(|info| info.zotero.is_some() || info.zotero_web.is_some())
-                    .collect();
-                zotero.sort_by_key(|info| {
-                    (
-                        info.zotero.is_none(),
-                        info.zotero != Some(ZoteroLibrary::User)
-                            && !matches!(info.zotero_web, Some(ibis_core::zotero::WebLibrary::User(_))),
-                    )
-                });
-                zotero.first().ok_or(WriteProblem::NoTarget)?.id.clone()
-            }
+            None => self.zotero_library().ok_or(WriteProblem::NoTarget)?,
         };
         match self.add_destination(settings, Some(&id))? {
             destination @ Destination::Zotero { .. } => Ok(destination),
             Destination::Bibtex { .. } => Err(WriteProblem::LibraryKind.into()),
         }
     }
+}
+
+/// Make an empty `.bib` where the person said, and never over something else.
+pub(crate) fn start_file(path: &Path) -> Result<std::path::PathBuf, EngineError> {
+    if !path.is_absolute() || !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")) {
+        return Err(ErrorCode::BadInput.into());
+    }
+    let path = crate::service::destination_path(path)?;
+    ibis_os::atomic_file::AtomicFile::new(&path, b"")
+        .and_then(ibis_os::atomic_file::AtomicFile::create)
+        .map_err(not_created)?;
+    Ok(path)
+}
+
+/// Why a new file could not be made.
+pub(crate) fn not_created(error: std::io::Error) -> EngineError {
+    let reason = match error.kind() {
+        std::io::ErrorKind::AlreadyExists => ErrorReason::DestinationExists,
+        _ => ErrorReason::DestinationUnwritable,
+    };
+    EngineError::because(ErrorCode::BadInput, reason)
 }
 
 /// Whether an addition is shown before it is made.
@@ -1071,6 +1151,14 @@ impl Identity {
         self.ids.iter().any(|id| other.ids.contains(id))
     }
 
+    /// They state one identifier that names this work alone. An ISBN names a
+    /// whole book, so it says nothing certain about a chapter.
+    pub(crate) fn is_certainly(&self, other: &Self) -> bool {
+        self.ids
+            .iter()
+            .any(|id| authority(id) && (id.kind != "isbn" || self.book && other.book) && other.ids.contains(id))
+    }
+
     /// Both state an identifier of one kind, and not the same: two papers, even
     /// under one title or in one book. A book can have an ISBN for each binding.
     pub(crate) fn contradicts(&self, other: &Self) -> bool {
@@ -1149,11 +1237,6 @@ pub(crate) fn held<'a>(
     existing(objects, &Identity::new(fields), &Cancellation::default())
         .ok()
         .flatten()
-}
-
-/// Whether two records are the same work, by the one duplicate rule.
-pub(crate) fn same_work(one: &Record, other: &Record) -> bool {
-    Identity::of(one).matches(&Identity::of(other))
 }
 
 /// The one duplicate rule: the first record among `objects` that is the

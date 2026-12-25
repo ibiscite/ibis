@@ -20,3 +20,4 @@ pub mod sync;
 #[cfg(any(target_os = "macos", test))]
 pub mod toggle;
 pub mod tools;
+pub mod windows;

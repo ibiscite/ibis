@@ -44,7 +44,7 @@ fn action_contracts_and_access_are_bound_to_their_handlers() {
                 // All public requests are records or tagged objects. Bad input
                 // must stop before entering a handler, even for writes.
                 for surface in [Surface::Public, Surface::WordPane] {
-                    let expected = if surface == Surface::Public || method.word_pane() {
+                    let expected = if method.offered() && (surface == Surface::Public || method.word_pane()) {
                         ErrorCode::BadInput
                     } else {
                         ErrorCode::Usage

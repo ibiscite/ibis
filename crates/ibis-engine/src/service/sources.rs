@@ -1,7 +1,4 @@
 //! Source handles stay outside Shared: callbacks upgrade only publication state.
-mod import;
-pub use import::LibraryView;
-pub(crate) use import::LibraryWatch;
 pub(crate) mod picker;
 use super::*;
 pub(super) use crate::integrations::zotero_error;
@@ -75,14 +72,6 @@ impl Owners {
 pub(super) struct Registry {
     next: u64,
     slots: BTreeMap<u64, Slot>,
-    binding: Option<import::Binding>,
-    watch: LibraryWatch,
-    /// The Library's last save shown here. Counted by `watch`, so it means
-    /// nothing to another engine and stays with this one.
-    refreshed: Option<u64>,
-    observed: Option<import::Observation>,
-    /// A save known to hold something else than what is shown here.
-    behind: Option<(u64, Weak<SnapshotIndex>)>,
 }
 
 struct Slot {
@@ -94,11 +83,6 @@ struct Slot {
     reusable: bool,
 }
 impl Registry {
-    /// What another engine took up from the same source, for this one to go on from.
-    fn take_up(&mut self, other: Self) {
-        (self.watch, self.refreshed, self.observed) = (other.watch, other.refreshed, other.observed);
-    }
-
     /// What the open files held when they were read.
     pub(super) fn read_from(&self) -> impl Iterator<Item = &Fingerprint> {
         self.slots.values().map(|slot| slot.revision.digest())
@@ -155,8 +139,6 @@ pub struct PreparedZoteroReload {
     closed_groups: Option<Vec<ibis_sources::zotero_source::Group>>,
     outcome: Result<(), EngineError>,
     cancel: Cancellation,
-    /// What the Library took up from this read, once [`Self::merged`].
-    taken_up: Option<Box<Registry>>,
 }
 struct FileReloadRead {
     loaded: LoadedLibrary,
@@ -338,7 +320,6 @@ impl Engine {
             closed_groups: ibis_os::sync::recover(resources.closed_groups.into_inner()),
             outcome,
             cancel: cancel.clone(),
-            taken_up: None,
         })
     }
 
@@ -388,7 +369,7 @@ impl Engine {
         let _operation = self.resources.operation.recover_lock();
         let mut source = self.resources.zotero.recover_lock();
         let mut groups = self.resources.closed_groups.recover_lock();
-        let mut registry = self.shared.sources.recover_lock();
+        let registry = self.shared.sources.recover_lock();
         let _publication = self.shared.publication.recover_lock();
         let mut state = self.shared.state.write().map_err(|_| error(ErrorCode::Internal))?;
         prepared.cancel.check()?;
@@ -418,9 +399,6 @@ impl Engine {
         *state = Arc::new(prepared.next);
         *source = prepared.source;
         *groups = prepared.closed_groups;
-        if let Some(taken_up) = prepared.taken_up {
-            registry.take_up(*taken_up);
-        }
         drop(state);
         drop(registry);
         self.shared.notify()?;
@@ -475,8 +453,7 @@ impl Engine {
             registry.slots.values().any(|slot| {
                 slot.path == path
                     && (slot.reusable && revision.as_ref() == Some(&slot.revision)
-                        || registry.observed.is_some()
-                            && loaded.kind != LibraryKind::Folder
+                        || loaded.kind != LibraryKind::Folder
                             && slot.revision == observation.revision()
                             && slot.loaded.snapshot.fingerprints().full == loaded.snapshot.fingerprints().full)
             }) && self.shared.file_checked(&library)?
@@ -615,9 +592,6 @@ impl Engine {
                 info.refresh_reason = current.refresh_reason;
                 info.watch_warning = current.watch_warning;
             }
-        }
-        if let Some(binding) = &mut registry.binding {
-            read.next = binding.project(&read.next, &read.loaded, &prepared.path, &prepared.cancel)?;
         }
         read.next.zotero_search = state.zotero_search.clone();
         *state = Arc::new(read.next);
@@ -766,9 +740,56 @@ impl Engine {
         FILE.watch(path, observation, model, Box::new(callback))
     }
 
+    /// Open the library Settings choose. None chosen is an empty library.
+    pub fn open_chosen(
+        &self,
+        source: Option<&crate::settings::LibrarySetting>,
+        profile: Option<&str>,
+        cancel: &Cancellation,
+    ) -> Result<(), EngineError> {
+        source.map_or(Ok(()), |source| {
+            crate::picker::open_library(self, source, false, profile, cancel)
+        })
+    }
+
+    /// How many keys in the open files name entries Ibis has to leave out.
+    pub(crate) fn unread_entries(&self) -> usize {
+        self.state().map_or(0, |state| {
+            let keys = |library: &LibraryInfo| library.duplicate_keys.len() + library.damaged_keys.len();
+            state.libraries.values().map(keys).sum()
+        })
+    }
+
+    /// What the entries of the open files said when Ibis read them, by their key.
+    pub(crate) fn entries_said(&self) -> BTreeMap<String, Fingerprint> {
+        let registry = self.shared.sources.recover_lock();
+        let entries = registry.slots.values().flat_map(|slot| &slot.loaded.entries);
+        entries
+            .filter_map(|(key, said)| Some((key.strip_prefix("record:")?.to_owned(), said.clone())))
+            .collect()
+    }
+
+    /// A reference as its library file had it when it was loaded.
+    pub(crate) fn source_row(&self, item: &ItemRef) -> Option<SnapshotObject> {
+        let registry = self.shared.sources.recover_lock();
+        let mut rows = registry
+            .slots
+            .values()
+            .filter_map(|slot| slot.loaded.snapshot.get(item));
+        rows.next().cloned()
+    }
+
     /// Whether every library file still is as these references were read from it.
     pub(crate) fn reads_current_files(&self) -> bool {
         self.changed_files().is_empty()
+    }
+
+    /// Whether an open library is this file, by whatever path it was named.
+    pub(crate) fn reads_from(&self, file: &Path) -> bool {
+        let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_owned());
+        let open = self.shared.sources.recover_lock().file_paths();
+        let file = real(file);
+        open.iter().any(|(path, _)| real(path) == file)
     }
 
     fn changed_files(&self) -> Vec<PathBuf> {
@@ -807,15 +828,7 @@ impl Engine {
         let files: Vec<_> = registry
             .slots
             .values()
-            .filter(|slot| {
-                items.iter().any(|item| {
-                    item.library == slot.loaded.library
-                        || registry
-                            .binding
-                            .as_ref()
-                            .is_some_and(|binding| binding.refs.contains_key(item))
-                })
-            })
+            .filter(|slot| items.iter().any(|item| item.library == slot.loaded.library))
             .map(|slot| (slot.path.clone(), slot.revision.clone()))
             .collect();
         drop(registry);
@@ -956,26 +969,12 @@ impl Engine {
         Ok(found)
     }
 
-    /// Read every library again, or only `library`, wherever it is kept. A
-    /// Zotero read replaces the picker's links to Ibis's own records with bare
-    /// rows, so join them again: nothing shows twice.
+    /// Read every library again, or only `library`, wherever it is kept.
     pub(crate) fn reload_libraries(
         &self,
         library: Option<&LibraryId>,
         cancel: &Cancellation,
     ) -> Result<(), EngineError> {
-        let joined = !self.state()?.manager.is_empty();
-        let read = self.read_again(library, cancel);
-        if joined
-            && self.state()?.manager.is_empty()
-            && let Some(settings) = &self.online_settings
-        {
-            self.accept_source(settings)?;
-        }
-        read
-    }
-
-    fn read_again(&self, library: Option<&LibraryId>, cancel: &Cancellation) -> Result<(), EngineError> {
         if let Some(id) = library {
             let web = self.state()?.libraries.get(id).and_then(|info| info.zotero_web);
             return match web {
@@ -1322,22 +1321,7 @@ impl Shared {
                         .iter()
                         .any(|(other, slot)| *other != id && slot.loaded.library == previous))
                 .then_some(previous.clone());
-                let path = slot.path.clone();
-                let result = if let Some(binding) = &mut registry.binding {
-                    let _publication = self.publication.recover_lock();
-                    (|| {
-                        let old = self.state_view()?;
-                        let mut next = binding.project(&old, &loaded, &path, &Cancellation::default())?;
-                        if let Some(remove) = remove {
-                            next.libraries.remove(&remove);
-                        }
-                        *self.state.write().map_err(|_| error(ErrorCode::Internal))? = Arc::new(next);
-                        self.notify()
-                    })()
-                } else {
-                    self.install(info(&loaded), &loaded.snapshot, remove)
-                };
-                match result {
+                match self.install(info(&loaded), &loaded.snapshot, remove) {
                     Ok(()) => {
                         let installed = loaded.snapshot.clone();
                         let slot = registry.slots.get_mut(&id)?;

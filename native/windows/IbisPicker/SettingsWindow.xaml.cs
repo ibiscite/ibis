@@ -29,7 +29,7 @@ public sealed partial class SettingsWindow : Window
     internal event Action? DiscoveryPageChanged;
     internal bool ShowsLibrarySetup => activePage == SettingsPageId.Libraries;
 
-    internal SettingsWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, string?> chooseFile,
+    internal SettingsWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, SettingsLibrarySourceId> chooseFile,
         Action reloadLibrary, OpeningShortcutHost opening, Func<string, Task<SettingsHit[]?>> search, Action<SettingsRows> openFile,
         Func<Task<bool>> copyDiagnostics, Action<SettingsResult> confirmSaved)
     {

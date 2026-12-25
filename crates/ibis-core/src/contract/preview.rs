@@ -112,9 +112,6 @@ pub enum PreviewAction {
     Share,
     Print,
     ReadPage,
-    Highlight,
-    Passages,
-    ExportPassages,
     Open,
     Zotero,
 }
@@ -302,14 +299,10 @@ pub enum PreviewEffect {
         path: String,
         lease: u64,
     },
-    Review {
-        id: u64,
+    /// The page's words, to read and copy. Recognized ones come from a scan.
+    PageText {
         text: String,
         scanned: bool,
-    },
-    Passages {
-        pages: Vec<PreviewSelectionPage>,
-        text: String,
     },
     File {
         path: String,
@@ -325,42 +318,29 @@ pub enum PreviewEffect {
     None {},
 }
 
-/// The highlights of an open PDF, in reading order. Those without a place come last.
+/// What was marked in an open PDF where its reference is kept, in reading
+/// order. Ibis shows it and never changes it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "PreviewWireHighlights")]
 pub struct PreviewHighlights {
     pub highlights: Vec<PreviewHighlight>,
-    /// Takes back the last change in this window. It names that change.
-    pub undo: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "PreviewWireHighlight")]
 pub struct PreviewHighlight {
-    /// Stays the same when the note changes, the file moves or its reference is merged.
     pub id: String,
-    pub owner: PreviewHighlightOwner,
-    /// The marked words. Empty for a note about an area.
+    /// The marked words. Empty for a note.
     pub quote: String,
     pub note: String,
-    /// Read from a picture of the page, so the words can be wrong.
-    pub scanned: bool,
-    /// The page as people read it, such as "Page 417 (12 of 30)". None without a place.
+    /// The color it has in Zotero, as `#rrggbb`.
+    pub color: Option<String>,
+    /// The page as people read it, such as "p. 417". None when it isn't known.
     pub page: Option<String>,
-    /// Where to draw it. Empty when the PDF is no longer the one it was made in.
+    /// Where to draw it. Empty while Ibis doesn't know the place.
     pub places: Vec<PreviewSelectionPage>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-#[schemars(rename = "PreviewWireHighlightOwner")]
-pub enum PreviewHighlightOwner {
-    /// Made in Ibis, so its note can be edited and it can be deleted.
-    Ibis,
-    /// Made in Zotero, which alone changes it.
-    Zotero,
 }
 
 #[derive(Clone, Deserialize, Serialize, JsonSchema)]

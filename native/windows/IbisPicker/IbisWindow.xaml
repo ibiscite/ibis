@@ -42,7 +42,6 @@
                     AllowDrop="True" DragOver="DocumentDragOver" Drop="DocumentDropped">
         <NavigationView.MenuItems>
             <NavigationViewItem x:Name="LibraryItem" Icon="Library" IsEnabled="False" />
-            <NavigationViewItem x:Name="CitedItem" Icon="Clock" IsEnabled="False" />
             <NavigationViewItem x:Name="DocumentsItem" Icon="Folder" IsEnabled="False" />
             <NavigationViewItem x:Name="DocumentItem" Icon="Document" Visibility="Collapsed" />
             <NavigationViewItem x:Name="ChooseItem" Icon="Add" SelectsOnInvoked="False" IsEnabled="False" />
@@ -62,36 +61,16 @@
                     </CommandBar.Content>
                 </CommandBar>
             </StackPanel>
-            <StackPanel x:Name="CitedHeader" Spacing="{StaticResource GapRelated}" Visibility="Collapsed">
-                <TextBlock x:Name="CitedTitle" Style="{ThemeResource TitleTextBlockStyle}" TextWrapping="Wrap"
-                           AutomationProperties.HeadingLevel="Level1" />
-                <Grid ColumnSpacing="{StaticResource GapRelated}">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <ComboBox x:Name="CitedHistory" MinWidth="160" SelectionChanged="CitedHistoryChanged">
-                        <ComboBoxItem x:Name="CitedAll" />
-                        <ComboBoxItem x:Name="CitedSinceOpening" />
-                    </ComboBox>
-                    <Button x:Name="CitedRefresh" Grid.Column="1" VerticalAlignment="Bottom" Click="CitedRefreshClicked" />
-                    <ComboBox x:Name="CitedStyle" Grid.Column="2" MaxWidth="240" VerticalAlignment="Bottom" Visibility="Collapsed" />
-                </Grid>
-                <ComboBox x:Name="CitedScope" DisplayMemberPath="Title" HorizontalAlignment="Stretch" Visibility="Collapsed" />
-                <TextBlock x:Name="CitedStatus" VerticalAlignment="Center"
-                               TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            </StackPanel>
+            <!-- A closed bar still counts as a child, so each one leaves the page to take no space. -->
             <StackPanel Grid.Row="1" Spacing="{StaticResource GapRelated}">
-                <InfoBar x:Name="SaveReceipt" Severity="Success" AutomationProperties.LiveSetting="Polite" />
-                <InfoBar x:Name="ShareReceipt" Severity="Success" AutomationProperties.LiveSetting="Polite" />
-                <InfoBar x:Name="ChangeReceipt" Severity="Success" AutomationProperties.LiveSetting="Polite">
+                <InfoBar x:Name="SaveReceipt" Visibility="{x:Bind SaveReceipt.IsOpen, Mode=OneWay}" Severity="Success" AutomationProperties.LiveSetting="Polite" />
+                <InfoBar x:Name="ShareReceipt" Visibility="{x:Bind ShareReceipt.IsOpen, Mode=OneWay}" Severity="Success" AutomationProperties.LiveSetting="Polite" />
+                <InfoBar x:Name="ChangeReceipt" Visibility="{x:Bind ChangeReceipt.IsOpen, Mode=OneWay}" Severity="Success" AutomationProperties.LiveSetting="Polite">
                     <InfoBar.ActionButton>
                         <Button x:Name="UndoChange" Click="UndoChangeClicked" />
                     </InfoBar.ActionButton>
                 </InfoBar>
-                <InfoBar x:Name="Problem" Severity="Error" AutomationProperties.LiveSetting="Polite">
+                <InfoBar x:Name="Problem" Visibility="{x:Bind Problem.IsOpen, Mode=OneWay}" Severity="Error" AutomationProperties.LiveSetting="Polite">
                     <InfoBar.ActionButton>
                         <Button x:Name="RetryButton" Click="RetryClicked" Visibility="Collapsed" />
                     </InfoBar.ActionButton>
@@ -108,20 +87,38 @@
                     <Button x:Name="CancelButton" Grid.Column="2" Click="CancelClicked" Visibility="Collapsed" />
                 </Grid>
             </StackPanel>
-            <Grid x:Name="LibraryHeader" Visibility="Collapsed" ColumnSpacing="{StaticResource GapRelated}">
+            <Grid x:Name="LibraryHeader" Visibility="Collapsed" ColumnSpacing="{StaticResource GapGroup}">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-                <TextBlock x:Name="LibraryTitle" Style="{ThemeResource TitleTextBlockStyle}" TextWrapping="Wrap"
-                           AutomationProperties.HeadingLevel="Level1" />
-                <Button x:Name="LibraryRefresh" Grid.Column="1" Click="LibraryRefreshClicked" />
-                <HyperlinkButton x:Name="SyncReview" Grid.Row="1" Grid.ColumnSpan="2" Visibility="Collapsed"
-                                 AutomationProperties.LiveSetting="Polite" />
+                <StackPanel>
+                    <TextBlock x:Name="LibraryTitle" Style="{ThemeResource TitleTextBlockStyle}"
+                               AutomationProperties.HeadingLevel="Level1" />
+                    <TextBlock x:Name="LibrarySummary" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               AutomationProperties.LiveSetting="Polite" />
+                </StackPanel>
+                <!-- The same commands all the time: what does not apply is disabled, so nothing moves. -->
+                <CommandBar x:Name="LibraryCommands" Grid.Column="1" DefaultLabelPosition="Right" VerticalAlignment="Top"
+                            IsDynamicOverflowEnabled="True" Background="Transparent">
+                    <AppBarButton x:Name="LibraryAdd" Icon="Add" />
+                    <AppBarButton x:Name="LibraryCite" Icon="Copy" DynamicOverflowOrder="3" Click="LibraryCiteClicked" />
+                    <AppBarButton x:Name="LibraryOpen" Icon="OpenFile" DynamicOverflowOrder="1" Click="LibraryOpenClicked" />
+                    <AppBarToggleButton x:Name="LibraryDetails" DynamicOverflowOrder="2" Click="LibraryDetailsClicked">
+                        <!-- Open details show themselves; the button only stays pressed. -->
+                        <AppBarToggleButton.Resources>
+                            <StaticResource x:Key="AppBarToggleButtonBackgroundChecked" ResourceKey="SubtleFillColorSecondaryBrush" />
+                            <StaticResource x:Key="AppBarToggleButtonBackgroundCheckedPointerOver" ResourceKey="SubtleFillColorTertiaryBrush" />
+                            <StaticResource x:Key="AppBarToggleButtonBackgroundCheckedPressed" ResourceKey="SubtleFillColorTertiaryBrush" />
+                            <StaticResource x:Key="AppBarToggleButtonForegroundChecked" ResourceKey="TextFillColorPrimaryBrush" />
+                            <StaticResource x:Key="AppBarToggleButtonForegroundCheckedPointerOver" ResourceKey="TextFillColorPrimaryBrush" />
+                            <StaticResource x:Key="AppBarToggleButtonForegroundCheckedPressed" ResourceKey="TextFillColorSecondaryBrush" />
+                        </AppBarToggleButton.Resources>
+                        <AppBarToggleButton.Icon>
+                            <FontIcon Glyph="&#xE946;" />
+                        </AppBarToggleButton.Icon>
+                    </AppBarToggleButton>
+                </CommandBar>
             </Grid>
             <ListView x:Name="Findings" Grid.Row="2" SelectionMode="None" Visibility="Collapsed">
                 <ListView.Header>
@@ -186,11 +183,15 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
-                <Grid ColumnSpacing="{StaticResource GapRelated}">
+                <Grid x:Name="LibraryTools" ColumnSpacing="{StaticResource GapGroup}" RowSpacing="{StaticResource GapRelated}">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="2*" />
-                        <ColumnDefinition Width="3*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
                     <AutoSuggestBox x:Name="LibrarySearch" QueryIcon="Find" VerticalAlignment="Center"
                                     TextChanged="LibrarySearchChanged">
                         <AutoSuggestBox.TextBoxStyle>
@@ -199,28 +200,43 @@
                             </Style>
                         </AutoSuggestBox.TextBoxStyle>
                     </AutoSuggestBox>
-                    <CommandBar x:Name="LibraryCommands" Grid.Column="1" DefaultLabelPosition="Right"
-                                IsDynamicOverflowEnabled="True" Background="Transparent">
-                        <AppBarButton x:Name="LibraryFilter" Icon="Filter" DynamicOverflowOrder="3" />
-                        <AppBarButton x:Name="LibrarySort" Icon="Sort" DynamicOverflowOrder="2" />
-                        <AppBarButton x:Name="LibraryAdd" Icon="Add" DynamicOverflowOrder="1" />
-                    </CommandBar>
+                    <local:PickerFooter x:Name="LibraryChoices" Grid.Column="1">
+                        <TextBlock x:Name="LibraryShowLabel" VerticalAlignment="Center"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <ComboBox x:Name="LibraryShow" MaxWidth="240" SelectionChanged="LibraryShowChanged">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="local:LibraryListChoice">
+                                    <TextBlock Text="{x:Bind Title}" TextTrimming="CharacterEllipsis" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <DropDownButton x:Name="LibraryFilter" />
+                        <DropDownButton x:Name="LibrarySort" />
+                    </local:PickerFooter>
                 </Grid>
-                <TextBlock x:Name="LibraryStatus" Grid.Row="1" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
-                <Grid x:Name="LibraryBody" Grid.Row="2" ColumnSpacing="{StaticResource GapGroup}">
+                <StackPanel x:Name="LibraryNotes" Grid.Row="1" Spacing="{StaticResource GapRelated}">
+                    <InfoBar x:Name="LibraryProblem" Visibility="{x:Bind LibraryProblem.IsOpen, Mode=OneWay}" Severity="Warning" IsClosable="False" />
+                    <TextBlock x:Name="LibraryStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                    <Grid x:Name="LibraryListNote" ColumnSpacing="{StaticResource GapGroup}" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="LibraryNote" TextWrapping="Wrap" VerticalAlignment="Center"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <Button x:Name="LibraryKeepAll" Grid.Column="1" Click="KeepAllClicked" />
+                    </Grid>
+                </StackPanel>
+                <Grid x:Name="LibraryBody" Grid.Row="2">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition x:Name="LibraryPaneColumn" Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <ListView x:Name="LibraryRows" SelectionMode="Extended" SelectionChanged="LibrarySelectionChanged"
-                              ContainerContentChanging="LibraryRowChanging" DoubleTapped="LibraryRowTapped" PreviewKeyDown="LibraryKeyDown">
-                        <ListView.Header>
-                            <TextBlock x:Name="LibrarySummary" Style="{ThemeResource BodyStrongTextBlockStyle}"
-                                       Margin="{StaticResource GapRelatedBottomInset}" TextWrapping="Wrap"
-                                       AutomationProperties.HeadingLevel="Level2" AutomationProperties.LiveSetting="Polite" />
-                        </ListView.Header>
+                              ContainerContentChanging="LibraryRowChanging" DoubleTapped="LibraryRowTapped" PreviewKeyDown="LibraryKeyDown"
+                              ContextRequested="LibraryMenuRequested">
                         <ListView.ItemContainerStyle>
-                            <Style TargetType="ListViewItem">
+                            <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
                                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                                 <Setter Property="AutomationProperties.AutomationId" Value="LibraryRow" />
                             </Style>
@@ -229,45 +245,65 @@
                             <DataTemplate x:DataType="local:LibraryEntry">
                                 <StackPanel Padding="{StaticResource GapRelatedVerticalInset}" Spacing="{StaticResource GapTight}">
                                     <TextBlock Text="{x:Bind Row.Title}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Text="{x:Bind Metadata}" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" MaxLines="2"
+                                    <TextBlock Text="{x:Bind Metadata}" TextTrimming="CharacterEllipsis"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <StackPanel Visibility="{x:Bind ReviewVisibility}" Spacing="{StaticResource GapRelated}">
+                                        <TextBlock Text="{x:Bind ReviewDetail}" TextWrapping="Wrap"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <StackPanel Orientation="Horizontal" Spacing="{StaticResource GapRelated}">
+                                            <Button Content="{x:Bind KeepLabel}" AutomationProperties.HelpText="{x:Bind Row.Title}"
+                                                    Click="KeepAdditionClicked" />
+                                            <Button Content="{x:Bind RemoveLabel}" AutomationProperties.HelpText="{x:Bind Row.Title}"
+                                                    Click="RemoveAdditionClicked" />
+                                        </StackPanel>
+                                    </StackPanel>
                                 </StackPanel>
                             </DataTemplate>
                         </ListView.ItemTemplate>
                     </ListView>
-                    <ScrollViewer x:Name="LibraryInspector" Grid.Column="1" HorizontalScrollMode="Disabled">
-                        <StackPanel Spacing="{StaticResource GapGroup}">
-                            <Button x:Name="LibraryBack" Click="LibraryBackClicked" Visibility="Collapsed" />
-                            <StackPanel x:Name="libraryDetails" Spacing="{StaticResource GapRelated}" />
-                            <StackPanel x:Name="LibrarySources" Spacing="{StaticResource GapGroup}" Visibility="Collapsed">
-                                <StackPanel x:Name="LibrarySource" Spacing="{StaticResource GapRelated}"
-                                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
-                                            CornerRadius="{ThemeResource ControlCornerRadius}" Padding="{StaticResource PickerCardInset}">
-                                    <TextBlock x:Name="LibraryName" Style="{ThemeResource BodyStrongTextBlockStyle}"
-                                               TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.HeadingLevel="Level2" />
-                                    <TextBlock x:Name="LibraryLocation" TextTrimming="CharacterEllipsis" IsTextSelectionEnabled="True"
-                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    <local:PickerFooter>
-                                        <TextBlock x:Name="LibraryReferences" TextWrapping="Wrap" />
-                                        <TextBlock x:Name="LibraryChecked" Grid.Column="1" TextWrapping="Wrap"
-                                                   AutomationProperties.LiveSetting="Polite" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    </local:PickerFooter>
-                                    <InfoBar x:Name="LibraryProblem" Severity="Warning" IsClosable="False" />
-                                    <local:PickerFooter x:Name="LibraryActions" />
-                                </StackPanel>
-                                <StackPanel x:Name="LibraryReport" Spacing="{StaticResource GapRelated}" Visibility="Collapsed">
-                                    <TextBlock x:Name="LibraryReportMessage" Style="{ThemeResource BodyStrongTextBlockStyle}"
-                                               TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                    <StackPanel x:Name="LibraryEmpty" Spacing="{StaticResource GapGroup}" VerticalAlignment="Center"
+                                HorizontalAlignment="Center" MaxWidth="420" Visibility="Collapsed">
+                        <FontIcon Glyph="&#xE8F1;" FontSize="40" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                  AutomationProperties.AccessibilityView="Raw" />
+                        <TextBlock x:Name="LibraryEmptyMessage" TextWrapping="Wrap" TextAlignment="Center"
+                                   AutomationProperties.LiveSetting="Polite" />
+                        <Button x:Name="LibraryClearFilters" HorizontalAlignment="Center" Click="LibraryClearFiltersClicked" />
+                    </StackPanel>
+                    <!-- Details, or what Check Library found: beside the list only while they are wanted. -->
+                    <Grid x:Name="LibraryPane" Grid.Column="1" RowSpacing="{StaticResource GapRelated}" Visibility="Collapsed"
+                          BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="LibraryBack" Margin="{StaticResource GapRelatedRightInset}" Click="LibraryPaneClosed" Visibility="Collapsed" />
+                            <TextBlock x:Name="LibraryPaneTitle" Grid.Column="1" Style="{ThemeResource BodyStrongTextBlockStyle}"
+                                       VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" />
+                            <Button x:Name="LibraryPaneClose" Grid.Column="2" Click="LibraryPaneClosed"
+                                    Style="{ThemeResource SubtleButtonStyle}">
+                                <FontIcon Glyph="&#xE711;" FontSize="12" />
+                            </Button>
+                        </Grid>
+                        <ScrollViewer x:Name="LibraryInspector" Grid.Row="1" HorizontalScrollMode="Disabled">
+                            <Grid>
+                                <StackPanel x:Name="libraryDetails" Spacing="{StaticResource GapGroup}" />
+                                <StackPanel x:Name="LibraryReport" Spacing="{StaticResource GapGroup}" Visibility="Collapsed">
+                                    <TextBlock x:Name="LibraryReportMessage" TextWrapping="Wrap" IsTextSelectionEnabled="True"
                                                AutomationProperties.LiveSetting="Polite" />
-                                    <StackPanel x:Name="LibraryFindings" Spacing="{StaticResource GapTight}" />
                                     <TextBlock x:Name="LibraryReportNote" TextWrapping="Wrap" IsTextSelectionEnabled="True"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                     <ContentPresenter x:Name="LibraryPreview" />
+                                    <StackPanel x:Name="LibraryFindings" Spacing="{StaticResource GapGroup}" />
                                 </StackPanel>
-                            </StackPanel>
-                        </StackPanel>
-                    </ScrollViewer>
+                            </Grid>
+                        </ScrollViewer>
+                    </Grid>
                 </Grid>
             </Grid>
             <ScrollViewer x:Name="LibraryScroll" Grid.Row="2" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
@@ -301,53 +337,6 @@
                         </ItemsControl>
                         <Button x:Name="HomeChooseDocument" Click="ChooseDocumentClicked" />
                         <TextBlock x:Name="DropHint" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    </StackPanel>
-                    <StackPanel x:Name="CitedContent" Spacing="{StaticResource GapRelated}" Visibility="Collapsed">
-                        <TextBlock x:Name="CitedMessage" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        <ItemsRepeater x:Name="CitedList" Margin="{StaticResource GapGroupHorizontalInset}" TabFocusNavigation="Local">
-                            <ItemsRepeater.ItemTemplate>
-                                <DataTemplate x:DataType="local:CitedGroup">
-                                    <StackPanel Margin="{StaticResource GapRelatedBottomInset}">
-                                        <Grid ColumnSpacing="{StaticResource GapGroup}" Padding="{StaticResource CitedHeadingInset}"
-                                              BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="{x:Bind Title}" Style="{ThemeResource BodyStrongTextBlockStyle}"
-                                                       TextWrapping="Wrap" VerticalAlignment="Center"
-                                                       AutomationProperties.HeadingLevel="Level2" />
-                                            <DropDownButton Grid.Column="1" Content="{x:Bind Words.ExportReferences}"
-                                                            Flyout="{x:Bind Commands}" AutomationProperties.HelpText="{x:Bind Title}" />
-                                        </Grid>
-                                        <ItemsControl ItemsSource="{x:Bind References}" TabFocusNavigation="Local">
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate x:DataType="local:CitedReference">
-                                                    <Grid ColumnSpacing="{StaticResource GapGroup}" Padding="{StaticResource GapTightVerticalInset}">
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="*" />
-                                                            <ColumnDefinition Width="Auto" />
-                                                            <ColumnDefinition Width="Auto" />
-                                                            <ColumnDefinition Width="Auto" />
-                                                        </Grid.ColumnDefinitions>
-                                                        <TextBlock Text="{x:Bind Title}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
-                                                                   VerticalAlignment="Center" />
-                                                        <Button Grid.Column="1" Content="{x:Bind CopyLabel}" VerticalAlignment="Center"
-                                                                AutomationProperties.HelpText="{x:Bind Title}" Click="CitedCopyClicked" />
-                                                        <Button Grid.Column="2" Content="{x:Bind PreviewLabel}" VerticalAlignment="Center"
-                                                                AutomationProperties.HelpText="{x:Bind Title}" Click="CitedPreviewClicked" />
-                                                        <DropDownButton Grid.Column="3" Flyout="{x:Bind Commands}"
-                                                                        Content="{x:Bind ActionsLabel}" AutomationProperties.HelpText="{x:Bind Title}" />
-                                                    </Grid>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                    </StackPanel>
-                                </DataTemplate>
-                            </ItemsRepeater.ItemTemplate>
-                        </ItemsRepeater>
-                        <StackPanel x:Name="CitedBibliography" Margin="{StaticResource CitedBibliographyInset}" Spacing="{StaticResource GapRelated}" Visibility="Collapsed" />
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>

@@ -1,5 +1,5 @@
 use super::*;
-use ibis_core::contract::home::{HomeAction, HomeTarget, ReviewKind};
+use ibis_core::contract::home::ReviewKind;
 
 impl Home {
     pub(super) fn home_action(self: &Rc<Self>, action: &HomeAction, finding: Option<usize>) -> gtk::Button {
@@ -16,7 +16,7 @@ impl Home {
         control
     }
 
-    fn activate_home_action(self: &Rc<Self>, action: HomeAction, finding: Option<usize>) {
+    pub(super) fn activate_home_action(self: &Rc<Self>, action: HomeAction, finding: Option<usize>) {
         match action.target {
             HomeTarget::Run { offer, clears_report } => {
                 if clears_report && !self.busy.get() {
@@ -37,13 +37,13 @@ impl Home {
 
     pub(super) fn report(
         self: &Rc<Self>,
+        page: &gtk::Box,
         model: &HomeModel,
         actions: &gio::SimpleActionGroup,
         report: &HomeReport,
         output: bool,
     ) {
         let words = &model.words;
-        self.page.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         let line = buttons();
         let message = label(&report.message);
         message.set_hexpand(true);
@@ -61,9 +61,9 @@ impl Home {
             self.on_click(&reveal, move |home| home.reveal(&path));
             line.append(&reveal);
         }
-        self.page.append(&line);
+        page.append(&line);
         if let Some(note) = &report.note {
-            self.page.append(&label(note));
+            page.append(&label(note));
         }
         let mut active = None;
         if let Some(tools) = &report.tools {
@@ -114,10 +114,10 @@ impl Home {
                 }
                 ReviewKind::Finding => {}
             }
-            self.page.append(&controls);
+            page.append(&controls);
         }
         for action in &report.actions {
-            self.page.append(&self.home_action(action, None));
+            page.append(&self.home_action(action, None));
         }
         if let Some(action) = &report.batch {
             let control = self.home_action(action, None);
@@ -129,12 +129,12 @@ impl Home {
                 row.add_suffix(&control);
                 let group = adw::PreferencesGroup::new();
                 group.add(&row);
-                self.page.append(&group);
+                page.append(&group);
             } else {
-                self.page.append(&control);
+                page.append(&control);
             }
             if let Some(review) = self.inline_review(model, None) {
-                self.page.append(&review);
+                page.append(&review);
             }
         }
         if !report.findings.is_empty() {
@@ -179,7 +179,7 @@ impl Home {
                 }
                 group.add(&row);
             }
-            self.page.append(&group);
+            page.append(&group);
         }
         if !report.citations.is_empty() {
             let group = adw::PreferencesGroup::builder().title(&words.citations).build();
@@ -218,10 +218,10 @@ impl Home {
                 }
                 group.add(&row);
             }
-            self.page.append(&group);
+            page.append(&group);
         }
         for file in &report.files {
-            self.page.append(&label(file));
+            page.append(&label(file));
         }
         if report.tools.is_some() {
             self.show_bibliography(words, HomeSection::ThisDocument);

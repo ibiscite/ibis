@@ -586,7 +586,7 @@ on endsRaised(r, caret)
       set f to field n of r
       if content of field code of f does not contain "ZOTERO_ITEM" then return false
       set resultEnd to end of content of result range of f
-      -- Right after Ibis cites, Word's cursor is still before the field's own end.
+      -- An arrow key can leave Word's cursor before the field's own end.
       if caret is less than resultEnd or caret is greater than resultEnd + 1 then return false
       return (superscript of font object of (result range of f)) is true
     end tell
@@ -671,6 +671,9 @@ on insertField(d, code, inNote)
       make new field at text object of newNote with properties {field type:field print date}
       set j to entry_index of newNote
       set content of field code of field 1 of text object of footnote j of d to code
+      -- Word leaves the cursor before the number, and writing goes on behind it.
+      set q to end of content of note reference of footnote j of d
+      select (create range d start q end q)
       return "n" & j & ".1"
     end if
     set p to selection start of selection
@@ -801,8 +804,10 @@ on moveToNote(d, n, gapText, said)
     if inserted then set track revisions of d to false
     delete field n of d
     if gapText is not "" then
-      set gap to create range d start (p - (length of gapText)) end p
-      if content of gap is gapText then set content of gap to ""
+      -- Word has no content for a range kept in a variable once the note is made.
+      if content of (create range d start (p - (length of gapText)) end p) is gapText then
+        set content of (create range d start (p - (length of gapText)) end p) to ""
+      end if
     end if
   end tell
 end moveToNote
@@ -887,7 +892,8 @@ end run"#;
 
     // Formatting moves the selection into the field; the caret goes back to
     // just after the citation in the text, after its note reference for a
-    // note, as Zotero leaves it.
+    // note, as Zotero leaves it. The field's own end mark follows its result:
+    // words typed before that mark would become part of the citation.
     fn caret_after(id: &str, field: &str) -> String {
         match id.chars().next() {
             Some(kind @ ('n' | 'e')) => {
@@ -898,7 +904,7 @@ end run"#;
                 )
             }
             _ => format!(
-                "\n      select (result range of {field})\n      set selection start of selection to (selection end of selection)\n    end if"
+                "\n      set q to (end of content of result range of {field}) + 1\n      select (create range d start q end q)\n    end if"
             ),
         }
     }
@@ -940,12 +946,13 @@ on writeField{index}(d, args)
     end if
     set r to result range of {field}
     set base to start of content of r
-    set italic of font object of r to false
-    set bold of font object of r to false
-    set small caps of font object of r to false
-    set underline of font object of r to underline none
-    set superscript of font object of r to false
-    set subscript of font object of r to false
+    -- Each of these is a step of its own for Undo, even when nothing changes.
+    if italic of font object of r is not false then set italic of font object of r to false
+    if bold of font object of r is not false then set bold of font object of r to false
+    if small caps of font object of r is not false then set small caps of font object of r to false
+    if underline of font object of r is not underline none then set underline of font object of r to underline none
+    if superscript of font object of r is not false then set superscript of font object of r to false
+    if subscript of font object of r is not false then set subscript of font object of r to false
     if leftIndent is not "" then
       set paragraph format left indent of paragraph format of r to (leftIndent as integer)
       set first line indent of paragraph format of r to (firstLineIndent as integer)
@@ -1282,6 +1289,17 @@ end run"#,
             problem("execution error: (-50)", ScriptKind::Read),
             Problem::Word(Some(-50))
         );
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn the_cursor_leaves_the_field_after_a_formatted_citation() {
+        let caret = caret_after("b16", "field 16 of d");
+        assert!(
+            caret.contains("set q to (end of content of result range of field 16 of d) + 1"),
+            "{caret}"
+        );
+        assert!(caret.contains("select (create range d start q end q)"), "{caret}");
     }
 
     #[cfg(test)]

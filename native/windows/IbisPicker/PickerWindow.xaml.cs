@@ -40,6 +40,7 @@ public sealed partial class PickerWindow : Window
     private PickerState? shownState;
     private PickerPreviewResult? preview;
     private bool running;
+    private PickerIntent? runningIntent;
     private bool applying;
     private bool active;
     private bool opening;
@@ -895,7 +896,10 @@ public sealed partial class PickerWindow : Window
         }
         // The tray's recent citations follow the delivery, as on the Mac and GNOME.
         if (delivered is not null && delivered.Effect is not DeliveryEffectWriteFailed && !closing.IsCancellationRequested)
+        {
             Enqueue(ReadSetupSettings);
+            ibisWindow?.CitedChanged();
+        }
         if (!IsCurrent(source, input))
             return;
         if (delivered is null)
@@ -948,6 +952,7 @@ public sealed partial class PickerWindow : Window
             while (!closing.IsCancellationRequested && engine is { } connected && turns.First is { } first)
             {
                 turns.RemoveFirst();
+                runningIntent = first.Value.Intent;
                 try
                 {
                     await first.Value.Run(connected);
@@ -966,7 +971,16 @@ public sealed partial class PickerWindow : Window
         finally
         {
             running = false;
+            runningIntent = null;
         }
+    }
+
+    /// <summary>Commands start with an empty Search at once: what is typed from here on looks for a command.</summary>
+    private void OpenCommands()
+    {
+        // A second press while they open must not take back what was typed since the first.
+        if (runningIntent is not PickerIntentOpenPalette && !turns.Any(turn => turn.Intent is PickerIntentOpenPalette))
+            SubmitAct(new PickerIntentOpenPalette(FocusedCitation()), clearSearch: true);
     }
 
     // WinUI can change Text before TextChanged records its input revision.

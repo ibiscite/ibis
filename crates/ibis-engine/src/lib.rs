@@ -72,6 +72,7 @@ pub mod format;
 pub mod online;
 pub mod outputs;
 mod private_list;
+mod resting;
 
 pub mod about;
 /// Each delivery pastes at most once, across processes and restarts.
@@ -119,7 +120,6 @@ pub mod recents;
 pub mod citations;
 pub mod library;
 pub mod picker;
-pub mod sync;
 
 /// Library changes agents propose and the person confirms.
 pub mod write;

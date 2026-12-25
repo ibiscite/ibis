@@ -18,8 +18,8 @@
 //!
 //! Several windows of one Ibis hold references, each read at its own time. One
 //! worker writes for all of them, and it decides at the last moment, under the
-//! file's lock: only the library Settings choose then, and only as Ibis's own
-//! library was last saved, which every source is read into.
+//! file's lock: only the library Settings choose then, only as its files are
+//! now, and never from an earlier look at the source than the one last written.
 use crate::service::bibfile::{Destination, ExportBibRequest, Owner, keep_path, owner, plain};
 use crate::{Cancellation, Engine};
 use ibis_core::contract::change::ChangeSet;
@@ -83,6 +83,8 @@ struct Done {
     due: Instant,
     /// The file as a finished write left it.
     left: Option<Stamp>,
+    /// When the look at the source behind that write began.
+    looked: SystemTime,
     /// The file is newer than this look at the source, so a later one decides.
     outdated: Option<SystemTime>,
 }
@@ -100,6 +102,11 @@ impl Done {
             && self.revision == job.revision
             && Instant::now() < self.due
             && self.outdated.is_none_or(|outdated| job.looked <= outdated)
+    }
+
+    /// Another window looked at the source later, and wrote what it found.
+    fn newer_than(&self, job: &Job) -> bool {
+        self.file == job.file && self.left.is_some() && self.revision != job.revision && self.looked > job.looked
     }
 }
 
@@ -132,7 +139,8 @@ impl Job {
                 .engine
                 .snapshot()
                 .is_ok_and(|shown| shown.fingerprints().full.as_str() == self.revision)
-            && self.engine.shows_last_save()
+            && self.engine.reads_current_files()
+            && !lock().done.as_ref().is_some_and(|done| done.newer_than(self))
     }
 
     /// Whether the file may hold more than these references: Ibis on another
@@ -236,6 +244,7 @@ fn keep(job: Job) {
         revision: job.revision,
         due: Instant::now() + AGAIN,
         left,
+        looked: job.looked,
         outdated,
     });
     if let Some(outcome) = fresh {
@@ -265,6 +274,11 @@ fn attempt(job: &Job, left: Option<Stamp>) -> Result<(Outcome, Option<Stamp>), S
         return Err(Stale::Library);
     }
     let Job { engine, file, .. } = job;
+    // The library a person writes in is never replaced by a copy of itself.
+    if engine.reads_from(file) {
+        let refused = EngineError::because(ErrorCode::BadInput, ErrorReason::DestinationExists);
+        return Ok((Outcome::failed(refused), None));
+    }
     // The contents first: a change after this look at the time is found by the write.
     let mut destination = match Destination::read(file) {
         Ok(destination) => destination,
@@ -477,6 +491,22 @@ mod tests {
         let ours = folder.path().join("ours.bib");
         std::fs::write(&ours, crate::service::bibfile::BIB_MARKER).unwrap();
         assert!(accepts(&ours).is_ok());
+    }
+
+    #[test]
+    fn a_library_is_never_replaced_by_a_copy_of_itself() {
+        let folder = tempfile::tempdir().unwrap();
+        // One Ibis wrote once and the person now writes in, named another way.
+        let library = folder.path().join("ours.bib");
+        let marker = crate::service::bibfile::BIB_MARKER;
+        std::fs::write(&library, format!("{marker}@book{{,title={{Invented Delta}}}}\n")).unwrap();
+        let before = std::fs::read(&library).unwrap();
+        let engine = Engine::new().unwrap().without_file_watches();
+        engine.open_file(&library, &Cancellation::default()).unwrap();
+        let named = folder.path().join(".").join("ours.bib");
+        let error = write(&engine, &named).error.unwrap();
+        assert_eq!(error.reason, Some(ErrorReason::DestinationExists));
+        assert_eq!(std::fs::read(&library).unwrap(), before);
     }
 
     /// The keeper belongs to the whole process, so this is one test: the person's

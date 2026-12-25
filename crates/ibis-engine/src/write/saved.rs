@@ -9,7 +9,7 @@ use super::files::{folder, free_name, inside, joined, once_each, records, split}
 use super::{WriteError, WriteProblem};
 use crate::online::OpenAccess;
 use ibis_core::contract::Fingerprint;
-use ibis_sources::attachments::file_tokens;
+use ibis_sources::attachments::{file_tokens, written_path};
 use ibis_sources::bibtex_edit::BibFile;
 use ibis_sources::bibtex_tools as tools;
 use schemars::JsonSchema;
@@ -56,9 +56,16 @@ pub(super) fn wanted(bib: &Path, text: &str) -> Vec<(String, String)> {
         })
         .map(|(key, _)| *key)
         .collect();
+    let in_parts = |entry: &&ibis_sources::bibtex_edit::Entry<'_>| matches!(entry.literal("file"), Some(Err(_)));
+    let in_parts: BTreeSet<&str> = file
+        .entries()
+        .iter()
+        .filter(in_parts)
+        .map(|entry| entry.key.as_str())
+        .collect();
     records(bib, text)
         .into_iter()
-        .filter(|(key, _)| !attached.contains(key.as_str()))
+        .filter(|(key, _)| !attached.contains(key.as_str()) && !in_parts.contains(key.as_str()))
         .filter_map(|(key, record)| {
             let doi = record.csl.to_map().get("DOI")?.as_str()?.trim().to_owned();
             (!doi.is_empty()).then_some((key, doi))
@@ -97,12 +104,20 @@ pub(super) fn plan(bib: &Path, text: &str, found: &BTreeMap<String, OpenAccess>)
             license: access.license.clone(),
         });
     }
-    (attach(&file, &pdfs), pdfs)
+    (attach(&file, &places(&pdfs)), pdfs)
 }
 
-/// `file`'s text with each of `pdfs` attached to its entry, after any file
-/// the entry names, written as the file writes attachments.
-pub(super) fn attach(file: &BibFile<'_>, pdfs: &[FreePdf]) -> String {
+/// Each PDF's entry and its path from the library's folder, as a field writes it.
+pub(super) fn places(pdfs: &[FreePdf]) -> Vec<(String, String)> {
+    pdfs.iter()
+        .map(|pdf| (pdf.key.clone(), written_path(&pdf.to)))
+        .collect()
+}
+
+/// `file`'s text with each of `pdfs`, by key and written path, attached to its
+/// entry, after any file the entry names, written as the file writes
+/// attachments. An entry that names its file in parts stays as it is.
+pub(super) fn attach(file: &BibFile<'_>, pdfs: &[(String, String)]) -> String {
     let jabref = tools::field_values(file, "file")
         .iter()
         .any(|(_, value)| value.starts_with(':'));
@@ -111,14 +126,17 @@ pub(super) fn attach(file: &BibFile<'_>, pdfs: &[FreePdf]) -> String {
         .iter()
         .enumerate()
         .filter_map(|(index, entry)| {
-            let pdf = pdfs.iter().find(|pdf| pdf.key == entry.key)?;
-            let token = if jabref {
-                format!(":{}:PDF", pdf.to)
-            } else {
-                pdf.to.clone()
-            };
+            let own = pdfs
+                .iter()
+                .filter(|(key, _)| *key == entry.key)
+                .map(|(_, to)| if jabref { format!(":{to}:PDF") } else { to.clone() });
+            let token = own.collect::<Vec<_>>().join(";");
+            if token.is_empty() {
+                return None;
+            }
             let value = match entry.literal("file") {
                 Some(Ok(existing)) if !existing.trim().is_empty() => format!("{existing};{token}"),
+                Some(Err(_)) => return None,
                 _ => token,
             };
             Some((index, entry.edited_text(&[("file", Some(format!("{{{value}}}")))])))
@@ -127,16 +145,144 @@ pub(super) fn attach(file: &BibFile<'_>, pdfs: &[FreePdf]) -> String {
     file.with_entries(&replaced)
 }
 
-/// Put each downloaded PDF at its place, never over a file; all or none.
-/// Each saved file comes back with its fingerprint, for the undo token.
+/// `path` as a file field names it: from the library's folder when it is in
+/// there, so the folder can move, else in full. Never copied or moved.
+fn named(base: &Path, path: &Path) -> Option<String> {
+    let path = path
+        .strip_prefix(base)
+        .map_or_else(|_| ibis_sources::plain_path(path), Path::to_owned);
+    let path = path.to_str()?;
+    Some(written_path(&if cfg!(windows) {
+        path.replace('\\', "/")
+    } else {
+        path.to_owned()
+    }))
+}
+
+impl crate::Engine {
+    /// Name a PDF on this computer in the `.bib` entry of `item`. Returns the
+    /// file and the token that undoes it, or none when the entry has it already.
+    /// `is_it` says whether the entry is still the work the person chose.
+    pub(crate) fn attach_pdf(
+        &self,
+        settings: &Path,
+        item: &ibis_core::contract::ItemRef,
+        is_it: &dyn Fn(&ibis_core::contract::Record) -> bool,
+        pdf: &Path,
+        cancel: &crate::Cancellation,
+    ) -> Result<Option<super::BatchUndo>, WriteError> {
+        let super::Destination::Bibtex { file, .. } = self.add_destination(settings, Some(&item.library))? else {
+            return Err(WriteProblem::LibraryKind.into());
+        };
+        let is_pdf = pdf.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"));
+        let pdf = std::fs::canonicalize(pdf).ok().filter(|pdf| is_pdf && pdf.is_file());
+        let pdf = pdf.ok_or(WriteProblem::Unreadable)?;
+        let store = super::Proposals::beside(settings);
+        let _lock = store.lock()?;
+        let before = super::bib::read(&file.path)?;
+        let bibliography = BibFile::read(&before).map_err(super::bib::problem)?;
+        let current = super::bib::sound(&file, &before)?;
+        let entry = current.snapshot.get(item).and_then(|object| object.object.as_record());
+        if entry.is_some_and(|record| !is_it(record)) {
+            return Err(WriteProblem::Changed.into());
+        }
+        let key = entry
+            .and_then(|record| record.citation_key().ok().flatten())
+            .ok_or(WriteProblem::UnknownReference)?;
+        let base = folder(&file.path).ok_or(WriteProblem::Changed)?;
+        let has = |text: &str| {
+            let text = BibFile::read(text).ok()?;
+            let values = tools::field_values(&text, "file");
+            let (_, value) = values.iter().find(|(owner, _)| *owner == key)?;
+            let mut paths = file_tokens(value).into_iter().filter_map(|token| token.path);
+            paths
+                .any(|path| std::fs::canonicalize(base.join(path)).is_ok_and(|path| path == pdf))
+                .then_some(())
+        };
+        if has(&before).is_some() {
+            return Ok(None);
+        }
+        let named = named(&base, &pdf).ok_or(WriteProblem::Invalid)?;
+        let after = attach(&bibliography, &[(key.to_owned(), named)]);
+        // A name the field can't hold is refused, never written as something else.
+        has(&after).ok_or(WriteProblem::Invalid)?;
+        super::bib::check_write(&file, &before, cancel)?;
+        let token = super::bib::replace(&store, &file, &before, &after, cancel)?;
+        let _ = self.reload_libraries(Some(&file.library), &crate::Cancellation::default());
+        Ok(Some(super::BatchUndo::File {
+            path: file.path.clone(),
+            token,
+        }))
+    }
+}
+
+/// The PDFs of new entries, copied beside the library and not yet in place.
+pub(super) struct Copies {
+    base: PathBuf,
+    folder: String,
+    directory: PathBuf,
+    claimed: BTreeSet<String>,
+    /// By key, as the undo token names them.
+    files: BTreeMap<String, Vec<(String, tempfile::NamedTempFile)>>,
+}
+
+impl Copies {
+    pub(super) fn new(bib: &Path, file: &BibFile<'_>) -> Result<Self, WriteError> {
+        let base = folder(bib).ok_or(WriteProblem::Changed)?;
+        let folder = attachments_folder(&base, file);
+        let directory = joined(&base, &folder)
+            .or_else(|| folder.is_empty().then(|| base.clone()))
+            .ok_or(WriteProblem::Invalid)?;
+        Ok(Self {
+            base,
+            folder,
+            directory,
+            claimed: BTreeSet::new(),
+            files: BTreeMap::new(),
+        })
+    }
+
+    pub(super) fn add(
+        &mut self,
+        key: &str,
+        fields: &serde_json::Map<String, serde_json::Value>,
+        pdf: &super::Pdf,
+    ) -> Result<(), WriteError> {
+        let name = crate::service::fields_file_name(fields, Path::new("new.pdf"));
+        let name = free_name(&self.directory, &self.folder, None, &name, &mut self.claimed);
+        let name = name.ok_or(WriteProblem::NotWritten)?;
+        // Beside the library, which is there: its folder for PDFs may not be.
+        let file = super::batch::staged(&self.base, &pdf.bytes)?;
+        let to = format!("{}{name}", self.folder);
+        self.files.entry(key.to_owned()).or_default().push((to, file));
+        Ok(())
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.files.is_empty()
+    }
+
+    pub(super) fn places(&self) -> Vec<(String, String)> {
+        let each = self.files.iter();
+        each.flat_map(|(key, files)| files.iter().map(|(to, _)| (key.clone(), written_path(to))))
+            .collect()
+    }
+
+    pub(super) fn staged(self) -> impl Iterator<Item = (String, tempfile::NamedTempFile)> {
+        self.files.into_values().flatten()
+    }
+}
+
+/// Put each new PDF at its path from the library's folder, never over a file;
+/// all or none. Each comes back with its fingerprint, for the undo token.
 pub(super) fn save(
     bib: &Path,
-    downloaded: Vec<(FreePdf, tempfile::NamedTempFile)>,
+    staged: impl IntoIterator<Item = (String, tempfile::NamedTempFile)>,
 ) -> Result<Vec<(PathBuf, Fingerprint)>, WriteError> {
     let base = folder(bib).ok_or(WriteProblem::Changed)?;
     let mut saved = Vec::new();
-    for (pdf, file) in downloaded {
-        let placed = place(&base, &pdf.to, file);
+    for (to, file) in staged {
+        let placed = place(&base, &to, file);
         match placed {
             Ok(done) => saved.push(done),
             Err(error) => {

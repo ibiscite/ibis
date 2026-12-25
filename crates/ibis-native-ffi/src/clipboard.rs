@@ -364,6 +364,7 @@ impl Marked {
 /// grants only where macOS would not ask, a paste saves what it replaces
 /// through `saver`; a paste over an earlier pasted citation still owes what
 /// came before that one. Returns the receipt and the pasted citation still to settle.
+#[expect(clippy::too_many_arguments, reason = "each says one thing about this write")]
 pub(crate) fn write_citation(
     board: &NSPasteboard,
     saver: &Saver,

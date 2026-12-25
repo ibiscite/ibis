@@ -10,42 +10,6 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         $any = [System.Windows.Automation.Condition]::TrueCondition
         $root = $a::FromHandle([IntPtr]$Handle)
         if (-not $root -or $root.Current.ProcessId -ne $Owner) { return @{ window = $false } }
-        if ($Action -cin @('KeepClipboard', 'RestoreClipboard')) {
-            Add-Type -AssemblyName System.Windows.Forms
-            $clipboard = [System.Windows.Forms.Clipboard]
-            if ($Action -ceq 'KeepClipboard') {
-                $data = $clipboard::GetDataObject()
-                $script:prior = [System.Windows.Forms.DataObject]::new()
-                if ($data) {
-                    foreach ($format in $data.GetFormats($false)) {
-                        if ($format -in 'DataObject', 'Ole Private Data') { continue }
-                        if ($format -notin 'UnicodeText','Text','OEMText','Locale','HTML Format','Rich Text Format',
-                            'CanIncludeInClipboardHistory','CanUploadToCloudClipboard','ExcludeClipboardContentFromMonitorProcessing') {
-                            return @{ ready = $false }
-                        }
-                        $script:prior.SetData($format, $false, $data.GetData($format, $false))
-                    }
-                }
-            } else {
-                if ($clipboard::GetText() -cne $ReviewQuery) { return @{ ready = $false } }
-                # On a thread that ends: this one waits for the next request, and Windows holds up
-                # every later copy until the window that wrote the last one answers.
-                $runspace = [runspacefactory]::CreateRunspace()
-                $runspace.ApartmentState = 'STA'
-                $runspace.Open()
-                $restore = [powershell]::Create()
-                $restore.Runspace = $runspace
-                $null = $restore.AddScript({
-                    param($data)
-                    if ($data.GetFormats($false).Length) { [System.Windows.Forms.Clipboard]::SetDataObject($data, $true) }
-                    else { [System.Windows.Forms.Clipboard]::Clear() }
-                }).AddArgument($script:prior).Invoke()
-                $restore.Dispose()
-                $runspace.Dispose()
-                if ($clipboard::GetText() -cne [string]$script:prior.GetData('UnicodeText')) { return @{ ready = $false } }
-            }
-            return @{ ready = $true }
-        }
         function Find-Named($name, $type) {
             $condition = [System.Windows.Automation.PropertyCondition]::new($a::NameProperty, $name)
             if ($type) {
@@ -132,7 +96,8 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             $text = if ($element.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$value)) {
                 $value.Current.Value
             }
-            return @{ name = $element.Current.Name; focused = $element.Current.HasKeyboardFocus; checked = $checked; text = $text }
+            # Fluent puts marks around a name in a sentence.
+            return @{ name = $element.Current.Name -creplace '[\u2066-\u2069]', ''; focused = $element.Current.HasKeyboardFocus; checked = $checked; text = $text }
         }
 
         if ($Action -ceq 'ReadWelcome' -and $root.Current.Name -ceq 'Welcome to Ibis') {
@@ -159,131 +124,8 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             return @{ focused = $false }
         }
 
-        if ($Action -cin @('HomeLibraryCheckFocus', 'HomeLibraryState') -and $root.Current.Name -ceq 'Ibis') {
-            $button = Find-Id 'home-check-library'
-            $visible = $button -and -not $button.Current.IsOffscreen -and $button.Current.Name -ceq 'Check Library'
-            if ($Action -ceq 'HomeLibraryCheckFocus') {
-                if ($visible -and $button.Current.IsEnabled) {
-                    $button.SetFocus()
-                    return @{ focused = $button.Current.HasKeyboardFocus }
-                }
-                return @{ focused = $false }
-            }
-            $file = Find-Id 'LibraryName'
-            $tidy = Find-Id 'home-tidy-file'
-            $checked = Find-Id 'LibraryChecked'
-            $references = Find-Id 'LibraryReferences'
-            $start = Find-Id 'LibraryRefresh'
-            $history = Find-Id 'CitedMessage'
-            $refresh = Find-Id 'CitedRefresh'
-            $problem = Find-Id 'Problem'
-            $summary = Find-Id 'LibraryReportMessage'
-            $note = Find-Id 'LibraryReportNote'
-            # Each review entry groups its title and field comparisons in one selectable block.
-            $finding = $entry = $comparison = $false
-            if ($summary -and -not $summary.Current.IsOffscreen) {
-                foreach ($row in $root.FindAll($descendants, $any)) {
-                    if ($row.Current.IsOffscreen) { continue }
-                    switch -Regex ($row.Current.Name) {
-                        'lantern2026.*not-a-doi' { $finding = $true }
-                        'fen2025' { $entry = $true }
-                        '(?m)^doi\s+.*https://doi\.org/10\.5555/Bridges.*10\.5555/Bridges' { $comparison = $true }
-                    }
-                }
-            }
-            return @{ start = [bool]($start -and $start.Current.IsEnabled -and -not $start.Current.IsOffscreen)
-                      tidy = [bool]($tidy -and $tidy.Current.IsEnabled -and -not $tidy.Current.IsOffscreen)
-                      checked = $(if ($checked) { $checked.Current.Name })
-                      references = $(if ($references) { $references.Current.Name })
-                      enabled = [bool]($visible -and $button.Current.IsEnabled)
-                      file = $(if ($file -and -not $file.Current.IsOffscreen) { $file.Current.Name })
-                      history = [bool]($history -and -not $history.Current.IsOffscreen)
-                      ready = [bool]($refresh -and $refresh.Current.IsEnabled -and -not $refresh.Current.IsOffscreen)
-                      problem = [bool]($problem -and -not $problem.Current.IsOffscreen)
-                      summary = [bool]($summary -and -not $summary.Current.IsOffscreen -and $summary.Current.Name)
-                      offline = [bool]($note -and -not $note.Current.IsOffscreen -and $note.Current.Name -match 'Online actions')
-                      finding = $finding
-                      entry = $entry
-                      comparison = $comparison }
-        }
-
-        if ($Action -cin @('HomeSelectLibrary', 'HomeSelectDocuments', 'HomeSelectCited', 'HomeCitedSinceOpening', 'HomeCitedState',
-                          'HomeCitedFocusRefresh', 'HomeCitedClipboard') -and
-            $root.Current.Name -ceq 'Ibis' -and -not $root.Current.IsOffscreen) {
-            if ($Action -ceq 'HomeCitedClipboard') {
-                Add-Type -AssemblyName System.Windows.Forms
-                $clipboard = [System.Windows.Forms.Clipboard]::GetDataObject()
-                if (-not $clipboard) { return @{} }
-                if ($ReviewQuery.title) {
-                    return @{ text = $clipboard.GetData('UnicodeText', $false) -like ('*' + $ReviewQuery.title + '*') }
-                }
-                $html = $clipboard.GetData('HTML Format', $false)
-                $fragment = $null
-                if ($html -match '(?m)^StartFragment:\s*(\d+)\r?\nEndFragment:\s*(\d+)') {
-                    $utf8 = [System.Text.Encoding]::UTF8
-                    $bytes = $utf8.GetBytes($html)
-                    $start = [int]$Matches[1]
-                    $end = [int]$Matches[2]
-                    if ($start -le $end -and $end -le $bytes.Length) {
-                        $fragment = $utf8.GetString($bytes, $start, $end - $start)
-                    }
-                }
-                return @{ text = $clipboard.GetData('UnicodeText', $false) -ceq $ReviewQuery.text
-                          html = $null -ne $fragment -and $fragment.Trim() -ceq $ReviewQuery.html
-                          rtf = $clipboard.GetData('Rich Text Format', $false) -ceq $ReviewQuery.rtf }
-            }
-            if ($Action -ceq 'HomeCitedFocusRefresh') {
-                $refresh = Find-Id 'CitedRefresh'
-                if ($refresh -and $refresh.Current.IsEnabled -and -not $refresh.Current.IsOffscreen) {
-                    $refresh.SetFocus()
-                    return @{ focused = $refresh.Current.HasKeyboardFocus }
-                }
-                return @{ focused = $false }
-            }
-            if ($Action -ceq 'HomeCitedState') {
-                $reference = Find-Named 'An Anonymous Almanac'
-                $empty = Find-Named 'Recent citations will appear here after you cite.'
-                $bibliography = Find-Id 'CitedBibliographyText'
-                $copy = Find-Named 'Copy Citation' ([System.Windows.Automation.ControlType]::Button)
-                $copyVisible = $copy -and -not $copy.Current.IsOffscreen
-                $status = Find-Id 'CitedStatus'
-                $focused = $a::FocusedElement
-                $export = Find-Named 'Export References' ([System.Windows.Automation.ControlType]::Button)
-                $existing = Find-Named 'Something is already there with that name. Choose another name or place; Ibis never replaces it.'
-                return @{ historical = [bool]($reference -and -not $reference.Current.IsOffscreen)
-                          bibliography = [bool]($bibliography -and
-                                                $bibliography.Current.Name -match 'An Anonymous Almanac')
-                          groupList = [bool]($bibliography -and $bibliography.Current.Name -match 'Invented Harbours' -and
-                                           $bibliography.Current.Name -match 'Lanterns at the Edge' -and
-                                           $bibliography.Current.Name -notmatch 'Anonymous Almanac')
-                          copy = [bool]$copyVisible
-                          copyFocused = [bool]($copyVisible -and $copy.Current.HasKeyboardFocus -and
-                                               $copy.Current.HelpText -ceq 'An Anonymous Almanac')
-                          copied = [bool]($status -and $status.Current.Name -ceq 'Citation copied.')
-                          export = [bool]($export -and -not $export.Current.IsOffscreen)
-                          focusName = $focused.Current.Name
-                          focusHelp = $focused.Current.HelpText
-                          exportFocused = [bool]($focused -and $focused.Current.ProcessId -eq $Owner -and
-                                                  $focused.Current.Name -ceq 'Export References' -and
-                                                  $focused.Current.HelpText -ceq 'Visual Studio Code')
-                          exported = [bool]((Find-Named 'Saved the references.'))
-                          existing = [bool]($existing -and -not $existing.Current.IsOffscreen)
-                          empty = [bool]($empty -and -not $empty.Current.IsOffscreen) }
-            }
-
-            if ($Action -ceq 'HomeCitedSinceOpening') {
-                $filter = Find-Id 'CitedHistory'
-                if (-not $filter -or $filter.Current.IsOffscreen -or -not $filter.Current.IsEnabled) {
-                    return @{ selected = $false }
-                }
-                $filter.SetFocus()
-                return @{ selected = $filter.Current.HasKeyboardFocus }
-            }
-            $item = switch -CaseSensitive ($Action) {
-                'HomeSelectLibrary' { Find-Id 'LibraryItem' }
-                'HomeSelectDocuments' { Find-Id 'DocumentsItem' }
-                default { Find-Id 'CitedItem' }
-            }
+        if ($Action -ceq 'HomeSelectDocuments' -and $root.Current.Name -ceq 'Ibis' -and -not $root.Current.IsOffscreen) {
+            $item = Find-Id 'DocumentsItem'
             $selection = $null
             if ($item -and $item.Current.IsEnabled -and -not $item.Current.IsOffscreen -and
                 $item.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selection)) {
@@ -313,14 +155,6 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             $control
         }
 
-        if ($Action -ceq 'HomeEditReady' -and $root.Current.Name -ceq 'Ibis') {
-            $field = Find-LibraryControl
-            $value = $null
-            return @{ ready = [bool]($field -and $field.TryGetCurrentPattern(
-                [System.Windows.Automation.ValuePattern]::Pattern, [ref]$value) -and
-                $value.Current.Value -ceq $ReviewQuery.text) }
-        }
-
         if ($Action -ceq 'HomeLibraryFocus' -and $root.Current.Name -ceq 'Ibis') {
             $control = Find-LibraryControl
             if ($control -and $control.Current.IsEnabled) {
@@ -342,11 +176,6 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                           details = $row.Current.HelpText; top = $row.Current.BoundingRectangle.Top }
             }
             return @{ found = $false; selected = $false }
-        }
-
-        if ($Action -ceq 'HomeLibraryNotes' -and $root.Current.Name -ceq 'Ibis') {
-            $notes = Find-Named $ReviewQuery.text ([System.Windows.Automation.ControlType]::Text)
-            return @{ found = [bool]($notes -and -not $notes.Current.IsOffscreen -and $notes.Current.Name -ceq $ReviewQuery.text) }
         }
 
         if ($Action -ceq 'HomeRecentDocument' -and $root.Current.Name -ceq 'Ibis') {
@@ -614,7 +443,11 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                     }
                     { $_ -in 'ReadBibliographyPalette', 'ReadAddPalette' } {
                         $name = if ($Action -ceq 'ReadAddPalette') { 'Add Reference' + [char]0x2026 } else { 'Deliver Bibliography Entry' }
-                        $command = Find-Named $name
+                        # In the list: an empty library has a button with the same name.
+                        $list = Find-Named 'Search results'
+                        $command = if ($list) {
+                            $list.FindFirst($descendants, [System.Windows.Automation.PropertyCondition]::new($a::NameProperty, $name))
+                        }
                         $chosen = [bool]($command -and -not $command.Current.IsOffscreen)
                     }
                 }
@@ -707,7 +540,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         $format = Find-Id 'FormatChooser'
         $evidence.libraryReady = [bool]($format -and $format.Current.IsEnabled -and -not $format.Current.IsOffscreen)
         $labels = @('A Gazetteer of Invented Harbours', 'Lanterns at the Edge of Maps', 'Reference Actions', 'Start Over', 'Deliver Bibliography Entry',
-            'Invented lantern census', 'Quartzite atlas', 'A quartz census', 'Basalt notes, east', 'Basalt notes, west', 'Invented pebble ledger')
+            'Invented lamp survey', 'Invented lantern census', 'Quartzite atlas', 'A quartz census', 'Basalt notes, east', 'Basalt notes, west', 'Invented pebble ledger')
         $headings = @('Best matches', 'Closest matches', 'Cited here recently', 'Recently added', 'Pasted list')
         $list = Find-Named 'Search results'
         if ($list -and -not $list.Current.IsOffscreen) {

@@ -64,6 +64,20 @@ pub(super) fn problem(problem: EditProblem) -> WriteError {
     .into()
 }
 
+/// The references `before` holds, when all of it can be read and no key names
+/// two entries: nothing is added to a file that needs mending first.
+pub(super) fn sound(file: &Target, before: &str) -> Result<ibis_sources::LoadedLibrary, WriteError> {
+    let current =
+        ibis_sources::load_text(file.library.clone(), "library.bib", before).map_err(|_| WriteProblem::Damaged)?;
+    if !current.duplicate_keys.is_empty() {
+        return Err(WriteProblem::Repeated.into());
+    }
+    if current.cut_short || !current.damaged_keys.is_empty() {
+        return Err(WriteProblem::Damaged.into());
+    }
+    Ok(current)
+}
+
 /// The one entry writer: a new entry for `file` under `key`, in the file's
 /// own dialect (classic entry and field names, including `journal` and
 /// `year`, unless the file uses BibLaTeX) and its own layout.
@@ -124,7 +138,7 @@ pub(crate) fn replace(
     replace_while(store, target, before, after, &|| true, cancel)
 }
 
-/// [`replace`] only while the change `stands`, asked last.
+/// [`replace`] only while the change `stands`, asked just before the last look at the file.
 pub(super) fn replace_while(
     store: &Proposals,
     target: &Target,
@@ -134,8 +148,10 @@ pub(super) fn replace_while(
     cancel: &Cancellation,
 ) -> Result<Fingerprint, WriteError> {
     let backup = store.replace_library(target, before.as_bytes(), after.as_bytes(), None, || {
-        check_write(target, before, cancel)?;
-        if stands() { Ok(()) } else { Err(WriteProblem::Cancelled) }
+        if !stands() {
+            return Err(WriteProblem::Cancelled);
+        }
+        check_write(target, before, cancel)
     })?;
     Ok(token(&backup, before, after))
 }

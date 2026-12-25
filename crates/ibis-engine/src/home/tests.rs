@@ -61,7 +61,6 @@ impl Fixture {
                 },
                 Self::engine,
                 self.settings.clone(),
-                None,
                 self.changes.clone(),
             )
             .unwrap();
@@ -279,15 +278,17 @@ fn opening_checks_offline_even_when_online_actions_are_enabled() {
 
 #[test]
 fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() {
+    crate::resting::wake();
     let model = model(HomeReadRequest {
         language: Language::default(),
     });
-    assert!(model.sections.iter().map(|row| row.section).eq([
-        HomeSection::Library,
-        HomeSection::ThisDocument,
-        HomeSection::Cited,
-        HomeSection::AddedByAi,
-    ]));
+    assert!(
+        model
+            .sections
+            .iter()
+            .map(|row| row.section)
+            .eq([HomeSection::Library, HomeSection::ThisDocument,])
+    );
     let defaults = model.pack_defaults;
     assert!(!defaults.pdfs && !defaults.reference_files && !defaults.numbered && !defaults.folder);
     let mut fixture = Fixture::new();
@@ -310,7 +311,13 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
                 .library
                 .as_ref(),
             &crate::picker::PickerDraft {
-                items: vec![(item.clone(), Default::default())],
+                items: vec![crate::picker::KeptItem {
+                    item: item.clone(),
+                    work: crate::service::verification::ConfirmedWork::of(
+                        &serde_json::from_str(r#"{"title":"An Invented Lantern"}"#).unwrap(),
+                    ),
+                    details: Default::default(),
+                }],
                 ..Default::default()
             },
         )
@@ -513,10 +520,9 @@ fn peek_shows_documents_from_successful_checks_and_replaces_rechecked_citations(
         })
         .unwrap();
     engine.open_file_id(&fixture.library, &Cancellation::default()).unwrap();
-    engine.accept_source(&fixture.settings).unwrap();
     let snapshot = engine.snapshot().unwrap();
     let item = snapshot.unique_key_owner("lantern2026").unwrap();
-    assert_ne!(item, &report.citations[0].items[0]);
+    assert_eq!(item, &report.citations[0].items[0]);
     let checked = fixture.jobs.checked_documents.clone();
     let note = |documents: &CheckedDocuments| {
         let mut peek = PickerPeek {
@@ -528,7 +534,7 @@ fn peek_shows_documents_from_successful_checks_and_replaces_rechecked_citations(
             file_uri: None,
             history: None,
         };
-        documents.show(&engine, Language::default(), item, &mut peek);
+        documents.show(Language::default(), item, &mut peek);
         peek.note.unwrap()
     };
     assert_eq!(
@@ -543,7 +549,7 @@ fn peek_shows_documents_from_successful_checks_and_replaces_rechecked_citations(
 }
 
 #[test]
-fn a_file_saved_in_the_library_still_shares_every_reference_file() {
+fn the_chosen_library_shares_every_reference_file() {
     let mut fixture = Fixture::new();
     let library = fixture.library.to_str().unwrap().to_owned();
     fs::write(
@@ -551,11 +557,9 @@ fn a_file_saved_in_the_library_still_shares_every_reference_file() {
         serde_json::json!({"online_actions": false, "library": {"bibtex": library}}).to_string(),
     )
     .unwrap();
-    // The picker saves the file's references in the Library.
     let engine = Fixture::engine().unwrap();
     let source = settings::LibrarySetting::Bibtex(fixture.library.clone());
     crate::picker::open_library(&engine, &source, false, None, &Cancellation::default()).unwrap();
-    engine.accept_source(&fixture.settings).unwrap();
     let path = fixture.path("invented.md");
     fs::write(&path, "Read [@lantern2026] in the invented archive.\n").unwrap();
     for file in [None, Some(library)] {
@@ -702,7 +706,6 @@ fn a_running_open_document_check_can_be_cancelled_without_losing_the_selection()
             },
             || Ok(Engine::new()?.with_document_reader(program)),
             fixture.settings.clone(),
-            None,
             fixture.changes.clone(),
         )
         .unwrap();
@@ -714,21 +717,6 @@ fn a_running_open_document_check_can_be_cancelled_without_losing_the_selection()
     assert!(job.result.is_none());
     assert_eq!(job.status, "Canceled.");
     assert_eq!(job.opened_document.unwrap().path, path);
-}
-
-#[test]
-fn starts_an_empty_bibliography() {
-    let mut fixture = Fixture::new();
-    let destination = fixture.path("New References.bib");
-    let started = fixture.run(HomeWork::StartReferences {
-        destination: destination.clone(),
-    });
-    assert!(
-        matches!(started.result, Some(HomeResult::Library { .. })),
-        "{}",
-        started.status
-    );
-    assert!(fs::read_to_string(destination).unwrap().is_empty());
 }
 
 #[test]
@@ -826,36 +814,6 @@ fn a_fix_from_a_check_is_never_written_to_another_paper() {
 }
 
 #[test]
-fn check_library_names_a_key_that_cited_another_work_in_the_last_source() {
-    let mut fixture = Fixture::new();
-    let check = |fixture: &mut Fixture, name: &str, entry: &str| {
-        let library = fixture.path(name);
-        fs::write(&library, entry).unwrap();
-        let source = crate::settings::LibrarySetting::Bibtex(library.into());
-        let saved = serde_json::json!({"online_actions": false, "library": source});
-        fs::write(&fixture.settings, saved.to_string()).unwrap();
-        let job = fixture.run_from(None, HomeWork::CheckLibrary {});
-        let Some(HomeResult::Report { report }) = job.result else {
-            panic!("{}", job.status)
-        };
-        report
-            .findings
-            .into_iter()
-            .map(|finding| finding.text)
-            .collect::<Vec<_>>()
-    };
-    let lantern = "@book{lantern2026,title={An Invented Lantern},author={Vale, Ada},year={2026}}";
-    assert!(check(&mut fixture, "first.bib", lantern).is_empty());
-    // The same work under the same key is still what a document means.
-    assert!(check(&mut fixture, "copy.bib", lantern).is_empty());
-    let other = "@book{lantern2026,title={Another Lamp},author={Marlowe, Neri},year={2011}}";
-    let found = check(&mut fixture, "second.bib", other);
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert!(found[0].contains("lantern2026") && found[0].contains("Another Lamp"));
-    assert!(found[0].contains("An Invented Lantern"));
-}
-
-#[test]
 fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib() {
     use crate::method::ShellMethod;
     use crate::picker::connection::{Access, Checks, Connection, Histories, Services, Turned};
@@ -938,7 +896,14 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
         .expect("Expected Add");
     assert_eq!(crate::catalogue::unmarked(&action.label), "Add to refs.bib");
     // A follow-up job can run while the document report remains visible.
-    assert!(matches!(run(HomeWork::Cited {}), HomeResult::Cited { .. }));
+    let intake = HomeLibraryChange::ReadIntake {
+        paths: vec![],
+        text: "@book{tide, title={Invented Tide}}".into(),
+    };
+    assert!(matches!(
+        run(HomeWork::LibraryChange { change: intake }),
+        HomeResult::Intake { .. }
+    ));
 
     let mut change =
         |request: HomeChange| serde_json::from_value(turn(&mut connection, ShellMethod::Bib, json!(request))).unwrap();
@@ -1511,24 +1476,6 @@ fn report_controls_follow_the_scan_and_export_in_citation_order() {
             }
             None => assert_eq!(count, 0),
             _ => panic!("a document must keep its own pack source"),
-        }
-        if index == 4 {
-            let group = |title: &str, items: &[ibis_core::contract::ItemRef]| HomeCitedGroup {
-                app: None,
-                title: title.into(),
-                references: items
-                    .iter()
-                    .map(|item| HomeReference {
-                        item: item.clone(),
-                        title: item.key.clone(),
-                    })
-                    .collect(),
-            };
-            let scopes = Words(Language::default())
-                .cited_scopes(&[group("Notes", &tools.items[1..]), group("Draft", &tools.items)]);
-            assert_eq!(scopes[0].items, [tools.items[1].clone(), tools.items[0].clone()]);
-            assert_eq!(scopes[1].items, tools.items[1..]);
-            assert_eq!(scopes[2].items, tools.items);
         }
         assert_eq!(tools.finish.is_some(), finish, "{text}");
         assert_eq!(report.findings.is_empty(), !text.contains("missing"));
