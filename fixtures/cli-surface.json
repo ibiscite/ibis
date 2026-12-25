@@ -10242,6 +10242,51 @@
                 "subcommandRequired": false,
                 "subcommands": {}
               },
+              "change": {
+                "aliases": [],
+                "arguments": {
+                  "help": {
+                    "action": "Help",
+                    "allowHyphenValues": false,
+                    "allowNegativeNumbers": false,
+                    "arity": {
+                      "max": 0,
+                      "min": 0
+                    },
+                    "conflicts": [],
+                    "default": [],
+                    "delimiter": null,
+                    "exclusive": false,
+                    "global": false,
+                    "help": "Print help",
+                    "hidden": false,
+                    "ignoreCase": false,
+                    "index": null,
+                    "last": false,
+                    "long": "help",
+                    "longAliases": [],
+                    "possibleValues": {},
+                    "requireEquals": false,
+                    "required": false,
+                    "short": "h",
+                    "shortAliases": [],
+                    "spelling": "--help",
+                    "terminator": null,
+                    "trailingVarArg": false,
+                    "valueNames": []
+                  }
+                },
+                "argumentsRequiredElseHelp": false,
+                "description": "The citation at the cursor, for the picker to open on",
+                "groups": {},
+                "hidden": false,
+                "longFlag": null,
+                "longFlagAliases": [],
+                "shortFlag": null,
+                "shortFlagAliases": [],
+                "subcommandRequired": false,
+                "subcommands": {}
+              },
               "insert": {
                 "aliases": [],
                 "arguments": {
@@ -10308,51 +10353,6 @@
                 },
                 "argumentsRequiredElseHelp": false,
                 "description": "The citation the picker sent, at the cursor",
-                "groups": {},
-                "hidden": false,
-                "longFlag": null,
-                "longFlagAliases": [],
-                "shortFlag": null,
-                "shortFlagAliases": [],
-                "subcommandRequired": false,
-                "subcommands": {}
-              },
-              "locator": {
-                "aliases": [],
-                "arguments": {
-                  "help": {
-                    "action": "Help",
-                    "allowHyphenValues": false,
-                    "allowNegativeNumbers": false,
-                    "arity": {
-                      "max": 0,
-                      "min": 0
-                    },
-                    "conflicts": [],
-                    "default": [],
-                    "delimiter": null,
-                    "exclusive": false,
-                    "global": false,
-                    "help": "Print help",
-                    "hidden": false,
-                    "ignoreCase": false,
-                    "index": null,
-                    "last": false,
-                    "long": "help",
-                    "longAliases": [],
-                    "possibleValues": {},
-                    "requireEquals": false,
-                    "required": false,
-                    "short": "h",
-                    "shortAliases": [],
-                    "spelling": "--help",
-                    "terminator": null,
-                    "trailingVarArg": false,
-                    "valueNames": []
-                  }
-                },
-                "argumentsRequiredElseHelp": false,
-                "description": null,
                 "groups": {},
                 "hidden": false,
                 "longFlag": null,
