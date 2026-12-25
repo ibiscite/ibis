@@ -2405,6 +2405,7 @@ word-pane-shortcut = { $keys } を押すと、検索できる状態で Ibis が�
 word-pane-plain-text = 引用はプレーンテキストになります。Ibisは文献リストを作るために、このファイル内の引用を記録します。
 word-pane-reference-list = 文献リストを挿入
 word-pane-nowhere = スライドのテキストやセルなど、引用を入れる場所をクリックしてから、もう一度お試しください。
+word-pane-already-added = この文献は、別の詳細ですでに引用に含まれています。もう一度追加するには、引用から削除してください。
 word-pane-unsaved = 引用は挿入されましたが、文献リスト用に記録できませんでした。
 word-pane-search-library = ライブラリを検索
 word-pane-search-replacement = 置き換える参考文献を検索

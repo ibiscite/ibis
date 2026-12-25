@@ -1380,6 +1380,7 @@ word-pane-shortcut = 按 { $keys } 可返回 Ibis，并准备好搜索。
 word-pane-plain-text = 此处的引用是纯文本。Ibis 会记录此文件引用的内容，用于参考文献列表。
 word-pane-reference-list = 插入参考文献列表
 word-pane-nowhere = 请点按引用要放置的位置（幻灯片文本或单元格中），然后重试。
+word-pane-already-added = 当前引文已包含此文献，但详细信息不同。请先将其移除，再重新添加。
 word-pane-unsaved = 引用已插入，但 Ibis 无法将其记入参考文献列表。
 word-pane-search-library = 搜索你的文献库
 word-pane-search-replacement = 搜索替代项
