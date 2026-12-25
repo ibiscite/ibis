@@ -561,15 +561,6 @@ impl Browse {
             let has_pdf = pdfs.contains(&record.id);
             let key = record.citation_key().ok().flatten().unwrap_or_default().to_owned();
             let venue = field(record, "container-title").to_owned();
-            let pdf = if has_pdf { "PDF" } else { "" };
-            let mut told_apart = vec![
-                capped(&author, 240),
-                year.clone(),
-                capped(&venue, 240),
-                key.clone(),
-                pdf.into(),
-            ];
-            told_apart.retain(|part| !part.is_empty());
             let home = libraries.get(&record.id.library);
             HomeLibraryRow {
                 can_open: has_pdf || Links::can_open(record, zotero),
@@ -588,7 +579,6 @@ impl Browse {
                 } else {
                     vec![]
                 },
-                told_apart: told_apart.join(" · "),
                 key,
                 venue,
                 sources: home

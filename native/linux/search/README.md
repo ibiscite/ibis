@@ -1,6 +1,6 @@
 # Desktop search
 
-In **Settings → Libraries**, keep the saved library in picker search and
+In **Settings › Libraries**, keep the saved library in picker search and
 turn on desktop search for each library you want to expose. These device
 grants are separate from the desktop's own provider switches. GNOME Shell
 and Plasma use the same D-Bus service. For Walker, bind the installed GTK

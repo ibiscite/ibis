@@ -77,7 +77,7 @@ Add-AppxPackage -Path (Join-Path $folder IbisPalette.msix) -ExternalLocation $fo
 ```
 
 Use one installation at a time. Enable the Ibis extension in PowerToys.
-In Ibis Settings > Libraries > PowerToys Command Palette, choose a library.
+In Ibis Settings › Libraries › PowerToys Command Palette, choose a library.
 Open Ibis inside Command Palette and type at least two characters. No library
 is shared by default. Clear a checkmark to revoke access. Before moving or
 removing a ZIP install, remove just its registration with

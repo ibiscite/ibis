@@ -238,8 +238,6 @@ fn a_pdf_listed_in_the_file_shows_filters_and_opens() {
     let titles: Vec<_> = with.rows.iter().map(|row| row.title.as_str()).collect();
     assert_eq!(titles, ["Invented lamp"]);
     assert!(with.rows[0].has_pdf && with.rows[0].can_open);
-    let ends = format!("{} · PDF", with.rows[0].key);
-    assert!(with.rows[0].told_apart.ends_with(&ends));
     assert_eq!(read(Some(HomeLibraryPdf::Without), None).total, 2);
     let details = read(None, Some(with.rows[0].item.clone())).selected.unwrap().details;
     assert!(

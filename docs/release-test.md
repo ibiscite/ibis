@@ -173,7 +173,7 @@ With the test Zotero profile:
 - Refuse a settings write. The previous value returns. Reset General with
   login off and confirm system grants remain unchanged.
 - Change a setting, quit and reopen: it stuck. The settings file is readable
-  TOML with comments, and an edit made in the file shows in Settings.
+  JSON, and an edit made in the file shows in Settings.
 - Reset a row, reset a page, Reset All, and Undo within the time shown.
 - Keyboard only: every row reachable with Tab, every control usable.
 - Screen reader: VoiceOver, Narrator or NVDA, Orca read each row's name and state.
