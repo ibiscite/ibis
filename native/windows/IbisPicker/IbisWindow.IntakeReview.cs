@@ -123,10 +123,8 @@ public sealed partial class IbisWindow
                 AddLibraryButton(buttons, library.Words.ImportFiles, () => Choose(false));
                 AddLibraryButton(buttons, words.ChooseFolder, () => Choose(true));
             }
-            dialog.Opened += FocusInput;
-            void FocusInput(ContentDialog sender, ContentDialogOpenedEventArgs args) => input.Focus(FocusState.Programmatic);
+            dialog.StartIn(input);
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-            dialog.Opened -= FocusInput;
             text = input.Text;
             save = () => new HomeLibraryChangeReadIntake(Paths: paths, Text: input.Text);
         }

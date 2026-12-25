@@ -661,6 +661,7 @@ public sealed partial class IbisWindow : Window
             }
             if (controls.Exports.Length > 0)
             {
+                DocumentStyle.MaxWidth = 220 * textSize.TextScaleFactor;
                 DocumentStyle.Visibility = Visibility.Visible;
                 var menu = new MenuFlyout();
                 AddExports(menu.Items, controls.Exports, null);
