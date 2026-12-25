@@ -843,13 +843,7 @@ impl Shell {
                         retry: matches!(word, "preview-error-slow" | "preview-error-unavailable"),
                     })
                 }
-                _ => Ok(Reply::Failure {
-                    title: String::new(),
-                    message: self::word(word, &[]),
-                    no_pdf: false,
-                    recovery: None,
-                    retry: false,
-                }),
+                _ => Ok(failed_action(word)),
             };
         }
         let result = result.map_err(|_| unavailable())?;
@@ -1505,12 +1499,16 @@ impl View {
                         path: path.to_str().ok_or_else(unavailable)?.into(),
                     }));
                 }
-                if let Ok(path) = std::fs::canonicalize(&info.source.path)
-                    && let Ok(uri) = url::Url::from_file_path(&path)
-                {
-                    return ready(effect(Effect::Uri { uri: uri.into() }));
-                }
-                return ready(effect(Effect::None {}));
+                return ready(match std::fs::canonicalize(&info.source.path) {
+                    Ok(path) => match url::Url::from_file_path(path) {
+                        Ok(uri) => effect(Effect::Uri { uri: uri.into() }),
+                        Err(_) => failed_action("preview-error-unavailable"),
+                    },
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        failed_action("preview-error-missing")
+                    }
+                    Err(_) => failed_action("preview-error-unavailable"),
+                });
             }
             Action::Zotero => {
                 let uri = match &self.linked {
@@ -1669,6 +1667,16 @@ fn refused(problem: &str) -> Reply {
     effect(Effect::Page {
         problem: word(problem, &[]),
     })
+}
+
+fn failed_action(key: &str) -> Reply {
+    Reply::Failure {
+        title: String::new(),
+        message: word(key, &[]),
+        no_pdf: false,
+        recovery: None,
+        retry: false,
+    }
 }
 
 fn effect(value: Effect) -> Reply {
@@ -2061,6 +2069,60 @@ mod tests {
         source.stamp = stamp;
         source.identity = Fingerprint::of_bytes(b"other attachment");
         assert_ne!(key, source.handle_key(&revision, None));
+    }
+
+    #[test]
+    fn find_marks_both_halves_of_a_broken_word() {
+        let first = PreviewRect {
+            left: 1,
+            top: 2,
+            right: 3,
+            bottom: 4,
+        };
+        let last = PreviewRect {
+            top: 5,
+            bottom: 7,
+            ..first
+        };
+        for split in ["\u{2}", "\u{fffe}", "\u{ad}", "-\r\n  "] {
+            let head = format!("É well-known represen{split}");
+            let end = head.chars().count() as u32;
+            let words = PageText {
+                text: format!("{head}tative"),
+                chars: (0..end + 6)
+                    .map(|i| PreviewChar {
+                        rect: Some(if i < end { first } else { last }),
+                        font_size: 12,
+                    })
+                    .collect(),
+                runs: vec![
+                    PreviewRun {
+                        start: 0,
+                        end,
+                        rect: first,
+                    },
+                    PreviewRun {
+                        start: end,
+                        end: end + 6,
+                        rect: last,
+                    },
+                ],
+            };
+            for query in [
+                "representative",
+                "represen-tative",
+                "repre-sentative",
+                "well-known",
+                "wellknown",
+            ] {
+                let mut hits = Vec::new();
+                find_page(query, 1, &words, &mut hits);
+                assert_eq!(hits.len(), usize::from(query != "wellknown"));
+                if query.starts_with("rep") {
+                    assert_eq!(hits[0].rects, [first, last]);
+                }
+            }
+        }
     }
 
     const WORDS: &str = include_str!("../../../../fixtures/page-words.txt");

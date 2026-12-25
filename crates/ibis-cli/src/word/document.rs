@@ -7,8 +7,8 @@
 use ibis_core::contract::picker::{WordInsertion, WordRefusal};
 use ibis_core::contract::{DisplayRun, Script};
 use ibis_engine::{
-    CitationPlace, Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRequest,
-    FieldsResult, KeptReason, MoveStep, WordInsertion as Insertion,
+    CitationPlace, Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal,
+    FieldsRequest, FieldsResult, KeptReason, MoveStep, WordInsertion as Insertion,
 };
 use serde::Serialize;
 
@@ -57,7 +57,7 @@ pub(crate) struct Snapshot {
 fn is_citation(code: &str) -> bool {
     let code = code.trim_start();
     let code = code.strip_prefix("ADDIN ").unwrap_or(code);
-    ["ZOTERO_ITEM CSL_CITATION ", "ZOTERO_BIBL "]
+    ["ZOTERO_ITEM ", "ZOTERO_BIBL "]
         .iter()
         .any(|kind| code.starts_with(kind))
 }
@@ -356,6 +356,7 @@ pub(crate) enum Problem {
     TrackingOff,
     /// A change stopped with only a part of it in the document.
     Halfway,
+    Damaged(String),
     /// The engine refused, with its reason.
     Refused(String),
     MissingStyle(String),
@@ -377,6 +378,11 @@ impl Problem {
     #[cfg(any(target_os = "macos", windows, test))]
     pub(crate) fn insertion(&self) -> WordInsertion {
         let reason = match self {
+            Self::Damaged(message) => {
+                return WordInsertion::Damaged {
+                    message: message.clone(),
+                };
+            }
             Self::ChangeUnconfirmed | Self::Halfway => return WordInsertion::Unconfirmed {},
             #[cfg(any(target_os = "macos", test))]
             Self::TrackingOff => return WordInsertion::TrackingOff {},
@@ -428,6 +434,7 @@ impl Problem {
 
     pub(crate) fn sentence(&self) -> String {
         match self {
+            Self::Damaged(message) => message.clone(),
             Self::Word(Some(code)) => format!("Word did not do it (error {code})."),
             Self::Word(None) => "Word did not do it.".to_owned(),
             #[cfg(target_os = "macos")]
@@ -540,6 +547,8 @@ pub(crate) enum Outcome {
         /// Names the edited ones that are out of date by now.
         #[serde(skip_serializing_if = "Option::is_none")]
         stale: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        warning: Option<String>,
         /// Names the references the current library does not have.
         #[serde(skip_serializing_if = "Option::is_none")]
         unresolved: Option<String>,
@@ -562,6 +571,7 @@ impl Outcome {
             edited: 0,
             held: 0,
             stale: None,
+            warning: None,
             unresolved: None,
             outdated: false,
             tracked: false,
@@ -578,6 +588,7 @@ fn answered(result: FieldsResult) -> Result<FieldsAnswer, Problem> {
     match result {
         FieldsResult::Refreshed(answer) => Ok(*answer),
         FieldsResult::Refused(ibis_engine::FieldsRefusal::UnknownStyle(style)) => Err(Problem::MissingStyle(style)),
+        FieldsResult::Refused(FieldsRefusal::Damaged { message, .. }) => Err(Problem::Damaged(message)),
         FieldsResult::Refused(refusal) => Err(Problem::Refused(
             serde_json::to_value(&refusal)
                 .ok()
@@ -874,6 +885,7 @@ pub(crate) fn carry(document: &mut dyn Document, app: FieldsApp) -> Result<Outco
         edited: 0,
         held: 0,
         stale: None,
+        warning: None,
         unresolved: None,
         outdated: false,
         tracked: snapshot.tracked,
@@ -922,6 +934,7 @@ fn store(
         edited: kept(KeptReason::Edited),
         held: kept(KeptReason::Held),
         stale: answer.stale.clone(),
+        warning: answer.warning.clone(),
         unresolved: answer.unresolved.clone(),
         outdated: answer.outdated,
         tracked: snapshot.tracked,

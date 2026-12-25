@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 /// its own temporary file. Callers may check a transaction before committing.
 pub struct AtomicFile {
     file: File,
+    ordinary: Option<Permissions>,
     temporary: Temporary,
     path: PathBuf,
 }
@@ -18,6 +19,7 @@ impl AtomicFile {
         let (temporary, file) = create_numbered(path, ".tmp")?;
         let mut staged = Self {
             file,
+            ordinary: None,
             temporary: Temporary {
                 path: temporary,
                 placed: false,
@@ -32,14 +34,19 @@ impl AtomicFile {
     /// A new file gets an ordinary save's permissions (the umask); replacing an
     /// existing file stages privately and keeps the target's permissions.
     pub fn shared(path: &Path) -> io::Result<Self> {
-        let existing = permissions(path)?;
-        let (temporary, file) = create_numbered_with(path, ".tmp", existing.is_some())?;
+        permissions(path)?;
+        let (temporary, file) = create_numbered_with(path, "", false)?;
+        let temporary = Temporary {
+            path: temporary,
+            placed: false,
+        };
+        let ordinary = Some(file.metadata()?.permissions());
+        #[cfg(unix)]
+        file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
         Ok(Self {
             file,
-            temporary: Temporary {
-                path: temporary,
-                placed: false,
-            },
+            ordinary,
+            temporary,
             path: path.to_path_buf(),
         })
     }
@@ -58,7 +65,6 @@ impl AtomicFile {
 
     /// Wait for the disk now, before the caller's last look at the destination.
     pub fn stored(self) -> io::Result<StoredFile> {
-        self.keep_permissions()?;
         slow_disk(&self.path);
         self.file.sync_all()?;
         Ok(StoredFile(self))
@@ -80,18 +86,16 @@ impl AtomicFile {
     /// is busy. The new file outlives this process, but a power cut soon after
     /// can leave it blank, zeroed or cut short: the reader must expect that.
     pub fn replace_unflushed(self) -> io::Result<()> {
-        self.keep_permissions()?;
         self.place()
     }
 
-    fn keep_permissions(&self) -> io::Result<()> {
-        permissions(&self.path)?.map_or(Ok(()), |permissions| self.file.set_permissions(permissions))
-    }
-
     fn place(mut self) -> io::Result<()> {
-        drop(self.file);
+        let mode = permissions(&self.path)?.or(self.ordinary);
         fs::rename(&self.temporary.path, &self.path)?;
         self.temporary.placed = true;
+        if let Some(mode) = mode {
+            self.file.set_permissions(mode)?;
+        }
         Ok(())
     }
 
@@ -109,7 +113,6 @@ pub struct StoredFile(AtomicFile);
 impl StoredFile {
     /// Like [`AtomicFile::replace`], without waiting for the disk again.
     pub fn replace(self) -> io::Result<()> {
-        permissions(&self.0.path)?;
         let path = self.0.path.clone();
         self.0.place()?;
         sync_directory(&path);
@@ -131,15 +134,15 @@ impl StoredFile {
     ) -> io::Result<()> {
         let AtomicFile {
             file,
+            ordinary,
             mut temporary,
             path,
         } = self.0;
-        drop(file);
         let (from, to) = (temporary.path.as_path(), path.as_path());
         match rename(from, to) {
             Ok(()) => temporary.placed = true,
             Err(error) if !unsupported(&error) => return Err(error),
-            // The staged name is removed when `temporary` drops.
+            // Unlink the staged name before restoring the ordinary mode.
             Err(_) => match link(from, to) {
                 Ok(()) => {}
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Err(error),
@@ -154,6 +157,13 @@ impl StoredFile {
                 }
             },
         }
+        if !temporary.placed {
+            fs::remove_file(from)?;
+            temporary.placed = true;
+        }
+        if let Some(mode) = ordinary {
+            file.set_permissions(mode)?;
+        }
         sync_directory(&path);
         Ok(())
     }
@@ -164,6 +174,7 @@ impl StoredFile {
 pub struct StagedDir {
     staged: PathBuf,
     destination: PathBuf,
+    ordinary: Permissions,
     placed: bool,
 }
 
@@ -172,9 +183,15 @@ impl StagedDir {
         destination.file_name().ok_or(io::ErrorKind::InvalidInput)?;
         for number in 1..=1000 {
             let staged = destination.with_file_name(format!(".ibis-stage-{number}"));
+            if staged == destination {
+                continue;
+            }
             match fs::create_dir(&staged) {
                 Ok(()) => {
+                    let ordinary = fs::metadata(&staged)?.permissions();
+                    crate::paths::private_folder(&staged)?;
                     return Ok(Self {
+                        ordinary,
                         staged,
                         destination: destination.to_path_buf(),
                         placed: false,
@@ -193,8 +210,14 @@ impl StagedDir {
 
     /// Publish the staged directory without replacing an existing entry.
     pub fn create(mut self) -> io::Result<()> {
+        #[cfg(unix)]
+        let directory = File::open(&self.staged)?;
         rename_free(&self.staged, &self.destination)?;
         self.placed = true;
+        #[cfg(unix)]
+        directory.set_permissions(self.ordinary.clone())?;
+        #[cfg(not(unix))]
+        fs::set_permissions(&self.destination, self.ordinary.clone())?;
         sync_directory(&self.destination);
         Ok(())
     }
@@ -340,8 +363,15 @@ pub fn create_numbered(path: &Path, suffix: &str) -> io::Result<(PathBuf, File)>
 fn create_numbered_with(path: &Path, suffix: &str, private: bool) -> io::Result<(PathBuf, File)> {
     let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
     for number in 1..=1000 {
-        let mut name = name.to_os_string();
+        let mut name = if private {
+            name.to_os_string()
+        } else {
+            ".ibis-export".into()
+        };
         name.push(format!("{suffix}-{number}"));
+        if name == path.file_name().unwrap() {
+            continue;
+        }
         let path = path.with_file_name(name);
         let created = if private {
             create_private(&path)
@@ -476,19 +506,32 @@ mod tests {
 
         let shared = directory.path().join("shared.txt");
         let mut staged = AtomicFile::shared(&shared)?;
+        assert_eq!(mode(staged.staged_path())?, 0o600);
         staged.file_mut().write_all(b"shared")?;
-        staged.stored()?.create()?;
+        let stored = staged.stored()?;
+        assert_eq!(mode(stored.0.staged_path())?, 0o600);
+        stored.create()?;
+        let long = directory.path().join("x".repeat(250));
+        let export = AtomicFile::export(&long, b"content")?;
+        let pending = export.staged_path().to_owned();
+        assert_eq!(mode(&pending)?, 0o600);
+        drop(export);
+        assert!(!pending.exists());
+        AtomicFile::export(&long, b"content")?.replace()?;
+        assert_eq!(mode(&long)?, mode(&plain_file)?);
         assert_eq!(mode(&shared)?, mode(&plain_file)?);
 
         fs::set_permissions(&shared, Permissions::from_mode(0o640))?;
         let mut replacement = AtomicFile::shared(&shared)?;
         replacement.file_mut().write_all(b"replaced")?;
+        assert_eq!(mode(replacement.staged_path())?, 0o600);
         replacement.stored()?.replace()?;
         assert_eq!(mode(&shared)?, 0o640);
 
         let folder = directory.path().join("shared-dir");
         let dir = StagedDir::new(&folder)?;
         fs::write(dir.path().join("inside.txt"), b"inside")?;
+        assert_eq!(mode(dir.path())?, 0o700);
         dir.create()?;
         assert_eq!(mode(&folder)?, mode(&plain_dir)?);
 

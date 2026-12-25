@@ -37,6 +37,8 @@ const WORDS = {
     "addsTo": "New references go to \u2068{library}\u2069.",
     "after": "بعده",
     "afterExample": "التشديد مضاف",
+    "allHighlights": "Insert all highlights missing from this note",
+    "alreadyInserted": "All highlights are already in this note.",
     "ambiguous": "Several of your references have this key, so Ibis can’t tell which one is meant.",
     "author": "المؤلف",
     "authorBrackets": "بين قوسين",
@@ -54,6 +56,8 @@ const WORDS = {
     "bylinePair": "\u2068{first}\u2069 و\u2068{second}\u2069",
     "cancel": "إلغاء",
     "chip": "\u2068{title}\u2069. انقر لتغيير صفحته أو صياغته.",
+    "chooseKey": "Put the cursor on the key of the reference to open.",
+    "chooseReference": "Which reference do you mean by \u2068{key}\u2069?",
     "chooseStyle": "اختر نمط الاستشهاد لهذه الملاحظة",
     "chosen": "مختار",
     "citations": "الاستشهادات",
@@ -96,10 +100,12 @@ const WORDS = {
     "folder": "المجلد",
     "folderAbout": "حيث يحفظ «افتح ملاحظة المرجع» ملاحظة واحدة لكل مرجع، مسمّاة بمفتاح استشهاده.",
     "folderNotNote": "\u200fIbis: \u2068{path}\u2069 مجلد، وليس ملاحظة.",
+    "highlightNoPage": "Zotero gave no page for one or more highlights. Those citations have no page.",
     "inThisNote": "في هذه الملاحظة",
     "inUse": "قيد الاستخدام",
     "insert": "أدرج",
     "insertCitation": "أدرج استشهادًا",
+    "insertHighlights": "Insert highlights from Zotero",
     "insertList": "أدرج قائمة المراجع",
     "insertListText": "أدرج قائمة المراجع كنص",
     "insertLiveList": "أدرج قائمة مراجع حية",
@@ -258,6 +264,7 @@ const WORDS = {
     "moveEarlier": "انقل إلى الأمام",
     "moveLater": "انقل إلى الخلف",
     "noCitation": "\u200fIbis: لا استشهاد لهذا المرجع",
+    "noHighlights": "Ibis found no Zotero highlights for \u2068{key}\u2069.",
     "noKey": "لا مفتاح استشهاد",
     "noKeyToCite": "\u200fIbis: لا مفتاح استشهاد لهذا المرجع للاستشهاد به.",
     "noKeyToName": "\u200fIbis: لا مفتاح استشهاد لهذا المرجع لتسمية ملاحظته.",
@@ -288,11 +295,14 @@ const WORDS = {
     "openBase": "افتح القاعدة",
     "openNoteFor": "افتح ملاحظة \u2068{key}\u2069",
     "openNotePlaceholder": "افتح ملاحظة مرجع: ابحث بالمؤلف أو العنوان أو السنة أو المفتاح",
+    "openReference": "Open cited reference in Zotero or Ibis",
+    "openReferenceFor": "Open \u2068{key}\u2069 in Zotero or Ibis",
     "openReferenceNote": "افتح ملاحظة المرجع",
     "openReferencesBase": "افتح قاعدة المراجع",
     "pageOrPlace": "الصفحة أو الموضع",
     "paragraphUnreadable": "تعذّر على Ibis قراءة استشهادات هذه الفقرة.",
     "partlyRead": "الملاحظة أطول مما يقرؤه Ibis دفعة واحدة؛ لا تُسرد الاستشهادات اللاحقة.",
+    "pickHighlights": "Shift+Enter selects highlights. Enter inserts them.",
     "pickedCount": {
       "forms": {
         "few": "{count} مراجع",
@@ -350,6 +360,7 @@ const WORDS = {
     "triggerBrackets": "[@ داخل أقواس",
     "typeToSearch": "اكتب للبحث في مراجعك",
     "undo": "تراجع",
+    "unformatted": "Not copied. Choose a citation Ibis couldn’t format to go to it.",
     "untitled": "بلا عنوان",
     "unwritten": "لا يستطيع Ibis كتابة هذا المرجع بهذا النمط. قد يكون سجله ناقصًا، كقائمة مؤلفين تنتهي بـ «وآخرون».",
     "update": "حدّث",
@@ -369,6 +380,8 @@ const WORDS = {
     "addsTo": "New references go to \u2068{library}\u2069.",
     "after": "After",
     "afterExample": "emphasis added",
+    "allHighlights": "Insert all highlights missing from this note",
+    "alreadyInserted": "All highlights are already in this note.",
     "ambiguous": "Several of your references have this key, so Ibis can’t tell which one is meant.",
     "author": "Author",
     "authorBrackets": "In brackets",
@@ -386,6 +399,8 @@ const WORDS = {
     "bylinePair": "\u2068{first}\u2069 and \u2068{second}\u2069",
     "cancel": "Cancel",
     "chip": "\u2068{title}\u2069. Click to change its page or wording.",
+    "chooseKey": "Put the cursor on the key of the reference to open.",
+    "chooseReference": "Which reference do you mean by \u2068{key}\u2069?",
     "chooseStyle": "Choose citation style for this note",
     "chosen": "chosen",
     "citations": "Citations",
@@ -420,10 +435,12 @@ const WORDS = {
     "folder": "Folder",
     "folderAbout": "Where Open reference note keeps one note for each reference, named by its citation key.",
     "folderNotNote": "Ibis: \u2068{path}\u2069 is a folder, not a note.",
+    "highlightNoPage": "Zotero gave no page for one or more highlights. Those citations have no page.",
     "inThisNote": "in this note",
     "inUse": "in use",
     "insert": "Insert",
     "insertCitation": "Insert citation",
+    "insertHighlights": "Insert highlights from Zotero",
     "insertList": "Insert reference list",
     "insertListText": "Insert reference list as text",
     "insertLiveList": "Insert live reference list",
@@ -578,6 +595,7 @@ const WORDS = {
     "moveEarlier": "Move Earlier",
     "moveLater": "Move Later",
     "noCitation": "Ibis: no citation for this reference",
+    "noHighlights": "Ibis found no Zotero highlights for \u2068{key}\u2069.",
     "noKey": "no citation key",
     "noKeyToCite": "Ibis: this reference has no citation key to cite with.",
     "noKeyToName": "Ibis: this reference has no citation key to name its note.",
@@ -608,11 +626,14 @@ const WORDS = {
     "openBase": "Open base",
     "openNoteFor": "Open note for \u2068{key}\u2069",
     "openNotePlaceholder": "Open the note for a reference: search by author, title, year or key",
+    "openReference": "Open cited reference in Zotero or Ibis",
+    "openReferenceFor": "Open \u2068{key}\u2069 in Zotero or Ibis",
     "openReferenceNote": "Open reference note",
     "openReferencesBase": "Open references base",
     "pageOrPlace": "Page or place",
     "paragraphUnreadable": "Ibis couldn’t read this paragraph’s citations.",
     "partlyRead": "The note is longer than Ibis reads at once; later citations aren’t listed.",
+    "pickHighlights": "Shift+Enter selects highlights. Enter inserts them.",
     "pickedCount": {
       "forms": {
         "one": "{count} reference",
@@ -666,6 +687,7 @@ const WORDS = {
     "triggerBrackets": "[@ inside brackets",
     "typeToSearch": "Type to search your references",
     "undo": "Undo",
+    "unformatted": "Not copied. Choose a citation Ibis couldn’t format to go to it.",
     "untitled": "Untitled",
     "unwritten": "Ibis can’t write this reference in the style. Its record may be incomplete, such as an author list that ends in “and others”.",
     "update": "Update",
@@ -685,6 +707,8 @@ const WORDS = {
     "addsTo": "New references go to \u2068{library}\u2069.",
     "after": "Después",
     "afterExample": "énfasis añadido",
+    "allHighlights": "Insert all highlights missing from this note",
+    "alreadyInserted": "All highlights are already in this note.",
     "ambiguous": "Several of your references have this key, so Ibis can’t tell which one is meant.",
     "author": "Autor",
     "authorBrackets": "Entre paréntesis",
@@ -702,6 +726,8 @@ const WORDS = {
     "bylinePair": "\u2068{first}\u2069 y \u2068{second}\u2069",
     "cancel": "Cancelar",
     "chip": "\u2068{title}\u2069. Haz clic para cambiar la página o la forma de citar la referencia.",
+    "chooseKey": "Put the cursor on the key of the reference to open.",
+    "chooseReference": "Which reference do you mean by \u2068{key}\u2069?",
     "chooseStyle": "Elegir el estilo de cita de esta nota",
     "chosen": "seleccionada",
     "citations": "Citas",
@@ -736,10 +762,12 @@ const WORDS = {
     "folder": "Carpeta",
     "folderAbout": "Carpeta en la que «Abrir nota de referencia» guarda una nota por referencia, con la clave de cita como nombre.",
     "folderNotNote": "Ibis: \u2068{path}\u2069 es una carpeta, no una nota.",
+    "highlightNoPage": "Zotero gave no page for one or more highlights. Those citations have no page.",
     "inThisNote": "en esta nota",
     "inUse": "en uso",
     "insert": "Insertar",
     "insertCitation": "Insertar cita",
+    "insertHighlights": "Insert highlights from Zotero",
     "insertList": "Insertar lista de referencias",
     "insertListText": "Insertar lista de referencias como texto",
     "insertLiveList": "Insertar lista de referencias que se actualiza automáticamente",
@@ -894,6 +922,7 @@ const WORDS = {
     "moveEarlier": "Mover a una posición anterior",
     "moveLater": "Mover a una posición posterior",
     "noCitation": "Ibis: no hay cita para esta referencia",
+    "noHighlights": "Ibis found no Zotero highlights for \u2068{key}\u2069.",
     "noKey": "sin clave de cita",
     "noKeyToCite": "Ibis: esta referencia no tiene clave de cita y no se puede citar por clave.",
     "noKeyToName": "Ibis: esta referencia no tiene clave de cita que se pueda usar como nombre de la nota.",
@@ -924,11 +953,14 @@ const WORDS = {
     "openBase": "Abrir base",
     "openNoteFor": "Abrir la nota de \u2068{key}\u2069",
     "openNotePlaceholder": "Busca por autor, título, año o clave de cita para abrir la nota de una referencia",
+    "openReference": "Open cited reference in Zotero or Ibis",
+    "openReferenceFor": "Open \u2068{key}\u2069 in Zotero or Ibis",
     "openReferenceNote": "Abrir nota de referencia",
     "openReferencesBase": "Abrir base de referencias",
     "pageOrPlace": "Página o ubicación",
     "paragraphUnreadable": "Ibis no pudo leer las citas de este párrafo.",
     "partlyRead": "La nota supera el tamaño que Ibis puede leer de una vez. La lista solo incluye las citas de la parte que se ha leído.",
+    "pickHighlights": "Shift+Enter selects highlights. Enter inserts them.",
     "pickedCount": {
       "forms": {
         "one": "{count} referencia",
@@ -982,6 +1014,7 @@ const WORDS = {
     "triggerBrackets": "[@ entre corchetes",
     "typeToSearch": "Escribe para buscar tus referencias",
     "undo": "Deshacer",
+    "unformatted": "Not copied. Choose a citation Ibis couldn’t format to go to it.",
     "untitled": "Sin título",
     "unwritten": "Ibis no puede dar formato a esta referencia con el estilo elegido. Puede que falten datos, por ejemplo, si la lista de autores termina con «y otros».",
     "update": "Actualizar",
@@ -1001,6 +1034,8 @@ const WORDS = {
     "addsTo": "New references go to \u2068{library}\u2069.",
     "after": "後ろに付けるテキスト",
     "afterExample": "強調は引用者",
+    "allHighlights": "Insert all highlights missing from this note",
+    "alreadyInserted": "All highlights are already in this note.",
     "ambiguous": "Several of your references have this key, so Ibis can’t tell which one is meant.",
     "author": "著者",
     "authorBrackets": "括弧内",
@@ -1018,6 +1053,8 @@ const WORDS = {
     "bylinePair": "\u2068{first}\u2069、\u2068{second}\u2069",
     "cancel": "キャンセル",
     "chip": "\u2068{title}\u2069。クリックすると、ページ番号や文言を変更できます。",
+    "chooseKey": "Put the cursor on the key of the reference to open.",
+    "chooseReference": "Which reference do you mean by \u2068{key}\u2069?",
     "chooseStyle": "このノートの引用スタイルを選ぶ",
     "chosen": "選択済み",
     "citations": "引用",
@@ -1050,10 +1087,12 @@ const WORDS = {
     "folder": "フォルダ",
     "folderAbout": "「参考文献ノートを開く」で作成したノートの保存先です。参考文献ごとに、引用キーを名前にしたノートを保存します。",
     "folderNotNote": "Ibis：\u2068{path}\u2069 はフォルダです。ノートを指定してください。",
+    "highlightNoPage": "Zotero gave no page for one or more highlights. Those citations have no page.",
     "inThisNote": "このノート内",
     "inUse": "使用中",
     "insert": "挿入",
     "insertCitation": "引用を挿入",
+    "insertHighlights": "Insert highlights from Zotero",
     "insertList": "文献リストを挿入",
     "insertListText": "文献リストをテキストとして挿入",
     "insertLiveList": "自動更新する文献リストを挿入",
@@ -1207,6 +1246,7 @@ const WORDS = {
     "moveEarlier": "前に移動",
     "moveLater": "後ろに移動",
     "noCitation": "Ibis：この参考文献の引用を作成できませんでした。",
+    "noHighlights": "Ibis found no Zotero highlights for \u2068{key}\u2069.",
     "noKey": "引用キーなし",
     "noKeyToCite": "Ibis：この参考文献に引用キーがありません。",
     "noKeyToName": "Ibis：この参考文献には、ノートの名前に使う引用キーがありません。",
@@ -1237,11 +1277,14 @@ const WORDS = {
     "openBase": "ベースを開く",
     "openNoteFor": "\u2068{key}\u2069 のノートを開く",
     "openNotePlaceholder": "著者、タイトル、年、キーで検索して参考文献のノートを開く",
+    "openReference": "Open cited reference in Zotero or Ibis",
+    "openReferenceFor": "Open \u2068{key}\u2069 in Zotero or Ibis",
     "openReferenceNote": "参考文献ノートを開く",
     "openReferencesBase": "参考文献ベースを開く",
     "pageOrPlace": "ページまたは箇所",
     "paragraphUnreadable": "Ibisはこの段落の引用を読み込めませんでした。",
     "partlyRead": "ノートが長くて一度に読み込めないため、後半の引用は表示されません。",
+    "pickHighlights": "Shift+Enter selects highlights. Enter inserts them.",
     "pickedCount": {
       "forms": {
         "other": "参考文献 {count} 件"
@@ -1294,6 +1337,7 @@ const WORDS = {
     "triggerBrackets": "括弧内の [@",
     "typeToSearch": "入力して参考文献を検索",
     "undo": "取り消す",
+    "unformatted": "Not copied. Choose a citation Ibis couldn’t format to go to it.",
     "untitled": "名称未設定",
     "unwritten": "Ibisはこの参考文献に指定のスタイルを適用できません。著者名が「ほか」で終わるなど、文献情報が不足している可能性があります。",
     "update": "更新",
@@ -1313,6 +1357,8 @@ const WORDS = {
     "addsTo": "New references go to \u2068{library}\u2069.",
     "after": "后置",
     "afterExample": "着重号为引者所加",
+    "allHighlights": "Insert all highlights missing from this note",
+    "alreadyInserted": "All highlights are already in this note.",
     "ambiguous": "Several of your references have this key, so Ibis can’t tell which one is meant.",
     "author": "作者",
     "authorBrackets": "括号内",
@@ -1330,6 +1376,8 @@ const WORDS = {
     "bylinePair": "\u2068{first}\u2069和\u2068{second}\u2069",
     "cancel": "取消",
     "chip": "\u2068{title}\u2069。点按以更改页码或措辞。",
+    "chooseKey": "Put the cursor on the key of the reference to open.",
+    "chooseReference": "Which reference do you mean by \u2068{key}\u2069?",
     "chooseStyle": "为此笔记选择引文样式",
     "chosen": "已选择",
     "citations": "引用",
@@ -1362,10 +1410,12 @@ const WORDS = {
     "folder": "文件夹",
     "folderAbout": "“打开参考文献笔记”为每条参考文献保存一条笔记的位置，笔记以其引用键命名。",
     "folderNotNote": "Ibis：\u2068{path}\u2069 是文件夹，不是笔记。",
+    "highlightNoPage": "Zotero gave no page for one or more highlights. Those citations have no page.",
     "inThisNote": "在此笔记中",
     "inUse": "正在使用",
     "insert": "插入",
     "insertCitation": "插入引用",
+    "insertHighlights": "Insert highlights from Zotero",
     "insertList": "插入参考文献列表",
     "insertListText": "以文本形式插入参考文献列表",
     "insertLiveList": "插入实时参考文献列表",
@@ -1519,6 +1569,7 @@ const WORDS = {
     "moveEarlier": "前移",
     "moveLater": "后移",
     "noCitation": "Ibis：此参考文献没有引用",
+    "noHighlights": "Ibis found no Zotero highlights for \u2068{key}\u2069.",
     "noKey": "无引用键",
     "noKeyToCite": "Ibis：此参考文献没有可用于引用的引用键。",
     "noKeyToName": "Ibis：此参考文献没有可用于命名其笔记的引用键。",
@@ -1549,11 +1600,14 @@ const WORDS = {
     "openBase": "打开数据库",
     "openNoteFor": "打开 \u2068{key}\u2069 的笔记",
     "openNotePlaceholder": "打开参考文献的笔记：按作者、标题、年份或键搜索",
+    "openReference": "Open cited reference in Zotero or Ibis",
+    "openReferenceFor": "Open \u2068{key}\u2069 in Zotero or Ibis",
     "openReferenceNote": "打开参考文献笔记",
     "openReferencesBase": "打开参考文献数据库",
     "pageOrPlace": "页码或位置",
     "paragraphUnreadable": "Ibis 无法读取此段落的引用。",
     "partlyRead": "此笔记超过 Ibis 一次能读取的长度；后面的引用不会列出。",
+    "pickHighlights": "Shift+Enter selects highlights. Enter inserts them.",
     "pickedCount": {
       "forms": {
         "other": "{count} 条参考文献"
@@ -1606,6 +1660,7 @@ const WORDS = {
     "triggerBrackets": "括号内的 [@",
     "typeToSearch": "输入以搜索你的参考文献",
     "undo": "撤销",
+    "unformatted": "Not copied. Choose a citation Ibis couldn’t format to go to it.",
     "untitled": "无标题",
     "unwritten": "Ibis 无法用此样式写出这条参考文献。其记录可能不完整，例如作者列表以“等”结尾。",
     "update": "更新",
@@ -2375,6 +2430,11 @@ function iconButton(el, cls, icon, label, action) {
   return button;
 }
 
+function selectedRow(modal) {
+  const chooser = modal.chooser;
+  return chooser?.values?.[chooser.selectedItem];
+}
+
 /**
  * The citation picker. Search by author, title, year or key, with a page and
  * a signal typed after: `see vale lanterns p 12`. Chosen references wait as
@@ -2413,7 +2473,7 @@ class CiteModal extends SuggestModal {
         event.preventDefault();
         if (event.repeat) return false;
         if (inDetails) onDetails(this.picks[this.openChip]);
-        else onRow(this.selected());
+        else onRow(selectedRow(this));
         return false;
       });
     enter("Shift", (item) => this.add(item), () => this.search());
@@ -2432,11 +2492,6 @@ class CiteModal extends SuggestModal {
   typing() {
     const active = this.inputEl.ownerDocument?.activeElement;
     return !active || active === this.inputEl;
-  }
-
-  selected() {
-    const chooser = this.chooser;
-    return chooser && chooser.values ? chooser.values[chooser.selectedItem] : null;
   }
 
   /** Keeps a reference to cite with the next ones and clears the search. */
@@ -3213,14 +3268,27 @@ async function changeKey(plugin, editor, from, to) {
 }
 
 /** The record a citation key names in the libraries, or null when none does. */
-async function lookUp(plugin, key, whole = false) {
+async function lookUp(plugin, key, whole = false, choose = null) {
   try {
     const shown = await plugin.engine.call("show", { item: { by: "key", value: key } });
     const data = plain(shown, shown.title);
     return whole ? shown : data;
   } catch (error) {
     if (error.data?.code === "not-found") return null;
-    if (error.data?.reason === "ambiguous-key") throw new Error(word("sharedKey", { key: `@${key}` }));
+    if (error.data?.reason === "ambiguous-key") {
+      const message = word("sharedKey", { key: `@${key}` });
+      if (!choose) throw new Error(message);
+      const { hits } = await plugin.engine.call("search", { query: key, limit: 1000 });
+      const matches = hits.filter(hit => plain(hit.item).citation_keys?.some(k => k.value === key));
+      if (matches.length < 2) throw new Error(message);
+      const options = matches.map(hit => {
+        const item = reference(hit);
+        const library = plugin.fileOf?.[item.id.library] || item.id.library;
+        return { ...item, key, details: [item.details, library].filter(Boolean).join(" · ") };
+      });
+      new NoteModal(plugin, choose, word("chooseReference", { key: `@${key}` }), options).open();
+      return;
+    }
     throw error;
   }
 }
@@ -3253,8 +3321,9 @@ async function cited(plugin, text, path) {
     if (!lines.includes(line)) lines.push(line);
   };
   for (const one of found.citations) {
-    for (const { key } of one.cited.cites) {
+    for (const { key, locator } of one.cited.cites) {
       row(key, one.missing.includes(key) ? "not-found" : one.ambiguous.includes(key) ? "ambiguous" : "found", one.cited.place.line);
+      if (locator?.term === "page") rows.get(key).locator ??= locator;
     }
   }
   for (const one of rows.values()) if (one.status === "found") one.record = await lookUp(plugin, one.key);
@@ -3326,10 +3395,11 @@ async function openPaper(plugin, item) {
 }
 
 /** Opens the reference's PDF in Zotero, or selects the reference when it has none. */
-async function openInZotero(plugin, key) {
-  for (const target of [{ kind: "pdf" }, { kind: "reveal" }]) {
+async function openInZotero(plugin, { id, key, locator }) {
+  const pdf = locator?.term === "page" ? { kind: "printed", printed: locator.value } : { kind: "pdf" };
+  for (const target of [pdf, { kind: "reveal" }]) {
     try {
-      const answer = await plugin.engine.call("zotero-link", { item: { by: "key", value: key }, target });
+      const answer = await plugin.engine.call("zotero-link", { item: { by: "id", value: id }, target });
       window.open(answer.uri);
       return;
     } catch {
@@ -3337,6 +3407,25 @@ async function openInZotero(plugin, key) {
     }
   }
   new Notice(word("zoteroFailed", { key: `@${key}` }));
+}
+
+async function openReference(plugin, editor) {
+  try {
+    const target = noteTarget(plugin, editor);
+    const lines = target.text.split("\n");
+    const found = await citationAt(plugin, lines, target.from);
+    const key = keyAt(lines[target.from.line], target.from.ch)?.key;
+    const cite = found?.cites.find(one => one.key === key) || (found?.cites.length === 1 && found.cites[0]);
+    if (!cite) return new Notice(word("chooseKey"));
+    const zotero = await zoteroLibraries(plugin);
+    const open = item => (zotero.has(item.id.library) ? openInZotero : openPaper)(plugin, { ...item, locator: cite.locator });
+    const shown = await lookUp(plugin, cite.key, true, open);
+    target.check();
+    if (shown === null) return new Notice(word("notInLibraries", { key: `@${cite.key}` }));
+    if (shown) return open(reference({ item: shown }));
+  } catch (error) {
+    new Notice(error.message);
+  }
 }
 
 /**
@@ -4111,7 +4200,7 @@ class ReferencesView extends ItemView {
       const zotero = createEl("a", { text: "Zotero", href: "#" });
       zotero.addEventListener("click", (event) => {
         event.preventDefault();
-        openInZotero(this.plugin, row.key);
+        openInZotero(this.plugin, { id: row.record.id, key: row.key, locator: row.locator });
       });
       parts.push(zotero);
     }
@@ -4287,8 +4376,9 @@ async function openReferencesBase(plugin) {
 /** Searches, then opens the chosen reference's note. */
 class NoteModal extends SuggestModal {
   /** `chosen` takes the reference picked; without it, its note opens. */
-  constructor(plugin, chosen = null, placeholder = word("openNotePlaceholder")) {
+  constructor(plugin, chosen = null, placeholder = word("openNotePlaceholder"), options = null) {
     super(plugin.app);
+    this.options = options;
     this.plugin = plugin;
     this.chosen = chosen;
     this.asked = 0;
@@ -4297,6 +4387,7 @@ class NoteModal extends SuggestModal {
   }
 
   async getSuggestions(query) {
+    if (this.options) return this.options.filter(item => `${item.title} ${item.details}`.toLowerCase().includes(query.toLowerCase()));
     const asked = ++this.asked;
     if (!query.trim()) return [];
     await new Promise((resolve) => window.setTimeout(resolve, PAUSE_MS));
@@ -4339,17 +4430,120 @@ async function quoteFromPdf(plugin, editor) {
       new Notice(error.message);
     }
   };
+  return chooseSource(plugin, editor, target, start);
+}
+
+async function chooseSource(plugin, editor, target, start) {
   const cursor = target.from;
   const found = keyAt(editor.getLine(cursor.line), cursor.ch);
   if (found) {
     try {
-      const shown = await lookUp(plugin, found.key, true);
-      if (shown) return start(reference({ item: shown }));
-    } catch {
-      // A key no library has: search for the reference instead.
+      const shown = await lookUp(plugin, found.key, true, start);
+      if (shown !== null) return shown && start(reference({ item: shown }));
+    } catch (error) {
+      return new Notice(error.message);
     }
   }
   new NoteModal(plugin, start, word("quoteReferencePlaceholder")).open();
+}
+
+/** Keep the person's words out of Markdown links, emphasis and citations. */
+function highlightText(text) {
+  return text.replace(/\r\n?|\n/gu, " ").replace(/[\\`*_{}\[\]<>@#!|~^$=%]/gu, "\\$&");
+}
+
+function quotedWords(text) {
+  // Strip the catalogue's direction marks before substituting the person's text.
+  return noteWord("quoted", { quote: "\0" }).replace("\0", () => text);
+}
+
+async function insertHighlights(plugin, editor) {
+  const target = noteTarget(plugin, editor);
+  return chooseSource(plugin, editor, target, async item => {
+    try {
+      const rows = [];
+      let from = 0;
+      do {
+        const answer = await plugin.engine.call("highlights", { item: { by: "id", value: item.id }, from });
+        for (const mark of answer.highlights) {
+          if (mark.kind !== "highlight" || !mark.text?.trim()) continue;
+          rows.push({ ...mark, quote: quotedWords(highlightText(mark.text)) });
+        }
+        from = answer.next;
+      } while (from != null);
+      target.check();
+      if (!rows.length) return new Notice(word("noHighlights", { key: item.key || item.title }));
+      new HighlightModal(plugin, editor, target, item, rows).open();
+    } catch (error) {
+      new Notice(error.message);
+    }
+  });
+}
+
+class HighlightModal extends SuggestModal {
+  constructor(plugin, editor, target, item, rows) {
+    super(plugin.app);
+    Object.assign(this, { plugin, editor, target, item, rows });
+    this.picked = new Set();
+    this.setPlaceholder(word("pickHighlights"));
+    this.modalEl?.addClass?.("ibis-picker");
+    this.scope.register(["Shift"], "Enter", event => {
+      if (compositionKey(event)) return true;
+      event.preventDefault();
+      const row = selectedRow(this);
+      if (row?.quote && !event.repeat) {
+        if (this.picked.has(row)) this.picked.delete(row);
+        else this.picked.add(row);
+        if (row.element) this.renderSuggestion(row, row.element);
+      }
+      return false;
+    });
+  }
+
+  getSuggestions(query) {
+    return [{}, ...this.rows.filter(row => row.text.toLowerCase().includes(query.toLowerCase()))];
+  }
+
+  renderSuggestion(row, el) {
+    if (!row.quote) return el.setText(word("allHighlights"));
+    row.element = el;
+    const page = row.page ? word("quotePage", { page: row.page }) : "";
+    el.setText([this.picked.has(row) && "✓", page, row.text].filter(Boolean).join(" · "));
+  }
+
+  async onChooseSuggestion(row) {
+    const { target, item, editor, plugin } = this;
+    try {
+      target.check();
+      const seen = new Set();
+      const paragraphs = [];
+      let missing = false;
+      for (const mark of this.rows) {
+        if (row.quote) {
+          if (mark !== row && !this.picked.has(mark)) continue;
+        } else if (seen.has(mark.quote) || target.text.includes(mark.quote) || target.text.includes(quotedWords(mark.text.replace(/\r\n?|\n/gu, " ")))) continue;
+        seen.add(mark.quote);
+        const locator = mark.page ? { term: "page", value: mark.page } : undefined;
+        const citation = await cite(plugin, [{ ...item, locator }], lost => new Notice(lost));
+        paragraphs.push(`${mark.quote} ${citation}`);
+        if (mark.comment) paragraphs.push(highlightText(mark.comment));
+        if (!locator) missing = true;
+      }
+      if (!paragraphs.length) return new Notice(word("alreadyInserted"));
+      target.check();
+      // A cursor on the source key must never split the citation.
+      const lines = target.text.split("\n");
+      const to = { ...target.to };
+      if (onCitation(lines[to.line], to.ch)) to.ch = lines[to.line].length;
+      const before = to.ch || to.line ? "\n\n" : "";
+      const after = to.ch < lines[to.line].length || to.line + 1 < lines.length ? "\n\n" : "";
+      editor.replaceRange(before + paragraphs.join("\n\n") + after, to);
+      if (missing) new Notice(word("highlightNoPage"));
+      remember(plugin, [item]).catch(() => {});
+    } catch (error) {
+      new Notice(error.message);
+    }
+  }
 }
 
 class QuoteModal extends SuggestModal {
@@ -4401,7 +4595,7 @@ class QuoteModal extends SuggestModal {
       const quoted = await this.plugin.engine.call("quote", request);
       const page = quoted.cite_page;
       const citation = await cite(this.plugin, [{ ...this.item, locator: page ? { term: "page", value: page } : undefined }], (lost) => new Notice(lost));
-      const text = `${noteWord("quoted", { quote: quoted.quote })} ${citation}`;
+      const text = `${quotedWords(quoted.quote)} ${citation}`;
       this.target.check();
       const { to } = this.target;
       this.editor.replaceRange(text, to);
@@ -4485,8 +4679,17 @@ async function finished(plugin, text, path) {
 }
 
 /** The finished document, and the style it is written in. */
-async function finish(plugin, text, path) {
+async function finish(plugin, text, path, view) {
+  // The library can change without an edit to the note or its style.
+  plugin.written.clear();
   const found = await written(plugin, text, path);
+  if (view) {
+    const issues = found.citations.filter(one => !one.runs || !one.source);
+    if (issues.length) {
+      new UnformattedModal(plugin.app, view, text, issues).open();
+      return null;
+    }
+  }
   const lines = text.split("\n");
   const notes = [];
   // From the last citation back, so each earlier one stays where Ibis read it.
@@ -4530,13 +4733,41 @@ async function finish(plugin, text, path) {
   return { text: `${body.trim()}\n`, style: found.style };
 }
 
+class UnformattedModal extends SuggestModal {
+  constructor(app, view, text, issues) {
+    super(app);
+    this.view = view;
+    this.text = text;
+    this.issues = issues;
+    this.setPlaceholder(word("unformatted"));
+  }
+
+  getSuggestions() { return this.issues; }
+
+  renderSuggestion(one, el) {
+    el.setText(`${one.cited.place.line} · ${one.source || one.cited.cites.map(c => "@" + c.key).join(", ")}`);
+  }
+
+  onChooseSuggestion(one) {
+    const { editor } = this.view;
+    if (editor.getValue() !== this.text) return new Notice(word("noteChanged"));
+    const line = one.cited.place.line - 1;
+    const pos = { line, ch: unitsBefore(editor.getLine(line), one.cited.place.column) };
+    editor.setCursor(pos);
+    editor.scrollIntoView({ from: pos, to: pos }, true);
+    this.app.workspace.setActiveLeaf(this.view.leaf, { focus: true });
+  }
+}
+
 /** Copies the note as `finished` writes it: Markdown, and the same drawn as rich text. */
 async function copyFinished(plugin, view) {
   const path = view.file?.path;
   const text = view.editor.getValue();
   let done, style;
   try {
-    ({ text: done, style } = await finish(plugin, text, path));
+    const result = await finish(plugin, text, path, view);
+    if (!result) return;
+    ({ text: done, style } = result);
   } catch (error) {
     return new Notice(error.message);
   }
@@ -4800,6 +5031,16 @@ class IbisPlugin extends Plugin {
       callback: () => openReferencesBase(this),
     });
     this.addCommand({
+      id: "open-reference",
+      name: word("openReference"),
+      editorCallback: editor => openReference(this, editor),
+    });
+    this.addCommand({
+      id: "insert-highlights",
+      name: word("insertHighlights"),
+      editorCallback: editor => insertHighlights(this, editor),
+    });
+    this.addCommand({
       id: "quote-from-pdf",
       name: word("quoteFromPdf"),
       editorCallback: (editor) => quoteFromPdf(this, editor),
@@ -4828,6 +5069,8 @@ class IbisPlugin extends Plugin {
         if (!onCitation(line, cursor.ch)) return;
         menu.addItem((item) => item.setTitle(word("editCitation")).setIcon("quote").onClick(() => editCitation(this, editor, view)));
         const found = keyAt(line, cursor.ch);
+        const title = found ? word("openReferenceFor", { key: `@${found.key}` }) : word("openReference");
+        menu.addItem(item => item.setTitle(title).setIcon("external-link").onClick(() => openReference(this, editor)));
         if (found) menu.addItem((item) => item.setTitle(word("openNoteFor", { key: `@${found.key}` })).setIcon("file-text").onClick(() => openNoteAtCursor(this)));
       }),
     );

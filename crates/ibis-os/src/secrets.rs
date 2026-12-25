@@ -4,8 +4,6 @@
 //! name and an account such as `zotero.org`; nothing is written anywhere
 //! else, and errors never carry the secret.
 
-use std::fmt;
-
 /// The native identity is stable even when labels or languages change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Account<'a> {
@@ -34,20 +32,6 @@ pub enum SecretError {
     /// The store answered with an error.
     Failed,
 }
-
-impl fmt::Display for SecretError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Unavailable => "this computer has no secret store Ibis can use",
-            Self::Locked => "the secret store is locked",
-            Self::Denied => "access to the secret store was denied",
-            Self::Ambiguous => "multiple saved entries match this account",
-            Self::Failed => "the secret store refused the request",
-        })
-    }
-}
-
-impl std::error::Error for SecretError {}
 
 /// A test build keeps its own secrets, beside the person's and never in their place.
 fn kept(account: Account<'_>) -> Account<'_> {
@@ -175,20 +159,6 @@ mod platform {
 #[cfg(all(unix, not(target_os = "macos")))]
 #[path = "secrets_linux.rs"]
 mod platform;
-
-#[cfg(not(any(unix, windows)))]
-mod platform {
-    use super::{Account, SecretError};
-    pub fn read(_: Account<'_>) -> Result<Option<String>, SecretError> {
-        Err(SecretError::Unavailable)
-    }
-    pub fn write(_: Account<'_>, _: &str) -> Result<(), SecretError> {
-        Err(SecretError::Unavailable)
-    }
-    pub fn delete(_: Account<'_>) -> Result<(), SecretError> {
-        Err(SecretError::Unavailable)
-    }
-}
 
 #[cfg(test)]
 mod tests {

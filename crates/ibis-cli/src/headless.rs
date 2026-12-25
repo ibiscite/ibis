@@ -44,7 +44,7 @@ fn pdf_reader() -> Option<ibis_sources::pdf::PdfReader> {
     let reader = reader.with_ocr_language(
         settings_backup::settings_file()
             .ok()
-            .and_then(|(_, path)| ibis_engine::settings::load(&path).interface().ok()?.interface_language)
+            .and_then(|(_, path)| ibis_engine::settings::load(&path).interface_language())
             .unwrap_or_default(),
     );
     let reader = reader.with_index(root.join("pdf-text-index"), ocr);
@@ -892,7 +892,7 @@ mod tests {
             panic!("expected export")
         };
         assert!(!export.value.left_out.is_empty());
-        assert!(export.value.left_out_labels.iter().any(|key| key == "same"));
+        assert_eq!(export.value.left_out_labels, ["Lamps (same)", "Tides (same)"]);
     }
 
     #[test]

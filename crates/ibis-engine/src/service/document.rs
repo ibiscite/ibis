@@ -231,6 +231,20 @@ pub struct Finding {
     pub help: Option<missing::MissingHelp>,
 }
 
+impl Finding {
+    fn new(place: Option<Place>, key: Option<String>, problem: Problem) -> Self {
+        Self {
+            place,
+            key,
+            current: None,
+            line: None,
+            problem,
+            pages: Vec::new(),
+            help: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum Problem {
@@ -483,15 +497,7 @@ fn resolve(
     let mut findings: Vec<Finding> = manuscript
         .problems
         .iter()
-        .map(|problem| Finding {
-            place: Some(problem.place),
-            key: None,
-            current: None,
-            line: None,
-            problem: problem.kind.into(),
-            pages: Vec::new(),
-            help: None,
-        })
+        .map(|problem| Finding::new(Some(problem.place), None, problem.kind.into()))
         .collect();
     let mut keys = Vec::new();
     let mut known: BTreeMap<(&str, bool, bool), usize> = BTreeMap::new();
@@ -520,13 +526,8 @@ fn resolve(
                 Err(problem) => (*problem, None),
             };
             findings.push(Finding {
-                place: Some(cited.place),
-                key: Some(cite.key.clone()),
                 current,
-                line: None,
-                problem,
-                pages: Vec::new(),
-                help: None,
+                ..Finding::new(Some(cited.place), Some(cite.key.clone()), problem)
             });
         }
     }
@@ -536,15 +537,11 @@ fn resolve(
             && let Some(first) = cited.cites.first()
             && cited.cites.iter().all(|cite| cite.locator.is_none())
         {
-            findings.push(Finding {
-                place: Some(cited.place),
-                key: Some(first.key.clone()),
-                current: None,
-                line: None,
-                problem: Problem::QuoteWithoutLocator,
-                pages: Vec::new(),
-                help: None,
-            });
+            findings.push(Finding::new(
+                Some(cited.place),
+                Some(first.key.clone()),
+                Problem::QuoteWithoutLocator,
+            ));
         }
     }
     let mut case_duplicates = BTreeSet::new();
@@ -1249,13 +1246,8 @@ impl Engine {
             }
             if let Some((key, problem, pages)) = closest {
                 findings.push(Finding {
-                    place: Some(cited.place),
-                    key: Some(key.to_owned()),
-                    current: None,
-                    line: None,
-                    problem,
                     pages,
-                    help: None,
+                    ..Finding::new(Some(cited.place), Some(key.to_owned()), problem)
                 });
             }
         }
@@ -1289,15 +1281,7 @@ impl Engine {
         };
         let mut read = scanned.read();
         if read.cites_everything {
-            read.findings.push(Finding {
-                place: None,
-                key: None,
-                current: None,
-                line: None,
-                problem: Problem::CitesEverything,
-                pages: Vec::new(),
-                help: None,
-            });
+            read.findings.push(Finding::new(None, None, Problem::CitesEverything));
         }
         let mut output = output;
         super::bibfile::name_dialect(&mut output, || {
@@ -1448,15 +1432,7 @@ impl Engine {
                 let Some(&name) = now.get(key.as_str()) else { continue };
                 if name.is_empty() {
                     if keyless.insert(key) {
-                        findings.push(Finding {
-                            place: Some(cited.place),
-                            key: None,
-                            current: None,
-                            line: None,
-                            problem: Problem::NotInSet,
-                            pages: Vec::new(),
-                            help: None,
-                        });
+                        findings.push(Finding::new(Some(cited.place), None, Problem::NotInSet));
                     }
                     continue;
                 }
@@ -1469,15 +1445,7 @@ impl Engine {
                 };
                 // The set is fixed once per key, so each is named once, at its first citation.
                 if named.insert(name) {
-                    findings.push(Finding {
-                        place: Some(cited.place),
-                        key: Some(name.to_owned()),
-                        current: None,
-                        line: None,
-                        problem,
-                        pages: Vec::new(),
-                        help: None,
-                    });
+                    findings.push(Finding::new(Some(cited.place), Some(name.to_owned()), problem));
                 }
             }
         }
@@ -1539,47 +1507,10 @@ fn page_number(text: &str) -> Option<(bool, u64)> {
     if !digits.is_empty() && digits.len() + 1 >= text.len() && digits.bytes().all(|b| b.is_ascii_digit()) {
         return digits.parse().ok().map(|page| (false, page));
     }
-    roman(text).map(|page| (true, page))
-}
-
-/// A Roman numeral's value, only when it is written the usual way.
-fn roman(text: &str) -> Option<u64> {
-    const NUMERALS: [(u64, &str); 13] = [
-        (1000, "m"),
-        (900, "cm"),
-        (500, "d"),
-        (400, "cd"),
-        (100, "c"),
-        (90, "xc"),
-        (50, "l"),
-        (40, "xl"),
-        (10, "x"),
-        (9, "ix"),
-        (5, "v"),
-        (4, "iv"),
-        (1, "i"),
-    ];
-    let lower = text.to_ascii_lowercase();
-    if lower.is_empty() || lower.len() > 16 || (lower != text && text.to_ascii_uppercase() != text) {
+    if text.bytes().any(|c| c.is_ascii_lowercase()) && text.bytes().any(|c| c.is_ascii_uppercase()) {
         return None;
     }
-    let (mut rest, mut value) = (lower.as_str(), 0);
-    for (amount, numeral) in NUMERALS {
-        while let Some(after) = rest.strip_prefix(numeral) {
-            value += amount;
-            rest = after;
-        }
-    }
-    // Written again from its value, the numeral must come out the same.
-    let mut again = String::new();
-    let mut left = value;
-    for (amount, numeral) in NUMERALS {
-        while left >= amount {
-            again.push_str(numeral);
-            left -= amount;
-        }
-    }
-    (rest.is_empty() && again == lower).then_some(value)
+    ibis_core::locator::roman(text).map(|page| (true, page))
 }
 
 /// CSL-JSON records by citation key, without the file-local `id`.

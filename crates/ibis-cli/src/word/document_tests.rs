@@ -393,6 +393,7 @@ fn a_citation_joins_a_document_that_keeps_them_in_its_own_style() {
             edited: 0,
             held: 0,
             stale: None,
+            warning: None,
             unresolved: None,
             outdated: false,
             tracked: false,
@@ -489,6 +490,7 @@ fn a_bibliography_lists_what_the_document_cites() {
             edited: 0,
             held: 0,
             stale: None,
+            warning: None,
             unresolved: None,
             outdated: false,
             tracked: false,
@@ -639,6 +641,28 @@ fn a_restyle_that_word_stops_halfway_says_how_to_go_back() {
     }
     assert!(changes > 4, "two moves, the preferences and the fields: {changes}");
     assert!(Problem::Halfway.sentence().contains("Choose Undo"));
+}
+
+#[test]
+fn refusal_names_the_damaged_citation_without_changing_the_paper() {
+    let engine = engine();
+    let mut paper = cited(&engine);
+    paper.fields[0].0.truncate(24);
+    let before = paper.fields.clone();
+    let problem = run(
+        &mut paper,
+        Command::Insert(cite("vale2024")),
+        Some("apa"),
+        false,
+        &mut ask(&engine),
+    )
+    .unwrap_err();
+    assert_eq!(paper.fields, before);
+    assert!(
+        serde_json::to_string(&problem.insertion())
+            .unwrap()
+            .contains(&before[0].1)
+    );
 }
 
 #[test]
@@ -929,7 +953,10 @@ fn starting_paper(engine: &Engine, app: FieldsApp, style: &str, keys: &[usize], 
     store(&mut paper, &snapshot, &answer, None).unwrap();
     paper.written.clear();
     paper.writer_suffix = (app == FieldsApp::Libreoffice).then_some("RNDdeadbeef");
-    paper.placeholder_text = (app == FieldsApp::Word).then_some("0/0/00 0:00:00 AM");
+    // Windows marks the place with unique text. The Mac leaves it empty.
+    if cfg!(windows) && app == FieldsApp::Word {
+        paper.placeholder_text = Some("0123456789abcdef0123456789abcdef");
+    }
     paper
 }
 

@@ -223,28 +223,17 @@ pub(crate) fn load_with_budget(
 ) -> ParsedLibrary {
     let mut result = ParsedLibrary::default();
     if !budget.charge(text.len()) {
-        result.warnings.push(SourceWarning {
-            code: WarningCode::WorkLimit,
-            line: None,
-            key: None,
-            entry: None,
-            cause: None,
-            field: None,
-        });
+        result.warnings.push(SourceWarning::at(WarningCode::WorkLimit, None));
         result.cut_short = true;
         return result;
     }
     let (mut blocks, limited) = split_blocks(text);
     if limited {
         result.cut_short = has_unread_entry(text, &blocks);
-        result.warnings.push(SourceWarning {
-            code: WarningCode::WorkLimit,
-            line: blocks.get(crate::MAX_LIBRARY_RECORDS).map(|block| block.line),
-            key: None,
-            entry: None,
-            cause: None,
-            field: None,
-        });
+        result.warnings.push(SourceWarning::at(
+            WarningCode::WorkLimit,
+            blocks.get(crate::MAX_LIBRARY_RECORDS).map(|block| block.line),
+        ));
         blocks.truncate(crate::MAX_LIBRARY_RECORDS);
     }
 
@@ -472,9 +461,6 @@ fn load_entry(
     let bib = Bibliography::parse(&resolved.source).map_err(|_| unreadable())?;
     let parsed = bib.get(&entry.key).ok_or_else(unreadable)?;
     let mut record = convert::convert(source, &entry.kind, parsed, &resolved.fields, &mut problems);
-    if crate::urls::remove_private_urls(&mut record.csl) {
-        problems.push(Problem::new(WarningCause::Link, Some("url")));
-    }
     let file = resolved
         .fields
         .get("file")

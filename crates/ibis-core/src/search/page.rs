@@ -126,7 +126,13 @@ impl PageWords {
                 && page.text[..page.text.len() - prev.len_utf8()].ends_with(char::is_alphabetic);
             if printed || soft.is_some() {
                 let mark = soft.take();
-                if !matches!(mark, Some((_, '\u{ad}'))) {
+                if let Some((index, '\u{ad}')) = mark {
+                    // Keep the optional break in the search mapping only.
+                    let at = page.text.len();
+                    page.breaks.push(at);
+                    page.push('-', index);
+                    page.text.truncate(at);
+                } else {
                     let words = spellings.get_or_insert_with(|| {
                         raw.replace(['‐', '‑'], "-")
                             .split(|c: char| !c.is_alphabetic() && c != '-')
@@ -226,13 +232,21 @@ impl PageWords {
                 }
                 let mut end = start;
                 let mut edits = vec![];
+                let mut moved = false;
+                let mut crossed = false;
                 let mut wanted = query.bytes().peekable();
                 while let (Some(&q), Some(&b)) = (wanted.peek(), self.folded.as_bytes().get(end)) {
                     if b == b'-' && self.broken(self.origins[end].0 as usize) {
+                        crossed = true;
                         let printed = self.origins[end].0 != self.origins[end + 1].0;
                         if printed != (q == b) {
                             edits.push((self.origins[end].0 as usize, printed));
                         }
+                    } else if q == b'-' && b != q && end > start {
+                        // The same word can break elsewhere in another edition.
+                        moved = true;
+                        wanted.next();
+                        continue;
                     } else if q != b {
                         break;
                     }
@@ -241,7 +255,7 @@ impl PageWords {
                     }
                     end += 1;
                 }
-                if wanted.peek().is_some() || self.origins[end - 1].1 == self.origins[end].1 {
+                if (moved && !crossed) || wanted.peek().is_some() || self.origins[end - 1].1 == self.origins[end].1 {
                     return None;
                 }
                 covered = end;

@@ -78,6 +78,7 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <StackPanel x:Name="SuggestionArea">
+                    <StackPanel x:Name="Scopes" Spacing="{StaticResource GapTight}" Visibility="Collapsed" />
                     <TextBlock x:Name="ReadsAs" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Visibility="Collapsed"
                                TextWrapping="Wrap"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -161,6 +162,10 @@
                                         <TextBlock Text="{x:Bind Row.Title}" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
                                                    TextWrapping="Wrap" FontSize="{StaticResource RowTitleText}"
                                                    Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                        <TextBlock Text="{x:Bind FlagTitle}" Visibility="{x:Bind FlagVisibility}"
+                                                   ToolTipService.ToolTip="{x:Bind FlagLine}" AutomationProperties.HelpText="{x:Bind FlagLine}"
+                                                   Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" TextWrapping="Wrap"
+                                                   FontSize="{StaticResource BylineText}" Style="{StaticResource BodyStrongTextBlockStyle}" />
                                         <TextBlock Text="{x:Bind Byline}" Visibility="{x:Bind BylineVisibility}"
                                                    Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" TextWrapping="Wrap"
                                                    FontSize="{StaticResource BylineText}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />

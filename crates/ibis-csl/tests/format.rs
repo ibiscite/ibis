@@ -650,6 +650,55 @@ fn apa_prints_years_from_whitespace_padded_numeric_date_parts() {
 }
 
 #[test]
+fn expanded_names_follow_document_order_in_the_card_and_copy() {
+    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let snapshot = library(&[("Eze", "Buoys"), ("Diaz", "Currents")].map(|(last, title)| {
+        json!({
+            "type":"article-journal","title":title,"author":[{"family":"Brandt"},{"family":"Costa"},{"family":last}],
+            "issued":{"date-parts":[[2030]]}
+        })
+    }));
+    let formatter = Formatter::new().unwrap();
+    let style = ibis_csl::ResolvedOutput::new("apa", None).unwrap();
+    for (reverse, unsorted) in [(false, false), (true, false), (false, true)] {
+        let mut request = selection(&snapshot, "apa", false);
+        if reverse {
+            request.items.reverse();
+        }
+        request.keep_order = unsorted;
+        let result = formatter.format(&snapshot, &request).unwrap();
+        let cluster = ibis_csl::Cluster {
+            items: vec![0, 1],
+            note: 0,
+            unsorted,
+        };
+        let ibis_csl::DocumentAnswer::Formatted(doc) = formatter
+            .submit_document(&snapshot, &request, &style, &[cluster])
+            .unwrap()
+            .wait_document(|_, _| ())
+            .unwrap()
+        else {
+            panic!()
+        };
+        let expected: String = doc.citations[0].iter().map(|run| run.text.as_str()).collect();
+        let card: String = result
+            .display
+            .nodes
+            .iter()
+            .flat_map(|node| &node.content)
+            .map(|run| run.text.as_str())
+            .collect();
+        assert_eq!(result.text, expected);
+        assert_eq!(card, expected);
+        assert_eq!(
+            expected.find("Eze").unwrap() < expected.find("Diaz").unwrap(),
+            unsorted,
+            "{expected}"
+        );
+    }
+}
+
+#[test]
 fn all_styles_match_node_for_multilingual_text_html_and_rtf() {
     let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     use std::io::Write;

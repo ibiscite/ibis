@@ -1076,7 +1076,6 @@ picker-project-moved =
 picker-editor-waiting = エディタ用の引用を{ $format }で作成します。Escキーでキャンセルできます。
 # The header names the format an editor asked for; this line says only who asked.
 picker-delivery-editor = エディタ
-picker-find-source-unnamed = 場所を探す…
 picker-open-library = ライブラリを開く
 picker-matched-in =
     { $field ->
@@ -1211,7 +1210,6 @@ picker-delivery-uncertain =
        *[partial-input] ペーストの操作を最後まで送信できませんでした。{ picker-delivery-check }
     }
 picker-delivery-sent-copy-failed = アプリに引用を挿入しました。Ibisは引用をコピーできませんでした。
-picker-delivery-app-unconfirmed = 引用を送信しました。{ picker-delivery-check }
 picker-delivery-app-unconfirmed-copy-failed = 引用を送信しました。書類を確認してください。Ibisは引用をコピーできませんでした。
 picker-delivery-app-unconfirmed-generic = 引用を送信しました。再試行する前に書類を確認してください。
 picker-delivery-app-confirmed-generic = アプリに引用を挿入しました。
@@ -1226,6 +1224,10 @@ picker-delivery-waiting = { $app }を待っています…
 picker-word-insert-editable = 編集可能な引用を挿入
 picker-word-inserted = Wordに編集可能な引用を挿入しました。
 picker-word-insert-failed = 挿入されませんでした。Wordで引用を追加できませんでした。引用はピッカーに残っています。
+picker-damaged-kept = 引用 { $position }「{ $text }」は読み取れず変更していないため、更新前に確認してください。
+picker-insert-unknown = 挿入を確認できなかったため、再試行する前に文書を確認してください。
+picker-writer-damaged = 引用 { $position }「{ $text }」を読み取れなかったため、Writer で修正し、もう一度お試しください。
+picker-damaged-citation = 引用 { $position }「{ $text }」を読み取れなかったため、Word のウィンドウで「置き換え」を使って修正し、もう一度お試しください。
 picker-word-refused =
     { $reason ->
         [automation] 挿入されませんでした。macOSでIbisによるWordの制御がまだ許可されていません。「プライバシーとセキュリティ」›「オートメーション」で、Ibisの下にあるMicrosoft Wordをオンにしてください。
@@ -1538,6 +1540,8 @@ picker-online-confirm-lookup = 参考文献を追加するために「オンラ�
 picker-online-confirm-pdf = { $id }をオンラインで照会しますか？ IbisはPDFから読み取った識別子を送信します。
 picker-online-save-to-stage = 原稿に追加するには、この参考文献を保存してください。
 # A search result's flag from the last online check, shown as a card while the row is selected.
+picker-flag-unfinished = 未完成の文献
+picker-flag-needs-title = この文献にはタイトルが必要です。
 picker-flag-retracted = 撤回
 picker-flag-withdrawn = 取り下げ
 picker-flag-partial = 部分的な撤回
@@ -1606,7 +1610,6 @@ picker-format-unpin = 形式の固定を解除
 picker-format-remember-app = このアプリのデフォルトに設定
 picker-format-options = 形式のオプション
 picker-format-back-to-references = 参考文献に戻る
-palette-words-choose-source = ライブラリ ファイル bib Zotero 開く 切り替え 変更
 palette-words-peek = 詳細 プレビュー クイックルック 情報
 palette-words-settings = 設定 オプション 構成
 reason-strict-citation = 厳密モードでは、情報の欠落や出典の問題がない、完全な引用が必要です。
@@ -1696,13 +1699,7 @@ app-settings-error-invalid = 設定ファイルが無効です。「設定」を
 app-settings-error-newer = 設定ファイルは新しいバージョンのIbisで作成されています。設定を変更するには、Ibisをアップデートしてください。
 app-settings-error-read-only = 設定ファイルは読み取り専用です。書き込みを許可してから、もう一度お試しください。
 
-app-command-page-missing = 参考文献{ $number }：{ $label }にはページ番号または範囲が必要です。ラベルの後に入力するか、{ $label }を消去してください。
-app-command-page-invalid = 参考文献{ $number }：{ $label }の後に有効なページ番号または範囲を入力してください。値を修正するか、{ $label }を消去してください。
-app-command-locator-missing = 参考文献{ $number }：{ $label }に値が必要です。ラベルの後に値を入力するか、引用箇所を消去してください。
-app-command-locator-invalid = 参考文献{ $number }：{ $label }に有効な値が必要です。値を修正するか、引用箇所を消去してください。
 app-reference-number = 参考文献{ $number }
-app-command-locator-conflict = 参考文献{ $number }：手入力した引用箇所と取り込んだ引用箇所を同時に指定することはできません。
-app-command-bibliography-unsupported = このスタイルでは次の参考文献を出力できません：{ $references }。続けるには、これらをリストから削除してください。
 
 ## MCP validation facts.
 
@@ -2764,10 +2761,6 @@ picker-native-repeat-reference = この参考文献を再度引用
 picker-reference-already-added = この文献はすでに引用に含まれています。もう一度追加するには「{ picker-native-repeat-reference }」を選んでください。
 picker-native-paste-reference-bibtex = 引用した文献のBibTeXをペースト
 picker-native-copy-reference-bibtex = 引用した文献のBibTeXをコピー
-picker-delivery-sent-to-app = { $named ->
-    [yes] { $app } で引用しました。
-   *[no] アプリで引用しました。
-}
 picker-suggestion-zotero-selection = { $count ->
    *[other] Zoteroで参考文献を { $count } 件選択中
 }
@@ -2857,6 +2850,7 @@ settings-backup-folder-waiting = 新しい設定が待機中
 settings-backup-folder-choose = フォルダを選択…
 settings-backup-folder-change = フォルダを変更…
 settings-backup-folder-stop = 停止
+settings-backup-folder-missing = バックアップフォルダが見つかりません。フォルダが戻るか、別のフォルダを選ぶとバックアップを再開します。
 settings-backup-folder-slow = バックアップフォルダが応答しません。Ibisは後で再試行します。
 settings-backup-folder-words = 同期 クラウド iCloud Dropbox OneDrive 別のコンピュータ コピー
 settings-backup-from-macos = Macの新しい設定
@@ -3682,6 +3676,7 @@ record-length = テキストを短くし、ヌル文字を削除してくださ�
 intake-review = 参考文献を確認
 intake-folder = フォルダを選択…
 intake-changed = ファイルまたはライブラリが変更されたため、再度読み込みました。保存する前に更新された一覧を確認してください。
+intake-pending = 未検索
 intake-no-title = この参考文献にはタイトルがありません。
 intake-folder-empty = このフォルダに読み込める参考文献やPDFが見つかりませんでした。
 intake-unreadable = この項目を読み込めませんでした。形式と句読点を確認してください。

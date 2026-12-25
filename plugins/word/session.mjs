@@ -4,6 +4,46 @@ import { TimedOut } from "./client.mjs";
 import { deadlineMs, deliveryAck } from "./deadlines.generated.mjs";
 import { replacesAdjacentPickerInput } from "./picker-inputs.generated.mjs";
 
+export async function excelSelection(office, nowhere) {
+  const cells = await new Promise((resolve, reject) => office.context.document.getSelectedDataAsync(
+    office.CoercionType.Matrix, { valueFormat: office.ValueFormat.Formatted }, (result) => {
+      if (result.status === office.AsyncResultStatus.Succeeded) resolve(result.value);
+      else reject(new Error(nowhere));
+    }));
+  const keep = cells.length === 1 && cells[0].length === 1 ? String(cells[0][0] ?? "") : "";
+  return { before: keep, keep };
+}
+
+export const sameItem = (one, other) => Boolean(one && other) && JSON.stringify(one) === JSON.stringify(other);
+
+// Add stages every pending reference. The options panel applies to the highlighted work.
+export async function stageReference(library, details, clearDetails) {
+  const item = library.seen();
+  let state = await library.act({ intent: "add" });
+  library.showQuery(state.query ?? "");
+  const target = state.screen.actions.find((action) => action.id === "page")?.edit_target;
+  if (details && target && (!item || sameItem(target.item, item))) {
+    // The rows stand in the citation's order, not in the order of the choices.
+    const entry = state.citation.find(({ edit_target }) => edit_target.index === target.index);
+    state = await library.act({ intent: "details", target, details: { ...entry.details, ...details } });
+    clearDetails();
+  }
+  return state;
+}
+
+export function zoomPage(preview, picture, event, devicePixelRatio) {
+  // Keep the spot that was clicked in view.
+  const { left, top, width, height } = picture.getBoundingClientRect();
+  const across = (event.clientX - left) / width;
+  const down = (event.clientY - top) / height;
+  const zoomed = preview.classList.toggle("zoomed");
+  // Zoomed, each image pixel takes one screen pixel.
+  picture.style.inlineSize = zoomed ? `${picture.naturalWidth / Math.max(1, devicePixelRatio)}px` : "";
+  if (!zoomed) return;
+  preview.scrollLeft = across * picture.scrollWidth - preview.clientWidth / 2;
+  preview.scrollTop = down * picture.scrollHeight - preview.clientHeight / 2;
+}
+
 const RECEIPT_MS = 2_000;
 
 export function paneRequest(server, method, params, signal) {

@@ -114,7 +114,10 @@ class WriterLiveTest(unittest.TestCase):
         request.write_text(json.dumps({"token": token, "until_ms": int(time.time() * 1000) + 4900, "citation": {
             "style": style, "references": references}, **({"corrected": corrected} if corrected else {})}))
         said = self.command("insert", token, str(pressed or self.session.now()), str(windows))
-        self.waits = request.exists()  # Unclaimed: the picker takes it back.
+        # Unclaimed, the request is still there and the picker takes it back. Claimed, Writer's answer lies in its place.
+        left = json.loads(request.read_text("utf-8")) if request.exists() else None
+        self.waits = isinstance(left, dict) and "citation" in left
+        self.answer = None if self.waits else left
         return said
 
     def in_front(self, document):
@@ -226,7 +229,7 @@ class WriterLiveTest(unittest.TestCase):
             self.in_front(first)
             time.sleep(0.02)
             self.cite(VALE)
-            self.assertFalse(self.waits)
+            self.assertEqual(self.answer, "Arrived")
             self.assertEqual([first.getText().getString(), second.getText().getString()], ["(Vale, 2024)", ""])
         finally:
             type(self).document = first
@@ -250,7 +253,7 @@ class WriterLiveTest(unittest.TestCase):
         self.assertEqual([first.getText().getString(), second.getText().getString()], ["", ""])
         time.sleep(0.02)
         self.cite(VALE)
-        self.assertFalse(self.waits, "Try Again")
+        self.assertEqual(self.answer, "Arrived", "Try Again")
 
     def test_an_add_on_that_was_not_loaded_yet_takes_the_only_document(self):
         for windows in (0, 1):
@@ -273,7 +276,7 @@ class WriterLiveTest(unittest.TestCase):
         self.assertEqual(self.body.getString(), "")
         time.sleep(0.02)
         self.cite(VALE, windows=1)
-        self.assertFalse(self.waits, "Try Again")
+        self.assertEqual(self.answer, "Arrived", "Try Again")
         self.assertEqual(self.body.getString(), "(Vale, 2024)")
 
     # A citation in a caption's frame or a header.

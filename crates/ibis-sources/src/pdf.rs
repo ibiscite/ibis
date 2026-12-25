@@ -14,6 +14,7 @@
 //! permissions.
 
 use crate::child::ceiling;
+use crate::zotero_local::closed::ClosedError;
 use ibis_core::contract::Fingerprint;
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Seek};
@@ -132,6 +133,17 @@ pub enum Refusal {
     /// Ibis could not start its PDF reader, or the part it reads PDFs with is
     /// not beside it.
     Unavailable,
+}
+
+impl From<ClosedError> for Refusal {
+    fn from(error: ClosedError) -> Self {
+        match error {
+            ClosedError::NotFound => Self::Missing,
+            ClosedError::CloudOnly => Self::CloudOnly,
+            ClosedError::TimedOut | ClosedError::Cancelled => Self::TimedOut,
+            _ => Self::NotLocal,
+        }
+    }
 }
 
 /// A PDF's pages, checked: text and labels have one entry per page, and each
@@ -375,17 +387,11 @@ impl PdfReader {
         path: &Path,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
     ) -> Result<(PdfStamp, Vec<u8>), Refusal> {
-        use crate::zotero_local::closed::{ClosedError, with_local_file};
+        use crate::zotero_local::closed::with_local_file;
         let stop = cancelled.clone();
         let started = Instant::now();
         with_local_file(path, cancelled, DEADLINE, move |mut file| {
             whole(&mut file, &|| stop() || started.elapsed() >= DEADLINE)
-        })
-        .map_err(|error| match error {
-            ClosedError::NotFound => Refusal::Missing,
-            ClosedError::CloudOnly => Refusal::CloudOnly,
-            ClosedError::TimedOut | ClosedError::Cancelled => Refusal::TimedOut,
-            _ => Refusal::NotLocal,
         })?
         .ok_or(Refusal::Missing)?
     }
@@ -401,7 +407,7 @@ impl PdfReader {
         max_bytes: u64,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
     ) -> Result<Vec<u8>, Refusal> {
-        use crate::zotero_local::closed::{ClosedError, unlinked_file_identity, with_local_file};
+        use crate::zotero_local::closed::{unlinked_file_identity, with_local_file};
         let stop = cancelled.clone();
         let started = Instant::now();
         with_local_file(path, cancelled, DEADLINE, move |mut file| {
@@ -410,32 +416,7 @@ impl PdfReader {
                 return Err(Refusal::TooLarge);
             }
             unlinked_file_identity(&file, &metadata).ok_or(Refusal::NotLocal)?;
-            let mut bytes = Vec::new();
-            bytes
-                .try_reserve_exact(usize::try_from(metadata.len()).map_err(|_| Refusal::TooLarge)?)
-                .map_err(|_| Refusal::TooLarge)?;
-            let mut remaining = (&mut file).take(metadata.len());
-            let mut chunk = [0; 64 * 1024];
-            loop {
-                if stop() || started.elapsed() >= DEADLINE {
-                    return Err(Refusal::TimedOut);
-                }
-                let count = remaining.read(&mut chunk).map_err(|_| Refusal::NotLocal)?;
-                if count == 0 {
-                    break;
-                }
-                bytes.extend_from_slice(&chunk[..count]);
-            }
-            if bytes.len() as u64 != metadata.len() {
-                return Err(Refusal::NotLocal);
-            }
-            Ok(bytes)
-        })
-        .map_err(|error| match error {
-            ClosedError::NotFound => Refusal::Missing,
-            ClosedError::CloudOnly => Refusal::CloudOnly,
-            ClosedError::TimedOut | ClosedError::Cancelled => Refusal::TimedOut,
-            _ => Refusal::NotLocal,
+            read_exact_size(&mut file, metadata.len(), &|| stop() || started.elapsed() >= DEADLINE)
         })?
         .ok_or(Refusal::Missing)?
     }
@@ -460,7 +441,7 @@ impl PdfReader {
         ask: Ask,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
     ) -> Result<(Answer, String), Refusal> {
-        use crate::zotero_local::closed::{ClosedError, with_local_file};
+        use crate::zotero_local::closed::with_local_file;
         let started = Instant::now();
         let reader = self.clone();
         let stop = cancelled.clone();
@@ -477,12 +458,6 @@ impl PdfReader {
                 return Err(Refusal::NotLocal);
             }
             Ok((answer, format!("{before:?}")))
-        })
-        .map_err(|error| match error {
-            ClosedError::NotFound => Refusal::Missing,
-            ClosedError::CloudOnly => Refusal::CloudOnly,
-            ClosedError::TimedOut | ClosedError::Cancelled => Refusal::TimedOut,
-            _ => Refusal::NotLocal,
         })?
         .ok_or(Refusal::Missing)?
     }
@@ -686,16 +661,10 @@ impl LocalPdf {
     }
 
     fn opened(path: &Path, cancelled: Arc<dyn Fn() -> bool + Send + Sync>, pdf: bool) -> Result<Self, Refusal> {
-        use crate::zotero_local::closed::{ClosedError, with_local_file};
+        use crate::zotero_local::closed::with_local_file;
         with_local_file(path, cancelled, DEADLINE, move |mut file| {
             let stamp = stamp_of(&mut file, pdf)?;
             Ok(Self { file, stamp, pdf })
-        })
-        .map_err(|error| match error {
-            ClosedError::NotFound => Refusal::Missing,
-            ClosedError::CloudOnly => Refusal::CloudOnly,
-            ClosedError::TimedOut | ClosedError::Cancelled => Refusal::TimedOut,
-            _ => Refusal::NotLocal,
         })?
         .ok_or(Refusal::Missing)?
     }
@@ -719,11 +688,20 @@ impl LocalPdf {
 
 /// All of an open PDF's bytes, and its stamp, which held while they were read.
 fn whole(file: &mut std::fs::File, stop: &dyn Fn() -> bool) -> Result<(PdfStamp, Vec<u8>), Refusal> {
-    let before = share_stamp(file)?;
-    let capacity = usize::try_from(before.bytes).map_err(|_| Refusal::TooLarge)?;
+    let before = stamp_of(file, true)?;
+    let bytes = read_exact_size(file, before.bytes, stop)?;
+    if stamp_of(file, true)? != before {
+        return Err(Refusal::NotLocal);
+    }
+    Ok((before, bytes))
+}
+
+/// Read exactly the observed size, checking cancellation between chunks.
+fn read_exact_size(file: &mut std::fs::File, size: u64, stop: &dyn Fn() -> bool) -> Result<Vec<u8>, Refusal> {
+    let capacity = usize::try_from(size).map_err(|_| Refusal::TooLarge)?;
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(capacity).map_err(|_| Refusal::TooLarge)?;
-    let mut remaining = (&mut *file).take(before.bytes);
+    let mut remaining = file.take(size);
     let mut chunk = [0; 64 * 1024];
     loop {
         if stop() {
@@ -735,10 +713,10 @@ fn whole(file: &mut std::fs::File, stop: &dyn Fn() -> bool) -> Result<(PdfStamp,
         }
         bytes.extend_from_slice(&chunk[..count]);
     }
-    if bytes.len() as u64 != before.bytes || share_stamp(file)? != before {
+    if bytes.len() as u64 != size {
         return Err(Refusal::NotLocal);
     }
-    Ok((before, bytes))
+    Ok(bytes)
 }
 
 /// Identity, size and modification time from a validated PDF handle.
@@ -771,10 +749,6 @@ impl PdfStamp {
 fn stamp(file: &mut std::fs::File) -> Result<(u64, Option<std::time::SystemTime>), Refusal> {
     let metadata = checked_metadata(file)?;
     Ok((metadata.len(), metadata.modified().ok()))
-}
-
-fn share_stamp(file: &mut std::fs::File) -> Result<PdfStamp, Refusal> {
-    stamp_of(file, true)
 }
 
 fn stamp_of(file: &mut std::fs::File, pdf: bool) -> Result<PdfStamp, Refusal> {

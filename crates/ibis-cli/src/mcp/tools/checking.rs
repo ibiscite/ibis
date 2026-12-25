@@ -231,8 +231,17 @@ pub(super) fn check_bib(
     };
     let shown: Vec<_> = findings
         .iter()
-        .filter(|finding| finding.key.as_deref().is_none_or(keylike))
         .take(MAX_FINDINGS)
+        .map(|finding| {
+            let mut value = json!(finding);
+            if finding.key.as_deref().is_some_and(|key| !keylike(key)) {
+                value.as_object_mut().unwrap().remove("key");
+            }
+            if let Some(others) = value.get_mut("with").and_then(Value::as_array_mut) {
+                others.retain(|other| other.as_str().is_some_and(keylike));
+            }
+            value
+        })
         .collect();
     let mut answer = json!({"findings": shown, "provenance": PROVENANCE});
     if findings.len() > shown.len() {

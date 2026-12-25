@@ -644,36 +644,12 @@ fn is_time(text: &str) -> bool {
 
 /// A well-formed Roman numeral from 1 to 3999, in either case.
 pub fn is_roman(text: &str) -> bool {
-    let lower = text.to_ascii_lowercase();
-    let value_of = |c| match c {
-        'i' => 1,
-        'v' => 5,
-        'x' => 10,
-        'l' => 50,
-        'c' => 100,
-        'd' => 500,
-        'm' => 1000,
-        _ => 0,
-    };
-    let values: Vec<u32> = lower.chars().map(value_of).collect();
-    if values.is_empty() || values.len() > 15 || values.contains(&0) {
-        return false;
-    }
-    // Each letter adds its value, or subtracts it when a larger one follows.
-    let mut value: i64 = 0;
-    for (i, &v) in values.iter().enumerate() {
-        let next = values.get(i + 1).copied().unwrap_or(0);
-        value += if next > v { -i64::from(v) } else { i64::from(v) };
-    }
-    let Ok(value) = u32::try_from(value) else {
-        return false;
-    };
-    (1..=3999).contains(&value) && to_roman(value) == lower
+    text.len() <= 15 && roman(text).is_some_and(|value| value <= 3999)
 }
 
-fn to_roman(mut value: u32) -> String {
-    let mut out = String::new();
-    for (step, letters) in [
+/// A Roman numeral's value, only when it is written the usual way.
+pub fn roman(text: &str) -> Option<u64> {
+    const NUMERALS: [(u64, &str); 13] = [
         (1000, "m"),
         (900, "cm"),
         (500, "d"),
@@ -687,13 +663,28 @@ fn to_roman(mut value: u32) -> String {
         (5, "v"),
         (4, "iv"),
         (1, "i"),
-    ] {
-        while value >= step {
-            out.push_str(letters);
-            value -= step;
+    ];
+    let lower = text.to_ascii_lowercase();
+    if lower.is_empty() || lower.len() > 16 {
+        return None;
+    }
+    let (mut rest, mut value) = (lower.as_str(), 0);
+    for (amount, numeral) in NUMERALS {
+        while let Some(after) = rest.strip_prefix(numeral) {
+            value += amount;
+            rest = after;
         }
     }
-    out
+    // Written again from its value, the numeral must come out the same.
+    let mut again = String::new();
+    let mut left = value;
+    for (amount, numeral) in NUMERALS {
+        while left >= amount {
+            again.push_str(numeral);
+            left -= amount;
+        }
+    }
+    (rest.is_empty() && again == lower).then_some(value)
 }
 
 #[cfg(test)]

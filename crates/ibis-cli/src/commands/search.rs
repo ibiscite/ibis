@@ -86,7 +86,6 @@ pub(super) fn search<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
                         )
                     }))
         }),
-        ibis_engine::health::SourceFinding::Unknown => true,
     });
     let mut notes = human::search_notes(&search.source_health, &libraries.libraries, names);
     if args.get_flag("explain") {
@@ -99,7 +98,8 @@ pub(super) fn search<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
             .map(|issue| format!("{} {}", issue.message(), human::quoted(&issue.token))),
     );
     if !unread.is_empty()
-        && (!search.hits.is_empty() || args.get_flag("keys"))
+        && search.hits.is_empty()
+        && args.get_flag("keys")
         && let Some(line) = ibis_engine::unread_summary(unread, ibis_core::contract::Language::English)
     {
         notes.push(line);

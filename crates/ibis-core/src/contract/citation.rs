@@ -432,6 +432,19 @@ pub struct DisplayNode {
     pub blocks: Vec<DisplayBlock>,
 }
 
+impl DisplayNode {
+    pub fn plain(item: Option<usize>, text: String) -> DisplayNode {
+        DisplayNode {
+            blocks: vec![],
+            item,
+            content: vec![DisplayRun {
+                text,
+                ..DisplayRun::default()
+            }],
+        }
+    }
+}
+
 /// Ownership groups with bounded-depth passive blocks and styled text leaves.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct DisplayTree {

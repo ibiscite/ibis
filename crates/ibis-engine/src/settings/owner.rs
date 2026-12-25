@@ -306,17 +306,6 @@ impl Drop for Watching {
         state.watcher = None;
     }
 }
-fn watch_edits(mut receive: impl FnMut(Option<Duration>) -> bool, mut changed: impl FnMut() -> bool) {
-    while receive(None) {
-        // Coalesce hints already waiting, but never wait for silence: a person
-        // may press a restored shortcut immediately after their editor saves.
-        while receive(Some(Duration::ZERO)) {}
-        if !changed() {
-            return;
-        }
-    }
-}
-
 /// A queued turn's start, waited for within the limits; see [`Owner::in_turn`].
 struct Turn {
     start: Receiver<()>,
@@ -488,9 +477,34 @@ impl Owner {
         let worker = std::thread::Builder::new()
             .name("ibis-settings".into())
             .spawn(move || {
-                for job in jobs {
+                // Retry a missed copy from the latest primary, never a stale snapshot.
+                let mut retry = matches!(&seen, Fingerprint::Bytes(bytes) if names_folder(bytes));
+                loop {
+                    let job = if retry {
+                        let delay = if cfg!(test) {
+                            Duration::from_millis(100)
+                        } else {
+                            Duration::from_secs(30)
+                        };
+                        match jobs.recv_timeout(delay) {
+                            Ok(job) => job,
+                            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                            Err(mpsc::RecvTimeoutError::Timeout) => {
+                                retry = settings::read_regular_bytes(&file).is_ok_and(keep_in_folder);
+                                continue;
+                            }
+                        }
+                    } else if let Ok(job) = jobs.recv() {
+                        job
+                    } else {
+                        break;
+                    };
+
                     observe(&file, job.receipt - 1, &watching, &mut seen);
                     let completed = attempt(|| (job.work)(&file, job.receipt)).unwrap_or_default();
+                    if let Some(commit) = completed.written.last() {
+                        retry = keep_in_folder(commit.bytes.clone());
+                    }
                     for commit in completed.written {
                         observe_read(
                             &file,
@@ -565,20 +579,16 @@ impl Owner {
         std::thread::Builder::new()
             .name("ibis-settings-watch".into())
             .spawn(move || {
-                watch_edits(
-                    |timeout| match timeout {
-                        Some(timeout) => events.recv_timeout(timeout).is_ok(),
-                        None => events.recv().is_ok(),
-                    },
-                    || {
-                        let mut state = state.recover_lock();
-                        let Some(watcher) = state.watcher.as_mut() else {
-                            return false;
-                        };
-                        rebind(&files, &folder, &mut target_folders, watcher, &tracked);
-                        enqueue(&jobs, Box::new(|_, _| Completion::default())).is_some()
-                    },
-                );
+                while events.recv().is_ok() {
+                    // Drain queued hints without waiting for silence after a save.
+                    while events.try_recv().is_ok() {}
+                    let mut state = state.recover_lock();
+                    let Some(watcher) = state.watcher.as_mut() else { return };
+                    rebind(&files, &folder, &mut target_folders, watcher, &tracked);
+                    if enqueue(&jobs, Box::new(|_, _| Completion::default())).is_none() {
+                        return;
+                    }
+                }
             })
             .ok()?;
         Some(Watching {
@@ -893,12 +903,8 @@ impl Owner {
             return work(Err(error));
         }
         let (result, written) = tracking(&self.writes, || work(Ok(&self.path)));
-        let saved = written.last().map(|commit| commit.bytes.clone());
         let _ = finished.send(written);
         let _ = completion.recv();
-        if let Some(saved) = saved {
-            keep_in_folder(saved);
-        }
         result
     }
     pub fn close(&self) {
@@ -923,22 +929,23 @@ impl Drop for Owner {
         self.close();
     }
 }
-/// After a save, the backup folder gets the new settings, within the file
-/// deadline: a synced folder that stopped answering never holds a change.
-fn keep_in_folder(saved: Vec<u8>) {
+fn names_folder(saved: &[u8]) -> bool {
     const NAMED: &[u8] = b"\"backup_folder\"";
-    if !saved.windows(NAMED.len()).any(|window| window == NAMED) {
-        return;
+    saved.windows(NAMED.len()).any(|window| window == NAMED)
+}
+/// Returns whether a failed write should be retried after the queue is idle.
+fn keep_in_folder(saved: Vec<u8>) -> bool {
+    if !names_folder(&saved) {
+        return false;
     }
     let Ok(settings) = std::str::from_utf8(&saved)
         .map_err(|_| ())
         .and_then(|text| settings::parse(text).map_err(|_| ()))
     else {
-        return;
+        return false;
     };
-    let _ = crate::settings_backup::within(move || {
-        super::folder::keep(&settings, ibis_core::VERSION, super::folder::now())
-    });
+    crate::settings_backup::within(move || super::folder::keep(&settings, ibis_core::VERSION, super::folder::now()))
+        .is_none_or(|result| result.is_err())
 }
 fn closed() -> SettingsError {
     SettingsError::Unreadable(std::io::Error::other("settings are closing"))

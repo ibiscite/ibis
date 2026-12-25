@@ -787,7 +787,10 @@ final class EngineClient: @unchecked Sendable {
                         }
                         effectAt = Diagnostics.timingStart()
                         word = insertion
-                        if case .written = insertion { result = IbisPasted }
+                        switch insertion {
+                        case .written, .writtenWithWarning: result = IbisPasted
+                        case .refused, .damaged, .unconfirmed, .trackingOff: break
+                        }
                     }
                     self.deliveries.record(app: app, result: result)
                     let effect: DeliveryEffect

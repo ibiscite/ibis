@@ -83,6 +83,9 @@ pub fn propose(
     let file = file(path);
     let _lock = writer_lock(&file).map_err(|error| error.code())?;
     let mut pending = read(&file)?;
+    if pending.len() >= MAX_PENDING {
+        pending.retain(|proposal| proposal.items.iter().all(|item| snapshot.get(item).is_some()));
+    }
     if !pending.iter().any(|proposal| proposal.id == id) {
         if pending.len() >= MAX_PENDING {
             return Err(ErrorCode::ResourceLimit.into());

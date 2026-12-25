@@ -491,7 +491,6 @@ enum PickerWord {
     case recommendedWhyOnline
     case recommendedWhyRecent
     case settingsAboutAppName
-    case settingsAboutCreator
     case settingsAboutLicence
     case settingsAboutLicenceLine
     case settingsAboutLinks
@@ -522,7 +521,6 @@ enum PickerWord {
     case settingsChoose
     case settingsCitationLocale
     case settingsCitationLocaleLine
-    case settingsCitationStyleDefault
     case settingsCiting
     case settingsCitingFormats
     case settingsClearHistory
@@ -547,7 +545,6 @@ enum PickerWord {
     case settingsDetailRefresh
     case settingsDiagnostics
     case settingsDiagnosticsLine
-    case settingsDoiField
     case settingsDoubleClick
     case settingsDoubleClickLine
     case settingsDoubleClickWords
@@ -558,14 +555,11 @@ enum PickerWord {
     case settingsFile
     case settingsFileLine
     case settingsFileOpen
-    case settingsFormatDefault
     case settingsFoundTitle
     case settingsGeneral
     case settingsGoogleDocs
     case settingsImport
     case settingsImportButton
-    case settingsImportConfirm
-    case settingsImportConfirmLine
     case settingsImportLine
     case settingsInstallCli
     case settingsInstallCliButton
@@ -591,7 +585,6 @@ enum PickerWord {
     case settingsLibraryDetails
     case settingsLibraryDetailsDescription
     case settingsLibraryInclude
-    case settingsLibraryPath
     case settingsLibraryReload
     case settingsLibraryReloadLine
     case settingsLibrarySource
@@ -601,8 +594,6 @@ enum PickerWord {
     case settingsLibreofficeLine
     case settingsLibreofficeNeeded
     case settingsLibreofficeWords
-    case settingsLicenceNoText
-    case settingsLicencesSearch
     case settingsMatching
     case settingsMonochromeMenuBar
     case settingsMonochromeMenuBarLine
@@ -633,7 +624,6 @@ enum PickerWord {
     case settingsPasteWords
     case settingsPauseAi
     case settingsPauseAiLine
-    case settingsPausePaste
     case settingsPermissionAiLine
     case settingsPermissionEditorLine
     case settingsPermissionOff
@@ -688,7 +678,6 @@ enum PickerWord {
     case settingsResetPickerKeysLine
     case settingsResetRow
     case settingsResumeAi
-    case settingsResumePaste
     case settingsRowAuthors
     case settingsRowAuthorsLine
     case settingsRowCitekey
@@ -719,7 +708,6 @@ enum PickerWord {
     case settingsSurprisesWords
     case settingsTextSizeWords
     case settingsTipsWords
-    case settingsToolInstalled
     case settingsToolPathInstalled
     case settingsUnpaywallEmail
     case settingsUnpaywallEmailLine
@@ -810,7 +798,6 @@ enum PickerWord {
     case settingsZoteroBetterBibtex
     case settingsZoteroGroups
     case settingsZoteroProfile
-    case settingsZoteroProfileDefault
     case settingsZoteroProfileLine
     case settingsZoteroWeb
     case settingsZoteroWebKey
@@ -1465,7 +1452,6 @@ enum PickerWords {
             .recommendedWhyOnline: "يبحث فقط عن المعرّف أو العنوان الذي تطلبه، ويتحقق من سحب الأوراق الجديدة.",
             .recommendedWhyRecent: "يعيد ما استشهدت به مؤخرًا. ويُحفظ على هذا الكمبيوتر.",
             .settingsAboutAppName: "Ibis",
-            .settingsAboutCreator: "أنشأه Diyanko Bhowmik",
             .settingsAboutLicence: "ترخيص Ibis",
             .settingsAboutLicenceLine: "اقرأ رخصة GNU Affero العمومية العامة، الإصدار 3 أو أحدث.",
             .settingsAboutLinks: "الروابط",
@@ -1496,7 +1482,6 @@ enum PickerWords {
             .settingsChoose: "اختر…",
             .settingsCitationLocale: "لغة الاستشهاد",
             .settingsCitationLocaleLine: "استخدم هذه اللغة للمصطلحات والتواريخ وعلامات الترقيم في الاستشهادات المنسّقة.",
-            .settingsCitationStyleDefault: "استخدم لغة النمط",
             .settingsCiting: "الاستشهاد",
             .settingsCitingFormats: "التنسيقات",
             .settingsClearHistory: "امسح سجل الاستشهادات",
@@ -1521,7 +1506,6 @@ enum PickerWords {
             .settingsDetailRefresh: "حدّث",
             .settingsDiagnostics: "التشخيص",
             .settingsDiagnosticsLine: "انسخ تقريرًا دون اتصال عن مشكلة تريد مشاركتها.",
-            .settingsDoiField: "DOI",
             .settingsDoubleClick: "أرسل بالنقر المزدوج",
             .settingsDoubleClickLine: "انقر نقرًا مزدوجًا على مرجع مختار لتنفيذ الإجراء نفسه الذي ينفّذه Return.",
             .settingsDoubleClickWords: "الفأرة نقر لصق نسخ استشهاد mouse click paste copy",
@@ -1532,14 +1516,11 @@ enum PickerWords {
             .settingsFile: "ملف الإعدادات",
             .settingsFileLine: "كل إعداد موجود في ملف نصي واحد يمكنك تعديله.",
             .settingsFileOpen: "افتح ملف الإعدادات",
-            .settingsFormatDefault: "التنسيق المقترح",
             .settingsFoundTitle: "الموجود على هذا الحاسوب",
             .settingsGeneral: "عام",
             .settingsGoogleDocs: "مستندات Google",
             .settingsImport: "استورد الإعدادات",
             .settingsImportButton: "استورد…",
-            .settingsImportConfirm: "أتستورد الإعدادات؟",
-            .settingsImportConfirmLine: "يطبّق هذا الخيارات الموجودة في النسخة الاحتياطية المختارة على Ibis.",
             .settingsImportLine: "طبّق الخيارات القابلة للنقل من نسخة احتياطية لإعدادات Ibis.",
             .settingsInstallCli: "ثبّت أداة سطر الأوامر",
             .settingsInstallCliButton: "ثبّت…",
@@ -1565,7 +1546,6 @@ enum PickerWords {
             .settingsLibraryDetails: "تفاصيل المكتبة",
             .settingsLibraryDetailsDescription: "محتوى كل مكتبة وكيفية إصلاح أي مكتبة يتعذّر على Ibis قراءتها.",
             .settingsLibraryInclude: "أدرجها في بحث المنتقي",
-            .settingsLibraryPath: "المسار",
             .settingsLibraryReload: "أعد تحميل المكتبة",
             .settingsLibraryReloadLine: "اقرأ أحدث المراجع من مكتبتك.",
             .settingsLibrarySource: "المصدر",
@@ -1575,8 +1555,6 @@ enum PickerWords {
             .settingsLibreofficeLine: "استشهادات قابلة للتحديث في Writer عبر المنتقي وقائمة Ibis.",
             .settingsLibreofficeNeeded: "لم تُضف بعد",
             .settingsLibreofficeWords: "\u{200f}LibreOffice Writer ODT إضافة امتداد استشهادات قائمة المراجع Zotero",
-            .settingsLicenceNoText: "لم يُرفق نص ترخيص مع هذه الحزمة.",
-            .settingsLicencesSearch: "ابحث في التراخيص",
             .settingsMatching: "الإعدادات المطابقة لعبارة «\u{2068}{IBIS_VALUE}\u{2069}»",
             .settingsMonochromeMenuBar: "أيقونة أحادية اللون في شريط القوائم",
             .settingsMonochromeMenuBarLine: "يعرض أيقونة Ibis بلون واحد، مثل أيقونات النظام.",
@@ -1607,7 +1585,6 @@ enum PickerWords {
             .settingsPasteWords: "لصق نسخ الحافظة إدخال paste copy clipboard Enter",
             .settingsPauseAi: "أوقف كل وصول الذكاء الاصطناعي مؤقتًا",
             .settingsPauseAiLine: "أوقف طلبات المساعدين في Ibis كله حتى تستأنف الوصول.",
-            .settingsPausePaste: "أوقف اللصق مؤقتًا",
             .settingsPermissionAiLine: "يتيح لتطبيقات الذكاء الاصطناعي المتصلة إرسال طلبات إلى Ibis على هذا الحاسوب.",
             .settingsPermissionEditorLine: "يتيح للمحررات المحلية طلب استشهاد عبر Ibis.",
             .settingsPermissionOff: "معطّل",
@@ -1662,7 +1639,6 @@ enum PickerWords {
             .settingsResetPickerKeysLine: "استعد المفاتيح الافتراضية لكل أوامر المنتقي على هذا الحاسوب.",
             .settingsResetRow: "أعد إلى الافتراضي",
             .settingsResumeAi: "استأنف وصول الذكاء الاصطناعي",
-            .settingsResumePaste: "استأنف اللصق",
             .settingsRowAuthors: "اعرض المؤلفين",
             .settingsRowAuthorsLine: "تذكر كل نتيجة من كتبها تحت عنوانها.",
             .settingsRowCitekey: "اعرض مفتاح الاستشهاد",
@@ -1693,7 +1669,6 @@ enum PickerWords {
             .settingsSurprisesWords: "مفاجأة متعة بيضة عيد الفصح delight easter egg fun",
             .settingsTextSizeWords: "حجم النص الخط أكبر أصغر تكبير text size font zoom",
             .settingsTipsWords: "هل تعلم تلميح مساعدة تعلّم tip hint help",
-            .settingsToolInstalled: "ثُبّتت أداة سطر الأوامر.",
             .settingsToolPathInstalled: "ثُبّتت أداة سطر الأوامر. افتح طرفية جديدة لاستخدامها.",
             .settingsUnpaywallEmail: "البريد الإلكتروني لـ Unpaywall",
             .settingsUnpaywallEmailLine: "يحتاج Unpaywall إلى عنوان بريد إلكتروني، لا يُرسل إلا إلى Unpaywall مع كل فحص.",
@@ -1784,7 +1759,6 @@ enum PickerWords {
             .settingsZoteroBetterBibtex: "استخدم مفاتيح Better BibTeX",
             .settingsZoteroGroups: "مكتبات Zotero ومجموعاته",
             .settingsZoteroProfile: "ملف Zotero الشخصي",
-            .settingsZoteroProfileDefault: "اسأل عند الحاجة",
             .settingsZoteroProfileLine: "اختر المكتبة التي يقرأها Ibis حين يكون Zotero مغلقًا.",
             .settingsZoteroWeb: "zotero.org",
             .settingsZoteroWebKey: "مفتاح API",
@@ -2371,7 +2345,6 @@ enum PickerWords {
             .recommendedWhyOnline: "Looks up only the identifier or title you ask about, and checks new papers for retractions.",
             .recommendedWhyRecent: "Brings back what you cited lately. Kept on this computer.",
             .settingsAboutAppName: "Ibis",
-            .settingsAboutCreator: "Created by Diyanko Bhowmik",
             .settingsAboutLicence: "Ibis license",
             .settingsAboutLicenceLine: "Read the GNU Affero General Public License, version 3 or later.",
             .settingsAboutLinks: "Links",
@@ -2402,7 +2375,6 @@ enum PickerWords {
             .settingsChoose: "Choose…",
             .settingsCitationLocale: "Citation language",
             .settingsCitationLocaleLine: "Use this language for terms, dates and punctuation in formatted citations.",
-            .settingsCitationStyleDefault: "Use the style’s language",
             .settingsCiting: "Citing",
             .settingsCitingFormats: "Formats",
             .settingsClearHistory: "Clear citation history",
@@ -2427,7 +2399,6 @@ enum PickerWords {
             .settingsDetailRefresh: "Refresh",
             .settingsDiagnostics: "Diagnostics",
             .settingsDiagnosticsLine: "Copy an offline report for a problem you want to share.",
-            .settingsDoiField: "DOI",
             .settingsDoubleClick: "Send on double-click",
             .settingsDoubleClickLine: "Double-click a selected reference to perform the same action as Return.",
             .settingsDoubleClickWords: "mouse click paste copy citation",
@@ -2438,14 +2409,11 @@ enum PickerWords {
             .settingsFile: "Settings file",
             .settingsFileLine: "Every setting lives in one text file you can edit.",
             .settingsFileOpen: "Open Settings File",
-            .settingsFormatDefault: "Suggested format",
             .settingsFoundTitle: "Found on This Computer",
             .settingsGeneral: "General",
             .settingsGoogleDocs: "Google Docs",
             .settingsImport: "Import settings",
             .settingsImportButton: "Import…",
-            .settingsImportConfirm: "Import Settings?",
-            .settingsImportConfirmLine: "This applies the choices in the selected backup to Ibis.",
             .settingsImportLine: "Apply portable choices from an Ibis settings backup.",
             .settingsInstallCli: "Install Command Line Tool",
             .settingsInstallCliButton: "Install…",
@@ -2471,7 +2439,6 @@ enum PickerWords {
             .settingsLibraryDetails: "Library details",
             .settingsLibraryDetailsDescription: "What each library holds, and how to fix one Ibis can’t read.",
             .settingsLibraryInclude: "Include in picker search",
-            .settingsLibraryPath: "Path",
             .settingsLibraryReload: "Reload Library",
             .settingsLibraryReloadLine: "Read the latest references from your library.",
             .settingsLibrarySource: "Source",
@@ -2481,8 +2448,6 @@ enum PickerWords {
             .settingsLibreofficeLine: "Live citations in Writer, from the picker and an Ibis menu.",
             .settingsLibreofficeNeeded: "Not added yet",
             .settingsLibreofficeWords: "libreoffice writer odt add-on extension citations bibliography zotero",
-            .settingsLicenceNoText: "No license text was supplied with this package.",
-            .settingsLicencesSearch: "Search Licenses",
             .settingsMatching: "Settings matching ‘\u{2068}{IBIS_VALUE}\u{2069}’",
             .settingsMonochromeMenuBar: "Monochrome menu bar icon",
             .settingsMonochromeMenuBarLine: "Shows the Ibis icon in one color, like the system’s own icons.",
@@ -2513,7 +2478,6 @@ enum PickerWords {
             .settingsPasteWords: "paste copy clipboard Enter",
             .settingsPauseAi: "Pause All AI Access",
             .settingsPauseAiLine: "Stop all assistant requests across Ibis until you resume access.",
-            .settingsPausePaste: "Pause Pasting",
             .settingsPermissionAiLine: "Lets connected AI apps make requests to Ibis on this computer.",
             .settingsPermissionEditorLine: "Lets local editors request a citation through Ibis.",
             .settingsPermissionOff: "Off",
@@ -2568,7 +2532,6 @@ enum PickerWords {
             .settingsResetPickerKeysLine: "Restore the default keys for all picker commands on this computer.",
             .settingsResetRow: "Reset to Default",
             .settingsResumeAi: "Resume AI Access",
-            .settingsResumePaste: "Resume Pasting",
             .settingsRowAuthors: "Show authors",
             .settingsRowAuthorsLine: "Each result names who wrote it under its title.",
             .settingsRowCitekey: "Show citation key",
@@ -2599,7 +2562,6 @@ enum PickerWords {
             .settingsSurprisesWords: "delight easter egg fun",
             .settingsTextSizeWords: "text size font bigger smaller larger zoom",
             .settingsTipsWords: "did you know hint help learn",
-            .settingsToolInstalled: "Command-line tool installed.",
             .settingsToolPathInstalled: "Command-line tool installed. Open a new terminal to use it.",
             .settingsUnpaywallEmail: "Email for Unpaywall",
             .settingsUnpaywallEmailLine: "Unpaywall needs an email address, sent only to Unpaywall with each check.",
@@ -2690,7 +2652,6 @@ enum PickerWords {
             .settingsZoteroBetterBibtex: "Use Better BibTeX keys",
             .settingsZoteroGroups: "Zotero libraries and groups",
             .settingsZoteroProfile: "Zotero profile",
-            .settingsZoteroProfileDefault: "Ask when needed",
             .settingsZoteroProfileLine: "Choose the library Ibis reads when Zotero is closed.",
             .settingsZoteroWeb: "zotero.org",
             .settingsZoteroWebKey: "API key",
@@ -3277,7 +3238,6 @@ enum PickerWords {
             .recommendedWhyOnline: "Consulta solo el identificador o el título que pides y comprueba si los artículos nuevos se han retractado.",
             .recommendedWhyRecent: "Recupera lo que has citado hace poco. Se guarda en este ordenador.",
             .settingsAboutAppName: "Ibis",
-            .settingsAboutCreator: "Creado por Diyanko Bhowmik",
             .settingsAboutLicence: "Licencia de Ibis",
             .settingsAboutLicenceLine: "Lee la Licencia pública general GNU Affero, versión 3 o posterior.",
             .settingsAboutLinks: "Enlaces",
@@ -3308,7 +3268,6 @@ enum PickerWords {
             .settingsChoose: "Elegir…",
             .settingsCitationLocale: "Idioma de las citas",
             .settingsCitationLocaleLine: "Usa este idioma para los términos, las fechas y la puntuación de las citas con formato.",
-            .settingsCitationStyleDefault: "Usar el idioma del estilo",
             .settingsCiting: "Citas",
             .settingsCitingFormats: "Formatos",
             .settingsClearHistory: "Borrar historial de citas",
@@ -3333,7 +3292,6 @@ enum PickerWords {
             .settingsDetailRefresh: "Actualizar",
             .settingsDiagnostics: "Diagnóstico",
             .settingsDiagnosticsLine: "Copia un informe generado sin conexión para compartir los detalles de un problema.",
-            .settingsDoiField: "DOI",
             .settingsDoubleClick: "Enviar al hacer doble clic",
             .settingsDoubleClickLine: "Haz doble clic en una referencia seleccionada para hacer lo mismo que al pulsar Retorno.",
             .settingsDoubleClickWords: "ratón clic pegar copiar cita",
@@ -3344,14 +3302,11 @@ enum PickerWords {
             .settingsFile: "Archivo de ajustes",
             .settingsFileLine: "Todos los ajustes se guardan en un archivo de texto que puedes editar.",
             .settingsFileOpen: "Abrir archivo de ajustes",
-            .settingsFormatDefault: "Formato sugerido",
             .settingsFoundTitle: "Encontrado en este equipo",
             .settingsGeneral: "General",
             .settingsGoogleDocs: "Google Docs",
             .settingsImport: "Importar ajustes",
             .settingsImportButton: "Importar…",
-            .settingsImportConfirm: "¿Importar los ajustes?",
-            .settingsImportConfirmLine: "Los ajustes de la copia de seguridad seleccionada se aplicarán a Ibis.",
             .settingsImportLine: "Aplica los ajustes transferibles de una copia de seguridad de Ibis.",
             .settingsInstallCli: "Instalar la herramienta de línea de comandos",
             .settingsInstallCliButton: "Instalar…",
@@ -3377,7 +3332,6 @@ enum PickerWords {
             .settingsLibraryDetails: "Detalles de la biblioteca",
             .settingsLibraryDetailsDescription: "Qué contiene cada biblioteca y cómo reparar las que Ibis no puede leer.",
             .settingsLibraryInclude: "Incluir en la búsqueda del selector",
-            .settingsLibraryPath: "Ruta",
             .settingsLibraryReload: "Volver a cargar la biblioteca",
             .settingsLibraryReloadLine: "Lee las últimas referencias de tu biblioteca.",
             .settingsLibrarySource: "Fuente",
@@ -3387,8 +3341,6 @@ enum PickerWords {
             .settingsLibreofficeLine: "Citas actualizables en Writer desde el selector y el menú de Ibis.",
             .settingsLibreofficeNeeded: "Sin añadir",
             .settingsLibreofficeWords: "LibreOffice Writer ODT complemento extensión citas bibliografía Zotero",
-            .settingsLicenceNoText: "No se proporcionó ningún texto de licencia con este paquete.",
-            .settingsLicencesSearch: "Buscar licencias",
             .settingsMatching: "Ajustes que coinciden con «\u{2068}{IBIS_VALUE}\u{2069}»",
             .settingsMonochromeMenuBar: "Icono monocromo en la barra de menús",
             .settingsMonochromeMenuBarLine: "Muestra el icono de Ibis en un color, como los iconos del propio sistema.",
@@ -3419,7 +3371,6 @@ enum PickerWords {
             .settingsPasteWords: "pegar copiar portapapeles Intro Retorno",
             .settingsPauseAi: "Pausar todo el acceso de las apps de IA a Ibis",
             .settingsPauseAiLine: "Detiene las solicitudes de asistentes hasta que vuelvas a permitir el acceso a Ibis.",
-            .settingsPausePaste: "Pausar el pegado",
             .settingsPermissionAiLine: "Permite que las apps de IA conectadas realicen solicitudes a Ibis en este equipo.",
             .settingsPermissionEditorLine: "Permite a los editores locales solicitar una cita a través de Ibis.",
             .settingsPermissionOff: "Desactivado",
@@ -3474,7 +3425,6 @@ enum PickerWords {
             .settingsResetPickerKeysLine: "Restaura los atajos por omisión de todos los comandos del selector en este equipo.",
             .settingsResetRow: "Restablecer el valor por omisión",
             .settingsResumeAi: "Reanudar el acceso de las apps de IA a Ibis",
-            .settingsResumePaste: "Reanudar el pegado",
             .settingsRowAuthors: "Mostrar autores",
             .settingsRowAuthorsLine: "El nombre de los autores aparece debajo del título de cada resultado.",
             .settingsRowCitekey: "Mostrar clave de cita",
@@ -3505,7 +3455,6 @@ enum PickerWords {
             .settingsSurprisesWords: "sorpresa hito divertido",
             .settingsTextSizeWords: "tamaño texto letra fuente ampliar reducir zoom",
             .settingsTipsWords: "consejo pista ayuda aprender sabías",
-            .settingsToolInstalled: "Se instaló la herramienta de línea de comandos.",
             .settingsToolPathInstalled: "Se ha instalado la herramienta de línea de comandos. Abre otra ventana de la terminal para usarla.",
             .settingsUnpaywallEmail: "Correo electrónico para Unpaywall",
             .settingsUnpaywallEmailLine: "Unpaywall necesita una dirección de correo electrónico. Con cada consulta, Ibis solo envía esta dirección a Unpaywall.",
@@ -3596,7 +3545,6 @@ enum PickerWords {
             .settingsZoteroBetterBibtex: "Usar las claves de Better BibTeX",
             .settingsZoteroGroups: "Bibliotecas y grupos de Zotero",
             .settingsZoteroProfile: "Perfil de Zotero",
-            .settingsZoteroProfileDefault: "Preguntar cuando haga falta",
             .settingsZoteroProfileLine: "Elige qué biblioteca lee Ibis cuando Zotero está cerrado.",
             .settingsZoteroWeb: "zotero.org",
             .settingsZoteroWebKey: "Clave de API",
@@ -4183,7 +4131,6 @@ enum PickerWords {
             .recommendedWhyOnline: "調べたい識別子やタイトルだけを照会し、新しい論文の撤回を確認します。",
             .recommendedWhyRecent: "最近引用したものをすぐ呼び出せます。このコンピュータにだけ保存されます。",
             .settingsAboutAppName: "Ibis",
-            .settingsAboutCreator: "開発者：Diyanko Bhowmik",
             .settingsAboutLicence: "Ibisライセンス",
             .settingsAboutLicenceLine: "GNU Affero一般公衆利用許諾書（バージョン3以降）を表示します。",
             .settingsAboutLinks: "リンク",
@@ -4214,7 +4161,6 @@ enum PickerWords {
             .settingsChoose: "選択…",
             .settingsCitationLocale: "引用の言語",
             .settingsCitationLocaleLine: "書式付き引用の用語、日付、句読点にこの言語を使います。",
-            .settingsCitationStyleDefault: "スタイルの言語を使用",
             .settingsCiting: "引用",
             .settingsCitingFormats: "形式",
             .settingsClearHistory: "引用履歴を消去",
@@ -4239,7 +4185,6 @@ enum PickerWords {
             .settingsDetailRefresh: "更新",
             .settingsDiagnostics: "診断情報",
             .settingsDiagnosticsLine: "問題を報告する際に共有できる診断レポートをオフラインで作成し、コピーします。",
-            .settingsDoiField: "DOI",
             .settingsDoubleClick: "ダブルクリックで引用をペーストまたはコピー",
             .settingsDoubleClickLine: "選択した参考文献をダブルクリックすると、Returnキーと同じ操作ができます。",
             .settingsDoubleClickWords: "マウス クリック ペースト コピー 引用",
@@ -4250,14 +4195,11 @@ enum PickerWords {
             .settingsFile: "設定ファイル",
             .settingsFileLine: "すべての設定は、編集できる1つのテキストファイルに保存されています。",
             .settingsFileOpen: "設定ファイルを開く",
-            .settingsFormatDefault: "おすすめの形式",
             .settingsFoundTitle: "このコンピュータで見つかった項目",
             .settingsGeneral: "一般",
             .settingsGoogleDocs: "Google Docs",
             .settingsImport: "設定を読み込む",
             .settingsImportButton: "読み込む…",
-            .settingsImportConfirm: "設定を読み込みますか？",
-            .settingsImportConfirmLine: "選択したバックアップの設定がIbisに適用されます。",
             .settingsImportLine: "Ibisの設定バックアップから、ほかのコンピュータでも使える設定を読み込みます。",
             .settingsInstallCli: "コマンドラインツールをインストール",
             .settingsInstallCliButton: "インストール…",
@@ -4283,7 +4225,6 @@ enum PickerWords {
             .settingsLibraryDetails: "ライブラリの詳細情報",
             .settingsLibraryDetailsDescription: "各ライブラリの内容とIbisが読み込めない場合の修復方法です。",
             .settingsLibraryInclude: "ピッカーの検索対象に含める",
-            .settingsLibraryPath: "パス",
             .settingsLibraryReload: "ライブラリを再読み込み",
             .settingsLibraryReloadLine: "ライブラリから最新の参考文献を読み込みます。",
             .settingsLibrarySource: "ソース",
@@ -4293,8 +4234,6 @@ enum PickerWords {
             .settingsLibreofficeLine: "ピッカーとIbisメニューからWriterで更新可能な引用を挿入できます。",
             .settingsLibreofficeNeeded: "未追加",
             .settingsLibreofficeWords: "LibreOffice Writer ODT アドオン 拡張機能 引用 文献リスト Zotero",
-            .settingsLicenceNoText: "このパッケージにはライセンスの本文が付属していません。",
-            .settingsLicencesSearch: "ライセンスを検索",
             .settingsMatching: "「\u{2068}{IBIS_VALUE}\u{2069}」に一致する設定",
             .settingsMonochromeMenuBar: "モノクロのメニューバーアイコン",
             .settingsMonochromeMenuBarLine: "Ibisのアイコンを、システムのアイコンと同じ色で表示します。",
@@ -4325,7 +4264,6 @@ enum PickerWords {
             .settingsPasteWords: "ペースト コピー クリップボード Enter",
             .settingsPauseAi: "すべてのAIアクセスを一時停止",
             .settingsPauseAiLine: "アクセスを再開するまで、IbisはすべてのAIアプリからのリクエストを受け付けません。",
-            .settingsPausePaste: "ペーストを一時停止",
             .settingsPermissionAiLine: "接続したAIアプリが、このコンピュータ上のIbisにリクエストを送れるようにします。",
             .settingsPermissionEditorLine: "このコンピュータのエディタからIbisに引用をリクエストできるようにします。",
             .settingsPermissionOff: "オフ",
@@ -4380,7 +4318,6 @@ enum PickerWords {
             .settingsResetPickerKeysLine: "このコンピュータでピッカーのすべてのショートカットをデフォルトに戻します。",
             .settingsResetRow: "デフォルトに戻す",
             .settingsResumeAi: "AIアクセスを再開",
-            .settingsResumePaste: "ペーストを再開",
             .settingsRowAuthors: "著者を表示",
             .settingsRowAuthorsLine: "各結果のタイトルの下に著者名を表示します。",
             .settingsRowCitekey: "引用キーを表示",
@@ -4411,7 +4348,6 @@ enum PickerWords {
             .settingsSurprisesWords: "サプライズ イースターエッグ 楽しみ",
             .settingsTextSizeWords: "文字 サイズ フォント 拡大 縮小 ズーム",
             .settingsTipsWords: "豆知識 ヒント ヘルプ 学習",
-            .settingsToolInstalled: "コマンドラインツールをインストールしました。",
             .settingsToolPathInstalled: "コマンドラインツールをインストールしました。使用するには、新しいターミナルを開いてください。",
             .settingsUnpaywallEmail: "Unpaywall用のメールアドレス",
             .settingsUnpaywallEmailLine: "Unpaywallの照会にはメールアドレスが必要です。照会時に Unpaywallにだけ送信します。",
@@ -4502,7 +4438,6 @@ enum PickerWords {
             .settingsZoteroBetterBibtex: "Better BibTeXのキーを使用",
             .settingsZoteroGroups: "Zoteroライブラリとグループ",
             .settingsZoteroProfile: "Zoteroプロファイル",
-            .settingsZoteroProfileDefault: "必要なときに確認",
             .settingsZoteroProfileLine: "Zoteroが閉じているときにIbisが読み込むライブラリを選択します。",
             .settingsZoteroWeb: "zotero.org",
             .settingsZoteroWebKey: "APIキー",
@@ -5089,7 +5024,6 @@ enum PickerWords {
             .recommendedWhyOnline: "仅查询你指定的标识符或标题，并检查新论文是否被撤稿。",
             .recommendedWhyRecent: "快速找回最近引用的内容。仅保存在此电脑上。",
             .settingsAboutAppName: "Ibis",
-            .settingsAboutCreator: "由 Diyanko Bhowmik 创建",
             .settingsAboutLicence: "Ibis 许可证",
             .settingsAboutLicenceLine: "阅读 GNU Affero 通用公共许可证第 3 版或更高版本。",
             .settingsAboutLinks: "链接",
@@ -5120,7 +5054,6 @@ enum PickerWords {
             .settingsChoose: "选择…",
             .settingsCitationLocale: "引用语言",
             .settingsCitationLocaleLine: "在格式化引用中，术语、日期和标点使用此语言。",
-            .settingsCitationStyleDefault: "使用样式的语言",
             .settingsCiting: "引用",
             .settingsCitingFormats: "格式",
             .settingsClearHistory: "清除引用历史",
@@ -5145,7 +5078,6 @@ enum PickerWords {
             .settingsDetailRefresh: "刷新",
             .settingsDiagnostics: "诊断",
             .settingsDiagnosticsLine: "拷贝一份离线报告，用于分享你遇到的问题。",
-            .settingsDoiField: "DOI",
             .settingsDoubleClick: "双击执行引用操作",
             .settingsDoubleClickLine: "双击所选参考文献，执行与按 Return 键相同的操作。",
             .settingsDoubleClickWords: "鼠标 点按 粘贴 拷贝 引用 mouse click paste copy citation",
@@ -5156,14 +5088,11 @@ enum PickerWords {
             .settingsFile: "设置文件",
             .settingsFileLine: "所有设置都保存在一个可以编辑的文本文件中。",
             .settingsFileOpen: "打开设置文件",
-            .settingsFormatDefault: "建议格式",
             .settingsFoundTitle: "在本机上找到",
             .settingsGeneral: "通用",
             .settingsGoogleDocs: "Google 文档",
             .settingsImport: "导入设置",
             .settingsImportButton: "导入…",
-            .settingsImportConfirm: "要导入设置吗？",
-            .settingsImportConfirmLine: "这会将所选备份中的选项应用到 Ibis。",
             .settingsImportLine: "从 Ibis 设置备份中应用可迁移的选项。",
             .settingsInstallCli: "安装命令行工具",
             .settingsInstallCliButton: "安装…",
@@ -5189,7 +5118,6 @@ enum PickerWords {
             .settingsLibraryDetails: "文献库详细信息",
             .settingsLibraryDetailsDescription: "每个文献库的内容，以及如何修复 Ibis 无法读取的文献库。",
             .settingsLibraryInclude: "包含在选取器搜索中",
-            .settingsLibraryPath: "路径",
             .settingsLibraryReload: "重新载入文献库",
             .settingsLibraryReloadLine: "从你的文献库读取最新的参考文献。",
             .settingsLibrarySource: "来源",
@@ -5199,8 +5127,6 @@ enum PickerWords {
             .settingsLibreofficeLine: "通过选取器和 Ibis 菜单在 Writer 中插入可更新的引用。",
             .settingsLibreofficeNeeded: "尚未添加",
             .settingsLibreofficeWords: "LibreOffice Writer ODT 加载项 扩展 引用 参考文献表 Zotero",
-            .settingsLicenceNoText: "此软件包未附带许可证文本。",
-            .settingsLicencesSearch: "搜索许可证",
             .settingsMatching: "与“\u{2068}{IBIS_VALUE}\u{2069}”匹配的设置",
             .settingsMonochromeMenuBar: "单色菜单栏图标",
             .settingsMonochromeMenuBarLine: "以单色显示 Ibis 图标，与系统自带图标一致。",
@@ -5231,7 +5157,6 @@ enum PickerWords {
             .settingsPasteWords: "粘贴 拷贝 剪贴板 paste copy clipboard Enter",
             .settingsPauseAi: "暂停所有 AI 访问",
             .settingsPauseAiLine: "在你恢复访问之前，停止 Ibis 中所有助手请求。",
-            .settingsPausePaste: "暂停粘贴",
             .settingsPermissionAiLine: "允许已连接的 AI 应用在这台电脑上向 Ibis 发出请求。",
             .settingsPermissionEditorLine: "允许本地编辑器通过 Ibis 请求引用。",
             .settingsPermissionOff: "关闭",
@@ -5286,7 +5211,6 @@ enum PickerWords {
             .settingsResetPickerKeysLine: "在这台电脑上将所有选取器命令的按键恢复为默认。",
             .settingsResetRow: "恢复默认",
             .settingsResumeAi: "恢复 AI 访问",
-            .settingsResumePaste: "恢复粘贴",
             .settingsRowAuthors: "显示作者",
             .settingsRowAuthorsLine: "每个结果会在标题下方列出作者。",
             .settingsRowCitekey: "显示引用键",
@@ -5317,7 +5241,6 @@ enum PickerWords {
             .settingsSurprisesWords: "惊喜 彩蛋 趣味 delight easter egg fun",
             .settingsTextSizeWords: "文字 大小 字体 放大 缩小 缩放 text size font bigger smaller larger zoom",
             .settingsTipsWords: "你知道吗 提示 帮助 学习 did you know hint help learn",
-            .settingsToolInstalled: "命令行工具已安装。",
             .settingsToolPathInstalled: "命令行工具已安装。请打开新的终端来使用它。",
             .settingsUnpaywallEmail: "用于 Unpaywall 的电子邮件",
             .settingsUnpaywallEmailLine: "Unpaywall 需要电子邮件地址，每次检查时只发送给 Unpaywall。",
@@ -5408,7 +5331,6 @@ enum PickerWords {
             .settingsZoteroBetterBibtex: "使用 Better BibTeX 键",
             .settingsZoteroGroups: "Zotero 文献库和群组",
             .settingsZoteroProfile: "Zotero 配置文件",
-            .settingsZoteroProfileDefault: "需要时询问",
             .settingsZoteroProfileLine: "选择 Zotero 关闭时 Ibis 读取的文献库。",
             .settingsZoteroWeb: "zotero.org",
             .settingsZoteroWebKey: "API 密钥",

@@ -24,19 +24,13 @@ fn special_settings_files_never_block_or_replace_a_recovery_file() {
                     .success()
             );
         };
-        let recovery = br#"{"shortcut":"Alt+Space"}"#;
+        let recovery = br#"{"shortcut":"Alt+Space","interface_language":"es"}"#;
         pipe(&path);
         fs::write(&backup, recovery).unwrap_or_else(|e| panic!("{e}"));
         let loaded = settings::load(&path);
         assert!(loaded.from_backup);
-        assert_eq!(
-            loaded
-                .interface()
-                .unwrap_or_else(|error| panic!("{error}"))
-                .shortcut
-                .as_deref(),
-            Some("Alt+Space")
-        );
+        assert_eq!(loaded.interface_language().as_deref(), Some("es"));
+        assert_eq!(fixture::read(&backup).portable.shortcut.here(), Some("Alt+Space"));
         assert!(matches!(loaded.problem, Some(SettingsError::Unreadable(_))));
         assert_eq!(loaded.primary_read, settings::PrimaryRead::Unreadable);
         assert!(

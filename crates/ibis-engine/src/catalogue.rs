@@ -269,10 +269,7 @@ fn choose<'b>(
 
 /// The id of a code in its group: `id("error", ErrorCode::NotFound)` is `error-not-found`.
 pub fn id(group: &str, code: impl Serialize) -> String {
-    let name = serde_json::to_value(code)
-        .ok()
-        .and_then(|value| value.as_str().map(str::to_owned))
-        .unwrap_or_default();
+    let name = ibis_core::contract::wire_name(code);
     format!("{group}-{name}")
 }
 

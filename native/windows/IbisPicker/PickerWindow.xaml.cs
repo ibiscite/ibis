@@ -49,6 +49,7 @@ public sealed partial class PickerWindow : Window
     private bool composing;
     private long shownInputRevision = -1;
     private long inputRevision;
+    private long lastTyped;
     private long libraryRevision;
     private bool InputPending => shownInputRevision != inputRevision;
 
@@ -228,6 +229,7 @@ public sealed partial class PickerWindow : Window
         ShowPopup(forceForeground: true, openLibrary: false);
         reopenFor = capture;
         BeginLibraryOpen();
+        SetSearchText(search);
         await OpenLibrary(client, reload: false, summoned: true, reference: search);
     }
 
@@ -488,6 +490,7 @@ public sealed partial class PickerWindow : Window
         if (Search.Text == inputQuery)
             return;
 
+        ShowScopes(null, 0);
         CloseDetails();
         inputQuery = Search.Text;
         ShowSearchTools();
@@ -497,7 +500,7 @@ public sealed partial class PickerWindow : Window
             highlightCardHidden = true;
             ShowHighlightCard(null);
         }
-        long input = ++inputRevision;
+        long input = lastTyped = ++inputRevision;
         InvalidatePreview();
         long source = libraryRevision;
         var intent = new PickerIntentType(inputQuery);
@@ -535,7 +538,7 @@ public sealed partial class PickerWindow : Window
             return;
 
         long source = libraryRevision;
-        long input = ++inputRevision;
+        long input = lastTyped = ++inputRevision;
         InvalidatePreview();
         Enqueue(engine => Act(engine, new PickerIntentScreenText(lines), source, input));
     }
@@ -543,7 +546,7 @@ public sealed partial class PickerWindow : Window
     private void ResultSelected(object sender, SelectionChangedEventArgs args)
     {
         // The list reports a selection the app made too; only the person's own is a choice.
-        if (!applying && shownState?.Query == Search.Text && Results.SelectedItem is PickerResult result
+        if (!applying && palette is null && shownState?.Query == Search.Text && Results.SelectedItem is PickerResult result
             && result.Row.Id != shownState.Highlight)
             SubmitAct(new PickerIntentHighlight(result.Row.Id));
     }
@@ -713,6 +716,7 @@ public sealed partial class PickerWindow : Window
         var state = await engine.PickerFormatAsync(new(), closing.Token);
         if (!IsCurrent(source, formatOpen ? input : inputRevision) || Search.Text != refused)
             return;
+        SetSearchText(state.Query, state.QuerySelected);
         ApplyReply(state, source, BeginInput());
         if (formatOpen)
         {
@@ -742,7 +746,9 @@ public sealed partial class PickerWindow : Window
             Shown: shownState?.Revision, Variant: variant);
         Enqueue(async engine =>
         {
-            if (composing || !AppWindow.IsVisible || !IsCurrent(source, input))
+            if (composing || !AppWindow.IsVisible || closing.IsCancellationRequested || source != libraryRevision)
+                return;
+            if ((clicked is null || runAction) && !IsCurrent(source, input))
                 return;
             try
             {
@@ -772,7 +778,7 @@ public sealed partial class PickerWindow : Window
             return;
 
         InvalidatePreview();
-        DeliveryReceipt? delivered;
+        DeliveryReceipt? delivered = null;
         bool hidden = false;
         bool reopen = false;
         bool heldForWord = false;
@@ -849,7 +855,8 @@ public sealed partial class PickerWindow : Window
         catch (PickerRequestException refusalReply) when (refusalReply.Error.Reason == ErrorReason.NotTaken)
         {
             answered.Cancel();
-            // The engine's own notice says so and offers to try again.
+            if (!AppWindow.IsVisible)
+                notificationArea?.Notify(refusalReply.Error.Text);
             if (IsCurrent(source, input))
                 ApplyReply(await engine.PickerFormatAsync(new(), closing.Token), source, input);
             return;
@@ -870,7 +877,7 @@ public sealed partial class PickerWindow : Window
         {
             answered.Cancel();
             editorDelivering = false;
-            if (reopen && IsCurrent(source, input))
+            if (reopen && delivered?.Effect is not DeliveryEffectWriteFailed && IsCurrent(source, input))
                 ReopenPinnedPicker();
         }
 
@@ -888,10 +895,22 @@ public sealed partial class PickerWindow : Window
             HidePopup(returnFocus: true, forDelivery: true);
         }
 
-        // A picker this delivery closed says what still needs attention from its icon. The sentence never holds the
-        // citation. Closed by the person, the delivery was cancelled and says nothing.
+        // Only the original Word window may get a focused retry. A newer
+        // summon already owns the keyboard and its own capture.
         if (hidden && delivered is { SayOutside: true } && !AppWindow.IsVisible && !closing.IsCancellationRequested)
-            notificationArea?.Notify(delivered.Text);
+        {
+            if (delivered.Effect is DeliveryEffectWriteFailed && heldForWord && IsCurrent(source, input) &&
+                openingCapture is { Window: var original } && original != 0 && GetForegroundWindow() == original)
+            {
+                ShowPopup(forceForeground: true, pressedIn: original);
+                if (GetForegroundWindow() != Handle)
+                    RaiseWithoutKeyboard();
+                return;
+            }
+            if (notificationArea?.Notify(delivered.Text) != true && delivered.Effect is DeliveryEffectWriteFailed &&
+                IsCurrent(source, input))
+                ReopenPinnedPicker(); // No Explorer icon. Show the notice without taking focus.
+        }
         else if (hidden && delivered is { Show: true, NeedsAttention: false } && !closing.IsCancellationRequested &&
             (!AppWindow.IsVisible || delivered.Effect is not DeliveryEffectCopied))
         {
@@ -915,10 +934,8 @@ public sealed partial class PickerWindow : Window
 
         if (delivered.Effect is DeliveryEffectWriteFailed)
         {
-            // The engine spent the ticket even though the clipboard refused it.
+            // The engine keeps the reason and issues a fresh ticket for Try Again.
             ApplyReply(await engine.PickerFormatAsync(new(), closing.Token), source, input);
-            if (!closing.IsCancellationRequested && input == inputRevision)
-                SetStatus(delivered.Text);
             return;
         }
 
@@ -992,18 +1009,25 @@ public sealed partial class PickerWindow : Window
     private bool IsCurrent(long source, long input) => !closing.IsCancellationRequested &&
         source == libraryRevision && input == inputRevision && (formatOpen || Search.Text == inputQuery);
 
+    private string SearchAfterUndo(long input, string prior) => formatOpen || (input >= lastTyped && Search.Text == prior) ? "" : Search.Text;
+
     private void ApplyReply(PickerState state, long source, long input)
     {
         if (closing.IsCancellationRequested || source != libraryRevision)
             return;
         // The library's arrival can answer a press after a later reply is already drawn.
         if (Practicing || shownState is not { } shown || state.Revision >= shown.Revision)
+        {
+            // Only typing keeps the search from the engine: a later press, such as Down, draws its own reply.
+            if (state.QuerySet && input >= lastTyped && (formatOpen || Search.Text == inputQuery))
+                SetSearchText(state.Query, state.QuerySelected);
             DrawReply(state, source, input);
+        }
         // Undo took a library switch back. Typing since then changes nothing about that.
         if (state.Effect is PickerEffectReopenLibrary && AppWindow.IsVisible)
         {
             reopenFor = capture;
-            BeginLibrarySwitch(formatOpen || Search.Text == state.Query ? "" : Search.Text);
+            BeginLibrarySwitch(SearchAfterUndo(input, state.Query));
             Enqueue(client => OpenLibrary(client, reload: false, summoned: false));
         }
         // The first turn after this reply, so nothing queued behind it changes what was shown.
@@ -1021,12 +1045,12 @@ public sealed partial class PickerWindow : Window
             applying = true;
             try
             {
-                SetSearchText(state.Query, state.QuerySelected);
                 ShowResults(state);
                 ShowScreen(state);
                 ShowFormat(state);
                 ShowCitation(state);
                 UpdatePeek();
+                ShowScopes(state.Screen.ScopeSuggestions, state.Revision);
                 ReadsAs.Text = state.ReadsAs ?? "";
                 ReadsAs.Visibility = ReadsAs.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
                 var deliver = state.Screen.Action(PickerActionId.Deliver);
@@ -1147,6 +1171,7 @@ public sealed partial class PickerWindow : Window
         ShowResultsArea();
         ShowFooter();
         ShowPreviewStrip();
+        UpdatePeek();
         if (!detailsOpen && active && Search.IsEnabled)
             Search.Focus(FocusState.Programmatic);
         return true;
@@ -1350,6 +1375,7 @@ public sealed partial class PickerWindow : Window
         CancelResultAnnouncement();
         ClearResults();
         ShowCitation(null);
+        ShowScopes(null, 0);
         ReadsAs.Text = "";
         ReadsAs.Visibility = Visibility.Collapsed;
     }

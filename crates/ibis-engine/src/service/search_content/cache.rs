@@ -40,7 +40,13 @@ pub(super) fn open(libraries: &[(PathBuf, LibraryId)]) -> Option<Session> {
             return None;
         }
     }
-    let (_lock, generation) = locked(&root).ok()?;
+    let (lock, mut generation) = locked(&root).ok()?;
+    if generation % 2 != 0 {
+        if !purge(&root, &lock, generation) {
+            return None;
+        }
+        generation = lock.metadata().ok()?.len();
+    }
     private_cache_folder(&root.join("pdf-words")).ok()?;
     Some(Session { root, generation })
 }
@@ -97,8 +103,10 @@ pub(crate) fn observe_library(path: &Path, saved: &crate::settings::Loaded) {
         if current.as_ref().is_some_and(|id| id.as_str() == previous) {
             return;
         }
-        purge(&root, &lock, generation);
         SETTINGS.fetch_add(1, Ordering::Release);
+        if !purge(&root, &lock, generation) {
+            return;
+        }
     }
     if let Some(id) = current {
         let _ = AtomicFile::new(&marker, id.as_str().as_bytes()).and_then(AtomicFile::replace);
@@ -107,17 +115,35 @@ pub(crate) fn observe_library(path: &Path, saved: &crate::settings::Loaded) {
     }
 }
 
-fn purge(root: &Path, lock: &File, generation: u64) {
-    let _ = lock.set_len(generation.wrapping_add(1));
-    let dir = root.join("pdf-words");
-    if fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir())
-        && let Ok(entries) = fs::read_dir(&dir)
-    {
-        for entry in entries.flatten().filter(owned) {
-            let _ = fs::remove_file(entry.path());
-        }
-        let _ = fs::remove_dir(dir);
+// An odd generation means cleanup was interrupted. No session can use it.
+fn purge(root: &Path, lock: &File, generation: u64) -> bool {
+    let pending = generation | 1;
+    if lock.set_len(pending).is_err() {
+        return false;
     }
+    let dir = root.join("pdf-words");
+    match fs::symlink_metadata(&dir) {
+        Ok(meta) if meta.is_dir() => {
+            let Ok(entries) = fs::read_dir(&dir) else { return false };
+            let mut clean = true;
+            for entry in entries {
+                let Ok(entry) = entry else {
+                    clean = false;
+                    continue;
+                };
+                if owned(&entry) && fs::remove_file(entry.path()).is_err() {
+                    clean = false;
+                }
+            }
+            if !clean {
+                return false;
+            }
+            let _ = fs::remove_dir(dir);
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        _ => return false,
+    }
+    lock.set_len(pending + 1).is_ok()
 }
 
 impl Session {
@@ -279,6 +305,18 @@ mod tests {
         session.write(&file, "v", &["words".into()]).unwrap();
         assert!(!large.exists());
         assert_eq!(session.read(&file, "v").unwrap(), ["words"]);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&words, fs::Permissions::from_mode(0o500)).unwrap();
+            clear();
+            assert!(file.exists());
+            assert!(session.read(&file, "v").is_none());
+            assert!(open(&[]).is_none());
+            fs::set_permissions(&words, fs::Permissions::from_mode(0o700)).unwrap();
+            assert!(open(&[]).is_some());
+            assert!(!file.exists());
+        }
         clear();
         assert!(session.write(&file, "v", &["stale".into()]).is_none());
         let fresh = open(&[]).unwrap();

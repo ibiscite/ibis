@@ -1625,6 +1625,47 @@ fn damaged_citations_are_repaired_one_at_a_time_and_the_last_one_settles_the_doc
 }
 
 #[test]
+fn damaged_insert_names_the_field_in_word_and_writer() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let independent = ibis_csl::styles("", 500, 0)
+        .unwrap()
+        .styles
+        .into_iter()
+        .find(|s| {
+            s.format.as_deref() == Some("author-date")
+                && ibis_csl::ResolvedOutput::new(&s.id, None).is_ok_and(|r| r.independent_citations())
+        })
+        .unwrap()
+        .id;
+    for app in [FieldsApp::Word, FieldsApp::Libreoffice] {
+        for style in ["apa", "chicago-notes-bibliography", independent.as_str()] {
+            let mut request = numbered(&engine, &["vale2024"]);
+            request.app = app;
+            request.style = Some(style.into());
+            request.prefs = None;
+            request.fields.truncate(1);
+            request.fields[0].code.truncate(120);
+            request.fields[0].text = "(Cedarlanternson, 1902)".into();
+            request
+                .fields
+                .push(field("new", 0, Some(FieldSet::Citation(vec![cite("fen2023", None)]))));
+            if style == independent {
+                let answer = answer(&engine, &request);
+                assert!(answer.warning.unwrap().contains("Cedarlanternson"));
+                assert_eq!(answer.edits.len(), 1);
+                assert_eq!(answer.edits[0].id, "new");
+            } else {
+                let FieldsRefusal::Damaged { message, .. } = refused(&engine, &request) else {
+                    panic!()
+                };
+                assert!(message.contains("Cedarlanternson"));
+                assert_eq!(message.contains("Swap"), app == FieldsApp::Word);
+            }
+        }
+    }
+}
+
+#[test]
 fn a_new_citation_is_no_repair_of_a_damaged_one() {
     let (engine, _folder) = open(Some(LIBRARY));
     let mut request = numbered(&engine, &["vale2024"]);
@@ -1635,10 +1676,8 @@ fn a_new_citation_is_no_repair_of_a_damaged_one() {
         let mut new = field("new", 0, Some(FieldSet::Citation(vec![cite("fen2023", None)])));
         new.code = code.into();
         request.fields.insert(1, new);
-        assert_eq!(
-            refused(&engine, &request),
-            FieldsRefusal::UnreadableField(damaged.clone()),
-            "two works would both be [1]"
+        assert!(
+            matches!(refused(&engine, &request), FieldsRefusal::Damaged { field, message } if field == damaged && message.contains("[1]"))
         );
     }
 }
@@ -1917,6 +1956,13 @@ fn a_page_the_new_style_does_not_print_stops_no_restyle_and_comes_back() {
     request.style = Some("nature".into());
     let restyled = answer(&engine, &request);
     assert_eq!(restyled.unprinted, [request.fields[0].id.clone()]);
+    assert!(
+        restyled
+            .style_back
+            .as_ref()
+            .unwrap()
+            .contains("doesn’t print the pages")
+    );
     apply(&mut request, &restyled);
     assert_eq!(request.fields[0].text, "1");
     // A page asked for now would be lost in silence, so it is refused.
@@ -2344,9 +2390,30 @@ fn an_exact_addition_can_become_an_affix_in_one_correction() {
     request.fields[0].text = "[2, p. 17 (see also)]".into();
     assert_eq!(affix_correction(&request.fields[0]).unwrap().1, " (see also)");
     let mut request = numbered(&engine, &["vale2024"]);
-    for shown in ["[1 and 1]", "[see 1 also]", "by hand", "[3]", "[12]"] {
+    for shown in [
+        "[1 and 1]",
+        "[see 1 also]",
+        "by hand",
+        "[3]",
+        "[12]",
+        "[1, 2]",
+        "[1–5]",
+        "[1, ٢]",
+        "[1, …]",
+        "[1, 2031]",
+        "[1; Lee, 2031]",
+        "[1a]",
+    ] {
         request.fields[0].text = shown.into();
         assert!(affix_correction(&request.fields[0]).is_none());
+    }
+    let mut date = request.fields[0].clone();
+    let mut data = code_json(&date.code);
+    data["properties"]["plainCitation"] = json!("(Vale, 2024)");
+    date.code = citation_code(FieldsApp::Word, data.as_object().unwrap(), "").unwrap();
+    for addition in [", 2031", "; Lee, 2031", "a"] {
+        date.text = format!("(Vale, 2024{addition})");
+        assert!(affix_correction(&date).is_none());
     }
     stored(&mut request, 0, |item| item["suffix"] = json!("already"));
     request.fields[0].text = "[1 also]".into();

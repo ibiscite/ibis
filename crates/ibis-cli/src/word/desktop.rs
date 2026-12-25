@@ -181,6 +181,24 @@ mod moves {
     }
 }
 
+/// A field includes the mark before its code and the one after its result.
+/// Count each overlap separately, even a deletion inside another author's.
+#[cfg(any(target_os = "macos", test))]
+fn revision_state(changes: &[(i64, i64, i64)], begin: i64, lo: i64, hi: i64) -> (bool, bool) {
+    let mut deleted = false;
+    let mut totals = [0, 0];
+    for &(kind, start, end) in changes {
+        let group = match kind {
+            2 | 14 => 0,
+            1 | 15 => 1,
+            _ => continue,
+        };
+        deleted |= group == 0 && start <= begin && end > hi;
+        totals[group] += (end.min(hi) - start.max(lo)).max(0);
+    }
+    (deleted, totals.into_iter().any(|n| n > 0 && n < hi - lo))
+}
+
 #[cfg(target_os = "macos")]
 mod mac {
     use super::*;
@@ -444,9 +462,67 @@ on trackedAs(r, lo, hi, asDeleted)
         end if
       end repeat
     end tell
+  on error number failureNumber
+    -- If even the range query fails, stop the read.
+    if asDeleted then error number failureNumber
   end try
   return false
 end trackedAs
+
+-- Keep the field reads parallel. Part one alone returns the revisions,
+-- before any fields. All parts report the same count or Rust retries in
+-- order. A negative count asks for the original per-field checks.
+on storyPlan(d, storyKind, prefixKey, total, part, unitSep, recordSep)
+  if total is 0 then return {0, ""}
+  try
+    tell application "Microsoft Word"
+      set r to (get story range d story type storyKind)
+      set n to count of revisions of r
+      if n is 0 then return {0, ""}
+      -- As on Windows, budget one revision per field.
+      set revisionsPerField to 1
+      if n > revisionsPerField * (count of fields of r) then return {-1, ""}
+      if part > 1 then return {n, ""}
+      set rowsSeen to ""
+      repeat with k from 1 to n
+        set v to revision k of r
+        set changeType to revision type of v
+        set span to text object of v
+        set lo to start of content of span
+        set hi to end of content of span
+        if changeType is missing value or class of lo is not integer or class of hi is not integer then error number -1700
+        if lo < 0 or hi < lo then error number -1700
+        set kindCode to 0
+        if changeType is revision delete or changeType is revision move from then set kindCode to 2
+        if changeType is revision insert or changeType is revision move to then set kindCode to 1
+        set rowsSeen to rowsSeen & "V" & unitSep & prefixKey & unitSep & kindCode & unitSep & lo & unitSep & hi & recordSep
+      end repeat
+      return {n, rowsSeen}
+    end tell
+  on error
+    return {-1, ""}
+  end try
+end storyPlan
+
+on fieldState(f, n)
+  if n is 0 then return ""
+  if n < 0 then return my rangeState(f)
+  tell application "Microsoft Word"
+    set lo to (start of content of field code of f) - 1
+    set r to result range of f
+    return (lo as text) & ":" & (start of content of r) & ":" & (end of content of r)
+  end tell
+end fieldState
+
+on rangeState(f)
+  try
+    if my isDeleted(f) then return "deleted"
+    return my heldText(f)
+  on error
+    -- A range Word cannot inspect must not be overwritten.
+    return "held"
+  end try
+end rangeState
 
 -- A citation the person deleted is gone, though Word still counts it.
 on isDeleted(f)
@@ -460,35 +536,32 @@ end isDeleted
 
 -- Whether a part of a citation's text waits to be accepted or rejected. Ibis
 -- would write over that part. One only inserted whole is not held.
-on heldText(f, anyTracked)
-  if not anyTracked then return ""
+on heldText(f)
   set takenOut to 0
   set putIn to 0
   set wholeLength to 0
-  try
-    tell application "Microsoft Word"
-      set r to result range of f
-      set lo to start of content of r
-      set hi to end of content of r
-      set wholeLength to hi - lo
-      repeat with k from 1 to (count of revisions of r)
-        set v to revision k of r
-        set changeType to revision type of v
-        set span to text object of v
-        set partStart to start of content of span
-        set partEnd to end of content of span
-        if partStart < lo then set partStart to lo
-        if partEnd > hi then set partEnd to hi
-        if partEnd > partStart then
-          if changeType is revision delete or changeType is revision move from then
-            set takenOut to takenOut + partEnd - partStart
-          else if changeType is revision insert or changeType is revision move to then
-            set putIn to putIn + partEnd - partStart
-          end if
+  tell application "Microsoft Word"
+    set r to result range of f
+    set lo to start of content of r
+    set hi to end of content of r
+    set wholeLength to hi - lo
+    repeat with k from 1 to (count of revisions of r)
+      set v to revision k of r
+      set changeType to revision type of v
+      set span to text object of v
+      set partStart to start of content of span
+      set partEnd to end of content of span
+      if partStart < lo then set partStart to lo
+      if partEnd > hi then set partEnd to hi
+      if partEnd > partStart then
+        if changeType is revision delete or changeType is revision move from then
+          set takenOut to takenOut + partEnd - partStart
+        else if changeType is revision insert or changeType is revision move to then
+          set putIn to putIn + partEnd - partStart
         end if
-      end repeat
-    end tell
-  end try
+      end if
+    end repeat
+  end tell
   if (takenOut > 0 and takenOut < wholeLength) or (putIn > 0 and putIn < wholeLength) then return "held"
   return ""
 end heldText"#;
@@ -541,34 +614,47 @@ on run argv
     set out to out & "D" & unitSep & (name of d) & unitSep & (id of active window) & unitSep & ((count of footnotes of d) + (count of endnotes of d)) & unitSep & (track revisions of d) & unitSep & (count of fields of d) & recordSep
     if part is 0 then return out
     set out to out & "T" & unitSep & my wholeText(d) & recordSep
-    set anyTracked to false
-    try
-      set anyTracked to (count of revisions of d) > 0
-    end try
-    repeat with i from part to (count of fields of d) by parts
+    set survey to "R"
+    set total to count of fields of d
+    set {n, rowsSeen} to my storyPlan(d, main text story, "b", total, part, unitSep, recordSep)
+    set survey to survey & unitSep & n
+    set out to out & rowsSeen
+    repeat with i from part to total by parts
       set c to content of field code of field i of d
-      if c contains "ZOTERO_" and not (anyTracked and my isDeleted(field i of d)) then
-        set out to out & "F" & unitSep & "b" & i & unitSep & (start of content of field code of field i of d) & unitSep & "0" & unitSep & c & unitSep & (my shownText(content of result range of field i of d)) & unitSep & (my heldText(field i of d, anyTracked)) & recordSep
+      if c contains "ZOTERO_" then
+        set fieldStatus to my fieldState(field i of d, n)
+        if fieldStatus is not "deleted" then set out to out & "F" & unitSep & "b" & i & unitSep & (start of content of field code of field i of d) & unitSep & "0" & unitSep & c & unitSep & (my shownText(content of result range of field i of d)) & unitSep & fieldStatus & recordSep
       end if
     end repeat
-    repeat with j from part to (count of footnotes of d) by parts
+    set total to count of footnotes of d
+    set {n, rowsSeen} to my storyPlan(d, footnotes story, "n", total, part, unitSep, recordSep)
+    set survey to survey & unitSep & n
+    set out to out & rowsSeen
+    repeat with j from part to total by parts
       set pos to start of content of note reference of footnote j of d
       repeat with i from 1 to (count of fields of text object of footnote j of d)
         set c to content of field code of field i of text object of footnote j of d
-        if c contains "ZOTERO_" and not (anyTracked and my isDeleted(field i of text object of footnote j of d)) then
-          set out to out & "F" & unitSep & "n" & j & "." & i & unitSep & pos & unitSep & j & unitSep & c & unitSep & (my shownText(content of result range of field i of text object of footnote j of d)) & unitSep & (my heldText(field i of text object of footnote j of d, anyTracked)) & recordSep
+        if c contains "ZOTERO_" then
+          set fieldStatus to my fieldState(field i of text object of footnote j of d, n)
+          if fieldStatus is not "deleted" then set out to out & "F" & unitSep & "n" & j & "." & i & unitSep & pos & unitSep & j & unitSep & c & unitSep & (my shownText(content of result range of field i of text object of footnote j of d)) & unitSep & fieldStatus & recordSep
         end if
       end repeat
     end repeat
-    repeat with j from part to (count of endnotes of d) by parts
+    set total to count of endnotes of d
+    set {n, rowsSeen} to my storyPlan(d, endnotes story, "e", total, part, unitSep, recordSep)
+    set survey to survey & unitSep & n
+    set out to out & rowsSeen
+    repeat with j from part to total by parts
       set pos to start of content of note reference of endnote j of d
       repeat with i from 1 to (count of fields of text object of endnote j of d)
         set c to content of field code of field i of text object of endnote j of d
-        if c contains "ZOTERO_" and not (anyTracked and my isDeleted(field i of text object of endnote j of d)) then
-          set out to out & "F" & unitSep & "e" & j & "." & i & unitSep & pos & unitSep & j & unitSep & c & unitSep & (my shownText(content of result range of field i of text object of endnote j of d)) & unitSep & (my heldText(field i of text object of endnote j of d, anyTracked)) & recordSep
+        if c contains "ZOTERO_" then
+          set fieldStatus to my fieldState(field i of text object of endnote j of d, n)
+          if fieldStatus is not "deleted" then set out to out & "F" & unitSep & "e" & j & "." & i & unitSep & pos & unitSep & j & unitSep & c & unitSep & (my shownText(content of result range of field i of text object of endnote j of d)) & unitSep & fieldStatus & recordSep
         end if
       end repeat
     end repeat
+    set out to out & survey & recordSep
     repeat with i from part to (count of custom document properties of d) by parts
       set p to custom document property i of d
       if name of p starts with "ZOTERO_PREF_" then set out to out & "P" & unitSep & (name of p) & unitSep & (value of p) & recordSep
@@ -1298,7 +1384,7 @@ end writeField{index}"#
             let first = seen.next();
             seen.all(|record| Some(record) == first)
         };
-        same("D") && same("T")
+        same("D") && same("T") && same("R")
     }
 
     impl Document for Word {
@@ -1312,6 +1398,10 @@ end writeField{index}"#
                 Some(replies) => replies,
                 None => self.read_parts()?,
             };
+            // Replies are joined in part order. Positions in one story
+            // must never be compared with positions in another.
+            let mut revisions = std::collections::HashMap::<&str, Vec<_>>::new();
+            let position = |s: &str| s.parse::<i64>().map_err(|_| Problem::Engine);
             for record in replies.iter().flat_map(|reply| reply.split(moves::RECORD)) {
                 let mut parts = record.split(moves::UNIT);
                 match parts.next() {
@@ -1325,9 +1415,38 @@ end writeField{index}"#
                         notes = parts.next().and_then(|count| count.parse().ok()).unwrap_or_default();
                         tracked = parts.next() == Some("true");
                     }
+                    Some("V") => {
+                        let row: Vec<_> = parts.collect();
+                        let [story, kind, start, end] = row[..] else {
+                            return Err(Problem::Engine);
+                        };
+                        revisions
+                            .entry(story)
+                            .or_default()
+                            .push((position(kind)?, position(start)?, position(end)?));
+                    }
                     Some("F") => {
                         let rest: Vec<&str> = parts.collect();
                         if let [id, at, note, code, text, held] = rest[..] {
+                            let held = match held {
+                                "" => false,
+                                "held" => true,
+                                bounds => {
+                                    let coords: Vec<_> = bounds.split(':').collect();
+                                    let [begin, lo, hi] = coords[..] else {
+                                        return Err(Problem::Engine);
+                                    };
+                                    let changes = revisions
+                                        .get(id.get(..1).ok_or(Problem::Engine)?)
+                                        .ok_or(Problem::Engine)?;
+                                    let (deleted, partial) =
+                                        revision_state(changes, position(begin)?, position(lo)?, position(hi)?);
+                                    if deleted {
+                                        continue;
+                                    }
+                                    partial
+                                }
+                            };
                             fields.push(DocField {
                                 id: id.to_owned(),
                                 at: at.parse().unwrap_or_default(),
@@ -1335,7 +1454,7 @@ end writeField{index}"#
                                 code: code.to_owned(),
                                 text: text.to_owned(),
                                 fixed: false,
-                                held: !held.is_empty(),
+                                held,
                             });
                         }
                     }
@@ -1636,9 +1755,45 @@ end run"#,
         assert_eq!(document_size(""), None);
         assert!(same_document(&[reply("11", "a", "a"), reply("11", "a", "a")]));
         assert!(!same_document(&[reply("11", "a", "a"), reply("12", "a", "a")]));
+        let survey = |count: &str| reply("11", "a", "a") + &["R", "0", count, "0"].join(moves::UNIT);
+        assert!(!same_document(&[survey("0"), survey("1")]));
         // A paragraph moved during one part, or between two.
         assert!(!same_document(&[reply("11", "ab", "ab"), reply("11", "ab", "ba")]));
         assert!(!same_document(&[reply("11", "ab", "ab"), reply("11", "ba", "ba")]));
+    }
+
+    #[cfg(test)]
+    fn fallback_with_failure(check: &str) -> String {
+        // Exercise the real fallback without opening Word. The other
+        // citation must still be read after one range query fails.
+        let (_, handler) = TRACKED_AS.split_once("on rangeState(f)").unwrap();
+        let (fallback, _) = handler.split_once("end rangeState").unwrap();
+        let script = format!(
+            r#"
+on rangeState(f){fallback}
+end rangeState
+on isDeleted(f)
+  if f is "bad" and "{check}" is "deleted" then error number -1700
+  return false
+end isDeleted
+on heldText(f)
+  if f is "bad" and "{check}" is "held" then error number -1700
+  return ""
+end heldText
+return my rangeState("bad") & "/" & my rangeState("good")
+"#
+        );
+        osascript(&script, &[], ScriptKind::Read).unwrap()
+    }
+
+    #[test]
+    fn an_unreadable_deletion_holds_only_its_citation() {
+        assert_eq!(fallback_with_failure("deleted"), "held/");
+    }
+
+    #[test]
+    fn an_unreadable_result_holds_only_its_citation() {
+        assert_eq!(fallback_with_failure("held"), "held/");
     }
 
     #[cfg(test)]
@@ -1680,6 +1835,10 @@ fn powershell_command_preserves_utf16le_and_padding() {
         assert_eq!(STANDARD.decode(command).as_deref(), Ok(bytes));
     }
 }
+
+#[cfg(test)]
+#[path = "revision_tests.rs"]
+mod revision_tests;
 
 #[cfg(windows)]
 mod windows {

@@ -10,7 +10,7 @@
 
 use super::{Engine, State, error};
 use crate::Cancellation;
-use crate::integrations::{Context, Reader, Web, ZOTERO};
+use crate::integrations::{Web, ZOTERO};
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, LibraryKind};
 use ibis_core::zotero::WebLibrary;
 use ibis_os::sync::MutexExt;
@@ -480,8 +480,8 @@ impl WebRead {
         cancel.check()?;
         let mut next = if self.changed {
             let loaded = ZOTERO
-                .read(
-                    Context { cancel, loads: None },
+                .read_web(
+                    cancel,
                     Web {
                         libraries: &selection.chosen,
                         copies: &selection.copies,

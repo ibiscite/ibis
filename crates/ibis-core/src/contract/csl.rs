@@ -188,21 +188,6 @@ pub enum CslRef<'a> {
     Names(&'a [CompactName]),
 }
 
-impl Serialize for CslRef<'_> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match self {
-            Self::Json(value) => value.serialize(serializer),
-            Self::Names(names) => {
-                let mut list = serializer.serialize_seq(Some(names.len()))?;
-                for name in names.iter() {
-                    list.serialize_element(name)?;
-                }
-                list.end()
-            }
-        }
-    }
-}
-
 /// A record's CSL variables by name, in name order.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Csl(BTreeMap<String, Held>);
@@ -248,20 +233,8 @@ impl Csl {
         self.0.keys()
     }
 
-    pub fn values(&self) -> impl Iterator<Item = &Value> {
-        self.0.values().map(Held::json)
-    }
-
     pub fn contains_key(&self, key: &str) -> bool {
         self.0.contains_key(key)
-    }
-
-    pub fn len(&self) -> usize {
-        self.0.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
     }
 
     pub fn insert(&mut self, key: String, value: Value) -> Option<Value> {
@@ -284,10 +257,6 @@ impl Csl {
             Held::Json(value) => Some(value),
             Held::Names(_) => None,
         }
-    }
-
-    pub fn retain(&mut self, mut keep: impl FnMut(&str, &Value) -> bool) {
-        self.0.retain(|key, held| keep(key, held.json()));
     }
 
     /// The variables as a JSON object, as formatting and agents read them. It

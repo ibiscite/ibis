@@ -16,7 +16,6 @@
 //!
 //! The suite comes from `scripts/csl-suite.mjs` at the commit in `suite.json`.
 
-use crate::Limits;
 use crate::runtime::Session;
 use crate::service::Control;
 use serde_json::{Value, json};
@@ -217,7 +216,7 @@ fn quickjs(session: &Session, fixture: &Fixture, mapped: bool) -> Outcome {
 
 /// A fresh shipped runtime with the driver loaded.
 fn session() -> Session {
-    let session = Session::new(&Limits::default(), &control()).expect("the runtime starts");
+    let session = Session::new(&control()).expect("the runtime starts");
     session
         .with_context(&control(), |ctx| ctx.eval::<(), _>(DRIVER))
         .expect("the driver loads");

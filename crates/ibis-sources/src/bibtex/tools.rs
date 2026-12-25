@@ -635,10 +635,13 @@ pub fn rekey(file: &BibFile<'_>, renames: &[(String, String)]) -> (String, Vec<S
     let named = comment_mentions(file);
     let (kept, renames): (Vec<_>, Vec<_>) = renames.iter().partition(|(old, to)| named(old) || named(to));
     let new_key = |old: &str| {
-        renames
+        let mut matches = file
+            .entries()
             .iter()
-            .find(|(from, _)| from.eq_ignore_ascii_case(old))
-            .map(|(_, to)| to.clone())
+            .filter(|entry| entry.key.eq_ignore_ascii_case(old));
+        let first = matches.next()?;
+        let key = if matches.next().is_some() { old } else { &first.key };
+        renames.iter().find(|(from, _)| from == key).map(|(_, to)| to.clone())
     };
     let replaced: Vec<_> = file
         .entries()
@@ -1069,7 +1072,7 @@ mod tests {
 
     #[test]
     fn sorting_and_renaming_keep_case_distinct_references() {
-        let text = "@book{vale2024,title={South}}\n@book{Vale2024,title={North}}";
+        let text = "@book{vale2024,title={South}}\n@book{Vale2024,title={North}}\n@book{child,crossref={vale2024}}\n@book{other,crossref={VALE2024}}\n@book{last,crossref={Vale2024}}";
         let ordered = sorted(&read(text));
         assert!(ordered.contains("vale2024,title={South}") && ordered.contains("Vale2024,title={North}"));
         let (changed, _) = rekey(&read(&ordered), &[("Vale2024".into(), "coast".into())]);

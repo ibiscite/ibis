@@ -851,7 +851,7 @@ pub(super) use adding::Last;
 pub(crate) use lists::Beside;
 mod fields;
 
-pub(crate) use fields::record_form;
+pub use fields::record_form;
 
 fn stale() -> EngineError {
     EngineError::because(ErrorCode::BadInput, ErrorReason::AdditionChanged)

@@ -223,8 +223,7 @@ rendered status text; preview refusals carry `failure`. Clients render the
 message from the catalogue in `locales/` and dispatch the declared recovery. Each
 error's recovery and focus are in `crates/ibis-core/src/contract/recovery.rs`.
 
-Generated TypeScript treats `ItemRef.key` as an opaque `RecordId`, incompatible
-with strings and React children. Display labels and citation keys are separate.
+Treat `ItemRef.key` as opaque. Display labels and citation keys are separate.
 Format previews use prepared engine text; another output shows its labeled
 example until a prepared result is available. MCP fallback refs are opaque
 digests resolved against the current snapshot, never embedded lookup IDs.
@@ -427,12 +426,7 @@ Cross-client task-context plans are in the roadmap.
 Native shells use their system controls and share each platform's own views
 ([design](design.md)). Logos and icons come from `brand/`.
 
-State that newer work replaces has one owner. In Rust,
-`ibis_core::epoch::Epoch` keeps that state. The owner holds the state and
-work reserves a stamp when it is asked for and commits its result, success or
-failure, through that stamp. Beginning newer work, hiding or closing retires
-older stamps, whose updates then never run. There is no setter and no way to
-ask whether work is still current.
+The picker and citation previews reserve work before it starts and discard stale results.
 
 `locales/en-US.ftl` supplies interface text and messages for the CLI, MCP and
 native app. Until the wording is frozen it is the only catalogue; a

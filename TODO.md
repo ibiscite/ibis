@@ -32,8 +32,6 @@ text, loses work or stops a person goes before every line here.
   adds it and goes back to the search, on all three.
 - **Draw PDF pages with the same part on all three.** Try a scan, a rotated page and a long
   PDF.
-- **Suggest collections and tags while typing** on Windows and Linux too. The core already
-  sends them.
 - **Say when a PDF was searched only in part**, and find words in scans
   (`search/content.rs`).
 - **Obsidian**: insert highlights as the writer's own text, open the exact reference and

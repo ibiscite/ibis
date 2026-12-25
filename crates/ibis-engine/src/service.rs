@@ -1473,19 +1473,14 @@ impl State {
     }
 
     fn with_failure(&self, library: &LibraryId, failure: EngineError) -> Result<Self, EngineError> {
-        let mut libraries = self.libraries.clone();
-        let info = libraries.get_mut(library).ok_or_else(|| error(ErrorCode::NotFound))?;
+        let mut next = self.clone();
+        let info = next
+            .libraries
+            .get_mut(library)
+            .ok_or_else(|| error(ErrorCode::NotFound))?;
         info.refresh_error = Some(failure.code);
         info.refresh_reason = failure.reason;
-        Ok(Self {
-            accepted: self.accepted.clone(),
-            zotero_generation: self.zotero_generation,
-            zotero_ready: self.zotero_ready,
-            zotero_reread: self.zotero_reread,
-            zotero_search: self.zotero_search.clone(),
-            index: self.index.clone(),
-            libraries,
-        })
+        Ok(next)
     }
 
     fn same_publication(&self, current: &Self) -> bool {
@@ -1599,13 +1594,9 @@ impl Shared {
             .checked_add(1)
             .ok_or_else(|| error(ErrorCode::ResourceLimit))?;
         *self.state.write().map_err(|_| error(ErrorCode::Internal))? = Arc::new(State {
-            accepted: old.accepted.clone(),
             zotero_generation: generation,
             zotero_ready: false,
-            zotero_reread: old.zotero_reread,
-            zotero_search: old.zotero_search.clone(),
-            index: old.index.clone(),
-            libraries: old.libraries.clone(),
+            ..(*old).clone()
         });
         Ok(())
     }
@@ -1651,6 +1642,13 @@ fn depth(value: &Value) -> usize {
     }
     deepest
 }
+/// Seconds since 1970 now.
+pub fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |time| time.as_secs())
+}
+
 pub(crate) fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
