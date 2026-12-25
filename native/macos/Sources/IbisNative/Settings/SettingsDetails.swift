@@ -256,14 +256,15 @@ private struct SettingsDetailEntry: View {
     @State private var text = ""
 
     var body: some View {
-        HStack {
-            SecureField(placeholder, text: $text)
-                .textFieldStyle(.roundedBorder)
-                .frame(minWidth: 220)
-                .accessibilityLabel(label)
-                .onSubmit(send)
-            Button(title, action: send)
-                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        let field = SecureField(placeholder, text: $text)
+            .textFieldStyle(.roundedBorder)
+            .accessibilityLabel(label)
+            .onSubmit(send)
+        let button = Button(title, action: send)
+            .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        ViewThatFits(in: .horizontal) {
+            HStack { field.frame(minWidth: 220); button }
+            VStack(alignment: .leading) { field; button }
         }
         .onDisappear { text = "" }
     }
@@ -286,14 +287,15 @@ private struct SettingsProjectName: View {
     private var typed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        HStack {
-            TextField(label, text: $text)
-                .labelsHidden()
-                .textFieldStyle(.roundedBorder)
-                .frame(minWidth: 180)
-                .onSubmit(send)
-            Button(title, action: send)
-                .disabled(typed.isEmpty || typed == name)
+        let field = TextField(label, text: $text)
+            .labelsHidden()
+            .textFieldStyle(.roundedBorder)
+            .onSubmit(send)
+        let button = Button(title, action: send)
+            .disabled(typed.isEmpty || typed == name)
+        ViewThatFits(in: .horizontal) {
+            HStack { field.frame(minWidth: 180); button }
+            VStack(alignment: .leading) { field; button }
         }
         .onAppear { text = name }
     }
