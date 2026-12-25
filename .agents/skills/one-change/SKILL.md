@@ -1,0 +1,33 @@
+---
+name: one-change
+description: Take one feature, fix or TODO.md line in Ibis from the idea to merged. Use when starting, continuing or handing over any change to the code.
+---
+
+# One change, from idea to merged
+
+One change, one owner, one fresh conversation, one small pull request, merged the same day.
+Keep out what is not needed for it: a second fault found on the way becomes its own change.
+
+1. **Say in one line what a person will notice**, or for a move of code, what the next change
+   no longer has to read. If you can't, don't start. Check that nobody else is on it:
+   `git log --remotes --not origin/main --oneline -- FILE`. A fault has one owner.
+2. **Find the place** with a search, and read only the functions the change touches.
+3. **Build it in the core**, with one test that failed before. If the same rule lives in
+   three apps, move it to the core first.
+4. **Try the hardest real case in one real app**, on the computer where it is most likely to
+   break, before the other two are built: a long paper, a messy library, a slow computer, a
+   closed Zotero. Wait for what is visible, not for a number of seconds.
+5. **Build it in the other two apps.** Run `scripts/dev.sh verify` once. After a failure run
+   only the tests it names. Do what it says still needs a device, or hand that over by name.
+6. **Get one review** where AGENTS.md asks for it. Fix what loses work, cites wrongly or
+   stops a person; the rest becomes a line in TODO.md or nothing.
+7. **Push once**, mark the pull request ready and turn on squash auto-merge. If a check
+   fails, read its one line, never the log:
+   `gh api repos/ibiscite/ibis/commits/SHA/check-runs --jq '.check_runs[] | select(.conclusion == "failure") | .id'`,
+   then `gh api repos/ibiscite/ibis/check-runs/ID/annotations --jq '.[].message'`.
+8. **Close it**: delete the line in TODO.md, the branch, the worktree and old notes that are
+   no longer true. The next change starts in a fresh conversation.
+
+To save work: run long builds and tests in the main conversation, one at a time, with the
+longest wait the tool allows, not in a helper that only waits. Print failures only. When a
+step has failed twice the same way, stop and look for the cause.
