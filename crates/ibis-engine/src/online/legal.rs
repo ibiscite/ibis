@@ -14,7 +14,18 @@ pub(crate) fn parse(text: &str) -> Option<Result<Value, EngineError>> {
     } else {
         return None;
     };
-    let record = parse(text).ok_or_else(input).and_then(|record| {
+    let parsed = parse(text);
+    // A case name or section sign can also be part of an article title.
+    if parsed.is_none() && (text.contains(" v. ") || text.contains('§')) {
+        let incomplete = text.rsplit_once(',').is_some_and(|(_, cite)| reporter(cite).is_some())
+            || text.starts_with('§')
+            || text.contains("U.S.C.")
+            || text.contains("Pub. L. No.");
+        if !incomplete || crate::service::verification::is_reference(text) {
+            return None;
+        }
+    }
+    let record = parsed.ok_or_else(input).and_then(|record| {
         let id = Fingerprint::of_bytes(text.as_bytes());
         normalize_record(record, id.as_str())
     });

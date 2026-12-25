@@ -105,7 +105,6 @@ impl Proposals {
         let entries = self.list().unwrap_or_default();
         let waiting = entries
             .into_iter()
-            .rev()
             .filter(|entry| entry.status == Status::Applied && entry.source.is_some());
         waiting
             .filter_map(|entry| {
