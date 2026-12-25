@@ -121,6 +121,7 @@ impl TestHome {
         command
             .env("HOME", root)
             .env("USERPROFILE", root)
+            .env_remove("CLAUDE_CONFIG_DIR")
             .env("IBIS_CONFIG_DIR", &config)
             .env("APPDATA", &config)
             .env("XDG_CONFIG_HOME", &config)
@@ -157,6 +158,7 @@ impl AgentHome {
                 path: vec![bin],
                 program_dirs: Vec::new(),
                 locks: Some(root.join("ibis-cache").join("agent-app-locks")),
+                claude_config_dir: None,
                 codex_home: None,
                 copilot_home: None,
                 off_limits: false,
