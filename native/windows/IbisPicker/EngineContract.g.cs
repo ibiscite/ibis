@@ -4518,6 +4518,7 @@ public sealed partial record PickerOpenResult(
     [property: JsonPropertyName("appearance"), JsonRequired] Appearance Appearance,
     [property: JsonPropertyName("density"), JsonRequired] Density Density,
     [property: JsonPropertyName("details_tab_order"), JsonRequired] PickerDetailControl[] DetailsTabOrder,
+    [property: JsonPropertyName("document_extensions"), JsonRequired] string[] DocumentExtensions,
     [property: JsonPropertyName("double_click_sends"), JsonRequired] bool DoubleClickSends,
     [property: JsonPropertyName("first_run"), JsonRequired] bool FirstRun,
     [property: JsonPropertyName("format_scope"), JsonRequired] PickerFormatScope FormatScope,
@@ -5541,6 +5542,7 @@ public sealed partial record PreviewWirePageReply(
     [property: JsonPropertyName("indicator"), JsonRequired] string Indicator,
     [property: JsonPropertyName("page"), JsonRequired] ulong Page,
     [property: JsonPropertyName("rotation"), JsonRequired] ulong Rotation,
+    [property: JsonPropertyName("short"), JsonRequired] string Short,
     [property: JsonPropertyName("width"), JsonRequired] long Width,
     [property: JsonPropertyName("label")] string? Label = null,
     [property: JsonPropertyName("through")] string? Through = null);
