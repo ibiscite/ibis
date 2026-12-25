@@ -1512,6 +1512,13 @@ picker-matched-in =
         [year] Matched in the year
        *[other] Matched in { $field }
     }
+# Why a reference is in the list: words of a highlight in its PDF, and the pages. $found is no-page, one-page or pages.
+picker-matched-highlight =
+    { $found ->
+        [no-page] Matched in a highlight
+        [one-page] Highlight, p. { $pages }
+       *[pages] Highlight, pp. { $pages }
+    }
 # The list's heading when it shows recent references; $state is cited or added.
 picker-recent-heading =
     { $state ->

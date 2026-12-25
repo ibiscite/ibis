@@ -347,6 +347,12 @@ picker-matched-in =
         [year] 在年份中匹配
        *[other] 在 { $field } 中匹配
     }
+picker-matched-highlight =
+    { $found ->
+        [no-page] 在高亮中匹配
+        [one-page] 高亮，第 { $pages } 页
+       *[pages] 高亮，第 { $pages } 页
+    }
 picker-recent-heading =
     { $state ->
         [cited] 最近在此引用
