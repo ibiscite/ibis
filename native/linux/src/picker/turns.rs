@@ -208,12 +208,16 @@ impl Picker {
     /// The engine knows what each screen showed. It decides whether this
     /// delivers, now or once the library is read.
     pub(super) fn submit(self: &Rc<Self>, clicked: Option<ItemRef>, variant: DeliveryVariant) {
-        self.press(clicked, variant, variant == DeliveryVariant::Primary);
+        let run_action = variant == DeliveryVariant::Primary && (clicked.is_none() || self.palette.borrow().is_some());
+        self.press(clicked, variant, run_action);
     }
 
     pub(crate) fn press(self: &Rc<Self>, clicked: Option<ItemRef>, variant: DeliveryVariant, run_action: bool) {
         if self.composing.get() {
             return;
+        }
+        if clicked.is_some() {
+            self.cancel_return();
         }
         let press = self.input_revision.get();
         self.pressed.set(timing_start());
@@ -464,7 +468,11 @@ impl Picker {
                     self.copy_online_result();
                     continue;
                 }
-                Input::Press(press, _) if press != self.input_revision.get() || self.composing.get() => continue,
+                Input::Press(..) if self.composing.get() => continue,
+                // Later typing retires the delivery but keeps the row choice.
+                Input::Press(_, intent @ PickerIntent::Enter { clicked: Some(_), run_action: false, .. })
+                    if !self.practice.get() => Turn::Edit(intent),
+                Input::Press(press, _) if press != self.input_revision.get() => continue,
                 Input::Press(..) if self.practice.get() => {
                     if !self.practice_can_complete.get() {
                         continue;

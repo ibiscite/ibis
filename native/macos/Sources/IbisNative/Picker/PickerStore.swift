@@ -1243,7 +1243,7 @@ final class PickerStore: ObservableObject {
             // A second Return does nothing after the first ran a command, and must not cancel it.
             if !intent.isPassive, intent.press == nil { paletteEffect = nil }
             if let press = intent.press,
-               press != inputs || opening == nil || isOpening || isSearchingScreen || composingText { continue }
+               (press != inputs && !intent.choosesRow) || opening == nil || isOpening || isSearchingScreen || composingText { continue }
             inFlight = intent
             defer { if !Task.isCancelled { inFlight = nil } }
             do {
@@ -1620,6 +1620,8 @@ final class PickerStore: ObservableObject {
     /// once the library is read.
     func deliver(_ variant: DeliveryVariant = .primary, copy: Bool = false, clicked: ItemRef? = nil, runAction: Bool = false) {
         guard opening != nil, !isDelivering, !isSearchingScreen, !composingText else { return }
+        // The rows are about to be read again, so a clicked one must not become a Return for another.
+        if isOpening, clicked != nil, !practicing { return }
         ibis_native_pressed()
         if choosingForHome, clicked == nil, screen?.enterAction == .deliver {
             openHomeWithCitation()
@@ -1909,8 +1911,9 @@ final class PickerStore: ObservableObject {
     }
 
     func deliverRow(_ item: ItemRef) {
-        highlight(item)
-        deliver(clicked: item, runAction: true)
+        if practicing { highlight(item) }
+        else { inputs &+= 1 }
+        deliver(clicked: item)
     }
 
     func openCitationDetails() {
@@ -2127,6 +2130,12 @@ private extension PickerIntent {
         case .setKeepOpen, .toggleKeepOpen, .toggleLargerPicker: true
         default: false
         }
+    }
+
+    // Later typing retires the delivery but keeps the row choice.
+    var choosesRow: Bool {
+        if case .enter(.some, _, _, _, false, _, _, _) = self { return true }
+        return false
     }
 
     /// The input a press was made at.

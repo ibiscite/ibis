@@ -545,7 +545,7 @@ public sealed partial class PickerWindow : Window
     private void ResultSelected(object sender, SelectionChangedEventArgs args)
     {
         // The list reports a selection the app made too; only the person's own is a choice.
-        if (!applying && shownState?.Query == Search.Text && Results.SelectedItem is PickerResult result
+        if (!applying && palette is null && shownState?.Query == Search.Text && Results.SelectedItem is PickerResult result
             && result.Row.Id != shownState.Highlight)
             SubmitAct(new PickerIntentHighlight(result.Row.Id));
     }
@@ -740,7 +740,9 @@ public sealed partial class PickerWindow : Window
             Shown: shownState?.Revision, Variant: variant);
         Enqueue(async engine =>
         {
-            if (composing || !AppWindow.IsVisible || !IsCurrent(source, input))
+            if (composing || !AppWindow.IsVisible || closing.IsCancellationRequested || source != libraryRevision)
+                return;
+            if ((clicked is null || runAction) && !IsCurrent(source, input))
                 return;
             try
             {

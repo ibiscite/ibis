@@ -286,7 +286,6 @@ impl PickerSession {
                 None => return Ok(state),
             }
         }
-        let clicked_is_current = clicked.is_none() || clicked == state.highlight;
         state.deliver = if let Some(page) = page {
             press.pages.shown.push((page.item.clone(), page.locator.clone()));
             state
@@ -297,9 +296,7 @@ impl PickerSession {
                 .filter(|()| self.pages_seen(&state, &press))
                 .and_then(|()| self.grant(&state, press))
         } else {
-            // A chosen row was on screen, but a new reply can have replaced the rows since.
-            press.seen = clicked.or(press.seen);
-            self.delivery(&state, press).filter(|_| clicked_is_current)
+            self.delivery(&state, press)
         };
         Ok(state)
     }

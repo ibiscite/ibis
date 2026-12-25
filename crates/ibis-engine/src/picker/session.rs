@@ -114,7 +114,7 @@ pub struct PickerSession {
     pub(super) has_last_citation: bool,
     scope: Option<PickerFormatScope>,
     held: Option<String>,
-    held_return: Option<enter::Press>,
+    held_return: Option<(enter::Press, Option<ItemRef>)>,
     /// Presses made on screens before this revision mean nothing any more.
     presses_from: u64,
     /// The last screen before the picker last closed.
@@ -375,7 +375,8 @@ impl PickerSession {
             self.offer_clue(engine, source, &text, expires);
             state = self.state(engine);
         }
-        if let Some(press) = self.held_return.take()
+        if let Some((press, clicked)) = self.held_return.take()
+            && (clicked.is_none() || clicked == state.highlight)
             && self.opening.ready()
             // Never run a recovery button or command that just appeared.
             && matches!(state.screen.enter_action, Some(PickerEnterAction::Deliver))
@@ -1315,14 +1316,18 @@ impl PickerSession {
                 {
                     return Ok(self.state(engine));
                 }
-                if self.opening.loading()
-                    && self.palette_input().is_none()
-                    && clicked.is_none()
-                    && page.is_none()
-                    && variant != DeliveryVariant::ReferenceList
-                {
-                    self.held_return = Some(press);
-                    return Ok(self.state(engine));
+                if self.palette_input().is_none() && page.is_none() && variant != DeliveryVariant::ReferenceList {
+                    if let Some(item) = &clicked {
+                        if !self.rows().any(|row| row.id == *item) {
+                            return Ok(self.state(engine));
+                        }
+                        self.point_on_screens(item);
+                        self.pick(item.clone());
+                    }
+                    if self.opening.loading() {
+                        self.held_return = Some((press, clicked));
+                        return Ok(self.state(engine));
+                    }
                 }
                 return self.enter(engine, press, clicked, page, run_action);
             }
