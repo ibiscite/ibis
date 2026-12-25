@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::time::{Duration, Instant};
 
 use ibis_core::contract::picker::DeliveryAck;
@@ -14,20 +14,35 @@ use serde_json::{Value, json};
 
 /// Panes open at once; the one quiet longest makes way for a new one.
 pub(super) const MOST: usize = 8;
-/// A pane quiet this long lets its engine go; its next turn opens again.
-const IDLE: Duration = Duration::from_secs(10 * 60);
+/// A pane that is gone lets its engine go this long after its last turn.
+pub(super) const IDLE: Duration = Duration::from_secs(10 * 60);
+/// How often a quiet stream looks whether its pane is still there.
+const LOOK: Duration = Duration::from_secs(30);
 
 struct Shell {
     child: Arc<Mutex<Child>>,
     pipe: PipeClient,
     grant: Option<Instant>,
-    changes: Option<Changes>,
+    changes: Option<mpsc::Receiver<Value>>,
+    /// Held by the stream of a pane that is still open.
+    followed: Weak<()>,
     used: Instant,
 }
 
-pub(super) type Changes = mpsc::Receiver<Value>;
+/// What a pane follows. Its session stays while this does, however quiet the person is.
+pub struct Changes {
+    next: mpsc::Receiver<Value>,
+    _open: Arc<()>,
+}
 
-/// Close-delimited NDJSON. No keepalives and no deadline between changes.
+impl Changes {
+    pub fn recv(&self) -> Result<Value, mpsc::RecvError> {
+        self.next.recv()
+    }
+}
+
+/// Close-delimited NDJSON. A space before a change means nothing to its
+/// reader, and writing one shows whether the pane is gone.
 pub(super) fn stream(
     output: &mut impl std::io::Write,
     changes: Changes,
@@ -39,11 +54,16 @@ pub(super) fn stream(
         "HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Type: application/x-ndjson\r\nX-Content-Type-Options: nosniff\r\n{cors}\r\n"
     )?;
     output.flush()?;
-    for change in changes {
+    loop {
+        let change = match changes.next.recv_timeout(LOOK) {
+            Ok(change) => format!("{change}\n"),
+            Err(mpsc::RecvTimeoutError::Timeout) => " ".to_owned(),
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        };
         if !allowed() {
             break;
         }
-        writeln!(output, "{change}")?;
+        output.write_all(change.as_bytes())?;
         output.flush()?;
     }
     Ok(())
@@ -92,6 +112,7 @@ impl Shell {
             pipe,
             child,
             changes: Some(changes),
+            followed: Weak::new(),
             used: Instant::now(),
             grant: None,
         };
@@ -195,7 +216,11 @@ impl Shells {
     pub fn follow(&self, params: &Value) -> Result<Changes, super::Refusal> {
         let changes = || {
             let session = params.get("session")?.as_str()?;
-            self.shell(session, false)?.lock().ok()?.changes.take()
+            let shell = self.shell(session, false)?;
+            let mut shell = shell.lock().ok()?;
+            let (next, open) = (shell.changes.take()?, Arc::new(()));
+            shell.followed = Arc::downgrade(&open);
+            Some(Changes { next, _open: open })
         };
         changes().ok_or_else(|| super::refuse(super::FORBIDDEN, "picker"))
     }
@@ -228,9 +253,13 @@ impl Shells {
         Some(shell)
     }
 
-    pub fn release_idle(&self) {
-        self.lock()
-            .retain(|_, shell| shell.try_lock().map_or(true, |shell| shell.used.elapsed() < IDLE));
+    /// Ends the sessions quiet this long whose pane is gone.
+    pub fn release_idle(&self, idle: Duration) {
+        self.lock().retain(|_, shell| {
+            shell.try_lock().map_or(true, |shell| {
+                shell.followed.strong_count() > 0 || shell.used.elapsed() < idle
+            })
+        });
     }
 }
 
@@ -346,6 +375,10 @@ mod tests {
             let (send, changes) = mpsc::channel();
             send.send(json!({"sequence":1, "event":{"kind":"opened"}})).unwrap();
             drop(send);
+            let changes = Changes {
+                next: changes,
+                _open: Arc::new(()),
+            };
             let mut output = Vec::new();
             stream(&mut output, changes, "", || allowed).unwrap();
             assert_eq!(String::from_utf8(output).unwrap().contains("opened"), allowed);

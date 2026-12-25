@@ -4643,7 +4643,8 @@ fn a_pane_holds_one_picker_session_by_its_own_id() {
         let library = &changed["event"]["opening"]["libraries"][0];
         assert_eq!(library["condition"], "ready", "{library}");
     }
-    shells.release_idle();
+    // However long the person writes, the open pane keeps its citation.
+    shells.release_idle(std::time::Duration::ZERO);
     let typed = call(2, "picker/act", json!({"intent":"type","query":"lantern"}));
     assert_eq!(typed["result"]["screen"]["preview_pending"], true, "{typed}");
     let cited = changes.recv().expect("pane disconnected before its citation");
@@ -4696,6 +4697,16 @@ fn a_pane_holds_one_picker_session_by_its_own_id() {
         true
     );
     assert!(!profile.join("picker-draft.json").exists());
+    // A pane that closed lets its session go, and only its own.
+    drop(other_changes);
+    shells.release_idle(std::time::Duration::ZERO);
+    assert!(shells.follow(&json!({"session":other})).is_err());
+    call(6, "picker/act", json!({"intent":"clear-search"}));
+    assert!(
+        shells
+            .call(&json!({"session":other,"frame":{"jsonrpc":"2.0","id":7,"method":"picker/act","params":{"intent":"clear-search"}}}))
+            .is_none()
+    );
     shells.revoke();
     assert!(changes.recv().is_err(), "unexpected additional pane change");
     assert!(shells.follow(&json!({"session":session,"sequence":1})).is_err());

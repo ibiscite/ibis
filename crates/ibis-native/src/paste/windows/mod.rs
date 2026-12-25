@@ -15,7 +15,9 @@ use ibis_core::destination::{AppPaste, CopyReason};
 
 mod give_back;
 
-pub use super::windows_clipboard::{sequence, write};
+#[cfg(test)]
+use super::windows_clipboard::sequence;
+pub use super::windows_clipboard::{ClipboardMark, write};
 pub use give_back::GiveBack;
 
 static NAME_WORKER: LazyLock<QueryWorker> = LazyLock::new(QueryWorker::default);
@@ -227,14 +229,6 @@ fn send_paste(ready: impl Fn() -> bool, warn_key_release: impl Fn()) -> bool {
     keys.paste(send_inputs, std::thread::sleep, warn_key_release, ready)
 }
 
-/// The app in front can open the clipboard now, and nothing wrote it since
-/// `ready` checked it. The probe runs after every slower target query, so a
-/// reader that opened the clipboard during them, without writing, is caught.
-fn clipboard_still_free() -> bool {
-    let seen = sequence();
-    seen.is_some() && w::HWND::GetForegroundWindow().is_some_and(|window| clipboard_free(&window)) && sequence() == seen
-}
-
 /// Ctrl and V, each still down from a paste that could not release it; the
 /// next delivery releases them first.
 pub fn keys_pending() -> (bool, bool) {
@@ -370,8 +364,12 @@ impl<H: Host> TicketDesk for Win<'_, H> {
         })
     }
 
-    fn clipboard_sequence(&self) -> Option<u32> {
-        sequence()
+    fn check_clipboard(&self, ticket: i64) -> Result<(), CopyReason> {
+        match ClipboardMark::from_ticket(ticket).current() {
+            Some(true) => Ok(()),
+            Some(false) => Err(CopyReason::ClipboardChanged),
+            None => Err(CopyReason::PasteUnavailable),
+        }
     }
 
     fn post_if(&self, pid: i32, key: u16, ready: impl Fn() -> bool, last: impl Fn() -> bool) -> bool {
@@ -383,7 +381,7 @@ impl<H: Host> TicketDesk for Win<'_, H> {
                         && !keys_held()
                         && foreground_pid() == Some(pid)
                         && ready()
-                        && clipboard_still_free()
+                        && w::HWND::GetForegroundWindow().is_some_and(|window| clipboard_free(&window))
                         && self.host.delivery_active()
                         && last()
                 },

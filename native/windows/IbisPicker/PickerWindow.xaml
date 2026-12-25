@@ -261,6 +261,10 @@
                 <Grid x:Name="FormatArea" Grid.RowSpan="2" Padding="{StaticResource PickerFormatsInset}" Visibility="Collapsed" />
                 <Border x:Name="PreviewStrip" Padding="{StaticResource PickerPreviewInset}" Visibility="Collapsed">
                     <Grid x:Name="PreviewLine" VerticalAlignment="Center">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
@@ -307,7 +311,7 @@
                                 Style="{StaticResource SubtleButtonStyle}" VerticalAlignment="Center">
                             <FontIcon Glyph="&#xE712;" FontSize="{StaticResource IconControl}" />
                         </Button>
-                        <TextBlock x:Name="Status" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
+                        <TextBlock x:Name="Status" Grid.Row="1" Grid.ColumnSpan="2" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
                                    Margin="{StaticResource GapTightLeftInset}" VerticalAlignment="Center"
                                    Visibility="Collapsed"
                                    AutomationProperties.LiveSetting="Polite"

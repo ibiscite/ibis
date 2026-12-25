@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import vm from "node:vm";
 import { FakeDoc, mountSidebar } from "./fake.mjs";
-import { call, citations, documentStyle, run, survey, returnToWord } from "../word/client.mjs";
+import { call, citations, documentStyle, located, run, survey, returnToWord } from "../word/client.mjs";
 import { served } from "../word/served.mjs";
 import { googleDocument } from "./gdocs.mjs";
 import { pickerSession } from "../word/session.mjs";
@@ -275,7 +275,7 @@ for (const name of ["ibis-apa", "notes"]) {
     if (name !== "notes") doc.undo(); // The separate blank-reference batch.
     assert.deepEqual(await doc.adapter().read(), before);
     const [, second] = await citations(doc.adapter());
-    await doc.command("revise", { original: second, field: second.id, index: 0, page: "41" });
+    await doc.command("revise", { original: second, field: second.id, references: located(second, 0, { term: "page", value: "41" }) });
     const returned = await doc.adapter().read();
     let result;
     const word = { read: () => original, apply: (_, answer) => { result = answer; return {}; } };
@@ -325,7 +325,7 @@ test("paragraph and child offsets survive split text, a page edit and a fresh re
   doc.offset = doc.line.value.indexOf("2024") + 2;
   await assert.rejects(doc.insert(), /caret/);
   doc.offset = 0;
-  await doc.command("revise", { original, field: original.id, index: 0, page: "9" });
+  await doc.command("revise", { original, field: original.id, references: located(original, 0, { term: "page", value: "9" }) });
   assert.equal(doc.line.value, "📚 Notes (Vale, 2024, p. 9) end.");
   assert.ok(doc.batches.at(-1).every(r => !r.updateTextStyle ||
     r.updateTextStyle.range.endIndex <= doc.line.value.indexOf(" end.") + 1));
@@ -341,7 +341,7 @@ test("two citations, zero edits on refresh, then a page edit keeps the other ran
   assert.deepEqual(await doc.command("refresh"), { written: 0, changed: [], kept: [] });
   assert.equal(doc.writes, 2);
   const [original] = await citations(doc.adapter());
-  await doc.command("revise", { original, field: original.id, index: 0, page: "41" });
+  await doc.command("revise", { original, field: original.id, references: located(original, 0, { term: "page", value: "41" }) });
   assert.equal(doc.line.value, "(Vale, 2024, p. 41) (Fen, 2023)");
   assert.equal(doc.writes, 3);
   const [first, second] = await citations(doc.adapter());
@@ -354,7 +354,7 @@ test("a CSL sub verbo locator reopens with its picker term", async () => {
   const doc = new Doc();
   await doc.insert();
   const [first] = await citations(doc.adapter());
-  await doc.command("revise", { original: first, field: first.id, index: 0, locator: { term: "sub-verbo", value: "fog" } });
+  await doc.command("revise", { original: first, field: first.id, references: located(first, 0, { term: "sub-verbo", value: "fog" }) });
   const [original] = await citations(doc.adapter());
   assert.equal(original.items[0].label, "sub-verbo");
 });

@@ -162,6 +162,7 @@ public sealed partial class IbisWindow
     private async void LibrarySearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
         if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
+        if (sender.Text != (pendingSearch ?? libraryQuery.Query)) Problem.IsOpen = false;
         var text = pendingSearch = sender.Text;
         await Task.Delay(150);
         if (text != pendingSearch) return;
@@ -186,7 +187,7 @@ public sealed partial class IbisWindow
             return Task.CompletedTask;
         }
         pendingQuery = null;
-        return RunAsync(client => ReadLibraryBrowseAsync(client, query with { Selected = null }, retain: false));
+        return RunAsync(client => ReadLibraryBrowseAsync(client, query with { Selected = null }, retain: false), reading: true);
     }
 
     /// <summary>Opens the Library with one of its lists alone.</summary>

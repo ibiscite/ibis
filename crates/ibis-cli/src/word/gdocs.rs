@@ -77,8 +77,8 @@ pub(crate) fn run(
         });
         for _ in 0..(4 + picker::MOST) {
             scope.spawn(|| {
-                while let Ok((stream, _)) = listener.accept() {
-                    let _ = connection(stream, &origin, &pairing, &output, &libraries);
+                loop {
+                    let _ = connection(super::accept(&listener), &origin, &pairing, &output, &libraries);
                 }
             });
         }

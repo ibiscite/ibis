@@ -500,7 +500,7 @@ export function mountPane(page, office, word, host, platform) {
 
   // The picker's search, rows and keys over one engine session. The Cite
   // view and Swap's search for a replacement draw the same rows.
-  function pickerView(session, box, list, empty, { enter, add, choose, shown, card }) {
+  function pickerView(session, box, list, empty, { enter, add, choose, chooseLabel, shown, card }) {
     const input = box.control;
     session.onLibraryChange(render, failed);
     input.setAttribute("role", "combobox");
@@ -557,10 +557,10 @@ export function mountPane(page, office, word, host, platform) {
         actions.append(control);
       }
       if (choose) {
-        const swap = button(null, words.swap, () => { if (upToDate()) choose(row); });
-        swap.type = "button";
-        swap.setAttribute("size", "small");
-        actions.append(swap);
+        const take = button(null, chooseLabel, () => { if (upToDate()) choose(row); });
+        take.type = "button";
+        take.setAttribute("size", "small");
+        actions.append(take);
       }
     }
     // While the card above the results leads, no row looks chosen.
@@ -1266,78 +1266,163 @@ export function mountPane(page, office, word, host, platform) {
   const citationList = get("citations");
   const swapping = pickerSession(opening);
   let closeEditor;
-  let swapId = 0;
+  let editorId = 0;
+
+  // A search on a picker of its own, below `trigger` in `host`, one at a time. `choose` takes the reference.
+  let closeSearch;
+  function searchToggle(trigger, host, label, choose) {
+    const id = `editor-search-${++editorId}`;
+    let panel;
+    const close = () => {
+      panel.remove();
+      trigger.setAttribute("aria-expanded", "false");
+      closeSearch = undefined;
+    };
+    trigger.type = "button";
+    trigger.setAttribute("size", "small");
+    trigger.setAttribute("aria-expanded", "false");
+    trigger.setAttribute("aria-controls", id);
+    trigger.addEventListener("click", () => {
+      if (closeSearch === close) return close();
+      closeSearch?.();
+      panel = element("div", "swap-picker");
+      panel.id = id;
+      const results = element("fluent-listbox", "rows");
+      results.setAttribute("aria-label", words.references);
+      results.id = `${id}-results`;
+      results.hidden = true;
+      const query = searchBox(label);
+      const empty = element("p", "empty");
+      empty.hidden = true;
+      panel.append(query, results, empty);
+      host.append(panel);
+      const found = pickerView(swapping, query, results, empty, {
+        chooseLabel: trigger.textContent.trim(),
+        choose: (row) => {
+          close();
+          trigger.focus({ preventScroll: true });
+          choose(row);
+        },
+      });
+      // Each search starts afresh.
+      void found.act({ intent: "start-over" }).catch(showError);
+      trigger.setAttribute("aria-expanded", "true");
+      closeSearch = close;
+      query.focus();
+    });
+  }
+
+  // One reference of a citation being edited: `from` is its place there, and `chosen` the work picked for it.
+  function referenceEditor(original, from, chosen) {
+    const node = element("div", "reference");
+    const title = element("span", "row-title", chosen?.title || original?.title || (original?.missing ? words.missing : words.untitled));
+    const was = {
+      locator: original?.locator
+        ? { term: original.label in words.terms ? original.label : "page", value: String(original.locator).trim() } : null,
+      prefix: original?.prefix || null, suffix: original?.suffix || null, form: original?.suppressAuthor ? "year-only" : null,
+    };
+    const locator = locatorControl(was.locator);
+    const swap = button("subtle", words.swap);
+    swap.prepend(icon("link", "start"));
+    const remove = button("subtle", null);
+    remove.className = "remove";
+    remove.type = "button";
+    remove.setAttribute("icon-only", "");
+    remove.setAttribute("size", "small");
+    remove.append(icon("dismiss"));
+    const name = () => {
+      locator.label(title.textContent);
+      remove.title = words.remove(title.textContent);
+      remove.setAttribute("aria-label", remove.title);
+    };
+    searchToggle(swap, node, words.searchReplacement, (row) => {
+      chosen = row;
+      title.textContent = row.title || words.untitled;
+      name();
+    });
+
+    const options = element("div", "options");
+    options.id = `editor-options-${++editorId}`;
+    const [prefix, suffix] = ["prefix", "suffix"].map((id) => {
+      const input = element("fluent-text-input", id, words[id]);
+      input.setAttribute("control-size", "small");
+      input.setAttribute("autocomplete", "off");
+      input.value = was[id] ?? "";
+      return input;
+    });
+    const omit = element("fluent-checkbox");
+    omit.id = `${options.id}-omit`;
+    omit.checked = Boolean(was.form);
+    const omitLabel = element("label", null, words.omitAuthor);
+    omitLabel.htmlFor = omit.id;
+    const omitRow = element("div", "checkbox-row");
+    omitRow.append(omit, omitLabel);
+    options.append(prefix, suffix, omitRow);
+    const more = button("subtle", words.more, () => {
+      options.hidden = !options.hidden;
+      more.setAttribute("aria-expanded", String(!options.hidden));
+    });
+    more.type = "button";
+    more.setAttribute("size", "small");
+    more.setAttribute("aria-controls", options.id);
+    options.hidden = !(was.prefix || was.suffix || was.form);
+    more.setAttribute("aria-expanded", String(!options.hidden));
+    name();
+    const buttons = element("div", "reference-actions");
+    buttons.append(swap, more, remove);
+    node.append(title, buttons, locator.box, options);
+
+    // Spaces another program left around the words are no change of the person's.
+    const text = (input, before) => (input.value ?? "") === (before ?? "") ? before : (input.value ?? "").trim() || null;
+    return {
+      node, remove,
+      // What the core is to write, or null for a lost reference without another in its place.
+      read() {
+        const now = {
+          locator: locator.read(), prefix: text(prefix, was.prefix), suffix: text(suffix, was.suffix),
+          form: omit.checked ? "year-only" : null,
+        };
+        if (!chosen) return from === undefined ? null : { kept: { index: from, was, now } };
+        return { cite: { item: { by: "id", value: chosen.id }, locator: now.locator, prefix: now.prefix ?? "", suffix: now.suffix ?? "",
+          suppress_author: Boolean(now.form) } };
+      },
+    };
+  }
 
   function editCitation(citation, row, toggle) {
     const form = element("form", "editor");
     form.id = toggle.getAttribute("aria-controls");
-    const changes = [];
-    let closeSwap;
-    for (const [index, original] of citation.items.entries()) {
-      const initial = original.locator
-        ? { term: original.label, value: String(original.locator) }
-        : null;
-      const reference = element("div", "reference");
-      const title = element("span", "row-title", original.title || (original.missing ? words.missing : words.untitled));
-      const locator = locatorControl(initial);
-      let replacement;
-      changes.push(() => {
-        const now = locator.read();
-        if (!replacement && JSON.stringify(now) === JSON.stringify(initial)) return null;
-        return { index, item: replacement?.id, locator: now, missing: original.missing };
+    const list = element("div", "references");
+    const adding = element("div", "add-reference");
+    let references = [];
+    // The last one stays: a citation without a reference says nothing.
+    const show = () => { for (const { remove } of references) remove.hidden = references.length < 2; };
+    function append(reference) {
+      references.push(reference);
+      list.append(reference.node);
+      reference.remove.addEventListener("click", () => {
+        closeSearch?.();
+        references = references.filter((other) => other !== reference);
+        reference.node.remove();
+        show();
+        add.focus({ preventScroll: true });
       });
-
-      const id = `swap-${++swapId}`;
-      let panel;
-      const swap = button("subtle", words.swap, () => {
-        if (closeSwap === close) {
-          close();
-          return;
-        }
-        closeSwap?.();
-        panel = element("div", "swap-picker");
-        panel.id = id;
-        const results = element("fluent-listbox", "rows");
-        results.setAttribute("aria-label", words.references);
-        results.id = `${id}-results`;
-        results.hidden = true;
-        const query = searchBox(words.searchReplacement);
-        const empty = element("p", "empty");
-        empty.hidden = true;
-        panel.append(query, results, empty);
-        reference.append(panel);
-        const replacements = pickerView(swapping, query, results, empty, {
-          choose: (row) => {
-            replacement = row;
-            title.textContent = row.title || words.untitled;
-            locator.label(title.textContent);
-            close();
-            swap.focus({ preventScroll: true });
-          },
-        });
-        // Each search for a replacement starts afresh, on a picker of its own.
-        void replacements.act({ intent: "start-over" }).catch(showError);
-        swap.setAttribute("aria-expanded", "true");
-        closeSwap = close;
-        query.focus();
-      });
-      function close() {
-        panel.remove();
-        swap.setAttribute("aria-expanded", "false");
-        closeSwap = undefined;
-      }
-      swap.setAttribute("aria-expanded", "false");
-      swap.setAttribute("aria-controls", id);
-      swap.setAttribute("size", "small");
-      swap.prepend(icon("link", "start"));
-      locator.label(title.textContent);
-      reference.append(title, swap, locator.box);
-      form.append(reference);
+      show();
     }
+    const add = button("subtle", words.add);
+    add.prepend(icon("add", "start"));
+    adding.append(add);
+    searchToggle(add, adding, words.searchLibrary, (found) => append(referenceEditor(null, undefined, found)));
+    // Nothing is left in a damaged citation to hold on to: its one place is empty.
+    citation.items.forEach((item, index) => append(referenceEditor(item, citation.damaged ? undefined : index)));
+    form.append(list, adding);
     const actions = element("div", "editor-actions");
+    let refused = false;
     const cancel = button(null, words.cancel, () => {
       closeEditor?.();
       toggle.focus({ preventScroll: true });
+      // The document may have changed under the editor, as after Undo in Word.
+      if (refused) void perform(toggle, () => listCitations(), () => get(toggle.id) ?? get("document-more"));
     });
     const save = element("fluent-button", null, words.updateCitation);
     save.setAttribute("appearance", "primary");
@@ -1346,17 +1431,15 @@ export function mountPane(page, office, word, host, platform) {
     form.append(actions);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
-      const revisions = changes.map((read) => read()).filter(Boolean).sort((a, b) => Number(b.missing) - Number(a.missing));
-      if (!revisions.length) {
+      const revised = references.map(({ read }) => read());
+      if (revised.includes(null)) return showError(Error(words.refusals["unreadable-field"]));
+      if (revised.length === citation.items.length && revised.every(({ kept }) => kept && JSON.stringify(kept.now) === JSON.stringify(kept.was))) {
         closeEditor?.();
         toggle.focus({ preventScroll: true });
         return;
       }
-      const [{ item, locator }] = revisions;
-      if (citation.damaged && !item) return showError(Error(words.refusals["unreadable-field"]));
-      // Nothing is left in a damaged citation to revise.
-      const change = citation.damaged ? ["edit", { references: [{ id: item, locator }] }] : ["revise", { revisions }];
-      void perform(save, () => write(change[0], { field: citation.id, original: citation, ...change[1] }),
+      void perform(save, () => write("revise", { field: citation.id, original: citation, references: revised })
+        .catch((error) => { refused = true; throw error; }),
         () => get(toggle.id) ?? get("document-more"));
     });
     row.append(form);
@@ -1364,7 +1447,7 @@ export function mountPane(page, office, word, host, platform) {
     toggle.setAttribute("aria-expanded", "true");
     toggle.querySelector("use").setAttribute("href", "#icon-chevron-down");
     closeEditor = () => {
-      closeSwap?.();
+      closeSearch?.();
       form.remove();
       delete row.dataset.open;
       toggle.setAttribute("aria-expanded", "false");

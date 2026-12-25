@@ -687,7 +687,7 @@ impl<'a> Libraries<'a> {
     /// Let the warm engine go after a quiet spell. Libraries opened in this
     /// process stay, since they belong to its own engine.
     fn release_idle(&self) {
-        self.shells.release_idle();
+        self.shells.release_idle(picker::IDLE);
         let mut open = self.lock();
         if open
             .as_ref()
@@ -896,9 +896,19 @@ fn tls(directory: &Path) -> io::Result<Arc<ServerConfig>> {
     Ok(Arc::new(config))
 }
 
+/// The next connection. One that fails, or a moment without file handles, ends no worker.
+fn accept(listener: &TcpListener) -> TcpStream {
+    loop {
+        match listener.accept() {
+            Ok((socket, _)) => return socket,
+            Err(_) => std::thread::sleep(Duration::from_millis(100)),
+        }
+    }
+}
+
 fn listen(listener: &TcpListener, libraries: &Libraries<'_>, tls: &Arc<ServerConfig>) {
-    while let Ok((socket, _)) = listener.accept() {
-        let _ = connection(socket, PORT, libraries, tls);
+    loop {
+        let _ = connection(accept(listener), PORT, libraries, tls);
     }
 }
 

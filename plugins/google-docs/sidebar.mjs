@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { bibliographyEditor, survey, documentOptions, documentStyle, engineCall, run, TimedOut } from "../word/client.mjs";
+import { bibliographyEditor, survey, documentOptions, documentStyle, engineCall, located, run, TimedOut } from "../word/client.mjs";
 import { NothingAdded, citationValues, pickerSession, addsReference, resultKey, reviewCitations, showPickerActions, watchQuery } from "../word/session.mjs";
 import { googleDocument } from "./gdocs.mjs";
 
@@ -181,8 +181,8 @@ async function listDocument(result) {
       pageInput.value = item.locator;
       const save = element("button", words.save);
       save.onclick = () => perform(async () => {
-        await command("revise", { original, field: original.id, index,
-          locator: pageInput.value.trim() ? { term: item.label, value: pageInput.value.trim() } : null });
+        await command("revise", { original, field: original.id, references: located(original, index,
+          pageInput.value.trim() ? { term: item.label, value: pageInput.value.trim() } : null) });
         query.focus();
       });
       const line = element("div", "");

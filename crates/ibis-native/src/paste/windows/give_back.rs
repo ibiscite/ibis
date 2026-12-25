@@ -5,9 +5,8 @@
 //! is kept: text with its formatting, a picture, files. An app's private
 //! formats belong to its own copy, which ends when Ibis writes.
 
-use super::super::windows_clipboard::{private, put, sequence};
+use super::super::windows_clipboard::{ClipboardMark, private, put};
 use clipboard_win::{EnumFormats, formats, raw};
-use ibis_core::contract::write::ClipboardSettlement;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use winsafe::{self as w, co};
@@ -42,16 +41,16 @@ pub struct Saved(Vec<(u32, Vec<u8>)>);
 
 struct Pasted {
     receipt: u32,
-    /// The clipboard's sequence with the citation.
-    written: u32,
+    /// The clipboard mark with the citation.
+    written: ClipboardMark,
     saved: Option<Saved>,
 }
 
 struct State {
     pasted: Option<Pasted>,
-    /// The sequence of a citation, and the one after Ibis put the person's
+    /// The marks just before and after Ibis put the person's
     /// copy back over it: that is theirs again, though Ibis wrote it.
-    restored: Option<(u32, u32)>,
+    restored: Option<(ClipboardMark, ClipboardMark)>,
 }
 
 pub struct GiveBack(Mutex<State>);
@@ -69,25 +68,27 @@ impl GiveBack {
     /// over a citation still waiting owes what came before that one.
     pub fn take(&self) -> Option<Saved> {
         let mut state = self.0.lock().ok()?;
-        let now = sequence();
-        if let Some(pasted) = state.pasted.as_mut().filter(|pasted| Some(pasted.written) == now) {
+        let now = ClipboardMark::capture();
+        if let Some(pasted) = state.pasted.as_mut().filter(|pasted| pasted.written.same(&now)) {
             return pasted.saved.take();
         }
-        read(state.restored.is_some_and(|(_, back)| Some(back) == now))
+        read(state.restored.as_ref().is_some_and(|(_, back)| back.same(&now)))
     }
 
-    /// The sequence at Return, counted on over Ibis's own giving back: nobody
+    /// The mark at Return, counted on over Ibis's own giving back: nobody
     /// else changed the clipboard then, and the next citation may replace it.
-    pub fn counted_on(&self, pressed: Option<u32>) -> Option<u32> {
-        let restored = self.0.lock().ok().and_then(|state| state.restored);
-        match (pressed, restored) {
-            (Some(pressed), Some((written, back))) if (written..=back).contains(&pressed) => Some(back),
-            _ => pressed,
+    pub fn counted_on(&self, pressed: ClipboardMark) -> ClipboardMark {
+        if let Ok(state) = self.0.lock()
+            && let Some((before, back)) = &state.restored
+            && pressed.same(before)
+        {
+            return back.clone();
         }
+        pressed
     }
 
     /// The citation of `receipt` is on the clipboard, over `saved`.
-    pub fn wrote(&self, receipt: u32, written: u32, saved: Option<Saved>) {
+    pub fn wrote(&self, receipt: u32, written: ClipboardMark, saved: Option<Saved>) {
         if let Ok(mut state) = self.0.lock() {
             state.pasted = Some(Pasted {
                 receipt,
@@ -128,13 +129,9 @@ impl GiveBack {
         let Some(pasted) = state.pasted.take_if(|pasted| pasted.receipt == receipt) else {
             return;
         };
-        let current = sequence().map_or(0, |now| now as isize);
-        let written = pasted.written as isize;
-        let next = ClipboardSettlement::decide((receipt, written), receipt, current, read, pasted.saved.is_some());
-        if next == ClipboardSettlement::GiveBack
-            && let Some(Saved(formats)) = pasted.saved
-        {
-            state.restored = put(owner, pasted.written, &formats).map(|back| (pasted.written, back));
+        // put checks the actual clipboard under the same open as EmptyClipboard.
+        if read && let Some(Saved(formats)) = pasted.saved {
+            state.restored = put(owner, &pasted.written, &formats);
         }
     }
 }
@@ -215,7 +212,7 @@ mod tests {
 
     fn copy(formats: &[(u32, &[u8])]) {
         // Without an owner, as after an app that copied and quit.
-        let _open = Clipboard::new_attempts(20).unwrap();
+        let _open = Clipboard::new_attempts(100).unwrap();
         raw::empty().unwrap();
         for (kind, data) in formats {
             raw::set_without_clear(*kind, data).unwrap();
@@ -228,10 +225,10 @@ mod tests {
 
     /// Cite as the picker does, then settle as if the app read it.
     fn cite(receipt: u32) {
-        cite_since(receipt, sequence());
+        cite_since(receipt, ClipboardMark::pressed());
     }
 
-    fn cite_since(receipt: u32, pressed: Option<u32>) {
+    fn cite_since(receipt: u32, pressed: ClipboardMark) {
         let mut saved = None;
         let content = ClipboardContent {
             text: "(Vale, 2024)",
@@ -247,15 +244,22 @@ mod tests {
             || saved = BACK.take(),
         );
         BACK.wrote(receipt, written.unwrap().unwrap(), saved);
-        assert_eq!(clipboard_win::get_clipboard_string().unwrap(), "(Vale, 2024)");
+        assert_eq!(text_there(), "(Vale, 2024)");
     }
 
     fn settle(receipt: u32, read: bool) {
         BACK.settle(receipt, w::HWND::GetDesktopWindow().ptr() as usize, read);
     }
 
+    fn text_there() -> String {
+        let mut text = Vec::new();
+        let _open = Clipboard::new_attempts(100).unwrap();
+        raw::get_string(&mut text).unwrap();
+        String::from_utf8(text).unwrap()
+    }
+
     fn held(kind: u32) -> Option<Vec<u8>> {
-        let _open = Clipboard::new_attempts(20).unwrap();
+        let _open = Clipboard::new_attempts(100).unwrap();
         let mut data = Vec::new();
         raw::get_vec(kind, &mut data).ok().map(|_| data)
     }
@@ -283,13 +287,13 @@ mod tests {
         cite(2);
         cite(3);
         settle(2, true);
-        assert_eq!(clipboard_win::get_clipboard_string().unwrap(), "(Vale, 2024)");
+        assert_eq!(text_there(), "(Vale, 2024)");
         settle(3, true);
         assert_eq!(held(formats::CF_UNICODETEXT).unwrap(), text);
 
         // It comes back between the next Return and its citation: that one still goes in.
         cite(9);
-        let pressed = sequence();
+        let pressed = ClipboardMark::pressed();
         settle(9, true);
         cite_since(10, pressed);
         settle(10, true);
@@ -309,13 +313,13 @@ mod tests {
         cite(6);
         mine(&[(formats::CF_UNICODETEXT, &utf16("Newer"))]);
         settle(6, true);
-        assert_eq!(clipboard_win::get_clipboard_string().unwrap(), "Newer");
+        assert_eq!(text_there(), "Newer");
 
         // An app that never read its paste keeps the citation, and so do a
         // password, a private format alone and a whole spreadsheet.
         cite(7);
         settle(7, false);
-        assert_eq!(clipboard_win::get_clipboard_string().unwrap(), "(Vale, 2024)");
+        assert_eq!(text_there(), "(Vale, 2024)");
         let never = 0_u32.to_le_bytes();
         let long = utf16(&"x".repeat(TEXT_LIMIT));
         for kinds in [
@@ -333,7 +337,7 @@ mod tests {
             mine(kinds);
             cite(8);
             settle(8, true);
-            assert_eq!(clipboard_win::get_clipboard_string().unwrap(), "(Vale, 2024)");
+            assert_eq!(text_there(), "(Vale, 2024)");
         }
     }
 }
