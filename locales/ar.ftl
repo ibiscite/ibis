@@ -253,7 +253,10 @@ keys-shortcut = الاختصار
 
 picker-native-settings-paste-access = إذن اللصق
 picker-native-settings-give-back = استعد الحافظة بعد اللصق
-picker-native-settings-give-back-description = بعد ثانية من اللصق، يعيد Ibis ما كنت قد نسخته، حين يسمح macOS لـ Ibis بقراءة الحافظة دون أن يسأل. لا تُعاد كلمات المرور، ولا ما يعدّه تطبيقٌ نسخًا خاصًا، ولا النص المنسوخ داخل Ibis. قد يحصل تطبيقٌ بطيء في قراءة اللصق على نسختك السابقة بدلًا منه.
+picker-native-settings-give-back-description = بعد ثانية من اللصق، يعيد Ibis ما كنت قد نسخته{ $platform ->
+        [macos] ، حين يسمح macOS لـ Ibis بقراءة الحافظة دون أن يسأل.
+       *[other] .
+    } لا تُعاد كلمات المرور، ولا ما يعدّه تطبيقٌ نسخًا خاصًا، ولا النص المنسوخ داخل Ibis. قد يحصل تطبيقٌ بطيء في قراءة اللصق على نسختك السابقة بدلًا منه.
 picker-native-settings-give-back-words = الحافظة استعادة سابق السجل مدير clipboard restore
 picker-native-settings-library-description = اختر المكتبة التي يبحث فيها Ibis.
 picker-native-edit-menu = تحرير

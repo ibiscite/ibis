@@ -300,6 +300,7 @@ def open_picker(executable, environment, module, driver, *arguments):
 
 def picker_snapshot(process, automation):
     replies = Queue()
+    patience = 120  # On a computer just started, UI Automation takes its time to load.
 
     def read_replies():
         for line in automation.stdout:
@@ -309,11 +310,12 @@ def picker_snapshot(process, automation):
     Thread(target=read_replies, daemon=True).start()
 
     def read(handle, **options):
+        nonlocal patience
         request = dict(handle=handle, owner=process.pid, **options)
         automation.stdin.write(json.dumps(request) + "\n")
         automation.stdin.flush()
         try:
-            response = replies.get(timeout=25)
+            response, patience = replies.get(timeout=patience), 25
         except Empty:
             raise AssertionError("Ibis UIA helper timed out") from None
         if response is None:

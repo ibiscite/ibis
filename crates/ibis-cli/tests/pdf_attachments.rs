@@ -280,6 +280,8 @@ fn a_citation_key_names_the_one_attachment_that_can_be_read() {
     assert!(stderr.contains("no reference has the key 'nobody'"), "{stderr}");
 }
 
+// Making a link takes special rights on Windows.
+#[cfg(unix)]
 #[test]
 fn a_linked_pdf_is_never_followed() {
     let library = Library::new();

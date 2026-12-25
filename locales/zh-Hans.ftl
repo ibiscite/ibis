@@ -224,7 +224,10 @@ picker-native-panel = Ibis，引用选取器
 keys-shortcut = 快捷键
 picker-native-settings-paste-access = 粘贴权限
 picker-native-settings-give-back = 粘贴后恢复剪贴板
-picker-native-settings-give-back-description = 粘贴一秒后，如果 macOS 允许 Ibis 无需询问即可读取剪贴板，Ibis 会恢复你之前拷贝的内容。密码、应用标记为私密的拷贝以及在 Ibis 中拷贝的文本不会被恢复。读取粘贴内容较慢的应用可能会得到你之前拷贝的内容。
+picker-native-settings-give-back-description = 粘贴一秒后，{ $platform ->
+        [macos] 如果 macOS 允许 Ibis 无需询问即可读取剪贴板，
+       *[other] {""}
+    }Ibis 会恢复你之前拷贝的内容。密码、应用标记为私密的拷贝以及在 Ibis 中拷贝的文本不会被恢复。读取粘贴内容较慢的应用可能会得到你之前拷贝的内容。
 picker-native-settings-give-back-words = 剪贴板 恢复 之前 历史 管理器
 picker-native-settings-library-description = 选择 Ibis 搜索的文献库。
 picker-native-edit-menu = 编辑

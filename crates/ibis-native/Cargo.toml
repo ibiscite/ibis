@@ -54,7 +54,8 @@ windows = { version = "0.62.2", default-features = false, features = ["Win32_Sys
 
 # `forbid` cannot be narrowed by a module allowance. Match the workspace
 # policy, with unsafe allowed only in paste/macos/secure_input.rs, safety.rs,
-# focus/native.rs, site/macos.rs and the Windows BSTR test.
+# paste/windows/give_back.rs, focus/native.rs, site/macos.rs and the Windows
+# BSTR test.
 [lints.rust]
 unsafe_code = "deny"
 

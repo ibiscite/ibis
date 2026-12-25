@@ -195,7 +195,10 @@ app-window-picker = Ibisピッカー
 app-window-settings = Ibisの設定
 picker-native-settings-paste-access = ペーストの許可
 picker-native-settings-give-back = ペースト後にクリップボードを復元
-picker-native-settings-give-back-description = macOSで確認を求めずにクリップボードを読み込める場合、Ibisはペーストの1秒後に元の内容を戻します。パスワード、アプリが非公開にした内容、Ibis内でコピーしたテキストは復元しません。読み込みに時間がかかるアプリでは、以前コピーした内容がペーストされることがあります。
+picker-native-settings-give-back-description = { $platform ->
+        [macos] macOSで確認を求めずにクリップボードを読み込める場合、
+       *[other] {""}
+    }Ibisはペーストの1秒後に元の内容を戻します。パスワード、アプリが非公開にした内容、Ibis内でコピーしたテキストは復元しません。読み込みに時間がかかるアプリでは、以前コピーした内容がペーストされることがあります。
 picker-native-settings-give-back-words = クリップボード 復元 履歴 管理
 picker-native-settings-library-description = Ibisで検索するライブラリを選択します。
 picker-native-edit-menu = 編集

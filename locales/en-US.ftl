@@ -311,7 +311,10 @@ app-window-picker = Ibis Picker
 app-window-settings = Ibis Settings
 picker-native-settings-paste-access = Paste access
 picker-native-settings-give-back = Restore the clipboard after pasting
-picker-native-settings-give-back-description = A second after a paste, Ibis puts back what you had copied, when macOS lets Ibis read the clipboard without asking. Passwords, copies an app marks as private and text copied in Ibis aren’t put back. An app that is slow to read a paste could get your earlier copy instead.
+picker-native-settings-give-back-description = A second after a paste, Ibis puts back what you had copied{ $platform ->
+        [macos] , when macOS lets Ibis read the clipboard without asking.
+       *[other] .
+    } Passwords, copies an app marks as private and text copied in Ibis aren’t put back. An app that is slow to read a paste could get your earlier copy instead.
 picker-native-settings-give-back-words = clipboard restore earlier history manager
 picker-native-settings-library-description = Choose the library Ibis searches.
 settings-library-details-description = What each library holds, and how to fix one Ibis can’t read.
