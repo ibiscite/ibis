@@ -340,11 +340,11 @@ app-open-link-title = Open Link
 # A change an AI app proposes for the library. $title and $label name the reference.
 # Why an addition was refused. $field names a field. $count and $kib are numbers.
 -proposal-ask-again = Ask the app that made it to propose the change again.
--proposal-choose-library = Use `additions` to see open writable libraries, or ask the user to open one.
+-proposal-choose-library = Use `libraries` to see which open libraries can be added to, or ask the user to open one.
 -proposal-edit-input = Revise the proposal and try again.
 refusal-unknown-proposal = No proposal has this id.
     .cli = Run `ibis proposals list` with the same options to find the id.
-    .app = Open Added by AI in Settings to refresh the list.
+    .app = Open Added by AI in the Library window to refresh the list.
 refusal-proposal-unreadable = This proposal’s file can’t be read.
     .cli = { -proposal-ask-again }
     .app = { -proposal-ask-again }
@@ -383,7 +383,7 @@ refusal-key-taken = Another entry now uses this citation key; nothing was writte
 refusal-damaged = Some entry in the file can’t be read, so Ibis leaves the file alone.
     .cli = Check the library for malformed entries.
     .app = Check the library for malformed entries.
-    .agent = Ask the user to check the library for malformed entries.
+    .agent = The libraries tool names the malformed entries and their lines; ask the user to repair them.
 refusal-string-conflict = Both files define the same @string differently, so Ibis doesn’t merge them.
     .cli = Make the two definitions agree, then merge again.
     .app = Make the two definitions agree, then merge again.
@@ -391,7 +391,7 @@ refusal-string-conflict = Both files define the same @string differently, so Ibi
 refusal-repeated = Two entries in the file have this citation key.
     .cli = Give each entry a unique key in the library file.
     .app = Give each entry a unique key in the library file.
-    .agent = Ask the user to give each entry a unique key in the library file.
+    .agent = The libraries tool names the repeated keys and their lines; ask the user to give each entry its own.
 refusal-unreadable = The library file can’t be read as text.
     .cli = Check that the library file is still in place and readable.
     .app = Check that the library file is still in place and readable.
@@ -1692,6 +1692,12 @@ verify-in-library = Found in the library
 verify-online = Found online, outside the library
 verify-not-found = Not found
 verify-not-checked = Not checked
+verify-asked = Looked in: { $sources }
+verify-source-library = the library
+verify-source-doi = DOI registries
+verify-source-crossref = Crossref
+verify-source-openalex = OpenAlex
+verify-source-court-listener = CourtListener
 verify-mismatch = Mismatch
 verify-fix = Fix
 verify-fixed = Fixed
@@ -2348,6 +2354,16 @@ mcp-error-quotation = quotation must be true or false.
 mcp-error-quotation-locator = a quotation needs its page or other locator; ask the person where in the source it is, then send it as locator.
 mcp-error-manuscript-path = Send the manuscript as text with its kind, or as the absolute path of a saved file.
 mcp-error-bib-path = Send the absolute path of a saved .bib file.
+mcp-error-project = No project of this name takes additions. These do: { $names }.
+mcp-error-no-project = No project lets AI apps add to its bibliography. The user can allow it for a project in Ibis Settings.
+mcp-note-empty = The open library holds no references.
+mcp-note-refresh = { $library } changed and couldn’t be read again, so this answer comes from its last good copy. { $reason } Tell the user.
+mcp-note-problems = { $count ->
+    [1] { $library } has 1 problem, so a reference may be missing or incomplete. The libraries tool says which.
+   *[other] { $library } has { $count } problems, so references may be missing or incomplete. The libraries tool lists them.
+}
+mcp-note-repeated-key = More than one entry has the key { $key }. Ibis uses the first, as LaTeX does. Tell the user.
+mcp-note-unknown = Something in a library needs checking. Ask the user to open Check Library in Ibis.
 mcp-error-target = Send only one of { $value }, path (absolute) or library. With none, every open library is checked.
 mcp-error-set = set must be a list of CSL-JSON objects, the records of a reference set.
 mcp-error-item = each item must be an object with a ref from search.
@@ -3941,8 +3957,8 @@ home-local-import = Import Files…
 home-local-back = Back
 home-local-empty = No references here yet
 home-ai-elsewhere = { $count ->
-    [one] One more is in another library. Review it in Settings, under AI Apps.
-   *[other] { $count } more are in other libraries. Review them in Settings, under AI Apps.
+    [one] One more is in another library. Review it in the Library window, under Added by AI.
+   *[other] { $count } more are in other libraries. Review them in the Library window, under Added by AI.
 }
 home-local-no-matches = No matching references
 home-local-clear-filters = Clear Filters
