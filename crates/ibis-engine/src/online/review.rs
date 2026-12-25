@@ -89,6 +89,7 @@ pub struct OpenAccessCheck {
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct OpenAccessResult {
     pub checks: Vec<OpenAccessCheck>,
+    pub not_checked: usize,
     pub unresolved_citations: usize,
 }
 
@@ -306,19 +307,70 @@ fn online(engine: &Engine, service: OnlineService, cancel: &Cancellation) -> Opt
     engine.online_http(cancel).ok().filter(|http| http.allows(service))
 }
 
+// Resume a large review without keeping the titles or names we asked about.
+struct Batch<'a> {
+    settings: &'a std::path::Path,
+    key: String,
+    start: usize,
+    len: usize,
+}
+
+impl<'a> Batch<'a> {
+    fn resume<T>(settings: &'a std::path::Path, kind: &str, target: &CheckScope, rows: &mut [T]) -> Option<Self> {
+        if rows.len() <= MAX_ONLINE {
+            return None;
+        }
+        use sha2::{Digest, Sha256};
+        let key = ibis_core::contract::hex(&Sha256::digest(serde_json::to_vec(&(kind, target)).ok()?));
+        let len = rows.len();
+        let start = status::read(settings)
+            .review_position
+            .get(&key)
+            .map_or(0, |(_, at)| at % len);
+        rows.rotate_left(start);
+        Some(Self {
+            settings,
+            key,
+            start,
+            len,
+        })
+    }
+
+    fn advance(self, count: usize) {
+        status::update(self.settings, |kept| {
+            kept.review_position
+                .insert(self.key, (status::now(), (self.start + count) % self.len));
+        });
+    }
+}
+
 /// Check every DOI and ISBN: format and checksum here, then with doi.org and
 /// Crossref when Crossref is switched on. Suggests tidied DOIs and DOIs for
 /// works that have none only on an exact title and year match.
 pub(crate) fn identifiers(engine: &Engine, request: CheckOnlineRequest, cancel: &Cancellation) -> Answer<Suggestions> {
-    let records = records(engine, request.target, cancel)?;
+    let mut records = records(engine, request.target.clone(), cancel)?;
     let http = online(engine, OnlineService::Crossref, cancel);
     let mut changes = Vec::new();
     let mut issues = Vec::new();
+    let batch = if http.is_some() {
+        Batch::resume(
+            engine.online_permission(cancel)?,
+            "identifiers",
+            &request.target,
+            &mut records,
+        )
+    } else {
+        None
+    };
+    let mut through = 0;
     let mut asked = 0;
     let mut limited = false;
     let (mut not_checked, mut held_back) = (0, 0);
     for record in &records {
         cancel.check()?;
+        if !limited && asked < MAX_ONLINE {
+            through += 1;
+        }
         let fields = record.csl.to_map();
         let issue = |field: &str, value: &str, problem| IdentifierIssue {
             record: key(record),
@@ -328,7 +380,13 @@ pub(crate) fn identifiers(engine: &Engine, request: CheckOnlineRequest, cancel: 
         };
         if let Some(isbns) = text(&fields, "ISBN") {
             for part in isbns.split([',', ';']).map(str::trim).filter(|part| !part.is_empty()) {
-                let valid = isbn13(part).is_some() || part.split_whitespace().all(|each| isbn13(each).is_some());
+                let numbers = part
+                    .strip_suffix(')')
+                    .and_then(|s| s.rsplit_once('('))
+                    .or_else(|| part.strip_suffix(']').and_then(|s| s.rsplit_once('[')))
+                    .map_or(part, |(numbers, _)| numbers.trim());
+                let valid = isbn13(numbers).is_some()
+                    || !numbers.is_empty() && numbers.split_whitespace().all(|each| isbn13(each).is_some());
                 if !valid {
                     issues.push(issue("ISBN", part, IdentifierProblem::InvalidIsbn));
                 }
@@ -391,6 +449,9 @@ pub(crate) fn identifiers(engine: &Engine, request: CheckOnlineRequest, cancel: 
             }
         }
     }
+    if let Some(batch) = batch {
+        batch.advance(through);
+    }
     suggestions(changes, issues, http.is_some(), not_checked, held_back)
 }
 
@@ -415,15 +476,21 @@ fn year(fields: &Map<String, Value>) -> Option<i64> {
 pub(crate) fn names(engine: &Engine, request: CheckOnlineRequest, cancel: &Cancellation) -> Answer<Suggestions> {
     let http = engine.online_http(cancel)?;
     http.require(OnlineService::Orcid)?;
-    let records = records(engine, request.target, cancel)?;
+    let records = records(engine, request.target.clone(), cancel)?;
     let mut changes = Vec::new();
-    let with_authors: Vec<_> = records
+    let mut with_authors: Vec<_> = records
         .iter()
         .filter_map(|record| match (record_doi(record), record.csl.get("author")) {
             (Some(doi), Some(Value::Array(authors))) => Some((record, doi, authors.clone())),
             _ => None,
         })
         .collect();
+    let batch = Batch::resume(
+        engine.online_permission(cancel)?,
+        "names",
+        &request.target,
+        &mut with_authors,
+    );
     let mut not_checked = with_authors.len().saturating_sub(MAX_ONLINE);
     for (record, doi, authors) in with_authors.into_iter().take(MAX_ONLINE) {
         cancel.check()?;
@@ -433,7 +500,7 @@ pub(crate) fn names(engine: &Engine, request: CheckOnlineRequest, cancel: &Cance
         };
         let mut fuller = authors.clone();
         let mut named = Vec::new();
-        for author in &mut fuller {
+        for (index, author) in fuller.iter_mut().enumerate() {
             let Some(family) = author["family"].as_str().map(str::to_owned) else {
                 continue;
             };
@@ -445,6 +512,10 @@ pub(crate) fn names(engine: &Engine, request: CheckOnlineRequest, cancel: &Cance
             if let [(other_given, _)] = matches.as_slice()
                 && other_given.chars().count() > given.chars().count()
                 && initials_of(&given, other_given)
+                && !authors
+                    .iter()
+                    .enumerate()
+                    .any(|(i, other)| i != index && fits(other, &family, other_given))
             {
                 author["given"] = json!(other_given);
                 named.push(format!("{other_given} {family}"));
@@ -459,7 +530,18 @@ pub(crate) fn names(engine: &Engine, request: CheckOnlineRequest, cancel: &Cance
             ));
         }
     }
+    if let Some(batch) = batch {
+        batch.advance(MAX_ONLINE);
+    }
     suggestions(changes, Vec::new(), true, not_checked, 0)
+}
+
+fn fits(author: &Value, family: &str, given: &str) -> bool {
+    use ibis_core::model::strip_markup;
+    author["family"]
+        .as_str()
+        .is_some_and(|name| plain(&strip_markup(name)) == plain(family))
+        && initials_of(&strip_markup(author["given"].as_str().unwrap_or_default()), given)
 }
 
 /// Whether `short` is `full` written with initials, or empty.
@@ -488,21 +570,29 @@ pub(crate) fn open_access(
     let ready = unpaywall_ready(engine, cancel)?;
     let (dois, unresolved_citations) = inputs(engine, request.target, Kind::Doi, cancel)?;
     let checks = open_access_checks(engine, ready, dois, cancel)?;
-    let text = lines(
+    let mut text = lines(
         checks.iter().map(open_access_line),
         "No DOIs to check.",
         unresolved_citations,
     );
-    let findings = checks
+    let not_checked = checks
         .iter()
-        .any(|check| check.status == OpenAccessStatus::CouldNotCheck);
+        .filter(|check| check.status == OpenAccessStatus::CouldNotCheck)
+        .count();
+    if not_checked > 0
+        && let Some(note) = crate::catalogue::counted("review-not-checked", &[], &[("count", not_checked)])
+    {
+        text.push('\n');
+        text.push_str(&note);
+    }
     answer(
         OpenAccessResult {
             checks,
+            not_checked,
             unresolved_citations,
         },
         text,
-        findings || unresolved_citations > 0,
+        not_checked > 0 || unresolved_citations > 0,
     )
 }
 
@@ -538,7 +628,8 @@ pub(crate) fn open_access_checks(
     let settings = engine.online_permission(cancel)?;
     let kept = status::read(settings);
     let mut checks = Vec::new();
-    for doi in dois.into_iter().take(MAX_ONLINE) {
+    let mut asked = 0;
+    for doi in dois {
         cancel.check()?;
         let cached = kept
             .dois
@@ -554,7 +645,16 @@ pub(crate) fn open_access_checks(
                 open_access: entry.open_access.clone(),
                 doi,
             },
-            None => lookup_unpaywall::check(&ready.http, &ready.email, doi),
+            // Keep one result per input for the PDF download plan.
+            None if asked == MAX_ONLINE => OpenAccessCheck {
+                doi,
+                status: OpenAccessStatus::CouldNotCheck,
+                open_access: None,
+            },
+            None => {
+                asked += 1;
+                lookup_unpaywall::check(&ready.http, &ready.email, doi)
+            }
         };
         checks.push(check);
     }
@@ -565,6 +665,9 @@ pub(crate) fn open_access_checks(
             .filter(|check| check.status != OpenAccessStatus::CouldNotCheck)
         {
             let entry = kept.dois.entry(check.doi.to_lowercase()).or_default();
+            if status::fresh(entry.open_access_checked, status::DOI_TTL) {
+                continue;
+            }
             entry.open_access_checked = Some(checked);
             entry.open_access.clone_from(&check.open_access);
         }
@@ -599,6 +702,11 @@ mod tests {
 
     #[test]
     fn initials_match_only_the_names_they_abbreviate() {
+        assert!(fits(
+            &json!({"family":"<i>林</i>","given":"<span class=\"nocase\">明</span>"}),
+            "林",
+            "明 华"
+        ));
         assert!(initials_of("A.", "Ada"));
         assert!(initials_of("A. B.", "Ada Bea"));
         assert!(initials_of("", "Ada"));

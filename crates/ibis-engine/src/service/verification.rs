@@ -1279,7 +1279,10 @@ fn reference(text: &str) -> Option<Evidence<'_>> {
     // An unnumbered line must look like a bibliographic entry (the year closes
     // a date or author statement, then a title starts).
     let title = tail.strip_prefix(").").or_else(|| tail.strip_prefix(". "))?.trim();
-    let (title, rest) = title.split_once(". ").unwrap_or((title, ""));
+    let (title, rest) = title
+        .match_indices(". ")
+        .find(|(at, _)| !title[..*at].ends_with(" v") && !title[*at..].starts_with(". §"))
+        .map_or((title, ""), |(at, _)| (&title[..at], &title[at + 2..]));
     let title = title.trim_matches(['"', '“', '”', '*', '.']);
     if title.is_empty()
         || ["http:", "https:", "doi:"]

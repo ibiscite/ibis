@@ -50,7 +50,11 @@ fn read(http: &Http, name: &str) -> Result<Value, EngineError> {
         "https://api.github.com/repos/",
         &[owner, repo, "releases", "latest"],
     )?;
-    let release = metadata(http, &release, "application/vnd.github+json").ok();
+    let release = match metadata(http, &release, "application/vnd.github+json") {
+        Ok(release) => Some(release),
+        Err(error) if error.code == ErrorCode::NotFound => None,
+        Err(error) => return Err(error),
+    };
     let owner = text(&repository["owner"]["login"])
         .and_then(|login| endpoint(http, "https://api.github.com/users/", &[&login]).ok())
         .and_then(|url| metadata(http, &url, "application/vnd.github+json").ok());

@@ -1612,3 +1612,71 @@ fn an_import_never_goes_to_a_library_opened_after_its_review() {
         (before, unread)
     );
 }
+
+#[test]
+fn hidden_fields_stay_in_the_draft_only() {
+    let mut form = form(Some(draft(&[
+        ("title", "Invented Atlas"),
+        ("issue", "4"),
+        ("page", "11-19"),
+        ("container-title", "Invented Letters"),
+    ])));
+    form.item_type = "book".into();
+    let (saved, _) = fields::checked(&mut form, Words(Language::English)).unwrap();
+    for id in ["issue", "page", "container-title"] {
+        assert!(!saved.contains_key(id), "{id}");
+    }
+    assert!(form.fields.iter().any(|f| f.id == "issue" && f.value == "4"));
+}
+
+#[test]
+fn a_reused_key_shows_one_ai_review_in_this_library() {
+    let original = "@book{reeds, title={Invented Reeds}}\n";
+    let mut page = Page::new(original);
+    page.settings(json!({"ai_access":{"apps":{"codex":{"add":true}}}}));
+    let stop = crate::Cancellation::default();
+    let add = || {
+        let settings = &page.work.settings;
+        let request = crate::write::AddReference::Library {
+            library: None,
+            identifier: None,
+            fields: json!({"type":"book","title":"Invented Harbour","issued":{"date-parts":[[2024]]}})
+                .as_object()
+                .unwrap()
+                .clone(),
+        };
+        let proposal = page
+            .work
+            .engine
+            .add_from_ai(settings, Some("codex"), "Invented", request, &stop)
+            .unwrap();
+        if !page.text().contains("Invented Harbour") {
+            page.work
+                .engine
+                .review_ai_addition(
+                    settings,
+                    AiAdditionDecision::Add {
+                        id: proposal.id.clone(),
+                    },
+                    &stop,
+                )
+                .unwrap();
+        }
+        proposal.id
+    };
+    let old = add();
+    std::fs::write(page.path("library.bib"), original).unwrap();
+    let latest = add();
+    assert_ne!(old, latest);
+    page.overview();
+    let added = page.read(HomeLibraryQuery {
+        list: Some(HomeLibraryListId::AddedByAi {}),
+        ..Default::default()
+    });
+    assert_eq!(added.rows.len(), 1);
+    assert_eq!(added.note, None);
+    assert_eq!(added.rows[0].to_review.as_ref().unwrap().id, latest);
+    if let Some(AiAdditionDecision::KeepAll { ids }) = added.keep_all {
+        assert_eq!(ids, [latest]);
+    }
+}

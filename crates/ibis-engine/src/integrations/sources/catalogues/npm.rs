@@ -53,11 +53,17 @@ fn project(json: &Value, name: &str) -> Result<Value, EngineError> {
         "license",
         text(&json["license"]).or_else(|| text(&json["license"]["type"])),
     );
-    let authors: Vec<Value> = std::iter::once(&json["author"])
+    let mut seen = std::collections::HashSet::new();
+    let mut authors = Vec::new();
+    for author in std::iter::once(&json["author"])
         .chain(array(&json["contributors"]))
         .filter(|entry| !entry.is_null())
         .filter_map(npm_person)
-        .collect();
+    {
+        if seen.insert(author.clone()) {
+            authors.push(author);
+        }
+    }
     if !authors.is_empty() {
         record["author"] = json!(authors);
     }
@@ -67,6 +73,18 @@ fn project(json: &Value, name: &str) -> Result<Value, EngineError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn npm_contributors_do_not_repeat_the_author() {
+        let package = json!({"name":"dunes","author":{"name":"Mira Aster"},
+            "contributors":["Tomas Vale","Mira Aster <mira@example.org>"]});
+        assert_eq!(
+            project(&package, "dunes").unwrap()["author"],
+            json!([
+                {"family":"Aster","given":"Mira"}, {"family":"Vale","given":"Tomas"}
+            ])
+        );
+    }
 
     #[test]
     fn reads_npm() {

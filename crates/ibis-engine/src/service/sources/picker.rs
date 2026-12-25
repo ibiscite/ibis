@@ -417,20 +417,15 @@ impl Cache {
         // A picker may accept a result well after another relay finished a
         // newer read. Guard each selection independently.
         let mut latest = self.latest.recover_lock();
-        let old = if let Some(index) = latest.iter().position(|current| current.key == next.key) {
+        if let Some(index) = latest.iter().position(|current| current.key == next.key) {
             if !latest[index].restored && latest[index].at > at {
                 return;
             }
-            Some(latest.remove(index))
-        } else {
-            None
-        };
+            latest.remove(index);
+        }
         latest.insert(0, next.clone());
         latest.truncate(PUBLICATIONS);
         drop(latest);
-        if old.is_some_and(|old| old.same_copy(&next)) {
-            return;
-        }
         let cache = self.clone();
         let _ = std::thread::Builder::new()
             .name("ibis-save-zotero".into())
@@ -463,10 +458,24 @@ impl Publication {
             libraries: self.state.libraries.values().cloned().collect(),
             snapshot: self.state.index.snapshot().clone(),
         };
-        if let Ok(bytes) = serde_json::to_vec(&saved)
-            && bytes.len() as u64 <= MAX_BYTES
-            && let Ok(file) = ibis_os::atomic_file::AtomicFile::new(&self.key.settings.with_file_name(FILE), &bytes)
+        // All library choices share one file. It may now hold another choice.
+        let path = self.key.settings.with_file_name(FILE);
+        let Ok(bytes) = serde_json::to_vec(&saved) else { return };
+        if bytes.len() as u64 > MAX_BYTES {
+            return;
+        }
+        if std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() == bytes.len() as u64)
+            && let Ok(mut file) = std::fs::File::open(&path)
         {
+            let mut buffer = [0; 8192];
+            if bytes.chunks(buffer.len()).all(|chunk| {
+                let part = &mut buffer[..chunk.len()];
+                file.read_exact(part).is_ok() && part == chunk
+            }) {
+                return;
+            }
+        }
+        if let Ok(file) = ibis_os::atomic_file::AtomicFile::new(&path, &bytes) {
             let _ = file.replace();
         }
     }
@@ -604,6 +613,17 @@ fn a_saved_picker_snapshot_is_searchable_before_refresh_and_bound_to_its_profile
             .len(),
         1
     );
+    // Another selection replaced the file while this one stayed in memory.
+    let mut saved: Saved = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    saved.libraries[0].zotero = Some(Library::Group(7));
+    std::fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
+    assert!(Publication::load(&first, &publication.key).is_none());
+    cache.remember(&first, Instant::now());
+    let until = Instant::now() + std::time::Duration::from_secs(3);
+    while Publication::load(&first, &publication.key).is_none() {
+        assert!(Instant::now() < until, "the selected library was not saved again");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     let mut other = Engine::with_zotero_profile(1, b"other")
         .unwrap()
         .with_online_settings(settings.clone());

@@ -81,6 +81,9 @@ pub struct CheckRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ExportRequest {
+    /// Citation language for a formatted bibliography.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_locale: Option<String>,
     /// The manuscript: Markdown, Quarto, R Markdown, LaTeX, Typst, Word or OpenDocument.
     pub document: PathBuf,
     /// A record export from `outputs` or a CSL bibliography. `csl-json` writes a reference set.
@@ -1179,7 +1182,7 @@ impl Engine {
                 scanned.found().into_iter().map(|found| &found.item.library),
             )
         });
-        let records = self.render_references(&scanned, output, cancel)?;
+        let records = self.render_references(&scanned, output, request.output_locale.clone(), cancel)?;
         let mut written = false;
         if let Some(destination) = &request.destination
             && let Some(records) = &records.value
@@ -1205,6 +1208,7 @@ impl Engine {
         &self,
         scanned: &Scanned,
         output: OutputSpec,
+        output_locale: Option<String>,
         cancel: &Cancellation,
     ) -> Result<health::Checked<Option<CitationResult>>, EngineError> {
         let found = scanned.found();
@@ -1247,7 +1251,7 @@ impl Engine {
                     },
                     output,
                     keep_order: true,
-                    output_locale: None,
+                    output_locale,
                     input_language: None,
                 },
                 true,

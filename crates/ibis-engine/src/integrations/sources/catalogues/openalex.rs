@@ -91,6 +91,17 @@ pub(super) fn id(text: &str) -> Option<&str> {
     (!digits.is_empty() && digits.len() <= 12 && digits.bytes().all(|byte| byte.is_ascii_digit())).then_some(digits)
 }
 
+/// The work OpenAlex has under this DOI.
+pub(super) fn by_doi(http: &Http, doi: &str) -> Result<Value, EngineError> {
+    let mut endpoint = http.endpoint("https://api.openalex.org/works/https://doi.org/")?;
+    doi_path(&mut endpoint, doi)?;
+    let work = metadata(http, &endpoint, JSON)?;
+    if work["doi"].as_str().and_then(public_doi).as_deref() != Some(doi) {
+        return Err(not_found());
+    }
+    project(&work).map(|(record, _)| record)
+}
+
 /// The work with this OpenAlex ID's digits.
 pub(super) fn by_id(http: &Http, digits: &str) -> Result<(Value, Option<String>), EngineError> {
     let mut endpoint = http.endpoint("https://api.openalex.org/works/")?;

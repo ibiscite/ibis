@@ -293,6 +293,7 @@ pub(crate) fn perform(
             let output = format(style.as_deref(), true, saved)?;
             let exported = engine.export_document(
                 &ExportRequest {
+                    output_locale: saved.portable.citation_locale.clone(),
                     document: local_path(path)?,
                     output,
                     destination: None,

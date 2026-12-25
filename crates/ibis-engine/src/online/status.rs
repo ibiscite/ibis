@@ -54,6 +54,8 @@ pub(crate) struct Status {
     pub dois: BTreeMap<String, DoiStatus>,
     #[serde(default)]
     pub links: BTreeMap<String, LinkRecord>,
+    #[serde(default)]
+    pub review_position: BTreeMap<String, (u64, usize)>,
 }
 
 pub(crate) fn now() -> u64 {
@@ -116,6 +118,7 @@ pub(crate) fn update(settings: &Path, change: impl FnOnce(&mut Status)) {
         entry.retraction_checked.max(entry.open_access_checked)
     });
     trim(&mut status.links, |entry| entry.checked);
+    trim(&mut status.review_position, |entry| Some(entry.0));
     if let Ok(bytes) = serde_json::to_vec(&status)
         && let Ok(atomic) = ibis_os::atomic_file::AtomicFile::new(&file, &bytes)
         && atomic.replace().is_ok()

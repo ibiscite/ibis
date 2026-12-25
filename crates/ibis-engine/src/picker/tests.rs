@@ -4081,6 +4081,16 @@ fn zoteros_retraction_mark_flags_a_row_offline_and_crossref_wins() {
     let (flag, page) = super::flag(Some(&kept), &record, true, Language::English).unwrap();
     assert!(flag.line.starts_with("Crossref"));
     assert_eq!(page.as_deref(), Some("https://doi.org/10.5555/notice"));
+    kept.dois
+        .get_mut("10.5555/invented.1")
+        .unwrap()
+        .updates
+        .push(WorkUpdate {
+            kind: UpdateKind::Reinstated,
+            is_notice: false,
+            related_doi: None,
+        });
+    assert!(super::flag(Some(&kept), &record, false, Language::English).is_none());
 }
 
 #[test]
@@ -5105,4 +5115,24 @@ fn a_search_before_the_words_in_pdfs_runs_again_with_them() {
             assert_eq!(state.screen.sections[0].rows.len(), 1, "{query}");
         }
     }
+}
+
+#[test]
+fn a_bare_record_id_is_not_a_citation_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("books.json");
+    std::fs::write(&path, r#"[{"id":"SYNTH567","type":"book","title":"Invented Atlas"}]"#).unwrap();
+    let engine = Engine::new().unwrap().without_file_watches();
+    let cancel = Cancellation::default();
+    engine.open_file_id(&path, &cancel).unwrap();
+    let found = search(
+        &engine,
+        "Atlas",
+        &[],
+        Language::English,
+        SearchPresentation::default(),
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(found.sections[0].rows[0].citation_key, None);
 }

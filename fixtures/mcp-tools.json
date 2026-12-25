@@ -2043,12 +2043,16 @@
             "checks": {
               "type": "array"
             },
+            "not_checked": {
+              "type": "integer"
+            },
             "unresolved_citations": {
               "type": "integer"
             }
           },
           "required": [
             "checks",
+            "not_checked",
             "unresolved_citations"
           ]
         },

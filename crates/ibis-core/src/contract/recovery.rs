@@ -264,6 +264,7 @@ impl EngineError {
                     R::ReviewSettings
                 }
                 ErrorReason::OnlineNotFound
+                | ErrorReason::OnlineDoiRegistry
                 | ErrorReason::OnlineInput
                 | ErrorReason::OnlinePath
                 | ErrorReason::OnlineBib

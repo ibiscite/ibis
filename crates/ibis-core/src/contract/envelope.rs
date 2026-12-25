@@ -220,6 +220,7 @@ pub enum ErrorReason {
     /// The online service is limiting requests for now.
     OnlineLimited,
     OnlineNotFound,
+    OnlineDoiRegistry,
     OnlineInput,
     /// The text looks like the path of a file, and a path never goes online.
     OnlinePath,

@@ -43,6 +43,7 @@ proptest! {
         engine.open_file(&fixture.library, &cancel).unwrap();
         engine.export_document(
             &crate::ExportRequest {
+                output_locale: None,
                 document: path.into(),
                 output: ibis_core::contract::OutputSpec::Key { syntax: "csv".into(), command: None },
                 destination: Some(destination.clone().into()),

@@ -345,6 +345,14 @@ pub(crate) fn zotero_item(fields: &CitableFields, arxiv: Option<&str>) -> Value 
         Some("legal_case") => "case",
         Some("legislation") => "statute",
         Some("bill") => "bill",
+        Some("software") => "computerProgram",
+        Some("dataset") => "dataset",
+        Some("patent") => "patent",
+        Some("speech") => "presentation",
+        Some("map") => "map",
+        Some("graphic") => "artwork",
+        Some("interview") => "interview",
+        Some("entry-encyclopedia") => "encyclopediaArticle",
         _ => "document",
     };
     let mut item = json!({"itemType": item_type});
@@ -438,10 +446,21 @@ pub(crate) fn zotero_item(fields: &CitableFields, arxiv: Option<&str>) -> Value 
                     if let Some(literal) = &name.literal {
                         Some(json!({"creatorType": native, "lastName": literal, "fieldMode": 1}))
                     } else if name.family.is_some() || name.given.is_some() {
-                        Some(
-                            json!({"creatorType": native, "firstName": name.given.as_deref().unwrap_or(""),
-                    "lastName": name.family.as_deref().unwrap_or("")}),
-                        )
+                        let join = |parts: [Option<&str>; 2]| {
+                            parts
+                                .into_iter()
+                                .flatten()
+                                .filter(|s| !s.is_empty())
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        };
+                        let last = join([name.non_dropping.as_deref(), name.family.as_deref()]);
+                        let mut first = join([name.given.as_deref(), name.dropping.as_deref()]);
+                        if let Some(suffix) = &name.suffix {
+                            first.push_str(", ");
+                            first.push_str(suffix);
+                        }
+                        Some(json!({"creatorType":native,"firstName":first,"lastName":last}))
                     } else {
                         None
                     }
@@ -460,13 +479,37 @@ fn extra_line(field: &str, value: &str) -> String {
 }
 
 fn date_text(date: &Value) -> Option<String> {
-    if let Some(parts) = date.pointer("/date-parts/0").and_then(Value::as_array) {
-        let mut parts = parts.iter().filter_map(Value::as_i64);
-        let mut date = format!("{:04}", parts.next()?);
-        for part in parts.take(2) {
-            date.push_str(&format!("-{part:02}"));
+    if let Some(ends) = date.get("date-parts").and_then(Value::as_array) {
+        let mut text = String::new();
+        if date["circa"] == true {
+            text.push_str("ca. ");
         }
-        Some(date)
+        if let Some(season) = field_text(date.get("season")) {
+            text.push_str(match season.as_str() {
+                "1" => "Spring",
+                "2" => "Summer",
+                "3" => "Autumn",
+                "4" => "Winter",
+                other => other,
+            });
+            text.push(' ');
+        }
+        for (index, end) in ends.iter().enumerate() {
+            let mut parts = end.as_array()?.iter().filter_map(Value::as_i64);
+            let year = match parts.next() {
+                Some(year) => year,
+                None if index > 0 => break,
+                None => return None,
+            };
+            if index > 0 {
+                text.push('/');
+            }
+            text.push_str(&format!("{year:04}"));
+            for part in parts.take(2) {
+                text.push_str(&format!("-{part:02}"));
+            }
+        }
+        (!ends.is_empty()).then_some(text)
     } else {
         date.get("literal")
             .or_else(|| date.get("raw"))

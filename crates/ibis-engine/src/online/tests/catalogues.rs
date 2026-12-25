@@ -45,6 +45,11 @@ fn catalogue_lookup_only_sends_the_canonical_identifier() {
         ),
         ("ISRCTN 12345678", "DOI", "10.1186/isrctn12345678"),
         ("PMC7123456", "PMCID", "PMC7123456"),
+        (
+            "https://pmc.ncbi.nlm.nih.gov/articles/PMC7123456/pdf/private.pdf",
+            "PMCID",
+            "PMC7123456",
+        ),
         ("FR Doc. 2025-12345", "title", "Invented signal rule"),
     ] {
         let result = engine
@@ -65,7 +70,7 @@ fn catalogue_lookup_only_sends_the_canonical_identifier() {
     );
     assert_eq!(wrong.unwrap_err().reason, Some(ErrorReason::OnlineNotFound));
     let requests = server.requests.lock().unwrap();
-    assert_eq!(requests.len(), 5);
+    assert_eq!(requests.len(), 6);
     assert!(requests.iter().all(|request| !request.line.contains("private")));
 }
 

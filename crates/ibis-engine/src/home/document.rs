@@ -409,6 +409,7 @@ impl Work {
             .engine
             .export_document(
                 &ExportRequest {
+                    output_locale: saved.portable.citation_locale.clone(),
                     document: document.path.clone().into(),
                     output,
                     destination: (!list).then(|| self.destination(&destination)).transpose()?,

@@ -1710,6 +1710,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case onlineActionsOff = "online-actions-off"
     case onlineService = "online-service"
     case onlineNotFound = "online-not-found"
+    case onlineDoiRegistry = "online-doi-registry"
     case onlineInput = "online-input"
     case onlinePdf = "online-pdf"
     case onlineZotero = "online-zotero"
