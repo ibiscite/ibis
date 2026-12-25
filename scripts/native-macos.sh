@@ -207,8 +207,12 @@ if [[ "$mode" == test ]]; then
   }
   snapshot_preferences > "$test_snapshot/before"
   test_status=0
-  python3 scripts/native-macos-watchdog.py "$hang_log" \
-      swift test --package-path "$package" --jobs 3 "${link_sdk[@]}" "$@" || test_status=$?
+  swift build --build-tests --package-path "$package" --jobs 3 "${link_sdk[@]}"
+  # These tests open Ibis's own windows, which take the keyboard from a try that is typing into another
+  # app. They wait for the lock of native_check.py, at most half an hour.
+  /usr/bin/lockf -k -t 1800 "$("${PYTHON:-python3}" -c 'import tempfile; print(tempfile.gettempdir())')/ibis-try-$(id -u).lock" \
+    python3 scripts/native-macos-watchdog.py "$hang_log" \
+      swift test --skip-build --package-path "$package" --jobs 3 "${link_sdk[@]}" "$@" || test_status=$?
   snapshot_preferences > "$test_snapshot/after"
   if ! cmp -s "$test_snapshot/before" "$test_snapshot/after"; then
     echo "Native Mac tests changed preferences in the real home directory." >&2
