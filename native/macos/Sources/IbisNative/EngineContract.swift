@@ -1770,6 +1770,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case rejectedRecord = "rejected-record"
     case noAttachmentText = "no-attachment-text"
     case noPdfText = "no-pdf-text"
+    case noPdfReader = "no-pdf-reader"
     case attachmentOutsideLibrary = "attachment-outside-library"
     case noSuchPages = "no-such-pages"
     case quoteNotFound = "quote-not-found"

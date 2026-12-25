@@ -680,6 +680,8 @@ enum Pass {
     /// Every term as typed, in keys, titles, names, years, identifiers, tags
     /// and journals; also every exact citation key.
     Exact,
+    /// The same fields, with a word in its plural or singular: no misspelling.
+    Plural,
     /// The same fields, with one typo in one term.
     Typo,
     /// The same fields, with one typo in each of two or more terms.
@@ -943,10 +945,11 @@ fn rank<'r>(
             if i % STOP_CHECK_INTERVAL == 0 && stop() {
                 return None;
             }
-            if let Some((bit, weight)) = best_typo(term, texts, n, &mut word, stop)? {
+            if let Some((bit, weight, edits)) = best_typo(term, texts, n, &mut word, stop)? {
                 found[n] = true;
                 let score = weighted_score(score, weight * packed.rarity(t, docs.len()) / 16, term.count);
-                candidates.push(build_candidate(n, Pass::Typo, score, matched | 1 << bit));
+                let pass = if edits == 0 { Pass::Plural } else { Pass::Typo };
+                candidates.push(build_candidate(n, pass, score, matched | 1 << bit));
             }
         }
     }
@@ -961,6 +964,7 @@ fn rank<'r>(
     if typos && guessed.len() > 1 {
         let exact: Vec<usize> = all.iter().copied().filter(|t| !guessed.contains(t)).collect();
         let mut records = matching(&query, docs, texts, &exact, false, allowed, &found, &mut packed, stop)?;
+        let mut misspelled = BTreeSet::new();
         for &t in &guessed {
             let term = &query.terms[t];
             let rarity = packed.rarity(t, docs.len());
@@ -973,7 +977,10 @@ fn rank<'r>(
                 let (n, score, matched) = records[i];
                 let (weight, bit) = if scores[n] != 0 {
                     unpack(scores[n])
-                } else if let Some((bit, weight)) = best_typo(term, texts, n, &mut word, stop)? {
+                } else if let Some((bit, weight, edits)) = best_typo(term, texts, n, &mut word, stop)? {
+                    if edits > 0 {
+                        misspelled.insert(n);
+                    }
                     (weight, bit)
                 } else {
                     continue;
@@ -989,7 +996,12 @@ fn rank<'r>(
         }
         for (n, score, matched) in records {
             found[n] = true;
-            candidates.push(build_candidate(n, Pass::Typos, score, matched));
+            let pass = if misspelled.contains(&n) {
+                Pass::Typos
+            } else {
+                Pass::Plural
+            };
+            candidates.push(build_candidate(n, pass, score, matched));
         }
     }
 
@@ -1624,26 +1636,33 @@ fn rate(term: &Term, texts: &Texts, n: usize, secondary: bool, bytes: &[u8], at:
     pack((field.weight() + 5 * u32::from(surname)) * tier, bit)
 }
 
-/// The best field and weight of a misspelling of one term.
+/// The best field and weight of a misspelling of one term, and its edits:
+/// none for a plural or singular.
 fn best_typo(
     term: &Term,
     texts: &Texts,
     n: usize,
     word: &mut Vec<char>,
     stop: &dyn Fn() -> bool,
-) -> Option<Option<(usize, u32)>> {
+) -> Option<Option<(usize, u32, u8)>> {
     let mut best = None;
     for (bit, field) in MatchField::ALL[..METADATA].iter().enumerate() {
         if term.fields & TYPO_FIELDS & field.bit() != 0
             && let Some(edits) = typo_in(texts.field(n, bit), term, word, stop)?
         {
             let weight = field.weight() * (3 - u32::from(edits));
-            if best.is_none_or(|(_, previous)| weight >= previous) {
-                best = Some((bit, weight));
+            if best.is_none_or(|(_, previous, _)| weight >= previous) {
+                best = Some((bit, weight, edits));
             }
         }
     }
     Some(best)
+}
+
+/// Whether one word is the other's plain English plural.
+fn plural(a: &str, b: &str) -> bool {
+    let (one, many) = if a.len() < b.len() { (a, b) } else { (b, a) };
+    one.len() > 3 && (many.strip_prefix(one)).is_some_and(|ending| matches!(ending, "s" | "es"))
 }
 
 /// Compare words starting with the same letter. The first letter constraint
@@ -1663,6 +1682,9 @@ fn typo_in(text: &str, term: &Term, word: &mut Vec<char>, stop: &dyn Fn() -> boo
             continue;
         }
         let end = memchr::memchr(b' ', &bytes[at..]).map_or(bytes.len(), |end| at + end);
+        if plural(&term.text, &text[at..end]) {
+            return Some(Some(0));
+        }
         let distance = if ascii && bytes[at..end.min(at + reach)].is_ascii() {
             edit_distance(term.text.as_bytes(), &bytes[at..end.min(at + reach)], prefix, limit)
         } else {

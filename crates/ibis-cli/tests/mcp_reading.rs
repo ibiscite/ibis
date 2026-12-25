@@ -401,3 +401,47 @@ fn attachment_file_sends_the_file_itself_only_with_permission() {
         "invalid-attachment-text"
     );
 }
+
+#[test]
+#[cfg(unix)]
+fn a_missing_pdf_part_is_named_and_no_attachment_counts_as_a_reference() {
+    use std::os::unix::fs::PermissionsExt;
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    std::fs::write(root.join("atlas.pdf"), b"%PDF-1.7\n").unwrap();
+    let library = root.join("refs.bib");
+    std::fs::write(&library, "@book{atlas2026, title={Invented atlas}, file={atlas.pdf}}").unwrap();
+    let program = root.join("invented-ibis");
+    std::fs::write(
+        &program,
+        "#!/bin/sh\ncat >/dev/null\nprintf '{\"refused\":\"unavailable\"}'\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let engine = Engine::new()
+        .unwrap()
+        .without_file_watches()
+        .with_pdf_reader(ibis_sources::pdf::PdfReader::new(program));
+    engine
+        .dispatch(
+            Method::Libraries,
+            &json!({"action":"open-file", "path":library}),
+            &Cancellation::default(),
+        )
+        .unwrap();
+    let chosen = json!([engine.libraries().unwrap().libraries[0].id]);
+    let mut session = mcp::Session::default().with_formats(settings(root, chosen));
+    let listed = call(&engine, &mut session, "libraries", json!({}));
+    assert_eq!(
+        listed["result"]["structuredContent"]["libraries"][0]["references"], 1,
+        "{listed}"
+    );
+    let outlined = call(&engine, &mut session, "attachments", json!({"ref":"atlas2026"}));
+    let attachment = &outlined["result"]["structuredContent"]["attachments"][0];
+    assert_eq!(attachment["text"], "no-reader", "{outlined}");
+    let refused = call(&engine, &mut session, "read", json!({"attachment":attachment["id"]}));
+    assert!(
+        refused.to_string().contains("lacks the part that reads PDFs"),
+        "{refused}"
+    );
+}
