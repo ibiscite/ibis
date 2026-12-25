@@ -271,7 +271,10 @@ jobs:
     needs: [scope, test, mac]
     if: always()
     runs-on: ubuntu-26.04
-    timeout-minutes: 2
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - name: Require every job to pass
         env:
@@ -288,3 +291,23 @@ jobs:
             echo "::error::A draft runs only the Rust checks. The rest runs when it is ready for review."
             exit 1
           fi
+      # Another change can go in while these checks run, and break the build together with this one.
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: See whether main moved
+        id: main
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/meets-main.sh ${{ github.event.pull_request.number }}
+      - if: steps.main.outputs.build == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: quick
+          save-if: false
+      - name: Build it with main as it is now
+        if: steps.main.outputs.build == 'true'
+        run: cargo check --locked --workspace --all-targets

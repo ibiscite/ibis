@@ -25,6 +25,7 @@ Keep out what is not needed for it: a second fault found on the way becomes its 
    fails, read its one line, never the log:
    `gh api repos/ibiscite/ibis/commits/SHA/check-runs --jq '.check_runs[] | select(.conclusion == "failure") | .id'`,
    then `gh api repos/ibiscite/ibis/check-runs/ID/annotations --jq '.[].message'`.
+   If Checks says that it doesn't build with main as it is now, merge main in and repair it there.
 8. **Close it**: delete the line in TODO.md, the branch, the worktree and old notes that are
    no longer true. The next change starts in a fresh conversation.
 
