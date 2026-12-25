@@ -131,6 +131,9 @@ pub struct PickerSession {
     selected: Option<String>,
     /// The words that found the rows of the last search.
     searched: Option<String>,
+    /// What the last search still lacked of the words inside PDFs, until something
+    /// is done with its rows.
+    early: Option<bool>,
     /// The references in the search. Each keeps the row the person moved to while they
     /// type around its words, or go on to another. The last one is being typed.
     typed: Vec<Typed>,
@@ -1084,6 +1087,7 @@ impl PickerSession {
     }
 
     pub(super) fn observe_input(&mut self, intent: &PickerIntent) {
+        self.early = self.early.filter(|_| intent.is_passive());
         if !intent.is_passive()
             && !matches!(
                 intent,
@@ -1548,6 +1552,26 @@ impl PickerSession {
         self.state(engine)
     }
 
+    /// The search again, if it came before the words inside PDFs and they are there now.
+    /// Rows somebody already uses stay, and so does a screen they do not change.
+    pub(super) fn search_late(&mut self, engine: &Engine) -> Option<PickerState> {
+        let due = self.early.is_some()
+            && !self.practice
+            && self.palette_input().is_none()
+            && !self.online.has_lookup()
+            && self.early != engine.words_unread(self.wake.clone());
+        if !due {
+            return None;
+        }
+        let before: Vec<_> = self.rows().cloned().collect();
+        self.search(engine).ok()?;
+        if self.rows().eq(&before) {
+            return None;
+        }
+        self.suggestion_card = None;
+        Some(self.state(engine))
+    }
+
     fn search(&mut self, engine: &Engine) -> Result<(), EngineError> {
         if self.palette_input().is_some() {
             return Ok(());
@@ -1570,6 +1594,10 @@ impl PickerSession {
             document: self.opening.history_document.as_ref().map(|doc| doc.identity.as_str()),
             shelf: &shelf,
         };
+        // Asked first: words that arrive during the search are looked at again.
+        let early = (!self.query.trim().is_empty())
+            .then(|| engine.words_unread(self.wake.clone()))
+            .flatten();
         let mut found = search(
             engine,
             self.settled_query(),
@@ -1600,6 +1628,7 @@ impl PickerSession {
             self.highlight = None;
         }
         self.searched = Some(found.words.clone());
+        self.early = early;
         self.found = Some(found);
         self.move_hidden_highlight_to_shelf();
         let shelf_selected = self.highlight.is_none()

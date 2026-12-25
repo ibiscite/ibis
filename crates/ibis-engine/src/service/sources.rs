@@ -1355,7 +1355,7 @@ impl Shared {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     #[test]
     fn late_holdings_cannot_replace_a_newer_zotero_inventory() {
         let engine = Engine::new().unwrap();
@@ -1456,7 +1456,7 @@ mod tests {
 
     use super::*;
 
-    fn invented_profiles(home: &Path, port: u16) -> impl Fn() -> Result<Engine, EngineError> {
+    pub(crate) fn invented_profiles(home: &Path, port: u16) -> impl Fn() -> Result<Engine, EngineError> {
         invented_home(home, port, &["library", "other"])
     }
 

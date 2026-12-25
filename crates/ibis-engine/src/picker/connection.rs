@@ -738,6 +738,12 @@ impl<'a> Connection<'a> {
         }
         let _speaking = crate::catalogue::speak(self.language);
         let mut events = Vec::new();
+        if let Some(mut state) = self.session.search_late(&self.engine) {
+            self.session
+                .announcements
+                .update(&mut state, Change::Edit, self.language);
+            self.pushed = Some(state);
+        }
         if let Some(state) = self.pushed.take() {
             events.push((state.revision, Event::Picker { state: Arc::new(state) }));
         }
@@ -2377,6 +2383,9 @@ impl<'a> Connection<'a> {
             result.revision = revision;
         } else {
             self.learn_project();
+        }
+        if !loading {
+            self.engine.words_unread(None); // Read beside the opening, so the first search has them.
         }
         // Wherever the library was switched, the picker that opens on it says so and can undo it.
         if completing.is_none()

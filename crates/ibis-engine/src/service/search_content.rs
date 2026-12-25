@@ -30,7 +30,13 @@ pub(super) struct Indexing {
     revision: Revision,
     cancel: Cancellation,
     ready: Option<Arc<SearchContent>>,
+    /// Nothing more is to be read.
+    whole: bool,
+    /// Tells a search that came too early that it can run again.
+    wake: Option<Wake>,
 }
+
+type Wake = Arc<dyn Fn() + Send + Sync>;
 
 impl Engine {
     /// The words of `search` that only the PDF of `item` has, to find them in it.
@@ -38,6 +44,17 @@ impl Engine {
         let state = self.state().ok()?;
         let content = self.search_content(&state)?;
         state.index.passage(search, item, &content, &|| false)
+    }
+
+    /// What is not read yet of the words inside PDFs: nothing, or whether at least
+    /// the marked ones are there. Reading starts here at the latest, and `wake` is
+    /// called whenever more is there.
+    pub(crate) fn words_unread(&self, wake: Option<Wake>) -> Option<bool> {
+        self.search_content(&self.state().ok()?);
+        let mut cache = self.shared.search_content.recover_lock();
+        let indexing = cache.as_mut().filter(|indexing| !indexing.whole)?;
+        indexing.wake = wake.or(indexing.wake.take());
+        Some(indexing.ready.is_some())
     }
 
     pub(super) fn search_content(&self, state: &Arc<State>) -> Option<Arc<SearchContent>> {
@@ -52,38 +69,47 @@ impl Engine {
             zotero: state.zotero_search.as_ref().map(|(reading, _)| Arc::downgrade(reading)),
         };
         let mut cache = self.shared.search_content.recover_lock();
-        if let Some(previous) = cache.as_ref() {
+        let mut wake = None;
+        if let Some(previous) = cache.as_mut() {
             if previous.revision.matches(&revision) {
                 return previous.ready.clone();
             }
             previous.cancel.cancel();
+            wake = previous.wake.take();
         }
         let cancel = Cancellation::default();
         let pending = Indexing {
             revision: revision.clone(),
             cancel: cancel.clone(),
             ready: None,
+            whole: false,
+            wake,
         };
         let state = state.clone();
         let engine = self.clone();
         if std::thread::Builder::new()
             .name("ibis-search-text".into())
             .spawn(move || {
-                let publish = |content| {
+                let publish = |content, whole| {
                     let mut cache = engine.shared.search_content.recover_lock();
                     if let Some(current) = cache.as_mut().filter(|current| current.revision.matches(&revision)) {
                         current.ready = Some(Arc::new(content));
+                        current.whole = whole;
+                        let wake = current.wake.clone();
                         drop(cache);
                         let _ = engine.shared.notify();
+                        if let Some(wake) = wake {
+                            wake();
+                        }
                     }
                 };
                 let mut content = SearchContent::default();
                 if let Some((zotero, _)) = &state.zotero_search {
                     // These are at hand. The text of every PDF takes a while.
                     zotero.index_marks(&mut content);
-                    publish(content.clone());
+                    publish(content.clone(), false);
                 }
-                publish(engine.index_search_content(&state, content, &cancel));
+                publish(engine.index_search_content(&state, content, &cancel), true);
             })
             .is_ok()
         {
