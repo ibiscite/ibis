@@ -6015,3 +6015,20 @@ fn only_the_reply_that_sets_the_search_replaces_it() {
         assert_eq!((reply.query_set, reply.query.as_str()), (set, words), "{name}");
     }
 }
+
+#[test]
+fn a_number_in_a_doi_is_still_a_typed_page() {
+    let (_dir, engine) = library(vec![json!({
+        "id":"vale", "citation-key":"vale2024", "title":"Imaginary lanterns", "type":"article-journal",
+        "author":[{"family":"Vale","given":"Mira"}], "issued":{"date-parts":[[2024]]}, "DOI":"10.1234/invented"
+    })]);
+    let mut picker = session(&engine, "apa");
+    for page in ["10", "12"] {
+        let state = act(
+            &mut picker,
+            &engine,
+            json!({"intent":"type","query":format!("vale {page}")}),
+        );
+        assert_eq!(state.screen.preview.unwrap().text, format!("(Vale, 2024, p. {page})"));
+    }
+}
