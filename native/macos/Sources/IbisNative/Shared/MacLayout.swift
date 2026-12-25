@@ -14,8 +14,6 @@ enum MacLayout {
     static let welcomeSize = CGSize(width: CGFloat(LayoutTokens.welcomeWidth), height: CGFloat(LayoutTokens.welcomeHeight))
     /// The bird's own colour, for Welcome's illustrations.
     static let welcomeInk = Color.ibisInk
-    /// The soft wash of the bird's colour behind Welcome's hero.
-    static let welcomeWash = Color.ibisInk.opacity(tintOpacity / 2)
     /// Sheets in the Ibis window: Review Changes, Share, Add Reference.
     static let sheetSize = CGSize(width: CGFloat(LayoutTokens.settingsWidth) - 2 * DesignTokens.gapPage,
                                   height: CGFloat(LayoutTokens.sheetHeight))
