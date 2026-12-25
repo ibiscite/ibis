@@ -229,6 +229,10 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             engine: engine, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries,
             updates: updates.status ?? ReviewState.requested?.updateStatus,
             useSource: { [weak self] window, source in self?.useLibrarySource(source, in: window) },
+            openSettings: { [weak self] page in
+                self?.activateAppWindow()
+                self?.settings.show(page)
+            },
             tryPractice: { [weak self] in
                 guard let self, !updates.restarting, !panel.pickerIsOpen else { return }
                 panel.summonPractice()
@@ -242,7 +246,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 settingsWindow?.didSave(saved)
             }
         )
-        // The practice citation lands in Welcome's Try it page; the picker steps back once it shows there.
+        store.practiceProgress = { [weak window] progress in window?.practiceProgress(progress) }
         store.practiceCompleted = { [weak self, weak window] citation in
             guard let self, window?.practiceLanded(citation) == true else { return }
             Task { @MainActor [weak self] in
@@ -1062,7 +1066,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         toggleCount += 1
         // On Welcome's practice step the shortcut opens the isolated sample picker.
         if let welcomeWindow, welcomeWindow.answersShortcut {
-            welcomeWindow.practiceOpened()
             panel.summonPractice()
             return
         }

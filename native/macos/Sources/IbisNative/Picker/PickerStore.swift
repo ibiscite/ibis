@@ -36,7 +36,7 @@ final class PickerStore: ObservableObject {
     }
     @Published private(set) var practicing = false
     @Published private(set) var practiceResult: PickerPracticeResult?
-    /// A practice citation finished: Welcome's Try it page shows it where it would land.
+    var practiceProgress: ((PracticeProgress) -> Void)?
     var practiceCompleted: ((String) -> Void)?
     @Published private(set) var isOpening = false
     var isReloading: Bool { isOpening && opening?.reload == true }
@@ -941,6 +941,7 @@ final class PickerStore: ObservableObject {
                                     presentation: nil, reload: nil, resume: false, rowsFirst: true, site: nil, summoned: nil)
         openedOnlyForPractice = true
         beginPractice()
+        practiceProgress?(.opened)
     }
 
     func startReviewPractice() {
@@ -1027,6 +1028,7 @@ final class PickerStore: ObservableObject {
 
     private func completePractice() {
         guard practiceResult?.preview != nil, practiceResult?.completed == nil else { return }
+        if openedOnlyForPractice { practiceProgress?(.submitted) }
         let submitted = query
         pump = Task {
             do {
@@ -1075,6 +1077,7 @@ final class PickerStore: ObservableObject {
 
     func type(_ text: String) {
         guard text != query else { return }
+        if practicing && openedOnlyForPractice && !text.isEmpty { practiceProgress?(.typed) }
         inputs &+= 1
         if readingScreen { cancelScreenSearch() }
         if isOpening || libraryComing { editedDuringOpen = true }

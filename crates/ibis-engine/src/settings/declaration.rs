@@ -12,7 +12,7 @@ use ibis_core::contract::picker::{
 };
 use ibis_core::contract::settings::{
     Accent, Appearance, BibliographyFormat, Density, InterfaceLanguage, OpeningPlacement, OptionLabel, PickerSize,
-    Preference, SearchIcon, SettingsDetailTarget as Detail, TextSize, WritingPlace,
+    Preference, SearchIcon, SettingsDetailTarget as Detail, SettingsLibrarySourceId, TextSize, WritingPlace,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -1630,11 +1630,27 @@ pub fn tray_library(
     }
 }
 
-/// Welcome: four steps, each with something to read or watch beside its
-/// controls. At normal text sizes every step fits its window without scrolling.
+/// Welcome fits at ordinary text sizes. Only the middle scrolls when space runs out.
 #[derive(Serialize, JsonSchema)]
 pub struct Onboarding {
     pub title: &'static str,
+    pub pages: Vec<OnboardingStep>,
+    pub column_width: usize,
+    pub bird_size: usize,
+    pub back: &'static str,
+    pub more_sources: &'static str,
+    /// After the first found libraries, in the order supplied by discovery.
+    pub secondary_sources: Vec<SettingsLibrarySourceId>,
+    /// Open with the live shortcut (or the main button), type, then cite.
+    pub instructions: Vec<OnboardingInstruction>,
+    /// Replaces the practice heading, instructions and actions in place.
+    pub landed: OnboardingStep,
+    pub next_moves: Vec<OnboardingTip>,
+    pub before_writing: &'static str,
+    pub login: Row,
+    /// Add-ins are set up on this page of Settings: the engine cannot tell which editors are installed.
+    pub editors_label: &'static str,
+    pub editors_page: PageId,
     pub steps: Vec<OnboardingStep>,
     /// Over the library in use.
     pub library_title: &'static str,
@@ -1697,6 +1713,23 @@ pub enum OnboardingStepId {
     Practice,
     Writing,
     Settings,
+}
+
+/// The picker reports these events independently. Citing never implies typing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum PracticeProgress {
+    Opened,
+    Typed,
+    Submitted,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct OnboardingInstruction {
+    pub event: PracticeProgress,
+    pub title: &'static str,
+    /// With no fixed key, use the live shortcut or the page's main button.
+    pub key: Option<String>,
 }
 
 /// One thing to do in practice; its words may name a key.
@@ -1788,9 +1821,66 @@ fn onboarding(platform: Platform) -> Onboarding {
         other,
     };
     let key = |key| crate::keys::Binding::parse(key).map(|key| key.label(platform.system()));
+    let instruction = |event, title, key| OnboardingInstruction { event, title, key };
     let try_step = |title, key| OnboardingTryStep { title, key };
     Onboarding {
         title: "onboarding-title",
+        column_width: 560,
+        bird_size: 64,
+        pages: vec![
+            step(
+                OnboardingStepId::Library,
+                "onboarding-title",
+                "settings-welcome-library-line",
+                "onboarding-next",
+                Some("welcome-not-now"),
+            ),
+            step(
+                OnboardingStepId::Practice,
+                "welcome-practice-title",
+                "welcome-practice-line",
+                "app-tray-open",
+                Some("welcome-skip"),
+            ),
+        ],
+        back: "onboarding-back",
+        more_sources: "welcome-more-sources",
+        secondary_sources: vec![
+            SettingsLibrarySourceId::PreviousZotero,
+            SettingsLibrarySourceId::ZoteroWeb,
+        ],
+        instructions: vec![
+            instruction(PracticeProgress::Opened, "welcome-press", None),
+            instruction(PracticeProgress::Typed, "welcome-type", Some("Shannon".into())),
+            instruction(PracticeProgress::Submitted, "welcome-press", key("Return")),
+        ],
+        landed: step(
+            OnboardingStepId::Practice,
+            "welcome-landed",
+            match platform {
+                Platform::MacOS => "welcome-real-mac",
+                Platform::Windows => "welcome-real-windows",
+                Platform::Linux => "welcome-real-linux",
+            },
+            "settings-welcome-finish",
+            Some("settings-welcome-try-again"),
+        ),
+        next_moves: moves(platform)
+            .into_iter()
+            .filter_map(|mut tip| {
+                match tip.command {
+                    PickerActionId::Peek => tip.title = "welcome-look",
+                    PickerActionId::Actions => tip.title = "welcome-commands",
+                    PickerActionId::Toggle => (),
+                    _ => return None,
+                }
+                Some(tip)
+            })
+            .collect(),
+        before_writing: "welcome-before-writing",
+        login: login_row(),
+        editors_label: "welcome-editors",
+        editors_page: PageId::Editors,
         steps: vec![
             step(
                 OnboardingStepId::Library,
@@ -2296,17 +2386,27 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         }
     }
     for row in std::iter::once(&onboarding.shortcut)
+        .chain([&onboarding.login])
         .chain(&onboarding.recommended.rows)
         .chain(onboarding.writing.iter().flat_map(|place| &place.setup))
     {
         row_words(row).into_iter().try_for_each(&mut add)?;
     }
-    for step in &onboarding.steps {
+    for step in onboarding
+        .pages
+        .iter()
+        .chain([&onboarding.landed])
+        .chain(&onboarding.steps)
+    {
         for id in [step.title, step.line, step.next].into_iter().chain(step.other) {
             add(id)?;
         }
     }
     for id in [
+        onboarding.back,
+        onboarding.more_sources,
+        onboarding.before_writing,
+        onboarding.editors_label,
         onboarding.library_title,
         onboarding.library_none,
         onboarding.library_later,
@@ -2329,6 +2429,8 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         onboarding.home,
     ]
     .into_iter()
+    .chain(onboarding.instructions.iter().map(|step| step.title))
+    .chain(onboarding.next_moves.iter().map(|tip| tip.title))
     .chain(onboarding.try_steps.iter().map(|step| step.title))
     .chain(onboarding.moves.iter().flat_map(|tip| [tip.title, tip.line]))
     .chain(onboarding.writing.iter().flat_map(|place| [place.title, place.line]))
@@ -2678,12 +2780,31 @@ mod tests {
     }
 
     #[test]
-    fn welcome_is_four_steps_and_editors_are_directly_searchable() {
+    fn welcome_pages_and_editors_are_directly_searchable() {
         crate::resting::wake();
         use OnboardingStepId::*;
+        let defaults = crate::settings::DEFAULTS;
+        assert!(defaults.online_actions && defaults.recent_citations && defaults.learn_search);
         for platform in Platform::ALL {
             let declaration = compile(platform, Language::English).unwrap();
             let welcome = &declaration.onboarding;
+            assert_eq!(
+                welcome.pages.iter().map(|page| page.id).collect::<Vec<_>>(),
+                [Library, Practice]
+            );
+            assert_eq!(welcome.landed.id, Practice);
+            assert_eq!(
+                welcome.instructions.iter().map(|item| item.event).collect::<Vec<_>>(),
+                [PracticeProgress::Opened, PracticeProgress::Typed, PracticeProgress::Submitted]
+            );
+            assert_eq!(welcome.instructions[1].key.as_deref(), Some("Shannon"));
+            assert_eq!(
+                welcome.next_moves.iter().map(|tip| tip.command).collect::<Vec<_>>(),
+                [PickerActionId::Toggle, PickerActionId::Peek, PickerActionId::Actions]
+            );
+            assert!(welcome.next_moves.iter().all(|tip| tip.keys.is_some()));
+            assert_eq!(welcome.editors_page, PageId::Editors);
+            assert!(matches!(welcome.login.control, Control::Toggle { default: false }));
             assert_eq!(
                 welcome.steps.iter().map(|step| step.id).collect::<Vec<_>>(),
                 [Library, Practice, Writing, Settings]
