@@ -194,8 +194,9 @@ impl TicketDesk for Fake {
     fn window_in_front(&self, window: &usize) -> bool {
         self.window.get() == *window
     }
-    fn clipboard_sequence(&self) -> Option<u32> {
-        self.sequence.get()
+    fn check_clipboard(&self, ticket: i64) -> Result<(), CopyReason> {
+        let sequence = self.sequence.get().ok_or(CopyReason::PasteUnavailable)?;
+        super::check_clipboard(ticket, Some(i64::from(sequence)))
     }
     fn post_if(&self, pid: i32, key: u16, ready: impl Fn() -> bool, last: impl Fn() -> bool) -> bool {
         self.post_when_ready(pid, key, || ready() && last())

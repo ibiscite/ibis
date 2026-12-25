@@ -284,14 +284,13 @@ kbd {
 }
 .reference {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  justify-items: start;
-  align-items: center;
-  gap: 4px 8px;
+  justify-items: stretch;
+  gap: 4px;
   padding-block: 4px;
 }
-.reference > .row-title { justify-self: stretch; }
-.reference > .locator { grid-column: 1 / -1; justify-self: stretch; }
+.reference > .locator, .reference > .options { justify-self: stretch; }
+.reference-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.reference-actions .remove { margin-inline-start: auto; }
 .reference + .reference { border-block-start: 1px solid var(--colorNeutralStroke2); }
 .editor-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; }
 .document-shelf { display: grid; gap: 8px; }

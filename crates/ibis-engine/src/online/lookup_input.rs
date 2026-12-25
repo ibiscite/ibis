@@ -163,7 +163,7 @@ fn catalogue(engine: &Engine, text: &str, cancel: &Cancellation) -> Option<Resul
                     .or_else(|| path.strip_prefix("/ct2/show/"))?,
             ),
             "www.isrctn.com" | "isrctn.com" => ("ISRCTN", path.strip_prefix('/')?),
-            "pmc.ncbi.nlm.nih.gov" => ("PMC", path.strip_prefix("/articles/")?),
+            "pmc.ncbi.nlm.nih.gov" => ("PMC", path.strip_prefix("/articles/")?.split('/').next()?),
             "www.federalregister.gov" | "federalregister.gov" => ("FR Doc. ", path.strip_prefix("/d/")?),
             _ => return None,
         };

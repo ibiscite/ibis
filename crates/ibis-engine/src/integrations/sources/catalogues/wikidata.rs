@@ -68,12 +68,21 @@ pub(super) fn record(http: &Http, qid: &str, cancel: &Cancellation) -> Result<Va
     let kind = statements(claims, "P31")
         .find_map(|claim| match value(&claim["mainsnak"])["id"].as_str()? {
             "Q13442814" | "Q18918145" => Some("article-journal"),
-            "Q571" => Some("book"),
+            "Q571" | "Q3331189" => Some("book"),
             "Q5707594" => Some("article-newspaper"),
             "Q1266946" => Some("thesis"),
             _ => None,
         })
-        .unwrap_or("webpage");
+        .unwrap_or_else(|| {
+            if values(claims, "P212")
+                .chain(values(claims, "P957"))
+                .any(|v| text(v).is_some())
+            {
+                "book"
+            } else {
+                "webpage"
+            }
+        });
     let mut record = json!({"title": title, "type": kind, "URL": format!("{ITEM}{id}")});
     for (property, field) in [
         ("P356", "DOI"),
@@ -111,24 +120,32 @@ pub(super) fn record(http: &Http, qid: &str, cancel: &Cancellation) -> Result<Va
         .map(|(_, id)| *id)
         .chain(author_values.clone().filter_map(entity_id))
         .collect();
-    let labels = if ids.is_empty() {
-        Value::Null
-    } else {
-        let ids = ids.into_iter().take(50).collect::<Vec<_>>().join("|");
-        // The item is still citable if names from linked items are unavailable.
-        let labels = entities(http, &ids, "labels").unwrap_or_default();
+    let ids: Vec<_> = ids.into_iter().collect();
+    let mut labels = json!({});
+    for batch in ids.chunks(50) {
         cancel.check()?;
-        labels
-    };
+        let data = entities(http, &batch.join("|"), "labels")?;
+        cancel.check()?;
+        for id in batch {
+            if let Some(name) = label(&data["entities"][*id]) {
+                labels[*id] = json!(name);
+            }
+        }
+    }
     for (field, id) in related {
-        if let Some(name) = label(&labels["entities"][id]) {
+        if let Some(name) = labels[id].as_str() {
             record[field] = json!(name);
         }
     }
     let authors: Vec<_> = author_values
-        .filter_map(|author| text(author).or_else(|| label(&labels["entities"][entity_id(author)?])))
-        .map(|name| json!({"literal": name}))
-        .collect();
+        .filter_map(|author| {
+            let name = match entity_id(author) {
+                Some(id) => labels[id].as_str().ok_or_else(service),
+                None => Ok(text(author)?),
+            };
+            Some(name.map(|name| json!({"literal":name})))
+        })
+        .collect::<Result<_, _>>()?;
     if !authors.is_empty() {
         record["author"] = json!(authors);
     }
