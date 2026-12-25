@@ -174,6 +174,10 @@ struct Candidate {
     order: usize,
 }
 impl Candidate {
+    fn unfinished(&self) -> bool {
+        online::lookup_input::identifier_title(field(&self.record, "title"))
+    }
+
     /// Everything it came from that can be looked up.
     fn leads(&self) -> impl Iterator<Item = Lead> + '_ {
         let files = self.files.iter().map(|file| Lead::File(file.hash.clone()));
@@ -194,6 +198,7 @@ struct Read<'a> {
     /// Something was left out, whether or not its row is among those listed.
     cut: bool,
     look_up: bool,
+    retry: bool,
     attached: BTreeSet<PathBuf>,
     /// The first work with each PDF.
     pdfs: HashMap<Fingerprint, usize>,
@@ -332,6 +337,7 @@ impl Work {
             limited: false,
             cut: false,
             look_up: false,
+            retry: false,
             attached: Default::default(),
             pdfs: HashMap::new(),
             known: Known::default(),
@@ -377,7 +383,13 @@ impl Work {
             revision: self.revision,
             rows,
             message: (!message.is_empty()).then(|| message.join(" ")),
-            look_up: read.look_up.then(|| self.words.get("picker-online-lookup")),
+            look_up: read.look_up.then(|| {
+                self.words.get(if read.retry {
+                    "picker-try-again"
+                } else {
+                    "picker-online-lookup"
+                })
+            }),
             // Named, so nobody wonders where their references went.
             save: library.and_then(|id| self.engine.picker_library_name(&id)).map_or_else(
                 || self.words.get("home-local-save"),
@@ -412,6 +424,7 @@ impl Read<'_> {
     }
     fn unreadable_row(&self, title: String, reason: &str) -> IntakeRow {
         IntakeRow {
+            title_prompt: None,
             title,
             reason: self.work.words.get(reason),
             state: IntakeState::Blocked,
@@ -846,12 +859,22 @@ impl Read<'_> {
         match self.lookup(line, send) {
             Some(Ok(record)) => self.offer_from(record, None, vec![], lines, Origin::Entry, String::new()),
             other => {
-                let note = match other {
-                    Some(Err(note)) => note,
-                    _ if !self.work.engine.online_actions_enabled() => self.work.words.get("ai-add-online-off"),
-                    _ => {
+                let note = if online::lookup_input::identifier_title(line) {
+                    if self.work.engine.online_actions_enabled() {
                         self.look_up = true;
+                        self.retry |= other.is_some();
                         String::new()
+                    } else {
+                        self.work.words.get("reason-online-actions-off")
+                    }
+                } else {
+                    match other {
+                        Some(Err(note)) => note,
+                        _ if !self.work.engine.online_actions_enabled() => self.work.words.get("ai-add-online-off"),
+                        _ => {
+                            self.look_up = true;
+                            String::new()
+                        }
                     }
                 };
                 let id = ibis_core::identifier::parse_lookup(line);
@@ -931,11 +954,20 @@ impl Read<'_> {
                     IntakeState::Available
                 };
             }
+            let unfinished = c.unfinished() && c.met != Met::Same;
+            if unfinished {
+                need = Need::Decision;
+                reasons.insert(0, words.get("intake-pending"));
+                if c.lines.is_empty() {
+                    state = IntakeState::Blocked;
+                }
+            }
             reasons.extend(c.source.clone());
             reasons.push(c.note.clone());
             reasons.retain(|reason| !reason.is_empty());
             needs.push(need);
             rows.push(IntakeRow {
+                title_prompt: (unfinished && !c.lines.is_empty()).then(|| words.get("home-local-title")),
                 title: summary(&c.record).0,
                 reason: reasons.join(" · "),
                 state,
@@ -972,6 +1004,7 @@ impl Read<'_> {
         if more > 0 {
             let saves = self.proposal.rest.len();
             rows.push(IntakeRow {
+                title_prompt: None,
                 title: words.counted("intake-rest", &[("count", more)]),
                 reason: words.counted("intake-rest-reason", &[("saves", saves), ("left", more - saves)]),
                 state: if saves == 0 {
@@ -1164,6 +1197,29 @@ impl Proposal {
         Ok((inputs, Decisions { works, without_rest }))
     }
 
+    pub(super) fn titled(&self, revision: u64, picks: &[usize], titles: &[String]) -> Result<(Inputs, Decisions)> {
+        let (mut inputs, decided) = self.again(revision, picks)?;
+        inputs.send_nothing();
+        if titles.len() != picks.len() {
+            return Err(ErrorCode::BadInput.into());
+        }
+        for (&index, title) in picks.iter().zip(titles) {
+            let Some(c) = self.candidates.get(index).filter(|c| c.unfinished()) else {
+                continue;
+            };
+            let title = title.trim();
+            if title.is_empty() || title.len() > 4096 || online::lookup_input::identifier_title(title) {
+                return Err(ErrorCode::BadInput.into());
+            }
+            let mut record = c.record.clone();
+            record.csl.insert("title".into(), json!(title));
+            for line in &c.lines {
+                inputs.found.insert(line.clone(), record.clone());
+            }
+        }
+        Ok((inputs, decided))
+    }
+
     /// The ticked works as they will be written, unless what the person decided
     /// on is no longer so.
     fn chosen(
@@ -1229,6 +1285,9 @@ impl Work {
         };
         if proposal.sources.iter().any(|(path, read)| !read.is_current(path)) {
             return Err(WriteProblem::Changed.into());
+        }
+        if picks.iter().any(|&i| proposal.candidates[i].unfinished()) {
+            return Ok(Err(self.words.get("picker-flag-needs-title")));
         }
         if self.engine.add_library() != proposal.library {
             return Err(WriteProblem::Changed.into());

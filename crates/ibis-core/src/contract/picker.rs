@@ -517,6 +517,7 @@ pub enum PickerRowFlagKind {
     Retraction,
     Correction,
     DeadLink,
+    Unfinished,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -866,7 +867,7 @@ pub struct PickerDeliveryReceiptRequest {
 }
 
 /// What became of a citation held for Word.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum WordInsertion {
     Written {
@@ -874,7 +875,16 @@ pub enum WordInsertion {
         edited: usize,
     },
     /// Nothing was written.
-    Refused { reason: WordRefusal },
+    Refused {
+        reason: WordRefusal,
+    },
+    /// An unreadable citation stopped the insert before any write.
+    Damaged {
+        message: String,
+    },
+    WrittenWithWarning {
+        message: String,
+    },
     /// Word may or may not have written it.
     Unconfirmed {},
     /// Word didn't confirm the insert or that tracking was restored.

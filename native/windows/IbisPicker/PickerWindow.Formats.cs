@@ -115,7 +115,6 @@ public sealed partial class PickerWindow
     {
         if (formatOpen || !FormatChooser.IsEnabled || palette is not null)
             return;
-        ClosePeek();
         CancelResultAnnouncement();
         SetMode(PickerMode.Formats);
         LoadFormats();

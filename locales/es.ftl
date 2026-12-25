@@ -1264,7 +1264,6 @@ picker-delivery-uncertain =
        *[partial-input] Ibis no pudo enviar el comando Pegar por completo. { picker-delivery-check }
     }
 picker-delivery-sent-copy-failed = Cita insertada en la aplicación. Ibis no pudo copiarla.
-picker-delivery-app-unconfirmed = Cita enviada. { picker-delivery-check }
 picker-delivery-app-unconfirmed-copy-failed = Cita enviada. Revisa el documento. Ibis no pudo copiar la cita.
 picker-delivery-app-unconfirmed-generic = Cita enviada. Revisa el documento antes de volver a intentarlo.
 picker-delivery-app-confirmed-generic = Cita insertada en la aplicación.
@@ -1279,6 +1278,10 @@ picker-delivery-waiting = Esperando a { $app }…
 picker-word-insert-editable = Insertar cita editable
 picker-word-inserted = Se insertó una cita editable en Word.
 picker-word-insert-failed = No se insertó. Word no pudo añadir la cita. Sigue en el selector.
+picker-damaged-kept = No se pudo leer la cita { $position } «{ $text }» y quedó intacta — revísala antes de actualizar.
+picker-insert-unknown = Ibis no pudo confirmar la inserción — revisa el documento antes de volver a intentarlo.
+picker-writer-damaged = Ibis no pudo leer la cita { $position } «{ $text }» — corrígela en Writer y vuelve a intentarlo.
+picker-damaged-citation = Ibis no pudo leer la cita { $position } «{ $text }» — corrígela con Sustituir en el panel de Word y vuelve a intentarlo.
 picker-word-refused =
     { $reason ->
         [automation] No se insertó. macOS aún no permite que Ibis controle Word. En Privacidad y seguridad › Automatización, activa Microsoft Word en la sección de Ibis.
@@ -1613,6 +1616,8 @@ picker-online-confirm-lookup = ¿Quieres activar las acciones en línea para añ
 picker-online-confirm-pdf = ¿Buscar { $id } en línea? Ibis envía el identificador que ha leído en el PDF.
 picker-online-save-to-stage = Guardar esta referencia para añadirla a un borrador
 # A search result's flag from the last online check, shown as a card while the row is selected.
+picker-flag-unfinished = Referencia incompleta
+picker-flag-needs-title = Esta referencia necesita un título.
 picker-flag-retracted = Retractado
 picker-flag-withdrawn = Retirado
 picker-flag-partial = Retractado parcialmente
@@ -2887,10 +2892,6 @@ picker-native-repeat-reference = Volver a citar esta referencia
 picker-reference-already-added = Esta obra ya está en la cita. Elige «{ picker-native-repeat-reference }» para añadirla de nuevo.
 picker-native-paste-reference-bibtex = Pegar BibTeX de las referencias citadas
 picker-native-copy-reference-bibtex = Copiar BibTeX de las referencias citadas
-picker-delivery-sent-to-app = { $named ->
-    [yes] Cita insertada en { $app }.
-   *[no] Cita insertada en la aplicación.
-}
 picker-suggestion-zotero-selection = { $count ->
     [one] 1 referencia seleccionada en Zotero
     [many] { $count } referencias seleccionadas en Zotero
@@ -2990,6 +2991,7 @@ settings-backup-folder-waiting = Hay ajustes más recientes pendientes
 settings-backup-folder-choose = Elegir carpeta…
 settings-backup-folder-change = Cambiar carpeta…
 settings-backup-folder-stop = Detener
+settings-backup-folder-missing = Falta la carpeta de copias. Las copias se reanudarán cuando vuelva o elijas otra carpeta.
 settings-backup-folder-slow = La carpeta de copias no responde. Ibis lo intentará más tarde.
 settings-backup-folder-words = sincronización nube iCloud Dropbox OneDrive otro equipo copia
 settings-backup-from-macos = Ajustes más recientes de tu Mac
@@ -3832,6 +3834,7 @@ record-length = Acorta el texto y elimina los caracteres nulos.
 intake-review = Revisar referencias
 intake-folder = Elegir carpeta…
 intake-changed = Cambió un archivo o tu biblioteca. Ibis volvió a leerlo. Revisa la lista actualizada antes de guardar.
+intake-pending = Aún sin consultar
 intake-no-title = Esta referencia no tiene título.
 intake-folder-empty = Ibis no encontró referencias ni PDF legibles en esta carpeta.
 intake-unreadable = Ibis no pudo leer esta entrada. Revisa el formato y la puntuación.

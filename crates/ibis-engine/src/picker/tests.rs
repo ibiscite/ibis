@@ -2449,8 +2449,8 @@ fn picker_primary_button_follows_return_across_screens() {
 
     let none = act(&mut picker, &engine, json!({"intent":"type","query":"zzqxv"}));
     assert!(none.screen.empty.as_ref().unwrap().primary.is_some());
-    assert!(none.screen.enter_action.is_none());
-    assert_eq!(primary_count(&none.screen), 0);
+    assert!(matches!(none.screen.enter_action, Some(PickerEnterAction::Recovery)));
+    assert_eq!(primary_count(&none.screen), 1);
     let idle = press_return(&mut picker, &none);
     assert!(idle.deliver.is_none() && idle.effect.is_none());
 
@@ -2485,6 +2485,42 @@ fn picker_primary_button_follows_return_across_screens() {
     let recovered = press_return(&mut picker, &blocked);
     assert!(recovered.deliver.is_none());
     assert_eq!(recovered.effect, Some(PickerEffect::Run { action }));
+}
+
+#[test]
+fn return_looks_up_only_the_shown_empty_query_once() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"zzqxv"}));
+    let enter = json!({"intent":"enter","run_action":true,"shown":state.revision});
+    let first = act(&mut picker, &engine, enter.clone());
+    assert!(first.deliver.is_none());
+    assert!(picker.awaiting_lookup_consent());
+    assert!(first.screen.enter_action.is_none());
+    let second = act(&mut picker, &engine, enter);
+    assert!(second.effect.is_none() && second.deliver.is_none());
+}
+
+#[test]
+fn a_queued_return_cannot_cite_the_lookup_result_before_it_is_shown() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    // Legal references use the same lookup locally, without a network or consent prompt.
+    let shown = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"type","query":"Reed v. Marsh, 410 U.S. 113 (1973)"}),
+    );
+    let enter = json!({"intent":"enter","run_action":true,"shown":shown.revision});
+    let result = act(&mut picker, &engine, enter.clone());
+    assert!(
+        result.highlight.is_some() && result.deliver.is_none(),
+        "{}",
+        json!(result.screen.empty)
+    );
+    let queued = act(&mut picker, &engine, enter);
+    assert!(queued.deliver.is_none() && queued.effect.is_none());
+    assert!(queued.highlight == result.highlight);
 }
 
 #[test]
@@ -2985,7 +3021,6 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
                 effect: DeliveryEffect::Copied { reason },
                 target_label: app.map(str::to_owned),
                 attempted_paste: true,
-                word_refused: false,
                 word: None,
             },
             &preferences,
@@ -3010,7 +3045,6 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
             target_label: Some("Word".into()),
             attempted_paste: true,
             language: Language::English,
-            word_refused: false,
             word: None,
         },
         &preferences,
@@ -3028,7 +3062,6 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
             target_label: Some("Word".into()),
             attempted_paste: true,
             language: Language::English,
-            word_refused: false,
             word: None,
         },
         &preferences,
@@ -3072,7 +3105,6 @@ fn copy_receipt_switches_control_confirmation_and_preview_independently() {
                         target_label: Some("Invented Writer".into()),
                         attempted_paste,
                         language: Language::English,
-                        word_refused: false,
                         word: None,
                     },
                     &preferences,
@@ -3144,6 +3176,75 @@ fn copy_receipt_switches_control_confirmation_and_preview_independently() {
     }
 }
 
+fn refused_word_draft(reason: ibis_core::contract::picker::WordRefusal) {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    act(&mut picker, &engine, json!({"intent":"type","query":"vale"}));
+    let mut refusal = receipt(
+        System::Windows,
+        ReceiptFacts {
+            effect: DeliveryEffect::WriteFailed {},
+            target_label: Some("Word".into()),
+            attempted_paste: true,
+            language: Language::English,
+            word: Some(ibis_core::contract::picker::WordInsertion::Refused { reason }),
+        },
+        &settings::Portable::default(),
+        None,
+    );
+    picker.set_receipt(&mut refusal);
+    assert!(refusal.say_outside);
+    act(&mut picker, &engine, json!({"intent":"dismiss"}));
+    let resume = picker.take_resume(true);
+    let state = picker.open(
+        &engine,
+        ready_library(),
+        scope("apa"),
+        vec![],
+        Language::English,
+        resume,
+    );
+    assert_eq!(state.query, "vale");
+    let notice = state.screen.notice.expect("a refusal must stay with the draft");
+    assert_eq!(notice.text, refusal.text);
+    assert_eq!(notice.command, Some(PickerActionId::Deliver));
+    assert_eq!(notice.remaining_ms, None);
+}
+
+#[test]
+fn refusal_after_leaving_word_keeps_the_reason() {
+    refused_word_draft(ibis_core::contract::picker::WordRefusal::NotInFront);
+}
+
+#[test]
+fn refusal_after_a_document_change_offers_retry() {
+    refused_word_draft(ibis_core::contract::picker::WordRefusal::Changed);
+}
+
+#[test]
+fn writer_seen_is_quiet_and_unknown_asks_once() {
+    use ibis_core::contract::picker::DestinationSend;
+    for send in [DestinationSend::Confirmed, DestinationSend::Unconfirmed] {
+        for copied in [true, false] {
+            let result = receipt(
+                System::Windows,
+                ReceiptFacts {
+                    effect: DeliveryEffect::DestinationSent { send, copied },
+                    language: Language::English,
+                    target_label: Some("LibreOffice".into()),
+                    attempted_paste: true,
+                    word: None,
+                },
+                &settings::Portable::default(),
+                None,
+            );
+            assert_eq!(result.show, send == DestinationSend::Unconfirmed);
+            assert_eq!(result.say_outside, result.show);
+            assert!(!result.text.contains("Ctrl+V"));
+        }
+    }
+}
+
 #[test]
 fn a_word_receipt_gives_words_own_reason_and_never_advises_fixed_text() {
     use ibis_core::contract::picker::{WordInsertion, WordRefusal};
@@ -3153,7 +3254,7 @@ fn a_word_receipt_gives_words_own_reason_and_never_advises_fixed_text() {
         ..settings::Portable::default()
     };
     let told = |system, language, word| {
-        let refused = matches!(word, WordInsertion::Refused { .. });
+        let refused = matches!(word, WordInsertion::Refused { .. } | WordInsertion::Damaged { .. });
         receipt(
             system,
             ReceiptFacts {
@@ -3169,7 +3270,6 @@ fn a_word_receipt_gives_words_own_reason_and_never_advises_fixed_text() {
                 target_label: Some("Word".into()),
                 attempted_paste: true,
                 language,
-                word_refused: refused,
                 word: Some(word),
             },
             &preferences,
@@ -3199,6 +3299,14 @@ fn a_word_receipt_gives_words_own_reason_and_never_advises_fixed_text() {
         Failed,
     ];
     for language in Language::ALL {
+        let damaged = told(
+            System::Windows,
+            language,
+            WordInsertion::Damaged {
+                message: "7 Vale".into(),
+            },
+        );
+        assert!(damaged.say_outside && damaged.text.contains("Vale") && damaged.text.contains('7'));
         let mut said = std::collections::BTreeSet::new();
         for reason in reasons {
             let refused = told(System::Windows, language, WordInsertion::Refused { reason });
@@ -3216,6 +3324,7 @@ fn a_word_receipt_gives_words_own_reason_and_never_advises_fixed_text() {
 
     let written = |edited| {
         let receipt = told(System::Windows, Language::English, WordInsertion::Written { edited });
+        assert!(!receipt.show && !receipt.say_outside);
         (crate::catalogue::unmarked(&receipt.text), receipt.needs_attention)
     };
     assert_eq!(written(0), ("Inserted an editable citation in Word.".into(), false));
@@ -4238,6 +4347,15 @@ fn zoteros_retraction_mark_flags_a_row_offline_and_crossref_wins() {
         warnings: Vec::new(),
         identifiers: Vec::new(),
     };
+    let mut unfinished = record.clone();
+    unfinished.csl.insert("title".into(), json!("10.5555/Invented.1"));
+    assert_eq!(
+        super::flag(None, &unfinished, false, Language::English)
+            .unwrap()
+            .0
+            .title,
+        "Unfinished reference"
+    );
     // No online check at all: Zotero's mark alone flags the row.
     let (flag, page) = super::flag(None, &record, true, Language::English).unwrap();
     assert!(flag.kind == PickerRowFlagKind::Retraction && flag.title == "Retracted");
@@ -5324,6 +5442,45 @@ fn down_moves_on_the_screen_it_was_pressed_on() {
     assert!(state.deliver.is_some());
     assert_eq!(state.citation[0].row.title, "Quartzite atlas");
     assert_eq!(state.citation[0].details.locator.as_ref().unwrap().value, "23");
+}
+
+/// The library is read again while a page is typed, and one of the answers misses the chosen row.
+#[test]
+fn a_choice_missing_from_one_answer_comes_back_with_its_row() {
+    let book = |id: &str, title: &str, who: &str, year: i32| json!({"id":id, "title":title, "type":"book", "author":[{"family":who}], "issued":{"date-parts":[[year]]}});
+    let books = [
+        book("atlas", "Quartzite atlas", "Taylor", 2026),
+        book("census", "A quartz census", "Vale", 2020),
+    ];
+    for rest in [&["quar, p. 23"][..], &["quar,", "quar, p", "quar, p. 2", "quar, p. 23"]] {
+        let (dir, engine) = library(books.to_vec());
+        let path = dir.path().join("invented.csljson");
+        let mut picker = session(&engine, "apa");
+        let shown = typed(&mut picker, &engine, "quar");
+        assert_eq!(selected(&shown), "Quartzite atlas");
+        let down = json!({"intent":"move","step":1,"shown":shown.revision});
+        let moved = act(&mut picker, &engine, down);
+        assert_eq!(selected(&moved), "A quartz census");
+        for held in [&books[..1], &books[..]] {
+            std::fs::write(&path, serde_json::to_vec(held).unwrap()).unwrap();
+            engine.open_file_id(&path, &Cancellation::default()).unwrap();
+            picker.refresh(&engine);
+        }
+        assert_eq!(selected(&picker.state(&engine)), "A quartz census");
+        for query in rest {
+            assert_eq!(
+                selected(&typed(&mut picker, &engine, query)),
+                "A quartz census",
+                "{query}"
+            );
+        }
+        let state = picker.state(&engine);
+        let enter = json!({"intent":"enter","shown":state.revision,"run_action":true});
+        let sent = act(&mut picker, &engine, enter);
+        assert!(sent.deliver.is_some());
+        assert_eq!(sent.citation[0].row.title, "A quartz census");
+        assert_eq!(sent.citation[0].details.locator.as_ref().unwrap().value, "23");
+    }
 }
 
 #[test]

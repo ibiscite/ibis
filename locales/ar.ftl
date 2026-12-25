@@ -477,7 +477,6 @@ picker-delivery-uncertain =
        *[partial-input] تعذّر على Ibis إكمال إرسال اللصق. { picker-delivery-check }
     }
 picker-delivery-sent-copy-failed = أُدرج الاستشهاد في التطبيق. تعذّر على Ibis نسخ الاستشهاد.
-picker-delivery-app-unconfirmed = أُرسل الاستشهاد. { picker-delivery-check }
 picker-delivery-app-unconfirmed-copy-failed = أُرسل الاستشهاد. تحقّق من مستندك. تعذّر على Ibis نسخ الاستشهاد.
 picker-delivery-app-unconfirmed-generic = أُرسل الاستشهاد. تحقّق من مستندك قبل إعادة المحاولة.
 picker-delivery-app-confirmed-generic = أُدرج الاستشهاد في التطبيق.
@@ -492,6 +491,10 @@ picker-delivery-waiting = بانتظار { $app }…
 picker-word-insert-editable = أدرج استشهادًا قابلًا للتعديل
 picker-word-inserted = أُدرج استشهاد قابل للتعديل في Word.
 picker-word-insert-failed = لم يُدرج. تعذّر على Word إضافة الاستشهاد. ما زال في المنتقي.
+picker-damaged-kept = تعذّرت قراءة الاقتباس { $position } «{ $text }» فبقي كما هو — راجعه قبل التحديث.
+picker-insert-unknown = تعذّر تأكيد الإدراج — راجع المستند قبل إعادة المحاولة.
+picker-writer-damaged = تعذّرت على Ibis قراءة الاقتباس { $position } «{ $text }» — أصلحه في Writer ثم أعد المحاولة.
+picker-damaged-citation = تعذّرت على Ibis قراءة الاقتباس { $position } «{ $text }» — أصلحه باستخدام «بدّل» في جزء Word ثم أعد المحاولة.
 picker-word-refused =
     { $reason ->
         [automation] لم يُدرج. لا يسمح macOS بعد لـ Ibis بالتحكم في Word. في الخصوصية والأمن › الأتمتة، فعّل Microsoft Word تحت Ibis.
@@ -530,6 +533,8 @@ picker-online-lookup-title = ابحث على الإنترنت
 picker-online-confirm-lookup = أتفعّل الإجراءات عبر الإنترنت لإضافة المراجع؟ يرسل البحث عبر الإنترنت المعرّف أو الرابط أو نص البحث المُرسَل. يقرأ Ibis الاستشهادات القانونية الملصقة على هذا الجهاز.
 picker-online-confirm-pdf = أتبحث على الإنترنت عن { $id }؟ يرسل Ibis المعرّف الموجود في ملف PDF.
 picker-online-save-to-stage = احفظ هذا المرجع لإضافته إلى مسودة.
+picker-flag-unfinished = مرجع غير مكتمل
+picker-flag-needs-title = يحتاج هذا المرجع إلى عنوان.
 picker-flag-retracted = مسحوب
 picker-flag-withdrawn = مستبعد
 picker-flag-partial = مسحوب جزئيًا
@@ -2922,10 +2927,6 @@ picker-native-repeat-reference = استشهد بهذا المرجع مجددًا
 picker-reference-already-added = هذا العمل موجود بالفعل في الاستشهاد. اختر «{ picker-native-repeat-reference }» لإضافته مرة أخرى.
 picker-native-paste-reference-bibtex = الصق BibTeX للمراجع المستشهد بها
 picker-native-copy-reference-bibtex = انسخ BibTeX للمراجع المستشهد بها
-picker-delivery-sent-to-app = { $named ->
-    [yes] أُدرج الاستشهاد في { $app }.
-   *[no] أُدرج الاستشهاد في التطبيق.
-}
 picker-suggestion-zotero-selection = { $count ->
     [zero] لم يُحدّد أي مرجع في Zotero
     [one] حُدّد مرجع واحد في Zotero
@@ -3040,6 +3041,7 @@ settings-backup-folder-waiting = إعدادات أحدث في الانتظار
 settings-backup-folder-choose = اختر مجلدًا…
 settings-backup-folder-change = غيّر المجلد…
 settings-backup-folder-stop = أوقف
+settings-backup-folder-missing = مجلد النسخ الاحتياطي مفقود. يُستأنف النسخ عند عودته أو اختيار مجلد آخر.
 settings-backup-folder-slow = مجلد النسخ الاحتياطي لا يستجيب. سيحاول Ibis لاحقًا.
 settings-backup-folder-words = مزامنة سحابة iCloud Dropbox OneDrive حاسوب آخر نسخة
 settings-backup-from-macos = إعدادات أحدث من جهاز Mac
@@ -3906,6 +3908,7 @@ record-length = اختصر النص وأزل أي محارف فارغة.
 intake-review = مراجعة المراجع
 intake-folder = اختيار مجلد…
 intake-changed = تغيّر ملف أو مكتبتك. أعاد إيبيس القراءة. راجع القائمة المحدّثة قبل الحفظ.
+intake-pending = لم يُبحث عنه بعد
 intake-no-title = هذا المرجع بلا عنوان.
 intake-folder-empty = لم يعثر إيبيس في هذا المجلد على مراجع أو ملفات PDF يمكن قراءتها.
 intake-unreadable = تعذّرت قراءة هذا الإدخال. تحقّق من التنسيق وعلامات الترقيم.

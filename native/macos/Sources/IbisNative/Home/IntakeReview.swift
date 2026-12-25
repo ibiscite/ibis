@@ -6,6 +6,7 @@ struct IntakeReviewSheet: View {
     @FocusState private var inputFocused: Bool
     @State private var paths: [URL] = []
     /// Where the person changed what Ibis ticked.
+    @State private var titles: [Int: String] = [:]
     @State private var ticks: [Int: Bool] = [:]
 
     private func ticked(_ row: IntakeRow, _ i: Int) -> Bool {
@@ -23,6 +24,12 @@ struct IntakeReviewSheet: View {
                 set: { ticks[i] = $0 }
             )).toggleStyle(.checkbox).disabled(row.state == .blocked)
             Text(row.reason).foregroundStyle(.secondary)
+            if let prompt = row.titlePrompt {
+                TextField(prompt, text: Binding(
+                    get: { titles[i] ?? "" },
+                    set: { titles[i] = $0 }
+                ))
+            }
             if !row.details.isEmpty {
                 DisclosureGroup(words.reviewIntake) {
                     ForEach(row.details.indices, id: \.self) { index in
@@ -83,9 +90,18 @@ struct IntakeReviewSheet: View {
                 .keyboardShortcut(.cancelAction)
                 .disabled(store.busy && store.job?.cancellable == false)
                 if let review = store.intake {
-                    Button(review.save) {
-                        store.changeLibrary(.saveIntake(picks: picks(review), revision: review.revision))
-                    }.keyboardShortcut(.defaultAction).disabled(store.busy || picks(review).isEmpty)
+                    let selected = picks(review)
+                    let pending = selected.filter { review.rows[Int($0)].titlePrompt != nil }
+                    Button(pending.isEmpty ? review.save : words.reviewIntake) {
+                        if pending.isEmpty {
+                            store.changeLibrary(.saveIntake(picks: selected, revision: review.revision))
+                        } else {
+                            store.changeLibrary(.reviewTitles(picks: selected, revision: review.revision,
+                                titles: selected.map { titles[Int($0)] ?? "" }))
+                        }
+                    }.keyboardShortcut(.defaultAction).disabled(store.busy || selected.isEmpty || pending.contains {
+                        (titles[Int($0)] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    })
                 } else {
                     Button(words.reviewIntake) {
                         store.changeLibrary(.readIntake(paths: paths.map(\.path), text: store.referenceInput))
@@ -96,6 +112,7 @@ struct IntakeReviewSheet: View {
                 }
             }
         }
+        .onChange(of: store.intake?.revision) { _, _ in ticks = [:]; titles = [:] }
         .defaultFocus($inputFocused, true)
         .padding(DesignTokens.gapSection)
         .frame(width: MacLayout.sheetSize.width)

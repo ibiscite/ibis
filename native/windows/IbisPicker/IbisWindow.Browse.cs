@@ -565,9 +565,10 @@ public sealed partial class IbisWindow
             foreach (var property in row.Details)
             {
                 var pair = new StackPanel();
-                var label = ReviewText(property.Label);
-                label.Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"];
-                label.Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+                var label = Themed.SecondaryText("CaptionTextBlockStyle");
+                label.Text = property.Label;
+                label.TextWrapping = TextWrapping.Wrap;
+                label.IsTextSelectionEnabled = true;
                 pair.Children.Add(label);
                 if (property.Link is { } link && Uri.TryCreate(link, UriKind.Absolute, out var uri))
                     pair.Children.Add(new HyperlinkButton

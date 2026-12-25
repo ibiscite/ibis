@@ -193,14 +193,28 @@ fn change(
         "refresh-library" => Edit::RefreshFromLibrary,
         _ => Edit::Refresh,
     };
-    document::run_in(
+    let result = document::run_in(
         writer,
         FieldsApp::Libreoffice,
         command,
         style.as_deref(),
         false,
         &mut fields,
-    )
+    );
+    if name == "insert"
+        && let Some(token) = params.get_one::<String>("token")
+    {
+        use libreoffice::{Answer, Refusal};
+        let answer = match &result {
+            Ok(_) => Answer::Arrived,
+            Err(Problem::Damaged(message)) => Answer::Refused(Refusal::Damaged(message.clone())),
+            Err(Problem::Changed | Problem::Switched) => Answer::Refused(Refusal::Changed),
+            Err(Problem::Refused(_)) => Answer::Refused(Refusal::Failed),
+            Err(_) => Answer::Unknown,
+        };
+        libreoffice::answer(token, answer);
+    }
+    result
 }
 
 /// The citation the picker was opened on, where the document has it now.
@@ -458,6 +472,7 @@ fn sentence(problem: &Problem) -> String {
         {
             reason.clone()
         }
+        Problem::Damaged(_) => "refusal-unreadable-field".into(),
         Problem::NoDocument => "open-first".to_owned(),
         Problem::Changed | Problem::Switched => "field-changed".into(),
         Problem::Refused(reason) => format!("refusal-{reason}"),

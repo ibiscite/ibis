@@ -425,7 +425,6 @@ picker-delivery-uncertain =
        *[partial-input] Ibis 未能完成发送粘贴。{ picker-delivery-check }
     }
 picker-delivery-sent-copy-failed = 已在应用中插入引用。Ibis 未能拷贝引用。
-picker-delivery-app-unconfirmed = 已发送引用。{ picker-delivery-check }
 picker-delivery-app-unconfirmed-copy-failed = 已发送引用。请检查文稿。Ibis 未能拷贝引用。
 picker-delivery-app-unconfirmed-generic = 已发送引用。重试前请检查文稿。
 picker-delivery-app-confirmed-generic = 已在应用中插入引用。
@@ -440,6 +439,10 @@ picker-delivery-waiting = 正在等待 { $app }…
 picker-word-insert-editable = 插入可编辑引用
 picker-word-inserted = 已在 Word 中插入可编辑的引用。
 picker-word-insert-failed = 未插入。Word 无法添加此引用。引用仍在选取器中。
+picker-damaged-kept = 无法读取第 { $position } 条引文“{ $text }”，已保留原文，请在刷新前检查。
+picker-insert-unknown = Ibis 无法确认是否已插入，请在重试前检查文稿。
+picker-writer-damaged = Ibis 无法读取第 { $position } 条引文“{ $text }”，请在 Writer 中修复后重试。
+picker-damaged-citation = Ibis 无法读取第 { $position } 条引文“{ $text }”，请在 Word 窗格中用“替换”修复后重试。
 picker-word-refused =
     { $reason ->
         [automation] 未插入。macOS 尚未允许 Ibis 控制 Word。请在“隐私与安全性”›“自动化”中，打开 Ibis 下的 Microsoft Word。
@@ -473,6 +476,8 @@ picker-online-lookup-title = 在线查询
 picker-online-confirm-lookup = 要打开“在线操作”来添加参考文献吗？在线查询会发送你提交的标识符、网址或搜索文本。粘贴的法律引注由 Ibis 在本设备上读取。
 picker-online-confirm-pdf = 要在线查询 { $id } 吗？Ibis 会发送 PDF 中的标识符。
 picker-online-save-to-stage = 保存此参考文献，即可将其添加到草稿。
+picker-flag-unfinished = 未完成的参考文献
+picker-flag-needs-title = 请填写这条参考文献的标题。
 picker-flag-retracted = 已撤稿
 picker-flag-withdrawn = 已撤回
 picker-flag-partial = 部分撤稿
@@ -2624,10 +2629,6 @@ picker-native-repeat-reference = 再次引用此文献
 picker-reference-already-added = 当前引文已包含此文献。选择“{ picker-native-repeat-reference }”可再次添加。
 picker-native-paste-reference-bibtex = 粘贴所引文献的 BibTeX
 picker-native-copy-reference-bibtex = 拷贝所引文献的 BibTeX
-picker-delivery-sent-to-app = { $named ->
-    [yes] 已在 { $app } 中引用。
-   *[no] 已在应用中引用。
-}
 picker-suggestion-zotero-selection = { $count ->
    *[other] 已在 Zotero 中选择 { $count } 条参考文献
 }
@@ -2717,6 +2718,7 @@ settings-backup-folder-waiting = 有更新的设置待处理
 settings-backup-folder-choose = 选取文件夹…
 settings-backup-folder-change = 更改文件夹…
 settings-backup-folder-stop = 停止
+settings-backup-folder-missing = 找不到备份文件夹。文件夹恢复或选择其他文件夹后将继续备份。
 settings-backup-folder-slow = 备份文件夹没有响应。Ibis 稍后会重试。
 settings-backup-folder-words = 同步 云 iCloud Dropbox OneDrive 另一台电脑 副本
 settings-backup-from-macos = 来自 Mac 的更新设置
@@ -3543,6 +3545,7 @@ record-length = 请缩短文本并删除空字符。
 intake-review = 检查参考文献
 intake-folder = 选择文件夹…
 intake-changed = 文件或文献库已更改，Ibis 已重新读取。请在保存前检查更新后的列表。
+intake-pending = 尚未查询
 intake-no-title = 此参考文献没有标题。
 intake-folder-empty = Ibis 在此文件夹中找不到可读取的参考文献或 PDF。
 intake-unreadable = Ibis 无法读取此条目。请检查格式和标点。

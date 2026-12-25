@@ -291,7 +291,7 @@ export async function citationsLost({ prefs, empty }, ibis) {
   return Boolean((await ibis(request("word", { prefs, fields: [] }))).lost);
 }
 
-function isBibliography({ code }) {
+export function isBibliography({ code }) {
   return code.trimStart().replace(/^ADDIN /, "").startsWith("ZOTERO_BIBL ");
 }
 
@@ -403,6 +403,7 @@ async function ask(ibis, params) {
   const result = await ibis(params);
   // The reason is one of Ibis's fixed codes; the rest can quote the document.
   if (result.outcome !== "refreshed") {
+    if (result.reason === "damaged") throw new Error(result.detail.message);
     const reason = String(result.reason ?? "unknown").replace(/[^a-z-]/g, "");
     // Which citation stopped it: the engine says its field, the document shows its text.
     const id = result.detail?.field ?? result.detail;
@@ -427,6 +428,7 @@ export function checkUnchanged(now, snapshot) {
 async function store(doc, snapshot, answer, beginWrite) {
   checkUnchanged(await doc.read(), snapshot);
   const result = await whole(doc, snapshot, () => doc.apply(snapshot, answer, beginWrite));
+  if (answer.warning) result.warning = answer.warning;
   if (answer.unresolved) result.unresolved = answer.unresolved;
   if (listKept(snapshot, answer)) result.listKept = true;
   if (answer.outdated) result.outdated = true;
@@ -490,7 +492,12 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
     // Ask for nothing Ibis would refuse before touching the document.
     const citation = command === "bibliography" ? "bibliography" : values.resolvedReferences
       ? { "resolved-citation": values.resolvedReferences } : { citation: cite(values) };
-    const first = await ask(ibis, request(app, snapshot, style));
+    const first = await ask(ibis, request(app, snapshot, style)).catch((error) => {
+      if (command !== "insert" || error.values?.reason !== "unreadable-field") throw error;
+      // Ask the engine whether this insert depends on the unreadable citation.
+      const pending = { id: "pending", code: "", text: "", note: 0 };
+      return ask(ibis, request(app, { ...snapshot, fields: [...snapshot.fields, pending] }, style, { pending: citation }));
+    });
     const notes = command === "insert" && Boolean(first.notes);
     // Word can prepare a field at the caret in memory, so
     // Word sees just one change including the result and any renumbering.

@@ -319,6 +319,7 @@ impl PickerSession {
             recent,
             has_last_citation: self.has_last_citation,
             scope: Some(scope),
+            not_taken: resume.not_taken.take(),
             query_offered: resume.query_offered,
             query: std::mem::take(&mut resume.query),
             selected: self.selected.take(),
@@ -519,17 +520,18 @@ impl PickerSession {
     }
 
     /// The app never took the citation. It stays here, with a button to send it again.
-    pub(super) fn not_taken(&mut self) {
-        let app = self.delivery_target().unwrap_or_default();
+    pub(super) fn not_taken(&mut self, reason: &str) {
         self.forget_preview();
-        self.not_taken = Some(problem_status(
-            self.language,
-            PickerProblemKind::NotTaken,
-            "picker-delivery-not-taken",
-            Some(("app", &app)),
-            Some(PickerFix::DeliverAgain),
-            None,
-        ));
+        let cause = PickerProblemKind::NotTaken;
+        self.not_taken = Some(PickerStatus {
+            kind: cause.kind(),
+            cause,
+            text: reason.to_owned(),
+            fix: Some(PickerFix::DeliverAgain),
+            subject: None,
+            item: None,
+            occurrence: None,
+        });
     }
 
     pub(super) fn last_search(&self) -> Option<&str> {
@@ -602,8 +604,16 @@ impl PickerSession {
     }
 
     pub(super) fn set_receipt(&mut self, receipt: &mut DeliveryReceipt) {
-        // A kept-open picker comes back and says it itself.
-        receipt.say_outside = receipt.show && receipt.needs_attention && !self.surface.keep_open;
+        // A refusal belongs to the draft until the person acts. Even a pinned
+        // picker stays hidden if the person moved on to another document.
+        if matches!(
+            receipt.effect,
+            ibis_core::contract::picker::DeliveryEffect::WriteFailed {}
+        ) {
+            self.not_taken(&receipt.text);
+        } else {
+            receipt.say_outside = receipt.show && receipt.needs_attention && !self.surface.keep_open;
+        }
         self.notices.set_receipt(receipt, Instant::now());
     }
 
@@ -662,6 +672,7 @@ impl PickerSession {
         };
         let correcting = self.take_correction();
         Some(PickerResume {
+            not_taken: self.not_taken.take(),
             // One of the document's is never the ordinary draft.
             citation: if correcting.is_none() {
                 self.draft()
@@ -1106,7 +1117,9 @@ impl PickerSession {
         }
         if !intent.is_passive() {
             self.entered = matches!(intent, PickerIntent::Enter { .. }).then(Instant::now);
-            self.not_taken = None;
+            if !matches!(intent, PickerIntent::Dismiss) {
+                self.not_taken = None;
+            }
         }
     }
 
@@ -1276,6 +1289,14 @@ impl PickerSession {
                     self.highlight = None;
                 }
                 self.search(engine)?;
+                // Sorted another way, the same words can lose the chosen row. What took its place counts.
+                // A search nobody asked for never forgets it: the row can be back in the next answer.
+                if self.chosen.is_none()
+                    && self.highlight.is_some()
+                    && let Some(typing) = self.typed.last_mut()
+                {
+                    typing.picked = None;
+                }
             }
             Highlight { item } => {
                 self.point_on_screens(&item);
@@ -1661,28 +1682,15 @@ impl PickerSession {
                 .chosen
                 .as_ref()
                 .is_some_and(|item| self.added_index(item, None).is_some());
-        if !shelf_selected
-            && !self
-                .highlight
-                .as_ref()
-                .is_some_and(|id| self.rows().any(|row| &row.id == id))
-        {
-            // A search in between can miss the row, for a page not yet typed out.
-            let back = self.typed.last().and_then(|typing| typing.picked.as_ref());
-            let back = back.and_then(|picked| self.rows().find(|row| row.id == picked.item));
-            self.chosen = back.map(|row| row.id.clone());
-            self.highlight = self
-                .chosen
-                .clone()
-                .or_else(|| self.rows().next().map(|row| row.id.clone()));
-            // Sorted another way, the same words can lose the row. What took its place counts.
-            if same
-                && self.chosen.is_none()
-                && self.highlight.is_some()
-                && let Some(typing) = self.typed.last_mut()
-            {
-                typing.picked = None;
-            }
+        // A search in between can miss the row, for a page not yet typed out or a library read again.
+        let back = self.typed.last().and_then(|typing| typing.picked.as_ref());
+        let back = back.and_then(|picked| self.rows().find(|row| row.id == picked.item));
+        let back = back.map(|row| row.id.clone());
+        let shown = |id: &ItemRef| self.rows().any(|row| &row.id == id);
+        let returns = self.chosen.is_none() && back.is_some();
+        if !shelf_selected && (returns || !self.highlight.as_ref().is_some_and(shown)) {
+            self.highlight = back.clone().or_else(|| self.rows().next().map(|row| row.id.clone()));
+            self.chosen = back;
         }
         // What stays selected is still the choice, for the words as they are now.
         if self.chosen.is_some() && self.chosen == self.highlight {

@@ -272,7 +272,6 @@ public sealed partial class PickerWindow
 
     private void OpenDetails(PickerMode next, UIElement content)
     {
-        ClosePeek();
         CitationDetailsContent.Children.Clear();
         CitationDetailsContent.Children.Add(content);
         SetMode(next);

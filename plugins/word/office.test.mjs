@@ -1093,6 +1093,22 @@ async function trackedPaper() {
 const restyle = (word, style) => run("refresh", { style }, document(word.context), ibis);
 const citedFields = (word) => word.main.flatMap((item) => item.notes ?? [item]).filter((item) => item instanceof Field);
 
+test("a failed tracked change read stops a restyle before any write", async () => {
+  const word = await trackedPaper();
+  const before = word.texts();
+  citedFields(word)[0].result.getReviewedText = () => { throw new Error("review unavailable"); };
+  await assert.rejects(restyle(word, "chicago-notes-bibliography"));
+  assert.deepEqual(word.texts(), before);
+});
+
+test("a missing reviewed value stops a restyle before any write", async () => {
+  const word = await trackedPaper();
+  const before = word.texts();
+  citedFields(word)[0].result.getReviewedText = () => ({});
+  await assert.rejects(restyle(word, "chicago-notes-bibliography"));
+  assert.deepEqual(word.texts(), before);
+});
+
 test("under Track Changes a restyle, a refresh and an insertion leave one of each citation, and tracking on", async () => {
   const word = await trackedPaper();
   const before = word.texts();
@@ -1660,6 +1676,18 @@ test("a bibliography corrected by hand can be brought back under Ibis", async ()
   assert.match(list.result.text, /Fen/);
   assert.doesNotMatch(list.result.text, /Oslo/);
   assert.equal((await run("refresh", {}, doc, ibis)).listKept, undefined);
+});
+
+test("a damaged citation stops a dependent insert before Word changes", async () => {
+  const word = new Word();
+  await apa(word, "insert", { key: "vale2024" });
+  const field = word.main.find((item) => item instanceof Field);
+  field.code = field.code.slice(0, 120);
+  const before = field.code;
+  word.caret = word.main.length;
+  await assert.rejects(apa(word, "insert", { key: "fen2023" }), /Vale.*2024.*Swap/);
+  assert.equal(field.code, before);
+  assert.deepEqual(word.main.filter((item) => item instanceof Field), [field]);
 });
 
 test("a refused refresh names the citation that stopped it", async () => {

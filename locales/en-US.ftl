@@ -903,6 +903,7 @@ settings-backup-folder-waiting = Newer settings waiting
 settings-backup-folder-choose = Choose Folder…
 settings-backup-folder-change = Change Folder…
 settings-backup-folder-stop = Stop
+settings-backup-folder-missing = The backup folder is missing. Backups will resume when it returns or you choose another folder.
 settings-backup-folder-slow = The backup folder isn’t answering. Ibis tries again later.
 settings-backup-folder-words = sync cloud icloud dropbox onedrive another computer copy
 settings-backup-from-macos = Newer settings from your Mac
@@ -1638,13 +1639,7 @@ picker-delivery-paste-sent =
 picker-delivery-paste-sent-generic = Paste sent.
 picker-delivery-clipboard-changed = The clipboard changed. Copy the citation again.
 picker-delivery-prior-paste = A paste may already have been sent.
-picker-delivery-sent-to-app =
-    { $named ->
-        [yes] Cited in { $app }.
-       *[no] Cited in the app.
-    }
 picker-delivery-sent-copy-failed = Cited in the app. Ibis couldn’t copy the citation.
-picker-delivery-app-unconfirmed = Citation sent. { picker-delivery-check }
 picker-delivery-app-unconfirmed-copy-failed = Citation sent. Check your document. Ibis couldn’t copy the citation.
 picker-delivery-app-unconfirmed-generic = Citation sent. Check your document before trying again.
 picker-delivery-app-confirmed-generic = Cited in the app.
@@ -1673,6 +1668,10 @@ picker-delivery-waiting = Waiting for { $app }…
 picker-word-insert-editable = Insert Editable Citation
 picker-word-inserted = Inserted an editable citation in Word.
 picker-word-insert-failed = Not inserted. Word couldn’t add the citation. It’s still in the picker.
+picker-damaged-kept = Citation { $position } “{ $text }” couldn’t be read and was left unchanged — check it before refreshing.
+picker-insert-unknown = Ibis couldn’t confirm the insertion — check the document before trying again.
+picker-writer-damaged = Ibis couldn’t read citation { $position } “{ $text }” — repair it in Writer and try again.
+picker-damaged-citation = Ibis couldn’t read citation { $position } “{ $text }” — repair it with Swap in the Word pane and try again.
 # Why nothing was written into Word; $reason is one of the engine's codes.
 picker-word-refused =
     { $reason ->
@@ -2148,6 +2147,8 @@ picker-online-confirm-lookup = Turn on Online actions to add references? Online 
 picker-online-confirm-pdf = Look online for { $id }? Ibis sends the identifier from the PDF.
 picker-online-save-to-stage = Save this reference to add it to a draft.
 # A search result's flag from the last online check, shown as a card while the row is selected.
+picker-flag-unfinished = Unfinished reference
+picker-flag-needs-title = This reference needs a title.
 picker-flag-retracted = Retracted
 picker-flag-withdrawn = Withdrawn
 picker-flag-partial = Partly retracted
@@ -4087,6 +4088,7 @@ record-length = Shorten this text and remove any null characters.
 intake-review = Review References
 intake-folder = Choose Folder…
 intake-changed = A file or your library changed. Ibis read it again. Review the updated list before saving.
+intake-pending = Not looked up yet
 intake-no-title = This reference doesn’t have a title.
 intake-folder-empty = Ibis couldn’t find any readable references or PDFs in this folder.
 intake-unreadable = Ibis couldn’t read this entry. Check its format and punctuation.
