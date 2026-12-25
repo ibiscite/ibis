@@ -223,7 +223,7 @@ internal static class EngineMethods
 {
     /// <summary>The shell's interface language, sent first on each new connection.</summary>
     internal static EngineMethod<PickerHelloRequest, PickerHelloResult> PickerHello { get; } =
-        new("picker/hello", true, 50000, EngineContractJson.Default.PickerHelloRequest, EngineContractJson.Default.PickerHelloResult);
+        new("picker/hello", true, 200000, EngineContractJson.Default.PickerHelloRequest, EngineContractJson.Default.PickerHelloResult);
     /// <summary>Take a fresh snapshot and follow changes on this connection.</summary>
     internal static EngineMethod<Subscribe, ChangeSnapshot> ChangesSubscribe { get; } =
         new("changes/subscribe", true, 10000, EngineContractJson.Default.Subscribe, EngineContractJson.Default.ChangeSnapshot);
@@ -232,7 +232,7 @@ internal static class EngineMethods
         new("picker/capture-policy", true, 10000, EngineContractJson.Default.PickerCapturePolicyRequest, EngineContractJson.Default.PasteChoice);
     /// <summary>Open the picker for a destination, or open it again after a reconnect.</summary>
     internal static EngineMethod<PickerOpenRequest, PickerOpenResult> LibraryOpen { get; } =
-        new(ActionIdConverter.Wire(ActionId.LibraryOpen), true, 50000, EngineContractJson.Default.PickerOpenRequest, EngineContractJson.Default.PickerOpenResult);
+        new(ActionIdConverter.Wire(ActionId.LibraryOpen), true, 200000, EngineContractJson.Default.PickerOpenRequest, EngineContractJson.Default.PickerOpenResult);
     /// <summary>Wait for the setup library list to change.</summary>
     internal static EngineMethod<WatchRequest, LibraryWatchResult> LibraryWatch { get; } =
         new("library/watch", true, 30000, EngineContractJson.Default.WatchRequest, EngineContractJson.Default.LibraryWatchResult);
@@ -328,7 +328,7 @@ internal static class EngineMethods
         new("write/lookup", true, 10000, EngineContractJson.Default.WriteLookup, EngineContractJson.Default.WriteResolution);
     /// <summary>The receipt for the native effect, in the picker's words.</summary>
     internal static EngineMethod<PickerDeliveryReceiptRequest, DeliveryReceipt> PickerDeliveryReceipt { get; } =
-        new("picker/delivery-receipt", false, 30000, EngineContractJson.Default.PickerDeliveryReceiptRequest, EngineContractJson.Default.DeliveryReceipt);
+        new("picker/delivery-receipt", false, 180000, EngineContractJson.Default.PickerDeliveryReceiptRequest, EngineContractJson.Default.DeliveryReceipt);
     /// <summary>Change a .bib file as a report or the overview offers: shown as one change set, applied when confirmed and undone exactly.</summary>
     internal static EngineMethod<HomeChange, HomeChangeResult> BibRun { get; } =
         new(ActionIdConverter.Wire(ActionId.BibRun), false, 20000, EngineContractJson.Default.HomeChange, EngineContractJson.Default.HomeChangeResult);
@@ -446,7 +446,7 @@ internal static class PublicDeadlines
     internal const int ImportPreview = 10000;
     internal const int Index = 20000;
     internal const int IndexStatus = 10000;
-    internal const int Libraries = 50000;
+    internal const int Libraries = 200000;
     internal const int Lookup = 10000;
     internal const int OpenAccess = 10000;
     internal const int Outputs = 10000;
