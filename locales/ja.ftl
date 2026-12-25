@@ -1249,6 +1249,10 @@ picker-delivery-waiting = { $app }を待っています…
 picker-word-insert-editable = 編集可能な引用を挿入
 picker-word-inserted = Wordに編集可能な引用を挿入しました。
 picker-word-insert-failed = 挿入されませんでした。Wordで引用を追加できませんでした。引用はピッカーに残っています。
+picker-damaged-kept = 引用 { $position }「{ $text }」は読み取れず変更していないため、更新前に確認してください。
+picker-insert-unknown = 挿入を確認できなかったため、再試行する前に文書を確認してください。
+picker-writer-damaged = 引用 { $position }「{ $text }」を読み取れなかったため、Writer で修正し、もう一度お試しください。
+picker-damaged-citation = 引用 { $position }「{ $text }」を読み取れなかったため、Word のウィンドウで「置き換え」を使って修正し、もう一度お試しください。
 picker-word-refused =
     { $reason ->
         [automation] 挿入されませんでした。macOSでIbisによるWordの制御がまだ許可されていません。「プライバシーとセキュリティ」›「オートメーション」で、Ibisの下にあるMicrosoft Wordをオンにしてください。

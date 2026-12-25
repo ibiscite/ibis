@@ -19,7 +19,7 @@ pub(crate) mod commands;
 pub mod connection;
 pub(crate) mod correction;
 pub(crate) mod delivery;
-pub use delivery::disconnected_receipt;
+pub use delivery::{DocumentEnd, disconnected_receipt};
 pub mod design;
 mod draft;
 pub mod editors;

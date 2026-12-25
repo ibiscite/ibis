@@ -11,6 +11,7 @@ use std::sync::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionError {
     Engine(EngineError),
+    WriterRefused(crate::libreoffice::Refusal),
     Presented(Problem),
     SharedCitationKey { key: String },
     SnapshotChanged,
@@ -37,6 +38,7 @@ impl SessionError {
     pub fn problem(&self) -> Problem {
         match self {
             Self::Engine(error) => (*error).into(),
+            Self::WriterRefused(_) => EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::NotTaken).into(),
             Self::Presented(problem) => problem.clone(),
             Self::SharedCitationKey { key } => {
                 let mut problem = CitationError::AmbiguousKey.problem();

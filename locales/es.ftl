@@ -1274,6 +1274,10 @@ picker-delivery-waiting = Esperando a { $app }…
 picker-word-insert-editable = Insertar cita editable
 picker-word-inserted = Se insertó una cita editable en Word.
 picker-word-insert-failed = No se insertó. Word no pudo añadir la cita. Sigue en el selector.
+picker-damaged-kept = No se pudo leer la cita { $position } «{ $text }» y quedó intacta — revísala antes de actualizar.
+picker-insert-unknown = Ibis no pudo confirmar la inserción — revisa el documento antes de volver a intentarlo.
+picker-writer-damaged = Ibis no pudo leer la cita { $position } «{ $text }» — corrígela en Writer y vuelve a intentarlo.
+picker-damaged-citation = Ibis no pudo leer la cita { $position } «{ $text }» — corrígela con Sustituir en el panel de Word y vuelve a intentarlo.
 picker-word-refused =
     { $reason ->
         [automation] No se insertó. macOS aún no permite que Ibis controle Word. En Privacidad y seguridad › Automatización, activa Microsoft Word en la sección de Ibis.

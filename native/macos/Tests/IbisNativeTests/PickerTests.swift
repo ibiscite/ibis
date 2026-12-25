@@ -127,6 +127,7 @@ final class PickerTests: XCTestCase {
         let word = "com.microsoft.Word"
         let cases: [(String, WordInsertion, DeliveryEffect, Int)] = [
             (word, .written(edited: 0), .wordInserted, 0),
+            (word, .damaged(message: "Vale"), .writeFailed, 0),
             (word, .refused(reason: .zotero), .writeFailed, 0),
             (word, .trackingOff, .unknown(uncertainty: .wordField), 0),
             (word, .unconfirmed, .unknown(uncertainty: .wordField), 0),
@@ -160,7 +161,7 @@ final class PickerTests: XCTestCase {
             store.deliver()
             try await eventually { !store.returnPending && !store.isDelivering }
             if expected == .writeFailed {
-                XCTAssertNotNil(store.clientProblem)
+                XCTAssertEqual(store.engineNotice?.command, .deliver)
                 XCTAssertFalse(store.query.isEmpty, "The citation stays in the picker")
             } else if expected == .wordInserted {
                 XCTAssertNil(receipt, "Confirmed insertion needs no desktop notice")

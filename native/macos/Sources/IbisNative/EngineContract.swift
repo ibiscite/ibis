@@ -8322,6 +8322,8 @@ enum WordEffect: String, Codable, Hashable, Sendable {
 enum WordInsertion: Codable, Hashable, Sendable {
     case written(edited: UInt64)
     case refused(reason: WordRefusal)
+    case damaged(message: String)
+    case writtenWithWarning(message: String)
     case unconfirmed
     case trackingOff
 
@@ -8329,6 +8331,7 @@ enum WordInsertion: Codable, Hashable, Sendable {
         case outcome = "outcome"
         case edited = "edited"
         case reason = "reason"
+        case message = "message"
     }
 
     init(from decoder: Decoder) throws {
@@ -8336,6 +8339,8 @@ enum WordInsertion: Codable, Hashable, Sendable {
         switch try container.decode(String.self, forKey: .outcome) {
         case "written": self = .written(edited: try container.decode(UInt64.self, forKey: .edited))
         case "refused": self = .refused(reason: try container.decode(WordRefusal.self, forKey: .reason))
+        case "damaged": self = .damaged(message: try container.decode(String.self, forKey: .message))
+        case "written-with-warning": self = .writtenWithWarning(message: try container.decode(String.self, forKey: .message))
         case "unconfirmed": self = .unconfirmed
         case "tracking-off": self = .trackingOff
         default: throw DecodingError.dataCorruptedError(forKey: .outcome, in: container, debugDescription: "Unknown WordInsertion")
@@ -8351,6 +8356,12 @@ enum WordInsertion: Codable, Hashable, Sendable {
         case let .refused(reason):
             try container.encode("refused", forKey: .outcome)
             try container.encode(reason, forKey: .reason)
+        case let .damaged(message):
+            try container.encode("damaged", forKey: .outcome)
+            try container.encode(message, forKey: .message)
+        case let .writtenWithWarning(message):
+            try container.encode("written-with-warning", forKey: .outcome)
+            try container.encode(message, forKey: .message)
         case .unconfirmed:
             try container.encode("unconfirmed", forKey: .outcome)
         case .trackingOff:

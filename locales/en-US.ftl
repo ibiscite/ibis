@@ -1668,6 +1668,10 @@ picker-delivery-waiting = Waiting for { $app }…
 picker-word-insert-editable = Insert Editable Citation
 picker-word-inserted = Inserted an editable citation in Word.
 picker-word-insert-failed = Not inserted. Word couldn’t add the citation. It’s still in the picker.
+picker-damaged-kept = Citation { $position } “{ $text }” couldn’t be read and was left unchanged — check it before refreshing.
+picker-insert-unknown = Ibis couldn’t confirm the insertion — check the document before trying again.
+picker-writer-damaged = Ibis couldn’t read citation { $position } “{ $text }” — repair it in Writer and try again.
+picker-damaged-citation = Ibis couldn’t read citation { $position } “{ $text }” — repair it with Swap in the Word pane and try again.
 # Why nothing was written into Word; $reason is one of the engine's codes.
 picker-word-refused =
     { $reason ->

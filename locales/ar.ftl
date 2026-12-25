@@ -492,6 +492,10 @@ picker-delivery-waiting = بانتظار { $app }…
 picker-word-insert-editable = أدرج استشهادًا قابلًا للتعديل
 picker-word-inserted = أُدرج استشهاد قابل للتعديل في Word.
 picker-word-insert-failed = لم يُدرج. تعذّر على Word إضافة الاستشهاد. ما زال في المنتقي.
+picker-damaged-kept = تعذّرت قراءة الاقتباس { $position } «{ $text }» فبقي كما هو — راجعه قبل التحديث.
+picker-insert-unknown = تعذّر تأكيد الإدراج — راجع المستند قبل إعادة المحاولة.
+picker-writer-damaged = تعذّرت على Ibis قراءة الاقتباس { $position } «{ $text }» — أصلحه في Writer ثم أعد المحاولة.
+picker-damaged-citation = تعذّرت على Ibis قراءة الاقتباس { $position } «{ $text }» — أصلحه باستخدام «بدّل» في جزء Word ثم أعد المحاولة.
 picker-word-refused =
     { $reason ->
         [automation] لم يُدرج. لا يسمح macOS بعد لـ Ibis بالتحكم في Word. في الخصوصية والأمن › الأتمتة، فعّل Microsoft Word تحت Ibis.

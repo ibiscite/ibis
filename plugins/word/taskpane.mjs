@@ -709,7 +709,8 @@ export function mountPane(page, office, word, host, platform) {
     };
   }
 
-  function report({ written, kept, listKept, unresolved, outdated, damaged }) {
+  function report({ written, kept, listKept, unresolved, outdated, damaged, warning }) {
+    if (warning) return tell(warning, "warning");
     // One is swapped, and the next one still stops the document.
     if (damaged !== undefined) {
       return tell(fill("refusalNamed", { message: words.refusals["unreadable-field"], citation: damaged }), "warning");

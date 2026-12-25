@@ -2926,7 +2926,6 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
                 effect: DeliveryEffect::Copied { reason },
                 target_label: app.map(str::to_owned),
                 attempted_paste: true,
-                word_refused: false,
                 word: None,
             },
             &preferences,
@@ -2951,7 +2950,6 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
             target_label: Some("Word".into()),
             attempted_paste: true,
             language: Language::English,
-            word_refused: false,
             word: None,
         },
         &preferences,
@@ -2969,7 +2967,6 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
             target_label: Some("Word".into()),
             attempted_paste: true,
             language: Language::English,
-            word_refused: false,
             word: None,
         },
         &preferences,
@@ -3013,7 +3010,6 @@ fn copy_receipt_switches_control_confirmation_and_preview_independently() {
                         target_label: Some("Invented Writer".into()),
                         attempted_paste,
                         language: Language::English,
-                        word_refused: false,
                         word: None,
                     },
                     &preferences,
@@ -3085,6 +3081,75 @@ fn copy_receipt_switches_control_confirmation_and_preview_independently() {
     }
 }
 
+fn refused_word_draft(reason: ibis_core::contract::picker::WordRefusal) {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    act(&mut picker, &engine, json!({"intent":"type","query":"vale"}));
+    let mut refusal = receipt(
+        System::Windows,
+        ReceiptFacts {
+            effect: DeliveryEffect::WriteFailed {},
+            target_label: Some("Word".into()),
+            attempted_paste: true,
+            language: Language::English,
+            word: Some(ibis_core::contract::picker::WordInsertion::Refused { reason }),
+        },
+        &settings::Portable::default(),
+        None,
+    );
+    picker.set_receipt(&mut refusal);
+    assert!(refusal.say_outside);
+    act(&mut picker, &engine, json!({"intent":"dismiss"}));
+    let resume = picker.take_resume(true);
+    let state = picker.open(
+        &engine,
+        ready_library(),
+        scope("apa"),
+        vec![],
+        Language::English,
+        resume,
+    );
+    assert_eq!(state.query, "vale");
+    let notice = state.screen.notice.expect("a refusal must stay with the draft");
+    assert_eq!(notice.text, refusal.text);
+    assert_eq!(notice.command, Some(PickerActionId::Deliver));
+    assert_eq!(notice.remaining_ms, None);
+}
+
+#[test]
+fn refusal_after_leaving_word_keeps_the_reason() {
+    refused_word_draft(ibis_core::contract::picker::WordRefusal::NotInFront);
+}
+
+#[test]
+fn refusal_after_a_document_change_offers_retry() {
+    refused_word_draft(ibis_core::contract::picker::WordRefusal::Changed);
+}
+
+#[test]
+fn writer_seen_is_quiet_and_unknown_asks_once() {
+    use ibis_core::contract::picker::DestinationSend;
+    for send in [DestinationSend::Confirmed, DestinationSend::Unconfirmed] {
+        for copied in [true, false] {
+            let result = receipt(
+                System::Windows,
+                ReceiptFacts {
+                    effect: DeliveryEffect::DestinationSent { send, copied },
+                    language: Language::English,
+                    target_label: Some("LibreOffice".into()),
+                    attempted_paste: true,
+                    word: None,
+                },
+                &settings::Portable::default(),
+                None,
+            );
+            assert_eq!(result.show, send == DestinationSend::Unconfirmed);
+            assert_eq!(result.say_outside, result.show);
+            assert!(!result.text.contains("Ctrl+V"));
+        }
+    }
+}
+
 #[test]
 fn a_word_receipt_gives_words_own_reason_and_never_advises_fixed_text() {
     use ibis_core::contract::picker::{WordInsertion, WordRefusal};
@@ -3094,7 +3159,7 @@ fn a_word_receipt_gives_words_own_reason_and_never_advises_fixed_text() {
         ..settings::Portable::default()
     };
     let told = |system, language, word| {
-        let refused = matches!(word, WordInsertion::Refused { .. });
+        let refused = matches!(word, WordInsertion::Refused { .. } | WordInsertion::Damaged { .. });
         receipt(
             system,
             ReceiptFacts {
@@ -3110,7 +3175,6 @@ fn a_word_receipt_gives_words_own_reason_and_never_advises_fixed_text() {
                 target_label: Some("Word".into()),
                 attempted_paste: true,
                 language,
-                word_refused: refused,
                 word: Some(word),
             },
             &preferences,
@@ -3140,6 +3204,14 @@ fn a_word_receipt_gives_words_own_reason_and_never_advises_fixed_text() {
         Failed,
     ];
     for language in Language::ALL {
+        let damaged = told(
+            System::Windows,
+            language,
+            WordInsertion::Damaged {
+                message: "7 Vale".into(),
+            },
+        );
+        assert!(damaged.say_outside && damaged.text.contains("Vale") && damaged.text.contains('7'));
         let mut said = std::collections::BTreeSet::new();
         for reason in reasons {
             let refused = told(System::Windows, language, WordInsertion::Refused { reason });
@@ -3157,6 +3229,7 @@ fn a_word_receipt_gives_words_own_reason_and_never_advises_fixed_text() {
 
     let written = |edited| {
         let receipt = told(System::Windows, Language::English, WordInsertion::Written { edited });
+        assert!(!receipt.show && !receipt.say_outside);
         (crate::catalogue::unmarked(&receipt.text), receipt.needs_attention)
     };
     assert_eq!(written(0), ("Inserted an editable citation in Word.".into(), false));

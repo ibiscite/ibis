@@ -440,6 +440,10 @@ picker-delivery-waiting = 正在等待 { $app }…
 picker-word-insert-editable = 插入可编辑引用
 picker-word-inserted = 已在 Word 中插入可编辑的引用。
 picker-word-insert-failed = 未插入。Word 无法添加此引用。引用仍在选取器中。
+picker-damaged-kept = 无法读取第 { $position } 条引文“{ $text }”，已保留原文，请在刷新前检查。
+picker-insert-unknown = Ibis 无法确认是否已插入，请在重试前检查文稿。
+picker-writer-damaged = Ibis 无法读取第 { $position } 条引文“{ $text }”，请在 Writer 中修复后重试。
+picker-damaged-citation = Ibis 无法读取第 { $position } 条引文“{ $text }”，请在 Word 窗格中用“替换”修复后重试。
 picker-word-refused =
     { $reason ->
         [automation] 未插入。macOS 尚未允许 Ibis 控制 Word。请在“隐私与安全性”›“自动化”中，打开 Ibis 下的 Microsoft Word。
