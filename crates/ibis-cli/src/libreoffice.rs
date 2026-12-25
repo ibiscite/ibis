@@ -37,7 +37,7 @@ pub(super) fn command() -> Command {
                 )
                 .subcommand(Command::new("bibliography").about("A bibliography at the cursor"))
                 .subcommand(Command::new("restyle"))
-                .subcommand(Command::new("locator"))
+                .subcommand(Command::new("change").about("The citation at the cursor, for the picker to open on"))
                 .subcommand(Command::new("refresh").about("Every citation and bibliography brought up to date"))
                 .subcommand(Command::new("restore").about("The same, also what the person changed by hand"))
                 .subcommand(Command::new("refresh-library").about("The same, with details from the current library"))
@@ -68,20 +68,15 @@ pub(super) fn run(
         Some(("edit", edit)) => {
             let output = RefCell::new(output);
             let (name, params) = edit.subcommand().ok_or(EngineError::new(ErrorCode::Usage))?;
-            let answer = change(
-                engine,
-                matches,
-                defaults,
-                name,
-                params,
-                &mut Writer {
-                    input,
-                    output: &output,
-                    placed: None,
-                },
-            );
+            let mut writer = Writer {
+                input,
+                output: &output,
+                placed: None,
+                corrects: false,
+            };
+            let answer = change(engine, matches, defaults, name, params, &mut writer);
             let line = match &answer {
-                Ok(outcome) => json!({ "done": outcome }),
+                Ok(outcome) => json!({ "done": outcome, "corrected": writer.corrects }),
                 Err(problem) => json!({ "failed": sentence(problem) }),
             };
             protocol::write_frame(*output.borrow_mut(), &line).map_err(|_| EngineError::new(ErrorCode::Internal))?;
@@ -125,18 +120,28 @@ fn change(
     let command = match name {
         "insert" => {
             // The picker left what it chose; without it there is nothing to insert.
-            let citation = params
+            let (citation, corrected) = params
                 .get_one::<String>("token")
                 .and_then(|token| libreoffice::take(token))
                 .ok_or(Problem::Refused("no-citation".into()))?;
-            // An Ibis format id, as the picker sends it, names its CSL style.
-            style = Some(
-                match ibis_engine::outputs::find(&citation.style).map(|format| format.into_owned().output) {
-                    Some(ibis_core::contract::OutputSpec::Csl { style }) => style,
-                    _ => citation.style.clone(),
-                },
-            );
-            Edit::InsertResolved(citation.references)
+            if let Some(corrected) = corrected {
+                writer.corrects = true;
+                let field = asked_field(&writer.read()?, &corrected.asked)
+                    .ok_or(Problem::Refused("citation-changed".into()))?;
+                Edit::Revise(field, ibis_engine::FieldSet::Correct {
+                        cites: corrected.cites,
+                        unsorted: corrected.unsorted,
+                    })
+            } else {
+                // An Ibis format id, as the picker sends it, names its CSL style.
+                style = Some(
+                    match ibis_engine::outputs::find(&citation.style).map(|format| format.into_owned().output) {
+                        Some(ibis_core::contract::OutputSpec::Csl { style }) => style,
+                        _ => citation.style.clone(),
+                    },
+                );
+                Edit::InsertResolved(citation.references)
+            }
         }
         // A new document takes APA, as Word's does; one with a style keeps it.
         "bibliography" => {
@@ -159,7 +164,7 @@ fn change(
             style = Some(choices[index].1.clone());
             Edit::Refresh
         }
-        "locator" => writer.revise()?,
+        "change" => return writer.hand_over(),
         "to-word" => return document::carry(writer, FieldsApp::Word),
         "to-writer" => return document::carry(writer, FieldsApp::Libreoffice),
         "refresh-library" => Edit::RefreshFromLibrary,
@@ -190,6 +195,27 @@ fn change(
     )
 }
 
+/// The citation the picker was opened on, where the document has it now.
+/// Another one like it, or one changed since, is not it.
+fn asked_field(now: &Snapshot, asked: &libreoffice::Asked) -> Option<document::DocField> {
+    if now.name != asked.document {
+        return None;
+    }
+    let same = |field: &&document::DocField| field.code == asked.code;
+    if let Some(field) = now.fields.iter().filter(same).find(|field| field.id == asked.id) {
+        return Some(field.clone());
+    }
+    let only = |found: Vec<&document::DocField>| match found[..] {
+        [field] => Some(field.clone()),
+        _ => None,
+    };
+    // Text before it moves it, and a refresh writes its numbers again.
+    only(now.fields.iter().filter(same).collect()).or_else(|| {
+        let alike = |field: &&document::DocField| ibis_engine::Field::same_citation(&field.code, &asked.code);
+        only(now.fields.iter().filter(alike).collect())
+    })
+}
+
 /// The open Writer document, through the add-on on the other end of the pipes.
 struct Writer<'a, R, W> {
     input: &'a mut R,
@@ -197,6 +223,8 @@ struct Writer<'a, R, W> {
     output: &'a RefCell<W>,
     /// The empty field placed for this command, where the cursor goes after.
     placed: Option<String>,
+    /// The picker changed a citation that was already there.
+    corrects: bool,
 }
 
 impl<R: BufRead, W: Write> Writer<'_, R, W> {
@@ -218,40 +246,24 @@ impl<R: BufRead, W: Write> Writer<'_, R, W> {
             .ok_or(Problem::Word(None))
     }
 
-    fn revise(&mut self) -> Result<Edit, Problem> {
+    /// Leaves the citation at the cursor for the picker, which the add-on opens next.
+    fn hand_over(&mut self) -> Result<document::Outcome, Problem> {
         let field: document::DocField =
             serde_json::from_value(self.ask(json!({"action":"selected"}))?).map_err(|_| Problem::Changed)?;
-        let items = ibis_engine::Field::citation_locators(&field.code)
-            .filter(|items| !items.is_empty())
-            .ok_or_else(|| Problem::Refused("unreadable-field".into()))?;
-        let index = if items.len() == 1 {
-            0
-        } else {
-            self.choose(
-                "step-locator",
-                "step-locator",
-                items.iter().map(|(title, _)| title.as_str()).collect(),
-                Some(0),
-            )?
+        let snapshot = self.read()?;
+        let codes = snapshot.fields.iter().map(|field| field.code.as_str());
+        let style = ibis_engine::Field::document_style(FieldsApp::Libreoffice, snapshot.prefs.as_deref(), codes);
+        let asked = libreoffice::Asked {
+            document: snapshot.name,
+            id: field.id,
+            code: field.code,
+            style,
         };
-        let (title, old) = &items[index];
-        let term = old.as_ref().map_or(ibis_core::contract::LocatorTerm::Page, |l| l.term);
-        let text = self.ask(json!({"action":"dialog","title":"step-locator","label":title,
-            "term":term,"text":old.as_ref().map_or("",|l|l.value.as_str())}))?;
-        let text = text.as_str().ok_or(Problem::Word(None))?;
-        let locator = if text.trim().is_empty() {
-            None
-        } else {
-            Some(ibis_core::locator::read_field(term, text).map_err(|_| Problem::Refused("invalid-locator".into()))?)
-        };
-        Ok(Edit::Revise(
-            field,
-            ibis_engine::FieldSet::Revise {
-                index,
-                item: None,
-                locator,
-            },
-        ))
+        libreoffice::ask(asked).map_err(|code| match code {
+            ErrorCode::BadInput => Problem::Refused("unreadable-field".into()),
+            _ => Problem::Engine,
+        })?;
+        Ok(document::Outcome::nothing())
     }
 
     fn ask(&mut self, request: Value) -> Result<Value, Problem> {
@@ -283,8 +295,8 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
         let mut read = self.ask(json!({ "action": "read" }))?;
         let pieces = serde_json::from_value(read["properties"].take()).map_err(|_| Problem::Word(None))?;
         let fields = serde_json::from_value(read["fields"].take()).map_err(|_| Problem::Word(None))?;
-        // The add-on works on the one document it was started in.
-        Ok(Snapshot::new("writer".to_owned(), pieces, fields))
+        let name = read["document"].as_str().unwrap_or("writer").to_owned();
+        Ok(Snapshot::new(name, pieces, fields))
     }
 
     fn placeholder(&mut self, insert: WordInsertion) -> Result<String, Problem> {
@@ -360,6 +372,7 @@ fn sentence(problem: &Problem) -> String {
                     | "cancelled"
                     | "read-only"
                     | "no-citation"
+                    | "citation-changed"
             ) =>
         {
             reason.clone()

@@ -51,7 +51,7 @@ def writer_document():
     return document
 
 
-def dialog(title, entries=None, caption=None, selected=None, label=None, term=None, text=""):
+def dialog(title, entries, caption, selected=None):
     context = XSCRIPTCONTEXT.getComponentContext()  # noqa: F821
 
     def create(kind):
@@ -67,12 +67,8 @@ def dialog(title, entries=None, caption=None, selected=None, label=None, term=No
             setattr(item, key, value)
         model.insertByName(name, item)
 
-    control("label", "FixedText", 8, 7, 224, Label=label or WORDS[caption or title])
-    if entries:
-        control("value", "ListBox", 8, 23, 224, Dropdown=True, StringItemList=tuple(entries))
-    else:
-        control("term", "FixedText", 8, 25, 72, Label=WORDS["locator-" + term])
-        control("value", "Edit", 81, 23, 151, Text=text)
+    control("label", "FixedText", 8, 7, 224, Label=WORDS[caption])
+    control("value", "ListBox", 8, 23, 224, Dropdown=True, StringItemList=tuple(entries))
     control("cancel", "Button", 101, 53, 62, Label=WORDS["cancel"], PushButtonType=2)
     control("apply", "Button", 170, 53, 62, Label=WORDS["apply"], PushButtonType=1, DefaultButton=True)
     window = create("UnoControlDialog")
@@ -88,9 +84,9 @@ def dialog(title, entries=None, caption=None, selected=None, label=None, term=No
         if selected is not None:
             value.selectItemPos(selected, True)
         value.setFocus()
-        if not window.execute() or entries and value.getSelectedItemPos() < 0:
+        if not window.execute() or value.getSelectedItemPos() < 0:
             raise WriterError("cancelled")
-        return value.getSelectedItemPos() if entries else value.getText()
+        return value.getSelectedItemPos()
     finally:
         window.dispose()
 
@@ -117,17 +113,18 @@ def working(document, title):
 
 
 def edit(command, *args):
+    """Whether the command went through."""
     document = writer_document()
     ibis = ibis_command()
     if command == "insert" and (document is None or ibis is None):
         # The picker waits for this to claim its citation; unclaimed, it pastes it.
-        return
+        return False
     if document is None:
         say(WORDS["open-first"])
-        return
+        return False
     if ibis is None:
         say(WORDS["no-ibis"])
-        return
+        return False
     title = WORDS["step-" + ("refresh" if command == "restore" else command)]
     with working(document, title) as moved:
         writer = Writer(document, live=True)
@@ -149,23 +146,26 @@ def edit(command, *args):
             remember(document)
     # Nothing waited from the picker: it took its citation back and pasted it.
     if failed in ("no-citation", "cancelled") or failed == "no-ibis" and command == "insert":
-        return
+        return False
+    # A new citation says what stays as it is only once in a document.
+    new = command == "insert" and not (done or {}).get("corrected")
     if failed:
         say(WORDS.get(failed, WORDS["failed"]))
     elif done.get("outdated"):
         say(WORDS["library-kept"])
     elif done.get("unresolved"):
         say(done["unresolved"])
-    elif done.get("held") and (once(document, "kept-held") or command != "insert"):
+    elif done.get("held") and (once(document, "kept-held") or not new):
         say(WORDS["kept-held"])
     elif done.get("edited") and command == "refresh":
         if ask(WORDS["restore-edited"]):
             edit("restore")
-    elif done.get("edited") and (once(document, "kept-edited") or command != "insert"):
+    elif done.get("edited") and (once(document, "kept-edited") or not new):
         say(WORDS["kept-edited"])
     # Writer pastes a copied citation as text only, and the same words may be typed.
     elif survey.copied and (command == "refresh" or any([once(document, text) for text in survey.copied])):
         say(WORDS["copied"])
+    return not failed
 
 
 # The Ibis picker sends a citation here, with the time of its Return and how many
@@ -191,8 +191,10 @@ def add_bibliography(*_):
     edit("bibliography")
 
 
-def locator(*_):
-    edit("locator")
+# Opens the picker on the citation at the cursor; its Enter comes back through `insert`.
+def change_citation(*_):
+    if edit("change"):
+        open_picker()
 
 
 def restyle(*_):
@@ -243,6 +245,10 @@ def add_citation(*_):
     if writer_document() is None:
         say(WORDS["open-first"])
         return
+    open_picker()
+
+
+def open_picker():
     ibis = ibis_command()
     if ibis is None:
         say(WORDS["no-ibis"])
@@ -258,4 +264,4 @@ def add_citation(*_):
         say(WORDS["no-picker"])
 
 
-g_exportedScripts = (add_citation, add_bibliography, refresh, refresh_library, insert, locator, restyle, save_for_word)
+g_exportedScripts = (add_citation, add_bibliography, change_citation, refresh, refresh_library, insert, restyle, save_for_word)

@@ -500,9 +500,10 @@ proptest::proptest! {
             let code=citation_code(app,json,"RNDinvented1").unwrap();
             proptest::prop_assert!(Read::parse(&code).unwrap().same(json));
             proptest::prop_assert_eq!(code.ends_with(" RNDinvented1"),app==FieldsApp::Libreoffice);
-            let locators=Field::citation_locators(&code).unwrap();
-            proptest::prop_assert_eq!(&locators[0].1.as_ref().unwrap().value,&page.to_string());
-            proptest::prop_assert_eq!(locators[1].1.as_ref().unwrap().term, LocatorTerm::Chapter);
+            let cited=Field::cited(&code).unwrap();
+            let locator=|index: usize| cited[index].details.locator.clone().unwrap();
+            proptest::prop_assert_eq!(locator(0).value,page.to_string());
+            proptest::prop_assert_eq!(locator(1).term, LocatorTerm::Chapter);
         }
     }
 }

@@ -3,6 +3,7 @@
 //! delivery fence and bounds the acknowledgement; it knows nothing of turns.
 use super::LibraryRead as Library;
 use super::announcements::Change;
+use super::correction::Correcting;
 pub use super::delivery::held_effect;
 use super::editors::{self, Attached, Editors};
 use super::watches;
@@ -563,6 +564,8 @@ impl History {
 struct Delivered {
     /// The library its citation was collected in.
     library: Option<settings::LibrarySetting>,
+    /// It changed one of the document's. The collected one still waits.
+    corrected: bool,
     items: Vec<ItemRef>,
     citation: Option<(PickerDraft, SystemCitation, Option<SystemCitation>)>,
     reference_list: Option<(super::reference_list::AppReferenceList, Arc<()>)>,
@@ -1172,14 +1175,16 @@ impl<'a> Connection<'a> {
                                 }
                                 self.session.forget_preview();
                             }
-                            DeliveryEffect::Unknown { .. } => self.citation_left(delivered.library),
+                            DeliveryEffect::Unknown { .. } => {
+                                self.citation_left(delivered.library, delivered.corrected);
+                            }
                             _ => {
                                 if let Some(owed) = owed {
                                     owed.arrived();
                                 }
-                                let library = delivered.library.clone();
+                                let (library, corrected) = (delivered.library.clone(), delivered.corrected);
                                 self.record_delivery(delivered);
-                                self.citation_left(library);
+                                self.citation_left(library, corrected);
                             }
                         }
                         DeliveryAck::Held
@@ -1832,6 +1837,20 @@ impl<'a> Connection<'a> {
     }
 
     fn open(&mut self, request: PickerOpenRequest) -> Result<PickerOpenResult, EngineError> {
+        // Writer asks for its citations in the picker itself, never in a pane or for an editor.
+        let pane = request.presentation.as_ref().is_some_and(|shown| shown.word_pane);
+        let asked = (request.editor.is_none() && !pane && !self.memory_only_draft)
+            .then(crate::libreoffice::asked)
+            .flatten();
+        self.open_on(request, asked)
+    }
+
+    /// `asked` is a citation of the open Writer document, to be changed.
+    fn open_on(
+        &mut self,
+        request: PickerOpenRequest,
+        asked: Option<crate::libreoffice::Asked>,
+    ) -> Result<PickerOpenResult, EngineError> {
         let saved = settings::load(&self.settings);
         let choice = saved.cites().ok();
         let selection = super::open_library_setting(&request, choice)?.map(|source| {
@@ -1877,14 +1896,26 @@ impl<'a> Connection<'a> {
             .as_ref()
             .is_some_and(|presentation| presentation.word_pane);
         let fresh = editor.is_none() && request.summoned.unwrap_or(!request.resume);
+        // Asked in Writer. With another known app in front, that picker never opened.
+        let elsewhere = |app: &AppId| !delivery::is_writer(app) && ibis_core::destination::lookup(app).is_some();
+        let asked = asked.filter(|_| !self.target.as_ref().is_some_and(elsewhere));
+        if asked.is_some() && !self.target.as_ref().is_some_and(delivery::is_writer) {
+            (self.target, self.target_identity) = (Some(crate::libreoffice::app()), None);
+        }
+        // The library can be read again while a citation is being changed.
+        let unread = (self.loading.as_ref())
+            .and_then(|loading| loading.opening.as_ref()?.resume.as_ref())
+            .is_some_and(|resume| resume.correcting.is_some());
+        let still_correcting = asked.is_none() && editor.is_none() && !fresh && (unread || self.session.corrects());
+        let corrects = asked.is_some() || still_correcting;
         let library = selection.as_ref().map(|selection| selection.source.clone());
         let switched = self.citing != library;
         if switched {
             self.switch_citation(library.clone());
-        } else if editor.is_some() && !continuing_editor {
+        } else if asked.is_some() || editor.is_some() && !continuing_editor {
             self.put_citation_away(library.clone());
         }
-        let waiting = if editor.is_none() {
+        let waiting = if editor.is_none() && !corrects {
             self.waiting_citation(library.as_ref(), fresh)
                 .filter(|_| request.resume)
         } else {
@@ -1893,17 +1924,29 @@ impl<'a> Connection<'a> {
         // The session owns the latest query. A pending draft follows a
         // continuing opening and is verified against the library it receives.
         let pending = self.loading.as_mut().filter(|_| {
-            request.resume && !switched && (continuing_editor || (editor.is_none() && self.session.keeps_draft()))
+            corrects == unread
+                && asked.is_none()
+                && request.resume
+                && !switched
+                && (continuing_editor || corrects || (editor.is_none() && self.session.keeps_draft()))
         });
         let continuing_pending = pending.is_some();
-        let mut resume = if let Some(loading) = pending {
+        let mut resume = if let Some(asked) = asked {
+            Some(PickerResume {
+                correcting: Some(Correcting::Asked(asked)),
+                ..PickerResume::default()
+            })
+        } else if let Some(loading) = pending {
             let mut current = self.session.take_resume(true).unwrap_or_default();
             if let Some(saved) = loading.opening.as_mut().and_then(|opening| opening.resume.take()) {
                 current.citation = saved.citation;
+                current.correcting = saved.correcting;
                 current.dismissed_for = saved.dismissed_for;
                 current.destination = saved.destination;
             }
             Some(current)
+        } else if still_correcting {
+            self.session.take_resume(true)
         } else if editor.is_some() {
             continuing_editor
                 .then(|| self.session.take_resume(request.resume))
@@ -1928,6 +1971,7 @@ impl<'a> Connection<'a> {
             self.stop_loading();
         }
         if fresh
+            && !corrects
             && !continuing_pending
             && saved.cites().is_ok_and(|saved| saved.portable.remember_search())
             && let Some(query) = self.session.last_search()
@@ -2263,6 +2307,10 @@ impl<'a> Connection<'a> {
             .as_deref()
             .filter(|_| editor.is_none() && !loading)
             .and_then(|run| history.app_runs.open(run, self.target.as_ref()));
+        let corrects = opening
+            .resume
+            .as_ref()
+            .is_some_and(|resume| resume.correcting.is_some());
         let resume = if loading {
             opening.resume.as_ref().map(PickerResume::while_loading)
         } else {
@@ -2278,7 +2326,8 @@ impl<'a> Connection<'a> {
         let refusal = self.opening_paste_refusal(saved.cites().is_ok_and(|saved| saved.portable.paste()));
         let writer_ready = saved
             .cites()
-            .is_ok_and(|saved| delivery::writer_ready(self.target.as_ref(), saved.portable.paste));
+            .is_ok_and(|saved| delivery::writer_ready(self.target.as_ref(), saved.portable.paste))
+            || corrects && crate::libreoffice::ready();
         if writer_ready && completing.is_none() {
             crate::libreoffice::warm();
         }
@@ -2301,6 +2350,7 @@ impl<'a> Connection<'a> {
             |scope, mut pending| {
                 pending.paste_refusal = refusal;
                 pending.writer_ready = writer_ready;
+                pending.corrects = corrects;
                 pending.history_document = history_document;
                 pending.presentation = presentation;
                 if let Some(failure) = degraded {
@@ -3053,7 +3103,9 @@ impl<'a> Connection<'a> {
             return refuse(self, ErrorCode::Cancelled.into());
         }
         let copy_to_clipboard = matches!(request.intent, DeliveryIntent::Copy {});
+        let corrects = self.session.corrects();
         let remember_citation = !request.intent.bibliography()
+            && !corrects
             && !self.session.shares_references()
             && !self.session.has_prepared_reference_list();
         let mut citation_text = None;
@@ -3068,6 +3120,7 @@ impl<'a> Connection<'a> {
             .filter(|_| remember_citation)
             .cloned()
             .and_then(|list| list.epoch().map(|epoch| (list, epoch)));
+        let corrected = |new| session.corrected(new);
         let target_label = session.delivery_target();
         let owner = self.owner();
         let delivered = delivery::deliver(
@@ -3077,7 +3130,7 @@ impl<'a> Connection<'a> {
             delivery::Context {
                 additions: &owner.additions,
                 session: self.changes.as_ref().map(|changes| changes.session()),
-                draft: (editor.is_none() && !self.memory_only_draft)
+                draft: (editor.is_none() && !corrects && !self.memory_only_draft)
                     .then(|| session.draft().fingerprint())
                     .flatten(),
                 until,
@@ -3092,6 +3145,7 @@ impl<'a> Connection<'a> {
                     }
                 }),
                 promised_editable: session.promises_editable(),
+                corrected: corrects.then_some(&corrected),
                 entered,
                 shares_references: session.shares_references(),
                 language: self.language,
@@ -3219,6 +3273,7 @@ impl<'a> Connection<'a> {
                     });
                     let delivered = Delivered {
                         library: self.citing.clone(),
+                        corrected: corrects,
                         items,
                         citation,
                         reference_list,
@@ -3268,6 +3323,7 @@ impl<'a> Connection<'a> {
             name,
             document,
             library: _,
+            corrected: _,
             owed: _,
         } = delivered;
         let settings = self.settings.clone();
@@ -3331,10 +3387,13 @@ impl<'a> Connection<'a> {
 
     /// The citation collected in `library` is in a document, or may be. Another library can be open by the
     /// time a slow insertion answers, and that one's citation stays.
-    fn citation_left(&mut self, library: Option<settings::LibrarySetting>) {
+    fn citation_left(&mut self, library: Option<settings::LibrarySetting>, corrected: bool) {
         if library == self.citing {
             self.session.delivery_closed();
             self.keep();
+            return;
+        }
+        if corrected {
             return;
         }
         self.waiting.retain(|(waits_for, ..)| *waits_for != library);
@@ -3688,6 +3747,268 @@ mod tests {
             assert_eq!(cited(&picker.open(true).1.state), kept);
             picker.choose(&second);
             assert_eq!(cited(&picker.open(true).1.state), []);
+        }
+    }
+
+    /// A citation as a Writer document holds it, of these addresses and details.
+    fn held(items: &Value) -> crate::libreoffice::Asked {
+        let json =
+            json!({"citationID":"invented1", "properties":{"noteIndex":0}, "citationItems":items, "ibisManaged":true});
+        crate::libreoffice::Asked {
+            document: "invented document".into(),
+            id: "b1".into(),
+            code: format!("ZOTERO_ITEM CSL_CITATION {json} RNDinvented1"),
+            style: Some("apa".into()),
+        }
+    }
+
+    impl Switcher<'_> {
+        fn edit(&mut self, asked: &crate::libreoffice::Asked) -> PickerState {
+            let request = json!({"language":"en-US","resume":true,"summoned":true});
+            let request = serde_json::from_value(request).unwrap();
+            let opening = self.picker.open_on(request, Some(asked.clone())).unwrap();
+            if opening.libraries[0].condition == PickerLibraryCondition::Loading {
+                let read = self.loaded.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+                return self.picker.complete_library(read).unwrap().state;
+            }
+            opening.state
+        }
+
+        /// What Return sends to the document.
+        fn answer_to(&self) -> Vec<crate::CorrectedCite> {
+            let session = &self.picker.session;
+            let new = |entry: &PickerEntry| PickerWordReference {
+                identity: entry.row.title.clone(),
+                item_data: "{}".into(),
+                ..serde_json::from_value(json!({"identity":"", "item_data":""})).unwrap()
+            };
+            let new = session.pending().iter().map(new).collect();
+            session.corrected(new).unwrap().cites
+        }
+    }
+
+    const HARBOUR: &str = "@book{atlas,title={Island Atlas},author={Vale, Ann},year={2020}}\n@book{tide,title={Tide Tables},author={Moss, Cy},year={2021}}";
+
+    /// The address and details a new citation of this reference has.
+    fn cited_as(picker: &mut Switcher<'_>, query: &str) -> (String, Value) {
+        let found = picker.act(PickerIntent::Type { query: query.into() });
+        let item = found.screen.sections[0].rows[0].id.clone();
+        let snapshot = picker.picker.engine.snapshot().unwrap();
+        let record = snapshot.get(&item).unwrap().object.as_record().unwrap().clone();
+        picker.act(PickerIntent::Type { query: String::new() });
+        let (address, data) = crate::library::identity::field_record(&record).unwrap();
+        (address, data.into())
+    }
+
+    fn titles(state: &PickerState) -> Vec<String> {
+        cited(state).into_iter().map(|(title, _)| title).collect()
+    }
+
+    #[test]
+    fn a_citation_of_the_document_is_shown_as_the_document_holds_it() {
+        use crate::CorrectedCite::Kept;
+        let rig = Switching::new();
+        let harbour = rig.file("harbour.bib", HARBOUR);
+        std::fs::write(&rig.settings, json!({"library":{"bibtex":harbour}}).to_string()).unwrap();
+        let mut picker = rig.picker();
+        picker.open(false);
+        let (atlas, atlas_data) = cited_as(&mut picker, "atlas");
+        let (tide, _) = cited_as(&mut picker, "tide");
+        picker.act(PickerIntent::Type {
+            query: "moss 12".into(),
+        });
+        let own = cited(&picker.act(PickerIntent::Add));
+        picker.act(PickerIntent::Dismiss);
+
+        let lost = json!({"type":"book","title":"Lost Lanterns","author":[{"family":"Fen","given":"Bo"}],"issued":{"date-parts":[[1999]]}});
+        let other = json!({"type":"book","title":"Another Work Entirely","author":[{"family":"Reed","given":"Di"}],"issued":{"date-parts":[[1987]]}});
+        let asked = held(&json!([
+            {"uris":[atlas], "itemData":atlas_data, "locator":"17", "label":"page", "prefix":"see "},
+            {"uris":["http://zotero.org/users/local/invented/items/GONE2345"], "itemData":lost},
+            // Its address now belongs to Tide Tables.
+            {"uris":[tide], "itemData":other},
+        ]));
+        let shown = picker.edit(&asked);
+        let whole = ["Island Atlas", "Lost Lanterns", "Another Work Entirely"];
+        assert_eq!(titles(&shown), whole);
+        assert_eq!(shown.citation[0].details.locator.as_ref().unwrap().value, "17");
+        assert_eq!(shown.citation[0].details.prefix.as_deref(), Some("see "));
+        let preview = shown.screen.preview.clone().unwrap().text;
+        for part in ["see Vale", "17", "Fen", "1999", "Reed", "1987"] {
+            assert!(preview.contains(part), "{part}: {preview}");
+        }
+        assert!(!preview.contains("Moss"), "{preview}");
+        assert_eq!(shown.format.as_deref(), Some("apa"));
+        // Return without a change changes nothing: each is the document's own, by its place.
+        let unchanged = |cites: Vec<crate::CorrectedCite>| {
+            assert_eq!(cites.len(), 3);
+            for (place, cite) in cites.into_iter().enumerate() {
+                assert!(matches!(cite, Kept { index, was, now } if index == place && was == now));
+            }
+        };
+        unchanged(picker.answer_to());
+
+        // The library is read again meanwhile, and has lost another one.
+        rig.file(
+            "harbour.bib",
+            "@book{tide,title={Tide Tables},author={Moss, Cy},year={2021}}",
+        );
+        let read = picker.open(true).1.state;
+        assert_eq!(titles(&read), whole);
+        assert_eq!(read.screen.preview.unwrap().text, preview);
+        unchanged(picker.answer_to());
+
+        // Esc drops it, and the citation collected before is back.
+        picker.act(PickerIntent::Dismiss);
+        assert_eq!(cited(&picker.open(false).1.state), own);
+        assert!(!picker.picker.session.corrects());
+        // It is never kept for a later start.
+        drop(picker);
+        assert_eq!(cited(&rig.picker().open(false).1.state), own);
+    }
+
+    #[test]
+    fn return_sends_a_changed_citation_whole() {
+        use crate::CorrectedCite::{Kept, New};
+        let rig = Switching::new();
+        let harbour = rig.file("harbour.bib", HARBOUR);
+        std::fs::write(&rig.settings, json!({"library":{"bibtex":harbour}}).to_string()).unwrap();
+        let mut picker = rig.picker();
+        picker.open(false);
+        let (atlas, atlas_data) = cited_as(&mut picker, "atlas");
+        let lost = json!({"type":"book","title":"Lost Lanterns","author":[{"family":"Fen","given":"Bo"}]});
+        let asked = held(&json!([
+            {"uris":["urn:ibis:gone"], "itemData":lost, "suppress-author":true},
+            {"uris":[atlas], "itemData":atlas_data},
+        ]));
+        let shown = picker.edit(&asked);
+        assert_eq!(
+            shown.citation[0].details.form,
+            Some(ibis_core::contract::CitationForm::YearOnly)
+        );
+        let details = PickerDetails {
+            suffix: Some(" and after".into()),
+            ..PickerDetails::default()
+        };
+        picker.act(PickerIntent::Details {
+            target: shown.citation[0].edit_target.clone(),
+            details: details.clone(),
+            keep_search: None,
+        });
+        picker.act(PickerIntent::Remove {
+            item: shown.citation[1].row.id.clone(),
+            occurrence: None,
+        });
+        picker.act(PickerIntent::Type {
+            query: "moss 12".into(),
+        });
+        let state = picker.act(PickerIntent::Add);
+        assert_eq!(titles(&state), ["Lost Lanterns", "Tide Tables"]);
+        assert_eq!(
+            state.forms,
+            [
+                ibis_core::contract::CitationForm::Normal,
+                ibis_core::contract::CitationForm::YearOnly
+            ]
+        );
+        let [Kept { index: 0, was, now }, New(new)] = &picker.answer_to()[..] else {
+            panic!("the citation is not sent whole");
+        };
+        assert_eq!(was.form, Some(ibis_core::contract::CitationForm::YearOnly));
+        assert_eq!(*now, details);
+        assert_eq!(new.identity, "Tide Tables");
+        // The next citation the document asks for takes the place of this one.
+        let next = held(&json!([{"uris":[atlas], "itemData":atlas_data}]));
+        assert_eq!(titles(&picker.edit(&next)), ["Island Atlas"]);
+    }
+
+    #[test]
+    fn a_reference_cited_twice_keeps_what_the_document_has_of_each() {
+        use crate::CorrectedCite::Kept;
+        let rig = Switching::new();
+        let harbour = rig.file("harbour.bib", HARBOUR);
+        std::fs::write(&rig.settings, json!({"library":{"bibtex":harbour}}).to_string()).unwrap();
+        let mut picker = rig.picker();
+        picker.open(false);
+        let (atlas, data) = cited_as(&mut picker, "atlas");
+        let twice = json!([{"uris":[atlas], "itemData":data}, {"uris":[atlas], "itemData":data, "locator":"17"}]);
+        let shown = picker.edit(&held(&twice));
+        assert_eq!(titles(&shown), ["Island Atlas", "Island Atlas"]);
+        picker.act(PickerIntent::Remove {
+            item: shown.citation[0].row.id.clone(),
+            occurrence: shown.citation[0].edit_target.occurrence,
+        });
+        let second = |cites: Vec<crate::CorrectedCite>| matches!(&cites[..], [Kept { index: 1, was, now }] if was == now);
+        assert!(second(picker.answer_to()));
+        // Also after the library was read again.
+        assert_eq!(titles(&picker.open(true).1.state), ["Island Atlas"]);
+        assert!(second(picker.answer_to()));
+    }
+
+    #[test]
+    fn a_citation_being_changed_stays_so_until_it_is_sent_or_left() {
+        let rig = Switching::new();
+        let harbour = rig.file("harbour.bib", HARBOUR);
+        let river = rig.file("river.bib", "@book{delta,title={River Delta},author={Fen, Bo}}");
+        std::fs::write(&rig.settings, json!({"library":{"bibtex":harbour}}).to_string()).unwrap();
+        let mut picker = rig.picker();
+        picker.open(false);
+        let (atlas, data) = cited_as(&mut picker, "atlas");
+        picker.act(PickerIntent::Type { query: "moss 12".into() });
+        let own = cited(&picker.act(PickerIntent::Add));
+        picker.act(PickerIntent::Dismiss);
+        let mut asked = held(&json!([{"uris":[atlas], "itemData":data}]));
+        asked.code = asked.code.replace("\"noteIndex\":0", "\"noteIndex\":0,\"unsorted\":true");
+        asked.style = Some("nature".into());
+
+        // Start Over empties it, and it is still the document's, in the document's style.
+        assert!(titles(&picker.edit(&asked)) == ["Island Atlas"] && picker.picker.session.keeps_order());
+        let empty = picker.act(PickerIntent::StartOver);
+        assert_eq!(titles(&empty), [""; 0]);
+        assert!(picker.picker.session.corrects());
+        assert_eq!(empty.format.as_deref(), Some("nature"));
+        let back = picker.act(PickerIntent::Undo);
+        assert_eq!(titles(&back), ["Island Atlas"]);
+        assert!(picker.picker.session.keeps_order());
+        assert_eq!(picker.answer_to().len(), 1);
+
+        // The library is switched while it is being read again.
+        let reload = json!({"language":"en-US","resume":true,"summoned":false,"reload":true});
+        picker.call(ShellMethod::Open, reload.clone());
+        picker.choose(&river);
+        picker.call(ShellMethod::Open, reload);
+        while picker.picker.loading.is_some() {
+            let read = picker.loaded.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+            picker.picker.complete_library(read);
+        }
+        picker.act(PickerIntent::Dismiss);
+        picker.choose(&harbour);
+        picker.open(true);
+        picker.act(PickerIntent::Dismiss);
+        assert_eq!(cited(&picker.open(false).1.state), own);
+        assert!(!picker.picker.session.corrects());
+        drop(picker);
+        assert_eq!(cited(&rig.picker().open(false).1.state), own);
+
+        // With another app in front, the picker Writer asked for never opened.
+        let mut picker = rig.picker();
+        let request = |app: &str| {
+            serde_json::from_value(json!({"language":"en-US","resume":true,"summoned":true,"app":app})).unwrap()
+        };
+        let (word, writer) = if cfg!(target_os = "macos") {
+            ("com.apple.textedit", "org.libreoffice.script")
+        } else if cfg!(windows) {
+            ("outlook.exe", "soffice.bin")
+        } else {
+            ("thunderbird", "soffice.bin")
+        };
+        for (app, corrects) in [(word, false), (writer, true)] {
+            picker.picker.open_on(request(app), Some(asked.clone())).unwrap();
+            if picker.picker.loading.is_some() {
+                let read = picker.loaded.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+                picker.picker.complete_library(read).unwrap();
+            }
+            assert_eq!(picker.picker.session.corrects(), corrects, "{app}");
         }
     }
 

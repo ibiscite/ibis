@@ -28,6 +28,7 @@ use crate::request::ItemSelector;
 use crate::service::verification::ConfirmedWork;
 use codec::*;
 use ibis_core::citable::CitableFields;
+use ibis_core::contract::picker::{PickerDetails, PickerWordReference};
 use ibis_core::contract::{
     CitationError, CitationForm, CitationItem, DisplayRun, EngineError, ErrorCode, ItemRef, LibraryId, LibraryObject,
     Locator, LocatorTerm, Script, TextRun,
@@ -142,7 +143,7 @@ pub struct Field {
 pub enum FieldSet {
     Citation(Vec<FieldCite>),
     /// Share-safe items held by a delivery grant. Never reread their source.
-    ResolvedCitation(Vec<ibis_core::contract::picker::PickerWordReference>),
+    ResolvedCitation(Vec<PickerWordReference>),
     Bibliography,
     /// Entry URI to replacement text. Empty text omits, null restores.
     /// An empty map requests the editable list without writing anything.
@@ -153,12 +154,33 @@ pub enum FieldSet {
         item: Option<ItemSelector>,
         locator: Option<Locator>,
     },
+    /// Make an existing citation cite these, as the picker sent them back.
+    Correct {
+        cites: Vec<CorrectedCite>,
+        /// In this order, whatever the style sorts by.
+        #[serde(default)]
+        unsorted: bool,
+    },
     /// Lock the existing result without rewriting its runs.
     Keep,
     /// Restore the formatted text using the references carried by the citation,
     /// or the bibliography over what was changed in it by hand. Entries worded
     /// through `EditBibliography` stay.
     Restore,
+}
+
+/// One reference of a citation that came back from the picker.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub enum CorrectedCite {
+    /// The citation's own reference at `index`, as the document has it. Only
+    /// what differs between `was` and `now` changes.
+    Kept {
+        index: usize,
+        was: PickerDetails,
+        now: PickerDetails,
+    },
+    New(PickerWordReference),
 }
 
 /// A document to look over: its preferences as stored, and its citations.
@@ -228,10 +250,16 @@ fn bibliography_kept(json: &Value, text: &str) -> Option<KeptReason> {
 
 impl Field {
     fn sets_locator(&self) -> bool {
-        matches!(
-            self.set,
-            Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_) | FieldSet::Revise { locator: Some(_), .. })
-        )
+        match &self.set {
+            Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_) | FieldSet::Revise { locator: Some(_), .. }) => {
+                true
+            }
+            Some(FieldSet::Correct { cites, .. }) => cites.iter().any(|cite| match cite {
+                CorrectedCite::Kept { was, now, .. } => now.locator.is_some() && now.locator != was.locator,
+                CorrectedCite::New(new) => new.locator.is_some(),
+            }),
+            _ => false,
+        }
     }
 
     /// Whether the person changed its text by hand, which `Restore` takes back.
@@ -636,6 +664,7 @@ fn refresh(
         .map(|(field, read)| match (&field.set, read) {
             (Some(FieldSet::Citation(cites)), _) => cites.len(),
             (Some(FieldSet::ResolvedCitation(cites)), _) => cites.len(),
+            (Some(FieldSet::Correct { cites, .. }), _) => cites.len(),
             (_, Read::Citation { json, .. }) => json.get("citationItems").and_then(Value::as_array).map_or(0, Vec::len),
             _ => 0,
         })
@@ -757,11 +786,7 @@ fn refresh(
         let mut cluster = ibis_csl::Cluster {
             items: Vec::new(),
             note: *note,
-            unsorted: json
-                .get("properties")
-                .and_then(|properties| properties.get("unsorted"))
-                .and_then(Value::as_bool)
-                == Some(true),
+            unsorted: is_unsorted(json),
         };
         let Some(Value::Array(list)) = json.get_mut("citationItems") else {
             return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
@@ -1240,11 +1265,36 @@ fn revise(
                     entry.extend(replacement.clone());
                 }
             }
-            entry.remove("locator");
-            entry.remove("label");
-            if let Some(locator) = locator {
-                entry.insert("locator".into(), Value::String(locator.value.clone()));
-                entry.insert("label".into(), Value::String(label_name(locator.term)));
+            set_locator(entry, locator.as_ref());
+            new
+        }
+        FieldSet::Correct { cites, unsorted } => {
+            let bad = || Ok(error(ErrorCode::BadInput));
+            let own = json.get_mut("citationItems").and_then(Value::as_array_mut);
+            let own = own.ok_or_else(bad)?;
+            let (mut items, mut new) = (Vec::with_capacity(cites.len()), Vec::new());
+            for cite in cites {
+                match cite {
+                    CorrectedCite::Kept { index, was, now } => {
+                        let mut item = own.get(*index).cloned().ok_or_else(bad)?;
+                        correct(item.as_object_mut().ok_or_else(bad)?, was, now);
+                        items.push(item);
+                    }
+                    CorrectedCite::New(cite) => {
+                        for cite in resolved_items(std::slice::from_ref(cite))? {
+                            items.push(cite.item.clone());
+                            new.push(cite);
+                        }
+                    }
+                }
+            }
+            if items.is_empty() {
+                return Err(bad());
+            }
+            *own = items;
+            if is_unsorted(json) != *unsorted {
+                let properties = json.entry("properties").or_insert_with(|| json!({}));
+                properties.as_object_mut().ok_or_else(bad)?.insert("unsorted".into(), json!(unsorted));
             }
             new
         }
@@ -1268,6 +1318,46 @@ fn revise(
         FieldSet::Bibliography | FieldSet::EditBibliography(_) => Vec::new(),
     };
     Ok(new)
+}
+
+/// Whether the citation keeps its own order instead of the style's.
+fn is_unsorted(json: &Map<String, Value>) -> bool {
+    let properties = json.get("properties");
+    properties.and_then(|all| all.get("unsorted")).and_then(Value::as_bool) == Some(true)
+}
+
+/// Change what the person changed about a reference, and nothing else of it.
+fn correct(item: &mut Map<String, Value>, was: &PickerDetails, now: &PickerDetails) {
+    if was.locator != now.locator {
+        set_locator(item, now.locator.as_ref());
+    }
+    for (key, was, now) in [
+        ("prefix", &was.prefix, &now.prefix),
+        ("suffix", &was.suffix, &now.suffix),
+    ] {
+        if was != now {
+            match now {
+                Some(text) => item.insert(key.into(), json!(text)),
+                None => item.remove(key),
+            };
+        }
+    }
+    if was.form != now.form {
+        item.remove("author-only");
+        item.remove("suppress-author");
+        if now.form == Some(CitationForm::YearOnly) {
+            item.insert("suppress-author".into(), json!(true));
+        }
+    }
+}
+
+fn set_locator(item: &mut Map<String, Value>, locator: Option<&Locator>) {
+    item.remove("locator");
+    item.remove("label");
+    if let Some(locator) = locator {
+        item.insert("locator".into(), Value::String(locator.value.clone()));
+        item.insert("label".into(), Value::String(label_name(locator.term)));
+    }
 }
 
 /// A citation item written now, and whether its address can go to another work.
@@ -1316,9 +1406,7 @@ fn new_items(engine: &Engine, cites: &[FieldCite]) -> Result<Vec<New>, Result<En
     Ok(items)
 }
 
-fn resolved_items(
-    cites: &[ibis_core::contract::picker::PickerWordReference],
-) -> Result<Vec<New>, Result<EngineError, KeyProblem>> {
+fn resolved_items(cites: &[PickerWordReference]) -> Result<Vec<New>, Result<EngineError, KeyProblem>> {
     if cites.is_empty() {
         return Err(Ok(error(ErrorCode::BadInput)));
     }
@@ -1526,22 +1614,71 @@ impl Field {
         (prefs, edits)
     }
 
-    /// Items in stored order, even when the style sorts their displayed text.
-    pub fn citation_locators(code: &str) -> Option<Vec<(String, Option<Locator>)>> {
+    /// The references of a citation in stored order, even when the style sorts
+    /// their displayed text; `None` when one can't be read.
+    pub(crate) fn cited(code: &str) -> Option<Vec<Cited>> {
         let Read::Citation { json, .. } = Read::parse(code)? else {
             return None;
         };
-        json.get("citationItems")?
-            .as_array()?
-            .iter()
-            .map(|item| {
-                let title = item["itemData"]["title"]
-                    .as_str()
-                    .or_else(|| item["uris"][0].as_str())?;
-                Some((title.into(), read_locator(item.as_object()?)?))
+        let items = json.get("citationItems")?.as_array()?.iter().map(|item| {
+            let item = item.as_object()?;
+            let text = |key: &str| {
+                let text = item.get(key).and_then(Value::as_str).unwrap_or_default();
+                (!text.is_empty()).then(|| text.to_owned())
+            };
+            let year_only = item.get("suppress-author").and_then(Value::as_bool) == Some(true);
+            Some(Cited {
+                addresses: item.get("uris").and_then(Value::as_array).map_or_else(
+                    || text("uri").into_iter().collect(),
+                    |uris| uris.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
+                ),
+                data: item.get("itemData")?.as_object()?.clone(),
+                details: PickerDetails {
+                    locator: read_locator(item)?,
+                    prefix: text("prefix"),
+                    suffix: text("suffix"),
+                    form: year_only.then_some(CitationForm::YearOnly),
+                },
             })
-            .collect()
+        });
+        items.collect::<Option<Vec<_>>>().filter(|items| !items.is_empty())
     }
+
+    /// Whether two codes are one citation with the same references, however it
+    /// was numbered or drawn in between. Writer's own mark goes with it: one
+    /// pasted from a copy has another.
+    pub fn same_citation(one: &str, other: &str) -> bool {
+        let read = |code: &str| match Read::parse(code)? {
+            Read::Citation { mut json, suffix } => {
+                Some((json.remove("citationID"), json.remove("citationItems")?, suffix))
+            }
+            Read::Bibliography { .. } => None,
+        };
+        read(one).is_some_and(|one| Some(one) == read(other))
+    }
+
+    pub(crate) fn unsorted(code: &str) -> bool {
+        matches!(Read::parse(code), Some(Read::Citation { json, .. }) if is_unsorted(&json))
+    }
+}
+
+impl Engine {
+    /// Where the open library has the work a citation holds, and only that work.
+    pub(crate) fn cited_here(&self, cited: &Cited) -> Option<ItemRef> {
+        let state = self.state().ok()?;
+        let (record, _) = state.cited_work(cited.addresses.iter().map(String::as_str)).ok()?;
+        ConfirmedWork::of(&cited.data.clone().into())
+            .still(record)
+            .then(|| record.id.clone())
+    }
+}
+
+/// A reference as a citation in a document has it.
+pub(crate) struct Cited {
+    /// Where libraries have it.
+    pub addresses: Vec<String>,
+    pub data: Map<String, Value>,
+    pub details: PickerDetails,
 }
 
 /// One citation item as the formatter reads it, and its number in `works`,
