@@ -32,7 +32,7 @@ fn unique() -> String {
 mod moves {
     use ibis_engine::{CitationPlace, MoveStep};
 
-    /// How many places one script handles within its deadline.
+    /// How many places one script handles.
     #[cfg(target_os = "macos")]
     pub(super) const AT_ONCE: usize = 10;
     /// Between the parts of an answer. Word's text can hold the control
@@ -182,6 +182,9 @@ mod mac {
     use std::time::Duration;
 
     const SCRIPT_TIMEOUT: Duration = Duration::from_secs(30);
+    /// Added for every citation or formatted piece a script changes: to stop
+    /// the script on the way leaves half a change in the document.
+    const EACH_TIME: Duration = Duration::from_secs(2);
     const SCRIPT_STDOUT: u64 = 64 * 1024 * 1024;
     const SCRIPT_STDERR: u64 = 256 * 1024;
 
@@ -275,30 +278,43 @@ mod mac {
             } else {
                 Ok(())
             };
+            let went_off = tracked && matches!(off, Ok(()) | Err(Problem::ChangeUnconfirmed));
             let done = off.and_then(|()| work(self));
-            if tracked || done.is_err() {
-                let back = self.track(Some(tracked));
-                if done.is_ok() {
-                    back.map_err(|_| Problem::ChangeUnconfirmed)?;
-                }
+            if (tracked || done.is_err()) && self.track(Some(tracked)).is_err() && went_off {
+                return Err(Problem::TrackingOff);
             }
             done
         }
 
         /// Runs a script that starts from [`EDITABLE`] on this document.
-        fn on_document(&self, source: &str, args: &[String], kind: ScriptKind) -> Result<String, Problem> {
+        fn on_document(
+            &self,
+            time: Duration,
+            source: &str,
+            args: &[String],
+            kind: ScriptKind,
+        ) -> Result<String, Problem> {
             let name = self.name.as_deref().ok_or(Problem::NoDocument)?;
             let window = self.window.as_deref().ok_or(Problem::NoDocument)?;
             let mut all = vec![name, &self.expected_path, window];
             all.extend(args.iter().map(String::as_str));
-            osascript(source, &all, kind)
+            osascript_within(time, source, &all, kind)
         }
     }
 
+    /// How long a script may take that changes so many citations and pieces.
+    fn time_for(changes: usize) -> Duration {
+        SCRIPT_TIMEOUT.saturating_add(EACH_TIME.saturating_mul(u32::try_from(changes).unwrap_or(u32::MAX)))
+    }
+
     fn osascript(source: &str, args: &[&str], kind: ScriptKind) -> Result<String, Problem> {
+        osascript_within(SCRIPT_TIMEOUT, source, args, kind)
+    }
+
+    fn osascript_within(time: Duration, source: &str, args: &[&str], kind: ScriptKind) -> Result<String, Problem> {
         let mut command = Command::new("/usr/bin/osascript");
         command.arg("-").args(args);
-        run_script(command, source, SCRIPT_TIMEOUT, kind)
+        run_script(command, source, time, kind)
     }
 
     fn run_script(command: Command, source: &str, timeout: Duration, kind: ScriptKind) -> Result<String, Problem> {
@@ -1338,7 +1354,8 @@ end run"#,
                 .write_all(args.join("\0").as_bytes())
                 .map_err(|_| Problem::Engine)?;
             let path = input.path().to_str().ok_or(Problem::Engine)?;
-            let changed = self.untracked(|_| osascript(&source, &[path], ScriptKind::Change))?;
+            let time = time_for(edits.iter().map(|edit| 1 + edit.spans.len()).sum());
+            let changed = self.untracked(|_| osascript_within(time, &source, &[path], ScriptKind::Change))?;
             changed
                 .split('\u{1f}')
                 .filter(|index| !index.is_empty())
@@ -1359,6 +1376,7 @@ end run"#,
                 let mut args = vec![moves::UNIT.to_owned(), moves::RECORD.to_owned()];
                 args.extend(ids.iter().flat_map(|ids| moves::asked(ids)));
                 let reply = self.on_document(
+                    SCRIPT_TIMEOUT,
                     &format!("{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{PLACES}"),
                     &args,
                     ScriptKind::Read,
@@ -1376,7 +1394,12 @@ end run"#,
                 for (part, steps) in steps.chunks(moves::AT_ONCE).enumerate() {
                     let moved = word.check_foreground().and_then(|()| {
                         let args = moves::arguments(steps, &word.moving).ok_or(Problem::Changed)?;
+                        let citations = steps.iter().map(|step| match step {
+                            MoveStep::ToNote { .. } => 1,
+                            MoveStep::ToText { citations } => citations.len(),
+                        });
                         word.on_document(
+                            time_for(citations.sum()),
                             &format!("{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{TRACKED_AS}{CONVERT}{INSERT_FIELD}"),
                             &args,
                             ScriptKind::Change,

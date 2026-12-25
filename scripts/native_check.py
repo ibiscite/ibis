@@ -64,10 +64,15 @@ def profile_environment(root, *, shots=False):
         env.update(dict.fromkeys(names.split(), str(path)))
     if os.name == "nt":
         env.update(HOMEDRIVE=root.drive, HOMEPATH=env["HOME"][len(root.drive):])
+        for name in ("Desktop", "Documents"):  # Where Windows' own file dialogs open; without them they only complain.
+            (root / "home" / name).mkdir()
     return env
 
 
 class TestProfile(tempfile.TemporaryDirectory):
+    def __enter__(self):
+        return str(Path(super().__enter__()).resolve())  # Without the short names Windows may give.
+
     def cleanup(self):
         # Windows may still be releasing the detached engine's file handles.
         deadline = monotonic() + 5
@@ -361,7 +366,13 @@ def matches(app, look):
     basalt = [title for title in cited if title.startswith("Basalt")]
 
     def both(*titles):
-        return until(lambda: len(rows := app.listed(*titles)) == 2 and rows, f"both {' and '.join(titles)}")
+        """The two in their order, once the search is drawn. The list before it can hold both in another order, so
+        the other works must be gone, and a second reading must agree with the first."""
+        def drawn():
+            rows = app.listed(*cited)
+            return sorted(rows) == sorted(titles) and rows == app.listed(*cited) and rows
+
+        return until(drawn, f"both {' and '.join(titles)}")
 
     # More letters put another work first, and the choice goes with it. The second time, Return follows the last letter.
     for pause in (True, False):

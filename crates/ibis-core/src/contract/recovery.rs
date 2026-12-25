@@ -222,7 +222,7 @@ impl EngineError {
             return error.problem().info;
         }
         if let Some(refusal) = self.refusal {
-            return refusal.problem().info;
+            return refusal.on_line(self.detail.and_then(|detail| detail.line)).info;
         }
         if let Some(cause) = self.strict_cause {
             let mut info = match cause {
@@ -286,7 +286,10 @@ impl EngineError {
                 ErrorReason::CsvTemplate | ErrorReason::UnknownFormat => R::ChooseLibrary,
                 ErrorReason::LibraryCutShort => R::ReviewLibrary,
                 ErrorReason::DuplicateRecord | ErrorReason::RejectedRecord => R::EditInput,
-                ErrorReason::NoAttachmentText | ErrorReason::NoPdfText | ErrorReason::PdfIndexing => R::ReviewLibrary,
+                ErrorReason::NoAttachmentText
+                | ErrorReason::NoPdfText
+                | ErrorReason::NoPdfReader
+                | ErrorReason::PdfIndexing => R::ReviewLibrary,
                 ErrorReason::AttachmentOutsideLibrary => R::ReviewSettings,
                 ErrorReason::NoSuchPages
                 | ErrorReason::QuoteNotFound
@@ -347,7 +350,7 @@ impl From<EngineError> for Problem {
             return citation.problem();
         }
         if let Some(refusal) = error.refusal {
-            return refusal.problem();
+            return refusal.on_line(error.detail.and_then(|detail| detail.line));
         }
         Self {
             code: error.reason.map_or_else(|| name(error.code), name),

@@ -202,7 +202,10 @@ app-window-picker = Selector de Ibis
 app-window-settings = Ajustes de Ibis
 picker-native-settings-paste-access = Permiso para pegar
 picker-native-settings-give-back = Restaurar el portapapeles después de pegar
-picker-native-settings-give-back-description = Un segundo después de pegar, Ibis restaura lo que habías copiado si macOS le permite leer el portapapeles sin preguntar. Se excluyen las contraseñas, el contenido que otras apps marcan como privado y el texto copiado en Ibis. Si una app tarda en leer el portapapeles, podría recibir el contenido anterior.
+picker-native-settings-give-back-description = Un segundo después de pegar, Ibis restaura lo que habías copiado{ $platform ->
+        [macos] {" "}si macOS le permite leer el portapapeles sin preguntar.
+       *[other] .
+    } Se excluyen las contraseñas, el contenido que otras apps marcan como privado y el texto copiado en Ibis. Si una app tarda en leer el portapapeles, podría recibir el contenido anterior.
 picker-native-settings-give-back-words = portapapeles restaurar contenido anterior historial gestor
 picker-native-settings-library-description = Elige en qué biblioteca busca Ibis.
 picker-native-edit-menu = Edición

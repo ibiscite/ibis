@@ -1,6 +1,7 @@
 import AppKit
 import Darwin
 import Foundation
+import Synchronization
 
 /// The app owns the pane server, which stops when its standard input closes.
 @MainActor
@@ -70,6 +71,8 @@ final class WordPane {
                                    destination: AccessibilityWindow.WordDestination.Binding,
                                    until deadline: ContinuousClock.Instant) -> WordInsertion {
         guard ContinuousClock.now < deadline, let input = try? JSONEncoder().encode(citation) else { return .refused(reason: .failed) }
+        // Two helpers must never write in Word at once.
+        guard unfinished.withLock({ $0?.isRunning != true }) else { return .refused(reason: .changed) }
         let process = Process()
         let request = Pipe()
         let answer = Pipe()
@@ -87,16 +90,32 @@ final class WordPane {
         process.standardError = FileHandle.nullDevice
         guard fcntl(request.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1) == 0,
               (try? process.run()) != nil else { return .refused(reason: .failed) }
-        let left = ContinuousClock.now.duration(to: deadline).components
-        let milliseconds = Int(left.seconds * 1000 + left.attoseconds / 1_000_000_000_000_000)
-        let stop = Self.stopAfterBudget(process, milliseconds: max(0, milliseconds))
-        try? request.fileHandleForWriting.write(contentsOf: input)
-        try? request.fileHandleForWriting.close()
-        let output = answer.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        stop.cancel()
+        // At the deadline Ibis stops waiting but lets the helper finish: ended in
+        // the middle, it would leave half a change and Track Changes off.
+        let finished = DispatchSemaphore(value: 0)
+        let said = Said()
+        DispatchQueue.global(qos: .userInitiated).async {
+            try? request.fileHandleForWriting.write(contentsOf: input)
+            try? request.fileHandleForWriting.close()
+            said.output = answer.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            finished.signal()
+        }
+        let left = ContinuousClock.now.duration(to: deadline) / .seconds(1)
+        guard finished.wait(timeout: .now() + max(0, left)) == .success else {
+            unfinished.withLock { $0 = process }
+            return .unconfirmed
+        }
         guard process.terminationReason == .exit else { return .unconfirmed }
-        return insertion(output)
+        return insertion(said.output)
+    }
+
+    /// The helper Ibis stopped waiting for, which can still be writing.
+    private nonisolated static let unfinished = Mutex<Process?>(nil)
+
+    /// Written before the semaphore says so, and read after.
+    private final class Said: @unchecked Sendable {
+        var output = Data()
     }
 
     /// What the helper answered. Without an answer Word may or may not have written it.
@@ -191,14 +210,6 @@ final class WordPane {
         }
     }
 
-    private nonisolated static func stopAfterBudget(_ process: Process, milliseconds: Int) -> DispatchWorkItem {
-        let stop = DispatchWorkItem {
-            if process.isRunning { Darwin.kill(process.processIdentifier, SIGKILL) }
-        }
-        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(milliseconds), execute: stop)
-        return stop
-    }
-
     /// Runs the bundled command off the main thread and answers on it.
     private func run(_ arguments: [String], answer: @escaping @MainActor (Outcome) -> Void) {
         guard let binary else { return }
@@ -213,9 +224,8 @@ final class WordPane {
             process.standardError = errors
             var result = Outcome(status: -1, output: Data(), errors: Data())
             if (try? process.run()) != nil {
-                let milliseconds = publicDeadlines["fields"] ?? PickerDeliveryReceiptMethod.deadlineMs
-                let stop = Self.stopAfterBudget(process, milliseconds: milliseconds)
-                defer { stop.cancel() }
+                // It ends by itself: each script it runs in Word has a limit. Ended
+                // from here, it would leave half a change and Track Changes off.
                 let written = output.fileHandleForReading.readDataToEndOfFile()
                 let said = errors.fileHandleForReading.readDataToEndOfFile()
                 process.waitUntilExit()

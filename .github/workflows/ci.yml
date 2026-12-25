@@ -164,6 +164,20 @@ jobs:
           compression-level: 1
           overwrite: true
           retention-days: 2
+      - name: Go through the built app as a person does
+        if: matrix.part == 'windows'
+        shell: bash
+        run: python scripts/why.py scripts/dev.sh try
+      - name: Upload what the app showed
+        if: "failure() && matrix.part == 'windows'"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-steps
+          path: .local/try/
+          if-no-files-found: ignore
+          include-hidden-files: true
+          overwrite: true
+          retention-days: 3
       - name: Test the core's Windows code
         if: matrix.part == 'windows'
         run: python scripts/why.py cargo test --locked -p ibis-native -p ibis-native-ffi -p ibis-os -p ibis-sources

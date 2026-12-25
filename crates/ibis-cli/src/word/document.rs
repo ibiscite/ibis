@@ -244,6 +244,9 @@ pub(crate) enum Problem {
     Changed,
     /// An interrupted mutation may still have reached Word.
     ChangeUnconfirmed,
+    /// Word stopped answering while Ibis had turned Track Changes off.
+    #[cfg(target_os = "macos")]
+    TrackingOff,
     /// A change stopped with only a part of it in the document.
     Halfway,
     /// The engine refused, with its reason.
@@ -267,6 +270,8 @@ impl Problem {
     pub(crate) fn insertion(&self) -> WordInsertion {
         let reason = match self {
             Self::ChangeUnconfirmed | Self::Halfway => return WordInsertion::Unconfirmed {},
+            #[cfg(target_os = "macos")]
+            Self::TrackingOff => return WordInsertion::Unconfirmed {},
             #[cfg(target_os = "macos")]
             Self::Automation => WordRefusal::Automation,
             #[cfg(target_os = "macos")]
@@ -304,6 +309,14 @@ impl Problem {
         matches!(self, Self::Switched | Self::Changed | Self::NoDocument)
     }
 
+    /// Whether Track Changes may still be off, which a person has to know.
+    fn tracking_off(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        return matches!(self, Self::TrackingOff);
+        #[cfg(not(target_os = "macos"))]
+        false
+    }
+
     pub(crate) fn sentence(&self) -> String {
         match self {
             Self::Word(Some(code)) => format!("Word did not do it (error {code})."),
@@ -314,6 +327,8 @@ impl Problem {
             Self::Switched => "Another document came to the front; nothing more was changed.".to_owned(),
             Self::Changed => "The document changed while Ibis worked. Try again.".to_owned(),
             Self::ChangeUnconfirmed => "Word didn’t confirm the change. Check the document before retrying.".to_owned(),
+            #[cfg(target_os = "macos")]
+            Self::TrackingOff => "Word stopped answering. Check the document: the change can be incomplete, and Track Changes can be off now.".to_owned(),
             Self::Halfway => ibis_engine::catalogue::text("word-pane-action-halfway", None, &[])
                 .unwrap_or_else(|| Self::Changed.sentence()),
             Self::Refused(reason) if reason == "citations-lost" => {
@@ -437,6 +452,60 @@ fn is_zero(count: &usize) -> bool {
     *count == 0
 }
 
+fn answered(result: FieldsResult) -> Result<FieldsAnswer, Problem> {
+    match result {
+        FieldsResult::Refreshed(answer) => Ok(*answer),
+        FieldsResult::Refused(refusal) => Err(Problem::Refused(
+            serde_json::to_value(&refusal)
+                .ok()
+                .and_then(|value| value["reason"].as_str().map(str::to_owned))
+                .unwrap_or_else(|| "unknown".to_owned()),
+        )),
+    }
+}
+
+/// An entry of the bibliography: its name, its text in the style, and the
+/// person's words for it, which are empty when it is left out.
+pub(crate) type Entry = (String, String, Option<String>);
+
+/// The document's bibliography and the entries in it. Nothing is written.
+pub(crate) fn entries(
+    snapshot: &Snapshot,
+    app: FieldsApp,
+    fields: &mut dyn FnMut(&FieldsRequest) -> Result<FieldsResult, Problem>,
+) -> Result<(DocField, Vec<Entry>), Problem> {
+    let none = || Problem::Refused("no-entries".into());
+    let list = snapshot.fields.iter().find(|field| field.code.contains("ZOTERO_BIBL "));
+    let list = list.ok_or_else(none)?;
+    let look = FieldSet::EditBibliography(std::collections::BTreeMap::new());
+    let answer = answered(fields(&FieldsRequest {
+        // Zotero's consent is asked for once something is to be written.
+        adopt_zotero: true,
+        current_library: false,
+        app,
+        prefs: snapshot.prefs.clone(),
+        style: None,
+        default_style: false,
+        locale: None,
+        places: None,
+        fields: snapshot
+            .fields()
+            .map(|mut field| {
+                field.set = (field.id == list.id).then(|| look.clone());
+                field
+            })
+            .collect(),
+    })?)?;
+    if let Some(kept) = answer.kept.iter().find(|kept| kept.id == list.id) {
+        let held = kept.reason == KeptReason::Held;
+        return Err(Problem::Refused(if held { "kept-held" } else { "kept-edited" }.into()));
+    }
+    if answer.entries.is_empty() {
+        return Err(none());
+    }
+    Ok((list.clone(), answer.entries))
+}
+
 /// Runs `command` on a Word `document`, asking `fields` what to write.
 /// `style` is used only for a document that has no style yet, unless `restyle`.
 pub(crate) fn run(
@@ -504,15 +573,7 @@ fn run_steps(
                     })
                     .collect(),
             };
-            match fields(&request)? {
-                FieldsResult::Refreshed(answer) => Ok(*answer),
-                FieldsResult::Refused(refusal) => Err(Problem::Refused(
-                    serde_json::to_value(&refusal)
-                        .ok()
-                        .and_then(|value| value["reason"].as_str().map(str::to_owned))
-                        .unwrap_or_else(|| "unknown".to_owned()),
-                )),
-            }
+            answered(fields(&request)?)
         };
     let mut ask = |snapshot: &Snapshot, set: Option<(&str, FieldSet)>, adopt| ask_with(snapshot, set, adopt, None);
     if empty {
@@ -636,10 +697,14 @@ fn run_steps(
     // A timed-out Apple Event may still write the field. Leave it for review.
     if written
         .as_ref()
-        .is_err_and(|error| *error != Problem::ChangeUnconfirmed)
-        && document.remove(&id, code).is_err()
+        .is_err_and(|error| *error != Problem::ChangeUnconfirmed && !error.tracking_off())
+        && let Err(problem) = document.remove(&id, code)
     {
-        return Err(Problem::ChangeUnconfirmed);
+        return Err(if problem.tracking_off() {
+            problem
+        } else {
+            Problem::ChangeUnconfirmed
+        });
     }
     written
 }
@@ -648,6 +713,9 @@ fn run_steps(
 /// document holds nothing of it, or else that a part of the change is in it. A
 /// note made for a citation that never got there counts too.
 fn stopped(document: &mut dyn Document, before: &Snapshot, problem: Problem) -> Problem {
+    if problem.tracking_off() {
+        return problem;
+    }
     match document.read() {
         Ok(now) if before.check(&now).is_ok() && before.notes == now.notes => problem,
         _ => Problem::Halfway,
@@ -704,6 +772,7 @@ fn store(
     }
     let changed = if prefs.is_some() || !edits.is_empty() {
         match document.write(prefs.as_deref(), &edits) {
+            Err(problem) if problem.tracking_off() => return Err(problem),
             Err(_) if inserted.is_some() => return Err(Problem::ChangeUnconfirmed),
             Err(problem) if problem.refused() => return Err(problem),
             Err(problem) => return Err(stopped(document, snapshot, problem)),

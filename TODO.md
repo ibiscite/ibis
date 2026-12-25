@@ -11,9 +11,6 @@ text, loses work or stops a person goes before every line here.
 
 ## 1. Make every later change smaller
 
-- **Split the picker's connection** (`crates/ibis-engine/src/picker/connection.rs`) into
-  opening, reading the library, acting, delivering, and what was cited before. Its tests
-  move along from `picker/tests.rs`. Only move code, while no other branch touches the file.
 - **Run every core test on Windows for each merge.** First all pass on a Windows
   computer, then in `ci.yml`.
 - **Write a change to a .bib down before it starts**, attached PDFs included, and let the
@@ -61,7 +58,8 @@ text, loses work or stops a person goes before every line here.
   shortcut again.
 - Open every finished package and check its notices, version and PDF part
   (`scripts/verify-packages.py`). Update Homebrew, which still offers 0.3.13.
-- Leave Microsoft's AI parts out of the Windows download.
+- Move the Windows app to Windows App SDK 2, because Microsoft stopped updating 1.8, and leave
+  Microsoft's AI parts out of the download.
 - Use each app once with a screen reader, at large text, and with the keyboard alone.
 - Pass the [release test](docs/release-test.md) on one Nightly for all three systems.
 

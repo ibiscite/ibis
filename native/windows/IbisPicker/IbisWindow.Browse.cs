@@ -72,7 +72,8 @@ public sealed partial class IbisWindow
         }
 
         closing.Token.ThrowIfCancellationRequested();
-        if (libraryPane == LibraryPaneKind.Reference ? view.Selected is null : !retain) libraryPane = LibraryPaneKind.None;
+        // A review waits for its answer, whatever the list shows.
+        if (libraryPane == LibraryPaneKind.Reference ? view.Selected is null : !retain && inlinePreview is null) libraryPane = LibraryPaneKind.None;
         libraryView = view;
         libraryQuery = view.Query;
         drawingLibrary = true;
@@ -163,7 +164,10 @@ public sealed partial class IbisWindow
         if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
         var text = pendingSearch = sender.Text;
         await Task.Delay(150);
-        if (text == pendingSearch) await SearchLibraryAsync(text);
+        if (text != pendingSearch) return;
+        // The field can report the same words again. The list already answers them.
+        if (!busy && text == libraryQuery.Query) pendingSearch = null;
+        else await SearchLibraryAsync(text);
     }
 
     private Task SearchLibraryAsync(string text)

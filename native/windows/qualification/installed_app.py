@@ -77,7 +77,7 @@ def welcome(pid, shots):
     control(guide, title="Try It", control_type="Button").iface_invoke.Invoke()
     practice = search(pid, "shannon", ".*Shannon.*1948.*")
     control(practice, auto_id="CopyCitation").iface_invoke.Invoke()
-    control(guide, title="Try Again", control_type="Button")
+    control(guide, title="Continue", control_type="Button")
     capture(guide, shots / "02-practice.png")
     control(guide, auto_id="Next").iface_invoke.Invoke()
     control(guide, title="Google Docs", control_type="CheckBox")
@@ -87,9 +87,8 @@ def welcome(pid, shots):
     login.wrapper_object().iface_toggle.Toggle()
     login.wait("enabled", timeout=30)
     assert registration()["Run"]
-    control(guide, title="Add Your First Paper", control_type="Button").iface_invoke.Invoke()
+    control(guide, auto_id="Next").iface_invoke.Invoke()  # Done.
     guide.wait_not("visible", timeout=20)
-    window(pid, "Ibis")
     print("Completed Welcome, made a practice citation and enabled login", flush=True)
 
 

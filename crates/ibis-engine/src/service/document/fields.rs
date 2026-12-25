@@ -33,6 +33,7 @@ use ibis_core::contract::{
     CitationError, CitationForm, CitationItem, DisplayRun, EngineError, ErrorCode, ItemRef, LibraryId, LibraryObject,
     Locator, LocatorTerm, Script, TextRun,
 };
+use ibis_csl::DocumentOptions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -516,6 +517,17 @@ impl Engine {
         cancel: &Cancellation,
         moved: &mut dyn FnMut(u32, u32),
     ) -> Result<FieldsResult, EngineError> {
+        self.document_fields_with_options(request, None, cancel, moved)
+    }
+
+    /// Apply the document's rendering choices in the same refresh as its style and language.
+    pub fn document_fields_with_options(
+        &self,
+        request: &FieldsRequest,
+        options: Option<DocumentOptions>,
+        cancel: &Cancellation,
+        moved: &mut dyn FnMut(u32, u32),
+    ) -> Result<FieldsResult, EngineError> {
         cancel.check()?;
         if request.fields.len() > MAX_FIELDS {
             return Ok(FieldsResult::Refused(FieldsRefusal::TooLarge));
@@ -525,7 +537,7 @@ impl Engine {
         if !damaged.is_empty() {
             request.to_mut().fields.retain(|field| !damaged.contains(&field.id));
         }
-        match refresh(self, &request, !damaged.is_empty(), cancel, moved)? {
+        match refresh(self, &request, options, !damaged.is_empty(), cancel, moved)? {
             Ok(mut answer) => {
                 answer.damaged = damaged;
                 Ok(FieldsResult::Refreshed(Box::new(answer)))
@@ -557,6 +569,7 @@ impl Engine {
 fn refresh(
     engine: &Engine,
     request: &FieldsRequest,
+    options: Option<DocumentOptions>,
     waits: bool,
     cancel: &Cancellation,
     moved: &mut dyn FnMut(u32, u32),
@@ -578,7 +591,7 @@ fn refresh(
         (None, None) => return Ok(Err(FieldsRefusal::NoStyle)),
     };
     let locale = request.locale.as_deref();
-    let Some(prefs) = Prefs::read(&xml, request.app, Some(Change { style, locale })) else {
+    let Some(prefs) = Prefs::read(&xml, request.app, Some(Change { style, locale, options })) else {
         return Ok(Err(FieldsRefusal::UnreadablePrefs));
     };
     let lost = request.app == FieldsApp::Word && request.fields.is_empty() && prefs.from_writer;
@@ -1595,7 +1608,17 @@ impl Field {
         prefs: Option<&str>,
         codes: impl Iterator<Item = &'a str>,
     ) -> Option<String> {
-        Prefs::read(&settled(app, prefs, codes)?, app, None).map(|prefs| prefs.written.style)
+        Self::document_preferences(app, prefs, codes).map(|(style, _, _)| style)
+    }
+
+    /// The style, language and rendering choices in effect after any Undo.
+    pub fn document_preferences<'a>(
+        app: FieldsApp,
+        prefs: Option<&str>,
+        codes: impl Iterator<Item = &'a str>,
+    ) -> Option<(String, Option<String>, DocumentOptions)> {
+        let prefs = Prefs::read(&settled(app, prefs, codes)?, app, None)?;
+        Some((prefs.written.style, prefs.written.locale, prefs.options))
     }
 
     /// The same citations as `app` stores them, for a document going from one

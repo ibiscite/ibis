@@ -1646,7 +1646,7 @@ fn finish_program(
 }
 
 /// Put `entry` under `key` as `ibis`, or take `ibis` out when it is `None`,
-/// keeping every other value's text and order, and the file's indentation.
+/// leaving every other byte as it is.
 fn edit_json(
     home: &Home,
     path: &Path,
@@ -1654,13 +1654,7 @@ fn edit_json(
     expected: Option<&Value>,
     entry: Option<String>,
 ) -> Result<(), String> {
-    edit_file(home, path, |text| {
-        if key == "context_servers" && !text.trim().is_empty() {
-            jsonc::edited(text, key, expected, entry.as_deref())
-        } else {
-            json_edited(text, key, expected, entry)
-        }
-    })
+    edit_file(home, path, |text| json_edited(text, key, expected, entry.as_deref()))
 }
 
 mod jsonc;
@@ -1771,35 +1765,13 @@ fn json_fields(text: &str, unreadable: impl FnOnce() -> String) -> Result<Fields
 }
 
 /// The JSON file's text with `entry` under `key` as `ibis`, or without it.
-fn json_edited(text: &str, key: &str, expected: Option<&Value>, entry: Option<String>) -> Result<String, String> {
-    let (mut top, mut servers) = json_settings(text, key)?;
-    // Another writer may have saved between observing the plan and opening the file.
-    let current = servers
-        .get(COMMAND)
-        .map(|raw| serde_json::from_str::<Value>(raw.get()))
-        .transpose()
-        .map_err(|_| "its ibis connection can't be read".to_owned())?;
-    if current.as_ref() != expected {
-        return Err(CHANGED.to_owned());
+/// No other byte changes.
+fn json_edited(text: &str, key: &str, expected: Option<&Value>, entry: Option<&str>) -> Result<String, String> {
+    // Only Zed's file may hold comments, and a name that is there twice is refused.
+    if key != "context_servers" {
+        json_settings(text, key)?;
     }
-    match entry {
-        Some(entry) => {
-            let raw = RawValue::from_string(entry).map_err(|_| "the entry could not be written")?;
-            servers.insert(COMMAND.to_owned(), raw);
-        }
-        None => {
-            servers.shift_remove(COMMAND);
-        }
-    }
-    let raw = serde_json::value::to_raw_value(&servers).map_err(|_| "the entry could not be written")?;
-    top.insert(key.to_owned(), raw);
-    let compact = serde_json::to_string(&top).map_err(|_| "the file could not be written")?;
-    let mut written = indent(&compact, &indent_unit(text));
-    written.push('\n');
-    if text.contains("\r\n") {
-        written = written.replace('\n', "\r\n");
-    }
-    Ok(written)
+    jsonc::edited(text, key, expected, entry)
 }
 
 /// Write the file `edit` makes of its text: staged beside it, with a private

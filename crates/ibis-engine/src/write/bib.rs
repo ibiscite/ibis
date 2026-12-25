@@ -5,6 +5,7 @@ use crate::chosen::Chosen;
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::Fingerprint;
 use ibis_core::syntax::BibDialect;
+use ibis_sources::LoadedLibrary;
 use ibis_sources::bibtex_edit::{BibFile, EditProblem};
 use serde_json::{Map, Value};
 use std::io::Read;
@@ -55,6 +56,7 @@ pub(super) fn check_write(target: &Target, text: &str, cancel: &Cancellation) ->
 
 pub(super) fn problem(problem: EditProblem) -> WriteError {
     match problem {
+        EditProblem::NotClosed(line) => return WriteError::on_line(WriteProblem::NotClosed, line),
         EditProblem::Damaged => WriteProblem::Damaged,
         EditProblem::NotFound => WriteProblem::Changed,
         EditProblem::Repeated => WriteProblem::Repeated,
@@ -64,11 +66,35 @@ pub(super) fn problem(problem: EditProblem) -> WriteError {
     .into()
 }
 
+/// The references `before` holds, as the library shows them.
+pub(super) fn load(file: &Target, before: &str) -> Result<LoadedLibrary, WriteError> {
+    ibis_sources::load_text(file.library.clone(), "library.bib", before).map_err(|_| WriteProblem::Damaged.into())
+}
+
+/// `before`, for adding entries at its end. Damaged entries and keys used
+/// twice stay as they are and are no hindrance, unless one is never closed or
+/// the file is past a read limit.
+pub(super) fn to_add<'a>(current: &LoadedLibrary, before: &'a str) -> Result<BibFile<'a>, WriteError> {
+    if current.cut_short {
+        return Err(WriteProblem::Damaged.into());
+    }
+    BibFile::for_adding(before).map_err(problem)
+}
+
+/// The text of `file` with `entry`, which holds `keys`, at its end. Read back
+/// before it is written: every earlier entry is as it was, and only these came.
+pub(super) fn appended(file: &BibFile<'_>, entry: &str, keys: &[&str]) -> Result<String, WriteError> {
+    let after = file.append(entry);
+    if !file.only_gains(&after, keys) {
+        return Err(WriteProblem::Damaged.into());
+    }
+    Ok(after)
+}
+
 /// The references `before` holds, when all of it can be read and no key names
-/// two entries: nothing is added to a file that needs mending first.
-pub(super) fn sound(file: &Target, before: &str) -> Result<ibis_sources::LoadedLibrary, WriteError> {
-    let current =
-        ibis_sources::load_text(file.library.clone(), "library.bib", before).map_err(|_| WriteProblem::Damaged)?;
+/// two entries: an entry is only changed in a file that needs no mending.
+pub(super) fn sound(file: &Target, before: &str) -> Result<LoadedLibrary, WriteError> {
+    let current = load(file, before)?;
     if !current.duplicate_keys.is_empty() {
         return Err(WriteProblem::Repeated.into());
     }
@@ -244,15 +270,22 @@ pub(crate) fn remove_appended(
         return Err(WriteProblem::Invalid.into());
     };
     let before = read(&file.path)?;
-    let bibliography = BibFile::read(&before).map_err(problem)?;
-    if !bibliography.key_taken(key) {
-        return Ok(());
-    }
-    let current = bibliography.entry(key).map_err(problem)?;
+    let bibliography = BibFile::for_adding(&before).map_err(problem)?;
+    let current = match bibliography.entry(key) {
+        // Its key still stands here, in an entry that changed since.
+        Err(EditProblem::NotFound) if bibliography.key_taken(key) => return Err(WriteProblem::Changed.into()),
+        Err(EditProblem::NotFound) => return Ok(()),
+        current => current.map_err(problem)?,
+    };
     if Fingerprint::of_bytes(current.text().as_bytes()) != *entry {
         return Err(WriteProblem::Changed.into());
     }
     let bounds = *offset..offset.checked_add(*length).ok_or(WriteProblem::Changed)?;
+    // The same text can stand at the old place inside another entry.
+    let place = current.place();
+    if place.start < bounds.start || place.end > bounds.end {
+        return Err(WriteProblem::Changed.into());
+    }
     let removed = before
         .get(bounds.clone())
         .filter(|text| Fingerprint::of_bytes(text.as_bytes()) == *appended)

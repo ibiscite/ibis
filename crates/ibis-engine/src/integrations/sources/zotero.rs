@@ -47,13 +47,9 @@ impl Local<'_> {
         #[cfg(test)]
         if let Some(found) = self.discovery {
             let port = self.port.unwrap_or(zotero_source::DEFAULT_PORT);
-            return self.source.refresh_discovered(
-                port,
-                Ok(found),
-                reload,
-                Arc::new(cancelled),
-                &mut self.on_full,
-            );
+            return self
+                .source
+                .refresh_discovered(port, Ok(found), reload, Arc::new(cancelled), &mut self.on_full);
         }
         match self.port {
             Some(port) => self
@@ -138,7 +134,10 @@ pub(crate) fn zotero_error(failure: ZoteroError) -> EngineError {
     };
     EngineError {
         reason: failure.reason(),
-        detail: failure.schema_table().map(|table| ErrorDetail { table }),
+        detail: failure.schema_table().map(|table| ErrorDetail {
+            table: Some(table),
+            line: None,
+        }),
         ..EngineError::new(code)
     }
 }
@@ -217,7 +216,8 @@ impl Module {
     ) -> Result<(Library, Route), WriteError> {
         if let Some(library) = info.zotero {
             if info.zotero_read != Some(ZoteroRead::Live) || info.refresh_error.is_some() {
-                return Err(WriteProblem::NotOpen.into());
+                // Its reading says "Open Zotero and try again."
+                return Err(WriteProblem::ZoteroWrite.into());
             }
             let server = zotero::server_id(&engine.zotero_root())?;
             return Ok((
