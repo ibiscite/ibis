@@ -346,9 +346,11 @@ fn duplicates(entries: &[Scanned], findings: &mut Vec<Finding>) {
             .iter()
             .filter_map(|entry| entry.get("doi").map(normal_doi))
             .collect();
-        // The same DOI throughout is already a DOI duplicate.
+        // The same DOI or key throughout is already a duplicate of its own kind.
         if code == FindingCode::DuplicateTitle
-            && (dois.len() > 1 || group.iter().all(|entry| entry.get("doi").is_some()))
+            && (dois.len() > 1
+                || group.iter().all(|entry| entry.get("doi").is_some())
+                || rest.iter().all(|entry| entry.key.eq_ignore_ascii_case(&first.key)))
         {
             continue;
         }

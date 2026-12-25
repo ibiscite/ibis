@@ -1404,7 +1404,7 @@ pub(crate) fn answer(
             ) || !row.problems.is_empty()
         });
     DispatchResult {
-        source_findings: !data.source_health.is_ok() && !data.source_health.findings.is_empty(),
+        source_findings: data.source_health.is_stale() || (findings && !data.source_health.is_ok()),
         data,
         text: Some(text),
         exit_code: if findings { ExitCode::Findings } else { ExitCode::Ok },

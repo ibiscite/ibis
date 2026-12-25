@@ -292,13 +292,13 @@ mod typed_calls {
     }
 
     #[test]
-    fn findings_in_a_damaged_library_answer_alike() {
+    fn a_damaged_library_bears_on_an_answer_that_found_nothing() {
         let (_dir, engine) = library("@misc{one,title={Invented Lantern}}\n@misc{two,title={Missing brace}\n");
         let cancel = Cancellation::default();
-        let search = SearchRequest {
+        let search = |query: &str| SearchRequest {
             display: None,
             context: None,
-            query: "lantern".into(),
+            query: query.into(),
             limit: 10,
             libraries: None,
             tag: None,
@@ -306,12 +306,15 @@ mod typed_calls {
             interpret_locator: false,
         };
         assert_eq!(
-            alike::<methods::Search>(&engine, search.clone(), json!({"query": "lantern"}), &cancel),
+            alike::<methods::Search>(&engine, search("lantern"), json!({"query": "lantern"}), &cancel),
             None
         );
-        let typed = engine.call::<methods::Search>(search, &cancel).unwrap();
-        assert_eq!(typed.exit_code, ibis_core::contract::ExitCode::Findings);
-        assert!(typed.source_findings);
+        for (query, noted) in [("lantern", false), ("zeppelin", true)] {
+            let typed = engine.call::<methods::Search>(search(query), &cancel).unwrap();
+            assert_eq!(typed.exit_code, ibis_core::contract::ExitCode::Ok);
+            assert_eq!(typed.source_findings, noted, "{query}");
+            assert!(!typed.data.source_health.is_ok());
+        }
     }
 
     #[test]
