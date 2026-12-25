@@ -24,8 +24,8 @@ fn of(entries: &[(usize, usize, &[&str])]) -> Vec<(usize, usize, Vec<String>)> {
 }
 
 #[test]
-fn quarto_citations_are_read_outside_code_comments_and_front_matter() {
-    let text = "---\ntitle: \"Mail @nobody\"\nbibliography: refs.bib\n---\n\
+fn quarto_citations_are_read_outside_code_and_comments() {
+    let text = "---\nauthor: \"Mail @nobody\"\nbibliography: refs.bib\n---\n\
 Lanterns guide ships [@vale2024, p. 12; -@fen2023].\n\
 Écrit par @okafor2031 [ch. 2], see @fig-map and [@sec-intro].\n\n\
 ```python\nprint(\"@inside\")\n```\n\
@@ -38,6 +38,65 @@ Inline `@code` and <!-- @hidden\nstill --> text, mail me@example.org.\n";
     assert!(read.complete());
     assert_eq!(read.citations[1].cites[0].locator.as_ref().unwrap().value, "2");
     assert!(read.citations[1].narrative);
+}
+
+#[test]
+fn front_matter_that_is_printed_is_read_and_nocite_may_name_everything() {
+    let text = "---\ntitle: \"After @fen2023\"\nauthor: \"@handle\"\nabstract: |\n  Lanterns [@reed2021].\n\n  Ships.\n\
+nocite: '@berg2020, @nokey9'\nbibliography: refs.bib\n---\nAs @vale2020 shows.\n";
+    assert_eq!(
+        keys(TextKind::Quarto, text),
+        of(&[
+            (2, 15, &["fen2023"]),
+            (5, 12, &["reed2021"]),
+            (8, 10, &["berg2020"]),
+            (8, 21, &["nokey9"]),
+            (11, 4, &["vale2020"]),
+        ])
+    );
+    for list in [
+        "[\"@vale2020\", \"@fen2023\"]",
+        "\n  - \"@vale2020\"\n  - \"@fen2023\"",
+        "|\n  @vale2020,\n  @fen2023",
+    ] {
+        let text = format!("---\nnocite: {list}\n---\nText.\n");
+        assert_eq!(keys(TextKind::Markdown, &text).len(), 2, "{text}");
+    }
+    let everything = |text: &str| scan(TextKind::Markdown, text, &|| false).cites_everything;
+    assert!(everything("---\nnocite: \"@*\"\n---\nText.\n"));
+    assert!(everything("---\nnocite: |\n  @*\n---\nText.\n"));
+    assert!(!everything("---\ntitle: \"@*\"\n---\nText @*.\n"));
+}
+
+#[test]
+fn a_key_starts_and_ends_at_typographic_marks() {
+    for text in [
+        "@vale2020’s",
+        "@vale2020—shown",
+        "@vale2020…",
+        "“@vale2020”",
+        "—@vale2020",
+        "**@vale2020**",
+        "@vale2020--shown",
+        "~@vale2020 ",
+    ] {
+        for kind in [TextKind::Markdown, TextKind::Typst] {
+            // Typst takes a hyphen into a label.
+            if kind == TextKind::Typst && text.contains("--") {
+                continue;
+            }
+            let read = scan(kind, text, &|| false);
+            let keys: Vec<_> = read
+                .citations
+                .iter()
+                .flat_map(|cited| &cited.cites)
+                .map(|cite| cite.key.as_str())
+                .collect();
+            assert_eq!(keys, ["vale2020"], "{kind:?} {text}");
+        }
+    }
+    let none = "me@example.org, https://example.org/@reader and https://example.org/?by=@reader";
+    assert!(keys(TextKind::Markdown, none).is_empty());
 }
 
 #[test]

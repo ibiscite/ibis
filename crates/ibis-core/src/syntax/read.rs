@@ -409,13 +409,20 @@ fn json<'a>(text: &'a str, work: &mut Work<'_>) -> Option<Citation<'a>> {
     })
 }
 
+/// Quotation marks, dashes, dots and spaces that a word processor writes.
+fn typographic(c: char) -> bool {
+    matches!(c, '\u{2010}'..='\u{2027}' | '\u{2030}'..='\u{205e}' | '«' | '»' | '¡' | '¿' | '\u{3000}'..='\u{3003}' | '\u{3008}'..='\u{301f}')
+}
+
+/// Whether an `@` after `before` can start a key: at the start of a word, or
+/// after a mark that is no part of an address or link.
 pub(super) fn pandoc_key_start(before: &str) -> bool {
     before
         .strip_suffix('-')
         .unwrap_or(before)
         .chars()
         .next_back()
-        .is_none_or(|c| c.is_whitespace() || "[({;,\"'".contains(c))
+        .is_none_or(|c| c.is_whitespace() || "[({;,\"':~*|>!-".contains(c) || typographic(c))
 }
 
 fn pandoc<'a>(text: &'a str, work: &mut Work<'_>) -> Option<Citation<'a>> {
@@ -492,9 +499,13 @@ pub(super) fn bare_key<'a>(after: &'a str, work: &mut Work<'_>) -> (&'a str, usi
         return (&inner[..end], (end + 2).min(after.len()));
     }
     let end = work
-        .find(after, |c: char| c.is_whitespace() || ";,[]{}()\"'".contains(c))
+        .find(after, |c: char| {
+            c.is_whitespace() || ";,[]{}()\"'*".contains(c) || typographic(c)
+        })
         .unwrap_or(after.len());
-    (after[..end].trim_end_matches(['.', ':', '!', '?']), end)
+    // Two hyphens are a dash in Markdown, never part of a key.
+    let dash = after[..end].find("--").unwrap_or(end);
+    (after[..dash].trim_end_matches(['.', ':', '!', '?']), end)
 }
 
 fn at_key<'a>(after: &'a str, work: &mut Work<'_>) -> (&'a str, &'a str) {

@@ -32,6 +32,7 @@ struct Paper {
     /// Another document comes to the front just before the first move.
     switched_before_moves: bool,
     switched: bool,
+    switched_before_write: bool,
     /// Word makes the first note and never puts the citation in it.
     stops_in_a_note: bool,
     blank_notes: usize,
@@ -154,6 +155,9 @@ impl Document for Paper {
     fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<Vec<String>, Problem> {
         if self.unconfirmed_write {
             return Err(Problem::ChangeUnconfirmed);
+        }
+        if std::mem::take(&mut self.switched_before_write) {
+            return Err(Problem::Switched);
         }
         let mut changed = Vec::new();
         for edit in edits {
@@ -587,6 +591,26 @@ fn a_restyle_that_word_stops_halfway_says_how_to_go_back() {
     }
     assert!(changes > 4, "two moves, the preferences and the fields: {changes}");
     assert!(Problem::Halfway.sentence().contains("Choose Undo"));
+}
+
+#[test]
+fn a_citation_refused_before_it_is_written_leaves_no_field() {
+    let engine = engine();
+    let mut paper = cited(&engine);
+    let before = paper.fields.clone();
+    paper.switched_before_write = true;
+    let insert = |paper: &mut Paper| {
+        run(
+            paper,
+            Command::Insert(cite("vale2024")),
+            Some("apa"),
+            false,
+            &mut ask(&engine),
+        )
+    };
+    assert_eq!(insert(&mut paper), Err(Problem::Switched));
+    assert_eq!(paper.fields, before);
+    assert!(insert(&mut paper).is_ok());
 }
 
 #[test]
