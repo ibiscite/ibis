@@ -1682,4 +1682,4 @@ pub fn forms(engine: &Engine, request: PickerFormsRequest, cancel: Cancellation)
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
