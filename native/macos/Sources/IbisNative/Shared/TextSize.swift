@@ -62,18 +62,8 @@ struct PickerScale {
     var popoverWidth: CGFloat { points(MacLayout.popoverWidth) }
     /// The format chooser's list and preview: about three quarters as tall as the popover is wide.
     var formatChooserHeight: CGFloat { popoverWidth * 0.76 }
-    /// A key cap's glyph sits this far inside its cap.
-    var keyInset: EdgeInsets {
-        EdgeInsets(top: 0, leading: tightSpacing, bottom: 0, trailing: tightSpacing)
-    }
     /// The smallest a key cap is, so single keys read as one size.
     var keyMinWidth: CGFloat { iconWidth - spacing }
-    /// A pill's words sit this far inside its capsule.
-    var pillInset: EdgeInsets {
-        let inset = MacLayout.pillInset
-        let (width, height) = (points(inset.width), points(inset.height))
-        return EdgeInsets(top: height, leading: width, bottom: height, trailing: width)
-    }
 
     private func points(_ standard: CGFloat) -> CGFloat { (standard * bodyPoints / Self.standardPoints).rounded() }
 

@@ -97,7 +97,11 @@ public sealed partial class PreviewWindow
             finally { thumbnailQueue.Release(); }
         }
         catch (OperationCanceledException) { }
-        catch (Exception error) when (PickerWindow.IsEngineError(error)) { }
+        catch (Exception error) when (PickerWindow.IsShellError(error))
+        {
+            if (!token.IsCancellationRequested)
+                SetNotice(Word("requestFailed"));
+        }
     }
 
     internal static uint ThumbnailScale(WinPreviewPage info, double width, double height, double rasterScale) =>
@@ -924,7 +928,7 @@ public sealed partial class PreviewWindow
         catch (OperationCanceledException) { }
         catch (PreviewFailure error) { ShowProblem(error.Failure.Message, recovery: error.Failure.Recovery); }
         catch (PickerRequestException error) { ShowProblem(error.Error.Text); }
-        catch (Exception error) when (PickerWindow.IsEngineError(error) || error is COMException or UnauthorizedAccessException)
+        catch (Exception error) when (PickerWindow.IsShellError(error))
         {
             ShowProblem(Word("requestFailed"));
         }

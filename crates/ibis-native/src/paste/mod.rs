@@ -20,17 +20,32 @@ use serde::{Deserialize, Serialize};
 /// How old a clipboard write may be when its paste is posted.
 const LATE: Duration = Duration::from_millis(PASTE_DEADLINE_MS);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+enum PostResult {
+    Pasted,
+    Refused,
+    Unavailable,
+    Copied(CopyReason),
+    #[cfg(any(target_os = "windows", test))]
+    KeyReleaseFailed,
+}
+
 pub mod capture;
 mod delivery;
 mod destination;
+#[cfg(any(target_os = "macos", test))]
 mod input_fence;
+#[cfg(any(target_os = "windows", test))]
 pub mod keys;
 #[cfg(target_os = "macos")]
 pub mod macos;
 #[cfg(all(test, target_os = "windows"))]
 #[allow(clippy::panic, clippy::unwrap_used)]
 mod notepad_test;
+#[cfg(any(target_os = "windows", test, feature = "fixtures"))]
 pub mod queries;
+#[cfg(any(target_os = "windows", test))]
 pub mod tickets;
 #[cfg(target_os = "windows")]
 pub mod windows;
@@ -47,7 +62,7 @@ use capture::Selection;
 use delivery::key_release_failed;
 use delivery::{DeliveryRequest, Desk, deliver};
 pub use destination::{delivery_decision, intended_paste, policy_decision};
-use input_fence::PostResult;
+
 #[cfg(any(target_os = "macos", test))]
 use input_fence::{InputPress, PendingPost, PostDesk, PostRequest, check_input_since, checked_post};
 #[cfg(test)]
@@ -135,7 +150,7 @@ impl SafetyFailure {
     #[cfg(any(target_os = "macos", target_os = "windows", test))]
     fn result(self) -> PostResult {
         match self {
-            Self::Expired => PostResult::Expired,
+            Self::Expired => PostResult::Copied(CopyReason::PasteExpired),
             Self::Unavailable => PostResult::Unavailable,
         }
     }
@@ -180,47 +195,25 @@ impl SafetyStamp {
 /// one write at a time, and only a write that began from a copy attempt can
 /// leave a delivery ticket. Writes hold their own lock, never the target
 /// state the UI thread reads: a Windows write can wait on the UI thread.
-pub struct LastTarget(Mutex<TargetState>, fn() -> Result<u32, String>, Mutex<()>);
+#[derive(Default)]
+pub struct LastTarget(Mutex<TargetState>, Mutex<()>);
 
-#[cfg(test)]
-impl Default for LastTarget {
-    fn default() -> Self {
-        /// The tests' own writes, nonwrapping as the host's are.
-        fn write_token() -> Result<u32, String> {
-            static WRITES: Mutex<u32> = Mutex::new(0);
-            let failed = || "The clipboard could not be written.".to_owned();
-            let mut token = WRITES.lock().map_err(|_| failed())?;
-            *token = token.checked_add(1).ok_or_else(failed)?;
-            Ok(*token)
-        }
-        Self::new(write_token)
-    }
+/// Request and write tokens share one sequence and never wrap.
+pub fn next_token() -> Result<u32, String> {
+    static NEXT: Mutex<u32> = Mutex::new(1);
+    let exhausted = || "Clipboard write identifiers exhausted.".to_owned();
+    let mut next = NEXT.lock().map_err(|_| exhausted())?;
+    let token = *next;
+    *next = token.checked_add(1).ok_or_else(exhausted)?;
+    Ok(token)
 }
 
 impl LastTarget {
-    /// `write_token` must give every clipboard write of the process a new,
-    /// never reused token: a ticket is taken only by its own token.
-    pub fn new(write_token: fn() -> Result<u32, String>) -> Self {
-        Self(Mutex::default(), write_token, Mutex::new(()))
-    }
-
-    /// Serialize successful policy changes with ticket publication and native
-    /// posting. Detached workers keep a revocable epoch after taking their ticket.
-    pub fn change_destination<T>(
-        &self,
-        revoke: bool,
-        change: impl FnOnce(Option<&Captured>) -> Result<T, String>,
-    ) -> Result<T, String> {
-        let mut last = self.0.lock().map_err(|_| "the destination is unavailable")?;
-        #[cfg(not(target_os = "windows"))]
-        let captured = last.captured.as_ref();
-        #[cfg(target_os = "windows")]
-        let captured = last.target.as_ref().and_then(|target| target.captured.as_ref());
-        let result = change(captured)?;
-        if revoke {
+    /// Revoke detached workers under the same lock as ticket publication and posting.
+    pub fn revoke_destination(&self) {
+        if let Ok(mut last) = self.0.lock() {
             last.invalidate_policy();
         }
-        Ok(result)
     }
 
     /// Read the capture under the same lock as delivery; `None` if it is unavailable.
@@ -241,8 +234,8 @@ impl LastTarget {
 
     /// The exact window retained for paste after capture publication. A
     /// rejected older capture must compare against the window we kept.
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     pub fn captured_window(&self) -> Option<crate::site::CapturedWindow> {
-        #[cfg(any(target_os = "macos", target_os = "windows"))]
         let last = self.0.lock().ok()?;
         #[cfg(target_os = "macos")]
         {
@@ -253,8 +246,6 @@ impl LastTarget {
             let window = last.target.as_ref()?.window.as_ref()?.0.lock().ok()?;
             Some(crate::site::CapturedWindow::Windows(window.ptr() as usize))
         }
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-        None
     }
 
     /// Freeze the destination, policy and time at request entry, before
@@ -264,7 +255,6 @@ impl LastTarget {
     pub fn begin_copy(
         &self,
         presentation: impl FnOnce() -> u64,
-        replaces: &[String],
         paste_for: impl FnOnce(&Captured) -> Result<Option<AppPaste>, CopyReason>,
     ) -> CopyAttempt {
         #[cfg(target_os = "macos")]
@@ -273,7 +263,6 @@ impl LastTarget {
         let stamp = SafetyStamp::now();
         self.begin_copy_observed(
             presentation,
-            replaces,
             stamp,
             paste_for,
             #[cfg(target_os = "macos")]
@@ -284,7 +273,6 @@ impl LastTarget {
     fn begin_copy_observed(
         &self,
         presentation: impl FnOnce() -> u64,
-        replaces: &[String],
         stamp: SafetyStamp,
         paste_for: impl FnOnce(&Captured) -> Result<Option<AppPaste>, CopyReason>,
         #[cfg(target_os = "macos")] diagnostic: Option<macos::diagnostics::Snapshot>,
@@ -315,9 +303,6 @@ impl LastTarget {
         let target = target.map(|mut target| {
             if let Some(captured) = &mut target.captured {
                 captured.paste = paste_for(captured);
-                if !replaces.is_empty() {
-                    captured.selection = capture::Selection::Citation(capture::OldCitation::of_any(replaces));
-                }
                 #[cfg(target_os = "macos")]
                 if captured.focus_failure.is_none()
                     && (stamp.epoch == 0 || stamp.epoch == u64::MAX)
@@ -348,7 +333,7 @@ impl LastTarget {
         attempt: Option<CopyAttempt>,
         write: impl FnOnce() -> Result<Option<i64>, String>,
     ) -> Result<u32, String> {
-        write_ticket(&self.0, &self.2, self.1, attempt, write)
+        write_ticket(&self.0, &self.1, attempt, write)
     }
 
     /// Take the ticket of the write `token` named, once. A stale delivery
@@ -365,7 +350,6 @@ impl LastTarget {
 fn write_ticket<W>(
     state: &Mutex<TargetState<W>>,
     writes: &Mutex<()>,
-    write_token: fn() -> Result<u32, String>,
     attempt: Option<CopyAttempt<W>>,
     write: impl FnOnce() -> Result<Option<i64>, String>,
 ) -> Result<u32, String> {
@@ -373,7 +357,7 @@ fn write_ticket<W>(
     let _writing = writes.lock().map_err(|_| failed())?;
     // Retired before the write: no earlier ticket can paste over this copy.
     state.lock().map_err(|_| failed())?.retire_ticket();
-    let token = write_token()?;
+    let token = next_token()?;
     let clipboard = write()?;
     if let (
         Some(CopyAttempt {
@@ -484,7 +468,6 @@ impl LastTarget {
     ) -> CopyAttempt {
         self.begin_copy_observed(
             || 0,
-            &[],
             stamp,
             paste_for,
             #[cfg(target_os = "macos")]
@@ -692,7 +675,6 @@ impl Desk for CopyOnly {
     fn may_post(&self) -> bool {
         false
     }
-    fn ask_to_post(&self) {}
     fn frontmost(&self) -> Result<Option<Front>, CopyReason> {
         Ok(None)
     }

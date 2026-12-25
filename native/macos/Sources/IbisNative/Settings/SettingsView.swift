@@ -1,5 +1,4 @@
 import AppKit
-import CIbisNative
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -460,22 +459,8 @@ struct SettingsRowView: View {
     let reloadLibrary: () -> Void
     let focus: FocusState<SettingsRowId?>.Binding
     /// Welcome sets things up, so it offers no way back to a default.
-    let offersReset: Bool
+    var offersReset = true
     @State private var confirmingReset = false
-
-    /// Settings and Welcome draw declared rows with this one view.
-    init(row: SettingsRow, model: SettingsModel, shortcuts: OpeningShortcuts, loginItem: LoginItem,
-         libraries: LibrarySources, reloadLibrary: @escaping () -> Void,
-         focus: FocusState<SettingsRowId?>.Binding, offersReset: Bool = true) {
-        self.row = row
-        self.model = model
-        self.shortcuts = shortcuts
-        self.loginItem = loginItem
-        self.libraries = libraries
-        self.reloadLibrary = reloadLibrary
-        self.focus = focus
-        self.offersReset = offersReset
-    }
 
     private var title: String { SettingsDeclaration.text(row.label) }
     private var helpLine: String { SettingsDeclaration.text(row.helpLine) }
@@ -493,7 +478,7 @@ struct SettingsRowView: View {
             .help(help)
             .contextMenu {
                 if let key = row.settingsKey {
-                    Button(SettingsDeclaration.text("settings-copy-key")) { copy(key) }
+                    Button(SettingsDeclaration.text("settings-copy-key")) { _ = Diagnostics.copy(key) }
                 }
             }
             .accessibilityIdentifier("ibis.settings.\(row.id.rawValue)")
@@ -745,10 +730,6 @@ struct SettingsRowView: View {
             NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/System Settings.app"))
         }
     }
-    private func copy(_ text: String) {
-        _ = withUtf8(text) { ibis_native_copy_text($0) }
-    }
-
 }
 
 /// A warning beside a setting, shown in the same style across panes.

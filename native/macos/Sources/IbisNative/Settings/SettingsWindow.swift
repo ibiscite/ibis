@@ -410,7 +410,7 @@ final class SettingsModel: ObservableObject {
         Task {
             defer { busy = false }
             do {
-                maintenance = try await engine.maintain(MaintenanceRequest(action: action, apply: plan))
+                maintenance = try await engine.requestSystemMaintenance(MaintenanceRequest(action: action, apply: plan))
             } catch {
                 problem = pickerError(error)
             }
@@ -546,12 +546,6 @@ final class SettingsModel: ObservableObject {
         }
         let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines)
         send { [engine] in try await engine.setUnpaywallEmail(trimmed.isEmpty ? nil : trimmed) }
-    }
-
-    func setAppDelivery(_ app: String, _ choice: AppPaste?) {
-        send(confirming: { $0.appDeliveries.first { $0.app == app }?.choice == choice }) { [engine] in
-            try await engine.setAppDelivery(app, choice)
-        }
     }
 
     /// The picker command whose new key is being recorded.

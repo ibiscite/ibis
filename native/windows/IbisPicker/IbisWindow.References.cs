@@ -1,7 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using System.Runtime.InteropServices;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
 
@@ -231,7 +230,7 @@ public sealed partial class IbisWindow
                 ShareReceipt.IsOpen = true;
                 return false;
             }
-            catch (Exception error) when (error is COMException or UnauthorizedAccessException or IOException)
+            catch (Exception error) when (PickerWindow.IsShellError(error))
             {
                 dialog.Title = SettingsDeclaration.Text("requestFailed");
             }

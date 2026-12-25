@@ -1,5 +1,3 @@
-using Windows.System;
-
 namespace IbisPicker;
 
 // Help on Windows, as the engine declares it for every system: the welcome, keys, release notes,
@@ -88,10 +86,10 @@ public sealed partial class PickerWindow
             onAbout: _ => ShowAbout());
     }
 
-    private static async void OpenHelpLink(string? link)
+    private async void OpenHelpLink(string? link)
     {
-        if (Uri.TryCreate(link, UriKind.Absolute, out Uri? uri))
-            await Launcher.LaunchUriAsync(uri);
+        if (link is null || !await LaunchAsync(link))
+            ReportRequestFailure();
     }
 
     /// <summary>

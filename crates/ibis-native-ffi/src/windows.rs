@@ -20,9 +20,7 @@ use std::sync::{LazyLock, Mutex};
 pub use crate::text::IbisUtf8;
 use crate::text::give;
 
-/// Every clipboard write of the process gets the next token; tokens never wrap.
-static NEXT: Mutex<u32> = Mutex::new(1);
-static TARGET: LazyLock<LastTarget> = LazyLock::new(|| LastTarget::new(write_token));
+static TARGET: LazyLock<LastTarget> = LazyLock::new(LastTarget::default);
 static SITE: Mutex<Option<&'static str>> = Mutex::new(None);
 /// Picker presentations: one more when it shows, one more when it hides, so a
 /// ticket pastes only after the presentation it was copied in has ended.
@@ -46,14 +44,6 @@ struct Pending {
     /// The clipboard mark at Return. A write leaves a newer one alone.
     pressed: windows::ClipboardMark,
     attempt: Option<CopyAttempt>,
-}
-
-fn write_token() -> Result<u32, String> {
-    let exhausted = || "Clipboard write identifiers exhausted.".to_owned();
-    let mut next = NEXT.lock().map_err(|_| exhausted())?;
-    let token = *next;
-    *next = token.checked_add(1).ok_or_else(exhausted)?;
-    Ok(token)
 }
 
 fn choice_for(generation: u64) -> Result<Option<AppPaste>, CopyReason> {
@@ -88,8 +78,6 @@ impl Host for Picker {
     fn generation(&self) -> u64 {
         GENERATION.load(Ordering::Acquire)
     }
-
-    fn warn_key_release(&self) {}
 
     fn delivery_active(&self) -> bool {
         self.peer.is_some_and(|(open, context)| open(context))
@@ -245,10 +233,11 @@ pub extern "C" fn ibis_native_pressed() {
 // SAFETY: This unique symbol returns a value token, never a native pointer.
 #[unsafe(no_mangle)]
 pub extern "C" fn ibis_native_begin(generation: u64) -> u32 {
-    let Ok(request) = write_token() else { return 0 };
+    let Ok(request) = ibis_native::paste::next_token() else {
+        return 0;
+    };
     let current = CAPTURED.load(Ordering::Acquire) == generation && GENERATION.load(Ordering::Acquire) == generation;
-    let attempt =
-        current.then(|| TARGET.begin_copy(|| GENERATION.load(Ordering::Acquire), &[], |_| choice_for(generation)));
+    let attempt = current.then(|| TARGET.begin_copy(|| GENERATION.load(Ordering::Acquire), |_| choice_for(generation)));
     match PENDING.lock() {
         Ok(mut pending) => {
             let Ok(mut pressed) = PRESSED.lock() else { return 0 };

@@ -1,7 +1,6 @@
 //! The macOS calls behind a paste. The identity-only AX, lifecycle and
 //! secure-input FFI are isolated; other calls use safe objc2 bindings.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
@@ -23,15 +22,13 @@ use super::{
 /// made where the paste made it before it moved here, so locks, threads and
 /// deadlines are unchanged.
 pub trait Host: Clone + Send + Sync + 'static {
-    /// Queue `work` on the main thread; `false` if it cannot be queued.
-    fn run_on_main(&self, work: impl FnOnce() + Send + 'static) -> bool;
+    /// Queue work on the main thread.
+    fn run_on_main(&self, work: impl FnOnce() + Send + 'static);
     /// The capture and proofs this host's picker shares with every paste.
     fn last_target(&self) -> &LastTarget;
     /// Whether the picker window is hidden, read inline on the main thread
     /// without dispatching or waiting on it.
     fn picker_hidden(&self) -> bool;
-    /// Open Settings on the paste permission guide.
-    fn open_paste_guide(&self);
     /// The key that types V with ⌘ on the active layout, read on the main thread.
     fn paste_key(&self) -> Option<u16>;
     /// A native effect backed by a live service grant must still have its peer.
@@ -45,16 +42,6 @@ pub trait Host: Clone + Send + Sync + 'static {
         id: &ibis_core::destination::AppId,
         identity: Option<&str>,
     ) -> Option<(Option<ibis_core::destination::AppPaste>, bool)>;
-    /// The saved per-app choice, read again just before a paste posts.
-    /// `None` for a host that keeps no per-app choices, so the one frozen
-    /// with the copy stands.
-    fn current_paste(
-        &self,
-        _id: &ibis_core::destination::AppId,
-        _identity: Option<&str>,
-    ) -> Option<Result<Option<ibis_core::destination::AppPaste>, CopyReason>> {
-        None
-    }
 }
 
 pub(super) mod diagnostics;
@@ -111,12 +98,8 @@ fn app_front(app: &NSRunningApplication) -> Front {
             super::capture::app_identity(super::System::Macos, &id.to_string(), &path.to_string())
         }),
         pid: app.processIdentifier(),
-        window: None,
-        focus_failure: None,
         name: app.localizedName().map(|name| name.to_string()),
-        elevated: false,
-        selection: Selection::Unknown,
-        search: None,
+        ..Front::default()
     }
 }
 
@@ -242,15 +225,8 @@ pub(super) fn capture_front(
         // external app. Return our PID so capture keeps that earlier target,
         // without reserving/clearing a new AX identity for our own picker.
         return Some(Front {
-            id: None,
-            app_identity: None,
             pid: own,
-            window: None,
-            focus_failure: None,
-            name: None,
-            elevated: false,
-            selection: Selection::Unknown,
-            search: None,
+            ..Front::default()
         });
     }
     let mut front = active?;
@@ -278,9 +254,6 @@ pub(super) fn capture_front(
     }
     Some(front)
 }
-
-/// Settings opens on the permission guide at most once per run.
-static ASKED: AtomicBool = AtomicBool::new(false);
 
 pub(super) struct Mac<H> {
     host: H,
@@ -344,11 +317,9 @@ impl<H: Host> Mac<H> {
     fn on_main_for<T: Send + 'static>(&self, limit: Duration, work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
         let (sender, receiver) = mpsc::channel();
         let trace = self.trace.clone();
-        if !self.host.run_on_main(move || {
+        self.host.run_on_main(move || {
             let _ = sender.send(trace.with(work));
-        }) {
-            return None;
-        }
+        });
         receiver.recv_timeout(limit).ok()
     }
 }
@@ -372,23 +343,8 @@ impl<H: Host> Desk for Mac<H> {
         })
     }
 
-    fn app_choice(&self, captured: &super::Captured) -> Result<Option<ibis_core::destination::AppPaste>, CopyReason> {
-        let Some(id) = &captured.target.app else {
-            return captured.paste;
-        };
-        self.host
-            .current_paste(id, captured.app_identity.as_deref())
-            .unwrap_or(captured.paste)
-    }
-
     fn may_post(&self) -> bool {
         CGPreflightPostEventAccess()
-    }
-
-    fn ask_to_post(&self) {
-        if !ASKED.swap(true, Ordering::SeqCst) {
-            self.host.open_paste_guide();
-        }
     }
 
     fn stage(&self, stage: &'static str) {
@@ -404,16 +360,7 @@ impl<H: Host> Desk for Mac<H> {
     }
 
     fn ready(&self, request: &DeliveryRequest, proof: &DeliveryTicket) -> Result<bool, CopyReason> {
-        let request = PostRequest::new(
-            DeliveryRequest {
-                pid: request.pid,
-                id: request.id.clone(),
-                began: request.began,
-                deadline: request.deadline,
-            },
-            proof,
-        )
-        .queued(Instant::now());
+        let request = PostRequest::new(request.clone(), proof).queued(Instant::now());
         let limit = ASK_LIMIT.min(request.deadline.saturating_duration_since(Instant::now()));
         let host = self.host.clone();
         self.on_main_for(limit, move || {
@@ -645,15 +592,11 @@ mod tests {
     #[test]
     fn repeated_show_while_the_ibis_panel_is_key_preserves_the_external_capture_and_identity_bank() {
         let external = Front {
-            app_identity: None,
             id: Some("com.microsoft.word".into()),
             pid: 42,
             window: Some(100),
-            focus_failure: None,
             name: Some("Writer".into()),
-            elevated: false,
-            selection: Selection::Unknown,
-            search: None,
+            ..Front::default()
         };
         let bank_kept = Cell::new(true);
         // NSWorkspace still names Word; the key NSPanel belongs to Ibis.
@@ -672,15 +615,10 @@ mod tests {
     #[test]
     fn a_failed_capture_cannot_claim_an_unproven_target_changed() {
         let active = || Front {
-            app_identity: None,
             id: Some("com.microsoft.word".into()),
             pid: 42,
-            window: None,
-            focus_failure: None,
             name: Some("Writer".into()),
-            elevated: false,
-            selection: Selection::Unknown,
-            search: None,
+            ..Front::default()
         };
         let front = capture_front(Some(active()), 7, false, |_| Err(CopyReason::TargetChanged));
         let captured = super::super::capture::captured(System::Macos, front, 7).unwrap_or_else(|| panic!("capture"));
@@ -699,15 +637,8 @@ mod tests {
     fn manual_accessibility_runs_by_default_only_for_apps_allowed_to_paste() {
         use ibis_core::destination::{AppId, AppPaste, System};
         let front = Front {
-            app_identity: None,
-            id: None,
             pid: 42,
-            window: None,
-            focus_failure: None,
-            name: None,
-            elevated: false,
-            selection: Selection::Unknown,
-            search: None,
+            ..Front::default()
         };
         for id in [
             "com.apple.terminal",

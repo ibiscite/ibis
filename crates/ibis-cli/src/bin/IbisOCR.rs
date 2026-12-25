@@ -6,19 +6,30 @@
 //! they are installed. Elsewhere this helper refuses.
 #![allow(non_snake_case, reason = "The helper keeps the Mac helper's name.")]
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn main() -> std::process::ExitCode {
-    match windows_helper::run() {
-        Some(()) => std::process::ExitCode::SUCCESS,
-        None => std::process::ExitCode::FAILURE,
-    }
-}
+    use ibis_sources::pdf::PAGE_IMAGE_WIDTHS;
+    use std::process::ExitCode;
 
-#[cfg(target_os = "linux")]
-fn main() -> std::process::ExitCode {
-    match linux_helper::run() {
-        Some(()) => std::process::ExitCode::SUCCESS,
-        None => std::process::ExitCode::FAILURE,
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let Some(number) = arguments
+        .first()
+        .and_then(|page| page.parse::<u32>().ok())
+        .filter(|&page| page > 0)
+    else {
+        return ExitCode::FAILURE;
+    };
+    let width = match arguments.as_slice() {
+        [_] => None,
+        [_, width] => match width.parse::<u32>() {
+            Ok(width) if PAGE_IMAGE_WIDTHS.contains(&width) => Some(width),
+            _ => return ExitCode::FAILURE,
+        },
+        _ => return ExitCode::FAILURE,
+    };
+    match helper::run(number, width) {
+        Some(()) => ExitCode::SUCCESS,
+        None => ExitCode::FAILURE,
     }
 }
 
@@ -28,36 +39,21 @@ fn main() -> std::process::ExitCode {
 }
 
 #[cfg(target_os = "linux")]
-mod linux_helper {
+mod helper {
+    use ibis_sources::pdf::MAX_FILE_BYTES;
     use std::io::{self, Read, Seek, Write};
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
 
-    /// Widths the engine asks for; others are refused.
-    const WIDTHS: std::ops::RangeInclusive<u32> = 200..=1600;
     /// The longest side of a page read for text, within what recognition takes.
     const READ_SIDE: u32 = 2400;
-    /// The most PDF bytes taken from stdin.
-    const MAX_PDF_BYTES: u64 = ibis_sources::pdf::MAX_FILE_BYTES;
     /// The most a drawn page or recognized text may be.
     const MAX_OUTPUT_BYTES: u64 = 64 * 1024 * 1024;
     /// Within the engine's own deadlines for a drawing and for reading.
     const DRAW_TIME: Duration = Duration::from_secs(9);
     const READ_TIME: Duration = Duration::from_secs(170);
 
-    pub fn run() -> Option<()> {
-        let arguments: Vec<String> = std::env::args().skip(1).collect();
-        let number: u32 = arguments.first()?.parse().ok().filter(|&page| page > 0)?;
-        let width = match arguments.len() {
-            1 => None,
-            2 => Some(
-                arguments[1]
-                    .parse::<u32>()
-                    .ok()
-                    .filter(|width| WIDTHS.contains(width))?,
-            ),
-            _ => return None,
-        };
+    pub fn run(number: u32, width: Option<u32>) -> Option<()> {
         let mut draw = Command::new(ibis_os::tools::find("pdftoppm")?);
         let mut stdout = io::stdout().lock();
         let ocr = if width.is_none() {
@@ -69,7 +65,7 @@ mod linux_helper {
             None
         };
         let mut pdf = tempfile::tempfile().ok()?;
-        if io::copy(&mut io::stdin().take(MAX_PDF_BYTES + 1), &mut pdf).ok()? > MAX_PDF_BYTES {
+        if io::copy(&mut io::stdin().take(MAX_FILE_BYTES + 1), &mut pdf).ok()? > MAX_FILE_BYTES {
             return None;
         }
         pdf.rewind().ok()?;
@@ -148,7 +144,8 @@ fn ocr_unavailable(out: &mut impl std::io::Write) -> Option<()> {
 }
 
 #[cfg(windows)]
-mod windows_helper {
+mod helper {
+    use ibis_sources::pdf::MAX_FILE_BYTES;
     use std::io::{Read, Write};
     use windows::Data::Pdf::{PdfDocument, PdfPage, PdfPageRenderOptions};
     use windows::Foundation::Rect;
@@ -159,30 +156,14 @@ mod windows_helper {
     use windows::Media::Ocr::OcrEngine;
     use windows::Storage::Streams::{DataReader, DataWriter, IRandomAccessStream, InMemoryRandomAccessStream};
 
-    /// Widths the engine asks for; others are refused.
-    const WIDTHS: std::ops::RangeInclusive<u32> = 200..=1600;
     /// A drawn page is at most this many times as tall as it is wide.
     const MAX_ASPECT: u32 = 8;
     /// The longest side of a page read for text, within what recognition takes.
     const READ_SIDE: f32 = 2400.0;
     /// Letters that make a page read upright enough to stop turning it.
     const ENOUGH_LETTERS: usize = 40;
-    /// The most PDF bytes taken from stdin.
-    const MAX_PDF_BYTES: u64 = ibis_sources::pdf::MAX_FILE_BYTES;
 
-    pub fn run() -> Option<()> {
-        let arguments: Vec<String> = std::env::args().skip(1).collect();
-        let number: u32 = arguments.first()?.parse().ok().filter(|&page| page > 0)?;
-        let width = match arguments.len() {
-            1 => None,
-            2 => Some(
-                arguments[1]
-                    .parse::<u32>()
-                    .ok()
-                    .filter(|width| WIDTHS.contains(width))?,
-            ),
-            _ => return None,
-        };
+    pub fn run(number: u32, width: Option<u32>) -> Option<()> {
         let page = page(number)?;
         let mut stdout = std::io::stdout().lock();
         match width {
@@ -200,8 +181,8 @@ mod windows_helper {
 
     fn page(number: u32) -> Option<PdfPage> {
         let mut bytes = Vec::new();
-        std::io::stdin().take(MAX_PDF_BYTES + 1).read_to_end(&mut bytes).ok()?;
-        if bytes.len() as u64 > MAX_PDF_BYTES {
+        std::io::stdin().take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes).ok()?;
+        if bytes.len() as u64 > MAX_FILE_BYTES {
             return None;
         }
         let stream = InMemoryRandomAccessStream::new().ok()?;

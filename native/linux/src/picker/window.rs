@@ -671,9 +671,9 @@ impl Picker {
         self.format.connect_select(move |choice| {
             if let Some(picker) = picker.upgrade() {
                 picker.enqueue(match choice {
-                    format::Choice::Once(Some(id)) => Input::UseFormat(id),
+                    format::Choice::Once(Some(id)) => Input::Ask(Turn::UseFormat(id)),
                     format::Choice::Once(None) => Input::Edit(PickerIntent::UseFormat { id: None }),
-                    format::Choice::Change(request) => Input::ChangeFormat(request),
+                    format::Choice::Change(request) => Input::Ask(Turn::ChangeFormat(request)),
                 });
             }
         });

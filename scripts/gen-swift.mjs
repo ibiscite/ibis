@@ -270,7 +270,7 @@ export function swiftWords(languages, directions = {}) {
       throw new Error(`missing picker words in ${language}`);
     }
     // A Fluent variable left in a word means the engine was not given it: Swift fills only
-    // {IBIS_VALUE} and {IBIS_VALUE_2}, so the person would read the variable's name.
+    // {IBIS_VALUE}, so the person would read the variable's name.
     const unfilled = Object.entries(words).find(([, value]) => /\{\s*\$/.test(value));
     if (unfilled) throw new Error(`picker word ${unfilled[0]} in ${language} leaves a variable unfilled: ${unfilled[1]}`);
     return [
@@ -348,10 +348,6 @@ export function swiftWords(languages, directions = {}) {
     "        var bytes = [UInt8](repeating: 0, count: template.utf8.count * 8 + 16)",
     "        let length = withUtf8(template) { ibis_native_pseudo($0, &bytes, bytes.count) }",
     "        return length == 0 ? template : String(decoding: bytes.prefix(length), as: UTF8.self)",
-    "    }",
-    "",
-    "    static func text(_ key: PickerWord, _ value: String, _ second: String) -> String {",
-    '        text(key, value).replacingOccurrences(of: "{IBIS_VALUE_2}", with: second)',
     "    }",
     "",
     "    private static let words: [Language: [PickerWord: String]] = [",

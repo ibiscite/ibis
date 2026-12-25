@@ -61,10 +61,10 @@ internal static partial class LibraryFilePicker
                     paths.Add(ReadPath(item));
                 }
                 // A shell link may be inaccessible or have no filesystem path.
-                catch (Exception error) when (error is COMException or IOException or UnauthorizedAccessException or InvalidCastException) { }
+                catch (Exception error) when (PickerWindow.IsShellError(error)) { }
             }
         }
-        catch (Exception error) when (error is COMException or UnauthorizedAccessException or IOException) { }
+        catch (Exception error) when (PickerWindow.IsShellError(error)) { }
         finally
         {
             if (items is not null)

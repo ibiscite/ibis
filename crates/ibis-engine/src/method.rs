@@ -17,7 +17,6 @@ use crate::service::{
     ProjectResult, QuoteResult, ReadResult, ReferenceSetRequest, ReferenceSetResult, Reply, SearchResult, ShareResult,
     Shown, StylesResult, ZoteroLinkResult, answers, parameters,
 };
-use ibis_core::contract::actions::Confirmation;
 use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::events::{ChangeSnapshot, Subscribe};
 use ibis_core::contract::home::*;
@@ -209,8 +208,7 @@ impl Entry {
     }
 }
 
-/// An `action` gives a product command its ID, optional picker binding and
-/// confirmation policy. The wire name is also its serialized ID. Protocol
+/// An `action` gives a product command its ID. The wire name is also its serialized ID. Protocol
 /// operations (handshake, watches, acknowledgements, cancellation and generic
 /// dispatch) have no action and cannot be invoked through an action ID.
 ///
@@ -228,7 +226,7 @@ macro_rules! rows {
         public {$(
             $(#[doc = $doc:literal])+
             $variant:ident $name:literal: $params:ty => $result:ty {
-                $(action: $action:ident $(($key:ident))? $confirmation:ident, $(agent: $agent:ident,)?)?
+                $(action: $action:ident, $(agent: $agent:ident,)?)?
                 deadline: $public_deadline:ident,
                 answer: $handler:path,
                 reply: $reply:expr,
@@ -243,7 +241,7 @@ macro_rules! rows {
         shell {$(
             $(#[doc = $shell_doc:literal])+
             $shell:ident $shell_name:literal: $shell_params:ty => $shell_result:ty {
-                $(action: $shell_action:ident $(($shell_key:ident))? $shell_confirmation:ident,)?
+                $(action: $shell_action:ident,)?
                 turn: $turn:ident, deadline: $deadline:ident
             }
         )*}
@@ -261,18 +259,12 @@ macro_rules! rows {
             pub const fn spec(self) -> ActionSpec {
                 match self {
                     $($(Self::$action => ActionSpec {
-                        id: self,
                         route: Route::Public(Method::$variant),
-                        picker: rows!(@key $($key)?),
                         agent: rows!(@agent $($agent)?),
-                        confirmation: Confirmation::$confirmation,
                     },)?)*
                     $($(Self::$shell_action => ActionSpec {
-                        id: self,
                         route: Route::Shell(ShellMethod::$shell),
-                        picker: rows!(@key $($shell_key)?),
                         agent: None,
-                        confirmation: Confirmation::$shell_confirmation,
                     },)?)*
                 }
             }
@@ -436,15 +428,13 @@ macro_rules! rows {
     };
     (@agent) => { None };
     (@agent $access:ident) => { Some(AgentAccess::$access) };
-    (@key) => { None };
-    (@key $key:ident) => { Some(PickerActionId::$key) };
 }
 
 rows! {
     public {
         /// The libraries Ibis has open and their health; also opens one, reads them again or asks Zotero about its own.
         Libraries "libraries": LibrariesRequest => Checked<LibrariesResult> {
-            action: Libraries Direct,
+            action: Libraries,
             agent: Search,
             deadline: Startup,
             answer: answers::libraries,
@@ -457,7 +447,7 @@ rows! {
         }
         /// References that match some words, best first, across the open libraries.
         Search "search": SearchRequest => SearchResult {
-            action: Search Direct,
+            action: Search,
             agent: Search,
             deadline: Read,
             answer: answers::search,
@@ -469,7 +459,7 @@ rows! {
         }
         /// One reference, by id or citation key, with what its library holds for it.
         Show "show": ShowRequest => Checked<Shown> {
-            action: Show Direct,
+            action: Show,
             agent: Search,
             deadline: Read,
             answer: answers::show,
@@ -481,7 +471,7 @@ rows! {
         }
         /// A link to show a reference or open its PDF in Zotero.
         ZoteroLink "zotero-link": ZoteroLinkRequest => Checked<ZoteroLinkResult> {
-            action: ZoteroLink Direct,
+            action: ZoteroLink,
             deadline: Read,
             answer: answers::zotero_link,
             reply: Reply::ZoteroLink,
@@ -492,7 +482,7 @@ rows! {
         }
         /// A citation or bibliography of references from the open libraries, in a style or a key format.
         Cite "cite": CitationRequest => Checked<CitationResult> {
-            action: Cite Direct,
+            action: Cite,
             agent: Search,
             deadline: Read,
             answer: answers::cite,
@@ -504,7 +494,7 @@ rows! {
         }
         /// Look up or import one reference from an identifier, software package, web URL, legal citation, text, or a local PDF.
         Lookup "lookup": LookupRequest => LookupResult {
-            action: Lookup(LookupOnline) Direct,
+            action: Lookup,
             agent: Online,
             deadline: Read,
             answer: online::lookup,
@@ -516,7 +506,7 @@ rows! {
         }
         /// Preview a reference for BibTeX or Zotero, and save it after confirmation.
         AddLookup "add": AddRequest => Added {
-            action: AddLookup Review,
+            action: AddLookup,
             deadline: Change,
             answer: online::add,
             reply: Reply::Added,
@@ -527,7 +517,7 @@ rows! {
         }
         /// Undo an unchanged addition to BibTeX or Zotero.
         UndoLookup "undo": UndoRequest => Undone {
-            action: UndoLookup(UndoLookup) Direct,
+            action: UndoLookup,
             deadline: Change,
             answer: online::undo,
             reply: Reply::Undone,
@@ -538,7 +528,7 @@ rows! {
         }
         /// Check a DOI, library or manuscript for updates listed by Crossref.
         RetractionCheck "retraction-check": CheckOnlineRequest => RetractionResult {
-            action: RetractionCheck(RetractionCheck) Direct,
+            action: RetractionCheck,
             agent: Online,
             deadline: Document,
             answer: online::retraction,
@@ -550,7 +540,7 @@ rows! {
         }
         /// Check links for availability and follow public web redirects.
         DeadLinkCheck "dead-link-check": CheckOnlineRequest => LinkResult {
-            action: DeadLinkCheck(DeadLinkCheck) Direct,
+            action: DeadLinkCheck,
             agent: Online,
             deadline: Document,
             answer: online::dead_link,
@@ -563,7 +553,7 @@ rows! {
         }
         /// Find a Wayback snapshot, or explicitly ask Wayback to save the link.
         ArchiveLink "archive-link": ArchiveRequest => ArchiveResult {
-            action: ArchiveLink(ArchiveLink) Direct,
+            action: ArchiveLink,
             agent: Online,
             deadline: Change,
             answer: online::archive,
@@ -576,7 +566,7 @@ rows! {
         }
         /// Where Unpaywall finds a free copy of a DOI, library or manuscript's works.
         OpenAccess "open-access": CheckOnlineRequest => OpenAccessResult {
-            action: OpenAccess(FindFreeCopy) Direct,
+            action: OpenAccess,
             agent: Online,
             deadline: Document,
             answer: online::open_access,
@@ -588,7 +578,7 @@ rows! {
         }
         /// Check every DOI and ISBN of a library or .bib file and suggest fixes, without writing them.
         CheckIdentifiers "check-identifiers": CheckOnlineRequest => Suggestions {
-            action: CheckIdentifiers Direct,
+            action: CheckIdentifiers,
             agent: Online,
             deadline: Document,
             answer: online::identifiers,
@@ -600,7 +590,7 @@ rows! {
         }
         /// Suggest fuller author names from ORCID for a library or .bib file, without writing them.
         SuggestNames "suggest-names": CheckOnlineRequest => Suggestions {
-            action: SuggestNames Direct,
+            action: SuggestNames,
             agent: Online,
             deadline: Document,
             answer: online::names,
@@ -612,7 +602,7 @@ rows! {
         }
         /// A citation or export of CSL-JSON records sent with the request, without a library.
         Records "records": RecordsRequest => Checked<CitationResult> {
-            action: Records Direct,
+            action: Records,
             agent: Search,
             deadline: Read,
             answer: answers::records,
@@ -624,7 +614,7 @@ rows! {
         }
         /// Check keys, append missing references or undo an append in one project's own `.bib`.
         Project "project": ProjectRequest => Checked<ProjectResult> {
-            action: Project Review,
+            action: Project,
             deadline: Change,
             answer: answers::project,
             reply: Reply::Project,
@@ -635,7 +625,7 @@ rows! {
         }
         /// Check a `.bib` file, or fix, replace, merge, add to or extract it with every change shown first and one exact undo.
         Bib "bib": BibRequest => crate::write::bibtools::BibResult {
-            action: Bib Review,
+            action: Bib,
             agent: Search,
             deadline: Change,
             answer: answers::bib,
@@ -647,7 +637,7 @@ rows! {
         }
         /// A brief's table of authorities: its cases, statutes, rules and other authorities, with the lines that cite them.
         Authorities "authorities": crate::authorities::AuthoritiesRequest => crate::authorities::Authorities {
-            action: Authorities Direct,
+            action: Authorities,
             deadline: Read,
             answer: crate::authorities::answer,
             reply: Reply::Authorities,
@@ -658,7 +648,7 @@ rows! {
         }
         /// The clinical trial registration numbers a manuscript gives, each checked against its registry's number format.
         Trials "trials": crate::trials::TrialsRequest => crate::trials::Trials {
-            action: Trials Direct,
+            action: Trials,
             deadline: Read,
             answer: crate::trials::answer,
             reply: Reply::Trials,
@@ -669,7 +659,7 @@ rows! {
         }
         /// A manuscript's citations checked against the open libraries, a reference set and, when asked, the quoted sources.
         Check "check": CheckRequest => Checked<CheckResult> {
-            action: Check Direct,
+            action: Check,
             agent: Search,
             deadline: Read,
             answer: answers::check,
@@ -681,7 +671,7 @@ rows! {
         }
         /// Verify citations or a reference list, against the library and, when asked, online services.
         Verify "verify": VerifyRequest => Checked<Verification> {
-            action: Verify(VerifyCitations) Direct,
+            action: Verify,
             agent: Search,
             deadline: Verification,
             answer: verification::answer,
@@ -693,7 +683,7 @@ rows! {
         }
         /// Preview which entries a BibTeX, RIS or EndNote XML file can supply.
         ImportPreflight "import-preview": ImportPreflightRequest => preflight::ImportPreflight {
-            action: ImportPreflight Direct,
+            action: ImportPreflight,
             deadline: Read,
             answer: preflight::answer,
             reply: Reply::ImportPreflight,
@@ -704,7 +694,7 @@ rows! {
         }
         /// Write a static Word or OpenDocument copy with its citations and bibliography formatted in a CSL style.
         Format "format": FormatRequest => FormatResult {
-            action: Format Direct,
+            action: Format,
             deadline: Read,
             answer: answers::format,
             reply: Reply::Format,
@@ -715,7 +705,7 @@ rows! {
         }
         /// Edit a project's CSL-JSON reference set or review and create a Zotero collection from a manuscript.
         ReferenceSet "reference-set": ReferenceSetRequest => ReferenceSetResult {
-            action: ReferenceSet Review,
+            action: ReferenceSet,
             deadline: Change,
             answer: answers::reference_set,
             reply: Reply::ReferenceSet,
@@ -726,7 +716,7 @@ rows! {
         }
         /// One reference's original BibTeX entry, with what it needs to stand alone.
         Entry "entry": EntryRequest => Checked<EntryResult> {
-            action: Entry Direct,
+            action: Entry,
             deadline: Read,
             answer: answers::entry,
             reply: Reply::Entry,
@@ -737,7 +727,7 @@ rows! {
         }
         /// A reference's attachments: what each is and whether its text can be read.
         Outline "attachments": OutlineRequest => Checked<OutlineResult> {
-            action: Outline Direct,
+            action: Outline,
             agent: Attachments,
             deadline: Read,
             answer: answers::outline,
@@ -749,7 +739,7 @@ rows! {
         }
         /// The text of an attachment `attachments` listed, a few pages at a time.
         Read "read": ReadRequest => Checked<ReadResult> {
-            action: Read Direct,
+            action: Read,
             agent: Attachments,
             deadline: Read,
             answer: answers::read,
@@ -761,7 +751,7 @@ rows! {
         }
         /// Short passages of an attachment that hold some words, with their pages.
         FindIn "find": FindInRequest => Checked<FindInResult> {
-            action: FindIn Direct,
+            action: FindIn,
             agent: Attachments,
             deadline: Read,
             answer: answers::find_in,
@@ -773,7 +763,7 @@ rows! {
         }
         /// Queue the local PDFs of a reference for background text indexing.
         IndexPdfs "index": OutlineRequest => IndexReceipt {
-            action: IndexPdfs Direct,
+            action: IndexPdfs,
             agent: Attachments,
             deadline: Change,
             answer: index_answer,
@@ -785,7 +775,7 @@ rows! {
         }
         /// Get progress of the PDF text index on this computer.
         IndexStatus "index-status": OutputsRequest => IndexProgress {
-            action: IndexStatus Direct,
+            action: IndexStatus,
             agent: IndexStatus,
             deadline: Read,
             answer: index_status_answer,
@@ -797,7 +787,7 @@ rows! {
         }
         /// Words from a PDF, their page, and text ready to paste with a citation when the printed page is known.
         Quote "quote": QuoteRequest => Checked<QuoteResult> {
-            action: Quote Direct,
+            action: Quote,
             agent: Attachments,
             deadline: Read,
             answer: answers::quote,
@@ -809,7 +799,7 @@ rows! {
         }
         /// The person's highlights, underlines and notes on a reference's attachments in Zotero, each with its page and a citation ready to paste.
         Highlights "highlights": HighlightsRequest => Checked<HighlightsResult> {
-            action: Highlights Direct,
+            action: Highlights,
             agent: Highlights,
             deadline: Read,
             answer: answers::highlights,
@@ -821,7 +811,7 @@ rows! {
         }
         /// One page of a PDF attachment `attachments` listed, drawn as a PNG in base64.
         PageImage "page-image": PageImageRequest => Checked<PageImageResult> {
-            action: PageImage Direct,
+            action: PageImage,
             agent: Attachments,
             // Verify the attachment before starting the platform renderer, which has its own read deadline.
             deadline: Change,
@@ -834,7 +824,7 @@ rows! {
         }
         /// A pack of references to hand to someone: a reading list, a `.bib` and, when asked, their PDFs.
         Share "pack": ShareRequest => Checked<ShareResult> {
-            action: Share(ShareReferences) Direct,
+            action: Share,
             deadline: Change,
             answer: answers::share,
             reply: |result| Reply::Share(Box::new(result)),
@@ -845,7 +835,7 @@ rows! {
         }
         /// One `.bib` kept in step with chosen references, for Overleaf's Git or Dropbox sync: sorted by key, the same bytes every run, replaced atomically only when it changes.
         ExportBib "export-bib": ExportBibRequest => Checked<ExportBibResult> {
-            action: ExportBib Direct,
+            action: ExportBib,
             deadline: Change,
             answer: answers::export_bib,
             reply: Reply::ExportBib,
@@ -856,7 +846,7 @@ rows! {
         }
         /// A Word or LibreOffice document's citation fields, in Zotero's format: what to write in each to insert, change or refresh its citations and bibliography.
         Fields "fields": FieldsRequest => FieldsResult {
-            action: Fields Direct,
+            action: Fields,
             deadline: Document,
             answer: answers::fields,
             reply: Reply::Fields,
@@ -867,7 +857,7 @@ rows! {
         }
         /// Where a new citation or bibliography goes: the steps an editor carries out from what it measured.
         Placement "placement": PlacementRequest => PlacementResult {
-            action: Placement Direct,
+            action: Placement,
             deadline: Read,
             answer: answers::placement,
             reply: Reply::Placement,
@@ -878,7 +868,7 @@ rows! {
         }
         /// Ranked local references for typed document clues, with each reference's locator.
         Clues "clues": CluesRequest => CluesResult {
-            action: Clues Direct,
+            action: Clues,
             deadline: Read,
             answer: answers::clues,
             reply: Reply::Clues,
@@ -889,7 +879,7 @@ rows! {
         }
         /// A page of the CSL styles Ibis carries: the curated ones first, then the rest by id.
         Styles "styles": StylesRequest => StylesResult {
-            action: Styles Direct,
+            action: Styles,
             agent: Search,
             deadline: Read,
             answer: answers::styles,
@@ -911,7 +901,7 @@ rows! {
         }
         /// The citation formats and record exports, with what each can do.
         Outputs "outputs": OutputsRequest => OutputsResult {
-            action: Outputs Direct,
+            action: Outputs,
             deadline: Read,
             answer: answers::outputs,
             reply: Reply::Outputs,
@@ -949,55 +939,55 @@ rows! {
         /// The paste policy for an app, read before the system captures it.
         CapturePolicy "picker/capture-policy": PickerCapturePolicyRequest => PasteChoice { turn: Read, deadline: Read }
         /// Open the picker for a destination, or open it again after a reconnect.
-        Open "library/open": PickerOpenRequest => PickerOpenResult { action: Open Direct, turn: Read, deadline: Startup }
+        Open "library/open": PickerOpenRequest => PickerOpenResult { action: Open, turn: Read, deadline: Startup }
         /// Wait for the setup library list to change.
         LibraryWatch "library/watch": WatchRequest => LibraryWatchResult { turn: Read, deadline: Watch }
         /// Open the practice, apart from any library.
-        PracticeOpen "picker/practice-open": PickerPracticeOpenRequest => PickerPracticeResult { action: PracticeOpen(Practice) Direct, turn: Read, deadline: Read }
+        PracticeOpen "picker/practice-open": PickerPracticeOpenRequest => PickerPracticeResult { action: PracticeOpen, turn: Read, deadline: Read }
         /// The practice's typing, moves and completion.
-        Practice "picker/practice": PickerPracticeRequest => PickerPracticeResult { action: Practice Direct, turn: Change, deadline: Change }
+        Practice "picker/practice": PickerPracticeRequest => PickerPracticeResult { action: Practice, turn: Change, deadline: Change }
         /// One intent to the picker session.
         Act "picker/act": PickerIntent => PickerState { turn: Change, deadline: Change }
         /// The session again, with the format scope its destination has now.
-        Format "picker/format": PickerFormatRequest => PickerState { action: PickerFormat(Format) Direct, turn: Read, deadline: Read }
+        Format "picker/format": PickerFormatRequest => PickerState { action: PickerFormat, turn: Read, deadline: Read }
         /// Filter the picker catalogue for the current destination.
-        FormatMenu "picker/format-menu": PickerFormatMenuRequest => PickerFormatMenu { action: FormatMenu Direct, turn: Read, deadline: Read }
+        FormatMenu "picker/format-menu": PickerFormatMenuRequest => PickerFormatMenu { action: FormatMenu, turn: Read, deadline: Read }
         /// Display the current citation in a format being considered.
-        FormatPreview "picker/format-preview": PickerFormatPreviewRequest => PickerFormatPreviewResult { action: FormatPreview Direct, turn: Read, deadline: Read }
+        FormatPreview "picker/format-preview": PickerFormatPreviewRequest => PickerFormatPreviewResult { action: FormatPreview, turn: Read, deadline: Read }
         /// Explain and compare the current format and a useful alternative.
-        WhyFormat "picker/why-format": PickerWhyFormatRequest => PickerWhyFormat { action: WhyFormat(WhyFormat) Direct, turn: Read, deadline: Read }
+        WhyFormat "picker/why-format": PickerWhyFormatRequest => PickerWhyFormat { action: WhyFormat, turn: Read, deadline: Read }
         /// Render one visible reference independently of the citation to deliver.
-        Peek "picker/peek": PickerPeekRequest => PickerPeek { action: Peek(Peek) Direct, turn: Read, deadline: Read }
+        Peek "picker/peek": PickerPeekRequest => PickerPeek { action: Peek, turn: Read, deadline: Read }
         /// Read the native drag representations for a row or the whole citation on this revision.
-        Drag "picker/drag": PickerDragRequest => PickerDragResult { action: Drag Direct, turn: Read, deadline: Read }
+        Drag "picker/drag": PickerDragRequest => PickerDragResult { action: Drag, turn: Read, deadline: Read }
         /// Open a PDF preview, optionally at a printed page.
-        PreviewOpen "preview/open": PreviewOpenRequest => PreviewReply { action: PreviewOpen Direct, turn: Change, deadline: Read }
+        PreviewOpen "preview/open": PreviewOpenRequest => PreviewReply { action: PreviewOpen, turn: Change, deadline: Read }
         /// Read one physical page’s dimensions and printed label.
-        PreviewPage "preview/page": PreviewPageRequest => PreviewReply { action: PreviewPage Direct, turn: Change, deadline: Read }
+        PreviewPage "preview/page": PreviewPageRequest => PreviewReply { action: PreviewPage, turn: Change, deadline: Read }
         /// Read the document contents.
-        PreviewOutline "preview/outline": PreviewDocRequest => PreviewReply { action: PreviewOutline Direct, turn: Change, deadline: Read }
+        PreviewOutline "preview/outline": PreviewDocRequest => PreviewReply { action: PreviewOutline, turn: Change, deadline: Read }
         /// Request a pixel tile and lease its cache entry.
         PreviewTile "preview/tile": PreviewTileRequest => PreviewReply { turn: Change, deadline: Read }
         /// Release a tile after the shell decodes it.
         PreviewRelease "preview/release": PreviewReleaseRequest => PreviewReply { turn: Change, deadline: Read }
         /// Read selectable text and its geometry.
-        PreviewText "preview/text": PreviewPageRequest => PreviewReply { action: PreviewText Direct, turn: Change, deadline: Read }
+        PreviewText "preview/text": PreviewPageRequest => PreviewReply { action: PreviewText, turn: Change, deadline: Read }
         /// Find matches in the next batch of pages.
-        PreviewFind "preview/find": PreviewFindRequest => PreviewReply { action: PreviewFind Direct, turn: Change, deadline: Read }
+        PreviewFind "preview/find": PreviewFindRequest => PreviewReply { action: PreviewFind, turn: Change, deadline: Read }
         /// Find where a printed page number leads.
-        PreviewGoTo "preview/go-to": PreviewGoToRequest => PreviewReply { action: PreviewGoTo Direct, turn: Change, deadline: Read }
+        PreviewGoTo "preview/go-to": PreviewGoToRequest => PreviewReply { action: PreviewGoTo, turn: Change, deadline: Read }
         /// Select text or a region between two page points.
-        PreviewSelect "preview/select": PreviewSelectRequest => PreviewReply { action: PreviewSelect Direct, turn: Change, deadline: Read }
+        PreviewSelect "preview/select": PreviewSelectRequest => PreviewReply { action: PreviewSelect, turn: Change, deadline: Read }
         /// Cite, copy or open the current page or selection.
-        PreviewAct "preview/act": PreviewActRequest => PreviewReply { action: PreviewAct Direct, turn: Change, deadline: Read }
+        PreviewAct "preview/act": PreviewActRequest => PreviewReply { action: PreviewAct, turn: Change, deadline: Read }
         /// Review or confirm the reference for a loose PDF.
         PreviewLink "preview/link": PreviewLinkRequest => PreviewReply { turn: Change, deadline: Read }
         /// Remember the current place or confirm a printed label.
-        PreviewPlace "preview/place": PreviewPlaceRequest => PreviewReply { action: PreviewPlace Direct, turn: Change, deadline: Read }
+        PreviewPlace "preview/place": PreviewPlaceRequest => PreviewReply { action: PreviewPlace, turn: Change, deadline: Read }
         /// Read what was marked in the open PDF where its reference is kept.
-        PreviewHighlights "preview/highlights": PreviewDocRequest => PreviewReply { action: PreviewHighlights Direct, turn: Change, deadline: Read }
+        PreviewHighlights "preview/highlights": PreviewDocRequest => PreviewReply { action: PreviewHighlights, turn: Change, deadline: Read }
         /// Close a preview and cancel its work.
-        PreviewClose "preview/close": PreviewDocRequest => PreviewReply { action: PreviewClose Direct, turn: Change, deadline: Read }
+        PreviewClose "preview/close": PreviewDocRequest => PreviewReply { action: PreviewClose, turn: Change, deadline: Read }
         /// Cancel a pending preview job.
         PreviewCancel "preview/cancel": PreviewJobRequest => PreviewReply { turn: Change, deadline: Read }
         /// Read the preview shortcuts for this desktop.
@@ -1005,74 +995,74 @@ rows! {
         /// Read the preview’s catalogue words.
         PreviewWords "preview/words": PreviewCatalogueRequest => PreviewReply { turn: Change, deadline: Read }
         /// Remember or forget the format for the captured destination.
-        ChangeFormat "picker/change-format": PickerChangeFormatRequest => PickerState { action: ChangeFormat Direct, turn: Change, deadline: Change }
+        ChangeFormat "picker/change-format": PickerChangeFormatRequest => PickerState { action: ChangeFormat, turn: Change, deadline: Change }
         /// The citation forms of one reference in a preview.
-        Forms "picker/forms": PickerFormsRequest => FormDetails { action: Forms Direct, turn: Read, deadline: Read }
+        Forms "picker/forms": PickerFormsRequest => FormDetails { action: Forms, turn: Read, deadline: Read }
         /// Copy or paste the previewed citation; held open until the shell's native write ends.
-        Deliver "picker/deliver": PickerDeliverRequest => PickerDeliverResult { action: Deliver(Deliver) Held, turn: Held, deadline: Delivery }
+        Deliver "picker/deliver": PickerDeliverRequest => PickerDeliverResult { action: Deliver, turn: Held, deadline: Delivery }
         /// Reconcile one operation after a lost reply, without repeating it.
         WriteLookup "write/lookup": ibis_core::contract::write::WriteLookup => ibis_core::contract::write::WriteResolution { turn: Read, deadline: Read }
         /// The receipt for the native effect, in the picker's words.
         DeliveryReceipt "picker/delivery-receipt": PickerDeliveryReceiptRequest => ibis_core::contract::picker::DeliveryReceipt { turn: Change, deadline: HeldWrite }
         /// Change a .bib file as a report or the overview offers: shown as one change set, applied when confirmed and undone exactly.
-        Bib "bib/run": HomeChange => HomeChangeResult { action: RunBib Review, turn: Change, deadline: Change }
+        Bib "bib/run": HomeChange => HomeChangeResult { action: RunBib, turn: Change, deadline: Change }
         /// Undo the latest unchanged append to a saved project's bibliography.
-        ProjectUndo "picker/project-undo": ProjectUndoRequest => ProjectUndoResult { action: ProjectUndo Direct, turn: Change, deadline: Change }
+        ProjectUndo "picker/project-undo": ProjectUndoRequest => ProjectUndoResult { action: ProjectUndo, turn: Change, deadline: Change }
         /// Add what a project's bibliography is missing after all.
-        ProjectDecide "picker/project-decide": ProjectDecideRequest => ProjectDecideResult { action: ProjectDecide Direct, turn: Change, deadline: Change }
+        ProjectDecide "picker/project-decide": ProjectDecideRequest => ProjectDecideResult { action: ProjectDecide, turn: Change, deadline: Change }
         /// The settings, or the libraries Ibis can find.
-        SettingsRead "settings/read": SettingsReadRequest => SettingsResult { action: SettingsRead Direct, turn: Read, deadline: Read }
+        SettingsRead "settings/read": SettingsReadRequest => SettingsResult { action: SettingsRead, turn: Read, deadline: Read }
         /// Wait for new settings.
         SettingsWatch "settings/watch": WatchRequest => SettingsWatchResult { turn: Read, deadline: Watch }
         /// Change one setting or the library.
-        SettingsChange "settings/change": SettingsChangeRequest => SettingsResult { action: SettingsChange Direct, turn: Change, deadline: Change }
+        SettingsChange "settings/change": SettingsChangeRequest => SettingsResult { action: SettingsChange, turn: Change, deadline: Change }
         /// Observe local AI app connections and prepare manual setup.
-        SettingsAi "settings/ai": SettingsAiRequest => SettingsAiResult { action: SettingsAi Direct, turn: Read, deadline: Read }
+        SettingsAi "settings/ai": SettingsAiRequest => SettingsAiResult { action: SettingsAi, turn: Read, deadline: Read }
         /// Change one AI app connection against the revision shown.
-        SettingsAiChange "settings/ai-change": SettingsAiChangeRequest => SettingsAiResult { action: SettingsAiChange Direct, turn: Change, deadline: Change }
+        SettingsAiChange "settings/ai-change": SettingsAiChangeRequest => SettingsAiResult { action: SettingsAiChange, turn: Change, deadline: Change }
         /// References, formatted citations and metadata for desktop system actions.
-        SystemAction "system/action": SystemActionRequest => SystemActionResult { action: SystemAction Direct, turn: Read, deadline: Verification }
+        SystemAction "system/action": SystemActionRequest => SystemActionResult { action: SystemAction, turn: Read, deadline: Verification }
         /// Apply a reference action the person chose in the desktop shell.
-        SystemReferenceChange "system/reference-change": ibis_core::contract::system_actions::SystemReferenceChange => SystemReferenceChanged { action: SystemReferenceChange Direct, turn: Change, deadline: Change }
+        SystemReferenceChange "system/reference-change": ibis_core::contract::system_actions::SystemReferenceChange => SystemReferenceChanged { action: SystemReferenceChange, turn: Change, deadline: Change }
         /// Grant or revoke local system indexing of a saved library.
-        SpotlightChange "system/spotlight-change": SpotlightChangeRequest => SpotlightChangeResult { action: SpotlightChange Direct, turn: Change, deadline: Change }
+        SpotlightChange "system/spotlight-change": SpotlightChangeRequest => SpotlightChangeResult { action: SpotlightChange, turn: Change, deadline: Change }
         /// Read or change a writing integration and return its localized controls.
-        Integration "system/integration": IntegrationRequest => IntegrationResult { action: Integration Review, turn: Change, deadline: Install }
+        Integration "system/integration": IntegrationRequest => IntegrationResult { action: Integration, turn: Change, deadline: Install }
         /// Uninstall or repair what Ibis added to other apps: the plan, then that plan carried out.
-        Maintenance "system/maintenance": MaintenanceRequest => MaintenanceResult { action: Maintenance Review, turn: Change, deadline: Install }
+        Maintenance "system/maintenance": MaintenanceRequest => MaintenanceResult { action: Maintenance, turn: Change, deadline: Install }
         /// Settings rows matching typed words, ranked the same on every system.
-        SettingsSearch "settings/search": crate::settings::declaration::SearchRequest => crate::settings::declaration::SearchResult { action: SettingsSearch Direct, turn: Read, deadline: Read }
+        SettingsSearch "settings/search": crate::settings::declaration::SearchRequest => crate::settings::declaration::SearchResult { action: SettingsSearch, turn: Read, deadline: Read }
         /// Draw one Settings detail using the actions and words owned by the engine.
-        SettingsDetail "settings/detail": SettingsDetailRequest => crate::settings::detail::SettingsDetailResult { action: SettingsDetail Direct, turn: Read, deadline: Read }
+        SettingsDetail "settings/detail": SettingsDetailRequest => crate::settings::detail::SettingsDetailResult { action: SettingsDetail, turn: Read, deadline: Read }
         /// The settings file, made if missing, and a note when Ibis cannot use it.
-        SettingsFile "settings/file": SettingsFileRequest => ibis_core::contract::settings::SettingsFile { action: SettingsFile Direct, turn: Read, deadline: Read }
+        SettingsFile "settings/file": SettingsFileRequest => ibis_core::contract::settings::SettingsFile { action: SettingsFile, turn: Read, deadline: Read }
         /// Desktop update policy, checks and verified downloads.
-        Updates "app/updates": ibis_core::contract::settings::UpdatesRequest => ibis_core::contract::settings::UpdatesResult { action: Updates Direct, turn: Change, deadline: Install }
+        Updates "app/updates": ibis_core::contract::settings::UpdatesRequest => ibis_core::contract::settings::UpdatesResult { action: Updates, turn: Change, deadline: Install }
         /// Format, locale and local Zotero profile choices for Settings.
         SettingsCatalogue "settings/catalogue": SettingsCatalogueRequest => SettingsCatalogueResult { turn: Read, deadline: Read }
         /// The bundled project licence and individual third-party licences.
-        SettingsLicences "settings/licences": SettingsLicencesRequest => SettingsLicencesResult { action: SettingsLicences Direct, turn: Read, deadline: Read }
+        SettingsLicences "settings/licences": SettingsLicencesRequest => SettingsLicencesResult { action: SettingsLicences, turn: Read, deadline: Read }
         /// Import portable settings from a file chosen by the person.
-        SettingsImport "settings/import": SettingsBackupRequest => SettingsBackupResult { action: SettingsImport Direct, turn: Change, deadline: Change }
+        SettingsImport "settings/import": SettingsBackupRequest => SettingsBackupResult { action: SettingsImport, turn: Change, deadline: Change }
         /// Export portable settings to a file chosen by the person.
-        SettingsExport "settings/export": SettingsBackupRequest => SettingsBackupResult { action: SettingsExport Direct, turn: Change, deadline: Change }
+        SettingsExport "settings/export": SettingsBackupRequest => SettingsBackupResult { action: SettingsExport, turn: Change, deadline: Change }
         /// Cite a public DOI from Welcome using the person's online setting.
-        WelcomeLookup "welcome/lookup": WelcomeLookupRequest => WelcomeLookupResult { action: WelcomeLookup Direct, turn: Read, deadline: Read }
+        WelcomeLookup "welcome/lookup": WelcomeLookupRequest => WelcomeLookupResult { action: WelcomeLookup, turn: Read, deadline: Read }
         /// The diagnostics report, with the shell's own facts.
-        Diagnostics "diagnostics/report": DiagnosticsRequest => DiagnosticsReport { action: Diagnostics Direct, turn: Read, deadline: Read }
+        Diagnostics "diagnostics/report": DiagnosticsRequest => DiagnosticsReport { action: Diagnostics, turn: Read, deadline: Read }
         /// The public page for reporting a problem or suggesting an idea, filled with the version and system.
-        Feedback "app/feedback": ibis_core::contract::diagnostics::FeedbackRequest => ibis_core::contract::diagnostics::FeedbackLink { action: Feedback Direct, turn: Read, deadline: Read }
+        Feedback "app/feedback": ibis_core::contract::diagnostics::FeedbackRequest => ibis_core::contract::diagnostics::FeedbackLink { action: Feedback, turn: Read, deadline: Read }
         /// The window's sections, supported files and controls.
-        HomeModel "home/model": HomeReadRequest => ibis_core::contract::home::HomeModel { action: HomeModel Direct, turn: Read, deadline: Read }
+        HomeModel "home/model": HomeReadRequest => ibis_core::contract::home::HomeModel { action: HomeModel, turn: Read, deadline: Read }
         /// Describe a new, saved or in-progress Library reference.
-        HomeRecord "home/record": ibis_core::contract::home::HomeRecordRequest => ibis_core::contract::home::RecordForm { action: HomeRecord Direct, turn: Read, deadline: Read }
+        HomeRecord "home/record": ibis_core::contract::home::HomeRecordRequest => ibis_core::contract::home::RecordForm { action: HomeRecord, turn: Read, deadline: Read }
         /// Browse committed local references and resolve the selected item.
-        HomeBrowse "home/browse": ibis_core::contract::home::HomeBrowseRequest => ibis_core::contract::home::HomeLibraryView { action: HomeBrowse Direct, turn: Read, deadline: Read }
+        HomeBrowse "home/browse": ibis_core::contract::home::HomeBrowseRequest => ibis_core::contract::home::HomeLibraryView { action: HomeBrowse, turn: Read, deadline: Read }
         /// The Library page the window starts on with no document.
-        HomeOverview "home/overview": ibis_core::contract::home::HomeOverviewRequest => ibis_core::contract::home::HomeLibraryOverview { action: HomeOverview Direct, turn: Read, deadline: Read }
+        HomeOverview "home/overview": ibis_core::contract::home::HomeOverviewRequest => ibis_core::contract::home::HomeLibraryOverview { action: HomeOverview, turn: Read, deadline: Read }
 
         /// Start a window job on this connection.
-        HomeStart "home/start": HomeStartRequest => HomeJobState { action: HomeStart Review, turn: Change, deadline: Change }
+        HomeStart "home/start": HomeStartRequest => HomeJobState { action: HomeStart, turn: Change, deadline: Change }
         /// Cancel a window job on the connection that started it.
         HomeCancel "home/cancel": HomeJobRequest => HomeJobState { turn: Change, deadline: Change }
     }

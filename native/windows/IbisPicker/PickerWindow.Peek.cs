@@ -368,7 +368,11 @@ public sealed partial class PickerWindow
         if (peekRecovery is { } recovery)
         {
             var fix = new Button { Content = recovery.Label };
-            fix.Click += async (_, _) => await LaunchAsync(recovery.Uri);
+            fix.Click += async (_, _) =>
+            {
+                if (!await LaunchAsync(recovery.Uri))
+                    SetStatus(SettingsDeclaration.Text("requestFailed"));
+            };
             stack.Children.Add(fix);
         }
 

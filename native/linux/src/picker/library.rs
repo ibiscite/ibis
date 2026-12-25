@@ -30,10 +30,10 @@ impl Picker {
             self.leave_practice();
             self.choose_library.set_sensitive(false);
             self.enqueue(match choice {
-                settings::LibraryChoice::File(path) => Input::ChooseLibrary(path),
-                settings::LibraryChoice::New(path) => Input::StartLibrary(path),
-                settings::LibraryChoice::Zotero => Input::ChooseZotero,
-                settings::LibraryChoice::PreviousZotero => Input::RestoreNightly,
+                settings::LibraryChoice::File(path) => Input::Ask(Turn::ChooseLibrary(path)),
+                settings::LibraryChoice::New(path) => Input::Ask(Turn::StartLibrary(path)),
+                settings::LibraryChoice::Zotero => Input::Ask(Turn::ChooseZotero),
+                settings::LibraryChoice::PreviousZotero => Input::Ask(Turn::RestoreNightly),
                 settings::LibraryChoice::ZoteroWeb => return,
             });
         }
@@ -82,7 +82,7 @@ impl Picker {
         if !locate {
             // Ask what is here now, then offer the engine's choices; the reply opens the sheet.
             self.offering_sources.set(true);
-            self.enqueue(Input::Discover);
+            self.enqueue(Input::Ask(Turn::Discover));
             return;
         }
         self.open_file_chooser(self.library_file.borrow().as_deref());

@@ -770,7 +770,7 @@ mod picker {
             assert_eq!(cited.citation[0].details.locator, None);
             picker.act(PickerIntent::Dismiss);
 
-            // Notes, unknown libraries and repeats are left out; Zotero's order stays.
+            // Notes, unknown libraries and repeats are left out; the card keeps Zotero's order.
             *shared.server.better_bibtex_selection.lock().unwrap() = Some(json!([
                 pick("SYNTH567"),
                 {"uri":"http://zotero.org/users/local/abcd1234/items/NOTE0001","itemType":"note"},

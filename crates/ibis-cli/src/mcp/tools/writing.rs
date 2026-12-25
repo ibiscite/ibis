@@ -68,7 +68,9 @@ pub(super) const TOOLS: &[Tool] = &[
         description: "Send selected references to the Ibis picker for review. The person chooses when and where to insert the citation.",
         input: output_input,
         output: output_reply,
-        answer: Answer::ProposesOutput(propose_insert),
+        answer: Answer::ProposesOutput(|engine, session, args, cancel| {
+            propose_output(engine, session, args, cancel, PickerOutputKind::Insert)
+        }),
     },
     Tool {
         name: "propose_export",
@@ -76,7 +78,9 @@ pub(super) const TOOLS: &[Tool] = &[
         description: "Propose a reference pack from selected references. The user confirms and chooses a file in the Ibis picker.",
         input: output_input,
         output: output_reply,
-        answer: Answer::ProposesOutput(propose_export),
+        answer: Answer::ProposesOutput(|engine, session, args, cancel| {
+            propose_output(engine, session, args, cancel, PickerOutputKind::Export)
+        }),
     },
 ];
 
@@ -103,24 +107,6 @@ fn output_reply() -> Value {
         },
         "required": ["proposal", "message"]
     })
-}
-
-fn propose_insert(
-    engine: &Engine,
-    session: &crate::mcp::Session,
-    arguments: &Map<String, Value>,
-    cancel: &Cancellation,
-) -> Result<Value, Refusal> {
-    propose_output(engine, session, arguments, cancel, PickerOutputKind::Insert)
-}
-
-fn propose_export(
-    engine: &Engine,
-    session: &crate::mcp::Session,
-    arguments: &Map<String, Value>,
-    cancel: &Cancellation,
-) -> Result<Value, Refusal> {
-    propose_output(engine, session, arguments, cancel, PickerOutputKind::Export)
 }
 
 fn propose_output(

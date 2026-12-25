@@ -45,7 +45,11 @@ const INSTRUCTIONS: &str = "Search the user's reference libraries and format cit
 
 fn instructions(session: &Session) -> String {
     let say = |message| ibis_engine::catalogue::text(message, None, &[]).unwrap_or_default();
-    let paused = session.paused();
+    let blocked = session.blocked();
+    if matches!(blocked, Some(errors::ToolProblem::Disconnected)) {
+        return say("mcp-error-disconnected");
+    }
+    let paused = blocked.is_some();
     let saved = session.discovery_settings();
     if !session.search_in(saved.as_ref()) {
         return say(if paused {
@@ -409,9 +413,12 @@ impl Session {
         }
     }
 
-    fn paused(&self) -> bool {
-        self.access_path()
-            .is_some_and(|path| ibis_engine::settings::agent_access::paused(path, self.settings_client.as_deref()))
+    fn blocked(&self) -> Option<errors::ToolProblem> {
+        use ibis_engine::settings::agent_access::{Block, blocked};
+        Some(match blocked(self.access_path()?, self.settings_client.as_deref())? {
+            Block::Disconnected => errors::ToolProblem::Disconnected,
+            Block::Paused => errors::ToolProblem::Paused,
+        })
     }
 
     // Only discovery previews Resume. Never save this copy or use it for calls.
@@ -663,7 +670,7 @@ fn handle_message(engine: &Engine, session: &mut Session, message: &Value, cance
                 json!({"tools": tools})
             }
         }
-        "tools/call" if session.paused() => tools::tool_error(Refusal::bad(errors::ToolProblem::Paused, &[])),
+        "tools/call" if let Some(problem) = session.blocked() => tools::tool_error(Refusal::bad(problem, &[])),
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str);
             let original = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
@@ -717,7 +724,7 @@ fn handle_message(engine: &Engine, session: &mut Session, message: &Value, cance
             Ok(result) => result,
             Err(message) => return Some(error(id, -32602, message)),
         },
-        method if prompts::METHODS.contains(&method) && (session.paused() || !session.search_enabled()) => {
+        method if prompts::METHODS.contains(&method) && (session.blocked().is_some() || !session.search_enabled()) => {
             return Some(error(
                 id,
                 -32000,

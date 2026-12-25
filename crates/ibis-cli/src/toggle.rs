@@ -100,25 +100,11 @@ mod macos {
             .stderr(std::process::Stdio::null())
             .spawn()
             .map_err(|_| EngineError::because(ErrorCode::NotFound, ErrorReason::AppMissing))?;
-        let deadline = Instant::now() + ANSWER_TIMEOUT;
-        loop {
-            if std::fs::read(&request_file.0).is_ok_and(|answer| answer == b"ibis preview\n") {
-                return Ok(());
-            }
-            if child
-                .try_wait()
-                .is_ok_and(|status| status.is_some_and(|status| !status.success()))
-            {
-                return Err(EngineError::because(ErrorCode::NotFound, ErrorReason::AppMissing));
-            }
-            if Instant::now() >= deadline {
-                return Err(EngineError::because(
-                    ErrorCode::SourceUnavailable,
-                    ErrorReason::NoAnswer,
-                ));
-            }
-            std::thread::sleep(Duration::from_millis(25));
-        }
+        wait_for_answer(
+            &mut child,
+            || std::fs::read(&request_file.0).is_ok_and(|answer| answer == b"ibis preview\n"),
+            ANSWER_TIMEOUT,
+        )
     }
 
     fn bundled_app() -> Option<PathBuf> {
@@ -165,20 +151,20 @@ mod macos {
                 EngineError::because(ErrorCode::BadInput, ErrorReason::NotIbis)
             }
         })?;
-        wait_for_answer(&mut child, receipt, ANSWER_TIMEOUT)
+        wait_for_answer(&mut child, || receipt.answered(), ANSWER_TIMEOUT)
     }
 
     /// Succeed only on Ibis's receipt. A program that exits without one is not
     /// Ibis; one that neither answers nor exits in time did not answer.
     fn wait_for_answer(
         child: &mut std::process::Child,
-        receipt: &Receipt,
+        answered: impl Fn() -> bool,
         timeout: Duration,
     ) -> Result<(), EngineError> {
         let deadline = Instant::now() + timeout;
         let mut exited = None;
         loop {
-            if receipt.answered() {
+            if answered() {
                 return Ok(());
             }
             if exited.is_none() {
@@ -209,7 +195,7 @@ mod macos {
                 .arg("600")
                 .spawn()
                 .unwrap_or_else(|error| panic!("{error}"));
-            let outcome = wait_for_answer(&mut child, &receipt, Duration::from_millis(200));
+            let outcome = wait_for_answer(&mut child, || receipt.answered(), Duration::from_millis(200));
             assert_eq!(
                 outcome,
                 Err(EngineError::because(
@@ -230,7 +216,7 @@ mod macos {
             let mut child = std::process::Command::new("false")
                 .spawn()
                 .unwrap_or_else(|error| panic!("{error}"));
-            let outcome = wait_for_answer(&mut child, &receipt, Duration::from_secs(5));
+            let outcome = wait_for_answer(&mut child, || receipt.answered(), Duration::from_secs(5));
             assert_eq!(
                 outcome,
                 Err(EngineError::because(ErrorCode::NotFound, ErrorReason::AppMissing))
@@ -244,7 +230,7 @@ mod macos {
             let mut child = std::process::Command::new("true")
                 .spawn()
                 .unwrap_or_else(|error| panic!("{error}"));
-            let outcome = wait_for_answer(&mut child, &receipt, Duration::from_millis(100));
+            let outcome = wait_for_answer(&mut child, || receipt.answered(), Duration::from_millis(100));
             assert_eq!(
                 outcome,
                 Err(EngineError::because(

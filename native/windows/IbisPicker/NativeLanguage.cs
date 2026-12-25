@@ -18,20 +18,13 @@ internal static class NativeLanguage
     internal static Language Negotiate() => Negotiate(Preferred());
 
     /// <summary>The engine's choice for these tags, best first; English when none is close.</summary>
-    internal static Language Negotiate(IReadOnlyList<string> preferred)
+    internal static unsafe Language Negotiate(IReadOnlyList<string> preferred)
     {
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(preferred);
         var output = new byte[64];
-        var pin = GCHandle.Alloc(json, GCHandleType.Pinned);
         nuint length;
-        try
-        {
-            length = ibis_native_language(new Utf8(pin.AddrOfPinnedObject(), (nuint)json.Length), output, (nuint)output.Length);
-        }
-        finally
-        {
-            pin.Free();
-        }
+        fixed (byte* data = json)
+            length = ibis_native_language(new Utf8((nint)data, (nuint)json.Length), output, (nuint)output.Length);
         return LanguageConverter.Parse(Encoding.UTF8.GetString(output, 0, (int)length)) ?? Language.EnUS;
     }
 
@@ -65,38 +58,24 @@ internal static class NativeLanguage
     }
 
     /// <summary>Whether the interface runs right to left in this language, or in ar-XB in a review build.</summary>
-    internal static bool RightToLeft(Language language)
+    internal static unsafe bool RightToLeft(Language language)
     {
         byte[] tag = Encoding.UTF8.GetBytes(LanguageConverter.Wire(language));
-        var pin = GCHandle.Alloc(tag, GCHandleType.Pinned);
-        try
-        {
-            return ibis_native_right_to_left(new Utf8(pin.AddrOfPinnedObject(), (nuint)tag.Length));
-        }
-        finally
-        {
-            pin.Free();
-        }
+        fixed (byte* data = tag)
+            return ibis_native_right_to_left(new Utf8((nint)data, (nuint)tag.Length));
     }
 
     /// <summary>A shell word in the review pseudo-language that IBIS_PSEUDO_LANGUAGE turns on, its
     /// placeholders kept; the word itself when none is on.</summary>
-    internal static string Pseudo(string word)
+    internal static unsafe string Pseudo(string word)
     {
         if (!PseudoOn || word.Length == 0)
             return word;
         byte[] text = Encoding.UTF8.GetBytes(word);
         var output = new byte[text.Length * 8 + 16];
-        var pin = GCHandle.Alloc(text, GCHandleType.Pinned);
         nuint length;
-        try
-        {
-            length = ibis_native_pseudo(new Utf8(pin.AddrOfPinnedObject(), (nuint)text.Length), output, (nuint)output.Length);
-        }
-        finally
-        {
-            pin.Free();
-        }
+        fixed (byte* data = text)
+            length = ibis_native_pseudo(new Utf8((nint)data, (nuint)text.Length), output, (nuint)output.Length);
         return length == 0 ? word : Encoding.UTF8.GetString(output, 0, (int)length);
     }
 

@@ -89,39 +89,21 @@ internal sealed class SettingsUpdates
                 _ = Ask(new UpdatesRequestSetChannel(id == "nightly" ? UpdateChannel.Nightly : UpdateChannel.Stable));
         }
 
-        Control control;
-        if (choice.Style == SettingsChoiceStyle.Menu)
+        var segments = new Segmented();
+        foreach (var option in choice.Options)
+            segments.Items.Add(new SegmentedItem { Content = Text(option.Label), Tag = option.Id });
+        segments.SelectionChanged += (_, _) =>
         {
-            var menu = new ComboBox { MinWidth = 160 };
-            foreach (var option in choice.Options)
-                menu.Items.Add(new ComboBoxItem { Content = Text(option.Label), Tag = option.Id });
-            menu.SelectionChanged += (_, _) =>
-            {
-                if (menu.SelectedItem is ComboBoxItem { Tag: string id })
-                    Select(id);
-            };
-            showChannel = id => menu.SelectedItem = menu.Items.OfType<ComboBoxItem>().FirstOrDefault(item => (string)item.Tag == id);
-            control = menu;
-        }
-        else
-        {
-            var segments = new Segmented();
-            foreach (var option in choice.Options)
-                segments.Items.Add(new SegmentedItem { Content = Text(option.Label), Tag = option.Id });
-            segments.SelectionChanged += (_, _) =>
-            {
-                if (segments.SelectedItem is SegmentedItem { Tag: string id })
-                    Select(id);
-            };
-            showChannel = id => segments.SelectedItem = segments.Items.OfType<SegmentedItem>().FirstOrDefault(item => (string)item.Tag == id);
-            control = segments;
-        }
-        AutomationProperties.SetName(control, label);
-        card.Content = control;
+            if (segments.SelectedItem is SegmentedItem { Tag: string id })
+                Select(id);
+        };
+        showChannel = id => segments.SelectedItem = segments.Items.OfType<SegmentedItem>().FirstOrDefault(item => (string)item.Tag == id);
+        AutomationProperties.SetName(segments, label);
+        card.Content = segments;
         choiceCards.Add(card);
         if (managed)
             card.Visibility = Visibility.Collapsed;
-        return control;
+        return segments;
     }
 
     private void Pressed()
@@ -168,7 +150,7 @@ internal sealed class SettingsUpdates
         {
             var result = await Request(request, async command =>
             {
-                using var engine = Engine();
+                using var engine = SettingsDeclaration.OpenEngine();
                 return await engine.AppUpdatesAsync(command, CancellationToken.None);
             },
                 Show, error => problem = error is PickerRequestException refusal ? refusal.Error.Text : Text("requestFailed"));
@@ -263,9 +245,6 @@ internal sealed class SettingsUpdates
         });
         ((App)Application.Current).Quit();
     }
-
-    private static PickerEngine Engine() => new(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
-        interfaceLanguage: SettingsDeclaration.Language);
 
     internal static void Changed(UpdatesResult result, bool idle, Action<string?> offer)
     {

@@ -18,7 +18,7 @@ struct PickerKeycap: View {
         Text(verbatim: glyph)
             .font(scale.font(.subheadline).weight(.medium))
             .foregroundStyle(MacLayout.selectionInk(selected, otherwise: Color(nsColor: .labelColor)))
-            .padding(scale.keyInset)
+            .padding(.horizontal, scale.tightSpacing)
             .frame(minWidth: scale.keyMinWidth)
             .background(selected ? .black.opacity(Self.selectedShade)
                             : Color(nsColor: .textBackgroundColor).opacity(solid ? 1 : Self.fill), in: cap)

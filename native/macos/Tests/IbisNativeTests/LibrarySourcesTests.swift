@@ -16,7 +16,7 @@ final class LibrarySourcesTests: XCTestCase {
         let request = PickerOpenRequest(app: nil, appRun: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS,
                                         presentation: nil, reload: true, resume: nil, rowsFirst: nil, site: nil, summoned: false)
         state.opened(try await engine.openWhenRead(request))
-        XCTAssertEqual(libraries.savedCondition, .ready)
+        XCTAssertEqual(libraries.opened?.libraries.first?.condition, .ready)
 
         try Data("{".utf8).write(to: fixture.library, options: .atomic)
         let readback = try await engine.readSettings()
@@ -25,7 +25,7 @@ final class LibrarySourcesTests: XCTestCase {
 
         let reloaded = try await engine.openWhenRead(request)
         state.opened(reloaded)
-        XCTAssertEqual(libraries.savedCondition, .ready, "A warm picker can keep using its last good library.")
+        XCTAssertEqual(libraries.opened?.libraries.first?.condition, .ready, "A warm picker can keep using its last good library.")
         let refreshNotice = try XCTUnwrap(reloaded.state.screen.notice)
         XCTAssertEqual(refreshNotice.kind, .problem)
         XCTAssertEqual(refreshNotice.status?.cause, .libraryRefreshFailed)
@@ -36,8 +36,7 @@ final class LibrarySourcesTests: XCTestCase {
         // A fresh picker has nothing to fall back on, and says that the file cannot be read.
         let cold = try await fixture.client().openWhenRead(request)
         state.opened(cold)
-        XCTAssertEqual(libraries.savedCondition, .unreadable)
-        XCTAssertNil(libraries.missingFile)
+        XCTAssertEqual(libraries.opened?.libraries.first?.condition, .unreadable)
         XCTAssertEqual(cold.state.screen.empty?.kind, .unreadable)
         XCTAssertEqual(cold.state.screen.empty?.primary?.id, .chooseLibrary)
     }
@@ -54,23 +53,21 @@ final class LibrarySourcesTests: XCTestCase {
         let request = PickerOpenRequest(app: nil, appRun: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS,
                                         presentation: nil, reload: true, resume: nil, rowsFirst: nil, site: nil, summoned: false)
         state.opened(try await engine.openWhenRead(request))
-        XCTAssertEqual(libraries.savedCondition, .ready)
+        XCTAssertEqual(libraries.opened?.libraries.first?.condition, .ready)
 
         let moved = fixture.root.appendingPathComponent("Moved.csljson")
         try FileManager.default.moveItem(at: fixture.library, to: moved)
         libraries.read(try await engine.readSettings())
-        XCTAssertEqual(libraries.savedCondition, .missing)
-        XCTAssertEqual(libraries.missingFile, fixture.library)
+        XCTAssertEqual(libraries.saved?.missing, true)
         XCTAssertEqual(state.library?.actions.map(\.command), [.locate])
         XCTAssertEqual(state.library?.file, fixture.library.path)
 
         state.opened(try await engine.openWhenRead(request))
         try FileManager.default.moveItem(at: moved, to: fixture.library)
         libraries.read(try await engine.readSettings())
-        XCTAssertNil(libraries.savedCondition, "The file is back, and nothing has read it yet.")
-        XCTAssertNil(libraries.missingFile)
+        XCTAssertNil(libraries.opened, "The file is back, and nothing has read it yet.")
         state.opened(try await engine.openWhenRead(request))
-        XCTAssertEqual(libraries.savedCondition, .ready)
+        XCTAssertEqual(libraries.opened?.libraries.first?.condition, .ready)
     }
 
     @MainActor

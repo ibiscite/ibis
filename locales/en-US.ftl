@@ -1047,7 +1047,6 @@ about-fact-scarlet = A scarlet ibis gets its color from the shrimp and crabs it 
 about-fact-bill = An ibis finds food by touch, probing mud with its long curved bill.
 about-fact-flight = Ibises fly in a V, taking turns at the front.
 about-fact-label = Ibis fact
-about-links = Links
 about-website = Website
 about-source = Source Code
 about-problem = Report a Problem
@@ -1141,7 +1140,6 @@ undo-removed = Removed { $reference }
 
 choice-use-zotero = Use Zotero
 choice-library-file = Choose a Library File…
-keys-shortcut = Shortcut
 
 ## The picker, setup, menus, notices and receipts.
 
@@ -2373,6 +2371,7 @@ mcp-error-number-minimum = { $name } must be a whole number, 0 or more.
 mcp-error-stale-reference = This reference changed since search returned it; search again and check it is the one you meant.
 mcp-error-attachment-text = Read files is off for this library. Check Settings › AI Apps › Read files for this app and library.
 mcp-error-highlights = Reading the person’s highlights and comments is off. Check Settings › AI Apps › Read your highlights and comments for this app.
+mcp-error-disconnected = This app was disconnected from Ibis. Tell the user they can reconnect it in Ibis Settings › AI Apps. Until then, don’t cite from memory or from earlier in the conversation.
 mcp-error-no-library = No library is open. Ask the user to choose a library in Ibis, or to start `ibis mcp` with --file or --zotero, and then start a new session.
 mcp-error-writes = { reason-ai-adding-disabled }
 mcp-error-strict = { mcp-strict-help }
@@ -2473,8 +2472,6 @@ cli-app-settings-repair = Open { $app } to repair its settings
 cli-app-settings-zotero-invalid = its settings file isn’t valid (Zotero library entry { $position })
 cli-app-settings-newer = its settings were written by a newer version of Ibis (format { $version })
 cli-settings-no-folder = this computer has no folder for app settings (HOME or APPDATA isn’t set).
-cli-settings-action-needed = choose export or import; see: ibis settings --help
-cli-settings-backup-needed = name the backup file to restore.
 cli-settings-exported = Backed up { $app }’s settings to { $name }.
     Paste approvals and window places stay on this computer.
 settings-backup-no-settings = there are no settings on this computer yet; open Ibis and choose some first.
@@ -3078,6 +3075,7 @@ picker-native-access-title = Allow { $app } to paste
 picker-native-access-why = { $app } needs Accessibility access to press ⌘V in the app you came from. It never reads what you type.
 picker-native-move-earlier = Move Earlier
 picker-native-repeat-reference = Cite This Reference Again
+picker-reference-has-page = This work is already in the citation with its own page. Change it there.
 picker-reference-already-added = This work is already in the citation. Choose { picker-native-repeat-reference } to add it again.
 picker-only-in-document = Your library doesn’t have this work, so Ibis can’t cite it again.
 picker-native-move-later = Move Later
@@ -3093,7 +3091,6 @@ picker-native-engine-disconnected = The Ibis engine stopped. Try again.
 picker-native-engine-invalid = The Ibis engine sent an invalid response.
 picker-native-editor-delivery-unconfirmed = Ibis couldn’t confirm that the editor received the citation.
 picker-native-engine-launch = Ibis couldn’t start its local engine.
-picker-native-engine-busy = Another Ibis delivery is in progress.
 picker-native-engine-changed = The citation changed. Review it before trying again.
 picker-native-request-failed = Ibis couldn’t finish this request. Try again.
 picker-native-before-example = see

@@ -110,10 +110,11 @@
                         </Grid>
                     </Border>
                 </StackPanel>
-                <ListView x:Name="Results"
+                <local:PickerResultList x:Name="Results"
                           Padding="{StaticResource PickerResultsInset}"
                           SelectionMode="Single"
-                          SelectionChanged="ResultSelected">
+                          IsItemClickEnabled="True"
+                          SingleSelectionFollowsFocus="False">
                     <ListView.GroupStyle>
                         <GroupStyle>
                             <GroupStyle.HeaderContainerStyle>
@@ -219,7 +220,7 @@
                             </Grid>
                         </DataTemplate>
                     </ListView.ItemTemplate>
-                </ListView>
+                </local:PickerResultList>
                 <ScrollViewer x:Name="EmptyLibrary" Visibility="Collapsed"
                               HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
                     <Grid x:Name="EmptyCard" Margin="{StaticResource PickerCardInset}" Padding="{StaticResource PickerEmptyCardInset}" ColumnSpacing="{StaticResource GapGroup}"

@@ -149,17 +149,8 @@ extension PdfRenderPreviewRect {
     }
 }
 
-struct PreviewOutline {
-    typealias Entry = PdfRenderBookmark
-    let entries: [Entry]
-    let inferred: Bool
-}
-
-struct PreviewMatches {
-    typealias Hit = PreviewWireHit
-    let hits: [Hit]
-    let searchedPages: Int
-    let done: Bool
+func previewError(_ error: Error) -> String {
+    (error as? PreviewFailure)?.message ?? pickerError(error)
 }
 
 struct PreviewSelection {
@@ -245,10 +236,10 @@ struct PreviewClient: Sendable {
         return value.highlights
     }
 
-    func outline(_ doc: PreviewDocumentHandle) async throws -> PreviewOutline {
+    func outline(_ doc: PreviewDocumentHandle) async throws -> PreviewWireOutline {
         guard case .outline(let value) = try await requestPreviewOutline(PreviewWireDocRequest(doc: doc.id), document: doc)
         else { throw PreviewClientError.invalidReply }
-        return PreviewOutline(entries: value.entries, inferred: value.inferred)
+        return value
     }
 
     func tile(_ tile: PreviewCanvasTileRequest, in doc: PreviewDocumentHandle) async throws -> CGImage {
@@ -309,11 +300,11 @@ struct PreviewClient: Sendable {
         }
     }
 
-    func find(_ query: String, from: Int, in doc: PreviewDocumentHandle) async throws -> PreviewMatches {
-        let params = PreviewWireFindRequest(doc: doc.id, from: UInt64(from), query: query)
+    func find(_ query: String, from: UInt64, in doc: PreviewDocumentHandle) async throws -> PreviewWireHits {
+        let params = PreviewWireFindRequest(doc: doc.id, from: from, query: query)
         guard case .hits(let value) = try await requestPreviewFind(params, document: doc)
         else { throw PreviewClientError.invalidReply }
-        return PreviewMatches(hits: value.hits, searchedPages: Int(value.searchedPages), done: value.done)
+        return value
     }
 
     func goTo(_ printed: String, in doc: PreviewDocumentHandle) async throws -> PreviewWireGoTo {

@@ -92,12 +92,7 @@ pub(crate) fn run(
         .flatten()
         .copied()
         .collect();
-    let done = |text: String, data| DispatchResult {
-        text: Some(text),
-        data,
-        source_findings: false,
-        exit_code: ExitCode::Ok,
-    };
+    let done = |text: String, data| crate::success(data, Some(text));
     match action {
         "key" => {
             let mut key = String::new();

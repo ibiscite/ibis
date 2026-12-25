@@ -1,13 +1,67 @@
 using System.ComponentModel;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
 
 namespace IbisPicker;
+
+// SelectionChanged also fires as WinUI replaces rows. Only forward explicit choices.
+public sealed partial class PickerResultList : ListView
+{
+    internal Action<PickerResult>? Choose { get; set; }
+
+    public PickerResultList()
+    {
+        ItemClick += (_, args) => Choose?.Invoke((PickerResult)args.ClickedItem);
+        AddHandler(KeyDownEvent, new KeyEventHandler(RowKeyDown), true);
+    }
+
+    private void RowKeyDown(object sender, KeyRoutedEventArgs args)
+    {
+        if (args.OriginalSource is not ListViewItem { Content: PickerResult origin })
+            return;
+        var key = PickerKeys.Pressed(args.Key, args.KeyStatus.ScanCode);
+        if (key == "Space")
+            Choose?.Invoke(origin);
+        // Let WinUI navigate group headings, then take only a row the key moved to.
+        else if (key is "Up" or "Down" or "Home" or "End" or "PageUp" or "PageDown" &&
+            FocusManager.GetFocusedElement(XamlRoot) is ListViewItem { Content: PickerResult target } && target != origin)
+            Choose?.Invoke(target);
+    }
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new ListPeer(this);
+
+    private sealed partial class ListPeer(PickerResultList list) : ListViewAutomationPeer(list)
+    {
+        protected override ItemAutomationPeer OnCreateItemAutomationPeer(object item) =>
+            item is PickerResult result ? new RowPeer(result, this, list) : base.OnCreateItemAutomationPeer(item);
+    }
+
+    private sealed partial class RowPeer(PickerResult result, ListPeer parent, PickerResultList list)
+        : ListViewItemDataAutomationPeer(result, parent)
+    {
+        private readonly Action choose = () => list.Choose?.Invoke(result);
+
+        protected override object GetPatternCore(PatternInterface pattern) =>
+            pattern == PatternInterface.SelectionItem ? new Selection(this, choose) : base.GetPatternCore(pattern);
+    }
+
+    private sealed partial class Selection(ISelectionItemProvider row, Action choose) : ISelectionItemProvider
+    {
+        public bool IsSelected => row.IsSelected;
+        public IRawElementProviderSimple SelectionContainer => row.SelectionContainer;
+        public void RemoveFromSelection() => row.RemoveFromSelection();
+        public void Select() { row.Select(); choose(); }
+        public void AddToSelection() { row.AddToSelection(); choose(); }
+    }
+}
 
 public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null, string? note = null, bool showType = false) : INotifyPropertyChanged
 {

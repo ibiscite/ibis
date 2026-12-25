@@ -96,16 +96,6 @@ impl Picker {
             .margin_start(design::GAP_GROUP)
             .margin_end(design::GAP_GROUP)
             .build();
-        let line = |text: &str, classes: &[&str]| {
-            gtk::Label::builder()
-                .label(text)
-                .wrap(true)
-                .wrap_mode(pango::WrapMode::WordChar)
-                .xalign(0.0)
-                .max_width_chars(36)
-                .css_classes(classes.to_vec())
-                .build()
-        };
         card.append(&line(&row.kind_label, &["caption", "dim-label"]));
         card.append(&line(&row.title, &["heading"]));
         if !row.authors.is_empty() {
@@ -179,28 +169,11 @@ impl Picker {
                     .build(),
             );
         };
-        let line = |text: &str, classes: &[&str]| {
-            section.append(
-                &gtk::Label::builder()
-                    .label(text)
-                    .wrap(true)
-                    .wrap_mode(pango::WrapMode::WordChar)
-                    .xalign(0.0)
-                    .max_width_chars(36)
-                    .css_classes(classes.to_vec())
-                    .build(),
-            );
-        };
         for shown in [peek.citation.as_ref(), peek.entry.as_ref()].into_iter().flatten() {
             head(&shown.label);
-            let text = gtk::Label::builder()
-                .wrap(true)
-                .wrap_mode(pango::WrapMode::WordChar)
-                .xalign(0.0)
-                .max_width_chars(36)
-                .selectable(true)
-                .can_focus(false)
-                .build();
+            let text = line("", &[]);
+            text.set_selectable(true);
+            text.set_can_focus(false);
             match display_markup(&shown.display, &shown.text) {
                 Some(markup) => text.set_markup(&markup),
                 None => text.set_text(&shown.text),
@@ -208,13 +181,24 @@ impl Picker {
             section.append(&text);
         }
         if let Some(note) = &peek.note {
-            line(note, &["caption", "dim-label"]);
+            section.append(&line(note, &["caption", "dim-label"]));
         }
         if let Some(places) = peek.history.as_ref().filter(|places| !places.is_empty()) {
             head(&word("reader-recently-cited"));
             for place in places {
-                line(place, &[]);
+                section.append(&line(place, &[]));
             }
         }
     }
+}
+
+fn line(text: &str, classes: &[&str]) -> gtk::Label {
+    gtk::Label::builder()
+        .label(text)
+        .wrap(true)
+        .wrap_mode(pango::WrapMode::WordChar)
+        .xalign(0.0)
+        .max_width_chars(36)
+        .css_classes(classes.to_vec())
+        .build()
 }

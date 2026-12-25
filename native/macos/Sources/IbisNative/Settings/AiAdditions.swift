@@ -35,7 +35,7 @@ final class AiAdditions: ObservableObject {
     }
 
     private func readPage(_ offset: UInt64) async -> AiAdditionState? {
-        guard let reply = try? await engine.systemAction(.init(action: .aiAdditions(offset: offset), file: nil,
+        guard let reply = try? await engine.requestSystemAction(.init(action: .aiAdditions(offset: offset), file: nil,
                                                                language: PickerWords.language)),
               case let .aiAdditions(next) = reply else { return nil }
         return next

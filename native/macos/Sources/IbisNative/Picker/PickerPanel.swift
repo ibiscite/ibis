@@ -146,7 +146,40 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         }.store(in: &preferences)
     }
 
+    /// Keys pressed while the picker opens, for what it will show: a command, an arrow or Add, and all that
+    /// follows it. They run in their order once it is open.
+    private var heldKeys: [NSEvent] = []
+
+    private func hold(_ event: NSEvent, _ character: String?, _ modifiers: NSEvent.ModifierFlags) -> Bool {
+        guard store.isOpening || !heldKeys.isEmpty else { return false }
+        if heldKeys.isEmpty {
+            let arrow = modifiers.isEmpty && [.upArrow, .downArrow].contains(event.specialKey)
+                && store.searchField?.hasFocus == true
+            let adds = PickerActionKey(store.screen?.addKey)?.matches(character, modifiers: modifiers) == true
+            // Before the first screen there is no list of commands. Editing and Quit stay the system's.
+            let command = store.screen == nil
+                ? modifiers.contains(.command) && !["a", "c", "v", "x", "z", "q"].contains(character) && Int(character ?? "") == nil
+                : store.matchingAction(character, modifiers: modifiers).map { ![.undo, .redo, .copy].contains($0) } ?? false
+            guard arrow || adds || command else { return false }
+        } else if modifiers == [.command], character == "q" {
+            return false
+        }
+        // A number would cite a row nobody has seen yet.
+        if !(modifiers == [.command] && Int(character ?? "") != nil) { heldKeys.append(event) }
+        return true
+    }
+
+    private func runHeldKeys() {
+        let keys = heldKeys
+        heldKeys = []
+        for key in keys where shown {
+            host.layoutSubtreeIfNeeded()
+            if key.modifierFlags.contains(.command), isKeyWindow { NSApp.sendEvent(key) } else { sendEvent(key) }
+        }
+    }
+
     private func followStore() {
+        if !store.isOpening, !heldKeys.isEmpty { runHeldKeys() }
         if awaitingStayRules, !store.isOpening {
             awaitingStayRules = false
             if !isKeyWindow { dismissUnlessCompanion() }
@@ -400,6 +433,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         opening = nil
         guard shown else { return }
         shown = false
+        heldKeys = []
         awaitingStayRules = false
         pickingReferences = false
         focusReaderWhenReady = false
@@ -681,9 +715,11 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         let character = isReturn ? "\r" : event.shortcutCharacter?.lowercased()
         let searchFocused = store.searchField?.hasFocus == true
         if modifiers.isEmpty, character == "\u{1b}" {
+            heldKeys = []
             if !event.isARepeat, !store.escape(returningToSearch: !searchFocused) { dismiss() }
             return true
         }
+        if hold(event, character, modifiers) { return true }
         if store.formatMenuOpen {
             switch store.matchingAction(character, modifiers: modifiers) {
             case .format:

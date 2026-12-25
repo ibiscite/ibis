@@ -74,8 +74,7 @@ pub struct CaywPick {
     pub form: CitationForm,
     /// Also put the citation on the clipboard.
     pub clipboard: bool,
-    pub document: Option<std::path::PathBuf>,
-    pub bibliography: Option<std::path::PathBuf>,
+    pub has_context: bool,
     pub csl: Option<String>,
 }
 
@@ -224,8 +223,7 @@ fn truthy(value: &str) -> Result<bool, Refusal> {
 }
 
 fn options(query: &str) -> Result<CaywRequest, Refusal> {
-    let mut document = None;
-    let mut bibliography = None;
+    let mut has_context = false;
     let mut csl = None;
     let mut format = None;
     let mut command = None;
@@ -241,15 +239,10 @@ fn options(query: &str) -> Result<CaywRequest, Refusal> {
         }
         match name.as_str() {
             "document" | "bibliography" => {
-                let path = std::path::PathBuf::from(value);
-                if !path.is_absolute() {
+                if !std::path::Path::new(&value).is_absolute() {
                     return Err(Refusal::Option);
                 }
-                if name == "document" {
-                    document = Some(path);
-                } else {
-                    bibliography = Some(path);
-                }
+                has_context = true;
             }
             "csl" if !value.is_empty() => csl = Some(value),
             "format" => format = Some(value),
@@ -273,8 +266,7 @@ fn options(query: &str) -> Result<CaywRequest, Refusal> {
         output,
         form,
         clipboard,
-        document,
-        bibliography,
+        has_context,
         csl,
     }))
 }
@@ -366,7 +358,7 @@ mod tests {
     }
 
     #[test]
-    fn explicit_context_is_preserved_and_ambiguous_or_relative_paths_are_refused() {
+    fn explicit_context_is_detected_and_ambiguous_or_relative_paths_are_refused() {
         let directory = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
         let document = directory.path().join("chapter.qmd");
         let bibliography = directory.path().join("refs.bib");
@@ -381,8 +373,10 @@ mod tests {
             encode(&document),
             encode(&bibliography)
         ));
-        assert_eq!(picked.document, Some(document));
-        assert_eq!(picked.bibliography, Some(bibliography));
+        assert!(picked.has_context);
+        let probe = format!("?probe=true&document={}", encode(&document));
+        assert_eq!(request(&probe), Ok(CaywRequest::Probe));
+        assert_eq!(request("?probe=true&bibliography=refs.bib"), Err(Refusal::Option));
         assert_eq!(picked.csl.as_deref(), Some("apa"));
         for query in ["?document=chapter.md", "?document=%2Fa.md&document=%2Fb.md", "?csl="] {
             assert_eq!(request(query), Err(Refusal::Option));

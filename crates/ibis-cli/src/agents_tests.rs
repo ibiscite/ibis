@@ -114,7 +114,11 @@ fn a_different_ibis_entry_is_shown_and_replaced_only_on_a_yes() {
     fs::write(&settings, "{}").unwrap();
     let (removed, _) = run(&home, &["remove", "--yes"], "", false);
     assert_eq!(outcome(&removed.ok().unwrap(), "cursor"), "removed");
-    assert!(ibis_engine::settings::agent_access::paused(&settings, Some("cursor")));
+    use ibis_engine::settings::agent_access::{self, Block};
+    assert_eq!(
+        agent_access::blocked(&settings, Some("cursor")),
+        Some(Block::Disconnected)
+    );
     // Removal leaves an entry setup did not write.
     fs::write(&path, own).unwrap();
     let (removed, _) = run(&home, &["remove", "--yes"], "", false);

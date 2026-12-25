@@ -123,7 +123,7 @@ struct HomeContent: View {
         }
         .sheet(item: $store.batchReview) { review in
             if let words = store.model?.words {
-                ReviewChangesView(store: store, review: review, words: ReviewChangesWords(words))
+                ReviewChangesView(store: store, review: review, words: words)
                     .presentationSizing(.fitted)
                     .onPreferenceChange(AnchorFrames.self) { store.reviewSheet = $0 }
             }
@@ -256,7 +256,7 @@ private struct HomeDocumentView: View {
                                     Text(batch.entries)
                                 }
                                 if let review = store.inlineReview() {
-                                    ReviewChangesView(store: store, review: review, words: ReviewChangesWords(words)).id(review.id)
+                                    ReviewChangesView(store: store, review: review, words: words).id(review.id)
                                 }
                             }
                             ForEach(Array(report.findings.enumerated()), id: \.offset) { index, finding in

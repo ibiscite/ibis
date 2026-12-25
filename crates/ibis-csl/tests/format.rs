@@ -218,17 +218,9 @@ fn document_narrative_authors_allow_complete_bibliography_editor_lists() {
 }
 
 #[test]
-fn failed_startup_warmup_leaves_the_first_citation_available() {
+fn the_first_citation_has_text_and_copy_content() {
     let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let formatter = Formatter::new().unwrap();
-    assert_eq!(
-        formatter.warm("invented-missing-style", None),
-        Err(FormatError::UnsupportedStyle)
-    );
-    assert_eq!(
-        formatter.warm("apa", Some("invented-missing-locale")),
-        Err(FormatError::InvalidLocale)
-    );
     let (snapshot, request) = sample();
     let preview = formatter.format(&snapshot, &request).unwrap();
     assert_eq!(preview.text, "(Taylor, 2026)");

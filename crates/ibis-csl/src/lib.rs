@@ -222,12 +222,4 @@ impl Formatter {
     pub fn style_hangs_entries(id: &str) -> Result<bool, FormatError> {
         Ok(catalog::resolve(id)?.traits.hanging_indent)
     }
-    /// Best-effort startup work. Call off the UI thread; no library is read and
-    /// no citation is published. A foreground request retires late warm-ups.
-    pub fn warm(&self, style: &str, locale: Option<&str>) -> Result<(), FormatError> {
-        if let Some(task) = self.service.warm(input::warm(style, locale)?)? {
-            task.wait()?;
-        }
-        Ok(())
-    }
 }

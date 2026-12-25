@@ -134,7 +134,7 @@ impl std::fmt::Debug for SelectedText {
 }
 
 /// What the system reports about the app in front.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct Front {
     /// macOS bundle ID or Windows executable file name; `None` for an app without one.
     pub id: Option<String>,
@@ -254,15 +254,11 @@ mod tests {
 
     fn front(pid: i32) -> Front {
         Front {
-            app_identity: None,
             id: Some("org.example.Writer".into()),
             pid,
             window: Some(100),
-            focus_failure: None,
             name: Some("Writer".into()),
-            elevated: false,
-            selection: Selection::Unknown,
-            search: None,
+            ..Front::default()
         }
     }
 

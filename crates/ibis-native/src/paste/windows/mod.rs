@@ -105,12 +105,9 @@ fn front(window: &w::HWND, capture: bool) -> Option<Front> {
         id,
         app_identity,
         pid: i32::try_from(pid).ok()?,
-        window: None,
-        focus_failure: None,
         name,
         elevated: capture && above_ibis(&process),
-        selection: Selection::Unknown,
-        search: None,
+        ..Front::default()
     })
 }
 
@@ -221,12 +218,11 @@ fn password_focused(pid: i32) -> Option<bool> {
 
 /// Ctrl+V to whatever has the keyboard, in one call, so no other input lands
 /// between the four events.
-fn send_paste(ready: impl Fn() -> bool, warn_key_release: impl Fn()) -> bool {
+fn send_paste(ready: impl Fn() -> bool) -> bool {
     let Ok(mut keys) = KEYS.lock() else {
-        warn_key_release();
         return false;
     };
-    keys.paste(send_inputs, std::thread::sleep, warn_key_release, ready)
+    keys.paste(send_inputs, std::thread::sleep, ready)
 }
 
 /// Ctrl and V, each still down from a paste that could not release it; the
@@ -254,7 +250,6 @@ pub trait Host {
     fn last_target(&self) -> &LastTarget;
     fn app_choice(&self, captured: &Captured) -> Result<Option<AppPaste>, CopyReason>;
     fn generation(&self) -> u64;
-    fn warn_key_release(&self);
     /// The engine still holds this delivery's grant, read as the keys go out:
     /// a grant released early, such as by an engine that quit, pastes nothing.
     fn delivery_active(&self) -> bool;
@@ -372,42 +367,29 @@ impl<H: Host> TicketDesk for Win<'_, H> {
         }
     }
 
-    fn post_if(&self, pid: i32, key: u16, ready: impl Fn() -> bool, last: impl Fn() -> bool) -> bool {
+    fn post_if(&self, pid: i32, ready: impl Fn() -> bool, last: impl Fn() -> bool) -> bool {
         // Policy saves use this same lock: key-downs cannot follow a saved refusal.
         self.host.last_target().post_if_ready(|| {
-            send_paste(
-                || {
-                    key == co::VK::CHAR_V.raw()
-                        && !keys_held()
-                        && foreground_pid() == Some(pid)
-                        && ready()
-                        && w::HWND::GetForegroundWindow().is_some_and(|window| clipboard_free(&window))
-                        && self.host.delivery_active()
-                        && last()
-                },
-                || self.host.warn_key_release(),
-            )
+            send_paste(|| {
+                !keys_held()
+                    && foreground_pid() == Some(pid)
+                    && ready()
+                    && w::HWND::GetForegroundWindow().is_some_and(|window| clipboard_free(&window))
+                    && self.host.delivery_active()
+                    && last()
+            })
         })
     }
     fn release_keys(&self) -> bool {
-        let warn_key_release = || self.host.warn_key_release();
         let Ok(mut keys) = KEYS.lock() else {
-            warn_key_release();
             return false;
         };
-        keys.release(send_inputs, std::thread::sleep, warn_key_release)
+        keys.release(send_inputs, std::thread::sleep)
     }
 
     fn keys_unreleased(&self) -> bool {
         KEYS.lock().map_or(true, |keys| keys.pending())
     }
-
-    /// Windows asks no permission to send keys; elevated apps are refused by the capture.
-    fn may_post(&self) -> bool {
-        true
-    }
-
-    fn ask_to_post(&self) {}
 
     /// `None` also while another window, even of the same app, is in front,
     /// while a key from the picker is still held and while another process
@@ -423,11 +405,6 @@ impl<H: Host> TicketDesk for Win<'_, H> {
 
     fn secure_field(&self, pid: i32) -> Option<bool> {
         password_focused(pid)
-    }
-
-    /// Windows' shortcuts follow the V key's virtual key on every layout.
-    fn paste_key(&self) -> Option<u16> {
-        Some(co::VK::CHAR_V.raw())
     }
 
     fn wait(&self, time: Duration) {
@@ -1141,10 +1118,7 @@ mod tests {
                 .ok_or(last)
             },
             |ready| {
-                let sent = send_paste(
-                    || ready() && in_front() && !keys_held() && foreground_pid() == Some(front.pid),
-                    || {},
-                );
+                let sent = send_paste(|| ready() && in_front() && !keys_held() && foreground_pid() == Some(front.pid));
                 sent_at.set(Some(started.elapsed()));
                 seq_at_send.set(sequence());
                 sent

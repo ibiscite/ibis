@@ -443,11 +443,7 @@ impl Content {
             let content = Rc::downgrade(self);
             dialog.select_folder(Some(&window), gio::Cancellable::NONE, move |response| {
                 let Some(content) = content.upgrade() else { return };
-                if let Some(folder) = response
-                    .ok()
-                    .and_then(|folder| folder.path())
-                    .and_then(|path| path.into_os_string().into_string().ok())
-                {
+                if let Some(folder) = response.ok().and_then(crate::local_path) {
                     let request = Change::SetBackupFolder { folder: Some(folder) };
                     content.write(false, true, move |stream| {
                         stream.request_settings_change(&request).map(|result| result.notice)
@@ -456,47 +452,32 @@ impl Content {
             });
             return;
         }
-        let kept = matches!(purpose, SettingsFilePurpose::KeptBib);
-        let importing = !matches!(purpose, SettingsFilePurpose::ExportSettings) && !kept;
-        let style = matches!(purpose, SettingsFilePurpose::ImportStyle);
-        let preflight = matches!(purpose, SettingsFilePurpose::ImportPreflight);
-        let dialog = gtk::FileDialog::builder()
-            .modal(true)
-            .title(word(if kept {
-                "settings-kept-bib-choose"
-            } else if preflight {
-                "import-preflight-choose"
-            } else if style {
-                "settings-custom-style-load"
-            } else if importing {
-                "settings-import"
-            } else {
-                "settings-export"
-            }))
-            .build();
-        if kept {
+        use SettingsFilePurpose::*;
+        let (title, suffixes, importing): (_, &[&str], _) = match purpose {
+            KeptBib => ("settings-kept-bib-choose", &["bib"], false),
+            ImportPreflight => (
+                "import-preflight-choose",
+                &["bib", "bibtex", "biblatex", "ris", "xml"],
+                true,
+            ),
+            ImportStyle => ("settings-custom-style-load", &["csl"], true),
+            ExportSettings => ("settings-export", &["json"], false),
+            ImportSettings | InstallDirectory | BackupFolder => ("settings-import", &["json"], true),
+        };
+        let dialog = gtk::FileDialog::builder().modal(true).title(word(title)).build();
+        if matches!(purpose, KeptBib) {
             dialog.set_initial_name(Some("Library.bib"));
         }
-        let suffixes: &[&str] = match (kept, preflight, style) {
-            (true, ..) => &["bib"],
-            (_, true, _) => &["bib", "bibtex", "biblatex", "ris", "xml"],
-            (.., true) => &["csl"],
-            _ => &["json"],
-        };
         dialog.set_default_filter(Some(&super::files_named(suffixes)));
         let content = Rc::downgrade(self);
         let selected = move |response: Result<gio::File, glib::Error>| {
             let Some(content) = content.upgrade() else { return };
-            if let Some(file) = response
-                .ok()
-                .and_then(|file| file.path())
-                .and_then(|path| path.into_os_string().into_string().ok())
-            {
-                if preflight {
+            if let Some(file) = response.ok().and_then(crate::local_path) {
+                if matches!(purpose, ImportPreflight) {
                     content.host.open(Target::ImportPreflight { file: Some(file) });
                     return;
                 }
-                if kept {
+                if matches!(purpose, KeptBib) {
                     content.write(false, true, move |stream| {
                         stream
                             .request_settings_change(&Change::KeepBib { file: Some(file) })
@@ -505,7 +486,7 @@ impl Content {
                     return;
                 }
                 content.write(false, importing, move |stream| {
-                    if style {
+                    if matches!(purpose, ImportStyle) {
                         stream
                             .request_settings_change(&Change::ImportStyle { file })
                             .map(|_| None)

@@ -130,7 +130,6 @@ struct State {
     queue: VecDeque<Job>,
     outstanding: usize,
     active: Option<Active>,
-    foreground_seen: bool,
 }
 struct Active {
     cancelled: Arc<AtomicBool>,
@@ -186,18 +185,7 @@ impl Service {
     }
     pub(crate) fn submit(&self, prepared: Prepared) -> Result<FormatTask, FormatError> {
         let mut state = self.shared.state.lock().map_err(|_| FormatError::Runtime)?;
-        let task = self.enqueue(&mut state, prepared)?;
-        state.foreground_seen = true;
-        Ok(task)
-    }
-    pub(crate) fn warm(&self, prepared: Prepared) -> Result<Option<FormatTask>, FormatError> {
-        let mut state = self.shared.state.lock().map_err(|_| FormatError::Runtime)?;
-        // Style loading can finish after the first preview. Never queue an obsolete
-        // warm-up behind it, replacing the style the person is already using.
-        if state.foreground_seen {
-            return Ok(None);
-        }
-        self.enqueue(&mut state, prepared).map(Some)
+        self.enqueue(&mut state, prepared)
     }
     fn enqueue(&self, state: &mut State, prepared: Prepared) -> Result<FormatTask, FormatError> {
         if self.shared.stopping.load(Ordering::Acquire) {

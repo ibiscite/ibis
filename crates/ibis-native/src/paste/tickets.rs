@@ -1,33 +1,22 @@
-#[cfg(any(target_os = "windows", test))]
 use std::time::{Duration, Instant};
 
-#[cfg(any(target_os = "windows", test))]
 use ibis_core::destination::CopyReason;
 
-#[cfg(any(target_os = "windows", test))]
 use super::capture::Front;
-#[cfg(any(target_os = "windows", test))]
 use super::{Delivered, DeliveryRequest, DeliveryTicket, Desk, PostResult, SafetyFailure, SafetyStamp, deliver};
 
 /// Windows checks that can be exercised with fake HWNDs on every host.
-#[cfg(any(target_os = "windows", test))]
 pub trait TicketDesk {
     type Window;
     fn stamp(&self) -> SafetyStamp {
         SafetyStamp::now()
     }
-    fn now(&self) -> Instant {
-        Instant::now()
-    }
     fn release_keys(&self) -> bool;
     fn keys_unreleased(&self) -> bool;
-    fn may_post(&self) -> bool;
-    fn ask_to_post(&self);
     fn frontmost(&self) -> Option<Front>;
     /// UI Automation checks the focused field in the target process. Failure
     /// or timeout is unproven, not evidence of a password field.
     fn secure_field(&self, pid: i32) -> Option<bool>;
-    fn paste_key(&self) -> Option<u16>;
     fn wait(&self, time: Duration);
     fn generation(&self) -> u64;
     /// Also called under destination and injection locks. Must use native
@@ -40,20 +29,18 @@ pub trait TicketDesk {
     /// before sending fresh key-downs. Releasing old keys needs no ticket.
     /// `last` runs after every other check and probe, as the very last step:
     /// the ticket's own clipboard sequence and window, nothing that waits.
-    fn post_if(&self, pid: i32, key: u16, ready: impl Fn() -> bool, last: impl Fn() -> bool) -> bool;
+    fn post_if(&self, pid: i32, ready: impl Fn() -> bool, last: impl Fn() -> bool) -> bool;
     /// The saved per-app choice, read again just before the paste posts.
     fn app_choice(&self, captured: &super::Captured) -> Result<Option<ibis_core::destination::AppPaste>, CopyReason> {
         captured.paste
     }
 }
 
-#[cfg(any(target_os = "windows", test))]
 struct TicketDeskGuard<'a, D: TicketDesk> {
     desk: &'a D,
     ticket: &'a DeliveryTicket<D::Window>,
 }
 
-#[cfg(any(target_os = "windows", test))]
 impl<D: TicketDesk> TicketDeskGuard<'_, D> {
     fn current(&self) -> Result<(), CopyReason> {
         if !self.ticket.policy.current() {
@@ -89,51 +76,42 @@ impl<D: TicketDesk> TicketDeskGuard<'_, D> {
 
     fn checked(&self, request: &DeliveryRequest) -> Result<(), PostResult> {
         self.ticket
-            .check_age(self.desk.stamp(), self.desk.now())
+            .check_age(self.desk.stamp(), Instant::now())
             .map_err(SafetyFailure::result)?;
-        if self.desk.now() >= request.deadline {
-            return Err(PostResult::Expired);
+        if Instant::now() >= request.deadline {
+            return Err(PostResult::Copied(CopyReason::PasteExpired));
         }
         self.target_in_front(request).map_err(|reason| match reason {
-            CopyReason::TargetChanged => PostResult::TargetChanged,
-            CopyReason::ClipboardChanged => PostResult::ClipboardChanged,
+            CopyReason::TargetChanged | CopyReason::ClipboardChanged => PostResult::Copied(reason),
             _ => PostResult::Unavailable,
         })?;
         // Windows target/provider queries can wait. Recheck the immutable
         // pre-I/O deadline after them; SendInput has its own final native guard.
         self.ticket
-            .check_age(self.desk.stamp(), self.desk.now())
+            .check_age(self.desk.stamp(), Instant::now())
             .map_err(SafetyFailure::result)?;
-        if self.desk.now() >= request.deadline {
-            return Err(PostResult::Expired);
+        if Instant::now() >= request.deadline {
+            return Err(PostResult::Copied(CopyReason::PasteExpired));
         }
         Ok(())
     }
 }
 
-#[cfg(any(target_os = "windows", test))]
 impl<D: TicketDesk> Desk for TicketDeskGuard<'_, D> {
     type Window = D::Window;
 
     fn stamp(&self) -> SafetyStamp {
         self.desk.stamp()
     }
-    fn delivery_clock(&self) -> Instant {
-        self.desk.now()
-    }
     fn release_keys(&self) -> bool {
         self.desk.release_keys()
     }
     fn may_post(&self) -> bool {
-        self.desk.may_post()
+        true
     }
     fn app_choice(&self, captured: &super::Captured) -> Result<Option<ibis_core::destination::AppPaste>, CopyReason> {
         self.desk.app_choice(captured)
     }
-    fn ask_to_post(&self) {
-        self.desk.ask_to_post();
-    }
-
     fn prepare(&self) -> Result<(), CopyReason> {
         self.current()?;
         if self
@@ -164,21 +142,18 @@ impl<D: TicketDesk> Desk for TicketDeskGuard<'_, D> {
             return result;
         }
         match secure {
-            Some(true) => return PostResult::SecureField,
+            Some(true) => return PostResult::Copied(CopyReason::SecureField),
             None => return PostResult::Refused,
             Some(false) => {}
         }
-        let Some(key) = self.desk.paste_key() else {
-            return PostResult::Refused;
-        };
         // Remember the failure that actually prevented injection, rather than
         // re-querying mutable evidence and inventing a different refusal reason.
         let refused = std::cell::Cell::new(None);
         let last = || {
             let result = if self.desk.check_clipboard(self.ticket.clipboard).is_err() {
-                Some(PostResult::ClipboardChanged)
+                Some(PostResult::Copied(CopyReason::ClipboardChanged))
             } else if !self.in_front() {
-                Some(PostResult::TargetChanged)
+                Some(PostResult::Copied(CopyReason::TargetChanged))
             } else {
                 None
             };
@@ -187,7 +162,6 @@ impl<D: TicketDesk> Desk for TicketDeskGuard<'_, D> {
         };
         if self.desk.post_if(
             request.pid,
-            key,
             || match self.checked(&request) {
                 Ok(()) => true,
                 Err(result) => {
@@ -210,7 +184,6 @@ impl<D: TicketDesk> Desk for TicketDeskGuard<'_, D> {
     }
 }
 
-#[cfg(any(target_os = "windows", test))]
 pub fn deliver_ticket<D: TicketDesk>(
     desk: &D,
     ticket: &DeliveryTicket<D::Window>,

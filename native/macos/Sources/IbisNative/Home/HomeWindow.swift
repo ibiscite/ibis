@@ -93,16 +93,13 @@ private final class HomeKeyWindow: NSWindow {
     var selectSection: ((Int) -> Bool)?
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if attachedSheet == nil, !(firstResponder is NSTextView),
-           event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
-           event.charactersIgnoringModifiers == "v", pasteIntake?() == true {
-            return true
-        }
         if attachedSheet == nil,
            event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
-           let key = event.charactersIgnoringModifiers, let section = Int(key),
-           selectSection?(section - 1) == true {
-            return true
+           let key = event.charactersIgnoringModifiers {
+            // Leave Undo to the Edit menu while typing, ahead of SwiftUI's receipt shortcut.
+            if key == "z", firstResponder is NSTextView { return false }
+            if key == "v", !(firstResponder is NSTextView), pasteIntake?() == true { return true }
+            if let section = Int(key), selectSection?(section - 1) == true { return true }
         }
         return super.performKeyEquivalent(with: event)
     }

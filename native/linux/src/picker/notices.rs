@@ -212,10 +212,7 @@ impl Picker {
         save.save(Some(&window), gio::Cancellable::NONE, move |response| {
             drop(outside);
             if let Some(picker) = picker.upgrade()
-                && let Some(file) = response
-                    .ok()
-                    .and_then(|file| file.path())
-                    .and_then(|path| path.into_os_string().into_string().ok())
+                && let Some(file) = response.ok().and_then(crate::local_path)
             {
                 picker.enqueue(Input::Edit(PickerIntent::AssistantOutput {
                     id: output.id,

@@ -88,13 +88,30 @@ pub fn attachment(settings: &Settings, app: Option<&str>, library: &LibraryId) -
     Attachment { grant, granted }
 }
 
-pub(crate) fn active(settings: &Settings, app: Option<&str>) -> bool {
-    !settings.device.pause_ai
-        && app.is_none_or(|id| adding_app(id) && !settings.device.ai_grants.get(id).is_some_and(|g| g.disconnected))
+#[derive(Debug, PartialEq, Eq)]
+pub enum Block {
+    Disconnected,
+    Paused,
 }
 
-pub fn paused(path: &Path, app: Option<&str>) -> bool {
-    !load(path).cites().is_ok_and(|saved| active(saved, app))
+fn block(settings: &Settings, app: Option<&str>) -> Option<Block> {
+    if app.is_some_and(|id| settings.device.ai_grants.get(id).is_some_and(|g| g.disconnected)) {
+        Some(Block::Disconnected)
+    } else if settings.device.pause_ai || app.is_some_and(|id| !adding_app(id)) {
+        Some(Block::Paused)
+    } else {
+        None
+    }
+}
+
+pub(crate) fn active(settings: &Settings, app: Option<&str>) -> bool {
+    block(settings, app).is_none()
+}
+
+pub fn blocked(path: &Path, app: Option<&str>) -> Option<Block> {
+    load(path)
+        .cites()
+        .map_or(Some(Block::Paused), |saved| block(saved, app))
 }
 
 /// The door to the library. Whatever adds, proposes or reads a PDF would tell
@@ -370,6 +387,17 @@ mod tests {
             other.unlock().unwrap();
         });
         assert_eq!(activity(&settings, "codex").len(), 1);
+    }
+
+    #[test]
+    fn disconnected_is_not_paused() {
+        let local = tempfile::tempdir().unwrap();
+        let path = local.path().join("settings.json");
+        note_connection(&path, "cursor", false, Actor::Settings).unwrap();
+        assert_eq!(blocked(&path, Some("cursor")), Some(Block::Disconnected));
+        assert_eq!(blocked(&path, None), None);
+        note_connection(&path, "cursor", true, Actor::Settings).unwrap();
+        assert_eq!(blocked(&path, Some("cursor")), None);
     }
 
     #[test]

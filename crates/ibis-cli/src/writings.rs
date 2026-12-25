@@ -332,12 +332,7 @@ pub(crate) fn run(
         .subcommand()
         .ok_or_else(|| Failure::new(ErrorCode::Usage, cli("cli-writing-action-needed", &[])))?;
     if action == "schema" {
-        return Ok(DispatchResult {
-            data: WritingCitation::schema(),
-            text: None,
-            source_findings: false,
-            exit_code: ExitCode::Ok,
-        });
+        return Ok(crate::success(WritingCitation::schema(), None));
     }
     let (path, settings) = load()?;
     let result = if action == "list" {
@@ -368,12 +363,7 @@ pub(crate) fn run(
                 .collect::<Vec<_>>()
                 .join("\n")
         };
-        return Ok(DispatchResult {
-            data: json!({"writings": rows}),
-            text: Some(text),
-            source_findings: false,
-            exit_code: ExitCode::Ok,
-        });
+        return Ok(crate::success(json!({"writings": rows}), Some(text)));
     } else {
         let id = args
             .try_get_one::<String>("id")
@@ -416,15 +406,13 @@ pub(crate) fn run(
         };
         backend.edit(path, edit)?
     };
-    Ok(DispatchResult {
-        data: json!({"writing":view(&result),"action":action}),
-        text: Some(cli(
+    Ok(crate::success(
+        json!({"writing":view(&result),"action":action}),
+        Some(cli(
             "cli-writing-saved",
             &[("action", action), ("name", &human::field(&result.name))],
         )),
-        source_findings: false,
-        exit_code: ExitCode::Ok,
-    })
+    ))
 }
 
 pub(crate) fn with_check(

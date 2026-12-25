@@ -12,8 +12,7 @@ public sealed partial class PickerWindow
         {
             try
             {
-                using var client = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
-                    interfaceLanguage: SettingsDeclaration.Language);
+                using var client = SettingsDeclaration.OpenEngine();
                 string? shown = null;
                 await foreach (var change in client.DesktopChanges(closing.Token))
                 {

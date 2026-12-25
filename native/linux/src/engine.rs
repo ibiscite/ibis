@@ -18,8 +18,7 @@ use ibis_core::contract::picker::{
     PickerScreen, PickerState, PickerWhyFormat, PickerWhyFormatRequest, ShellError,
 };
 use ibis_core::contract::settings::{
-    Preference, PreferenceValue, SettingsChangeRequest, SettingsFile, SettingsFileRequest, SettingsReadRequest,
-    SettingsResult, ZoteroPresence,
+    SettingsChangeRequest, SettingsFile, SettingsFileRequest, SettingsReadRequest, SettingsResult, ZoteroPresence,
 };
 use ibis_core::contract::system_actions::{
     AiAdditionState, CitationReview, IntegrationAction, IntegrationRequest, IntegrationResult, RecentAction,
@@ -86,10 +85,6 @@ impl Process {
         Ok((process, stream))
     }
 
-    pub fn close(self) {
-        self.0.close();
-    }
-
     pub fn id(&self) -> u64 {
         self.0.id()
     }
@@ -128,17 +123,8 @@ pub enum Turn {
     ReadSettings,
     ResyncChanges,
     CopyRecent(RecentAction, Option<String>),
-    SetPreference(Preference, PreferenceValue),
-    SetEditorEndpoint(bool),
-    /// Where the person writes, from Welcome; the first that takes keys sets the key format.
-    ChooseWritingPlaces(Vec<ibis_core::contract::settings::WritingPlace>),
-    /// Welcome's Recommended switch, and Open at Login as the desktop has it.
-    UseRecommended(bool, bool),
-    SetUnpaywallEmail(Option<String>),
-    SetKey(PickerActionId, Option<String>),
+    ChangeSettings(SettingsChangeRequest),
     OpenSettingsFile,
-    ResetSettings,
-    ClearHistory,
     UndoReset(u64),
     PauseAi(bool),
     InputUsed(Option<PickerActionId>, bool),
@@ -248,41 +234,13 @@ impl Stream {
                 .request_settings_read(&SettingsReadRequest::Read {})
                 .map(Box::new)
                 .map(Reply::Settings),
-            Turn::SetPreference(key, value) => self
-                .request_settings_change(&SettingsChangeRequest::Set { key, value })
-                .map(Box::new)
-                .map(Reply::Settings),
-            Turn::SetEditorEndpoint(on) => self
-                .request_settings_change(&SettingsChangeRequest::SetEditorEndpoint { on })
-                .map(Box::new)
-                .map(Reply::Settings),
-            Turn::ChooseWritingPlaces(places) => self
-                .request_settings_change(&SettingsChangeRequest::ChooseWritingPlaces { places })
-                .map(Box::new)
-                .map(Reply::Settings),
-            Turn::UseRecommended(on, login) => self
-                .request_settings_change(&SettingsChangeRequest::UseRecommended { on, login })
-                .map(Box::new)
-                .map(Reply::Settings),
-            Turn::SetUnpaywallEmail(email) => self
-                .request_settings_change(&SettingsChangeRequest::SetUnpaywallEmail { email })
-                .map(Box::new)
-                .map(Reply::Settings),
-            Turn::SetKey(command, binding) => self
-                .request_settings_change(&SettingsChangeRequest::SetKey { command, binding })
+            Turn::ChangeSettings(request) => self
+                .request_settings_change(&request)
                 .map(Box::new)
                 .map(Reply::Settings),
             Turn::OpenSettingsFile => self
                 .request_settings_file(&SettingsFileRequest {})
                 .map(Reply::SettingsFile),
-            Turn::ResetSettings => self
-                .request_settings_change(&SettingsChangeRequest::ResetAll {})
-                .map(Box::new)
-                .map(Reply::Settings),
-            Turn::ClearHistory => self
-                .request_settings_change(&SettingsChangeRequest::ClearHistory {})
-                .map(Box::new)
-                .map(Reply::Settings),
             Turn::PauseAi(paused) => self
                 .request_settings_change(&SettingsChangeRequest::PauseAi { paused })
                 .map(Box::new)

@@ -11,15 +11,3 @@ pub enum Surface {
     /// A native shell on its own session.
     Shell,
 }
-
-/// How to complete an action. The handler owns the actual proof (such as
-/// the token for an unchanged preview), never a caller-supplied boolean.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum Confirmation {
-    Direct,
-    /// The request selects a step, such as preview, apply or undo.
-    Review,
-    /// The shell must acknowledge the native write on the original turn.
-    Held,
-}

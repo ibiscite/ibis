@@ -339,29 +339,6 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             if ($root.Current.ProcessId -eq $Owner -and $root.Current.Name -ceq 'Ibis Picker' -and
                 -not $root.Current.IsOffscreen) {
                 switch ($Action) {
-                    'FormatOption' {
-                        $type = [System.Windows.Automation.ControlType]::MenuItem
-                        $choice = Find-PopupItem $ReviewQuery.choice $type
-                        if ($choice -and $choice.Current.IsEnabled) {
-                            $choice.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-                            $chosen = $true
-                        } elseif ($submenu = Find-PopupItem $ReviewQuery.menu $type) {
-                            Expand-Control $submenu
-                        } else {
-                            Expand-Control (Find-PopupId 'FormatOptions')
-                        }
-                    }
-                    'PinAPA' {
-                        $row = Find-PopupId 'FormatChoice-apa'
-                        if ($row) {
-                            $pin = $row.FindFirst($descendants, [System.Windows.Automation.PropertyCondition]::new(
-                                $a::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button))
-                            if ($pin -and $pin.Current.IsEnabled -and -not $pin.Current.IsOffscreen) {
-                                $pin.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-                                $chosen = $true
-                            }
-                        }
-                    }
                     { $_ -in 'FormatOnce', 'DetailsAdd', 'CitationPreviewButton', 'CitationOptions', 'ActionsButton' } {
                         $button = Find-PopupId $Action
                         if ($button -and $button.Current.IsEnabled) {

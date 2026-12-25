@@ -36,11 +36,11 @@ final class MacSystemActions {
     }
 
     func call(_ action: SystemAction) async throws -> SystemActionResult {
-        try await engine.systemAction(.init(action: action, file: libraryFile()?.path, language: PickerWords.language))
+        try await engine.requestSystemAction(.init(action: action, file: libraryFile()?.path, language: PickerWords.language))
     }
 
     func verification(_ text: String, file: String? = nil) async throws -> CitationReview {
-        let result = try await engine.systemAction(.init(action: .verifyCitations(text: text),
+        let result = try await engine.requestSystemAction(.init(action: .verifyCitations(text: text),
                                                        file: file ?? libraryFile()?.path, language: PickerWords.language))
         guard case let .citationReview(review) = result else { throw LinkError.invalidFrame }
         return review

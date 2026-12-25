@@ -20,7 +20,7 @@ use std::ptr::NonNull;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::text::IbisUtf8;
+use crate::text::{IbisUtf8, give};
 
 /// The diagnostics report when no engine answers, rendered from the shell's
 /// facts as JSON in the same lines as an engine's report. Its length, or 0
@@ -39,26 +39,16 @@ unsafe extern "C" fn ibis_native_diagnostics_unreachable(facts: IbisUtf8, out: *
     let Some(text) = ibis_core::contract::diagnostics::render_unreachable_json(facts) else {
         return 0;
     };
-    if text.len() > capacity {
-        return 0;
-    }
-    // SAFETY: `out` is non-null and valid for `capacity` bytes, checked above
-    // to hold all of `text`; the two allocations cannot overlap.
-    unsafe { std::ptr::copy_nonoverlapping(text.as_ptr(), out, text.len()) };
-    text.len()
+    // SAFETY: The caller owns a writable buffer of capacity bytes.
+    unsafe { give(&text, out, capacity) }
 }
 
 /// Whether Ibis's windows are followed for its own copies.
 static WATCHING: AtomicBool = AtomicBool::new(false);
 
-static TARGET: LazyLock<LastTarget> = LazyLock::new(|| LastTarget::new(write_token));
-fn write_token() -> Result<u32, String> {
-    NEXT.with(|sequence| sequence.get().checked_add(1).map(|next| sequence.replace(next)))
-        .ok_or_else(|| "Clipboard write identifiers exhausted.".into())
-}
+static TARGET: LazyLock<LastTarget> = LazyLock::new(LastTarget::default);
 
 thread_local! {
-    static NEXT: Cell<u32> = const { Cell::new(1) };
     static WINDOW: RefCell<Option<Retained<NSWindow>>> = const { RefCell::new(None) };
     static PENDING: RefCell<Option<(u32, isize, CopyAttempt)>> = const { RefCell::new(None) };
     /// The clipboard's count when the person last pressed Return, for the picker's next request.
@@ -90,9 +80,8 @@ struct Host {
     peer: Option<(usize, PeerOpen)>,
 }
 impl macos::Host for Host {
-    fn run_on_main(&self, work: impl FnOnce() + Send + 'static) -> bool {
+    fn run_on_main(&self, work: impl FnOnce() + Send + 'static) {
         DispatchQueue::main().exec_async(work);
-        true
     }
 
     fn last_target(&self) -> &LastTarget {
@@ -103,8 +92,6 @@ impl macos::Host for Host {
         MainThreadMarker::new().is_some()
             && WINDOW.with_borrow(|window| window.as_ref().is_some_and(|window| !window.isVisible()))
     }
-
-    fn open_paste_guide(&self) {}
 
     fn paste_key(&self) -> Option<u16> {
         command_key(0x09, b'v')
@@ -147,12 +134,8 @@ unsafe extern "C" fn ibis_native_capture_identity(expected_pid: i32, out: *mut u
     let Some(identity) = macos::active_app_identity(expected_pid) else {
         return 0;
     };
-    if identity.len() > capacity {
-        return 0;
-    }
-    // SAFETY: The caller owns a buffer large enough for the checked length.
-    unsafe { std::ptr::copy_nonoverlapping(identity.as_ptr(), out, identity.len()) };
-    identity.len()
+    // SAFETY: The caller owns a writable buffer of capacity bytes.
+    unsafe { give(&identity, out, capacity) }
 }
 
 fn command_key(preferred: u16, letter: u8) -> Option<u16> {
@@ -277,13 +260,8 @@ unsafe extern "C" fn ibis_native_take_text(browser: u8, out: *mut u8, capacity: 
     let Some(text) = (if browser == 0 { SELECTED.take() } else { BROWSER.take() }) else {
         return 0;
     };
-    if text.len() > capacity {
-        return 0;
-    }
-    // SAFETY: `out` is non-null and valid for `capacity` bytes, checked above
-    // to hold all of `text`; the two allocations cannot overlap.
-    unsafe { std::ptr::copy_nonoverlapping(text.as_ptr(), out, text.len()) };
-    text.len()
+    // SAFETY: The caller owns a writable buffer of capacity bytes.
+    unsafe { give(&text, out, capacity) }
 }
 
 fn cancel() {
@@ -291,7 +269,7 @@ fn cancel() {
     PRESSED.set(None);
     SELECTED.set(None);
     BROWSER.set(None);
-    let _ = TARGET.change_destination(true, |_| Ok(()));
+    TARGET.revoke_destination();
 }
 
 // SAFETY: This unique symbol only acts on native process-local state.
@@ -319,9 +297,11 @@ extern "C" fn ibis_native_begin(after_press: bool) -> u32 {
     if MainThreadMarker::new().is_none() {
         return 0;
     }
-    let Ok(request) = write_token() else { return 0 };
+    let Ok(request) = ibis_native::paste::next_token() else {
+        return 0;
+    };
     let board = NSPasteboard::generalPasteboard();
-    let attempt = TARGET.begin_copy(|| 0, &[], |captured| captured.paste);
+    let attempt = TARGET.begin_copy(|| 0, |captured| captured.paste);
     let pressed = if after_press { PRESSED.take() } else { None };
     PENDING.set(Some((request, pressed.unwrap_or_else(|| board.changeCount()), attempt)));
     request

@@ -14,9 +14,13 @@ use std::{
 };
 const MAX_FILES: usize = 64;
 const MAX_RELOAD_ATTEMPTS: usize = 3;
-
-type ZoteroRetirementGuard<'a> = dyn FnMut(&mut dyn FnMut() -> Result<(), EngineError>) -> Result<(), EngineError> + 'a;
 const MAX_WARNING_DETAILS: usize = 256;
+
+enum Retirement {
+    Retire,
+    Refuse,
+    Skip,
+}
 
 #[cfg(test)]
 #[path = "../../tests/support/zotero.rs"]
@@ -233,22 +237,7 @@ impl Engine {
         profile: Option<&str>,
         cancel: &Cancellation,
     ) -> Result<PreparedZoteroReload, EngineError> {
-        self.prepare_zotero_reload_guarded(reload, libraries, profile, cancel, |retire| retire())
-    }
-
-    /// The client invokes `retire` while holding its current request/source
-    /// guard. Only citation readiness changes during acquisition; data and
-    /// health remain private until acceptance. An obsolete read must refuse
-    /// retirement, including when it fails before its full read begins.
-    pub fn prepare_zotero_reload_guarded(
-        &self,
-        reload: bool,
-        libraries: Option<&[ZoteroLibrary]>,
-        profile: Option<&str>,
-        cancel: &Cancellation,
-        mut guard: impl FnMut(&mut dyn FnMut() -> Result<(), EngineError>) -> Result<(), EngineError>,
-    ) -> Result<PreparedZoteroReload, EngineError> {
-        self.prepare_zotero(reload, libraries, profile, cancel, Some(&mut guard))
+        self.prepare_zotero(reload, libraries, profile, cancel, Retirement::Retire)
     }
 
     fn prepare_zotero(
@@ -257,7 +246,7 @@ impl Engine {
         libraries: Option<&[ZoteroLibrary]>,
         profile: Option<&str>,
         cancel: &Cancellation,
-        mut guard: Option<&mut ZoteroRetirementGuard<'_>>,
+        retirement: Retirement,
     ) -> Result<PreparedZoteroReload, EngineError> {
         cancel.check()?;
         let (base, source, groups) = {
@@ -272,39 +261,33 @@ impl Engine {
         let mut expected = base;
         let mut retirement_error = None;
         let outcome = candidate.read_zotero_observed(reload, libraries, profile, cancel, || {
-            let Some(guard) = guard.as_mut() else { return Ok(()) };
-            let retirement = (|| {
-                let mut retired = None;
-                guard(&mut || {
-                    if retired.is_some() {
-                        return Ok(());
-                    }
-                    let _publication = self.shared.publication.recover_lock();
-                    let mut state = self.shared.state.write().map_err(|_| error(ErrorCode::Internal))?;
-                    cancel.check()?;
-                    if !expected.same_publication(&state) {
-                        return Err(error(ErrorCode::Cancelled));
-                    }
-                    let mut next = (**state).clone();
-                    next.zotero_generation = next
-                        .zotero_generation
-                        .checked_add(1)
-                        .ok_or_else(|| error(ErrorCode::ResourceLimit))?;
-                    next.zotero_ready = false;
-                    let next = Arc::new(next);
-                    *state = next.clone();
-                    retired = Some(next);
-                    Ok(())
-                })?;
-                // A guard that does not perform retirement cannot authorize
-                // acquisition to make a known-uncertain source copyable.
-                expected = retired.ok_or_else(|| error(ErrorCode::Cancelled))?;
+            let result = (|| {
+                match retirement {
+                    Retirement::Skip => return Ok(()),
+                    Retirement::Refuse => return Err(error(ErrorCode::Cancelled)),
+                    Retirement::Retire => {}
+                }
+                let _publication = self.shared.publication.recover_lock();
+                let mut state = self.shared.state.write().map_err(|_| error(ErrorCode::Internal))?;
+                cancel.check()?;
+                if !expected.same_publication(&state) {
+                    return Err(error(ErrorCode::Cancelled));
+                }
+                let mut next = (**state).clone();
+                next.zotero_generation = next
+                    .zotero_generation
+                    .checked_add(1)
+                    .ok_or_else(|| error(ErrorCode::ResourceLimit))?;
+                next.zotero_ready = false;
+                let next = Arc::new(next);
+                *state = next.clone();
+                expected = next;
                 Ok(())
             })();
-            if let Err(failure) = retirement {
+            if let Err(failure) = result {
                 retirement_error = Some(failure);
             }
-            retirement
+            result
         });
         if let Some(failure) = retirement_error {
             return Err(failure);

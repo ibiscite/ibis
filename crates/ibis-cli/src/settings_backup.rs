@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use clap::ArgMatches;
-use ibis_core::contract::{ErrorCode, ExitCode};
+use ibis_core::contract::ErrorCode;
 use ibis_core::destination::System;
 use ibis_engine::DispatchResult;
 use ibis_engine::settings_backup::{self as backup, Backup, BackupError, Note};
@@ -88,7 +88,7 @@ pub(crate) fn run(matches: &ArgMatches, backend: &crate::headless::Backend<'_>) 
         Some(("export", args)) => export(args),
         Some(("import", args)) => import(args, backend),
         Some(("get" | "set", args)) => setting_value(args),
-        _ => Err(Failure::new(ErrorCode::Usage, cli("cli-settings-action-needed", &[]))),
+        _ => Err(Failure::from(ibis_core::contract::EngineError::new(ErrorCode::Usage))),
     }
 }
 
@@ -116,7 +116,7 @@ fn setting_value(args: &ArgMatches) -> Result<DispatchResult, Failure> {
     }
     let value = get_key(&owner, key).map_err(unknown)?;
     let text = format!("{}\n", value.as_str().map_or_else(|| value.to_string(), str::to_owned));
-    Ok(result(json!({"key": key, "value": value}), Some(text)))
+    Ok(crate::success(json!({"key": key, "value": value}), Some(text)))
 }
 
 fn export(args: &ArgMatches) -> Result<DispatchResult, Failure> {
@@ -125,14 +125,14 @@ fn export(args: &ArgMatches) -> Result<DispatchResult, Failure> {
     let destination = args.get_one::<PathBuf>("output").filter(|path| path.as_os_str() != "-");
     let Some(destination) = destination.cloned() else {
         let data: Value = serde_json::from_str(&text).unwrap_or_default();
-        return Ok(result(json!({"app": app, "backup": data}), Some(text)));
+        return Ok(crate::success(json!({"app": app, "backup": data}), Some(text)));
     };
     let force = args.get_flag("force");
     // A write the person asked for runs to the end, so the result reported is
     // the one on disk.
     backup::save(&destination, &text, force).map_err(|error| backup_failure(&error))?;
     let name = file_name(&destination);
-    Ok(result(
+    Ok(crate::success(
         json!({"app": app, "written": name}),
         Some(format!(
             "{}\n",
@@ -146,7 +146,7 @@ fn import(args: &ArgMatches, backend: &crate::headless::Backend<'_>) -> Result<D
     let chosen = args
         .get_one::<PathBuf>("backup")
         .cloned()
-        .ok_or_else(|| Failure::new(ErrorCode::Usage, cli("cli-settings-backup-needed", &[])))?;
+        .ok_or_else(|| Failure::from(ibis_core::contract::EngineError::new(ErrorCode::Usage)))?;
     let (backup, plan) = backup::prepare(path.clone(), chosen.clone()).map_err(|error| backup_failure(&error))?;
     let dry_run = args.get_flag("dry-run");
     let restored = !dry_run && !plan.is_empty();
@@ -166,7 +166,10 @@ fn import(args: &ArgMatches, backend: &crate::headless::Backend<'_>) -> Result<D
         "notes": plan.notes,
         "restored": restored,
     });
-    Ok(result(data, Some(import_text(app, &backup, &plan, dry_run, backed_up))))
+    Ok(crate::success(
+        data,
+        Some(import_text(app, &backup, &plan, dry_run, backed_up)),
+    ))
 }
 
 fn import_text(app: &str, backup: &Backup, plan: &backup::Plan, dry_run: bool, backed_up: bool) -> String {
@@ -214,15 +217,6 @@ fn import_text(app: &str, backup: &Backup, plan: &backup::Plan, dry_run: bool, b
     ));
     text.push('\n');
     text
-}
-
-fn result(data: Value, text: Option<String>) -> DispatchResult {
-    DispatchResult {
-        data,
-        text,
-        source_findings: false,
-        exit_code: ExitCode::Ok,
-    }
 }
 
 /// Only the file's name: messages never carry private folders.

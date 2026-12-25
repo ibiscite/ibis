@@ -337,6 +337,21 @@ fn outline(
     })
 }
 
+fn with_attachment<T: serde::Serialize>(
+    engine: &Engine,
+    session: &Session,
+    attachment: &str,
+    read: impl FnOnce(&Engine) -> Result<Checked<T>, EngineError>,
+) -> Result<Value, Refusal> {
+    permitted(
+        engine,
+        session,
+        &engine.attachment_library(attachment)?,
+        true,
+        |engine| answered(engine, read(engine)?, ATTACHMENT_PROVENANCE, None),
+    )
+}
+
 fn read(
     engine: &Engine,
     session: &Session,
@@ -350,16 +365,9 @@ fn read(
         last_page: page_argument(arguments, "last_page")?,
         offset: number_argument(arguments, "offset")?.map(|offset| usize::try_from(offset).unwrap_or(usize::MAX)),
     };
-    permitted(
-        engine,
-        session,
-        &engine.attachment_library(attachment)?,
-        true,
-        |engine| {
-            let read = engine.call::<methods::Read>(request, cancel)?.data;
-            answered(engine, read, ATTACHMENT_PROVENANCE, None)
-        },
-    )
+    with_attachment(engine, session, attachment, |engine| {
+        engine.call::<methods::Read>(request, cancel).map(|reply| reply.data)
+    })
 }
 
 fn index_pdfs(
@@ -394,16 +402,9 @@ fn find_in(
         attachment: attachment.to_owned(),
         query: text_argument(arguments, "query")?.to_owned(),
     };
-    permitted(
-        engine,
-        session,
-        &engine.attachment_library(attachment)?,
-        true,
-        |engine| {
-            let found = engine.call::<methods::FindIn>(request, cancel)?.data;
-            answered(engine, found, ATTACHMENT_PROVENANCE, None)
-        },
-    )
+    with_attachment(engine, session, attachment, |engine| {
+        engine.call::<methods::FindIn>(request, cancel).map(|reply| reply.data)
+    })
 }
 
 fn quote(
@@ -429,16 +430,9 @@ fn quote(
         style: optional_text("style")?,
         expected_cite: None,
     };
-    permitted(
-        engine,
-        session,
-        &engine.attachment_library(attachment)?,
-        true,
-        |engine| {
-            let quoted = engine.call::<methods::Quote>(request, cancel)?.data;
-            answered(engine, quoted, ATTACHMENT_PROVENANCE, None)
-        },
-    )
+    with_attachment(engine, session, attachment, |engine| {
+        engine.call::<methods::Quote>(request, cancel).map(|reply| reply.data)
+    })
 }
 
 fn page_image(
@@ -453,16 +447,11 @@ fn page_image(
         pdf_page: page_argument(arguments, "pdf_page")?.ok_or_else(|| EngineError::new(ErrorCode::BadInput))?,
         width: page_argument(arguments, "width")?,
     };
-    permitted(
-        engine,
-        session,
-        &engine.attachment_library(attachment)?,
-        true,
-        |engine| {
-            let image = engine.call::<methods::PageImage>(request, cancel)?.data;
-            answered(engine, image, ATTACHMENT_PROVENANCE, None)
-        },
-    )
+    with_attachment(engine, session, attachment, |engine| {
+        engine
+            .call::<methods::PageImage>(request, cancel)
+            .map(|reply| reply.data)
+    })
 }
 
 pub(super) fn attachment_file(
@@ -472,16 +461,9 @@ pub(super) fn attachment_file(
     cancel: &Cancellation,
 ) -> Result<Value, Refusal> {
     let attachment = text_argument(arguments, "attachment")?;
-    permitted(
-        engine,
-        session,
-        &engine.attachment_library(attachment)?,
-        true,
-        |engine| {
-            let file = engine.attachment_file(attachment, MAX_FILE_BYTES, cancel)?;
-            answered(engine, file, ATTACHMENT_PROVENANCE, None)
-        },
-    )
+    with_attachment(engine, session, attachment, |engine| {
+        engine.attachment_file(attachment, MAX_FILE_BYTES, cancel)
+    })
 }
 
 fn highlights(

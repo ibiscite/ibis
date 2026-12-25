@@ -266,9 +266,9 @@ final class EngineClientTests: XCTestCase {
         let app = try XCTUnwrap(saved.appDeliveries.first)
         XCTAssertEqual(app.name, "TextEdit")
         XCTAssertEqual(app.choice, .paste)
-        let changed = try await client.setAppDelivery(app.app, .copyOnly)
+        let changed = try await client.changeSettings(.setAppDelivery(app: app.app, choice: .copyOnly))
         XCTAssertEqual(changed.appDeliveries.first?.choice, .copyOnly)
-        let forgotten = try await client.setAppDelivery(app.app, nil)
+        let forgotten = try await client.changeSettings(.setAppDelivery(app: app.app, choice: nil))
         XCTAssertTrue(forgotten.appDeliveries.isEmpty)
     }
 

@@ -25,6 +25,11 @@ fn shell_facts(shortcut_registered: bool) -> ShellFacts {
 }
 
 impl Picker {
+    pub(super) fn resume_turns(self: &Rc<Self>, stream: Stream) {
+        self.stream.set(Some(stream));
+        self.next();
+    }
+
     /// The key for copying, with nothing of the person's selected where they type: text they
     /// marked elsewhere in the picker, else the citation.
     pub(super) fn copy_shown(self: &Rc<Self>) {
@@ -118,15 +123,14 @@ impl Picker {
         // Another library starts with an empty Search. What is typed from here on is a search in it.
         if matches!(
             input,
-            Input::ChooseLibrary(_) | Input::ChooseZotero | Input::RestoreNightly | Input::UndoReset(_)
+            Input::Ask(Turn::ChooseLibrary(_) | Turn::ChooseZotero | Turn::RestoreNightly | Turn::UndoReset(_))
         ) {
             self.search.set_text("");
         }
         match &input {
             Input::Edit(intent) if !intent.is_passive() => self.cancel_return(),
             Input::Command(_)
-            | Input::UseFormat(_)
-            | Input::ChangeFormat(_)
+            | Input::Ask(Turn::UseFormat(_) | Turn::ChangeFormat(_))
             | Input::CopyOnlineResult
             | Input::Reload
             | Input::StartPractice
@@ -134,7 +138,11 @@ impl Picker {
             _ => {}
         }
         let mut pending = self.pending.borrow_mut();
-        if matches!(input, Input::ReadSettings) && pending.iter().any(|input| matches!(input, Input::ReadSettings)) {
+        if matches!(input, Input::Ask(Turn::ReadSettings))
+            && pending
+                .iter()
+                .any(|input| matches!(input, Input::Ask(Turn::ReadSettings)))
+        {
             return;
         }
         if matches!(input, Input::LibraryChanged(_)) {
@@ -311,35 +319,16 @@ impl Picker {
                         if let Ok((stream, reply)) = exchange {
                             let _ = answer.send(reply);
                             if let Some(picker) = picker.upgrade() {
-                                picker.stream.set(Some(stream));
-                                picker.next();
+                                picker.resume_turns(stream);
                             }
                         }
                     });
                     return;
                 }
-                Input::ReadSettings => Turn::ReadSettings,
-                Input::ResyncChanges => Turn::ResyncChanges,
+                Input::Ask(turn) => turn,
                 Input::CopyRecent(copy) => Turn::CopyRecent(copy, self.file.borrow().clone()),
-                Input::SetPreference(key, value) => Turn::SetPreference(key, value),
-                Input::SetEditorEndpoint(on) => Turn::SetEditorEndpoint(on),
-                Input::ChooseWritingPlaces(places) => Turn::ChooseWritingPlaces(places),
-                Input::UseRecommended(on, login) => Turn::UseRecommended(on, login),
-                Input::SetUnpaywallEmail(email) => Turn::SetUnpaywallEmail(email),
-                Input::SetKey(command, binding) => Turn::SetKey(command, binding),
-                Input::OpenSettingsFile => Turn::OpenSettingsFile,
-                Input::ResetSettings => Turn::ResetSettings,
-                Input::ClearHistory => Turn::ClearHistory,
-                Input::UndoReset(token) => Turn::UndoReset(token),
-                Input::PauseAi(paused) => Turn::PauseAi(paused),
                 Input::RecordUse(_, _) if self.practice.get() => continue,
                 Input::RecordUse(action, mouse) => Turn::InputUsed(action, mouse),
-                Input::NoticeShown(opening, prompt) => Turn::NoticeShown(opening, prompt),
-                Input::ChooseLibrary(path) => Turn::ChooseLibrary(path),
-                Input::ChooseZotero => Turn::ChooseZotero,
-                Input::StartLibrary(path) => Turn::StartLibrary(path),
-                Input::RestoreNightly => Turn::RestoreNightly,
-                Input::Discover => Turn::Discover,
                 Input::StartPractice | Input::WelcomePractice => {
                     let welcome = matches!(input, Input::WelcomePractice);
                     if self.practice.get() || (!welcome && !self.sample_button.is_visible()) {
@@ -428,7 +417,6 @@ impl Picker {
                 Input::Edit(PickerIntent::Move { step, shown }) => Turn::Move(step, shown),
                 Input::Edit(PickerIntent::Highlight { item }) => Turn::Highlight(item),
                 Input::Edit(intent) => Turn::Edit(intent),
-                Input::UseFormat(id) => Turn::UseFormat(id),
                 Input::FormatMenu => {
                     let Some((generation, request)) = self.format.menu_request() else {
                         continue;
@@ -458,7 +446,6 @@ impl Picker {
                     })
                 }
                 Input::Diagnostics(shortcut) => Turn::Diagnostics(shell_facts(shortcut)),
-                Input::ChangeFormat(request) => Turn::ChangeFormat(request),
                 Input::CopyOnlineResult => {
                     self.copy_online_result();
                     continue;
@@ -481,7 +468,6 @@ impl Picker {
                     Turn::Practice(PickerPracticeRequest::Complete)
                 }
                 Input::Press(_, intent) => Turn::Edit(intent),
-                Input::Recover(words) => Turn::Recover(words),
                 Input::Deliver(press) => {
                     if press.press != self.input_revision.get() || self.composing.get() {
                         continue;
@@ -550,27 +536,22 @@ impl Picker {
             picker.pending.borrow_mut().retain(|input| {
                 matches!(
                     input,
-                    Input::ReadSettings
-                        | Input::LibraryChanged(_)
-                        | Input::ResyncChanges
-                        | Input::SetPreference(..)
-                        | Input::SetEditorEndpoint(_)
-                        | Input::ChooseWritingPlaces(_)
-                        | Input::UseRecommended(..)
-                        | Input::SetUnpaywallEmail(_)
-                        | Input::SetKey(..)
-                        | Input::OpenSettingsFile
-                        | Input::ResetSettings
-                        | Input::ClearHistory
-                        | Input::UndoReset(_)
-                        | Input::PauseAi(_)
+                    Input::LibraryChanged(_)
+                        | Input::Ask(
+                            Turn::ReadSettings
+                                | Turn::ResyncChanges
+                                | Turn::ChangeSettings(_)
+                                | Turn::OpenSettingsFile
+                                | Turn::UndoReset(_)
+                                | Turn::PauseAi(_)
+                        )
                         | Input::Edit(PickerIntent::Type { .. })
                 )
             });
             picker.settings_saved(&saved);
             // Welcome's choices follow the library in use.
             if picker.welcome.get().is_some_and(|view| view.is_visible()) {
-                picker.enqueue(Input::Discover);
+                picker.enqueue(Input::Ask(Turn::Discover));
             }
         }
         let _ = picker
@@ -602,8 +583,7 @@ impl Picker {
         }
         picker.take_delivery(&mut opened.state);
         if completing && picker.revision.get() > opened.state.revision {
-            picker.stream.set(Some(stream));
-            picker.next();
+            picker.resume_turns(stream);
         } else {
             picker.present_reply(opened.state, stream, None);
         }
@@ -652,8 +632,8 @@ impl Picker {
         let discovering = matches!(turn, Turn::Discover);
         let reading_settings = discovering || matches!(turn, Turn::ReadSettings | Turn::ResyncChanges);
         let copying_recent = matches!(turn, Turn::CopyRecent(..));
-        let updating_unpaywall_email = matches!(turn, Turn::SetUnpaywallEmail(_));
-        let clearing_history = matches!(turn, Turn::ClearHistory);
+        let updating_unpaywall_email = matches!(turn, Turn::ChangeSettings(Change::SetUnpaywallEmail { .. }));
+        let clearing_history = matches!(turn, Turn::ChangeSettings(Change::ClearHistory {}));
         let reading_format = matches!(
             turn,
             Turn::FormatMenu(..) | Turn::FormatPreview(..) | Turn::WhyFormat(_)
@@ -663,7 +643,7 @@ impl Picker {
             _ => None,
         };
         let writing = match &turn {
-            Turn::ChooseWritingPlaces(places) => Some(places.clone()),
+            Turn::ChangeSettings(Change::ChooseWritingPlaces { places }) => Some(places.clone()),
             _ => None,
         };
         let delivering = match &turn {
@@ -672,16 +652,7 @@ impl Picker {
         };
         let changing_preference = matches!(
             turn,
-            Turn::SetPreference(..)
-                | Turn::SetEditorEndpoint(_)
-                | Turn::ChooseWritingPlaces(_)
-                | Turn::UseRecommended(..)
-                | Turn::SetUnpaywallEmail(_)
-                | Turn::SetKey(..)
-                | Turn::OpenSettingsFile
-                | Turn::ResetSettings
-                | Turn::ClearHistory
-                | Turn::UndoReset(_)
+            Turn::ChangeSettings(_) | Turn::OpenSettingsFile | Turn::UndoReset(_)
         );
         let presentation = self.presentation.get();
         if !choosing_library
@@ -767,7 +738,7 @@ impl Picker {
                     let accepted = copied || current && grant.plan.action == DeliveryAction::SendToEditor;
                     if accepted || sent {
                         // The tray's recent citations and the Library's lists follow the delivery.
-                        picker.enqueue(Input::ReadSettings);
+                        picker.enqueue(Input::Ask(Turn::ReadSettings));
                         let _ = picker.search.activate_action("app.cited-changed", None);
                     }
                     let mut receipt_presentation = presentation;
@@ -870,16 +841,14 @@ impl Picker {
                                     picker.hide();
                                     window.set_visible(false);
                                 }
-                                picker.stream.set(Some(stream));
-                                picker.next();
+                                picker.resume_turns(stream);
                             }
                             Ok((stream, Err(error))) if error.kind() == io::ErrorKind::InvalidInput => {
                                 if same_presentation {
                                     picker.receipt.show(&error.to_string(), false);
                                     picker.search_changed();
                                 }
-                                picker.stream.set(Some(stream));
-                                picker.next();
+                                picker.resume_turns(stream);
                             }
                             _ => picker.connection_lost(false),
                         }
@@ -922,8 +891,7 @@ impl Picker {
                             }
                         }
                         if let Some(stream) = stream {
-                            picker.stream.set(Some(stream));
-                            picker.next();
+                            picker.resume_turns(stream);
                         } else {
                             picker.connection_lost(false);
                         }
@@ -938,8 +906,7 @@ impl Picker {
                     }
                 }
                 Ok(Reply::ChangesResynced) => {
-                    picker.stream.set(Some(stream));
-                    picker.next();
+                    picker.resume_turns(stream);
                 }
                 Ok(Reply::Settings(saved)) => {
                     if updating_unpaywall_email && let Some(view) = picker.settings.get() {
@@ -949,23 +916,20 @@ impl Picker {
                     if clearing_history {
                         let _ = picker.search.activate_action("app.cited-changed", None);
                     }
-                    picker.stream.set(Some(stream));
-                    picker.next();
+                    picker.resume_turns(stream);
                 }
                 Ok(Reply::Recent(citation)) => {
                     let content = citation_content(&citation.text, citation.html.as_deref(), citation.rtf.as_deref());
                     if picker.search.clipboard().set_content(Some(&content)).is_err() {
                         picker.receipt.show(&word("picker-native-request-failed"), false);
                     }
-                    picker.stream.set(Some(stream));
-                    picker.next();
+                    picker.resume_turns(stream);
                 }
                 Ok(Reply::SettingsFile(file)) => {
                     if let Some(view) = picker.settings.get() {
                         view.open_file(&file);
                     }
-                    picker.stream.set(Some(stream));
-                    picker.next();
+                    picker.resume_turns(stream);
                 }
                 Ok(Reply::Opened(opened, saved)) => {
                     picker.opened(opened, saved, summoning, choosing_library, false, stream);
@@ -1000,8 +964,7 @@ impl Picker {
                 }
                 Ok(Reply::Practice(result)) => {
                     if !picker.practice.get() {
-                        picker.stream.set(Some(stream));
-                        picker.next();
+                        picker.resume_turns(stream);
                         return;
                     }
                     if result.state.query_set && picker.search_revision.get() == submitted_revision {
@@ -1060,8 +1023,7 @@ impl Picker {
                     }) {
                         picker.open_editor(index, Some(&forms));
                     }
-                    picker.stream.set(Some(stream));
-                    picker.next();
+                    picker.resume_turns(stream);
                 }
                 Ok(Reply::FormatMenu(generation, request, result)) => {
                     if picker.presentation.get() == presentation && picker.search_revision.get() == submitted_revision {
@@ -1076,8 +1038,7 @@ impl Picker {
                             ),
                         );
                     }
-                    picker.stream.set(Some(stream));
-                    picker.next();
+                    picker.resume_turns(stream);
                 }
                 Ok(Reply::FormatPreview(generation, request, result)) => {
                     if picker.presentation.get() == presentation && picker.search_revision.get() == submitted_revision {
@@ -1085,8 +1046,7 @@ impl Picker {
                             .format
                             .show_preview(generation, &request, format::Sample::from_result(result));
                     }
-                    picker.stream.set(Some(stream));
-                    picker.next();
+                    picker.resume_turns(stream);
                 }
                 Ok(Reply::Diagnostics(text)) => {
                     if let Some(settings) = picker.settings.get().filter(|settings| settings.is_visible()) {
@@ -1111,8 +1071,7 @@ impl Picker {
                         }),
                         copied,
                     );
-                    picker.stream.set(Some(stream));
-                    picker.next();
+                    picker.resume_turns(stream);
                 }
                 Ok(Reply::Peek(request, result)) => {
                     let current = picker.presentation.get() == presentation
@@ -1127,8 +1086,7 @@ impl Picker {
                     if current && !result.pending {
                         picker.show_peek_text(&result);
                     }
-                    picker.stream.set(Some(stream));
-                    picker.next();
+                    picker.resume_turns(stream);
                 }
                 Ok(Reply::WhyFormat(request, result)) => {
                     if picker.presentation.get() == presentation && picker.search_revision.get() == submitted_revision {
@@ -1143,12 +1101,11 @@ impl Picker {
                             glib::clone!(
                                 #[weak]
                                 picker,
-                                move |request| picker.enqueue(Input::ChangeFormat(request))
+                                move |request| picker.enqueue(Input::Ask(Turn::ChangeFormat(request)))
                             ),
                         );
                     }
-                    picker.stream.set(Some(stream));
-                    picker.next();
+                    picker.resume_turns(stream);
                 }
                 Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
                     picker.stream.set(Some(stream));
@@ -1167,7 +1124,10 @@ impl Picker {
                             notify("delivery", &error.to_string());
                         }
                         if picker.presentation.get() == presentation {
-                            picker.pending.borrow_mut().push_front(Input::Recover(String::new()));
+                            picker
+                                .pending
+                                .borrow_mut()
+                                .push_front(Input::Ask(Turn::Recover(String::new())));
                         }
                         picker.next();
                         return;
@@ -1181,7 +1141,7 @@ impl Picker {
                         picker
                             .pending
                             .borrow_mut()
-                            .push_front(Input::Recover(error.to_string()));
+                            .push_front(Input::Ask(Turn::Recover(error.to_string())));
                         picker.next();
                         return;
                     }
@@ -1193,7 +1153,7 @@ impl Picker {
                         }
                     } else if copying_recent {
                         notify("copy-recent", &error.to_string());
-                        picker.enqueue(Input::ReadSettings);
+                        picker.enqueue(Input::Ask(Turn::ReadSettings));
                     } else if reading_settings {
                         if discovering && picker.offering_sources.replace(false) {
                             picker.show_library_problem(&error.to_string());

@@ -22,8 +22,6 @@ enum MacLayout {
     /// A hovered row's fill, and a Settings row's brief flash when search reveals it.
     static let hoverOpacity = 0.06
     static let flashOpacity = 0.15
-    /// A pill's padding around its words: count and change badges.
-    static let pillInset = CGSize(width: DesignTokens.gapTight, height: 0)
     /// Settings' sidebar may widen this far past its token width.
     static let settingsSidebarMax: CGFloat = 280
     /// A free-text field or progress bar in a Settings row's trailing column.
