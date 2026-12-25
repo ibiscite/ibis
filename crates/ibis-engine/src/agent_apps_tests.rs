@@ -14,7 +14,7 @@ pub(super) fn before_final_check() {
 
 #[test]
 fn agent_full_path_clients_without_a_command_are_blocked_without_writing() {
-    for id in ["claude-desktop", "lm-studio"] {
+    for id in ["claude-desktop", "antigravity", "devin", "lm-studio", "cline"] {
         for existing in [None, Some(COMMAND), Some("/missing/ibis")] {
             let home = AgentHome::new().unwrap();
             let path = absolute_settings(&home, id, existing.unwrap_or("other"));
@@ -268,6 +268,87 @@ fn an_entry_with_settings_of_its_own_is_never_removed() {
     assert_eq!(fs::read_to_string(&path).unwrap(), text);
 }
 
+/// Google moved people from Gemini CLI to Antigravity, whose settings live in
+/// the same folder: having one must not show the other.
+#[test]
+fn antigravity_and_gemini_are_told_apart() {
+    let home = AgentHome::new().unwrap();
+    let found = || {
+        list(&home)
+            .into_iter()
+            .filter(|app| app.found)
+            .map(|app| app.id)
+            .collect::<Vec<_>>()
+    };
+    fs::create_dir_all(home.root.join(".gemini/config")).unwrap();
+    assert_eq!(found(), ["antigravity"]);
+    fs::write(home.root.join(".gemini/settings.json"), "{}").unwrap();
+    assert_eq!(found(), ["gemini", "antigravity"]);
+}
+
+#[test]
+fn a_packaged_claude_desktop_is_set_up_in_the_file_it_reads() {
+    let mut home = AgentHome::new().unwrap();
+    known_command(&mut home);
+    let usual = desktop(&home);
+    fs::write(&usual, "{}").unwrap();
+    let private = home
+        .packages
+        .clone()
+        .unwrap()
+        .join("Claude_invented/LocalCache/Roaming/Claude");
+    fs::create_dir_all(&private).unwrap();
+    // Until the app writes its own copy, it reads the usual file.
+    assert_eq!(home.claude_desktop(), Some(usual.clone()));
+    let own = private.join("claude_desktop_config.json");
+    fs::write(&own, "{\"theme\":\"dark\"}").unwrap();
+    let result = changes(&home, "setup", &["claude-desktop"], false);
+    assert_eq!(outcome(&result, "claude-desktop"), "connected");
+    assert_eq!(fs::read_to_string(&usual).unwrap(), "{}");
+    let written: Value = serde_json::from_str(&fs::read_to_string(&own).unwrap()).unwrap();
+    assert_eq!(written["theme"], "dark");
+    assert!(ours(&written["mcpServers"]["ibis"]));
+
+    // A package left behind without a copy changes nothing; one with a copy
+    // leaves no way to tell which is read, so neither is touched.
+    let old = home
+        .packages
+        .clone()
+        .unwrap()
+        .join("Claude_earlier/LocalCache/Roaming/Claude");
+    fs::create_dir_all(&old).unwrap();
+    assert_eq!(home.claude_desktop(), Some(own.clone()));
+    let before = fs::read_to_string(&own).unwrap();
+    fs::write(old.join("claude_desktop_config.json"), "{}").unwrap();
+    assert_eq!(home.claude_desktop(), None);
+    let result = changes(&home, "setup", &["claude-desktop"], false);
+    assert_eq!(outcome(&result, "claude-desktop"), "blocked");
+    assert_eq!(fs::read_to_string(&own).unwrap(), before);
+    assert_eq!(fs::read_to_string(&usual).unwrap(), "{}");
+}
+
+#[test]
+fn a_settings_file_that_names_something_twice_is_left_alone() {
+    for text in [
+        r#"{"mcpServers":{"lamp":{"command":"lamp"}},"mcpServers":{}}"#,
+        r#"{"mcpServers":{"lamp":{"command":"lamp"},"lamp":{"command":"kite"}}}"#,
+        r#"{"theme":"dark","theme":"light"}"#,
+    ] {
+        let mut home = AgentHome::new().unwrap();
+        known_command(&mut home);
+        let file = desktop(&home);
+        fs::write(&file, text).unwrap();
+        let result = changes(&home, "setup", &["claude-desktop"], false);
+        assert_eq!(outcome(&result, "claude-desktop"), "blocked");
+        assert_eq!(fs::read_to_string(&file).unwrap(), text);
+        assert!(
+            json_edited(text, "mcpServers", None, Some("{}".into()))
+                .unwrap_err()
+                .contains("twice")
+        );
+    }
+}
+
 #[test]
 fn every_supported_app_is_listed_found_first_with_a_replacement_diff() {
     let home = AgentHome::new().unwrap();
@@ -476,7 +557,7 @@ fn vs_code_gets_the_copilot_file_with_every_tool() {
 fn zed_connects_and_disconnects_inside_its_commented_settings() {
     let mut home = AgentHome::new().unwrap();
     known_command(&mut home);
-    let dir = home.zed().unwrap();
+    let dir = home.dot_config("zed").unwrap();
     fs::create_dir_all(&dir).unwrap();
     let config = dir.join("settings.json");
     let other = r#""other": {"url": "https://example.invalid/mcp"}"#;

@@ -62,7 +62,7 @@ struct Client {
     found: fn(&Home) -> bool,
 }
 
-const CLIENTS: [Client; 10] = [
+const CLIENTS: [Client; 11] = [
     Client {
         id: "claude-code",
         name: "Claude Code",
@@ -96,16 +96,15 @@ const CLIENTS: [Client; 10] = [
         id: "claude-desktop",
         name: "Claude Desktop",
         store: Store::Json {
-            file: |home| {
-                home.app_config("Claude")
-                    .map(|dir| dir.join("claude_desktop_config.json"))
-            },
+            file: Home::claude_desktop,
             key: "mcpServers",
             typed: false,
             every_tool: false,
             absolute: true,
         },
-        found: |home| home.app_config("Claude").is_some_and(|dir| dir.is_dir()),
+        found: |home| {
+            home.app_config("Claude").is_some_and(|dir| dir.is_dir()) || home.packaged_claude().next().is_some()
+        },
     },
     // The ChatGPT desktop app, the Codex command and its IDE extension share
     // one config.toml, so one entry serves them all.
@@ -159,19 +158,39 @@ const CLIENTS: [Client; 10] = [
             every_tool: false,
             absolute: false,
         },
-        found: |home| home.root.join(".gemini").is_dir(),
+        // Antigravity keeps its settings in the same folder.
+        found: |home| home.on_path("gemini") || home.root.join(".gemini/settings.json").is_file(),
     },
+    // The app, its editor extensions and the `agy` command share one file.
     Client {
-        id: "windsurf",
-        name: "Windsurf",
+        id: "antigravity",
+        name: "Google Antigravity",
         store: Store::Json {
-            file: |home| Some(home.root.join(".codeium").join("windsurf").join("mcp_config.json")),
+            file: |home| Some(home.root.join(".gemini/config/mcp_config.json")),
             key: "mcpServers",
             typed: false,
             every_tool: false,
-            absolute: false,
+            absolute: true,
         },
-        found: |home| home.root.join(".codeium").join("windsurf").is_dir(),
+        found: |home| {
+            home.on_path("agy")
+                || [".gemini/config", ".gemini/antigravity", ".gemini/antigravity-cli"]
+                    .iter()
+                    .any(|dir| home.root.join(dir).is_dir())
+        },
+    },
+    // Windsurf's new name. The app and the `devin` command share one file.
+    Client {
+        id: "devin",
+        name: "Devin Desktop",
+        store: Store::Json {
+            file: |home| home.dot_config("devin").map(|dir| dir.join("mcp_config.json")),
+            key: "mcpServers",
+            typed: false,
+            every_tool: false,
+            absolute: true,
+        },
+        found: |home| home.on_path("devin") || home.dot_config("devin").is_some_and(|dir| dir.is_dir()),
     },
     Client {
         id: "lm-studio",
@@ -189,25 +208,26 @@ const CLIENTS: [Client; 10] = [
         id: "zed",
         name: "Zed",
         store: Store::Json {
-            file: |home| home.zed().map(|dir| dir.join("settings.json")),
+            file: |home| home.dot_config("zed").map(|dir| dir.join("settings.json")),
             key: "context_servers",
             typed: false,
             every_tool: false,
             absolute: true,
         },
-        found: |home| home.zed().is_some_and(|dir| dir.is_dir()),
+        found: |home| home.dot_config("zed").is_some_and(|dir| dir.is_dir()),
     },
+    // Its editor extensions and the `cline` command share one file.
     Client {
         id: "cline",
-        name: "Cline for VS Code",
+        name: "Cline",
         store: Store::Json {
-            file: |home| home.cline().map(|dir| dir.join("cline_mcp_settings.json")),
+            file: |home| Some(home.root.join(".cline/data/settings/cline_mcp_settings.json")),
             key: "mcpServers",
             typed: false,
             every_tool: false,
             absolute: true,
         },
-        found: |home| home.cline().is_some_and(|dir| dir.is_dir()),
+        found: |home| home.on_path("cline") || home.root.join(".cline").is_dir(),
     },
 ];
 
@@ -216,6 +236,8 @@ pub struct Home {
     pub root: PathBuf,
     /// macOS Application Support, Windows Roaming AppData or Linux XDG config.
     pub config: Option<PathBuf>,
+    /// Where Windows keeps packaged apps' private files.
+    pub packages: Option<PathBuf>,
     pub path: Vec<PathBuf>,
     pub program_dirs: Vec<PathBuf>,
     pub locks: Option<PathBuf>,
@@ -253,6 +275,7 @@ impl Home {
         let mut home = Self {
             root,
             config,
+            packages: absolute_env_path("LOCALAPPDATA").map(|dir| dir.join("Packages")),
             path: std::env::var_os("PATH")
                 .map(|path| std::env::split_paths(&path).collect())
                 .unwrap_or_default(),
@@ -281,19 +304,42 @@ impl Home {
         self.config.as_ref().map(|dir| dir.join(app))
     }
 
-    fn zed(&self) -> Option<PathBuf> {
-        if cfg!(windows) {
-            self.app_config("Zed")
-        } else if cfg!(target_os = "macos") {
-            Some(self.root.join(".config/zed"))
+    /// The folder of an app that uses `~/.config` on the Mac too. Windows
+    /// ignores the case of its name.
+    fn dot_config(&self, app: &str) -> Option<PathBuf> {
+        if cfg!(target_os = "macos") {
+            Some(self.root.join(".config").join(app))
         } else {
-            self.app_config("zed")
+            self.app_config(app)
         }
     }
 
-    fn cline(&self) -> Option<PathBuf> {
-        self.app_config("Code")
-            .map(|dir| dir.join("User/globalStorage/saoudrizwan.claude-dev/settings"))
+    /// Claude Desktop's settings file. Windows keeps a packaged app's own copy
+    /// of a file it has written, and that app then never reads the usual one.
+    /// Several packages with a copy give none: only one of them is in use.
+    fn claude_desktop(&self) -> Option<PathBuf> {
+        const FILE: &str = "claude_desktop_config.json";
+        let mut own = self
+            .packaged_claude()
+            .map(|dir| dir.join(FILE))
+            .filter(|path| path.exists());
+        match (own.next(), own.next()) {
+            (Some(_), Some(_)) => None,
+            (Some(path), None) => Some(path),
+            (None, _) => self.app_config("Claude").map(|dir| dir.join(FILE)),
+        }
+    }
+
+    /// The private settings folders of Claude Desktop's Windows packages.
+    fn packaged_claude(&self) -> impl Iterator<Item = PathBuf> {
+        let packages = self.packages.as_ref().and_then(|dir| fs::read_dir(dir).ok());
+        packages
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with("Claude_"))
+            .map(|entry| entry.path().join("LocalCache/Roaming/Claude"))
+            .filter(|dir| dir.is_dir())
     }
 
     fn codex(&self) -> PathBuf {
@@ -569,7 +615,7 @@ fn state(client: &Client, home: &Home) -> Found {
     let servers = match client.store {
         Store::Json { file, key, .. } => {
             let Some(path) = file(home) else {
-                return Found::Blocked("its settings folder is unknown here".into());
+                return Found::Blocked("Ibis can't tell which settings file it reads".into());
             };
             match read_file(&path) {
                 Err(reason) => return Found::Blocked(reason),
@@ -579,13 +625,9 @@ fn state(client: &Client, home: &Home) -> Found {
                     Ok(servers) => servers,
                     Err(reason) => return Found::Blocked(reason),
                 },
-                Ok(Some(text)) => match serde_json::from_str::<Value>(&text) {
-                    Ok(Value::Object(object)) => match object.get(key) {
-                        None => return Found::Missing,
-                        Some(Value::Object(servers)) => Value::Object(servers.clone()),
-                        Some(_) => return Found::Blocked(format!("its \"{key}\" setting is not an object")),
-                    },
-                    _ => return Found::Blocked("its settings file is not plain JSON (it may hold comments)".into()),
+                Ok(Some(text)) => match json_settings(&text, key) {
+                    Ok((_, servers)) => json!(servers),
+                    Err(reason) => return Found::Blocked(reason),
                 },
             }
         }
@@ -925,7 +967,7 @@ fn preview(client: &Client, home: &Home) -> String {
                 path.display(),
                 wanted(client, home)
             ),
-            None => "its settings folder is unknown here".into(),
+            None => "Ibis can't tell which settings file it reads".into(),
         },
         Store::Toml { file } => format!("in {}:\n{}", file(home).display(), toml_text(&command, &args)),
         Store::Program { program, add, .. } => {
@@ -942,7 +984,7 @@ fn preview(client: &Client, home: &Home) -> String {
 fn removal(client: &Client, home: &Home) -> String {
     match client.store {
         Store::Json { file, key, .. } => file(home).map_or_else(
-            || "its settings folder is unknown here".into(),
+            || "Ibis can't tell which settings file it reads".into(),
             |path| format!("from {}, under \"{key}\": \"ibis\"", path.display()),
         ),
         Store::Toml { file } => format!("from {}: [mcp_servers.ibis]", file(home).display()),
@@ -1377,7 +1419,7 @@ impl AgentApp {
         }
         let done = match client.store {
             Store::Json { file, key, .. } => file(home)
-                .ok_or_else(|| "its settings folder is unknown here".to_owned())
+                .ok_or_else(|| "Ibis can't tell which settings file it reads".to_owned())
                 .and_then(|path| edit_json(home, &path, key, planned.entry(), Some(wanted)))
                 .map_err(Failure::from),
             Store::Toml { file } => edit_toml(
@@ -1442,7 +1484,7 @@ impl AgentApp {
         }
         let done = match client.store {
             Store::Json { file, key, .. } => file(home)
-                .ok_or_else(|| "its settings folder is unknown here".to_owned())
+                .ok_or_else(|| "Ibis can't tell which settings file it reads".to_owned())
                 .and_then(|path| edit_json(home, &path, key, planned.entry(), None))
                 .map_err(Failure::from),
             Store::Toml { file } => edit_toml(home, &file(home), planned.entry(), None).map_err(Failure::from),
@@ -1675,18 +1717,62 @@ fn edit_toml(
     })
 }
 
+/// A JSON object's fields as they are written.
+type Fields = IndexMap<String, Box<RawValue>>;
+
+/// A settings file's own fields, and the servers it holds under `key`. A name
+/// that is there twice is refused, since saving would lose one of the two.
+fn json_settings(text: &str, key: &str) -> Result<(Fields, Fields), String> {
+    const PLAIN: &str = "its settings file is not plain JSON (it may hold comments)";
+    if text.trim().is_empty() {
+        return Ok((Fields::new(), Fields::new()));
+    }
+    let top = json_fields(text, || PLAIN.to_owned())?;
+    let servers = match top.get(key) {
+        Some(raw) => json_fields(raw.get(), || format!("its \"{key}\" setting is not an object"))?,
+        None => Fields::new(),
+    };
+    Ok((top, servers))
+}
+
+fn json_fields(text: &str, unreadable: impl FnOnce() -> String) -> Result<Fields, String> {
+    /// Every field in order, a repeated name included.
+    struct Written(Vec<(String, Box<RawValue>)>);
+    impl<'de> serde::Deserialize<'de> for Written {
+        fn deserialize<D: serde::Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
+            struct Visit;
+            impl<'de> serde::de::Visitor<'de> for Visit {
+                type Value = Written;
+                fn expecting(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    out.write_str("an object")
+                }
+                fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Written, A::Error> {
+                    let mut fields = Vec::new();
+                    while let Some(field) = map.next_entry()? {
+                        fields.push(field);
+                    }
+                    Ok(Written(fields))
+                }
+            }
+            input.deserialize_map(Visit)
+        }
+    }
+    let Written(written) = serde_json::from_str(text).map_err(|_| unreadable())?;
+    let mut fields = Fields::new();
+    for (name, value) in written {
+        if fields.contains_key(&name) {
+            return Err(format!(
+                "its settings file has \"{name}\" twice, so Ibis leaves it alone"
+            ));
+        }
+        fields.insert(name, value);
+    }
+    Ok(fields)
+}
+
 /// The JSON file's text with `entry` under `key` as `ibis`, or without it.
 fn json_edited(text: &str, key: &str, expected: Option<&Value>, entry: Option<String>) -> Result<String, String> {
-    let mut top: IndexMap<String, Box<RawValue>> = if text.trim().is_empty() {
-        IndexMap::new()
-    } else {
-        serde_json::from_str(text)
-            .map_err(|_| "its settings file is not plain JSON (it may hold comments)".to_owned())?
-    };
-    let mut servers: IndexMap<String, Box<RawValue>> = match top.get(key) {
-        Some(raw) => serde_json::from_str(raw.get()).map_err(|_| format!("its \"{key}\" setting is not an object"))?,
-        None => IndexMap::new(),
-    };
+    let (mut top, mut servers) = json_settings(text, key)?;
     // Another writer may have saved between observing the plan and opening the file.
     let current = servers
         .get(COMMAND)
