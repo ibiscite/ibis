@@ -214,7 +214,8 @@ pub(crate) fn change_set(
     confirm: Fingerprint,
 ) -> ChangeSet {
     let mut entries = Vec::new();
-    if let (Ok(old), Ok(new)) = (BibFile::read(before), BibFile::read(after)) {
+    // An addition also goes into a file with damaged entries.
+    if let (Ok(old), Ok(new)) = (BibFile::for_adding(before), BibFile::for_adding(after)) {
         let index: BTreeMap<String, usize> = old
             .entries()
             .iter()

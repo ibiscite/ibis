@@ -15509,6 +15509,16 @@
                 "type": "string"
               },
               {
+                "const": "not-closed",
+                "description": "Something in the file is never closed, so nothing after it is safe.",
+                "type": "string"
+              },
+              {
+                "const": "same-unread",
+                "description": "An entry that can't be read looks like the reference to add.",
+                "type": "string"
+              },
+              {
                 "const": "lookup-off",
                 "description": "An identifier alone, which could not be looked up because Online actions are off.",
                 "type": "string"
@@ -42558,6 +42568,16 @@
                   "zotero-authorization",
                   "zotero-write"
                 ],
+                "type": "string"
+              },
+              {
+                "const": "not-closed",
+                "description": "Something in the file is never closed, so nothing after it is safe.",
+                "type": "string"
+              },
+              {
+                "const": "same-unread",
+                "description": "An entry that can't be read looks like the reference to add.",
                 "type": "string"
               },
               {

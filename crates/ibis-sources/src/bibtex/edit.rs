@@ -1,18 +1,21 @@
 //! Changes to a `.bib` file's text that keep every byte outside what they
 //! change. Only a file the key scan reads completely is
 //! edited: a damaged entry could be anything, including the key a new entry
-//! would take.
+//! would take. An entry may still be added after damaged ones that are closed,
+//! under a key none of them holds.
 
 use std::ops::Range;
 
 use super::lexer::{Part, field_spans, split_blocks};
-use super::project::{KeyScan, scan};
+use super::project::{KeyScan, LINKS, key_is_delimited, scan};
 
 /// Why a file or an entry cannot be edited.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EditProblem {
     /// Some entry could not be read, or the file is past a read limit.
     Damaged,
+    /// What starts on this line is never closed, so nothing after it is safe.
+    NotClosed(usize),
     NotFound,
     /// Two entries have this key, perhaps in different letter case.
     Repeated,
@@ -25,6 +28,11 @@ pub struct BibFile<'a> {
     text: &'a str,
     scan: KeyScan,
     entries: Vec<Entry<'a>>,
+    /// Where each part that could not be read starts, and its text.
+    unread: Vec<(usize, &'a str)>,
+    /// Text that may hold a key beside those read: BibTeX reads an entry inside
+    /// `@string`, `@preamble` and `@comment`, and a macro may give an alias.
+    held: Vec<&'a str>,
 }
 
 /// One entry and where each of its parts is written in the file.
@@ -45,10 +53,43 @@ struct Field<'a> {
     parts: Vec<Part<'a>>,
 }
 
+/// Whether `key` stands in `text` in some letter case, not within a longer word.
+fn names(text: &str, key: &str) -> bool {
+    let (text, key) = (text.to_lowercase(), key.to_lowercase());
+    text.match_indices(&key).any(|(at, _)| {
+        let before = text[..at].chars().next_back();
+        let after = text[at + key.len()..].chars().next();
+        !before.into_iter().chain(after).any(char::is_alphanumeric)
+    })
+}
+
 impl<'a> BibFile<'a> {
     pub fn read(text: &'a str) -> Result<Self, EditProblem> {
         let scan = scan(text);
         if !scan.complete() {
+            return Err(EditProblem::Damaged);
+        }
+        Self::of(text, scan)
+    }
+
+    /// The file for adding entries at its end, which leaves every byte in it as
+    /// it is. An entry that can't be read is no hindrance while it is closed:
+    /// [`Self::unread`] has it, and no key it may hold is given out.
+    pub fn for_adding(text: &'a str) -> Result<Self, EditProblem> {
+        let scan = scan(text);
+        if let Some(line) = scan.open {
+            return Err(EditProblem::NotClosed(line));
+        }
+        if scan.limited || scan.full {
+            return Err(EditProblem::Damaged);
+        }
+        Self::of(text, scan)
+    }
+
+    fn of(text: &'a str, scan: KeyScan) -> Result<Self, EditProblem> {
+        // UTF-16 without its mark: each of its bytes passes for UTF-8, and text
+        // written in UTF-8 would not belong.
+        if text.contains('\0') {
             return Err(EditProblem::Damaged);
         }
         let (blocks, limited) = split_blocks(text);
@@ -56,13 +97,24 @@ impl<'a> BibFile<'a> {
             return Err(EditProblem::Damaged);
         }
         let mut entries = Vec::new();
-        for block in blocks
-            .iter()
-            .filter(|block| !matches!(block.kind.as_str(), "comment" | "preamble" | "string"))
-        {
+        let mut unread = Vec::new();
+        let mut held = Vec::new();
+        let (mut end, mut end_line) = (0, 1);
+        for block in &blocks {
             let start = block.text.as_ptr() as usize - text.as_ptr() as usize;
+            unread.extend(Some((end_line, &text[end..start])).filter(|(_, gap)| gap.contains('@')));
+            end = start + block.text.len();
+            end_line = block.line + block.text.matches('\n').count();
+            if matches!(block.kind.as_str(), "comment" | "preamble" | "string") {
+                held.push(block.text);
+                continue;
+            }
             let body = block.body.as_ptr() as usize - text.as_ptr() as usize;
-            let (key, fields) = field_spans(block.body).ok_or(EditProblem::Damaged)?;
+            let read = field_spans(block.body).filter(|_| !block.kind.contains('}') && key_is_delimited(block));
+            let Some((key, fields)) = read else {
+                unread.push((block.line, block.text));
+                continue;
+            };
             let shift = |range: Range<usize>| range.start + body..range.end + body;
             entries.push(Entry {
                 text,
@@ -81,13 +133,55 @@ impl<'a> BibFile<'a> {
                     .collect(),
             });
         }
-        Ok(Self { text, scan, entries })
+        unread.extend(Some((end_line, &text[end..])).filter(|(_, gap)| gap.contains('@')));
+        for entry in &entries {
+            held.extend(entry.written("ids"));
+        }
+        Ok(Self {
+            text,
+            scan,
+            entries,
+            unread,
+            held,
+        })
+    }
+
+    /// The parts that could not be read, each with the line it starts on.
+    pub fn unread(&self) -> &[(usize, &'a str)] {
+        &self.unread
     }
 
     /// Whether a new entry may not take `key`: an entry, `ids` alias or
-    /// commented entry already uses it in some letter case.
+    /// commented entry already uses it in some letter case, or it stands in
+    /// text that may hold an entry.
     pub fn key_taken(&self, key: &str) -> bool {
-        self.scan.taken(key)
+        let unread = self.unread.iter().map(|(_, text)| *text);
+        self.scan.taken(key) || unread.chain(self.held.iter().copied()).any(|text| names(text, key))
+    }
+
+    /// Whether `key` names nothing here yet: it is not taken, and no entry
+    /// takes details from an entry under it that is missing.
+    pub fn key_unused(&self, key: &str) -> bool {
+        let linked = |entry: &Entry<'a>| {
+            LINKS
+                .iter()
+                .any(|name| entry.written(name).is_some_and(|value| names(value, key)))
+        };
+        !self.key_taken(key) && !self.entries.iter().any(linked)
+    }
+
+    /// Whether `after` is this file with entries under `keys` added at its end
+    /// and nothing else changed, as it reads now.
+    pub fn only_gains(&self, after: &str, keys: &[&str]) -> bool {
+        let Ok(new) = BibFile::for_adding(after) else {
+            return false;
+        };
+        let (old, added) = new.entries.split_at(self.entries.len().min(new.entries.len()));
+        after.starts_with(self.text)
+            && old.len() == self.entries.len()
+            && old.iter().zip(&self.entries).all(|(new, old)| new.text() == old.text())
+            && added.iter().map(|entry| entry.key.as_str()).eq(keys.iter().copied())
+            && new.unread.len() == self.unread.len()
     }
 
     /// Whether the file is written for biblatex: an entry type or field only
@@ -238,6 +332,17 @@ impl<'a> Entry<'a> {
     /// The 1-based line the entry starts on.
     pub fn line(&self) -> usize {
         self.text[..self.block.start].matches('\n').count() + 1
+    }
+
+    /// Where the entry stands in the file, in bytes.
+    pub fn place(&self) -> Range<usize> {
+        self.block.clone()
+    }
+
+    /// A field's value as written, delimiters included.
+    fn written(&self, name: &str) -> Option<&'a str> {
+        let field = self.fields.iter().find(|field| field.name == name)?;
+        Some(&self.text[field.value.clone()])
     }
 
     /// Each field's lowercased name and its value as written, delimiters included.
@@ -431,6 +536,74 @@ mod tests {
             BibFile::read("@article{broken, title={open\n").err(),
             Some(EditProblem::Damaged)
         );
+    }
+
+    #[test]
+    fn no_key_is_given_out_that_bibtex_may_find_elsewhere() {
+        for hidden in [
+            "@string{pub = {Press}\n@misc{Hidden2024, title={x}}\n}\n",
+            "@preamble{\"x\"\n@misc{Hidden2024, title={x}}\n}\n",
+            "@comment{@misc{Hidden2024, title={x} year={2001}}}\n",
+            "@comment{@comment{@misc{Hidden2024, title={x} year={2001}}}}\n",
+            "@string{names = {Hidden2024}}\n@misc{own, title={x}, ids = names}\n",
+        ] {
+            let file = BibFile::for_adding(hidden).unwrap_or_else(|problem| panic!("{hidden}: {problem:?}"));
+            assert!(file.key_taken("hidden2024"), "{hidden}");
+            assert!(!file.key_unused("Hidden2024"), "{hidden}");
+            assert!(file.key_unused("hidden202"), "{hidden}");
+        }
+        // An entry whose parent is missing would take over a new one's details.
+        for link in [
+            "crossref = {Hidden2024}",
+            "xdata = {other, Hidden2024}",
+            "xref = \"Hidden2024\"",
+        ] {
+            let text = format!("@inbook{{own, title={{x}}, {link}}}\n");
+            let file = read(&text);
+            assert!(!file.key_unused("hidden2024"), "{link}");
+            assert!(!file.key_taken("hidden2024"), "{link}");
+        }
+    }
+
+    #[test]
+    fn an_entry_is_added_after_damaged_ones_that_are_closed() {
+        let comma = "@article{Lost2020,\n  title = {Lost comma}\n  author = {Fen, Rui}\n}\n";
+        for damage in [
+            comma,
+            "@my-type{Lost2020, title={Odd kind}}\n",
+            "@misc{Lost2020 title={No comma after the key}}\n",
+            "@misc{own, ids = names # {x}}\n% Lost2020 @ home\n",
+        ] {
+            let text = format!("{FILE}{damage}@misc{{Morgan2025, title={{A key twice}}}}");
+            assert!(BibFile::read(&text).is_err() || damage.contains("ids"), "{damage}");
+            let file = BibFile::for_adding(&text).unwrap();
+            assert!(file.key_taken("lost2020"), "{damage}");
+            assert!(!file.key_taken("fresh"));
+            let after = file.append("@misc{fresh, title={New}}");
+            assert!(after.starts_with(&text));
+            assert!(file.only_gains(&after, &["fresh"]));
+            assert!(!file.only_gains(&after, &["other"]));
+            assert!(!file.only_gains(&format!(" {after}"), &["fresh"]));
+        }
+        assert_eq!(BibFile::for_adding(comma).unwrap().unread()[0].0, 1);
+        // Closed, but too many to look at them all.
+        let many = "@my-type{k, title={x}}\n".repeat(40);
+        assert_eq!(BibFile::for_adding(&many).err(), Some(EditProblem::Damaged));
+        // UTF-16 without a byte order mark.
+        let wide: String = FILE.chars().flat_map(|letter| [letter, '\0']).collect();
+        assert_eq!(BibFile::for_adding(&wide).err(), Some(EditProblem::Damaged));
+        for (open, line) in [
+            (format!("{comma}@article{{broken, title={{open\n"), 5),
+            (format!("{comma}@article{{broken, title={{open\n\n{comma}"), 5),
+            (format!("{comma}@comment{{never closed\n"), 5),
+            (format!("{comma}@my-type{{k, title={{open\n"), 5),
+        ] {
+            assert_eq!(
+                BibFile::for_adding(&open).err(),
+                Some(EditProblem::NotClosed(line)),
+                "{open}"
+            );
+        }
     }
 
     #[test]

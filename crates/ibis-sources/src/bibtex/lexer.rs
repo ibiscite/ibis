@@ -302,7 +302,7 @@ fn find_closes(bytes: &[u8], headers: &mut [Header]) {
 /// `(`-delimited blocks a `)` inside braces or a top-level quoted string does
 /// not close the block.
 /// Complete blocks use this simple scan; recovery batches the same queries.
-fn find_close(bytes: &[u8], open: usize) -> Option<usize> {
+pub(super) fn find_close(bytes: &[u8], open: usize) -> Option<usize> {
     let paren = bytes[open] == b'(';
     let mut depth = 0usize;
     let mut in_quote = false;
