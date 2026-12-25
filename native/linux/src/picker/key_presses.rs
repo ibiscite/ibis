@@ -135,6 +135,12 @@ impl Picker {
             glib::Propagation::Proceed,
             move |_, key, code, modifiers| {
                 let modifiers = modifiers & gtk::accelerator_get_default_mod_mask();
+                let back =
+                    matches!(key, gdk::Key::ISO_Left_Tab | gdk::Key::Tab) && modifiers == gdk::ModifierType::SHIFT_MASK;
+                // GTK stops at the results, which take no focus.
+                if back && picker.details_button.has_focus() {
+                    return picker.search.grab_focus_without_selecting().into();
+                }
                 if picker.peek_pane.is_mapped() {
                     let pane = &picker.peek_pane;
                     let inside = pane.has_focus() || pane.focus_child().is_some();
@@ -147,9 +153,10 @@ impl Picker {
                                 .into();
                         }
                     }
-                    if matches!(key, gdk::Key::ISO_Left_Tab | gdk::Key::Tab)
-                        && modifiers == gdk::ModifierType::SHIFT_MASK
-                    {
+                    if back {
+                        if picker.commands.has_focus() && pane.child_focus(gtk::DirectionType::TabBackward) {
+                            return glib::Propagation::Stop;
+                        }
                         if inside {
                             return (pane.child_focus(gtk::DirectionType::TabBackward)
                                 || picker.format.button.grab_focus()
