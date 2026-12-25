@@ -1162,8 +1162,10 @@ class LibraryPage:
             raise AssertionError(f"the list did not show {' '.join((title, *details))}, but {shown}, with {searched} in Search") from None
 
     def gone(self, title):
-        wait(lambda: (rows := self.rows()) and not any(row.startswith(f"{title}\n") for row in rows),
-             f"the list was empty or still showed {title}")
+        # A list with no rows has loaded once its page says that nothing matches.
+        wait(lambda: ((rows := self.rows()) or self.shown(say("home-local-no-matches")))
+             and not any(row.startswith(f"{title}\n") for row in rows),
+             f"the list had not loaded or still showed {title}")
 
     def choose(self, *titles):
         for title in titles:

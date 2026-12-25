@@ -879,10 +879,12 @@ impl Home {
     }
 
     fn run_in(self: &Rc<Self>, work: HomeWork, destination: HomeSection) {
-        if self.model.borrow().is_none() || self.after_reading(|| {
-            let work = work.clone();
-            Box::new(move |home| home.run_in(work.clone(), destination))
-        }) {
+        if self.model.borrow().is_none()
+            || self.after_reading(|| {
+                let work = work.clone();
+                Box::new(move |home| home.run_in(work.clone(), destination))
+            })
+        {
             return;
         }
         self.reviewing.take();
@@ -1128,9 +1130,7 @@ impl Home {
                 (self.hooks.preview_reference)(item, file);
             }
         }
-        if !bibliography_items.is_empty()
-            && self.pending_document.borrow().is_none()
-        {
+        if !bibliography_items.is_empty() && self.pending_document.borrow().is_none() {
             self.busy.set(false);
             self.review_bibliography(destination, bibliography_items);
         } else if let Some(offer) = fixes
@@ -1146,14 +1146,7 @@ impl Home {
     }
 
     /// GNOME lets only the focused app set the clipboard; this window is in front.
-    fn copy(
-        self: &Rc<Self>,
-        text: &str,
-        html: Option<&str>,
-        rtf: Option<&str>,
-        done: &str,
-        destination: HomeSection,
-    ) {
+    fn copy(self: &Rc<Self>, text: &str, html: Option<&str>, rtf: Option<&str>, done: &str, destination: HomeSection) {
         let content = crate::citation_content(text, html, rtf);
         if self.window.clipboard().set_content(Some(&content)).is_ok() {
             self.say(done, None);
@@ -1726,7 +1719,6 @@ impl Home {
         group.add(&row);
         group.upcast()
     }
-
 }
 
 #[cfg(test)]

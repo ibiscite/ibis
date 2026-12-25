@@ -129,11 +129,7 @@ pub(super) fn local_path(file: gio::File) -> Option<String> {
 
 impl Home {
     pub(super) fn library_root(self: &Rc<Self>) -> adw::OverlaySplitView {
-        self.library
-            .widgets
-            .get_or_init(|| self.library_widgets())
-            .root
-            .clone()
+        self.library.widgets.get_or_init(|| self.library_widgets()).root.clone()
     }
 
     /// Another library: nothing of the last one stays in the window or is acted on.
@@ -309,11 +305,11 @@ impl Home {
                             home.library.query.borrow_mut().selected = None;
                             view.query.selected = None;
                         }
-                        home.library
-                            .asked
-                            .replace(additions.and_then(|state| state.confirmation).map(|request| {
-                                (request.id, request.title, request.explanation)
-                            }));
+                        home.library.asked.replace(
+                            additions
+                                .and_then(|state| state.confirmation)
+                                .map(|request| (request.id, request.title, request.explanation)),
+                        );
                         if let Some(overview) = overview {
                             home.overview.replace(Some(overview));
                         }
@@ -683,10 +679,7 @@ impl Home {
             if let Some(decisions) = parts.next() {
                 decisions.set_visible(review.is_some());
             }
-            let spoken: Vec<_> = [line.title.as_str(), &line.detail]
-                .into_iter()
-                .chain(review)
-                .collect();
+            let spoken: Vec<_> = [line.title.as_str(), &line.detail].into_iter().chain(review).collect();
             item.set_accessible_label(&spoken.join("\n"));
         });
         factory
@@ -1160,7 +1153,12 @@ impl Home {
         w.add.set_tooltip_text(Some(&words.add_menu));
         name_button(&w.add, &words.add_menu);
         w.strip.insert_action_group("home", Some(&actions));
-        for (button, menu) in [(&w.show, &lists), (&w.filter, &filters), (&w.sort, &order), (&w.add, &add)] {
+        for (button, menu) in [
+            (&w.show, &lists),
+            (&w.filter, &filters),
+            (&w.sort, &order),
+            (&w.add, &add),
+        ] {
             refill(button, menu);
         }
     }
@@ -1215,7 +1213,13 @@ impl Home {
         } else {
             return w.empty.set_child(gtk::Widget::NONE);
         };
-        if w.empty.child().and_downcast::<gtk::Button>().and_then(|now| now.label()).as_deref() == Some(label) {
+        if w.empty
+            .child()
+            .and_downcast::<gtk::Button>()
+            .and_then(|now| now.label())
+            .as_deref()
+            == Some(label)
+        {
             return;
         }
         let next = button(label, false);
@@ -1236,7 +1240,11 @@ impl Home {
     }
 
     /// What can be done with `items`, the same in every menu.
-    fn reference_menu(self: &Rc<Self>, view: &HomeLibraryView, items: &[ItemRef]) -> (gio::Menu, gio::SimpleActionGroup) {
+    fn reference_menu(
+        self: &Rc<Self>,
+        view: &HomeLibraryView,
+        items: &[ItemRef],
+    ) -> (gio::Menu, gio::SimpleActionGroup) {
         let words = &view.words;
         let actions = gio::SimpleActionGroup::new();
         let (all, main, rest) = (gio::Menu::new(), gio::Menu::new(), gio::Menu::new());
@@ -1360,7 +1368,10 @@ impl Home {
             Pane::Check => &check,
             Pane::Review => &model.words.review_changes,
         });
-        let row = view.selected.as_ref().filter(|row| Some(&row.item) == selected.as_ref());
+        let row = view
+            .selected
+            .as_ref()
+            .filter(|row| Some(&row.item) == selected.as_ref());
         let drawn = match (pane, row) {
             (Pane::Details, Some(row)) => serde_json::to_string(row).ok(),
             // The last reference's details stay until the next one's are here.
