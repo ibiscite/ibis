@@ -10210,6 +10210,11 @@
             },
             "type": "array"
           },
+          "not_checked": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
           "unresolved_citations": {
             "format": "uint",
             "minimum": 0,
@@ -10218,6 +10223,7 @@
         },
         "required": [
           "checks",
+          "not_checked",
           "unresolved_citations"
         ],
         "title": "OpenAccessResult",
@@ -39669,6 +39675,11 @@
                 },
                 "type": "array"
               },
+              "not_checked": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
               "unresolved_citations": {
                 "format": "uint",
                 "minimum": 0,
@@ -39677,6 +39688,7 @@
             },
             "required": [
               "checks",
+              "not_checked",
               "unresolved_citations"
             ],
             "type": "object"

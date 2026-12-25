@@ -2474,3 +2474,141 @@ fn off_list_registry_uses_only_the_doi_at_openalex() {
             .starts_with("GET /works/https://doi.org/10.5555/other-registry ")
     );
 }
+
+fn sent_to_zotero(record: serde_json::Value) -> serde_json::Value {
+    crate::online::zotero_item(
+        &ibis_core::citable::CitableFields::new(record.as_object().unwrap().clone()),
+        None,
+    )
+}
+
+#[test]
+fn zotero_keeps_name_parts() {
+    let item = sent_to_zotero(json!({"type":"book","author":[
+        {"family":"Vale","non-dropping-particle":"de la","given":"Ana Lee","suffix":"Jr."},
+        {"family":"林","given":"明","dropping-particle":"van"},
+        {"family":"<i>Vale</i>","given":"<span class=\"nocase\">X</span>","suffix":"Jr."}
+    ]}));
+    assert_eq!(item["creators"][0]["lastName"], "de la Vale");
+    assert_eq!(item["creators"][0]["firstName"], "Ana Lee, Jr.");
+    assert_eq!(item["creators"][1]["firstName"], "明 van");
+    assert_eq!(item["creators"][2]["firstName"], "X, Jr.");
+    assert_eq!(item["creators"][2]["lastName"], "Vale");
+}
+
+#[test]
+fn zotero_keeps_item_kinds() {
+    for (kind, expected) in [
+        ("software", "computerProgram"),
+        ("dataset", "dataset"),
+        ("patent", "patent"),
+        ("speech", "presentation"),
+        ("map", "map"),
+        ("graphic", "artwork"),
+        ("interview", "interview"),
+        ("entry-encyclopedia", "encyclopediaArticle"),
+    ] {
+        let item = sent_to_zotero(json!({"type":kind,"version":"1.2","publisher":"Reed","container-title":"Atlas"}));
+        assert_eq!(item["itemType"], expected);
+        if kind == "software" {
+            assert_eq!(item["versionNumber"], "1.2");
+            assert_eq!(item["company"], "Reed");
+        }
+        if kind == "entry-encyclopedia" {
+            assert_eq!(item["encyclopediaTitle"], "Atlas");
+        }
+    }
+}
+
+#[test]
+fn zotero_keeps_date_ranges_and_qualifiers() {
+    let open = sent_to_zotero(json!({"type":"book","issued":{"date-parts":[[1990],[]]}}));
+    assert_eq!(open["date"], "1990");
+    for (issued, expected) in [
+        (json!({"date-parts":[[1990],[1992]]}), "1990/1992"),
+        (
+            json!({"date-parts":[[1990,3],[1992,4]],"circa":true}),
+            "ca. 1990-03/1992-04",
+        ),
+        (json!({"date-parts":[[1990]],"season":2}), "Summer 1990"),
+        (
+            json!({"date-parts":[[1990]],"season":"Early Spring"}),
+            "Early Spring 1990",
+        ),
+    ] {
+        let (item, read) = through_zotero(&json!({"type":"book","id":"atlas","title":"Atlas","issued":issued}));
+        assert_eq!(item["date"], expected);
+        if expected.contains('/') {
+            assert_eq!(read["issued"], issued);
+        } else {
+            assert!(read["issued"]["season"].is_string(), "{read}");
+        }
+    }
+}
+
+fn large_review(path: &std::path::Path) -> Value {
+    let bib = (0..205)
+        .map(|i| format!("@article{{x{i:03},title={{Study {i}}},author={{Fen, R.}},doi={{10.5555/x{i:03}}}}}\n"))
+        .collect::<String>();
+    std::fs::write(path, bib).unwrap();
+    json!({"target":{"scope":"bib","path":path}})
+}
+
+#[test]
+fn free_copy_limit_counts_only_new_requests() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let target = large_review(&folder.path().join("large.bib"));
+    let first = dispatch(&engine, Method::OpenAccess, target.clone());
+    assert_eq!(server.requests.lock().unwrap().len(), 200);
+    let second = dispatch(&engine, Method::OpenAccess, target);
+    assert_eq!(server.requests.lock().unwrap().len(), 205);
+    assert_eq!(first["not_checked"], 5);
+    assert_eq!(second["not_checked"], 0);
+    assert_eq!(second["checks"].as_array().unwrap().len(), 205);
+}
+
+#[test]
+fn large_reviews_reach_the_last_work_on_retry() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let target = large_review(&folder.path().join("large.bib"));
+    for method in [Method::CheckIdentifiers, Method::SuggestNames] {
+        assert_eq!(dispatch(&engine, method, target.clone())["not_checked"], 5);
+        server.requests.lock().unwrap().clear();
+        dispatch(&engine, method, target.clone());
+        assert!(
+            server
+                .requests
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|request| request.line.contains("x204"))
+        );
+    }
+}
+
+#[test]
+fn an_orcid_person_must_fit_only_one_author() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let path = folder.path().join("authors.bib");
+    for other in ["R.", "Rui Lan"] {
+        std::fs::write(
+            &path,
+            format!(
+                "@article{{fen,title={{Invented Atlas}},author={{Fen, R. and Fen, {other}}},doi={{10.5555/lanterns}}}}"
+            ),
+        )
+        .unwrap();
+        let names = dispatch(
+            &engine,
+            Method::SuggestNames,
+            json!({"target":{"scope":"bib","path":path}}),
+        );
+        assert_eq!(names["changes"], json!([]));
+    }
+}
