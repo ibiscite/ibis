@@ -344,12 +344,7 @@ final class HomeStore: ObservableObject {
     }
 
     @discardableResult
-    func open(_ url: URL) -> Bool {
-        open(url, checkOnline: false)
-    }
-
-    @discardableResult
-    private func open(_ url: URL, checkOnline: Bool) -> Bool {
+    func open(_ url: URL, checkOnline: Bool = false) -> Bool {
         guard url.isFileURL else { return false }
         if busy {
             pendingDocument = (url, checkOnline)
@@ -568,16 +563,8 @@ final class HomeStore: ObservableObject {
         panel.allowedContentTypes = model.documentExtensions.compactMap { UTType(filenameExtension: $0, conformingTo: .data) }
         panel.beginSheetModal(for: window) { [weak self] result in
             guard result == .OK, let url = panel.url else { return }
-            self?.didChooseDocument(url)
+            self?.open(url)
         }
-    }
-
-    func didChooseDocument(_ url: URL) {
-        open(url)
-    }
-
-    func openAndCheck(_ file: URL) {
-        open(file, checkOnline: true)
     }
 
     func finishDocument(_ file: HomeSave) {

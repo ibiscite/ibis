@@ -1,17 +1,11 @@
-#[cfg(any(target_os = "macos", test))]
 use std::sync::Mutex;
-#[cfg(any(target_os = "macos", test))]
 use std::time::Instant;
 
-#[cfg(any(target_os = "macos", test))]
 use ibis_core::destination::CopyReason;
 
-#[cfg(any(target_os = "macos", test))]
 use super::capture::{Front, Selection};
-#[cfg(any(target_os = "macos", test))]
-use super::{DeliveryRequest, DeliveryTicket, POST_LIMIT, SafetyStamp};
+use super::{DeliveryRequest, DeliveryTicket, POST_LIMIT, PostResult, SafetyStamp};
 
-#[cfg(any(target_os = "macos", test))]
 #[derive(Clone)]
 pub(super) struct PostRequest {
     pub(super) token: u32,
@@ -26,7 +20,6 @@ pub(super) struct PostRequest {
     pub(super) deadline: Instant,
 }
 
-#[cfg(any(target_os = "macos", test))]
 impl PostRequest {
     pub(super) fn new<W>(request: DeliveryRequest, proof: &DeliveryTicket<W>) -> Self {
         Self {
@@ -51,26 +44,6 @@ impl PostRequest {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
-pub(super) enum PostResult {
-    Pasted,
-    Refused,
-    SecureInput,
-    Unavailable,
-    Expired,
-    TargetChanged,
-    SelectionNotShown,
-    CitationNotSelected,
-    ClipboardChanged,
-    AccessibilityRequired,
-    NoPermission,
-    SecureField,
-    #[cfg(any(target_os = "windows", test))]
-    KeyReleaseFailed,
-}
-
-#[cfg(any(target_os = "macos", test))]
 #[derive(Clone, Copy)]
 pub(super) enum InputPress {
     Key,
@@ -82,7 +55,6 @@ pub(super) enum InputPress {
 /// These calls run in one main-thread task. The AX queries are the bounded,
 /// identity-only focused-window proof and the selection read; never
 /// clipboard contents.
-#[cfg(any(target_os = "macos", test))]
 pub(super) trait PostDesk {
     fn now(&self) -> Instant;
     fn stamp(&self) -> SafetyStamp;
@@ -109,7 +81,6 @@ pub(super) trait PostDesk {
     fn post(&self, pid: i32) -> bool;
 }
 
-#[cfg(any(target_os = "macos", test))]
 pub(super) fn check_input_since(desk: &(impl PostDesk + ?Sized), began: Instant) -> Result<(), PostResult> {
     for event in [
         InputPress::Key,
@@ -128,28 +99,26 @@ pub(super) fn check_input_since(desk: &(impl PostDesk + ?Sized), began: Instant)
             .checked_duration_since(began)
             .ok_or(PostResult::Unavailable)?;
         if age <= elapsed.as_secs_f64() {
-            return Err(PostResult::TargetChanged);
+            return Err(PostResult::Copied(CopyReason::TargetChanged));
         }
     }
     Ok(())
 }
 
 /// The paste, or why it stays copied in the person's words.
-#[cfg(any(target_os = "macos", test))]
 pub(super) fn checked_post(desk: &impl PostDesk, request: &PostRequest) -> PostResult {
     let reason = match post_checked(desk, request) {
         PostResult::Unavailable => CopyReason::PasteUnavailable,
-        PostResult::SecureInput => CopyReason::SecureInput,
+        PostResult::Copied(CopyReason::SecureInput) => CopyReason::SecureInput,
         result => return result,
     };
-    match desk.refused(reason) {
-        CopyReason::SecureField => PostResult::SecureField,
-        CopyReason::SecureInput => PostResult::SecureInput,
+    let reason = desk.refused(reason);
+    match reason {
+        CopyReason::SecureField | CopyReason::SecureInput => PostResult::Copied(reason),
         _ => PostResult::Unavailable,
     }
 }
 
-#[cfg(any(target_os = "macos", test))]
 fn post_checked(desk: &impl PostDesk, request: &PostRequest) -> PostResult {
     if let Err(failure) = request.stamp.check(desk.stamp()) {
         return failure.result();
@@ -188,12 +157,12 @@ fn post_checked(desk: &impl PostDesk, request: &PostRequest) -> PostResult {
                 Ok(())
             })
             .map_err(|reason| match reason {
-                CopyReason::TargetChanged => PostResult::TargetChanged,
-                CopyReason::PasteExpired => PostResult::Expired,
-                CopyReason::SecureInput => PostResult::SecureInput,
-                CopyReason::ClipboardChanged => PostResult::ClipboardChanged,
-                CopyReason::AccessibilityRequired => PostResult::AccessibilityRequired,
-                CopyReason::NoPermission => PostResult::NoPermission,
+                CopyReason::TargetChanged
+                | CopyReason::PasteExpired
+                | CopyReason::SecureInput
+                | CopyReason::ClipboardChanged
+                | CopyReason::AccessibilityRequired
+                | CopyReason::NoPermission => PostResult::Copied(reason),
                 _ => PostResult::Unavailable,
             })?;
         if front.is_some_and(|front| {
@@ -204,7 +173,7 @@ fn post_checked(desk: &impl PostDesk, request: &PostRequest) -> PostResult {
         }) {
             Ok(())
         } else {
-            Err(PostResult::TargetChanged)
+            Err(PostResult::Copied(CopyReason::TargetChanged))
         }
     };
     if let Err(failure) = target_matches(false) {
@@ -215,12 +184,12 @@ fn post_checked(desk: &impl PostDesk, request: &PostRequest) -> PostResult {
         return PostResult::Unavailable;
     }
     match secure_input {
-        Some(true) => return PostResult::SecureInput,
+        Some(true) => return PostResult::Copied(CopyReason::SecureInput),
         None => return PostResult::Unavailable,
         Some(false) => {}
     }
     if super::check_clipboard(request.change_count, desk.change_count()).is_err() {
-        return PostResult::ClipboardChanged;
+        return PostResult::Copied(CopyReason::ClipboardChanged);
     }
     if desk.now() >= request.deadline {
         return PostResult::Unavailable;
@@ -233,12 +202,12 @@ fn post_checked(desk: &impl PostDesk, request: &PostRequest) -> PostResult {
     }
     if let Err(reason) = desk.selection_unchanged(&request.selection) {
         return match reason {
-            CopyReason::SelectionNotShown => PostResult::SelectionNotShown,
-            CopyReason::CitationNotSelected => PostResult::CitationNotSelected,
-            CopyReason::TargetChanged => PostResult::TargetChanged,
-            CopyReason::SecureInput => PostResult::SecureInput,
-            CopyReason::SecureField => PostResult::SecureField,
-            CopyReason::AccessibilityRequired => PostResult::AccessibilityRequired,
+            CopyReason::SelectionNotShown
+            | CopyReason::CitationNotSelected
+            | CopyReason::TargetChanged
+            | CopyReason::SecureInput
+            | CopyReason::SecureField
+            | CopyReason::AccessibilityRequired => PostResult::Copied(reason),
             _ => PostResult::Unavailable,
         };
     }
@@ -264,11 +233,9 @@ fn post_checked(desk: &impl PostDesk, request: &PostRequest) -> PostResult {
 
 /// Cancellation and posting share a lock: a timed-out queued task cannot
 /// later post, and a completed post cannot be reported as merely copied.
-#[cfg(any(target_os = "macos", test))]
 #[derive(Default)]
 pub(super) struct PendingPost(Mutex<Option<PostResult>>);
 
-#[cfg(any(target_os = "macos", test))]
 impl PendingPost {
     pub(super) fn run(&self, work: impl FnOnce() -> PostResult) -> PostResult {
         let Ok(mut result) = self.0.lock() else {

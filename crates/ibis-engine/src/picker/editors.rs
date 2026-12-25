@@ -287,7 +287,7 @@ impl Editors {
 fn pick_format(pick: &CaywPick, saved: &settings::Settings) -> Result<std::borrow::Cow<'static, OutputInfo>, Refusal> {
     // An HTTP request does not authorize Ibis to read a document or a
     // bibliography. The native picker searches the library chosen in Ibis.
-    if pick.document.is_some() || pick.bibliography.is_some() {
+    if pick.has_context {
         return Err(Refusal::Option);
     }
     if matches!(pick.output, CaywOutput::Key(_)) && pick.csl.is_some() {

@@ -353,6 +353,40 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && store.added.count == 2 }
     }
 
+    @MainActor
+    func testKeysPressedWhileThePickerOpensRunOnceItIsOpen() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library)
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
+        panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
+        panel.summon()
+        defer { panel.dismiss(forDelivery: true) }
+        // The second time the last screen's commands are known.
+        for _ in 0..<2 {
+            try await eventually { store.isOpening }
+            try send("f", key: UInt16(kVK_ANSI_F), flags: [.command, .shift], to: panel)
+            try send("v", key: UInt16(kVK_ANSI_V), to: panel)
+            XCTAssertFalse(store.formatMenuOpen)
+            try await eventually { store.formatMenuOpen && store.formatQuery == "v" }
+            XCTAssertEqual(store.query, "")
+            panel.dismiss(forDelivery: true)
+            panel.summon()
+        }
+        try await eventually { store.isOpening }
+        try send("\u{F701}", key: UInt16(kVK_DownArrow), flags: [.numericPad, .function], to: panel)
+        try await eventually { store.settled && store.libraryReady && store.highlight == store.rows.dropFirst().first?.id }
+        // Escape forgets what waits.
+        panel.dismiss(forDelivery: true)
+        panel.summon()
+        try await eventually { store.isOpening }
+        try send("f", key: UInt16(kVK_ANSI_F), flags: [.command, .shift], to: panel)
+        try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
+        XCTAssertFalse(panel.isVisible)
+    }
+
     /// Sends the keys as a keyboard does: arrows carry the function and keypad flags.
     @MainActor
     func testArrowsAndDeleteWorkInCitationDetails() async throws {

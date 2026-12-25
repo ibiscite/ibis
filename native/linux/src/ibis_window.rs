@@ -500,29 +500,16 @@ impl Home {
                 home.select(item.section);
             }
         });
-        let home = Rc::downgrade(self);
-        self.choose.connect_clicked(move |_| {
-            if let Some(home) = home.upgrade() {
-                home.choose_document();
-            }
+        self.on_click(&self.choose, Self::choose_document);
+        self.on_click(&self.refresh, |home| match home.document_check() {
+            Some(check) => home.activate_home_action(check, None),
+            None => home.refresh(),
         });
-        let home = Rc::downgrade(self);
-        self.refresh.connect_clicked(move |_| {
-            if let Some(home) = home.upgrade() {
-                match home.document_check() {
-                    Some(check) => home.activate_home_action(check, None),
-                    None => home.refresh(),
-                }
+        self.on_click(&self.cancel, |home| {
+            if let Some(cancel) = home.cancel_job.take() {
+                let _ = cancel.send(());
             }
-        });
-        let home = Rc::downgrade(self);
-        self.cancel.connect_clicked(move |button| {
-            if let Some(home) = home.upgrade() {
-                if let Some(cancel) = home.cancel_job.take() {
-                    let _ = cancel.send(());
-                }
-                button.set_sensitive(false);
-            }
+            home.cancel.set_sensitive(false);
         });
         // Closing ends the window's connection, which stops its job.
         let home = Rc::downgrade(self);
@@ -535,9 +522,7 @@ impl Home {
                 home.generation.set(home.generation.get() + 1);
                 home.cancel_job.take();
                 home.stream.take();
-                if let Some(process) = home.process.take() {
-                    process.close();
-                }
+                drop(home.process.take());
                 home.busy.set(false);
                 home.job.replace(None);
                 home.pending_document.take();
@@ -613,9 +598,7 @@ impl Home {
             Some(stream) => stream,
             None => {
                 let (process, stream) = Process::start()?;
-                if let Some(old) = self.process.replace(Some(process)) {
-                    old.close();
-                }
+                drop(self.process.replace(Some(process)));
                 stream
             }
         };
@@ -630,9 +613,7 @@ impl Home {
         }
         match &result {
             Err(error) if error.kind() != io::ErrorKind::InvalidInput => {
-                if let Some(process) = self.process.take() {
-                    process.close();
-                }
+                drop(self.process.take());
             }
             _ => self.stream.set(Some(stream)),
         }
@@ -771,11 +752,7 @@ impl Home {
             .build();
         let home = self.clone();
         dialog.open(Some(&self.window), gio::Cancellable::NONE, move |chosen| {
-            let Some(path) = chosen
-                .ok()
-                .and_then(|file| file.path())
-                .and_then(|path| path.into_os_string().into_string().ok())
-            else {
+            let Some(path) = chosen.ok().and_then(crate::local_path) else {
                 return;
             };
             home.open(path);
@@ -792,10 +769,7 @@ impl Home {
         let section = self.section.get();
         dialog.save(Some(&self.window), gio::Cancellable::NONE, move |chosen| {
             if generation == home.generation.get()
-                && let Some(path) = chosen
-                    .ok()
-                    .and_then(|file| file.path())
-                    .and_then(|path| path.into_os_string().into_string().ok())
+                && let Some(path) = chosen.ok().and_then(crate::local_path)
             {
                 home.run_in(work(path), section);
             }

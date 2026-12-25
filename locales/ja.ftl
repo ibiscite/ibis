@@ -770,7 +770,6 @@ about-fact-scarlet = ショウジョウトキの鮮やかな赤色は、餌の�
 about-fact-bill = トキは長く曲がったくちばしを泥に差し込み、手触りで餌を探します。
 about-fact-flight = トキはV字隊列で飛び、交代で先頭を務めます。
 about-fact-label = トキの豆知識
-about-links = リンク
 about-website = ウェブサイト
 about-source = ソースコード
 about-problem = 問題を報告する
@@ -861,7 +860,6 @@ undo-removed = { $reference }を削除しました。
 
 choice-use-zotero = Zoteroを使用
 choice-library-file = ライブラリファイルを選択…
-keys-shortcut = ショートカット
 
 ## The picker, setup, menus, notices and receipts.
 
@@ -1988,7 +1986,6 @@ picker-native-engine-disconnected = Ibisエンジンが停止しました。も�
 picker-native-engine-invalid = Ibisエンジンは無効な応答を送信しました。
 picker-native-editor-delivery-unconfirmed = Ibisはエディターに引用が届いたことを確認できませんでした。
 picker-native-engine-launch = このコンピュータのIbisエンジンを起動できませんでした。
-picker-native-engine-busy = Ibisは別の引用を出力中です。
 picker-native-engine-changed = 引用が変更されました。内容を確認してから、もう一度お試しください。
 picker-native-request-failed = リクエストを完了できませんでした。もう一度お試しください。
 picker-native-before-example = 参照
@@ -3212,8 +3209,6 @@ cli-app-settings-repair = { $app } を開いて設定を修復してください
 cli-app-settings-zotero-invalid = 設定ファイルが無効です（Zoteroライブラリの項目 { $position }）
 cli-app-settings-newer = 新しいバージョンのIbisで保存された設定です（形式 { $version }）
 cli-settings-no-folder = アプリ設定用フォルダがありません（HOMEまたはAPPDATAが未設定）。
-cli-settings-action-needed = exportかimportを選んでください。参照：ibis settings --help
-cli-settings-backup-needed = 復元するバックアップファイルを指定してください。
 cli-settings-backup-made = { $system } 上のIbis { $version } で作成したバックアップ
 cli-settings-unchanged = { $app } はすでに { $backup } の設定を使用中です。変更はありません。
 cli-settings-would-restore = { $backup } を復元すると { $app } の設定が変わります：

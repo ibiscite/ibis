@@ -230,8 +230,7 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
 /// <summary>A reader opened outside the picker owns its ordered connection.</summary>
 internal sealed class PreviewConnection : IDisposable
 {
-    private readonly PickerEngine client = new(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
-        interfaceLanguage: SettingsDeclaration.Language);
+    private readonly PickerEngine client = SettingsDeclaration.OpenEngine();
     private readonly SemaphoreSlim frames = new(1);
     private bool closed;
 

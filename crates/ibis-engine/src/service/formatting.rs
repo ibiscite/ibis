@@ -33,7 +33,7 @@ pub(super) struct Registration {
 }
 
 /// A lazy formatter owner, shareable by libraries in one desktop session.
-/// Key citations leave its worker unstarted unless the client explicitly warms it.
+/// Key citations leave its worker unstarted.
 #[derive(Clone, Default)]
 pub struct Formatting(Arc<Mutex<Option<ibis_csl::Formatter>>>);
 impl Formatting {
@@ -47,11 +47,6 @@ impl Formatting {
         let formatter = ibis_csl::Formatter::new().map_err(|_| error(ErrorCode::ResourceLimit))?;
         *current = Some(formatter.clone());
         Ok(formatter)
-    }
-    /// Call in the background at startup, independently of source acquisition.
-    /// No library state, settings or citation receipts are changed.
-    pub fn warm(&self, style: &str, locale: Option<&str>) -> Result<(), EngineError> {
-        self.formatter()?.warm(style, locale).map_err(formatter_error)
     }
 }
 impl Drop for Registration {
@@ -166,28 +161,14 @@ mod tests {
         serde_json::from_str(include_str!("../../../../fixtures/cases/02-pandoc.json")).unwrap()
     }
     #[test]
-    fn startup_formatting_does_not_wait_for_library_acquisition() {
+    fn shared_formatter_produces_copy_content() {
         let formatting = Formatting::default();
-        std::thread::scope(|scope| {
-            let (release, held) = std::sync::mpsc::channel();
-            let (finished, warmed) = std::sync::mpsc::channel();
-            let loading = formatting.clone();
-            let library = scope.spawn(move || {
-                // The source cannot finish until formatting has warmed.
-                held.recv_timeout(Duration::from_secs(5)).unwrap();
-                Engine::from_snapshot(Arc::new(case().library)).with_formatting(loading)
-            });
-            scope.spawn(move || finished.send(formatting.warm("apa", None)).unwrap());
-            let warm = warmed.recv_timeout(Duration::from_secs(5));
-            release.send(()).unwrap();
-            warm.unwrap().unwrap();
-            let engine = library.join().unwrap();
-            let mut request = case().request;
-            request.output = OutputSpec::Csl { style: "apa".into() };
-            let preview = engine.cite(&request, &Cancellation::default()).unwrap();
-            assert!(!preview.text.is_empty());
-            assert!(preview.copy_content(request.items.len()).is_some());
-        });
+        let engine = Engine::from_snapshot(Arc::new(case().library)).with_formatting(formatting);
+        let mut request = case().request;
+        request.output = OutputSpec::Csl { style: "apa".into() };
+        let preview = engine.cite(&request, &Cancellation::default()).unwrap();
+        assert!(!preview.text.is_empty());
+        assert!(preview.copy_content(request.items.len()).is_some());
     }
 
     #[test]

@@ -1,4 +1,6 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 
 namespace IbisPicker;
@@ -9,6 +11,18 @@ namespace IbisPicker;
 /// </summary>
 internal static class Themed
 {
+    internal static TextBlock Heading(string text)
+    {
+        var heading = new TextBlock
+        {
+            Text = text,
+            Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
+            Margin = new Thickness(0, DesignTokens.GapGroup, 0, DesignTokens.GapTight),
+        };
+        AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
+        return heading;
+    }
+
     internal static TextBlock SecondaryText(string style = "BodyTextBlockStyle") =>
         new() { Style = (Style)Application.Current.Resources["Secondary" + style] };
 
