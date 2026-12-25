@@ -13,7 +13,10 @@ use super::tickets::{TicketDesk, deliver_ticket};
 use super::{Captured, Delivered, DeliveryTicket, LastTarget, key_release_failed};
 use ibis_core::destination::{AppPaste, CopyReason};
 
+mod give_back;
+
 pub use super::windows_clipboard::{sequence, write};
+pub use give_back::GiveBack;
 
 static NAME_WORKER: LazyLock<QueryWorker> = LazyLock::new(QueryWorker::default);
 static PASSWORD_QUERIES: LazyLock<PasswordQueries> = LazyLock::new(PasswordQueries::default);

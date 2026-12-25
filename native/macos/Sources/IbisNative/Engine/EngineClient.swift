@@ -775,7 +775,8 @@ final class EngineClient: @unchecked Sendable {
                             insertion = front == app?.lowercased() ? insert(citation, self.lastOpening?.file) : .refused(reason: .notInFront)
                         } else if let destination = DispatchQueue.main.sync(execute: wordDestination) {
                             insertion = WordPane.insert(citation, binary: self.binary, configuration: self.configuration,
-                                                        destination: destination, until: deadline)
+                                                        destination: destination,
+                                                        until: deadline - .seconds(5)) // Left for the receipt.
                         } else {
                             insertion = .refused(reason: .notInFront)
                         }

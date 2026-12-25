@@ -2089,7 +2089,7 @@ impl Platform {
             Capability::PastePermission => matches!(self, Self::MacOS | Self::Linux),
             Capability::PickerAppearance => matches!(self, Self::MacOS | Self::Windows | Self::Linux),
             // GNOME lets only the focused app set the clipboard, so a hidden picker cannot put it back.
-            Capability::ClipboardRestore => matches!(self, Self::MacOS),
+            Capability::ClipboardRestore => matches!(self, Self::MacOS | Self::Windows),
             // Sparkle on the Mac and engine-managed per-user installs elsewhere.
             Capability::Updates => true,
             Capability::SettingsFile => true,
@@ -2537,10 +2537,10 @@ mod tests {
                 assert_eq!(paste_rows, [RowId::Paste, RowId::PasteAccess, RowId::GiveBackClipboard]);
                 assert!(declaration.words["general-paste-description"].contains("⌘V"));
             }
-            // Windows pastes without a permission to ask for, and does
-            // not yet put the clipboard back.
+            // Windows pastes without a permission to ask for.
             Platform::Windows => {
-                assert_eq!(paste_rows, [RowId::Paste]);
+                assert_eq!(paste_rows, [RowId::Paste, RowId::GiveBackClipboard]);
+                assert!(!declaration.words["picker-native-settings-give-back-description"].contains("macOS"));
                 assert!(declaration.words["general-paste-description"].contains("Ctrl+V"));
                 assert!(!declaration.words.contains_key("picker-native-settings-paste-access"));
             }
@@ -2758,7 +2758,7 @@ mod tests {
         for platform in Platform::ALL {
             let omitted: &[Preference] = match platform {
                 Platform::MacOS => &[InterfaceLanguage, SearchLibrary],
-                Platform::Windows => &[GiveBackClipboard, MonochromeMenuBar, PickerPlacement],
+                Platform::Windows => &[MonochromeMenuBar, PickerPlacement],
                 Platform::Linux => &[
                     GiveBackClipboard,
                     MonochromeMenuBar,

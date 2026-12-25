@@ -31,7 +31,7 @@ let publicDeadlines: [String: Int] = [
     "import-preview": 10000,
     "index": 20000,
     "index-status": 10000,
-    "libraries": 50000,
+    "libraries": 200000,
     "lookup": 10000,
     "open-access": 10000,
     "outputs": 10000,
@@ -151,7 +151,7 @@ enum ActionId: String, Codable, Hashable, Sendable {
 /// The shell's interface language, sent first on each new connection.
 enum PickerHelloMethod: ReconnectableRPC {
     static let name = "picker/hello"
-    static let deadlineMs = 50000
+    static let deadlineMs = 200000
     typealias Parameters = PickerHelloRequest
     typealias Reply = PickerHelloResult
 }
@@ -176,7 +176,7 @@ enum PickerCapturePolicyMethod: ReconnectableRPC {
 enum LibraryOpenMethod: ReconnectableRPC {
     static let action = ActionId.libraryOpen
     static let name = action.rawValue
-    static let deadlineMs = 50000
+    static let deadlineMs = 200000
     typealias Parameters = PickerOpenRequest
     typealias Reply = PickerOpenResult
 }
@@ -454,7 +454,7 @@ enum WriteLookupMethod: ReconnectableRPC {
 /// The receipt for the native effect, in the picker's words.
 enum PickerDeliveryReceiptMethod: PickerRPC {
     static let name = "picker/delivery-receipt"
-    static let deadlineMs = 30000
+    static let deadlineMs = 180000
     typealias Parameters = PickerDeliveryReceiptRequest
     typealias Reply = DeliveryReceipt
 }
@@ -1770,6 +1770,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case rejectedRecord = "rejected-record"
     case noAttachmentText = "no-attachment-text"
     case noPdfText = "no-pdf-text"
+    case noPdfReader = "no-pdf-reader"
     case attachmentOutsideLibrary = "attachment-outside-library"
     case noSuchPages = "no-such-pages"
     case quoteNotFound = "quote-not-found"

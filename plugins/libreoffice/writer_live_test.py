@@ -15,6 +15,7 @@ from tempfile import TemporaryDirectory
 import time
 import types
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
 sys.dont_write_bytecode = True
@@ -76,15 +77,13 @@ class WriterLiveTest(unittest.TestCase):
         cls.serial = 0
 
     def setUp(self):
-        self.said, self.answer, self.yes = [], None, False
+        self.said, self.yes = [], False
 
         def message_box(_context, _document, text, question=False):
             self.said.append(text)
             return self.menu.YES if question and self.yes else None
 
         self.menu.message_box = self.files.message_box = message_box
-        self.menu.dialog = lambda title, entries, **_: (
-            next(index for index, name in enumerate(entries) if name == self.answer))
         self.open("private:factory/swriter")
 
     def tearDown(self):
@@ -145,9 +144,18 @@ class WriterLiveTest(unittest.TestCase):
             self.fail(raised)
         return list(self.said)
 
-    def restyle(self, style):
-        self.answer = style
-        return self.command("restyle")
+    def restyle(self, style=None, language=None, **checks):
+        def window(styles, languages, selected):
+            self.preferences = {**selected, "style": styles[selected["style"]],
+                                "language": languages[selected["language"]]}
+            if style is not None:
+                selected["style"] = styles.index(style)
+            if language is not None:
+                selected["language"] = languages.index(language)
+            return {**selected, **checks}
+
+        with patch.object(self.menu, "dialog", window):
+            return self.command("restyle")
 
     def dispatch(self, command, **options):
         self.context.ServiceManager.createInstanceWithContext(
@@ -398,19 +406,337 @@ class WriterLiveTest(unittest.TestCase):
         self.files.saved(self.context, self.document)
         self.assertEqual(self.said, [self.words["format-plain"]])
 
+    def test_citation_language_changes_the_paper_and_one_undo_brings_it_back(self):
+        book = json.loads(VALE["item_data"])
+        del book["issued"]
+        self.type("Claim.")
+        self.cite({**VALE, "item_data": json.dumps(book)})
+        self.command("add_bibliography")
+        self.assertIn("n.d.", self.mark().getString())
+        self.assertIn("n.d.", self.listed())
+        before = self.writer.Writer(self.document).read()
+        self.assertEqual(self.restyle(language="German (Germany)"), [])
+        self.assertEqual(self.preferences, {"style": "APA", "language": "",
+                                            "include_url": False, "journal_abbreviations": False})
+        for text in (self.mark().getString(), self.listed()):
+            self.assertIn("o. J.", " ".join(text.split()))
+        self.assertEqual(self.restyle(), [])
+        self.assertEqual(self.preferences["language"], "German (Germany)")
+        self.document.getUndoManager().undo()
+        self.assertEqual(self.writer.Writer(self.document).read(), before)
+
+    def test_journal_choices_change_the_list_and_keep_zoteros_other_preferences(self):
+        article = {**json.loads(FEN["item_data"]), "type": "article-journal", "page": "1-9",
+                   "container-title": "Journal of Imaginary Weather", "container-title-short": "J Imag Weather",
+                   "URL": "https://example.org/clouds"}
+        self.type("Claim.")
+        self.cite({**FEN, "item_data": json.dumps(article)})
+        self.command("add_bibliography")
+        writer = self.writer.Writer(self.document)
+        other = """<pref value='A &amp; B'  name="unfamiliar"></pref>"""
+
+        def prefs():
+            return "".join(value for _, value in self.writer.read_prefs(writer.properties))
+
+        xml = prefs().replace("</prefs>", other + "</prefs>")
+        self.writer.set_prefs(writer.properties, [["ZOTERO_PREF_1", xml]])
+        self.assertNotIn(article["URL"], self.listed())
+        self.assertEqual(self.restyle(include_url=True), [])
+        self.assertIn(article["URL"], self.listed())
+        self.assertIn(article["container-title"], self.listed())
+        self.assertEqual(self.restyle(journal_abbreviations=True), [])
+        self.assertTrue(self.preferences["include_url"])
+        self.assertFalse(self.preferences["journal_abbreviations"])
+        self.assertIn(article["container-title-short"], self.listed())
+        self.assertNotIn(article["container-title"], self.listed())
+        self.assertIn(article["URL"], self.listed())
+        self.assertIn(other, prefs())
+        self.assertEqual(self.restyle(include_url=False, journal_abbreviations=False), [])
+        self.assertTrue(self.preferences["journal_abbreviations"])
+        self.assertEqual(prefs(), xml)
+
+    def test_unchanged_apply_and_cancel_leave_even_pasted_fields_alone(self):
+        self.paste_from_word()
+        self.document.setModified(False)
+        undo = self.document.getUndoManager()
+        before = self.writer.Writer(self.document).read(), undo.getAllUndoActionTitles()
+        self.assertEqual(self.restyle(), [])
+        with patch.object(self.menu, "dialog", side_effect=self.writer.WriterError("cancelled")):
+            self.assertEqual(self.command("restyle"), [])
+        self.assertEqual((self.writer.Writer(self.document).read(), undo.getAllUndoActionTitles()), before)
+        self.assertFalse(self.document.isModified())
+
+    def test_preferences_apply_only_to_the_paper_the_dialog_showed(self):
+        self.type("Claim.")
+        self.cite(VALE)
+
+        def meanwhile(selected, **_):
+            self.mark().setString("")
+            return {**selected, "include_url": True}
+
+        with patch.object(self.menu, "dialog", meanwhile):
+            self.assertEqual(self.command("restyle"), [self.words["field-changed"]])
+
     def test_the_time_a_person_takes_in_a_dialog_is_not_counted(self):
         self.type("Claim.")
         self.cite(VALE)
 
-        def comparing_the_styles(entries, **_):
+        def comparing_the_styles(styles, selected, **_):
             time.sleep(3)
-            return list(entries).index("MLA")
+            return {**selected, "style": styles.index("MLA")}
 
-        self.menu.dialog = comparing_the_styles
         deadline, self.session.DEADLINE = self.session.DEADLINE, 2
         self.addCleanup(setattr, self.session, "DEADLINE", deadline)
-        self.assertEqual(self.command("restyle"), [])
+        with patch.object(self.menu, "dialog", comparing_the_styles):
+            self.assertEqual(self.command("restyle"), [])
         self.assertEqual(self.mark().getString(), "(Vale)")
+
+    def edit_entries(self, change):
+        """Edit Bibliography, where `change` is what the person does in its window."""
+        seen = []
+
+        def window(entries):
+            words = self.menu.Wording(entries)
+            seen.append([entry[1:] for entry in entries])
+            change(words)
+            return words.changes()
+
+        self.addCleanup(setattr, self.menu, "entries_dialog", self.menu.entries_dialog)
+        self.menu.entries_dialog = window
+        said = self.command("edit_bibliography")
+        return said, seen[0] if seen else None
+
+    def test_entries_of_the_bibliography_can_be_left_out_and_reworded(self):
+        nothing = [self.words["no-entries"]]
+        self.assertEqual(self.edit_entries(lambda _: None), (nothing, None))
+        self.type("Claim.")
+        self.cite(VALE)
+        self.type(" And")
+        self.cite(FEN)
+        self.assertEqual(self.edit_entries(lambda _: None), (nothing, None))
+        self.command("add_bibliography")
+        first = self.body.getString()
+        fen, vale = first.splitlines()[-2:]
+        self.assertTrue(fen.startswith("Fen") and vale.startswith("Vale"))
+
+        # Looking changes nothing.
+        before = self.everything()
+        self.assertEqual(self.edit_entries(lambda _: None), ([], [[fen, None], [vale, None]]))
+        self.assertEqual(self.everything(), before)
+
+        def reword(words):
+            words.write(0, "Fen, R., in\nher own words.")
+            words.write(1, "")
+            self.assertEqual(words.listed()[1], self.words["left-out"].format(entry=vale))
+            self.assertTrue(words.can_omit(1) and not words.can_omit(0))
+
+        self.assertEqual(self.edit_entries(reword)[0], [])
+        own = "Fen, R., in her own words."
+        self.assertEqual(self.body.getString().splitlines()[-1], own)
+        self.assertNotIn(vale, self.body.getString())
+        self.assertIn("(Vale, 2024)", self.body.getString())
+        # They stay through a refresh, and one Undo takes them back.
+        self.assertEqual(self.command("refresh"), [])
+        self.assertEqual(self.body.getString().splitlines()[-1], own)
+
+        def restore(words):
+            words.own = [None, None]
+
+        self.assertEqual(self.edit_entries(restore), ([], [[fen, own], [vale, ""]]))
+        self.assertEqual(self.body.getString(), first)
+        self.document.getUndoManager().undo()
+        self.assertEqual(self.body.getString().splitlines()[-1], own)
+
+    def test_a_comment_never_moves_to_another_works_entry(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        self.type(" And")
+        self.cite(FEN)
+        self.type(" Also")
+        self.cite(reference("Reed, Una", "Rain over Hills", 2022))
+        self.command("add_bibliography")
+        listed = self.document.getTextSections().getByIndex(0).getAnchor()
+        self.comment(self.within(listed, 0, 3), "Wrong year?")
+
+        def marked():
+            return [field.getAnchor().String for field in self.writer.iterate(self.document.getTextFields())
+                    if field.supportsService("com.sun.star.text.textfield.Annotation")]
+
+        self.assertEqual(marked(), ["Fen"])
+        self.assertEqual(self.edit_entries(lambda words: words.write(0, "My own words."))[0], [])
+        self.assertEqual(marked(), ["My own words."])
+        # With its entry left out, it is on the whole list.
+        self.assertEqual(self.edit_entries(lambda words: words.write(0, ""))[0], [])
+        self.assertEqual(self.comments(), ["Wrong year?"])
+        rest = self.document.getTextSections().getByIndex(0).getAnchor().String
+        self.assertTrue("Reed" in rest and "Vale" in rest and "Fen" not in rest)
+        self.assertEqual(marked(), [rest])
+
+    def test_looking_at_the_entries_leaves_word_fields_pasted_elsewhere(self):
+        self.type("First.")
+        self.command("add_bibliography")
+        self.view().gotoStart(False)
+        self.paste_from_word()
+        before = self.everything()
+        self.assertEqual(self.edit_entries(lambda _: None)[0], [])
+        self.assertEqual(self.everything(), before)
+        self.assertEqual(len(self.writer.from_word(self.document)), 1)
+
+    def test_entries_are_written_only_into_the_document_they_were_shown_for(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        self.type(" And")
+        self.cite(FEN)
+        self.command("add_bibliography")
+
+        def meanwhile(words):
+            words.write(1, "My own words.")
+            self.mark().setString("")
+
+        self.assertEqual(self.edit_entries(meanwhile)[0], [self.words["field-changed"]])
+        self.assertNotIn("My own words.", self.body.getString())
+
+    def test_a_bibliography_changed_by_hand_is_not_written_over_by_one_entry(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        self.command("add_bibliography")
+        paragraphs = [each for each in self.writer.every_paragraph(self.document) if each.getString().startswith("Vale")]
+        self.body.insertString(paragraphs[0].getEnd(), " By hand.", False)
+        before = self.everything()
+        self.assertEqual(self.edit_entries(lambda _: None), ([self.words["kept-edited"]], None))
+        self.assertEqual(self.everything(), before)
+
+    def unlink(self, confirm=True, meanwhile=None):
+        def window(text):
+            self.said.append(text)
+            if meanwhile:
+                meanwhile()
+            if not confirm:
+                raise self.writer.WriterError("cancelled")
+
+        with patch.object(self.menu, "unlink_dialog", window):
+            return self.command("unlink")
+
+    def test_unlink_asks_only_when_there_is_something_to_unlink(self):
+        self.assertEqual(self.unlink(), [self.words["refusal-no-citations"]])
+        self.paste_from_word()
+        self.document.setModified(False)
+        undo = self.document.getUndoManager()
+
+        def state():
+            return self.writer.Writer(self.document).read(), self.body.getString(), undo.getAllUndoActionTitles()
+
+        before = state()
+        self.assertEqual(self.unlink(confirm=False), [self.words["unlink-body"]])
+        self.assertEqual(state(), before)
+        self.assertFalse(self.document.isModified())
+
+    def test_unlink_keeps_the_paper_and_one_undo_brings_back_every_link(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        self.type(" as shown.")
+        for kind in ("Footnote", "Endnote"):
+            note = self.document.createInstance("com.sun.star.text." + kind)
+            self.body.insertTextContent(self.body.getEnd(), note, False)
+            self.view().gotoRange(note.getEnd(), False)
+            self.assertEqual(self.cite(FEN), [])
+        cell = self.table()
+        self.view().gotoRange(cell.getEnd(), False)
+        self.assertEqual(self.cite(VALE), [])
+        self.view().gotoRange(self.body.getEnd(), False)
+        self.assertEqual(self.command("add_bibliography"), [])
+        body = self.writer.Writer(self.document).fields()[0][1].getAnchor()
+        self.within(body, 5).String = " here"
+        name = self.within(body, 1, 4)
+        name.CharWeight = 150.0
+        name.ParaLeftMargin = 1270
+        bookmark = self.document.createInstance("com.sun.star.text.Bookmark")
+        bookmark.Name = "Author"
+        self.body.insertTextContent(name, bookmark, True)
+        self.comment(self.within(body, 1, 4), "Which edition?")
+        self.document.RecordChanges = True
+        self.within(body, 7, 2).String = ""
+
+        def paper():
+            author = self.document.getBookmarks().getByName("Author").getAnchor()
+            return (self.shown(), cell.getString(), self.document.getFootnotes().getByIndex(0).getString(),
+                    self.document.getEndnotes().getByIndex(0).getString(), self.comments(), self.document.RecordChanges,
+                    author.String, author.CharWeight, author.ParaLeftMargin)
+
+        before = paper()
+        self.assertIn("[", before[0])
+        live = self.writer.Writer(self.document).read()
+        self.assertEqual(len(live["fields"]), 5)
+        self.assertTrue(live["properties"])
+        self.assertEqual(self.unlink(), [self.words["unlink-body"] + "\n\n" + self.words["unlink-tracked"]])
+        plain = self.writer.Writer(self.document).read()
+        self.assertEqual((plain["fields"], plain["properties"]), ([], []))
+        self.assertEqual(paper(), before)
+        undo = self.document.getUndoManager()
+        undo.undo()
+        self.assertEqual(self.writer.Writer(self.document).read(), live)
+        self.assertEqual(paper(), before)
+        undo.redo()
+        self.assertEqual(self.writer.Writer(self.document).read(), plain)
+        self.assertEqual(paper(), before)
+
+    def test_unlink_takes_a_word_field_and_a_mark_added_while_the_question_is_open(self):
+        self.paste_from_word()
+        other = self.document.createInstance("com.sun.star.text.Fieldmark")
+        self.body.insertTextContent(self.body.getStart(), other, False)
+        self.writer.set_code(other, "ADDIN Other")
+        original = self.names()[0]
+
+        def codes():
+            return [code for code, _ in self.writer.fields_from_word(self.document)]
+
+        live = codes()
+
+        def meanwhile():
+            self.type(" and my words")
+            last = self.body.createTextCursorByRange(self.body.getEnd())
+            last.goLeft(len("my words"), True)
+            self.writer.Writer(self.document).attach(last, original + "more", False)
+
+        self.assertEqual(self.unlink(meanwhile=meanwhile), [self.words["unlink-body"]])
+        self.assertEqual(self.names(), ())
+        self.assertIn("(Fen, 2023) and my words", self.body.getString())
+        self.assertEqual(codes(), ["ADDIN Other"])
+        undo = self.document.getUndoManager()
+        undo.undo()
+        self.assertEqual(set(self.names()), {original, original + "more"})
+        self.assertEqual(codes(), live)
+        undo.redo()
+        self.assertEqual(codes(), ["ADDIN Other"])
+        self.assertEqual(self.names(), ())
+
+    def test_unlink_leaves_other_marks_sections_and_properties(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        writer = self.writer.Writer(self.document)
+        writer.attach(self.within(self.body.getStart(), 0, 5), "Claim", False)
+        writer.attach(self.body.getStart(), "Chapter", True)
+        writer.properties.addProperty("Editor", self.writer.REMOVABLE, "Lee")
+        before = self.body.getString()
+        self.assertEqual(self.unlink(), [self.words["unlink-body"]])
+        self.assertEqual(self.names(), ("Claim",))
+        self.assertEqual(self.document.getTextSections().getElementNames(), ("Chapter",))
+        self.assertEqual(writer.properties.getPropertyValue("Editor"), "Lee")
+        self.assertEqual(self.body.getString(), before)
+
+    def test_a_failed_unlink_puts_everything_back(self):
+        self.paste_from_word()
+        before = self.writer.Writer(self.document).read(), self.body.getString()
+        set_prefs = self.writer.set_prefs
+
+        def fail_after_removal(properties, prefs):
+            set_prefs(properties, prefs)
+            if not prefs:
+                raise RuntimeError
+
+        with patch.object(self.writer, "set_prefs", fail_after_removal):
+            self.assertEqual(self.unlink(), [self.words["unlink-body"], self.words["failed"]])
+        self.assertEqual((self.writer.Writer(self.document).read(), self.body.getString()), before)
 
     def ask_to_edit(self, index=0):
         """Edit Citation on one of the citations: what the picker opens on."""
@@ -467,7 +793,8 @@ class WriterLiveTest(unittest.TestCase):
         self.assertEqual(self.mark().getString(), "(Vale, 2024)")
         self.assertEqual(self.items(), [held])
 
-    def test_edit_citation_leaves_word_fields_pasted_elsewhere_until_the_answer(self):
+    def paste_from_word(self):
+        """A citation from a Word file after two sentences, the first with a citation of Writer's."""
         self.type("Mine.")
         self.cite(VALE)
         self.type(" And")
@@ -482,6 +809,9 @@ class WriterLiveTest(unittest.TestCase):
         cursor.goLeft(1, False)
         self.body.insertString(cursor, "(Fen, 2023)", False)
         self.assertEqual(len(self.writer.from_word(self.document)), 1)
+
+    def test_edit_citation_leaves_word_fields_pasted_elsewhere_until_the_answer(self):
+        self.paste_from_word()
         self.document.setModified(False)
         asked = self.ask_to_edit()
         self.assertEqual(len(self.writer.from_word(self.document)), 1)

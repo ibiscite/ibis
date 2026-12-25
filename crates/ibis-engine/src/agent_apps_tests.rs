@@ -109,7 +109,7 @@ fn setup_merges_the_entry_and_keeps_every_other_setting_in_order() {
     let written = fs::read_to_string(&path).unwrap();
     assert_eq!(
         written,
-        "{\n    \"mcpServers\": {\n        \"other\": {\n            \"command\": \"invented\",\n            \"args\": []\n        },\n        \"ibis\": {\n            \"command\": \"ibis\",\n            \"args\": [\n                \"mcp\",\n                \"--app-libraries\",\n                \"--settings-client\",\n                \"claude-desktop\"\n            ]\n        }\n    },\n    \"theme\": \"dark\"\n}\n".replace("\"command\": \"ibis\"", &format!("\"command\": {}", json!(command)))
+        "{\n    \"mcpServers\": {\n        \"other\": {\"command\": \"invented\", \"args\": []},\n        \"ibis\": {\n            \"command\": \"ibis\",\n            \"args\": [\n                \"mcp\",\n                \"--app-libraries\",\n                \"--settings-client\",\n                \"claude-desktop\"\n            ]\n        }\n    },\n    \"theme\": \"dark\"\n}\n".replace("\"command\": \"ibis\"", &format!("\"command\": {}", json!(command)))
     );
     assert_eq!(
         fs::read_to_string(path.with_file_name("claude_desktop_config.json.ibis-backup-1")).unwrap(),
@@ -342,7 +342,7 @@ fn a_settings_file_that_names_something_twice_is_left_alone() {
         assert_eq!(outcome(&result, "claude-desktop"), "blocked");
         assert_eq!(fs::read_to_string(&file).unwrap(), text);
         assert!(
-            json_edited(text, "mcpServers", None, Some("{}".into()))
+            json_edited(text, "mcpServers", None, Some("{}"))
                 .unwrap_err()
                 .contains("twice")
         );
@@ -535,6 +535,91 @@ fn codex_inline_servers_and_crlf_files_keep_their_form() {
     let written = fs::read_to_string(&path).unwrap();
     assert!(written.starts_with(original), "{written:?}");
     assert!(!written.replace("\r\n", "").contains('\n'), "{written:?}");
+}
+
+#[test]
+fn only_the_ibis_entry_changes_whatever_the_file_looks_like() {
+    let entry = r#"{"command":"ibis","args":["mcp"]}"#;
+    let ibis: Value = serde_json::from_str(entry).unwrap();
+    for (text, connected) in [
+        (
+            "{\n  \"mcpServers\": {\n    \"lamp\": { \"args\": [ ] , \"n\":1.0e2 }\n  },\n  \"theme\":\"dark\"\n}",
+            Some(
+                "{\n  \"mcpServers\": {\n    \"lamp\": { \"args\": [ ] , \"n\":1.0e2 },\n    \"ibis\": {\n      \"command\": \"ibis\",\n      \"args\": [\n        \"mcp\"\n      ]\n    }\n  },\n  \"theme\":\"dark\"\n}",
+            ),
+        ),
+        ("{\r\n\t\"mcpServers\": {\r\n\t\t\"lamp\": {}\r\n\t}\r\n}\r\n", None),
+        (r#"{"mcpServers":{"lamp":{"args":[]}},"theme":"dark"}"#, None),
+        ("{\n  \"mcpServers\": {}\n}\n", None),
+        (
+            "{ \"mcpServers\": {\n    // Mine\n    \"lamp\": {}, // On\n  },\n}\n",
+            None,
+        ),
+    ] {
+        let with = jsonc::edited(text, "mcpServers", None, Some(entry)).unwrap();
+        if let Some(connected) = connected {
+            assert_eq!(with, connected);
+        }
+        assert_eq!(with.contains('\r'), text.contains('\r'));
+        assert!(!with.replace("\r\n", "").contains('\r'));
+        assert_eq!(jsonc::servers(&with, "mcpServers").unwrap()["ibis"], ibis);
+        // Taking it out again gives the file back, byte for byte.
+        let without = jsonc::edited(&with, "mcpServers", Some(&ibis), None).unwrap();
+        assert_eq!(without, text);
+        // A repair replaces the entry alone.
+        let old = with.replace("\"mcp\"", "\"old\"");
+        let stale = json!({"command":"ibis", "args":["old"]});
+        assert_eq!(
+            jsonc::edited(&old, "mcpServers", Some(&stale), Some(entry)).unwrap(),
+            with
+        );
+    }
+    for text in ["", "{}", "{\n}\n", "{\n    \"theme\": \"dark\"\n}\n"] {
+        let with = jsonc::edited(text, "mcpServers", None, Some(entry)).unwrap();
+        assert_eq!(jsonc::servers(&with, "mcpServers").unwrap()["ibis"], ibis, "{with}");
+        let without = jsonc::edited(&with, "mcpServers", Some(&ibis), None).unwrap();
+        assert_eq!(jsonc::servers(&without, "mcpServers").unwrap(), json!({}), "{without}");
+    }
+}
+
+#[test]
+fn taking_ibis_out_leaves_other_servers_and_comments() {
+    let own = r#""ibis": {"command":"ibis"}"#;
+    let ibis = json!({"command":"ibis"});
+    for (text, left) in [
+        (
+            "{\n  // Mine\n  IBIS, \"other\": {}\n}",
+            "{\n  // Mine\n  \"other\": {}\n}",
+        ),
+        (
+            "{\n  \"other\": {}, // Mine\n  IBIS}",
+            "{\n  \"other\": {} // Mine\n  }",
+        ),
+        (
+            "{\n  // Mine\n  IBIS,/*\n  \"off\": {},// */\n  \"other\": {}\n}",
+            "{\n  // Mine\n  /*\n  \"off\": {},// */\n  \"other\": {}\n}",
+        ),
+        (
+            "{\n  IBIS /* Keep */, \"other\": {}\n}",
+            "{ /* Keep */ \"other\": {}\n}",
+        ),
+        (
+            "{\n  \"other\": {}, // One\n  IBIS // Two\n}",
+            "{\n  \"other\": {} // One\n  // Two\n}",
+        ),
+        ("{\n  /* Mine */\n  IBIS,\n}", "{\n  /* Mine */\n}"),
+        ("{\n  IBIS ,\n}", "{}"),
+        (
+            "{\n  \"other\": {}, // Mine\n  IBIS,\n}",
+            "{\n  \"other\": {}, // Mine\n}",
+        ),
+    ] {
+        let file = |servers: &str| format!("{{\"context_servers\": {servers}, \"theme\": 1}}\n");
+        let with = file(&text.replace("IBIS", own));
+        let without = jsonc::edited(&with, "context_servers", Some(&ibis), None);
+        assert_eq!(without, Ok(file(left)), "{with}");
+    }
+    assert!(jsonc::servers("{\"context_servers\": {,}}", "context_servers").is_err());
 }
 
 /// Copilot in VS Code reads the portable file, with every tool on.

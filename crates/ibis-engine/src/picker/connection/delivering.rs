@@ -1,0 +1,373 @@
+//! Handing the citation over, and writing down that it arrived.
+
+use super::*;
+
+/// Snapshot the target at grant time. Re-entry can change the picker
+/// before a held write finishes, and an uncertain write is not a success.
+pub(super) struct Delivered {
+    /// The library its citation was collected in.
+    pub(super) library: Option<settings::LibrarySetting>,
+    /// It changed one of the document's. The collected one still waits.
+    pub(super) corrected: bool,
+    pub(super) items: Vec<ItemRef>,
+    pub(super) citation: Option<(PickerDraft, SystemCitation, Option<SystemCitation>)>,
+    pub(super) reference_list: Option<(crate::picker::reference_list::AppReferenceList, Arc<()>)>,
+    pub(super) target: Option<AppId>,
+    pub(super) identity: Option<String>,
+    pub(super) name: Option<String>,
+    pub(super) document: Option<PickerHistoryDocument>,
+    pub(super) owed: Option<crate::additions::Owed>,
+}
+
+impl<'a> Connection<'a> {
+    /// Whole or not at all: never while the library could not be opened. That
+    /// it is the one Settings choose is asked when the file is written.
+    pub(super) fn keep_bib(&self) {
+        let Some(file) = self.owner().view().settings.device.kept_bib.clone() else {
+            return;
+        };
+        let whole = match &self.selection {
+            Some(selection) => !selection.explicit,
+            None => false,
+        };
+        if whole
+            && self.retained_failure.is_none()
+            && let Some(looked) = self.looked_at_source()
+        {
+            let (selection, settings, kept) = (self.selection.clone(), self.settings.clone(), file.clone());
+            let chosen = move || {
+                let saved = settings::load(&settings);
+                saved.cites().is_ok_and(|saved| {
+                    saved.device.kept_bib.as_ref() == Some(&kept)
+                        && match &selection {
+                            Some(selection) => selection.is_chosen(saved),
+                            None => saved.chosen().is_none(),
+                        }
+                })
+            };
+            crate::kept::check(&self.engine, &file, looked, Box::new(chosen));
+        }
+    }
+
+    pub(super) fn record_write(&self, outcome: crate::write::WriteOutcome) -> Result<(), EngineError> {
+        let changes = self.changes.as_deref();
+        if crate::delivered::Deliveries::beside(&self.settings)
+            .record(outcome.clone(), changes.map(|changes| changes.session()), true)
+            .map_err(|_| ErrorCode::SourceUnavailable)?
+            && let Some(changes) = changes
+        {
+            changes.delivery(None, outcome);
+        }
+        Ok(())
+    }
+
+    /// The held turn: the grant goes out through `grant`, and the turn ends
+    /// with the shell's word on its native write.
+    pub(super) fn deliver(
+        &mut self,
+        params: &Value,
+        until: Instant,
+        grant: impl FnOnce(&PickerDeliverResult) -> io::Result<DeliveryAck>,
+    ) -> io::Result<Turned> {
+        let method = ShellMethod::Deliver.as_str();
+        let refuse = |connection: &Self, error: EngineError| {
+            connection.services.problems.note(method, error);
+            Ok(Turned::Reply(Err(connection.refusal(error))))
+        };
+        let _turn = match &self.access {
+            Access::Warm {
+                turn,
+                draining,
+                unfenced,
+                ..
+            } => {
+                let held = turn.lock().map_err(|_| io::Error::other("delivery unavailable"))?;
+                if draining.load(Ordering::Acquire) {
+                    return Ok(Turned::Draining);
+                }
+                // A pasting shell holds the endpoint fence for the whole turn.
+                if let Some(unfenced) = unfenced
+                    && unfenced()?
+                {
+                    return refuse(self, ErrorCode::BadInput.into());
+                }
+                Some(held)
+            }
+            Access::Private { .. } => None,
+        };
+        if self.session.palette_input().is_some() {
+            return refuse(self, ErrorCode::BadInput.into());
+        }
+        let Ok(request) = decode::<shell_methods::Deliver>(params) else {
+            return refuse(self, ErrorCode::BadInput.into());
+        };
+        let delivery = request.delivery.clone();
+        let promised_paste = request.intent.promised_paste();
+        // Check before looking up a spent ticket, even after reconnecting.
+        // The atomic claim under the writer leases also catches races.
+        if crate::delivered::Deliveries::beside(&self.settings).contains(&delivery) {
+            return refuse(self, ErrorCode::AlreadyDelivered.into());
+        }
+        if self.pending.is_some() {
+            return refuse(self, ErrorCode::Cancelled.into());
+        }
+        let editor = self.editor.as_ref();
+        if editor.is_some_and(|request| !self.editors.waiting(&request.id)) {
+            self.end_editor_delivery();
+            return refuse(self, ErrorCode::Cancelled.into());
+        }
+        let copy_to_clipboard = matches!(request.intent, DeliveryIntent::Copy {});
+        let corrects = self.session.corrects();
+        let remember_citation = !request.intent.bibliography()
+            && !corrects
+            && !self.session.shares_references()
+            && !self.session.has_prepared_reference_list();
+        let mut citation_text = None;
+        let mut granted = None;
+        let mut editor_finished = false;
+        let mut editor_has_it = false;
+        let mut pasting = false;
+        let entered = self.session.take_entered();
+        let (session, target, site) = (&self.session, self.target.as_ref(), self.site.as_ref());
+        let reference_list = session
+            .app_reference_list()
+            .filter(|_| remember_citation)
+            .cloned()
+            .and_then(|list| list.epoch().map(|epoch| (list, epoch)));
+        let corrected = |new| session.corrected(new);
+        let target_label = session.delivery_target();
+        let owner = self.owner();
+        let delivered = delivery::deliver(
+            &self.engine,
+            &self.settings,
+            request,
+            delivery::Context {
+                additions: &owner.additions,
+                session: self.changes.as_ref().map(|changes| changes.session()),
+                draft: (editor.is_none() && !corrects && !self.memory_only_draft)
+                    .then(|| session.draft().fingerprint())
+                    .flatten(),
+                until,
+                system: crate::SYSTEM,
+                destination: target.map(|app| (app, self.target_identity.as_deref())),
+                target_label: target_label.as_deref(),
+                refusal: session.delivery_refusal().or_else(|| {
+                    if !self.access.permits_paste() {
+                        Some(CopyReason::UnsupportedSystem)
+                    } else {
+                        (!session.paste_ready()).then_some(CopyReason::PasteUnavailable)
+                    }
+                }),
+                promised_editable: session.promises_editable(),
+                corrected: corrects.then_some(&corrected),
+                entered,
+                shares_references: session.shares_references(),
+                language: self.language,
+                editor: editor.map(|request| PickerEditorDelivery {
+                    copy: copy_to_clipboard || request.copy,
+                }),
+                bibliography: session.bibliography(),
+                project: session.scope().and_then(|scope| scope.project.as_deref()),
+                word_pane: session.word_pane(),
+                keep_open: session.keep_open(),
+            },
+            |saved| match editor {
+                Some(request) => session.answers_editor(request),
+                None => {
+                    session.reference_list_is_current(saved)
+                        && session
+                            .scope()
+                            .is_some_and(|scope| crate::picker::scope_is_current(scope, saved, target, site))
+                }
+            },
+            |result: PickerDeliverResult| -> io::Result<DeliveryAck> {
+                if let Some(request) = editor {
+                    // The request may have ended between checking the ticket and the grant.
+                    if !self.editors.waiting(&request.id) {
+                        editor_finished = true;
+                        return Ok(DeliveryAck::Declined);
+                    }
+                    editor_finished = true;
+                    let accepted = grant(&result)?;
+                    if accepted == DeliveryAck::Held {
+                        return Err(io::ErrorKind::InvalidData.into());
+                    }
+                    if copy_to_clipboard {
+                        return Ok(accepted);
+                    }
+                    // The optional clipboard effect ends before the editor receives its citation.
+                    let written = (accepted == DeliveryAck::Written)
+                        .then(|| self.editors.answer(&request.id, result.text, until))
+                        .flatten();
+                    editor_has_it = written.is_some();
+                    return Ok(if written == Some(true) {
+                        DeliveryAck::Written
+                    } else {
+                        DeliveryAck::Declined
+                    });
+                }
+                pasting = result.plan.action == DeliveryAction::Paste || result.destination_send.is_some();
+                // The shell keeps the restart fence until its last native effect.
+                let accepted = grant(&result)?;
+                if accepted == DeliveryAck::Held && result.word.is_none() && !session.word_pane() {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+                granted = Some(delivery::Granted {
+                    id: delivery.clone(),
+                    promised_paste,
+                    expected: delivery::Expected::from_grant(&result, accepted),
+                    text: result.text.clone(),
+                    target_label: result.plan.target_label,
+                    language: self.language,
+                });
+                if (accepted != DeliveryAck::Declined || result.destination_send.is_some()) && remember_citation {
+                    citation_text = Some(SystemCitation {
+                        text: result.text,
+                        html: result.html,
+                        rtf: result.rtf,
+                    });
+                }
+                Ok(accepted)
+            },
+        );
+        if let Some(changes) = &self.changes
+            && let Ok(delivery::Delivered { ack: Ok(ack), .. }) = &delivered
+            && let Ok(Some(outcome)) =
+                crate::delivered::Deliveries::beside(&self.settings).lookup(&ibis_core::contract::write::WriteLookup {
+                    operation: delivery.clone().into(),
+                    session: Some(changes.session().into()),
+                })
+        {
+            changes.delivery(Some(*ack), outcome);
+        }
+        let for_editor = editor.is_some();
+        if editor_finished {
+            self.end_editor_delivery();
+        }
+        if editor_has_it {
+            self.session.editor_has_it();
+        }
+        match delivered {
+            Ok(delivered) if for_editor => {
+                if delivered.ack? == DeliveryAck::Written {
+                    self.session.delivery_closed();
+                    Ok(Turned::Reply(Ok(Value::Bool(true))))
+                } else {
+                    refuse(self, ErrorCode::Cancelled.into())
+                }
+            }
+            Ok(delivery::Delivered {
+                ack: copied,
+                items,
+                owed,
+            }) => {
+                // A paste granted but never acknowledged may have happened:
+                // it is not offered again after a restart.
+                if pasting && copied.is_err() {
+                    self.session.delivery_closed();
+                    self.keep();
+                }
+                let ack = copied?;
+                self.last_delivery = granted;
+                if ack != DeliveryAck::Declined {
+                    let citation = citation_text.map(|citation| {
+                        let bibliography = self
+                            .session
+                            .bibliography()
+                            .filter(|entry| {
+                                let text = &entry.content.text;
+                                !text.is_empty() && text.len() <= 64 * 1024 && text != &citation.text
+                            })
+                            .map(|entry| SystemCitation {
+                                text: entry.content.text.clone(),
+                                html: entry.html.clone(),
+                                rtf: entry.rtf.clone(),
+                            });
+                        (self.session.delivery_draft(), citation, bibliography)
+                    });
+                    let delivered = Delivered {
+                        library: self.citing.clone(),
+                        corrected: corrects,
+                        items,
+                        citation,
+                        reference_list,
+                        target: self.target.clone(),
+                        identity: self.target_identity.clone(),
+                        name: self.session.captured_name().map(str::to_owned),
+                        document: self.history_document.clone(),
+                        owed,
+                    };
+                    if ack == DeliveryAck::Held {
+                        self.pending = Some((
+                            Instant::now() + ShellMethod::DeliveryReceipt.deadline().duration(),
+                            delivered,
+                        ));
+                    } else {
+                        self.record_delivery(delivered);
+                        self.session.delivery_closed();
+                        self.keep();
+                    }
+                } else {
+                    // The write failed after its ticket was spent: render again.
+                    self.session.forget_preview();
+                }
+                Ok(Turned::Delivered)
+            }
+            Err(error) => {
+                self.services.problems.note(method, error.problem());
+                let error = match error {
+                    crate::citations::SessionError::Engine(error) => error,
+                    _ => ErrorCode::Cancelled.into(),
+                };
+                if error.reason == Some(ErrorReason::NotTaken) {
+                    self.session.not_taken();
+                }
+                Ok(Turned::Reply(Err(self.refusal(error))))
+            }
+        }
+    }
+
+    pub(super) fn record_delivery(&mut self, delivered: Delivered) {
+        let Delivered {
+            items,
+            citation,
+            reference_list,
+            target,
+            identity,
+            name,
+            document,
+            library: _,
+            corrected: _,
+            owed: _,
+        } = delivered;
+        let settings = self.settings.clone();
+        if citation.is_some() && !items.iter().any(|item| item.library == crate::online::lookup_library()) {
+            let context = crate::recents::learning::Context {
+                app: target.as_ref(),
+                document: document.as_ref().map(|doc| doc.identity.as_str()),
+                shelf: &[],
+            };
+            let _ = crate::recents::learning::record(&settings, context, &items);
+            self.session.has_last_citation = self.history().record(
+                &settings,
+                target.as_ref(),
+                document.as_ref(),
+                &items,
+                citation,
+                reference_list,
+            );
+        }
+        if let Some(app) = &target {
+            crate::grants::Grants::beside(&settings).remember(app, identity.as_deref(), name.as_deref());
+        }
+        let _ = self.owner().change(|saved| {
+            let surprises = saved.portable.small_surprises();
+            let delights = saved.device.delights.get_or_insert_default();
+            delights.paste_count = delights.paste_count.saturating_add(1);
+            if surprises && matches!(delights.paste_count, 1 | 10 | 100 | 1_000 | 10_000) {
+                delights.citation_milestone = Some(delights.paste_count);
+            }
+            Ok::<_, settings::SettingsError>(())
+        });
+    }
+}

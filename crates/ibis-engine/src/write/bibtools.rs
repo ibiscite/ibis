@@ -214,13 +214,13 @@ pub(crate) fn change_set(
     confirm: Fingerprint,
 ) -> ChangeSet {
     let mut entries = Vec::new();
-    if let (Ok(old), Ok(new)) = (BibFile::read(before), BibFile::read(after)) {
-        let index: BTreeMap<String, usize> = old
-            .entries()
-            .iter()
-            .enumerate()
-            .map(|(at, entry)| (entry.key.to_lowercase(), at))
-            .collect();
+    // An addition also goes into a file with damaged entries.
+    if let (Ok(old), Ok(new)) = (BibFile::for_adding(before), BibFile::for_adding(after)) {
+        // Entries under one key: each is compared with the one that has its text, or else the first left.
+        let mut index = BTreeMap::<String, Vec<usize>>::new();
+        for (at, entry) in old.entries().iter().enumerate() {
+            index.entry(entry.key.to_lowercase()).or_default().push(at);
+        }
         let original = |key: &str| {
             renamed
                 .iter()
@@ -231,7 +231,11 @@ pub(crate) fn change_set(
         let matched: Vec<Option<usize>> = new
             .entries()
             .iter()
-            .map(|entry| index.get(&original(&entry.key)).copied())
+            .map(|entry| {
+                let left = index.get_mut(&original(&entry.key)).filter(|left| !left.is_empty())?;
+                let same = left.iter().position(|at| old.entries()[*at].text() == entry.text());
+                Some(left.remove(same.unwrap_or(0)))
+            })
             .collect();
         // The most entries that kept their order stay; the rest moved.
         let stayed = in_order(&matched.iter().flatten().copied().collect::<Vec<_>>());

@@ -1204,13 +1204,26 @@
     "ErrorDetail": {
       "type": "object",
       "properties": {
+        "line": {
+          "description": "The line of the library file that is in the way.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 1
+        },
         "table": {
-          "$ref": "#/$defs/ZoteroTable"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ZoteroTable"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
-      },
-      "required": [
-        "table"
-      ]
+      }
     },
     "ErrorReason": {
       "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
@@ -1462,6 +1475,11 @@
           "description": "The PDF has no searchable text.",
           "type": "string",
           "const": "no-pdf-text"
+        },
+        {
+          "description": "The part of Ibis that reads PDFs is missing.",
+          "type": "string",
+          "const": "no-pdf-reader"
         },
         {
           "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
@@ -2868,6 +2886,16 @@
             "zotero-authorization",
             "zotero-write"
           ]
+        },
+        {
+          "description": "Something in the file is never closed, so nothing after it is safe.",
+          "type": "string",
+          "const": "not-closed"
+        },
+        {
+          "description": "An entry that can't be read looks like the reference to add.",
+          "type": "string",
+          "const": "same-unread"
         },
         {
           "description": "An identifier alone, which could not be looked up because Online actions are off.",

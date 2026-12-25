@@ -10,7 +10,8 @@ use ibis_core::{
 };
 use ibis_csl::CitationRepresentations;
 pub use ibis_csl::{
-    LocaleEntry as LocaleInfo, Release as UpstreamRelease, StyleEntry as StyleInfo, StylePage as StylesResult,
+    DocumentOptions, LocaleEntry as LocaleInfo, Release as UpstreamRelease, StyleEntry as StyleInfo,
+    StylePage as StylesResult,
 };
 use ibis_os::sync::MutexExt;
 pub use ibis_sources::FileLoads;
@@ -89,6 +90,7 @@ pub struct LibraryInfo {
     /// Changes whenever the library's published content may have changed;
     /// a tool that mirrors the library rereads it only then.
     pub revision: Fingerprint,
+    /// Its references, without what is attached to them.
     pub objects: usize,
     pub warnings: Vec<ibis_sources::SourceWarning>,
     pub warnings_total: usize,

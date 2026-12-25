@@ -159,6 +159,7 @@ reason-no-attachment-text = Ibis can’t read this attachment’s text: Zotero h
     .cli = Run ibis attachments on its reference to see which; in Zotero, Reindex Item adds the text.
     .agent = Tell the user; they can add the text in Zotero with Reindex Item. Don’t guess what it says.
 reason-no-pdf-text = This PDF has no text to search; it may be a scan that needs OCR.
+reason-no-pdf-reader = This copy of Ibis lacks the part that reads PDFs, so it can’t read this one. Install Ibis again to bring it back.
 reason-pdf-indexing = Ibis is preparing this PDF’s text. Check PDF indexing status, then open the attachment again.
 reason-import-format = Choose a BibTeX, RIS or EndNote XML file.
 reason-attachment-outside-library = This attachment file is outside the library’s folder and Zotero’s folders. To read or pack it, turn on Read attachment files outside library folders in Ibis Settings › Libraries. You can still open it yourself.
@@ -311,7 +312,10 @@ app-window-picker = Ibis Picker
 app-window-settings = Ibis Settings
 picker-native-settings-paste-access = Paste access
 picker-native-settings-give-back = Restore the clipboard after pasting
-picker-native-settings-give-back-description = A second after a paste, Ibis puts back what you had copied, when macOS lets Ibis read the clipboard without asking. Passwords, copies an app marks as private and text copied in Ibis aren’t put back. An app that is slow to read a paste could get your earlier copy instead.
+picker-native-settings-give-back-description = A second after a paste, Ibis puts back what you had copied{ $platform ->
+        [macos] , when macOS lets Ibis read the clipboard without asking.
+       *[other] .
+    } Passwords, copies an app marks as private and text copied in Ibis aren’t put back. An app that is slow to read a paste could get your earlier copy instead.
 picker-native-settings-give-back-words = clipboard restore earlier history manager
 picker-native-settings-library-description = Choose the library Ibis searches.
 settings-library-details-description = What each library holds, and how to fix one Ibis can’t read.
@@ -380,6 +384,20 @@ refusal-changed = { reason-addition-changed }
 refusal-folder-changed = The PDF folder or its bibliography changed while Ibis was keeping PDFs. Run the command again.
 refusal-key-taken = Another entry now uses this citation key; nothing was written.
     .agent = { -proposal-choose-library }
+refusal-not-closed = { $line ->
+        [none] An entry in the file is never closed
+       *[other] The entry on line { $line } is never closed
+    }, so Ibis can’t tell where a new one may go.
+    .cli = Close it in the library file, then try again.
+    .app = Close it in the library file, then try again.
+    .agent = Ask the user to close it in the library file, then try again.
+refusal-same-unread = { $line ->
+        [none] An entry in the file
+       *[other] The entry on line { $line }
+    } looks like this reference, but Ibis can’t use it as it is.
+    .cli = Mend that entry instead of adding another. See what is wrong with: ibis bib check
+    .app = Mend that entry in the library file instead of adding another.
+    .agent = Say so, and that the entry needs mending in the library file. The libraries tool names what is wrong with it.
 refusal-damaged = Some entry in the file can’t be read, so Ibis leaves the file alone.
     .cli = Check the library for malformed entries.
     .app = Check the library for malformed entries.
@@ -2649,6 +2667,8 @@ cli-warning-link = { $subject } is private or isn’t a web address; Ibis leaves
 cli-warning-names = { $subject } couldn’t be fully read; Ibis uses the names it could read
 cli-warning-fields-kept = { $subject } couldn’t be fully converted; Ibis kept the reference with the fields it could read
 cli-warning-syntax-field = { $subject } couldn’t be read; Ibis skips this entry
+cli-warning-syntax-mark = a comma, brace or quote is missing or left over near { $subject }; Ibis skips this entry
+cli-warning-syntax-cause = this entry can’t be used, as { $cause }; Ibis skips it
 cli-warning-duplicate-key-named = more than one entry uses '{ $key }' as its key or id, so Ibis skips them all
 cli-warning-repeated-key = an earlier entry already uses '{ $key }', so Ibis uses that one, as LaTeX does
 cli-search-stale-at = note: { $name } couldn’t be refreshed; showing results from { $time }
@@ -3214,6 +3234,9 @@ libreoffice-addon-step-insert = Add Citation
 libreoffice-addon-step-bibliography = Add Bibliography
 libreoffice-addon-step-refresh = Update Citations
 libreoffice-addon-step-change = Edit Citation
+libreoffice-addon-no-entries = This document has no bibliography with entries yet. Cite a reference, then choose Add Bibliography.
+libreoffice-addon-unlink-body = Every citation and the bibliography become plain text. Ibis and Zotero can no longer update them. Writer’s Undo brings them back.
+libreoffice-addon-left-out = Left out: { $entry }
 libreoffice-addon-no-ibis = Ibis isn’t installed, or this add-on can’t find it. Install Ibis from ibiscite.org, then try again.
 libreoffice-addon-no-picker = Ibis couldn’t open its picker. Open Ibis, then press its shortcut.
 libreoffice-addon-failed = Ibis couldn’t finish. Nothing was changed.
