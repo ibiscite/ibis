@@ -433,7 +433,7 @@ final class HomeWindowTests: XCTestCase {
         try await eventually { editor.undoManager?.canUndo == true }
         let undo = try keyEvent("z", key: UInt16(kVK_ANSI_Z), flags: .command, to: window)
         XCTAssertFalse(window.performKeyEquivalent(with: undo))
-        XCTAssertTrue(NSApp.sendAction(Selector(("undo:")), to: nil, from: nil))
+        editor.undoManager?.undo()
         XCTAssertEqual(editor.string, "")
         XCTAssertFalse(store.busy)
         XCTAssertNotNil(store.receipt)

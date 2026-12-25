@@ -3267,6 +3267,7 @@ fn a_word_receipt_gives_words_own_reason_and_never_advises_fixed_text() {
     let reasons = [
         Automation,
         NotInFront,
+        NoAnswer,
         NoDocument,
         Changed,
         Selection,

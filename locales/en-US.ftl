@@ -1646,6 +1646,7 @@ picker-word-refused =
     { $reason ->
         [automation] Not inserted. macOS doesn’t let Ibis control Word yet. In Privacy & Security › Automation, turn on Microsoft Word under Ibis.
         [not-in-front] Not inserted. Word was no longer in front. Click in the document and try again.
+        [no-answer] Not inserted. Word didn’t answer. Wait a moment and try again.
         [no-document] Not inserted. No document is open in Word.
         [changed] Not inserted. The document changed while Ibis was working. Try again.
         [selection] Not inserted. Ibis can’t add a citation here. Click in the main text and try again.
