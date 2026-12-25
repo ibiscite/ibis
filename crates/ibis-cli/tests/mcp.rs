@@ -920,7 +920,10 @@ fn paused_tools_stay_listed_and_say_that_ibis_is_paused() {
         let call = modern(id, "tools/call", json!({"name":tool["name"], "arguments":{}}));
         let answer = &mcp::handle(&engine, &mut session, &call).unwrap()["result"];
         assert_eq!(answer["isError"], true, "{tool}");
-        assert_eq!(answer["structuredContent"]["error"]["code"], "invalid-paused", "{answer}");
+        assert_eq!(
+            answer["structuredContent"]["error"]["code"], "invalid-paused",
+            "{answer}"
+        );
     }
 }
 
