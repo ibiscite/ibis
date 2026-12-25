@@ -57,6 +57,7 @@ export default {
   "step-insert": "Add Citation",
   "step-refresh": "Refresh Citations",
   "unfinished": "LibreOffice didn’t finish the change. Check the document, then try again.",
+  "unlink-body": "Every citation and the bibliography become plain text. Ibis and Zotero can no longer update them. Writer’s Undo brings them back.",
   "word-beside": "The file from before this save still has live citations. Ibis kept it beside this one:",
   "word-held": "In the Word file, a citation or the bibliography is plain text, because it holds a note, a picture or a field. It’s still live in the open document. To keep it live, also save the document as .odt.",
   "word-plain": "The citations in the Word file are plain text, because Ibis couldn’t keep them live. Save the document again before you close it. If that doesn’t help, save it as .odt, which keeps them live."
