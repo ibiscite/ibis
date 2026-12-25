@@ -16,10 +16,6 @@
     <key>CFBundleLocalizations</key>
     <array>
         <string>en</string>
-        <string>ar</string>
-        <string>es</string>
-        <string>ja</string>
-        <string>zh-Hans</string>
     </array>
     <!-- End of generated localizations. -->
     <key>CFBundleName</key>

@@ -18,6 +18,7 @@ mod outputs;
 mod parity;
 mod prepared;
 mod records;
+mod resting;
 mod search_quality;
 mod services;
 mod settings_backup;

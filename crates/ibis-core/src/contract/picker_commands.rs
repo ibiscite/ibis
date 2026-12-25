@@ -150,13 +150,13 @@ macro_rules! picker_commands {
         online: Some(|o| o.doi && !methods::OpenAccess::PALETTE.is_empty()), target: Target::Reference, run: Run::Online }
     DeadLinkCheck [KeyDeadLinkCheck, Online, 3] => { "picker-online-dead-link", symbol("link", "\u{E71B}", "insert-link-symbolic"), "settings-online-actions", 64,
         |_| true, Select,
-        online: Some(|o| o.url && !methods::DeadLinkCheck::PALETTE.is_empty()), target: Target::Reference, run: Run::Online }
+        online: Some(|o| o.url && methods::DeadLinkCheck::METHOD.offered()), target: Target::Reference, run: Run::Online }
     ArchiveLink [KeyArchiveLink, Online, 4] => { "picker-online-archive", symbol("archivebox", "\u{E7B8}", "document-save-symbolic"), "settings-online-actions", 65,
         |_| true, Select,
-        online: Some(|o| o.url && !methods::ArchiveLink::PALETTE.is_empty()), target: Target::Reference, run: Run::Online }
+        online: Some(|o| o.url && methods::ArchiveLink::METHOD.offered()), target: Target::Reference, run: Run::Online }
     SaveArchiveLink [KeySaveArchiveLink, Online, 5] => { "picker-online-save", symbol("archivebox", "\u{E74E}", "document-save-symbolic"), "settings-online-actions", 66,
         |_| true, Select,
-        online: Some(|o| o.url && !methods::ArchiveLink::PALETTE.is_empty()), target: Target::Reference, run: Run::Online }
+        online: Some(|o| o.url && methods::ArchiveLink::METHOD.offered()), target: Target::Reference, run: Run::Online }
     CopyOnlineResult [KeyCopyOnlineResult, Online, 6] => { "picker-online-copy", symbol("doc.on.doc", "\u{E8C8}", "edit-copy-symbolic"), "settings-online-actions", 70,
         |_| true, Select,
         online: Some(|o| o.copy) }

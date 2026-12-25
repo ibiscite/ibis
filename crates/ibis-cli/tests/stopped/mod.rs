@@ -323,22 +323,6 @@ fn a_new_reference_in_the_chosen_file() {
 }
 
 #[test]
-fn an_undo_of_a_new_reference() {
-    Save {
-        arrange: |home| {
-            choose(home);
-            assert_eq!(change(home, alone(home), &draft("Invented Beacon")), Answer::Saved);
-            let query = json!({"query":"","offset":0});
-            let view = PrivateEngine::start(home).call("home/browse", json!({"language":"en-US","query":query}));
-            json!({"action":"undo","change":view["undo"]["change"]}).to_string()
-        },
-        save: make,
-        look: text,
-    }
-    .holds();
-}
-
-#[test]
 fn a_file_imported_into_the_chosen_file() {
     Save {
         arrange: |home| {

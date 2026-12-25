@@ -361,7 +361,10 @@ pub struct MethodSchema {
 pub(crate) fn schema(_: &Engine, request: SchemaRequest, cancel: &Cancellation) -> Answer<Vec<MethodSchema>> {
     let methods = request
         .method
-        .map_or_else(|| Method::ALL.to_vec(), |method| vec![method]);
+        .map_or_else(|| Method::ALL.to_vec(), |method| vec![method])
+        .into_iter()
+        .filter(|method| method.offered())
+        .collect::<Vec<_>>();
     let schemas = methods
         .into_iter()
         .map(|method| MethodSchema {

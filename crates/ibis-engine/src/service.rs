@@ -1415,6 +1415,9 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<DispatchResult<M::Result>, EngineError> {
         cancel.check()?;
+        if !M::METHOD.offered() {
+            return Err(error(ErrorCode::Usage));
+        }
         M::answer(self, params, cancel)
     }
 }

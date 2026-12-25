@@ -371,6 +371,9 @@ macro_rules! resolved {
             self.interface_language
                 .as_deref()
                 .and_then(InterfaceLanguage::from_id)
+                .filter(|language| {
+                    ibis_core::contract::Language::from_tag(language.id()).is_none_or(|language| language.offered())
+                })
                 .unwrap_or_default()
         }
     };
@@ -691,6 +694,7 @@ impl Portable {
     pub fn online_service(&self, service: ibis_core::contract::settings::OnlineService) -> bool {
         use ibis_core::contract::settings::OnlineService;
         self.online_actions()
+            && crate::resting::service_offered(service)
             && self.online_services().contains(&service)
             && (service != OnlineService::Unpaywall || self.unpaywall_email.is_some())
     }

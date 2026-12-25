@@ -129,7 +129,10 @@ pub(super) fn record(engine: &Engine, text: &str, cancel: &Cancellation) -> Resu
     let http = &engine.online_http(cancel)?;
     let page = http.link(text)?;
     let replay = if page.host_str() == Some("web.archive.org") && page.path().starts_with("/web/") {
-        http.require(OnlineService::Wayback)?;
+        // While its switch rests, the archived page is a page like any other.
+        if crate::resting::service_offered(OnlineService::Wayback) {
+            http.require(OnlineService::Wayback)?;
+        }
         Some(lookup_wayback::Capture::parse(page.clone()).ok_or_else(input)?)
     } else {
         None
