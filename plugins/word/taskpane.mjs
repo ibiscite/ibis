@@ -661,7 +661,7 @@ export function mountPane(page, office, word, host, platform) {
       void session.type(input.value ?? "").then(render, failed);
     });
     input.addEventListener("keydown", (event) => {
-      const key = resultKey(event);
+      const key = resultKey(event, state?.revision);
       if (key === "open" || key === "nothing") {
         event.preventDefault();
         event.stopPropagation();
