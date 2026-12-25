@@ -386,8 +386,11 @@ class WordApp:
     def state(self):
         assert self.ibis.poll() is None, f"Ibis ended with {self.ibis.returncode}"
         window = self.picker()
+        if not window:
+            front = self.driver.foreground()
+            return {"closed": f"{time.strftime('%X')}, in front: {self.driver.title(front)!r} ({self.driver.kind(front)}) of process {self.driver.owner(front)}"}
         try:
-            return self.ask(f"Picker {window}") if window else {}
+            return self.ask(f"Picker {window}")
         except RuntimeError:  # It is being drawn anew.
             return {}
 
@@ -409,7 +412,11 @@ class WordApp:
         for number, ref in enumerate(cite.refs, 1):
             self.type(cite.typed(ref, queries))
             if not early:
-                until(lambda: TITLES[ref.key] in (self.state().get("chosen") or []), lambda: f"{TITLES[ref.key]} was not found: {self.state()}")
+                def found():
+                    state = self.state()
+                    assert "closed" not in state, f"the picker closed while {TITLES[ref.key]} was looked up: {state['closed']}"
+                    return TITLES[ref.key] in (state.get("chosen") or [])
+                until(found, lambda: f"{TITLES[ref.key]} was not found: {self.state()}")
             if number < len(cite.refs):
                 self.press(SHIFT, ENTER)
                 if not early:
