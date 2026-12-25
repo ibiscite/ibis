@@ -435,8 +435,14 @@ fn has_plugin_files(vault: &Path) -> bool {
 // any files. Neither a folder name nor a previous choice proves ownership.
 fn ours(vault: &Path, known: bool) -> bool {
     let folder = plugin_folder(vault);
-    if !folder.join("manifest.json").is_file() {
-        return false;
+    let plugin = || {
+        fs::read_to_string(folder.join("main.js")).is_ok_and(|js| {
+            js.contains("class IbisPlugin extends Plugin") && js.contains("module.exports = IbisPlugin")
+        })
+    };
+    if !folder.join("manifest.json").try_exists().unwrap_or(true) {
+        // A setup that was stopped has written only main.js, which comes first.
+        return known && plugin();
     }
     let Ok(text) = fs::read_to_string(folder.join("manifest.json")) else {
         return false;
@@ -451,8 +457,7 @@ fn ours(vault: &Path, known: bool) -> bool {
         && folder.join("main.js").is_file()
         // A known copy can need repair. For a new one also check the plugin
         // itself, in case only the manifest has synced into a foreign folder.
-        && (known || fs::read_to_string(folder.join("main.js")).is_ok_and(|js|
-            js.contains("class IbisPlugin extends Plugin") && js.contains("module.exports = IbisPlugin")))
+        && (known || plugin())
 }
 
 fn change_plugin(vault: &Path, on: bool) -> Result<(), Error> {
