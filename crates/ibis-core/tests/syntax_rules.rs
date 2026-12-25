@@ -254,11 +254,6 @@ fn template_reports_missing_locator_fields() {
 }
 
 #[test]
-fn ampersand_pages_take_the_plural() {
-    assert_eq!(text(CITE, &[pages("a", "12 & 15")]), r"\cite[pp.~12 \& 15]{a}");
-}
-
-#[test]
 fn template_page_range_accepts_an_em_dash() {
     let mut case = seed();
     case.request.items.truncate(1);
@@ -271,4 +266,21 @@ fn template_page_range_accepts_an_em_dash() {
             .text,
         "pp=12—14"
     );
+}
+
+#[test]
+fn latex_labels_page_lists() {
+    for (value, label) in [
+        ("12 & 15", "pp."),
+        ("12 and 15", "pp."),
+        ("12 & n. 3", "p."),
+        ("12 and note 4", "p."),
+        ("12 recto", "p."),
+        ("12 n. 3", "p."),
+        ("12 sand 15", "p."),
+        ("12 and", "p."),
+    ] {
+        let rendered = text(CITE, &[pages("a", value)]);
+        assert!(rendered.contains(&format!("[{label}~")), "{rendered}");
+    }
 }

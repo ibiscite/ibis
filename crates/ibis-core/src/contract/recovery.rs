@@ -425,6 +425,7 @@ citation_diagnostics! {
     AmbiguousKey => "ambiguous-key", Recovery::ChooseStyle;
     ConflictingKey => "conflicting-key", Recovery::ChooseStyle;
     InvalidKey => "invalid-key", Recovery::ChooseOutput;
+    RisName => "ris-name", Recovery::ChooseOutput;
     UnsupportedOutput => "unsupported-output", Recovery::ChooseOutput;
     UnsupportedTimestamp => "unsupported-timestamp", Recovery::ChooseOutput;
     InvalidLocale => "invalid-locale", Recovery::ChooseLocale;

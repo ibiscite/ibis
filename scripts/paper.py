@@ -23,6 +23,8 @@ import unicodedata
 import zipfile
 from xml.etree import ElementTree
 
+import tried
+
 ROOT = Path(__file__).resolve().parents[1]
 FOLDER = ROOT / "fixtures/paper"
 BIB = FOLDER / "paper.bib"
@@ -119,7 +121,7 @@ class Paper:
         return want
 
     def expected(self, keep=False):
-        """What each citation shows, in order, and the bibliography's entries. None where nothing can tell."""
+        """What each citation shows, in order, and the bibliography's entries. None where nothing can tell: that step fails."""
         kept = json.loads(KEPT.read_text(encoding="utf-8")) if KEPT.exists() else {}
         text = self.markdown()
         name = self.style + " " + hashlib.sha256((text + TRUTH.read_text(encoding="utf-8")).encode()).hexdigest()[:16]
@@ -449,6 +451,8 @@ def compare(paper, document, heading="References"):
     """(how many citations are right, every fault). A citation is right when it cites the same works and pages at its
     place, and shows what it should."""
     want = paper.expected()
+    if not want:
+        return 0, ["nothing says what this step should look like: run `python3 scripts/paper.py expected`, or install pandoc 3.14"]
     faults, right, cites = [], 0, paper.cites()
     if len(document.citations) != len(cites):
         faults.append(f"{len(document.citations)} live citations, not {len(cites)}")
@@ -458,12 +462,10 @@ def compare(paper, document, heading="References"):
         # A style may put the works of one citation in its own order, so only what is cited counts here.
         if sorted(found.refs) != sorted(cite.refs):
             wrong.append(f"cites {shown(found.refs)}, not {shown(cite.refs)}")
-        if want and found.text != want["citations"][number]:
+        if found.text != want["citations"][number]:
             wrong.append(f"shows {found.text!r}, not {want['citations'][number]!r}")
         faults += [f"citation {number + 1}: {fault}" for fault in wrong]
         right += not wrong
-    if not want:
-        return right, faults
     # The words around them: nothing lost, doubled or left behind, and each citation in its own sentence.
     texts = iter([NOTE] * len(cites) if paper.notes else want["citations"])
     body = [paper.line(number, lambda _: next(texts)) for number in range(len(paper.paragraphs))]
@@ -663,6 +665,15 @@ class Run:
             self.writing()
             self.app.keep("draft")
         self.revising()
+
+    def finish(self):
+        """Once all is closed: anything wrong fails the test, and a whole paper with nothing wrong counts as a try in the real app."""
+        wrong = [step["step"] for step in self.steps if step["faults"]]
+        wrong += [f"held back: {held['cite']}" for held in self.held] + [f"clipboard not given back: {cite}" for cite in self.lost]
+        if wrong:
+            raise SystemExit("\n    ".join(["The paper test failed:", *wrong]))
+        if self.steps[0]["step"] == "first draft":
+            tried.passed(self.app.tried)
 
 
 class Dry:

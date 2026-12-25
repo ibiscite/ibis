@@ -5,7 +5,16 @@ use crate::contract::{Locator, RichText};
 use super::Escaping;
 
 pub(crate) fn is_range(value: &str) -> bool {
-    value.contains(['-', '–', '—', ',', '&'])
+    if value.contains(['-', '–', '—', ',']) {
+        return true;
+    }
+    if value.contains('&') {
+        return crate::locator::page_values(value);
+    }
+    let mut words = value.split_whitespace();
+    words.next().is_some_and(crate::locator::page_values)
+        && words.next().is_some_and(|word| word.eq_ignore_ascii_case("and"))
+        && words.next().is_some_and(crate::locator::page_values)
 }
 
 pub(crate) fn normalize_dashes(value: &str, dash: &str) -> String {
