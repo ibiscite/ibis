@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { bibliographyEditor, engineCall, TimedOut, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
-import { NothingAdded, cardLead, citationValues, citesCard, copyText, showPickerActions, reviewCitations, watchQuery, paneRequest, resultKey, addsReference, pickerSession as engineSession } from "./session.mjs";
+import { zoomPage, excelSelection, sameItem, stageReference, NothingAdded, cardLead, citationValues, citesCard, copyText, showPickerActions, reviewCitations, watchQuery, paneRequest, resultKey, addsReference, pickerSession as engineSession } from "./session.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 
 // The pane's words in the app's interface language, from the catalogue:
@@ -103,9 +103,6 @@ async function rpc(method, params, budget) {
   throw Object.assign(new Error(failure), { kind });
 }
 
-/** Two references to the same record of the same library. */
-const sameItem = (one, other) => Boolean(one && other) && JSON.stringify(one) === JSON.stringify(other);
-
 /** One picker session over the pane server's /rpc. */
 const pickerSession = (opening) => engineSession(opening, rpc, words.unavailable, {
   follow: (session, signal) => paneRequest(server, "changes", { session }, signal),
@@ -204,10 +201,6 @@ export function mountPane(page, office, word, host, platform) {
     return;
   }
 
-  // What a citation goes after: in Excel, the cell's own text, which the
-  // citation joins rather than replaces.
-  const selectedText = () => new Promise((resolve) => office.context.document.getSelectedDataAsync(
-    office.CoercionType.Text, (result) => resolve(result.status === office.AsyncResultStatus.Succeeded ? String(result.value ?? "") : "")));
   // PowerPoint does not say where the cursor is (it reports a word next to
   // it), so a citation is spaced once it is in: found by comparing the
   // shape's text before and after, where PowerPoint may have added a space
@@ -263,12 +256,7 @@ export function mountPane(page, office, word, host, platform) {
     return { before: "", keep: "", settle };
   };
   const around = host === office.HostType.Excel
-    ? async () => {
-      const cell = await selectedText();
-      // A range of cells comes back with tabs and new lines; only one cell is joined.
-      const keep = /[\t\n]/.test(cell) ? "" : cell;
-      return { before: keep, keep };
-    }
+    ? () => excelSelection(office, words.nowhere)
     : slide;
   const plain = { rows: host === office.HostType.Excel, nowhere: words.nowhere, unsaved: words.unsaved, around };
   const withWord = textOnly ? async (callback) => callback(textDocument(office, plain))
@@ -1004,20 +992,7 @@ export function mountPane(page, office, word, host, platform) {
     shown: showCitation,
     card: { show: lead.show, end: lead.end, button: citeSuggestion },
   });
-  // Add stages every pending reference. The options panel applies to the highlighted work.
-  async function addHighlighted() {
-    const item = library.seen() ?? library.state()?.highlight;
-    const details = chosenDetails();
-    let state = await library.act({ intent: "add" });
-    library.showQuery(state.query ?? "");
-    const target = state.screen.actions.find((action) => action.id === "page")?.edit_target;
-    if (details && target && sameItem(target.item, item)) {
-      const entry = state.citation[target.index];
-      state = await library.act({ intent: "details", target, details: { ...entry.details, ...details } });
-    }
-    clearDetails();
-    return state;
-  }
+  const addHighlighted = () => stageReference(library, chosenDetails(), clearDetails);
   function addToCitation() {
     void perform(addButton, () => {
       const card = lead.take();
@@ -1187,18 +1162,7 @@ export function mountPane(page, office, word, host, platform) {
           picture.src = `data:image/png;base64,${image.png_base64}`;
           picture.alt = words.pdfPage(physical);
           picture.title = words.zoomPage;
-          picture.addEventListener("click", (event) => {
-            const zoomed = preview.classList.toggle("zoomed");
-            // Zoomed, each image pixel takes one screen pixel.
-            picture.style.inlineSize = zoomed ? `${picture.naturalWidth / Math.max(1, devicePixelRatio)}px` : "";
-            if (!zoomed) return;
-            // Keep the spot that was clicked in view.
-            const { left, top, width, height } = picture.getBoundingClientRect();
-            const across = (event.clientX - left) / width;
-            const down = (event.clientY - top) / height;
-            preview.scrollLeft = across * picture.scrollWidth - preview.clientWidth / 2;
-            preview.scrollTop = down * picture.scrollHeight - preview.clientHeight / 2;
-          });
+          picture.addEventListener("click", (event) => zoomPage(preview, picture, event, devicePixelRatio));
           picture.tabIndex = 0;
           picture.addEventListener("keydown", (event) => {
             if (event.key !== "Enter" && event.key !== " ") return;

@@ -291,7 +291,7 @@ export async function citationsLost({ prefs, empty }, ibis) {
   return Boolean((await ibis(request("word", { prefs, fields: [] }))).lost);
 }
 
-function isBibliography({ code }) {
+export function isBibliography({ code }) {
   return code.trimStart().replace(/^ADDIN /, "").startsWith("ZOTERO_BIBL ");
 }
 

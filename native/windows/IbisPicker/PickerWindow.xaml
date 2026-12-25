@@ -161,6 +161,10 @@
                                         <TextBlock Text="{x:Bind Row.Title}" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
                                                    TextWrapping="Wrap" FontSize="{StaticResource RowTitleText}"
                                                    Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                        <TextBlock Text="{x:Bind FlagTitle}" Visibility="{x:Bind FlagVisibility}"
+                                                   ToolTipService.ToolTip="{x:Bind FlagLine}" AutomationProperties.HelpText="{x:Bind FlagLine}"
+                                                   Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" TextWrapping="Wrap"
+                                                   FontSize="{StaticResource BylineText}" Style="{StaticResource BodyStrongTextBlockStyle}" />
                                         <TextBlock Text="{x:Bind Byline}" Visibility="{x:Bind BylineVisibility}"
                                                    Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" TextWrapping="Wrap"
                                                    FontSize="{StaticResource BylineText}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />

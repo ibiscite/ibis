@@ -186,7 +186,7 @@ public sealed partial class PreviewWindow
                         _ = ReadAccessiblePage(opened.Doc, info.Page, visible);
                     }
                 }
-                catch (PickerRequestException)
+                catch (Exception failure) when (failure is PickerRequestException or PreviewFailure)
                 {
                     if (Current())
                         DrawPageFailure(number);
