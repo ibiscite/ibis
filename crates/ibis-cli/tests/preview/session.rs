@@ -227,11 +227,9 @@ fn a_pdf_opens_at_the_words_a_search_found_in_it() {
             profile: None,
         };
         let job = session.start(view, generation, work).unwrap();
-        let start = std::time::Instant::now();
         let PreviewResult::Opened(opened) = finish(&mut session, job).unwrap() else {
             panic!()
         };
-        eprintln!("{words}: {:?} {:?}", start.elapsed(), opened.sought);
         opened
     };
     let opened = open("vale shallow ridges", None);

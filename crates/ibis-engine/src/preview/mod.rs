@@ -9,9 +9,9 @@ pub(crate) mod shell;
 
 use crate::{Cancellation, Engine, TextAvailability, request::ItemSelector};
 use ibis_core::contract::{EngineError, Fingerprint, ItemRef};
-use ibis_core::search::{Passage, PassagePlace};
+use ibis_core::search::{Passage, PassageFit, PassagePlace};
 use ibis_os::sync::MutexExt;
-use ibis_sources::pdf::render::{OPEN_TIME, Renderer, Reply, Request};
+use ibis_sources::pdf::render::{MAX_WORDS_PAGES, OPEN_TIME, Renderer, Reply, Request};
 use ibis_sources::zotero_local::{AnnotationPlace, ItemAnnotation};
 use std::{
     collections::HashMap,
@@ -363,31 +363,42 @@ fn seek(
     until: Instant,
 ) -> (Sought, Option<contract::PreviewHit>) {
     let mut sought = Sought { pages: 0, whole: true };
-    let mut best: Option<(PassagePlace, contract::PreviewHit)> = None;
-    for n in 1..=renderer.pages() {
-        if stopped() || Instant::now() >= until {
+    let mut best: Option<(u32, PassagePlace)> = None;
+    let last = renderer.pages();
+    for from in (1..=last).step_by(MAX_WORDS_PAGES as usize) {
+        let pages = Request::Words(from, last.min(from + MAX_WORDS_PAGES - 1));
+        let reply = (!stopped() && Instant::now() < until).then(|| renderer.call(pages, stopped));
+        let Some(Ok(Reply::Words(pages))) = reply.map(|reply| reply.map(|output| output.reply)) else {
             sought.whole = false;
             break;
-        }
-        let Ok(Reply::Text(text)) = renderer.call(Request::Text(n), stopped).map(|output| output.reply) else {
-            sought.whole = false;
-            continue;
         };
-        let Some(place) = passage.place(&text.text) else {
-            continue;
-        };
-        match &best {
-            Some((found, _)) if place.fit < found.fit => {}
-            Some((found, _)) if !place.beats(found) => sought.pages += 1,
-            found => {
-                let same = found.as_ref().is_some_and(|(found, _)| found.fit == place.fit);
+        for (n, text) in (from..).zip(pages) {
+            let Some(text) = text else {
+                sought.whole = false;
+                continue;
+            };
+            let Some(place) = passage.place(&text) else {
+                continue;
+            };
+            let same = best.as_ref().is_some_and(|(_, found)| found.fit == place.fit);
+            if best.as_ref().is_none_or(|(_, found)| place.beats(found)) {
                 sought.pages = if same { sought.pages + 1 } else { 1 };
-                let hit = shell::passage_hit(n, &text, &place);
-                best = Some((place, hit));
+                best = Some((n, place));
+            } else if same {
+                sought.pages += 1;
             }
         }
     }
-    (sought, best.map(|(_, hit)| hit))
+    // The pages that were not read may have the words together.
+    let best = best.filter(|(_, place)| sought.whole || place.fit > PassageFit::Apart);
+    let hit = best.and_then(|(n, _)| match renderer.call(Request::Text(n), stopped).ok()?.reply {
+        Reply::Text(text) => Some(shell::passage_hit(n, &text, &passage.place(&text.text)?)),
+        _ => None,
+    });
+    if hit.is_none() {
+        sought.pages = 0;
+    }
+    (sought, hit)
 }
 
 fn page(renderer: &mut Renderer, n: u32, stopped: &dyn Fn() -> bool) -> Result<PageInfo, RenderError> {
