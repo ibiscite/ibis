@@ -1,5 +1,6 @@
 //! Device-local assistant request controls and bounded activity.
 use super::{Owner, Settings, SettingsError, load, read_regular_bytes, writer_lock};
+use crate::service::now_secs as now;
 use ibis_core::contract::settings::{
     SettingsAiActivity, SettingsAttachmentGrant as Grant, SettingsGrantActor as Actor,
     SettingsGrantAttribution as Attribution,
@@ -10,7 +11,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 const LIMIT: usize = 100;
 
@@ -53,13 +53,6 @@ impl Attachment {
 
 pub(super) fn attribution(by: Actor) -> Attribution {
     Attribution { by, time: now() }
-}
-
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
 }
 
 pub fn attachment_override(settings: &Settings, app: &str, library: &LibraryId) -> Option<Attachment> {

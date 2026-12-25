@@ -138,23 +138,14 @@ impl ProjectBibliography {
         }
         let alias = self.keys.alias_line(key);
         let [occurrence] = found else {
-            return match alias {
-                Some(line) => KeyCheck::MayNameAnother {
+            return alias
+                .map(|line| (line, Doubt::Alias))
+                .or_else(|| self.keys.spelling_line(key).map(|line| (line, Doubt::LetterCase)))
+                .or_else(|| self.keys.commented_line(key).map(|line| (line, Doubt::Commented)))
+                .map_or(KeyCheck::Missing, |(line, doubt)| KeyCheck::MayNameAnother {
                     line,
-                    doubt: Doubt::Alias,
-                },
-                None if self.keys.other_spelling(key) => KeyCheck::MayNameAnother {
-                    line: self.keys.spelling_line(key).unwrap_or_default(),
-                    doubt: Doubt::LetterCase,
-                },
-                None => match self.keys.commented_line(key) {
-                    Some(line) => KeyCheck::MayNameAnother {
-                        line,
-                        doubt: Doubt::Commented,
-                    },
-                    None => KeyCheck::Missing,
-                },
-            };
+                    doubt,
+                });
         };
         let line = occurrence.line;
         let doubt = if occurrence.helper {
@@ -410,11 +401,7 @@ pub enum EntryRefusal {
 
 /// `key`'s original entry in `text`, with what it needs to stand on its own.
 pub(crate) fn entry_in(text: &str, key: &str) -> Result<String, EntryRefusal> {
-    scan::entry_text(text.trim_start_matches('\u{feff}'), key).map_err(|problem| match problem {
-        scan::EntryProblem::NotFound => EntryRefusal::Changed,
-        scan::EntryProblem::Repeated => EntryRefusal::Repeated,
-        scan::EntryProblem::Dependency => EntryRefusal::Dependency,
-    })
+    scan::entry_text(text.trim_start_matches('\u{feff}'), key)
 }
 
 #[cfg(test)]

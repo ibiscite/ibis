@@ -1,7 +1,6 @@
 //! Target syntax generation after identity, intent and input validation.
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::io::Write;
-use std::sync::LazyLock;
 
 use serde::{Serialize, Serializer};
 
@@ -61,7 +60,7 @@ pub(super) fn display(
             "latex" => latex(picks),
             "typst" => typst(picks),
             _ => DisplayTree {
-                nodes: vec![node(
+                nodes: vec![DisplayNode::plain(
                     (picks.len() == 1).then(|| picks[0].index),
                     render(caps, picks, requested, project_fields, dialect)?,
                 )],
@@ -70,7 +69,7 @@ pub(super) fn display(
     };
     Ok(if picks.len() == 1 {
         DisplayTree {
-            nodes: vec![node(Some(picks[0].index), flatten(&tree))],
+            nodes: vec![DisplayNode::plain(Some(picks[0].index), flatten(&tree))],
         }
     } else {
         tree
@@ -78,34 +77,17 @@ pub(super) fn display(
 }
 /// Plain key frames use the same field notation as text templates. Keeping
 /// group punctuation separate preserves per-item ownership in the picker.
-struct KeyTemplate {
-    open: &'static str,
-    close: &'static str,
-    separator: &'static str,
-    item: &'static str,
-}
-
-static KEY_TEMPLATES: LazyLock<BTreeMap<&str, KeyTemplate>> = LazyLock::new(|| {
-    include_str!("key-templates.tsv")
-        .lines()
-        .filter_map(|line| {
-            let [id, frame, separator, item]: [&str; 4] = line.split('\t').collect::<Vec<_>>().try_into().ok()?;
-            let (open, close) = frame.split_once("${keys}")?;
-            Some((
-                id,
-                KeyTemplate {
-                    open,
-                    close,
-                    separator,
-                    item,
-                },
-            ))
-        })
-        .collect()
-});
-
 fn key_template(caps: &SyntaxCapabilities, picks: &[Pick<'_>]) -> Option<DisplayTree> {
-    let template = KEY_TEMPLATES.get(caps.id)?;
+    let (open, close, separator, item) = match caps.id {
+        "pandoc" => ("[", "]", "; ", "@${key}"),
+        "pandoc-bare" => ("", "", "; ", "@${key}"),
+        "cite" => ("\\cite{", "}", ",", "${key}"),
+        "typst" => ("", "", " ", "@${key}"),
+        "keys" => ("", "", ", ", "${key}"),
+        "jupyter" => ("", "", "", "<cite data-cite=\"${key}\">${key}</cite>"),
+        "wiki-link" => ("", "", " ", "[[@${key}]]"),
+        _ => return None,
+    };
     if !matches!(caps.id, "keys" | "jupyter" | "wiki-link")
         && picks.iter().any(|pick| {
             pick.form != Normal
@@ -126,10 +108,10 @@ fn key_template(caps: &SyntaxCapabilities, picks: &[Pick<'_>]) -> Option<Display
                 "jupyter" => html_escape(pick.key),
                 _ => pick.key.to_owned(),
             };
-            template.item.replace("${key}", &key)
+            item.replace("${key}", &key)
         })
         .collect();
-    Some(groups(picks, parts, template.separator, template.open, template.close))
+    Some(groups(picks, parts, separator, open, close))
 }
 
 pub(super) fn flatten(tree: &DisplayTree) -> String {
@@ -139,29 +121,19 @@ pub(super) fn flatten(tree: &DisplayTree) -> String {
         .map(|run| run.text.as_str())
         .collect()
 }
-fn node(item: Option<usize>, text: String) -> DisplayNode {
-    DisplayNode {
-        blocks: vec![],
-        item,
-        content: vec![DisplayRun {
-            text,
-            ..DisplayRun::default()
-        }],
-    }
-}
 fn groups(picks: &[Pick<'_>], parts: Vec<String>, separator: &str, prefix: &str, suffix: &str) -> DisplayTree {
     let mut nodes = Vec::new();
     if !prefix.is_empty() {
-        nodes.push(node(None, prefix.into()));
+        nodes.push(DisplayNode::plain(None, prefix.into()));
     }
     for (index, (pick, text)) in picks.iter().zip(parts).enumerate() {
         if index > 0 && !separator.is_empty() {
-            nodes.push(node(None, separator.into()));
+            nodes.push(DisplayNode::plain(None, separator.into()));
         }
-        nodes.push(node(Some(pick.index), text));
+        nodes.push(DisplayNode::plain(Some(pick.index), text));
     }
     if !suffix.is_empty() {
-        nodes.push(node(None, suffix.into()));
+        nodes.push(DisplayNode::plain(None, suffix.into()));
     }
     DisplayTree { nodes }
 }
@@ -746,6 +718,18 @@ fn plain(caps: &SyntaxCapabilities, runs: &RichText, suffix: bool) -> String {
         .to_string()
 }
 
+/// A reference's locator, then its suffix, joined with a comma.
+fn notes(caps: &SyntaxCapabilities, pick: &Pick<'_>) -> String {
+    pick.item
+        .locator
+        .as_ref()
+        .map(|locator| locator_text(locator, "–", " "))
+        .into_iter()
+        .chain(Some(plain(caps, &pick.item.suffix, true)).filter(|suffix| !suffix.is_empty()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// Org 9.5 citations: `[cite/style:prefix @key, locator, suffix; ...]`.
 fn org(picks: &[Pick<'_>]) -> String {
     let caps = CAPABILITIES
@@ -762,15 +746,7 @@ fn org(picks: &[Pick<'_>]) -> String {
         .iter()
         .map(|pick| {
             let prefix = plain(caps, &pick.item.prefix, false);
-            let notes = pick
-                .item
-                .locator
-                .as_ref()
-                .map(|locator| locator_text(locator, "–", " "))
-                .into_iter()
-                .chain(Some(plain(caps, &pick.item.suffix, true)).filter(|suffix| !suffix.is_empty()))
-                .collect::<Vec<_>>()
-                .join(", ");
+            let notes = notes(caps, pick);
             format!(
                 "{}@{}{}",
                 before(&prefix),
@@ -792,15 +768,7 @@ fn mmd(caps: &SyntaxCapabilities, picks: &[Pick<'_>]) -> String {
     picks
         .iter()
         .map(|pick| {
-            let notes = pick
-                .item
-                .locator
-                .as_ref()
-                .map(|locator| locator_text(locator, "–", " "))
-                .into_iter()
-                .chain(Some(plain(caps, &pick.item.suffix, true)).filter(|suffix| !suffix.is_empty()))
-                .collect::<Vec<_>>()
-                .join(", ");
+            let notes = notes(caps, pick);
             if notes.is_empty() {
                 format!("[#{}][]", pick.key)
             } else {
@@ -825,15 +793,7 @@ fn context(caps: &SyntaxCapabilities, picks: &[Pick<'_>]) -> String {
     let (mut left, mut right) = (String::new(), String::new());
     if let [pick] = picks {
         left = plain(caps, &pick.item.prefix, false);
-        right = pick
-            .item
-            .locator
-            .as_ref()
-            .map(|locator| locator_text(locator, "–", " "))
-            .into_iter()
-            .chain(Some(plain(caps, &pick.item.suffix, true)).filter(|suffix| !suffix.is_empty()))
-            .collect::<Vec<_>>()
-            .join(", ");
+        right = notes(caps, pick);
     }
     let settings = alternative
         .map(|alternative| format!("alternative={alternative}"))

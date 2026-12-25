@@ -783,7 +783,6 @@ fn library_notes(engine: &Engine, health: &SourceHealth, about: &About) -> Resul
                 ));
             }
             SourceFinding::SourceWarnings { .. } => {}
-            SourceFinding::Unknown => notes.push(note("mcp-note-unknown", &[])),
         }
     }
     let About::References(references) = about else {

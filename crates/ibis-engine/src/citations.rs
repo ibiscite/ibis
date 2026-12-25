@@ -80,22 +80,14 @@ type PreparedSlot = Option<(String, Arc<PreparedCitation>, OutputSpec)>;
 #[derive(Default)]
 struct SessionState {
     closed: AtomicBool,
-    bibliography: Mutex<Option<BibliographyReceipt>>,
     pending: Mutex<BTreeMap<u64, Cancellation>>,
-    intents: Mutex<BTreeMap<(Operation, u32), (u32, Cancellation)>>,
     prepared: Mutex<PreparedSlot>,
     latest_preview: Mutex<(u64, Cancellation)>,
     latest_details: Mutex<Cancellation>,
-    latest_bibliography: Mutex<Cancellation>,
-    running_bibliography: Mutex<Cancellation>,
-}
-struct BibliographyReceipt {
-    citation: Arc<PreparedCitation>,
 }
 struct Worker {
     engine: Engine,
     state: Arc<SessionState>,
-    sample: bool,
 }
 impl std::ops::Deref for Worker {
     type Target = SessionState;
@@ -104,12 +96,6 @@ impl std::ops::Deref for Worker {
     }
 }
 static TICKETS: AtomicU64 = AtomicU64::new(1);
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Operation {
-    Preview,
-    Forms,
-    Bibliography,
-}
 pub(crate) fn draft_request(draft: Draft) -> Result<CitationRequest, SessionError> {
     let Draft {
         items,
@@ -118,16 +104,14 @@ pub(crate) fn draft_request(draft: Draft) -> Result<CitationRequest, SessionErro
         form,
         input_language,
         output_locale,
-        ..
     } = draft;
     ibis_core::citation::check_item_limit(items.len())?;
-    // Bound raw native field input before parsing or constructing rich text.
+    // Bound raw native field input before constructing rich text.
     // The engine owns its own rich-text accounting and validation.
     let bytes = items
         .iter()
         .flat_map(|item| {
             [
-                item.locator_input.as_ref().map(|input| input.text.as_str()),
                 item.locator.as_ref().map(|locator| locator.value.as_str()),
                 item.prefix.as_deref(),
                 item.suffix.as_deref(),
@@ -151,34 +135,15 @@ pub(crate) fn draft_request(draft: Draft) -> Result<CitationRequest, SessionErro
     // BibLaTeX citation as \textcite included; the picker only asks.
     let items: Vec<_> = items
         .into_iter()
-        .enumerate()
-        .map(|(index, item)| {
-            let locator = match (item.locator, item.locator_input) {
-                (Some(_), Some(_)) => {
-                    let mut problem = CitationError::InvalidLocator.problem();
-                    problem.info.message.id = "app-command-locator-conflict".into();
-                    problem.info = problem
-                        .info
-                        .for_citation_item(index, item.id)
-                        .argument("number", (index + 1).to_string());
-                    return Err(SessionError::Presented(problem));
-                }
-                (locator, None) => locator,
-                (None, Some(input)) => Some(
-                    ibis_core::locator::read_field(input.label, &input.text)
-                        .map_err(|error| field_failure(error, index, item.id.clone()))?,
-                ),
-            };
-            Ok(CitationItem {
-                expected_cite: Some(item.cite),
-                form: item.form.filter(|form| *form != CitationForm::Normal),
-                locator,
-                prefix: literal(item.prefix),
-                suffix: literal(item.suffix),
-                ..CitationItem::new(item.id)
-            })
+        .map(|item| CitationItem {
+            expected_cite: Some(item.cite),
+            form: item.form.filter(|form| *form != CitationForm::Normal),
+            locator: item.locator,
+            prefix: literal(item.prefix),
+            suffix: literal(item.suffix),
+            ..CitationItem::new(item.id)
         })
-        .collect::<Result<_, SessionError>>()?;
+        .collect();
     Ok(CitationRequest {
         items,
         keep_order: keep_order || matches!(&output, OutputSpec::Key { .. } | OutputSpec::Template { .. }),
@@ -264,37 +229,7 @@ impl Citations<'_> {
         Ok(Worker {
             engine: self.engine.clone(),
             state,
-            sample: false,
         })
-    }
-    pub fn start(
-        &self,
-        id: SessionId,
-        operation: Operation,
-        intent: CitationIntent,
-    ) -> Result<Cancellation, SessionError> {
-        let worker = self.worker(id)?;
-        let mut intents = worker.intents.recover_lock();
-        if !intents.contains_key(&(operation, intent.page)) && intents.len() >= 64 {
-            return Err(ErrorCode::ResourceLimit.into());
-        }
-        let current = intents.entry((operation, intent.page)).or_default();
-        if intent.request < current.0 {
-            return Err(SessionError::Cancelled);
-        }
-        if intent.request > current.0 {
-            current.1.cancel();
-            *current = (intent.request, Cancellation::default());
-        }
-        if intent.cancel {
-            current.1.cancel();
-            return Err(SessionError::Cancelled);
-        }
-        current.1.check()?;
-        if operation == Operation::Preview {
-            worker.latest_preview.recover_lock().1.cancel();
-        }
-        Ok(current.1.clone())
     }
     pub fn open(&self) -> Result<SessionId, SessionError> {
         let mut sessions = self.engine.shared.citations.sessions.recover_lock();
@@ -314,12 +249,9 @@ impl Citations<'_> {
             }
             state.latest_preview.recover_lock().1.cancel();
             state.latest_details.recover_lock().cancel();
-            state.latest_bibliography.recover_lock().cancel();
-            state.running_bibliography.recover_lock().cancel();
             Worker {
                 engine: self.engine.clone(),
                 state,
-                sample: false,
             }
             .invalidate();
         }
@@ -362,8 +294,7 @@ impl Citations<'_> {
         lookup: Option<Arc<Snapshot>>,
         cancel: Cancellation,
     ) -> Result<CitationTask<Preview>, SessionError> {
-        let mut worker = self.worker(id)?;
-        worker.sample = draft.sample;
+        let worker = self.worker(id)?;
         let reserved = worker.reserve_preview_with(cancel);
         Ok(CitationTask(Box::new(move || {
             worker.preview_for(reserved, draft, lookup.as_ref())
@@ -384,50 +315,6 @@ impl Citations<'_> {
             worker.details(&ticket, &hash, item, &cancel)
         })))
     }
-    /// Read-only, like the forms: the prepared preview in another output.
-    /// `None` when that output cannot write all of it.
-    pub fn example(
-        &self,
-        id: SessionId,
-        ticket: &str,
-        hash: &str,
-        output: OutputSpec,
-        cancel: Cancellation,
-    ) -> Result<CitationTask<Option<String>>, SessionError> {
-        let worker = self.worker(id)?;
-        worker.admit_example(ticket, hash, &cancel)?;
-        let (ticket, hash) = (ticket.to_owned(), hash.to_owned());
-        Ok(CitationTask(Box::new(move || {
-            worker.example(&ticket, &hash, &output, &cancel)
-        })))
-    }
-    pub fn bibliography(
-        &self,
-        id: SessionId,
-        items: Vec<ItemRef>,
-        style: String,
-        cancel: Cancellation,
-        sample: bool,
-    ) -> Result<CitationTask<Option<SessionBibliography>>, SessionError> {
-        let mut worker = self.worker(id)?;
-        worker.sample = sample;
-        worker.begin_bibliography(&cancel)?;
-        Ok(CitationTask(Box::new(move || {
-            {
-                let _preview = worker.latest_preview.recover_lock();
-                cancel.check()?;
-                if worker.closed.load(Ordering::Acquire) {
-                    return Err(SessionError::Cancelled);
-                }
-                let mut queued = worker.latest_bibliography.recover_lock();
-                if queued.same(&cancel) {
-                    *queued = Cancellation::default();
-                }
-                Worker::replace_formatting(&worker.running_bibliography, &cancel)?;
-            }
-            worker.session_bibliography(&items, &style, &cancel)
-        })))
-    }
     pub fn commit(&self, id: SessionId, ticket: &str, hash: &str) -> Result<CheckedCitation, SessionError> {
         self.worker(id)?.recite(ticket, hash)
     }
@@ -444,164 +331,7 @@ impl Citations<'_> {
         Ok(citation.clone())
     }
 }
-/// Invalid field input retains its recovery and field focus until rendering.
-fn field_failure(error: ibis_core::locator::FieldError, index: usize, item: ItemRef) -> SessionError {
-    use ibis_core::locator::FieldError;
-    let (FieldError::MissingValue(term) | FieldError::InvalidValue(term)) = error;
-    let mut problem = CitationError::InvalidLocator.problem();
-    problem.info.message.id = match (term == LocatorTerm::Page, matches!(error, FieldError::MissingValue(_))) {
-        (true, true) => "app-command-page-missing",
-        (true, false) => "app-command-page-invalid",
-        (false, true) => "app-command-locator-missing",
-        (false, false) => "app-command-locator-invalid",
-    }
-    .into();
-    let id = crate::catalogue::id("locator", term);
-    let label = crate::catalogue::text(&id, None, &[]).unwrap_or_default();
-    problem.info = problem
-        .info
-        .for_citation_item(index, item)
-        .argument("number", (index + 1).to_string())
-        .argument("label", label);
-    SessionError::Presented(problem)
-}
-
 impl Worker {
-    fn session_item(&self, snapshot: &Snapshot, id: &ItemRef) -> Option<CitationItem> {
-        let object = snapshot.get(id)?;
-        matches!(object.object, LibraryObject::Record(_)).then(|| CitationItem {
-            expected_cite: Some(object.fingerprints.cite.clone()),
-            ..CitationItem::new(id.clone())
-        })
-    }
-
-    fn bibliography_of(
-        &self,
-        items: Vec<CitationItem>,
-        style: &str,
-        cancel: &Cancellation,
-    ) -> Result<(PreparedCitation, bool), SessionError> {
-        cancel.check().map_err(SessionError::from)?;
-        let count = items.len();
-        let request = CitationRequest {
-            items,
-            form: CitationForm::BibliographyOnly,
-            keep_order: false,
-            output: OutputSpec::Csl { style: style.into() },
-            input_language: None,
-            strict: false,
-            output_locale: None,
-        };
-        let citation = self
-            .engine
-            .prepare_citation(&request, cancel)
-            .map_err(SessionError::from)?;
-        let whole = citation.result().copy_content(count).is_some();
-        Ok((citation, whole))
-    }
-
-    /// The list as a bibliography. A record the style cannot write must not
-    /// cost the person all the others, so it is found and named instead.
-    fn prepare_session_bibliography(
-        &self,
-        snapshot: &Snapshot,
-        ids: &[ItemRef],
-        style: &str,
-        cancel: &Cancellation,
-    ) -> Result<Option<(PreparedCitation, Vec<String>)>, SessionError> {
-        cancel.check().map_err(SessionError::from)?;
-        crate::outputs::resolve_request(&CitationRequest {
-            items: vec![],
-            form: CitationForm::BibliographyOnly,
-            keep_order: false,
-            output: OutputSpec::Csl { style: style.into() },
-            input_language: None,
-            strict: false,
-            output_locale: None,
-        })?;
-        let items: Vec<_> = ids.iter().filter_map(|id| self.session_item(snapshot, id)).collect();
-        if items.is_empty() {
-            return Ok(None);
-        }
-        let first = self.bibliography_of(items.clone(), style, cancel);
-        cancel.check().map_err(SessionError::from)?;
-        let (citation, left_out) = if let Ok((citation, true)) = first {
-            (citation, vec![])
-        } else {
-            let mut kept = vec![];
-            let mut left_out = vec![];
-            for item in items {
-                cancel.check().map_err(SessionError::from)?;
-                // Refused, or a failure only this record causes. The engine names it.
-                match self.bibliography_of(vec![item.clone()], style, cancel) {
-                    Ok((_, true)) => kept.push(item),
-                    Ok((single, false)) => left_out.extend(single.item_label(0)),
-                    Err(SessionError::Cancelled) => return Err(SessionError::Cancelled),
-                    Err(_) => left_out.extend(session_key(snapshot, &item.item)),
-                }
-            }
-            cancel.check().map_err(SessionError::from)?;
-            if kept.is_empty() {
-                let mut problem = CitationError::UnsupportedForm.problem();
-                problem.info.message.id = "app-command-bibliography-unsupported".into();
-                problem.info = problem.info.argument("references", left_out.join(", "));
-                return Err(SessionError::Presented(
-                    problem.recover_with(Recovery::RemoveReferences),
-                ));
-            }
-            let (citation, whole) = self.bibliography_of(kept, style, cancel)?;
-            if !whole {
-                return Err(SessionError::Presented(
-                    CitationError::UnsupportedForm
-                        .problem()
-                        .recover_with(Recovery::RemoveReferences)
-                        .on(CitationSurface::Bibliography),
-                ));
-            }
-            (citation, left_out)
-        };
-        let citation = if self.sample {
-            citation.mark_sample().map_err(SessionError::from)?
-        } else {
-            citation
-        };
-        Ok(Some((citation, left_out)))
-    }
-
-    fn session_bibliography(
-        &self,
-        ids: &[ItemRef],
-        style: &str,
-        cancel: &Cancellation,
-    ) -> Result<Option<SessionBibliography>, SessionError> {
-        let snapshot = self.engine.snapshot()?;
-        let prepared = self.prepare_session_bibliography(&snapshot, ids, style, cancel)?;
-        cancel.check().map_err(SessionError::from)?;
-        if self.closed.load(Ordering::Acquire) {
-            return Err(SessionError::Cancelled);
-        }
-        let Some((citation, left_out)) = prepared else {
-            return Ok(None);
-        };
-        let warnings = citation_warnings_named(&citation);
-        let citation = Arc::new(citation);
-        let result = citation.result();
-        let shown = SessionBibliography {
-            text: result.text.clone(),
-            display: result.display.clone(),
-            content_hash: result.content_hash.as_str().to_owned(),
-            warnings,
-            left_out,
-        };
-        let mut slot = self.bibliography.recover_lock();
-        cancel.check()?;
-        if self.closed.load(Ordering::Acquire) {
-            return Err(SessionError::Cancelled);
-        }
-        *slot = Some(BibliographyReceipt { citation });
-        Ok(Some(shown))
-    }
-
     fn reserve_preview(&self) -> u64 {
         self.reserve_preview_with(Cancellation::default())
     }
@@ -616,7 +346,6 @@ impl Worker {
         }
         latest.1.cancel();
         self.latest_details.recover_lock().cancel();
-        self.latest_bibliography.recover_lock().cancel();
         *latest = (request, cancel);
         request
     }
@@ -674,9 +403,7 @@ impl Worker {
                             |output| output.name.clone(),
                         ),
                     );
-                let problem = crate::catalogue::problem(&failure, crate::catalogue::Audience::App);
                 let mut preview = self.publish_preview(reservation, citation, original_output)?;
-                preview.problem = Some(problem);
                 preview.failure = Some(failure);
                 return Ok(preview);
             }
@@ -710,17 +437,6 @@ impl Worker {
         citation: PreparedCitation,
         original_output: OutputSpec,
     ) -> Result<Preview, SessionError> {
-        let citation = if self.sample
-            && citation
-                .result()
-                .outcomes
-                .iter()
-                .all(|outcome| matches!(outcome, ItemOutcome::Rendered { .. }))
-        {
-            citation.mark_sample().map_err(SessionError::from)?
-        } else {
-            citation
-        };
         let mut slot = self.prepared.recover_lock();
         self.preview_cancellation(reservation)?
             .check()
@@ -732,9 +448,7 @@ impl Worker {
             text: result.text.clone(),
             warnings: citation_warnings_named(&citation),
             display: result.display.clone(),
-            problem: None,
             failure: None,
-            notices: result.notices.clone(),
         };
         *slot = Some((preview.ticket.clone(), Arc::new(citation), original_output));
         Ok(preview)
@@ -745,16 +459,6 @@ impl Worker {
         current.cancel();
         *current = cancel.clone();
         Ok(())
-    }
-
-    /// Register before spawning a worker: a citation that replaces this work
-    /// must also stop a bibliography that has not started formatting yet.
-    fn begin_bibliography(&self, cancel: &Cancellation) -> Result<(), SessionError> {
-        let _preview = self.latest_preview.recover_lock();
-        if self.closed.load(Ordering::Acquire) {
-            return Err(SessionError::Cancelled);
-        }
-        Self::replace_formatting(&self.latest_bibliography, cancel)
     }
 
     /// Admit read-only work on the latest prepared preview. It replaces the
@@ -800,26 +504,6 @@ impl Worker {
         latest.1.check().map_err(SessionError::from)?;
         cancel.check()?;
         Ok((reservation, citation, original_output))
-    }
-    /// The prepared preview in another output, as choosing it would show and copy.
-    fn example(
-        &self,
-        ticket: &str,
-        hash: &str,
-        output: &OutputSpec,
-        cancel: &Cancellation,
-    ) -> Result<Option<String>, SessionError> {
-        let (reservation, citation, _) = self.held(ticket, hash, cancel)?;
-        let result = citation
-            .in_output(&self.engine, output, cancel)
-            .map_err(SessionError::from)?;
-        self.preview_cancellation(reservation)?
-            .check()
-            .map_err(SessionError::from)?;
-        cancel.check().map_err(SessionError::from)?;
-        Ok(result
-            .copy_content(citation.items().len())
-            .map(|content| content.text.to_owned()))
     }
     fn details(
         &self,
@@ -929,31 +613,15 @@ impl Worker {
         }
         Ok(CheckedCitation {
             ticket: ticket.to_owned(),
-            hash: hash.to_owned(),
             citation,
             result,
             session: self.state.clone(),
             owner: Arc::downgrade(&self.engine.shared),
             snapshot,
             cancel,
-            bibliography: false,
         })
     }
 }
-fn session_key(snapshot: &Snapshot, id: &ItemRef) -> Option<String> {
-    let LibraryObject::Record(record) = &snapshot.get(id)?.object else {
-        return None;
-    };
-    Some(
-        record
-            .citation_key()
-            .ok()
-            .flatten()
-            .unwrap_or("a reference without a key")
-            .to_owned(),
-    )
-}
-
 /// What the citation could not say in full, each with the reference it is
 /// about, named in its words by key or title.
 fn citation_warnings_named(citation: &PreparedCitation) -> Vec<CitedWarning> {
@@ -1009,21 +677,13 @@ fn citation_warnings(result: &CitationResult, labels: &[Option<String>]) -> Vec<
 pub struct CheckedCitation {
     snapshot: Fingerprint,
     cancel: Cancellation,
-    bibliography: bool,
     ticket: String,
-    hash: String,
     citation: Arc<PreparedCitation>,
     result: CitationResult,
     session: Arc<SessionState>,
     owner: std::sync::Weak<crate::service::Shared>,
 }
 impl CheckedCitation {
-    pub fn ticket(&self) -> &str {
-        &self.ticket
-    }
-    pub fn content_hash(&self) -> &str {
-        &self.hash
-    }
     pub fn result(&self) -> &CitationResult {
         &self.result
     }
@@ -1043,32 +703,16 @@ impl CheckedCitation {
         if self.session.closed.load(Ordering::Acquire) {
             return Err(SessionError::SnapshotChanged);
         }
-        let mut prepared = None;
-        let mut latest = None;
-        let mut bibliography = None;
-        if self.bibliography {
-            let held = self.session.bibliography.recover_lock();
-            if !held
+        let held = self.session.prepared.recover_lock();
+        let current = self.session.latest_preview.recover_lock();
+        if current.0.to_string() != self.ticket
+            || !held
                 .as_ref()
-                .is_some_and(|held| Arc::ptr_eq(&held.citation, &self.citation))
-            {
-                return Err(SessionError::SnapshotChanged);
-            }
-            bibliography = Some(held);
-        } else {
-            let held = self.session.prepared.recover_lock();
-            let current = self.session.latest_preview.recover_lock();
-            if current.0.to_string() != self.ticket
-                || !held
-                    .as_ref()
-                    .is_some_and(|(id, citation, _)| id == &self.ticket && Arc::ptr_eq(citation, &self.citation))
-            {
-                return Err(SessionError::SnapshotChanged);
-            }
-            current.1.check()?;
-            prepared = Some(held);
-            latest = Some(current);
+                .is_some_and(|(id, citation, _)| id == &self.ticket && Arc::ptr_eq(citation, &self.citation))
+        {
+            return Err(SessionError::SnapshotChanged);
         }
+        current.1.check()?;
         self.cancel.check()?;
         engine
             .still_current(&self.citation)
@@ -1078,20 +722,15 @@ impl CheckedCitation {
         }
         Ok(CheckedContent {
             checked: self,
-            _prepared: prepared,
-            _latest: latest,
-            _bibliography: bibliography,
+            _prepared: held,
+            _latest: current,
         })
-    }
-    pub fn warnings(&self) -> Vec<CitedWarning> {
-        citation_warnings_named(&self.citation)
     }
 }
 pub struct CheckedContent<'a> {
     checked: &'a CheckedCitation,
-    _prepared: Option<MutexGuard<'a, PreparedSlot>>,
-    _latest: Option<MutexGuard<'a, (u64, Cancellation)>>,
-    _bibliography: Option<MutexGuard<'a, Option<BibliographyReceipt>>>,
+    _prepared: MutexGuard<'a, PreparedSlot>,
+    _latest: MutexGuard<'a, (u64, Cancellation)>,
 }
 impl CheckedContent<'_> {
     pub fn content(&self) -> ClipboardContent<'_> {

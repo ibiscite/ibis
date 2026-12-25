@@ -17,8 +17,6 @@ use ibis_sources::zotero_source::{LiveError, ZoteroError, ZoteroSource};
 use ibis_sources::{LoadedLibrary, WarningCode};
 use serde_json::{Value, json};
 
-// --- an invented Zotero 10 local API ------------------------------------------------
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Fault {
     None,
@@ -223,8 +221,6 @@ fn fixture_rows(file: &str) -> Vec<Value> {
         .collect()
 }
 
-// --- pagination and declared counts (#263) -------------------------------------------
-
 #[test]
 fn a_changed_total_at_one_version_cannot_publish_a_partial_snapshot() {
     let mut api = Api::new((0..51).map(book));
@@ -298,8 +294,6 @@ fn attachment_details_never_reach_the_public_snapshot() {
     }
 }
 
-// --- field warnings and labels (#262, #342) ------------------------------------------------
-
 #[test]
 fn arbitrary_field_labels_never_enter_diagnostics_or_public_data() {
     let label = format!("SYNTHETIC_PRIVATE_LABEL\n`日本🌙{}", "x".repeat(4096));
@@ -348,8 +342,6 @@ fn compound_creator_names_are_refused_at_neutral_and_live_boundaries() {
     );
 }
 
-// --- canonical normalization -------------------------------------------------------
-
 #[test]
 fn mapping_keeps_canonical_fields_without_a_duplicate_source_item() {
     let item: ZoteroItem = serde_json::from_value(json!({
@@ -371,8 +363,6 @@ fn mapping_keeps_canonical_fields_without_a_duplicate_source_item() {
     );
     assert!(serde_json::to_value(&mapped.record).unwrap().get("raw").is_none());
 }
-
-// --- malformed payloads -----------------------------------------------------------------------
 
 #[test]
 fn malformed_neutral_payload_roots_are_refused() {

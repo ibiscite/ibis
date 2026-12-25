@@ -1,5 +1,5 @@
 use crate::{
-    FormatError, Limits,
+    FormatError,
     input::{Prepared, RenderKind},
     output,
     output::Formatted,
@@ -18,34 +18,27 @@ impl Session {
     pub(crate) fn format(
         session: &mut Option<Self>,
         prepared: &Prepared,
-        limits: &Limits,
         control: &Control,
     ) -> Result<Formatted, FormatError> {
         let reused = session.is_some();
         if session.is_none() {
-            *session = Some(Self::new(limits, control)?);
+            *session = Some(Self::new(control)?);
         }
-        let result = session
-            .as_mut()
-            .ok_or(FormatError::Runtime)?
-            .run(prepared, limits, control);
+        let result = session.as_mut().ok_or(FormatError::Runtime)?.run(prepared, control);
         if reused && matches!(result, Err(FormatError::ResourceLimit)) && control.error().is_none() {
             // A warm session may have less headroom than a fresh one. Retry once
             // within the original cancellation and the same hard limits.
             *session = None;
-            *session = Some(Self::new(limits, control)?);
-            return session
-                .as_mut()
-                .ok_or(FormatError::Runtime)?
-                .run(prepared, limits, control);
+            *session = Some(Self::new(control)?);
+            return session.as_mut().ok_or(FormatError::Runtime)?.run(prepared, control);
         }
         result
     }
 
-    pub(crate) fn new(limits: &Limits, control: &Control) -> Result<Self, FormatError> {
+    pub(crate) fn new(control: &Control) -> Result<Self, FormatError> {
         let runtime = Runtime::new().map_err(|_| FormatError::ResourceLimit)?;
-        runtime.set_memory_limit(limits.memory_bytes);
-        runtime.set_max_stack_size(limits.stack_bytes);
+        runtime.set_memory_limit(crate::MAX_MEMORY_BYTES);
+        runtime.set_max_stack_size(crate::MAX_JS_STACK_BYTES);
         install_interrupt(&runtime, control);
         let context = Context::full(&runtime).map_err(|_| FormatError::ResourceLimit)?;
         let superscripts = context
@@ -77,12 +70,7 @@ impl Session {
             superscripts,
         })
     }
-    pub(crate) fn run(
-        &mut self,
-        prepared: &Prepared,
-        limits: &Limits,
-        control: &Control,
-    ) -> Result<Formatted, FormatError> {
+    pub(crate) fn run(&mut self, prepared: &Prepared, control: &Control) -> Result<Formatted, FormatError> {
         if prepared.empty {
             return Ok(output::refused_formatted(
                 prepared,
@@ -96,7 +84,7 @@ impl Session {
         if let Some(error) = control.error() {
             return Err(error);
         }
-        if json.len() > limits.output_bytes {
+        if json.len() > crate::MAX_OUTPUT_BYTES {
             return Err(FormatError::ResourceLimit);
         }
         let formatted = if prepared.kind == RenderKind::Document {
@@ -237,9 +225,8 @@ mod tests {
         use ibis_core::{citable::CitableFields, contract::*};
 
         on_worker_stack(|| {
-            let limits = Limits::default();
             let control = control();
-            let mut session = Session::new(&limits, &control).unwrap();
+            let mut session = Session::new(&control).unwrap();
             session.with_context(&control, |ctx| {
                 ctx.eval::<(), _>(
                     r#"
@@ -260,16 +247,16 @@ mod tests {
             request.output = OutputSpec::Csl { style: "apa".into() };
             let output = ResolvedOutput::new("apa", None).unwrap();
             let mut render = |representations| {
-                let prepared = input::prepare_resolved(
+                let prepared = input::prepare_with(
                     &case.library,
                     &request,
-                    &limits,
                     &output,
                     CitableFields::new,
                     representations,
+                    None,
                 )
                 .unwrap();
-                let Formatted::Citation(result) = session.run(&prepared, &limits, &control).unwrap() else {
+                let Formatted::Citation(result) = session.run(&prepared, &control).unwrap() else {
                     panic!("expected a formatted bibliography");
                 };
                 result
@@ -294,9 +281,8 @@ mod tests {
     #[test]
     fn interrupts_unbounded_script_and_fresh_runtime_recovers() {
         on_worker_stack(|| {
-            let limits = Limits::default();
             let mut control = control();
-            let session = Session::new(&limits, &control).unwrap();
+            let session = Session::new(&control).unwrap();
             control.patience = Duration::from_millis(5);
             install_interrupt(&session.runtime, &control);
             let interrupted = session.context.with(|ctx| {
@@ -308,7 +294,7 @@ mod tests {
             control.patience = Duration::from_secs(5);
             assert!(control.error().is_none());
             drop(session);
-            let fresh = Session::new(&limits, &super::tests::control()).unwrap();
+            let fresh = Session::new(&super::tests::control()).unwrap();
             assert_eq!(fresh.context.with(|ctx| ctx.eval::<i32, _>("1+1")).unwrap(), 2);
         });
     }
@@ -320,9 +306,8 @@ mod tests {
                 "globalThis.__ibisFormat=()=>{new ArrayBuffer(8*1024*1024);return 'unreachable';}",
                 "globalThis.__ibisFormat=()=>{function recurse(){recurse()}recurse();}",
             ] {
-                let limits = Limits::default();
                 let control = control();
-                let mut session = Session::new(&limits, &control).unwrap();
+                let mut session = Session::new(&control).unwrap();
                 session.context.with(|ctx| ctx.eval::<(), _>(script)).unwrap();
                 let used = session.runtime.memory_usage().malloc_size as usize;
                 session.runtime.set_memory_limit(used + 1024 * 1024);
@@ -339,7 +324,7 @@ mod tests {
                     kind: RenderKind::Citation(crate::CitationRepresentations::Clipboard),
                 };
                 assert!(matches!(
-                    session.run(&prepared, &limits, &control),
+                    session.run(&prepared, &control),
                     Err(FormatError::ResourceLimit)
                 ));
             }

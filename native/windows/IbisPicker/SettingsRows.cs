@@ -261,16 +261,6 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             },
             onAction: action =>
             {
-                if (row.Target is { } target && Navigate is { } navigate)
-                {
-                    card.Content = focus = Button(Text(action.Button), () => navigate(target));
-                    return;
-                }
-                if (row.Binding is SettingsBinding.OpenLink link)
-                {
-                    card.Content = focus = new HyperlinkButton { Content = Text(action.Button), NavigateUri = new Uri(link.Url) };
-                    return;
-                }
                 var actionKey = ((SettingsBinding.Action)row.Binding).Key;
                 Action run = actionKey switch
                 {
@@ -288,7 +278,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                     SettingsButtonCommand.RepairIbis => () => Maintain(MaintenanceAction.Repair),
                     SettingsButtonCommand.RemoveIbis => () => Maintain(MaintenanceAction.Uninstall),
                     SettingsButtonCommand.ReloadLibrary => reloadLibrary,
-                    SettingsButtonCommand.OpenPage or SettingsButtonCommand.OpenLanguageSettings =>
+                    SettingsButtonCommand.OpenLanguageSettings =>
                         throw new InvalidOperationException(actionKey.ToString()),
                 };
                 var button = Button(Text(action.Button), run);

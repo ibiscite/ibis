@@ -1,4 +1,4 @@
-use crate::{FormatError, Limits, catalog};
+use crate::{FormatError, catalog};
 use ibis_core::citable::{CitableFields, FieldProjection};
 use ibis_core::citation::{self, ItemSupport};
 use ibis_core::contract::*;
@@ -6,7 +6,6 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
-use std::io::{self, Write};
 use std::sync::Arc;
 
 /// What a style's own XML says, so rules hold for every style and not by name.
@@ -163,15 +162,6 @@ pub(crate) struct Prepared {
     pub kind: RenderKind,
 }
 
-/// Whether the requested style and locale exist, before any item is looked at.
-pub(crate) fn check_output(output: &OutputSpec, locale: Option<&str>) -> Result<(), FormatError> {
-    let OutputSpec::Csl { style } = output else {
-        return Err(FormatError::UnsupportedStyle);
-    };
-    catalog::resolve(style)?;
-    locale.map(catalog::locale_tag).transpose().map(|_| ())
-}
-
 /// Whether `style` refuses one reference in `form`, in a citation of `items`
 /// references that is written as bibliography entries when `bibliography`.
 fn refuses_form(
@@ -196,14 +186,7 @@ fn refuses_form(
             && !style.verified_forms)
 }
 
-/// The forms one reference can be cited in with this style, by the same rule
-/// that refuses the others.
-pub(crate) fn style_forms(id: &str) -> Result<Vec<CitationForm>, FormatError> {
-    let style = catalog::resolve(id)?;
-    Ok(forms(&style))
-}
-
-fn forms(style: &catalog::Resolved) -> Vec<CitationForm> {
+pub(crate) fn forms(style: &catalog::Resolved) -> Vec<CitationForm> {
     CitationForm::ALL
         .into_iter()
         .filter(|form| {
@@ -226,40 +209,18 @@ pub(crate) fn describe_styles(ids: &[&str]) -> Vec<Option<(Vec<CitationForm>, bo
     }
 }
 
-/// Whether this style's citations are reference entries: a numbered style
-/// cannot number one citation without the document.
-pub(crate) fn style_writes_entries(id: &str) -> Result<bool, FormatError> {
-    Ok(catalog::resolve(id)?.traits.numeric)
-}
-
-pub(crate) fn style_writes_notes(id: &str) -> Result<bool, FormatError> {
-    Ok(catalog::resolve(id)?.traits.note)
-}
-
-pub(crate) fn style_raises_numbers(id: &str) -> Result<bool, FormatError> {
-    Ok(catalog::resolve(id)?.traits.raised)
-}
-
-pub(crate) fn style_hangs_entries(id: &str) -> Result<bool, FormatError> {
-    Ok(catalog::resolve(id)?.traits.hanging_indent)
-}
-
-pub(crate) fn prepare(
-    snapshot: &Snapshot,
-    request: &CitationRequest,
-    limits: &Limits,
-) -> Result<Prepared, FormatError> {
+pub(crate) fn prepare(snapshot: &Snapshot, request: &CitationRequest) -> Result<Prepared, FormatError> {
     let OutputSpec::Csl { style } = &request.output else {
         return Err(FormatError::UnsupportedStyle);
     };
     let resolved = ResolvedOutput::new(style, request.output_locale.as_deref())?;
-    prepare_resolved(
+    prepare_with(
         snapshot,
         request,
-        limits,
         &resolved,
         CitableFields::new,
         CitationRepresentations::Clipboard,
+        None,
     )
 }
 
@@ -283,32 +244,12 @@ pub(crate) fn warm(style: &str, locale: Option<&str>) -> Result<Prepared, Format
     })
 }
 
-pub(crate) fn prepare_resolved(
-    snapshot: &Snapshot,
-    request: &CitationRequest,
-    limits: &Limits,
-    resolved: &ResolvedOutput,
-    project_fields: FieldProjection,
-    representations: CitationRepresentations,
-) -> Result<Prepared, FormatError> {
-    prepare_with(
-        snapshot,
-        request,
-        limits,
-        resolved,
-        project_fields,
-        representations,
-        None,
-    )
-}
-
 /// A document's citations as one sequence, `clusters` in document order.
 /// Citations, never entries; numbers, year letters, positions and a note
 /// style's first and subsequent notes follow the whole document.
 pub(crate) fn prepare_document(
     snapshot: &Snapshot,
     request: &CitationRequest,
-    limits: &Limits,
     resolved: &ResolvedOutput,
     clusters: &[crate::Cluster],
 ) -> Result<Prepared, FormatError> {
@@ -326,7 +267,6 @@ pub(crate) fn prepare_document(
     prepare_with(
         snapshot,
         request,
-        limits,
         resolved,
         CitableFields::new,
         CitationRepresentations::Clipboard,
@@ -334,10 +274,9 @@ pub(crate) fn prepare_document(
     )
 }
 
-fn prepare_with(
+pub(crate) fn prepare_with(
     snapshot: &Snapshot,
     request: &CitationRequest,
-    limits: &Limits,
     resolved: &ResolvedOutput,
     project_fields: FieldProjection,
     representations: CitationRepresentations,
@@ -346,7 +285,7 @@ fn prepare_with(
     let style = &*resolved.style;
     let traits = style.traits;
     let locale = resolved.locale.clone();
-    bounded_json(request, limits.input_bytes)?;
+    bounded_json(request, crate::MAX_INPUT_BYTES)?;
     if request
         .input_language
         .as_deref()
@@ -429,7 +368,7 @@ fn prepare_with(
     } else if traits.note && !bibliography {
         notices.extend([Notice::NeedsDocumentContext, Notice::FullFirstNote]);
     }
-    let mut remaining = limits.input_bytes;
+    let mut remaining = crate::MAX_INPUT_BYTES;
     for (index, pick) in request.items.iter().enumerate() {
         let form = pick.form.unwrap_or(request.form);
         let record = match checked[index] {
@@ -500,41 +439,8 @@ fn prepare_with(
         if record
             .iter()
             .filter(|(field, _)| document || bibliography || citation_names(field))
-            .filter(|(field, _)| {
-                matches!(
-                    field.as_str(),
-                    "author"
-                        | "chair"
-                        | "collection-editor"
-                        | "compiler"
-                        | "composer"
-                        | "container-author"
-                        | "contributor"
-                        | "curator"
-                        | "director"
-                        | "editor"
-                        | "editor-translator"
-                        | "editorial-director"
-                        | "executive-producer"
-                        | "guest"
-                        | "host"
-                        | "illustrator"
-                        | "interviewer"
-                        | "narrator"
-                        | "organizer"
-                        | "original-author"
-                        | "performer"
-                        | "producer"
-                        | "recipient"
-                        | "reviewed-author"
-                        | "script-writer"
-                        | "series-creator"
-                        | "translator"
-                        | "commenter"
-                )
-            })
-            .filter_map(|(field, value)| value.as_array().map(|names| (field, names)))
-            .any(|(_, names)| {
+            .filter_map(|(_, value)| value.as_array())
+            .any(|names| {
                 names
                     .iter()
                     .any(|name| name.get("literal").and_then(Value::as_str) == Some(ibis_core::model::OTHERS))
@@ -606,8 +512,6 @@ fn prepare_with(
                         .collect::<String>()
                 );
             }
-            // Rich affixes belong to the 0.4 builder. Omitting them is explicit,
-            // never citeproc markup that could reinterpret literal input.
             // citeproc-js would read affix text as markup and curl its quotes, so
             // it sees inert placeholders and the bridge writes each affix in
             // every output format afterwards, with citeproc's own escaping.
@@ -649,7 +553,8 @@ fn prepare_with(
     if let Some(clusters) = clusters {
         body["clusters"] = json!(clusters);
     }
-    let json = String::from_utf8(bounded_json(&body, limits.input_bytes)?).map_err(|_| FormatError::InvalidRequest)?;
+    let json =
+        String::from_utf8(bounded_json(&body, crate::MAX_INPUT_BYTES)?).map_err(|_| FormatError::InvalidRequest)?;
     // Each placeholder (in its cite and in the affix list) must be the only
     // place its sentinel occurs, or the bridge could write an affix into a
     // record's own text.
@@ -789,9 +694,6 @@ fn with_medline_abbreviation(record: &mut serde_json::Map<String, Value>, docume
 
 /// Only the filtered projection enters the processor's mutable envelope.
 fn processor_fields(fields: &CitableFields) -> Result<serde_json::Map<String, Value>, FormatError> {
-    if record_controls(fields.plain().values()) {
-        return Err(FormatError::InvalidRequest);
-    }
     let mut value = fields.plain().clone();
     if !fields.rich_text().is_empty() {
         value.insert(
@@ -820,19 +722,6 @@ pub(crate) fn processor_item(
     csl: serde_json::Map<String, Value>,
 ) -> Result<serde_json::Map<String, Value>, FormatError> {
     processor_fields(&CitableFields::new(csl)).map(|record| with_date_sorts(&record))
-}
-
-fn record_controls<'a>(values: impl Iterator<Item = &'a Value>) -> bool {
-    let mut pending: Vec<_> = values.collect();
-    while let Some(value) = pending.pop() {
-        match value {
-            Value::String(text) if crate::output::unsupported_controls(text) => return true,
-            Value::Object(map) => pending.extend(map.values()),
-            Value::Array(values) => pending.extend(values),
-            _ => {}
-        }
-    }
-    false
 }
 
 fn bidi_control(ch: char) -> bool {
@@ -870,30 +759,8 @@ fn date_sorts(fields: &serde_json::Map<String, Value>) -> serde_json::Map<String
         .collect()
 }
 
-/// Abort serialization at the boundary instead of allocating an unbounded JSON copy.
-pub(crate) fn bounded_json<T: Serialize>(value: &T, limit: usize) -> Result<Vec<u8>, FormatError> {
-    struct Bounded {
-        bytes: Vec<u8>,
-        limit: usize,
-    }
-    impl Write for Bounded {
-        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-            if buf.len() > self.limit.saturating_sub(self.bytes.len()) {
-                return Err(io::Error::other("format input limit"));
-            }
-            self.bytes.extend_from_slice(buf);
-            Ok(buf.len())
-        }
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
-    let mut writer = Bounded {
-        bytes: Vec::new(),
-        limit,
-    };
-    serde_json::to_writer(&mut writer, value).map_err(|_| FormatError::ResourceLimit)?;
-    Ok(writer.bytes)
+fn bounded_json<T: Serialize>(value: &T, limit: usize) -> Result<Vec<u8>, FormatError> {
+    ibis_core::bounded_json(value, limit).map_err(|_| FormatError::ResourceLimit)
 }
 
 /// A name list with at least one name that prints.

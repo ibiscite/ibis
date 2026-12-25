@@ -710,7 +710,7 @@ mod tests {
         let path =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/bibtex/picker-library-warning.bib");
         let engine = Engine::new().unwrap().without_file_watches();
-        engine.open_file_observed(&path, &Cancellation::default()).unwrap();
+        engine.open_file_id(&path, &Cancellation::default()).unwrap();
         let mut picker = PickerSession::default();
         let scope = read_format(&Owner::open(path.with_extension("json")), None, None).unwrap();
         let mut opening = PickerOpening::default();

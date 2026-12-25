@@ -2,7 +2,7 @@
 pub(crate) mod picker;
 use super::*;
 pub(super) use crate::integrations::zotero_error;
-use crate::integrations::{self, Choice, Context, FILE, Local, Read, Reader, WatchResult, ZOTERO};
+use crate::integrations::{self, Choice, Context, FILE, Local, Read, WatchResult, ZOTERO};
 use ibis_os::sync::MutexExt;
 use ibis_sources::adapter::{AdapterError, SourceAdapter};
 use ibis_sources::zotero_source::{Library, LiveError, ZoteroReading, ZoteroSource};
@@ -409,20 +409,11 @@ impl Engine {
     }
 
     pub(crate) fn open_file(&self, path: &Path, cancel: &Cancellation) -> Result<(), EngineError> {
-        self.open_file_observed(path, cancel).map(|_| ())
-    }
-
-    /// Return the canonical identity from the observation that supplied the bytes.
-    pub fn open_file_observed(&self, path: &Path, cancel: &Cancellation) -> Result<PathBuf, EngineError> {
-        self.open_file_with_identity(path, cancel).map(|(path, _)| path)
+        self.open_file_id(path, cancel).map(|_| ())
     }
 
     /// The library chosen by this open, even when it was already warm.
     pub fn open_file_id(&self, path: &Path, cancel: &Cancellation) -> Result<LibraryId, EngineError> {
-        self.open_file_with_identity(path, cancel).map(|(_, library)| library)
-    }
-
-    fn open_file_with_identity(&self, path: &Path, cancel: &Cancellation) -> Result<(PathBuf, LibraryId), EngineError> {
         cancel.check()?;
         let operation = self.resources.operation.recover_lock();
         let path = std::path::absolute(path).map_err(|_| error(ErrorCode::BadInput))?;
@@ -443,7 +434,6 @@ impl Engine {
                 Choice::Open(&path),
             )
             .map_err(source_error)?;
-        let source = observation.source_path().to_path_buf();
         let library = loaded.library.clone();
         cancel.check()?;
         let checked = {
@@ -462,7 +452,7 @@ impl Engine {
             self.install_file(path, loaded, observation, revision, cancel)?;
         }
         drop(operation);
-        Ok((source, library))
+        Ok(library)
     }
     /// Prepare the read and watch without publishing. Source failures are also
     /// carried to acceptance, so superseded requests cannot change source health.
@@ -737,7 +727,7 @@ impl Engine {
         if self.resources.fail_watches.load(Ordering::Relaxed) {
             return Err(SourceError::WatchUnavailable);
         }
-        FILE.watch(path, observation, model, Box::new(callback))
+        SourceWatch::with_library(path, observation, model, Box::new(callback))
     }
 
     /// Open the library Settings choose. None chosen is an empty library.
@@ -1121,8 +1111,8 @@ impl Engine {
             Ok(())
         };
         let target = chosen.as_mut().unwrap_or(&mut *source);
-        let result = ZOTERO.read(
-            Context { cancel, loads: None },
+        let result = ZOTERO.read_local(
+            cancel,
             Local {
                 source: target,
                 reload,

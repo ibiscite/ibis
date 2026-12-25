@@ -1,11 +1,7 @@
 // The app, private copies and zotero.org share one integration. The engine
 // owns selection, deadlines, web credentials and acceptance of publications.
 use super::*;
-use crate::{
-    LibraryInfo, ZoteroGroup,
-    health::{InspectionPolicy, bounded},
-    service::sources::info,
-};
+use crate::{LibraryInfo, ZoteroGroup, health::bounded, service::sources::info};
 use ibis_core::contract::{EngineError, ErrorCode, ErrorDetail, diagnostics::ZoteroRead, settings::ZoteroPresence};
 use ibis_core::zotero::WebLibrary;
 use ibis_sources::zotero_local::api::{self, Presence, TransportError};
@@ -62,12 +58,13 @@ impl Local<'_> {
     }
 }
 
-impl Reader<Local<'_>> for Module {
-    type Output = Vec<(LibraryInfo, Arc<LoadedLibrary>)>;
-    type Error = ZoteroError;
-
-    fn read(&self, cx: Context<'_>, mut choice: Local<'_>) -> Result<Self::Output, ZoteroError> {
-        let loaded = choice.acquire(cx.cancel)?;
+impl Module {
+    pub(crate) fn read_local(
+        &self,
+        cancel: &Cancellation,
+        mut choice: Local<'_>,
+    ) -> Result<Vec<(LibraryInfo, Arc<LoadedLibrary>)>, ZoteroError> {
+        let loaded = choice.acquire(cancel)?;
         let source = choice.source;
         Ok(loaded
             .into_iter()
@@ -92,11 +89,12 @@ pub(crate) struct Web<'a> {
     pub previous: &'a Snapshot,
 }
 
-impl Reader<Web<'_>> for Module {
-    type Output = Vec<(LibraryInfo, Arc<LoadedLibrary>)>;
-    type Error = ZoteroError;
-
-    fn read(&self, cx: Context<'_>, choice: Web<'_>) -> Result<Self::Output, ZoteroError> {
+impl Module {
+    pub(crate) fn read_web(
+        &self,
+        cancel: &Cancellation,
+        choice: Web<'_>,
+    ) -> Result<Vec<(LibraryInfo, Arc<LoadedLibrary>)>, ZoteroError> {
         choice
             .libraries
             .iter()
@@ -106,7 +104,7 @@ impl Reader<Web<'_>> for Module {
                     .get(library)
                     .filter(|copy| copy.library() == *library)
                     .ok_or(ZoteroError::LibraryNotFound)?;
-                let mut read = copy.loaded(&|| cx.cancel.is_cancelled())?;
+                let mut read = copy.loaded(&|| cancel.is_cancelled())?;
                 if let Some(read) = Arc::get_mut(&mut read) {
                     read.snapshot.reuse_unchanged(choice.previous);
                 }
@@ -142,14 +140,7 @@ pub(crate) fn zotero_error(failure: ZoteroError) -> EngineError {
     }
 }
 
-pub fn find_zotero(
-    policy: InspectionPolicy,
-    include_closed: bool,
-    cancel: &Cancellation,
-) -> Result<ZoteroPresence, EngineError> {
-    if policy != InspectionPolicy::Setup {
-        return Err(ErrorCode::BadInput.into());
-    }
+pub fn find_zotero(include_closed: bool, cancel: &Cancellation) -> Result<ZoteroPresence, EngineError> {
     let result = bounded(cancel, move |token| {
         let presence = api::presence(&mut zotero_source::LocalZotero::default());
         token.check()?;
@@ -168,7 +159,7 @@ pub fn find_zotero(
 /// Profile names a setup screen can offer: none while Zotero answers for the
 /// profile it opened.
 pub fn zotero_profile_choices(cancel: &Cancellation) -> Result<Vec<String>, EngineError> {
-    if find_zotero(InspectionPolicy::Setup, false, cancel)? == ZoteroPresence::Available {
+    if find_zotero(false, cancel)? == ZoteroPresence::Available {
         return Ok(Vec::new());
     }
     let names = bounded(cancel, move |_| zotero_source::profiles());

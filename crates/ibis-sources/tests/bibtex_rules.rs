@@ -11,8 +11,6 @@ use ibis_sources::WarningCode;
 use serde_json::{Value, json};
 use unicode_normalization::UnicodeNormalization;
 
-// --- language tags and stored title case (#331, #1530) --------------------
-
 #[test]
 fn language_names_become_bcp47_tags() {
     let r = load(
@@ -55,8 +53,6 @@ fn non_english_titles_keep_their_capitalization() {
     let r = load("@article{g, title={Schlaf und Gedächtnis}, langid={ngerman}}");
     assert_eq!(text(&r, "g", "title"), Some("Schlaf und Gedächtnis"));
 }
-
-// --- names -----------------------------------------------------------------
 
 #[test]
 fn explicit_useprefix_preserves_non_dropping_particles_in_every_name_role() {
@@ -147,8 +143,6 @@ fn chapter_authors_are_both_author_and_book_author() {
     assert_eq!(c["container-author"][0]["family"], "Doe");
 }
 
-// --- positional macros (#349) ---------------------------------------------
-
 #[test]
 fn string_redefinitions_do_not_change_earlier_records() {
     let loaded = load(
@@ -185,8 +179,6 @@ fn chained_macros_keep_every_part() {
     assert_eq!(text(&r, "m", "container-title"), Some("Alpha Beta"));
     assert!(r.warnings.is_empty(), "{:?}", r.warnings);
 }
-
-// --- inheritance (#344) ------------------------------------------------------
 
 #[test]
 fn nested_inheritance_reaches_the_grandparent() {
@@ -270,8 +262,6 @@ fn conference_alias_inherits_its_proceedings_title() {
     assert_eq!(text(&r, "paper", "container-title"), Some("Synthetic Proceedings"));
 }
 
-// --- containers ---------------------------------------------------------------
-
 /// The container shown under a result: journal, book or proceedings title,
 /// else the publisher (which also carries a thesis school).
 fn container(bib: &str) -> Option<String> {
@@ -301,8 +291,6 @@ fn a_book_without_a_container_shows_its_publisher() {
         Some("Example University")
     );
 }
-
-// --- dates, titles and text fidelity ----------------------------------------
 
 #[test]
 fn invalid_or_unreadable_dates_are_reported_not_silently_changed() {

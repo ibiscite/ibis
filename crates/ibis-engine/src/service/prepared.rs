@@ -10,7 +10,6 @@ pub struct PreparedCitation {
     zotero_generation: Option<u64>,
     request: CitationRequest,
     result: CitationResult,
-    sample: bool,
     source_health: super::health::SourceHealth,
     /// A looked-up reference belongs to the picker turn, outside the library.
     lookup: Option<(Arc<Snapshot>, Fingerprint)>,
@@ -214,105 +213,7 @@ impl PreparedCitation {
         let result = engine.cite_snapshot(&self.context, &request, cancel)?;
         Ok(result.outcomes.contains(&ItemOutcome::Rendered { item: 0 }))
     }
-
-    /// Bind sample provenance to every representation before preview or commit.
-    /// The marker is fixed text, never source-provided markup. The original
-    /// request and source validation stay attached to the marked result.
-    pub fn mark_sample(mut self) -> Result<Self, EngineError> {
-        if self.sample {
-            return Ok(self);
-        }
-        self.result = sample_marked(self.result, self.request.items.len())?;
-        self.sample = true;
-        Ok(self)
-    }
-
-    /// This citation in another output, against the exact snapshot and group
-    /// that made this receipt, and marked as it is: what choosing that output
-    /// would show and copy. No preview is published and no ticket changes.
-    pub fn in_output(
-        &self,
-        engine: &Engine,
-        output: &OutputSpec,
-        cancel: &Cancellation,
-    ) -> Result<CitationResult, EngineError> {
-        let request = CitationRequest {
-            output: output.clone(),
-            ..self.request.clone()
-        };
-        let result = engine.cite_resolved(
-            &self.context,
-            &resolve(&request)?,
-            CitableFields::new,
-            CitationRepresentations::Clipboard,
-            cancel,
-        )?;
-        if self.sample && result.copy_content(request.items.len()).is_some() {
-            sample_marked(result, request.items.len())
-        } else {
-            Ok(result)
-        }
-    }
 }
-/// The sample marker on every representation, as [`PreparedCitation::mark_sample`] binds it.
-fn sample_marked(result: CitationResult, items: usize) -> Result<CitationResult, EngineError> {
-    if result.copy_content(items).is_none() {
-        return Err(error(ErrorCode::BadInput));
-    }
-    let CitationResult {
-        text,
-        html,
-        rtf,
-        mut display,
-        outcomes,
-        losses,
-        notices,
-        warnings,
-        language,
-        destination,
-        receipt,
-        ..
-    } = result;
-    let rtf = rtf
-        .map(|rtf| {
-            // The formatter owns the RTF document. Keep its header and content,
-            // and put a plain, visible marker inside its final root brace.
-            let rtf = rtf.trim_end();
-            let body = rtf
-                .strip_suffix('}')
-                .filter(|_| rtf.starts_with("{\\rtf1"))
-                .ok_or_else(|| error(ErrorCode::Internal))?;
-            Ok::<_, EngineError>(format!("{body} {{\\plain [Sample]}}}}"))
-        })
-        .transpose()?;
-    display.nodes.push(DisplayNode {
-        blocks: vec![],
-        item: None,
-        content: vec![DisplayRun {
-            text: " [Sample]".into(),
-            ..DisplayRun::default()
-        }],
-    });
-    let mut marked = CitationResult::new(
-        format!("{text} [Sample]"),
-        html.map(|html| format!("{html}<span> [Sample]</span>")),
-        rtf,
-        display,
-        outcomes,
-        losses,
-        notices,
-    )
-    .with_warnings(warnings);
-    marked.language = language;
-    marked.destination = destination;
-    marked.receipt = receipt.map(|mut receipt| {
-        receipt.content_hash = marked.content_hash.clone();
-        receipt.sample = true;
-        receipt
-    });
-    Ok(marked)
-}
-
 /// Resolution plus what every citation of a request shares: a key output keeps
 /// the order it was given.
 fn resolve(request: &CitationRequest) -> Result<crate::outputs::ResolvedRequest, EngineError> {
@@ -473,7 +374,6 @@ impl Engine {
             zotero_generation: uses_zotero.then_some(state.zotero_generation),
             request: resolved.request,
             result,
-            sample: false,
             source_health,
             lookup: held_lookup,
         };
@@ -528,7 +428,6 @@ impl Engine {
         if fresh.result.copy_content(items).is_none() {
             return Err(refusal(&fresh.result));
         }
-        let fresh = if prepared.sample { fresh.mark_sample()? } else { fresh };
         if fresh.result.content_hash != prepared.result.content_hash {
             return Err(CitationCommitError::PreviewChanged);
         }

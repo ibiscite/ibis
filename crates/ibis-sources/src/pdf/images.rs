@@ -49,7 +49,7 @@ impl PdfReader {
         width: u32,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
     ) -> Result<PageImage, Refusal> {
-        use crate::zotero_local::closed::{ClosedError, with_local_file};
+        use crate::zotero_local::closed::with_local_file;
         if self.ocr.is_none() {
             return Err(Refusal::Unavailable);
         }
@@ -62,12 +62,6 @@ impl PdfReader {
         let stop = cancelled.clone();
         let bytes = with_local_file(path, cancelled.clone(), self.deadline, move |mut file| {
             whole(&mut file, &|| stop() || started.elapsed() >= deadline).map(|(_, bytes)| bytes)
-        })
-        .map_err(|error| match error {
-            ClosedError::NotFound => Refusal::Missing,
-            ClosedError::CloudOnly => Refusal::CloudOnly,
-            ClosedError::TimedOut | ClosedError::Cancelled => Refusal::TimedOut,
-            _ => Refusal::NotLocal,
         })?
         .ok_or(Refusal::Missing)??;
         let kept = self.images.as_ref().map(|root| {

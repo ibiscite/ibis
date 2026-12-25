@@ -256,7 +256,7 @@ mod typed_calls {
         let path = dir.path().join(name);
         std::fs::write(&path, content).unwrap();
         let engine = Engine::new().unwrap().without_file_watches();
-        engine.open_file_observed(&path, &Cancellation::default()).unwrap();
+        engine.open_file_id(&path, &Cancellation::default()).unwrap();
         (dir, engine)
     }
 
