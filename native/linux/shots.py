@@ -300,13 +300,14 @@ def seed_cited(cli, environment, library, app="org.example.WritingDesk", name="W
 
         try:
             call(1, "library/open", app=app, file=str(library), language="en-US", presentation={"target_name": name})
-            state = call(2, "picker/act", intent="type", query="lantern gardens")
+            call(2, "picker/act", intent="use-format", id="apa")
+            state = call(3, "picker/act", intent="type", query="lantern gardens")
             preview = state["screen"].get("preview")
             assert preview and "Lindqvist" in preview["text"], "the cited fixture did not find Lantern Gardens"
-            call(3, "picker/deliver", ticket=preview["ticket"], content_hash=preview["content_hash"],
+            call(4, "picker/deliver", ticket=preview["ticket"], content_hash=preview["content_hash"],
                  intent={"action": "copy"}, delivery=uuid.uuid4().hex)
             write("written")
-            call(4, "settings/read", operation="read")
+            call(5, "settings/read", operation="read")
             engine.stdin.close()
             assert engine.wait(timeout=10) == 0, "the cited fixture could not save the delivery"
         finally:
@@ -322,9 +323,18 @@ def shown_list(frame):
 
 def show_list(frame, title):
     """One of the Library's lists, whose entry in the menu has its count."""
-    check.wait(lambda: check.named(frame, f"{title} (1)"), f"the Library had no list {title}")
-    check.click(frame, shown_list(frame))
-    check.click(frame, f"{title} (1)", item=True)
+    entry = f"{title} (1)"
+    check.wait(lambda: shown_list(frame), "the Library had no Show menu")
+
+    # The entries are there only while the menu is open, and a list that is drawn again closes it.
+    def opened():
+        if not check.named(frame, entry):
+            check.click(frame, shown_list(frame))
+            settle()
+        return check.named(frame, entry)
+
+    check.wait(opened, f"the Library had no list {title}")
+    check.click(frame, entry, item=True)
     check.wait(lambda: shown_list(frame).endswith(f", {title}"), f"the Library did not show {title}")
     check.wait(lambda: check.named(frame, check.say_one("home-library-references")), f"{title} did not have one reference")
 
@@ -342,6 +352,7 @@ def check_cited_actions(window, frame, binary, environment, library, out, appear
     # The same reference is now cited in another editor too, and counts once.
     seed_cited(binary.with_name("ibis"), environment, library, app="org.example.Notepad", name="Invented Notepad")
     check.click(frame, check.say("home-refresh"))
+    settle()
     show_list(frame, "Invented Notepad")
     show_list(frame, check.say("home-cited"))
     (history,) = Path(environment["IBIS_CONFIG_DIR"]).rglob("recents.json")
@@ -593,12 +604,16 @@ def check_online_grant(settings):
 
 def check_tidy(window, frame, desktop, library, out, appearance):
     menu = check.say("picker-native-main-menu")
-    check.wait(lambda: check.named(frame, check.say("home-library-checked-never")), "Library did not finish reading")
+    check.wait(lambda: any(check.plain(node.name).startswith("Paper lanterns and DNA") for node in check.walk(frame)),
+               "the Library did not list its references")
     check.click(frame, menu)
+    check.wait(lambda: check.named(frame, check.say("home-library-checked-never")), "the menu did not say it was never checked")
     check.click(frame, check.say("home-check-library"), item=True)
-    check.wait(lambda: check.named(frame, check.say("home-library-checked-today")), "Library did not refresh after Check")
-    picture(window, out, appearance, "library")
+    check.wait(lambda: any(check.plain(node.name).startswith("No changes to suggest") for node in check.walk(frame)),
+               "Check Library did not finish")
     check.click(frame, menu)
+    check.wait(lambda: check.named(frame, check.say("home-library-checked-today")), "the menu did not say it was checked")
+    picture(window, out, appearance, "library")
     check.click(frame, check.say("home-tidy-file"), item=True)
     review = check.say("home-review-changes")
     check.wait(lambda: check.named(desktop, "{DNA}", None) or any(

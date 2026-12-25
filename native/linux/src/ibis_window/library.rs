@@ -366,7 +366,7 @@ impl Home {
             .child(&showing)
             .always_show_arrow(true)
             .build();
-        let search = gtk::SearchEntry::builder().hexpand(true).width_chars(8).build();
+        let search = gtk::SearchEntry::builder().hexpand(true).width_chars(5).build();
         let weak = Rc::downgrade(self);
         // At once, not after GTK's pause: the list can be drawn again in between, with the words from before.
         search.connect_changed(move |entry| {
@@ -1057,6 +1057,8 @@ impl Home {
         // A document that left the history keeps its name over the empty list.
         if list_known {
             w.showing.set_label(list);
+            // Beside open details a short name stays whole, and a long one keeps its start.
+            w.showing.set_width_chars(list.chars().count().min(7) as i32);
         }
         name_button(&w.show, &format!("{}, {}", words.show, w.showing.label()));
         w.show.set_tooltip_text(Some(&words.show));
