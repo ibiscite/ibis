@@ -493,6 +493,21 @@ fn a_passage_checks_the_citation_fingerprint_and_rejects_a_replaced_pdf() {
     );
 }
 
+/// The person quotes one reference: a broken entry elsewhere in the file says
+/// nothing about it, but a fault in its own fields does.
+#[cfg(unix)]
+#[test]
+fn a_broken_entry_elsewhere_does_not_stop_a_quotation() {
+    let (engine, directory, attachment) = quoting(r#"["7"]"#, &["A brass lantern."]);
+    let bib = directory.path().join("invented.bib");
+    let whole = std::fs::read_to_string(&bib).unwrap();
+    std::fs::write(&bib, format!("{whole}@book{{torn, title={{Never closed}}\n")).unwrap();
+    engine.reload_libraries(None, &Cancellation::default()).unwrap();
+    assert!(engine.libraries().unwrap().libraries[0].warnings_total > 0);
+    let quoted = quote_across(&engine, &attachment, "brass lantern", (1, None), (None, None)).unwrap();
+    assert_eq!(quoted.text.as_deref(), Some("“brass lantern” (Lee, 2026, p. 7)"));
+}
+
 #[cfg(unix)]
 fn quote_across(
     engine: &Engine,

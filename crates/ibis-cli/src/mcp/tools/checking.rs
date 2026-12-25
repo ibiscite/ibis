@@ -19,7 +19,7 @@ pub(super) fn check_input() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "text": {"type": "string", "minLength": 1, "description": "The manuscript's whole text, as saved. Needs kind."},
+            "text": {"type": "string", "minLength": 1, "description": "The manuscript's whole text, as saved, with its kind. Give text or path."},
             "kind": {
                 "type": "string",
                 "enum": TextKind::ALL,
@@ -36,7 +36,6 @@ pub(super) fn check_input() -> Value {
                 "description": "A reference set: the CSL-JSON records the manuscript was written against, as its references.json holds them."
             }
         },
-        "oneOf": [{"required": ["text", "kind"]}, {"required": ["path"]}],
         "additionalProperties": false
     })
 }

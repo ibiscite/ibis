@@ -581,6 +581,15 @@ impl Engine {
         self.online_permission(cancel).map(|_| ())
     }
 
+    /// Refused while `service`, or every online action, is switched off.
+    pub fn check_online_service(
+        &self,
+        service: ibis_core::contract::settings::OnlineService,
+        cancel: &Cancellation,
+    ) -> Result<(), EngineError> {
+        self.online_http(cancel)?.require(service)
+    }
+
     /// The online client, allowed only the services switched on now.
     /// What online checks last found, when this engine has a settings profile.
     pub(crate) fn online_status(&self) -> Option<Arc<crate::online::status::Status>> {

@@ -1969,12 +1969,21 @@ as markup. Every other client gets the same answers as text and
 
 ### Online tools
 
-With **Online actions** enabled, MCP offers `lookup`, `retraction_check`,
-`dead_link_check`, `archive_link`, `open_access`, `check_identifiers` and
-`suggest_names`; the last two suggest changes and write none. Use them when the person requests
-the action. `archive_link` looks for an existing snapshot. To create one,
-run `ibis archive-link URL --save` in the terminal. Use `add_reference` with a catalogue identifier to propose a reference for review. See
-[Privacy](../PRIVACY.md#network-and-diagnostics) for what leaves the computer.
+With **Online actions** on, MCP offers `lookup` and `check_identifiers`, and
+`retraction_check` (Crossref), `open_access` (Unpaywall, with its email) and
+`suggest_names` (ORCID) while that service is on. Use them when the person
+requests the action. `check_identifiers` and `suggest_names` suggest changes and
+write none.
+
+A check takes one argument: `identifier` for a DOI, `path` for a saved
+manuscript or `.bib` file, or `library` for an id from `libraries`. With none it
+checks every open library. The two that suggest changes take no `identifier`,
+and only a `.bib` file as `path`. An app that may not search the library is
+offered `identifier` alone.
+
+Use `add_reference` with a catalogue identifier to propose a reference for
+review. See [Privacy](../PRIVACY.md#network-and-diagnostics) for what leaves the
+computer.
 
 ### MCP Bundle and Registry listing
 

@@ -193,10 +193,7 @@ fn no_tool_tells_which_references_exist_after_search_is_turned_off() {
             );
         }
     }
-    let checked = home.mcp(
-        &codex,
-        &[call(1, "check_identifiers", &json!({"target":{"scope":"library"}}))],
-    );
+    let checked = home.mcp(&codex, &[call(1, "check_identifiers", &json!({}))]);
     assert_eq!(
         checked[1]["result"]["structuredContent"]["error"]["code"], "invalid-search-disabled",
         "{}",
@@ -204,59 +201,88 @@ fn no_tool_tells_which_references_exist_after_search_is_turned_off() {
     );
 }
 
-/// The scope decides, however a target is written, and a target Ibis can't read is refused.
 #[test]
 fn with_search_off_an_online_check_takes_only_a_value_the_app_sends() {
     let home = Home::new();
     let settings = home.home.config_dir().join(ibis_engine::settings::PROFILE);
     std::fs::create_dir_all(&settings).unwrap();
-    let saved = json!({"schema_version":2, "ai_search_denied":["codex"], "online_actions":true, "online_services":[]});
+    let saved = json!({"schema_version":2, "ai_search_denied":["codex"], "online_actions":true,
+        "online_services":["crossref","unpaywall","orcid"], "unpaywall_email":"reader@example.org"});
     std::fs::write(settings.join("settings.json"), saved.to_string()).unwrap();
     let codex = ["mcp", "--file", "refs.bib", "--settings-client", "codex"];
     let bib = home.home.path().join("refs.bib");
-    let code = |name: &str, target: &Value| {
-        let call =
-            json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":{"target":target}}});
+    let code = |name: &str, arguments: &Value| {
+        let call = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":arguments}});
         home.mcp(&codex, &[call])[1]["result"]["structuredContent"]["error"]["code"].clone()
     };
-    let checks: Vec<_> = home.mcp(&codex, &[list(1)])[1]["result"]["tools"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|tool| !tool["inputSchema"]["properties"]["target"].is_null())
-        .map(|tool| tool["name"].as_str().unwrap().to_owned())
-        .collect();
-    assert_eq!(checks.len(), 4, "{checks:?}");
-    for name in &checks {
-        for target in [
-            json!({"scope":"library"}),
-            json!({"scope":"library","library":null}),
-            json!(["library", null]),
-            json!({"scope":"bib","path":bib}),
-            json!(["bib", bib]),
-            json!({"scope":"manuscript","document":bib}),
-            json!(["manuscript", bib]),
-        ] {
-            assert_eq!(code(name, &target), "invalid-search-disabled", "{name} {target}");
-        }
-        for target in [
-            json!("library"),
-            json!(["library"]),
-            json!([]),
+    let listed = home.mcp(&codex, &[list(1)])[1]["result"]["tools"].clone();
+    let input = |name: &str| {
+        let tool = listed.as_array().unwrap().iter().find(|tool| tool["name"] == name);
+        tool.map(|tool| tool["inputSchema"].clone())
+    };
+    for name in ["check_identifiers", "suggest_names"] {
+        assert_eq!(input(name), None, "{name} reads only libraries and files");
+    }
+    let checks = ["retraction_check", "open_access"];
+    for name in checks {
+        let input = input(name).unwrap();
+        assert_eq!(
+            input["properties"].as_object().unwrap().keys().collect::<Vec<_>>(),
+            ["identifier"]
+        );
+        assert_eq!(input["required"], json!(["identifier"]));
+    }
+    for name in checks.into_iter().chain(["check_identifiers", "suggest_names"]) {
+        for arguments in [
             json!({}),
-            json!({"library":null}),
-            json!({"scope":["library"]}),
-            json!([["library", null]]),
-            Value::Null,
+            json!({"library":"absent"}),
+            json!({"path":bib}),
+            json!({"path":home.home.path().join("draft.md")}),
         ] {
-            assert_eq!(code(name, &target), "invalid-arguments", "{name} {target}");
+            assert_eq!(code(name, &arguments), "invalid-search-disabled", "{name} {arguments}");
         }
-        let one = json!({"scope":"one","value":"10.5555/invented"});
-        assert_ne!(code(name, &one), "invalid-search-disabled", "{name}");
+    }
+    for name in checks {
+        for arguments in [
+            json!({"identifier":null}),
+            json!({"identifier":["10.5555/invented"]}),
+            json!({"identifier":"10.5555/invented","path":bib}),
+            json!({"path":"refs.bib"}),
+        ] {
+            assert_eq!(code(name, &arguments), "invalid-target", "{name} {arguments}");
+        }
+        // Nothing is sent for what is no DOI.
+        let one = json!({"identifier":"not one"});
+        assert_eq!(code(name, &one), "online-input", "{name}");
     }
 }
 
-/// A tool that works without search takes only text and one target. A new kind
+/// A check that would only say its service is off is not offered.
+#[test]
+fn an_online_check_is_offered_only_while_its_service_is_on() {
+    let home = Home::new();
+    let settings = home.home.config_dir().join(ibis_engine::settings::PROFILE);
+    std::fs::create_dir_all(&settings).unwrap();
+    for (services, offered) in [
+        (json!([]), vec!["check_identifiers"]),
+        (json!(["crossref"]), vec!["check_identifiers", "retraction_check"]),
+        (json!(["orcid"]), vec!["check_identifiers", "suggest_names"]),
+        (json!(["unpaywall"]), vec!["check_identifiers", "open_access"]),
+    ] {
+        let saved = json!({"schema_version":2, "online_actions":true, "online_services":services,
+            "unpaywall_email":"reader@example.org"});
+        std::fs::write(settings.join("settings.json"), saved.to_string()).unwrap();
+        let listed = names(&home.mcp(&["mcp", "--file", "refs.bib"], &[list(1)])[1]);
+        let mut checks: Vec<_> = ["check_identifiers", "open_access", "retraction_check", "suggest_names"]
+            .into_iter()
+            .filter(|name| listed.iter().any(|listed| listed == name))
+            .collect();
+        checks.sort_unstable();
+        assert_eq!(checks, offered, "{services}");
+    }
+}
+
+/// A tool that works without search takes only text and one value. A new kind
 /// of argument belongs here once it can't name something of the person's.
 #[test]
 fn a_tool_offered_without_search_names_no_file_or_reference() {
@@ -273,7 +299,7 @@ fn a_tool_offered_without_search_names_no_file_or_reference() {
             .flat_map(|fields| fields.keys())
         {
             assert!(
-                ["identifier", "style", "target", "url"].contains(&name.as_str()),
+                ["identifier", "style", "url"].contains(&name.as_str()),
                 "{} takes {name}",
                 tool["name"]
             );

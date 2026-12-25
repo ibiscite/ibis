@@ -17,11 +17,17 @@ const SKILL: &str = include_str!("../../../../plugins/ibis/skills/ibis-cite/SKIL
 pub(super) const CARD_URI: &str = "ui://ibis/card.html";
 const CARD: &str = include_str!("card.html");
 const CARD_TYPE: &str = "text/html;profile=mcp-app";
-/// Both change only with the binary.
-const TTL_MS: u64 = 3_600_000;
+/// How long a client may keep what changes only with the binary.
+pub(super) const TTL_MS: u64 = 3_600_000;
 
 /// The methods [`answer`] serves.
-pub(super) const METHODS: [&str; 4] = ["skills/list", "skills/get", "resources/list", "resources/read"];
+pub(super) const METHODS: [&str; 5] = [
+    "skills/list",
+    "skills/get",
+    "resources/list",
+    "resources/templates/list",
+    "resources/read",
+];
 
 /// The answer to one of [`METHODS`], or why a URI was refused.
 pub(super) fn answer(method: &str, params: &Value) -> Result<Value, &'static str> {
@@ -32,6 +38,7 @@ pub(super) fn answer(method: &str, params: &Value) -> Result<Value, &'static str
             {"uri": URI, "name": "SKILL.md", "title": "Cite with Ibis", "mimeType": "text/markdown", "size": SKILL.len()},
             {"uri": CARD_URI, "name": "card.html", "title": "Ibis card", "mimeType": CARD_TYPE, "size": CARD.len(), "_meta": card_meta()},
         ]}),
+        ("resources/templates/list", _) => json!({"resourceTemplates": []}),
         ("skills/get", Some(URI)) => json!({"skill": entry()}),
         ("resources/read", Some(URI)) => {
             json!({"contents": [{"uri": URI, "mimeType": "text/markdown", "text": SKILL}]})
