@@ -620,7 +620,10 @@ class Try:
             self.report.update(result=status, reason=reason)
             if self.steps and self.steps[-1]["result"] != "pass":
                 self.steps[-1].update(result=status, reason=reason)
-            print(f"{self.report['system']} {self.steps[-1]['id'] if self.steps else 'setup'}: {reason}", file=sys.stderr)
+            if self.steps:  # The step has said what went wrong.
+                print(f"{self.report['system']} {self.steps[-1]['id']}: {reason}", file=sys.stderr)
+            else:
+                print(f"{self.report['system']} setup: {type(error).__name__}: {error}", file=sys.stderr)
         self.save()
         return {"pass": 0, "fail": 1, "unavailable": 2}[self.report["result"]]
 
