@@ -155,7 +155,7 @@ fn unverified_ai_addition_confirms_once_and_undo_preserves_crlf_and_later_entrie
     let confirmation = state.confirmation.unwrap();
     assert_eq!(confirmation.id, proposal.id);
     assert!(confirmation.title.contains("Codex"));
-    for text in ["Quiet signals", "Çelik 2024", "catalog identifier", "lanterns.bib"] {
+    for text in ["Quiet signals", "Çelik 2024", "couldn’t check", "lanterns.bib"] {
         assert!(confirmation.explanation.contains(text), "{}", confirmation.explanation);
     }
     assert_eq!(state.count, 1);

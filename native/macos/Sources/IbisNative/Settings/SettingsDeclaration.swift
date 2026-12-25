@@ -805,7 +805,14 @@ enum SettingsDeclaration {
                             helpLine: "settings-library-details-description",
                             id: .libraryDetails,
                             label: "settings-library-details",
-                            searchWords: [],
+                            searchWords: [
+                                "settings-library-include",
+                                "settings-zotero-adding",
+                                "settings-zotero-groups",
+                                "settings-zotero-better-bibtex",
+                                "settings-zotero-auto-export",
+                                "attachment-text-outside-label"
+                            ],
                             settingsKey: "library",
                             target: nil
                         ),
@@ -818,7 +825,7 @@ enum SettingsDeclaration {
                             helpLine: "settings-zotero-web-row-line",
                             id: .zoteroWeb,
                             label: "settings-zotero-web",
-                            searchWords: [],
+                            searchWords: ["settings-zotero-web-key", "settings-zotero-web-sync"],
                             settingsKey: nil,
                             target: nil
                         )
@@ -1042,7 +1049,11 @@ enum SettingsDeclaration {
                             helpLine: "settings-projects-line",
                             id: .projects,
                             label: "settings-projects",
-                            searchWords: [],
+                            searchWords: [
+                                "settings-project-format",
+                                "settings-project-bibliography",
+                                "settings-project-append-bibliography"
+                            ],
                             settingsKey: nil,
                             target: nil
                         )
@@ -3062,6 +3073,7 @@ enum SettingsDeclaration {
         "app-tray-settings": .appTraySettings,
         "app-tray-shortcuts": .appTrayShortcuts,
         "app-tray-whats-new": .appTrayWhatsNew,
+        "attachment-text-outside-label": .attachmentTextOutsideLabel,
         "citations-editor": .citationsEditor,
         "citations-editor-address": .citationsEditorAddress,
         "citations-editor-address-description": .citationsEditorAddressDescription,
@@ -3399,6 +3411,7 @@ enum SettingsDeclaration {
         "settings-libraries": .settingsLibraries,
         "settings-library-details": .settingsLibraryDetails,
         "settings-library-details-description": .settingsLibraryDetailsDescription,
+        "settings-library-include": .settingsLibraryInclude,
         "settings-library-path": .settingsLibraryPath,
         "settings-library-reload": .settingsLibraryReload,
         "settings-library-reload-line": .settingsLibraryReloadLine,
@@ -3469,7 +3482,10 @@ enum SettingsDeclaration {
         "settings-preview-panel-line": .settingsPreviewPanelLine,
         "settings-preview-panel-words": .settingsPreviewPanelWords,
         "settings-privacy": .settingsPrivacy,
+        "settings-project-append-bibliography": .settingsProjectAppendBibliography,
+        "settings-project-bibliography": .settingsProjectBibliography,
         "settings-project-choose-bibliography": .settingsProjectChooseBibliography,
+        "settings-project-format": .settingsProjectFormat,
         "settings-projects": .settingsProjects,
         "settings-projects-line": .settingsProjectsLine,
         "settings-recent-citations": .settingsRecentCitations,
@@ -3615,12 +3631,18 @@ enum SettingsDeclaration {
         "settings-word-remove": .settingsWordRemove,
         "settings-word-set-up": .settingsWordSetUp,
         "settings-word-words": .settingsWordWords,
+        "settings-zotero-adding": .settingsZoteroAdding,
+        "settings-zotero-auto-export": .settingsZoteroAutoExport,
+        "settings-zotero-better-bibtex": .settingsZoteroBetterBibtex,
+        "settings-zotero-groups": .settingsZoteroGroups,
         "settings-zotero-profile": .settingsZoteroProfile,
         "settings-zotero-profile-default": .settingsZoteroProfileDefault,
         "settings-zotero-profile-line": .settingsZoteroProfileLine,
         "settings-zotero-web": .settingsZoteroWeb,
+        "settings-zotero-web-key": .settingsZoteroWebKey,
         "settings-zotero-web-row-line": .settingsZoteroWebRowLine,
         "settings-zotero-web-set-up": .settingsZoteroWebSetUp,
+        "settings-zotero-web-sync": .settingsZoteroWebSync,
         "setup-sample-title": .setupSampleTitle,
         "setup-samples": .setupSamples,
         "shortcuts-action-text-size": .shortcutsActionTextSize,

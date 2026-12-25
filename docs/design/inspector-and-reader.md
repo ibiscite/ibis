@@ -28,7 +28,8 @@ Windows.
 ### PDF in Mac Peek
 
 Peek opened with ⌘Y, or by a click on the page, gives the PDF the keyboard once it
-is ready. Return then cites that page and Escape goes back to Search. **Open Preview** opens the full window
+is ready. The page is as wide as the panel, below the details, with Zotero's
+highlights. Return then cites that page and Escape goes back to Search. **Open Preview** opens the full window
 at the same place.
 
 ## Preview
