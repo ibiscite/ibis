@@ -153,6 +153,7 @@ impl AgentHome {
             home: Home {
                 root: root.to_path_buf(),
                 config: Some(root.join("config")),
+                packages: Some(root.join("packages")),
                 path: vec![bin],
                 program_dirs: Vec::new(),
                 locks: Some(root.join("ibis-cache").join("agent-app-locks")),

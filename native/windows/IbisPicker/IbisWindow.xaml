@@ -57,7 +57,7 @@
                            TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1" />
                 <CommandBar x:Name="DocumentActions" DefaultLabelPosition="Right" IsDynamicOverflowEnabled="True" Background="Transparent">
                     <CommandBar.Content>
-                        <ComboBox x:Name="DocumentStyle" Visibility="Collapsed" MaxWidth="220" />
+                        <ComboBox x:Name="DocumentStyle" Visibility="Collapsed" />
                     </CommandBar.Content>
                 </CommandBar>
             </StackPanel>
