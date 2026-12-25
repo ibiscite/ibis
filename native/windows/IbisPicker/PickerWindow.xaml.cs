@@ -49,6 +49,7 @@ public sealed partial class PickerWindow : Window
     private bool composing;
     private long shownInputRevision = -1;
     private long inputRevision;
+    private long lastTyped;
     private long libraryRevision;
     private bool InputPending => shownInputRevision != inputRevision;
 
@@ -228,6 +229,7 @@ public sealed partial class PickerWindow : Window
         ShowPopup(forceForeground: true, openLibrary: false);
         reopenFor = capture;
         BeginLibraryOpen();
+        SetSearchText(search);
         await OpenLibrary(client, reload: false, summoned: true, reference: search);
     }
 
@@ -497,7 +499,7 @@ public sealed partial class PickerWindow : Window
             highlightCardHidden = true;
             ShowHighlightCard(null);
         }
-        long input = ++inputRevision;
+        long input = lastTyped = ++inputRevision;
         InvalidatePreview();
         long source = libraryRevision;
         var intent = new PickerIntentType(inputQuery);
@@ -535,7 +537,7 @@ public sealed partial class PickerWindow : Window
             return;
 
         long source = libraryRevision;
-        long input = ++inputRevision;
+        long input = lastTyped = ++inputRevision;
         InvalidatePreview();
         Enqueue(engine => Act(engine, new PickerIntentScreenText(lines), source, input));
     }
@@ -713,6 +715,7 @@ public sealed partial class PickerWindow : Window
         var state = await engine.PickerFormatAsync(new(), closing.Token);
         if (!IsCurrent(source, formatOpen ? input : inputRevision) || Search.Text != refused)
             return;
+        SetSearchText(state.Query, state.QuerySelected);
         ApplyReply(state, source, BeginInput());
         if (formatOpen)
         {
@@ -1001,18 +1004,25 @@ public sealed partial class PickerWindow : Window
     private bool IsCurrent(long source, long input) => !closing.IsCancellationRequested &&
         source == libraryRevision && input == inputRevision && (formatOpen || Search.Text == inputQuery);
 
+    private string SearchAfterUndo(long input, string prior) => formatOpen || (input >= lastTyped && Search.Text == prior) ? "" : Search.Text;
+
     private void ApplyReply(PickerState state, long source, long input)
     {
         if (closing.IsCancellationRequested || source != libraryRevision)
             return;
         // The library's arrival can answer a press after a later reply is already drawn.
         if (Practicing || shownState is not { } shown || state.Revision >= shown.Revision)
+        {
+            // Only typing keeps the search from the engine: a later press, such as Down, draws its own reply.
+            if (state.QuerySet && input >= lastTyped && (formatOpen || Search.Text == inputQuery))
+                SetSearchText(state.Query, state.QuerySelected);
             DrawReply(state, source, input);
+        }
         // Undo took a library switch back. Typing since then changes nothing about that.
         if (state.Effect is PickerEffectReopenLibrary && AppWindow.IsVisible)
         {
             reopenFor = capture;
-            BeginLibrarySwitch(formatOpen || Search.Text == state.Query ? "" : Search.Text);
+            BeginLibrarySwitch(SearchAfterUndo(input, state.Query));
             Enqueue(client => OpenLibrary(client, reload: false, summoned: false));
         }
         // The first turn after this reply, so nothing queued behind it changes what was shown.
@@ -1030,7 +1040,6 @@ public sealed partial class PickerWindow : Window
             applying = true;
             try
             {
-                SetSearchText(state.Query, state.QuerySelected);
                 ShowResults(state);
                 ShowScreen(state);
                 ShowFormat(state);

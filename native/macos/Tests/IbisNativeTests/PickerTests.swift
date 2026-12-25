@@ -1173,7 +1173,11 @@ final class PickerTests: XCTestCase {
         // ↓ then ⇧↩ before the engine answers the move.
         store.move(1)
         store.add()
+        // Typing back to the same words still starts the next search.
+        store.type("invent")
+        store.type("invented")
         try await eventually { store.settled && !store.added.isEmpty }
+        XCTAssertEqual(store.query, "invented")
         XCTAssertEqual(store.added.map(\.row.id), [second])
         // Adding the same reference again never takes it out.
         store.type("invented")

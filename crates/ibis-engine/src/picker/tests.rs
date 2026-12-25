@@ -501,6 +501,7 @@ fn screen_text_searches_like_typing_and_empty_text_preserves_the_search() {
         &engine,
         json!({"intent":"screen-text", "lines":["Imaginary", "lanterns"]}),
     );
+    assert!(snipped.query_set && !typed.query_set);
     assert!(snipped.palette.is_none());
     assert_eq!(snipped.query, typed.query);
     assert_eq!(
@@ -510,6 +511,7 @@ fn screen_text_searches_like_typing_and_empty_text_preserves_the_search() {
     assert_eq!(snipped.screen.preview.unwrap().text, typed.screen.preview.unwrap().text);
 
     let empty = act(&mut picker, &engine, json!({"intent":"screen-text", "lines":[]}));
+    assert!(!empty.query_set);
     assert_eq!(empty.query, snipped.query);
     assert_eq!(
         empty.screen.sections[0].rows[0].id,
@@ -5673,5 +5675,84 @@ fn unavailable_style_stays_visible_and_cannot_be_copied() {
         assert!(notice.status.unwrap().fix == Some(PickerFix::ChooseFormat));
         assert!(!state.screen.preview_pending && state.screen.shown_preview.is_none());
         assert!(state.screen.preview.is_none());
+    }
+}
+
+#[test]
+fn only_the_reply_that_sets_the_search_replaces_it() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "pandoc");
+    let shown = typed(&mut picker, &engine, "bridges");
+    picker.defer_preview(true);
+    let fast = typed(&mut picker, &engine, "lanterns");
+    assert!(fast.screen.preview_pending);
+    let preview = picker.state(&engine);
+    let redraw = picker.act(&engine, PickerIntent::RefreshNotice {}).unwrap();
+    let down = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"move","step":1,"shown":shown.revision}),
+    );
+    let enter = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"enter","shown":shown.revision,"run_action":true}),
+    );
+    let page = typed(&mut picker, &engine, "lanterns, p. 23");
+    let add = picker.act(&engine, PickerIntent::Add).unwrap();
+    assert_eq!(add.citation[0].details.locator.as_ref().unwrap().value, "23");
+    let undo = picker.act(&engine, PickerIntent::Undo).unwrap();
+    let offer = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"suggest","source":"clipboard","text":"@vale2024"}),
+    );
+    assert!(offer.suggestion.is_some());
+    let taken = picker.act(&engine, PickerIntent::CiteSuggestion).unwrap();
+    assert!(taken.citation[0].added);
+    typed(&mut picker, &engine, "bridges");
+    let clear = picker.act(&engine, PickerIntent::ClearSearch).unwrap();
+    typed(&mut picker, &engine, "vale");
+    let start = picker.act(&engine, PickerIntent::StartOver).unwrap();
+
+    let mut loading = ready_library();
+    loading.library.as_mut().unwrap().condition = PickerLibraryCondition::Loading;
+    let switched = picker.open(&engine, loading, scope("pandoc"), vec![], Language::English, None);
+    typed(&mut picker, &engine, "lanterns");
+    let held = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"enter","press":4,"run_action":true}),
+    );
+    let ready = picker.complete_library(&engine, ready_library(), None);
+    assert_eq!(ready.deliver.as_ref().unwrap().press, 4);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    picker.set_library_undo(crate::settings::LibraryUndo {
+        token: 1,
+        shown_until: until,
+        until,
+    });
+    typed(&mut picker, &engine, "bridges");
+    let back = picker.act(&engine, PickerIntent::Undo).unwrap();
+    assert_eq!(picker.undone_library, Some(1));
+
+    for (name, reply, set, words) in [
+        ("changed list", fast, false, "lanterns"),
+        ("pushed preview", preview, false, "lanterns"),
+        ("redrawn list", redraw, false, "lanterns"),
+        ("down", down, false, "lanterns"),
+        ("return", enter, false, "lanterns"),
+        ("page", page, false, "lanterns, p. 23"),
+        ("add with page", add, true, ""),
+        ("undo citation", undo, false, ""),
+        ("suggestion", taken, false, ""),
+        ("clear", clear, true, ""),
+        ("start over", start, true, ""),
+        ("switch", switched, true, ""),
+        ("held return", held, false, "lanterns"),
+        ("library ready", ready, false, "lanterns"),
+        ("undo switch", back, false, "bridges"),
+    ] {
+        assert_eq!((reply.query_set, reply.query.as_str()), (set, words), "{name}");
     }
 }

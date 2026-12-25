@@ -203,6 +203,7 @@ impl<'a> Connection<'a> {
         {
             let mut refreshed = self.session.state(&self.engine);
             refreshed.deliver = result.state.deliver.take();
+            refreshed.query_set = result.state.query_set;
             result.state = refreshed;
         }
         // Over Zotero, or in the Word pane, the picker offers what was just

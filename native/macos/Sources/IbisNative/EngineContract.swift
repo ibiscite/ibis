@@ -5172,6 +5172,7 @@ struct PickerState: Codable, Hashable, Sendable {
     let palette: PickerPalette?
     let query: String
     let querySelected: Bool
+    let querySet: Bool
     let readsAs: String?
     let resumed: String?
     let revision: UInt64
@@ -5201,6 +5202,7 @@ struct PickerState: Codable, Hashable, Sendable {
         case palette = "palette"
         case query = "query"
         case querySelected = "query_selected"
+        case querySet = "query_set"
         case readsAs = "reads_as"
         case resumed = "resumed"
         case revision = "revision"

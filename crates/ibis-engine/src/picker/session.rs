@@ -347,7 +347,9 @@ impl PickerSession {
         if ready {
             self.resume_citation(engine, resume);
         }
-        self.refresh(engine)
+        let mut state = self.refresh(engine);
+        state.query_set = true;
+        state
     }
 
     /// Install the read into the live session. Search, presentation and
@@ -1104,7 +1106,7 @@ impl PickerSession {
         self.query_offered && self.selected.as_deref() == Some(&self.query)
     }
 
-    pub(super) fn observe_input(&mut self, intent: &PickerIntent) {
+    pub(super) fn observe_input(&mut self, intent: &PickerIntent) -> Option<String> {
         self.early = self.early.filter(|_| intent.is_passive());
         if !intent.is_passive()
             && !matches!(
@@ -1124,6 +1126,8 @@ impl PickerSession {
                 self.not_taken = None;
             }
         }
+        // Type echoes the field. Other actions can replace it, even by calling Type.
+        (!matches!(intent, PickerIntent::Type { .. })).then(|| self.query.clone())
     }
 
     pub(super) fn chooses_rows(intent: &PickerIntent) -> bool {
@@ -1146,8 +1150,10 @@ impl PickerSession {
     }
 
     pub fn act(&mut self, engine: &Engine, intent: PickerIntent) -> Result<PickerState, EngineError> {
-        self.observe_input(&intent);
-        self.apply_intent(engine, intent)
+        let before = self.observe_input(&intent);
+        let mut state = self.apply_intent(engine, intent)?;
+        state.query_set = before.is_some_and(|text| text != state.query);
+        Ok(state)
     }
 
     pub(super) fn apply_intent(&mut self, engine: &Engine, intent: PickerIntent) -> Result<PickerState, EngineError> {
@@ -3060,6 +3066,7 @@ impl PickerSession {
             announcement: None,
             revision: self.revision,
             query: self.query.clone(),
+            query_set: false,
             query_selected: self.query_offered && !self.query.is_empty(),
             kept_seconds: (self.dismissed_at.is_some()).then_some(ibis_core::contract::PICKER_DRAFT_RETENTION_SECONDS),
             screen,
