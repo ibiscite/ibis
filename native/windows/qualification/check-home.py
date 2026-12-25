@@ -447,6 +447,8 @@ def journey(app, env, step):
             press(picker, check.CTRL, 0x4B)
             driver.text("add reference")
             wait(process, lambda: read(picker, reviewQuery="add reference").get("reviewQuery"), "a clean command search")
+            # Search takes the words before the commands are there, and a second press until then is not for closing.
+            wait(process, lambda: read(picker, action="ReadAddPalette").get("chosen"), "the commands")
             # Closed, they give the search back. Add Reference would look it up, so it goes first.
             press(picker, check.CTRL, 0x4B)
             wait(process, lambda: read(picker, reviewQuery="lamp").get("reviewQuery"), "the old search again")
