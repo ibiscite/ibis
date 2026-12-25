@@ -289,7 +289,7 @@ private struct HomeDocumentView: View {
 
 /// A citation as the document writes it, the work it names, and where it is.
 private struct HomeCitationRow: View {
-    let store: HomeStore
+    @ObservedObject var store: HomeStore
     let words: HomeWords
     let citation: HomeCitation
 

@@ -48,6 +48,8 @@ struct PreviewCanvasDrag {
 }
 
 struct PreviewCanvasTileRequest: Hashable {
+    /// The most pixels one tile has on a side.
+    static let side = 512
     let page: Int
     let scale: Int
     let x: Int
@@ -312,7 +314,7 @@ private final class PreviewPaperView: NSView {
 
 private final class PreviewDocumentView: NSView {
     private let margin: CGFloat = 16
-    private let tileSide = 512
+    private let tileSide = PreviewCanvasTileRequest.side
     private var model: PreviewCanvas?
     private var pages: [Int: PreviewCanvasPage] = [:]
     private var frames: [CGRect] = []
