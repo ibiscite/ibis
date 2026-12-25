@@ -308,11 +308,17 @@ pub unsafe extern "C" fn ibis_native_write(
     let (mut saved, mut written) = (None, None);
     let receipt = TARGET
         .write_copy(attempt, || {
-            written = windows::write(owner, content, transient, pressed, || {
-                if transient && give_back {
-                    saved = BACK.take();
-                }
-            })?;
+            written = windows::write(
+                owner,
+                content,
+                transient,
+                || BACK.counted_on(pressed),
+                || {
+                    if transient && give_back {
+                        saved = BACK.take();
+                    }
+                },
+            )?;
             Ok(written.map(i64::from))
         })
         .unwrap_or(0);

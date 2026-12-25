@@ -52,7 +52,7 @@ pub fn write(
     owner: usize,
     content: ClipboardContent<'_>,
     transient: bool,
-    pressed: Option<u32>,
+    pressed: impl FnOnce() -> Option<u32>,
     replacing: impl FnOnce(),
 ) -> Result<Option<u32>, String> {
     let owner = owner as clipboard_win::types::HWND;
@@ -60,7 +60,7 @@ pub fn write(
     // About 100 ms in all: 20 retries, 5 ms apart.
     let open = Clipboard::new_attempts_for(owner, 20).map_err(|_| FAILED.to_string())?;
     // No other app can write while it is open.
-    if !super::untouched_since_press(pressed, sequence()) {
+    if !super::untouched_since_press(pressed(), sequence()) {
         return Err(FAILED.to_string());
     }
     replacing();
@@ -380,7 +380,7 @@ mod tests {
                 rtf: Some(rtf),
             },
             true,
-            None,
+            || None,
             || {},
         )?;
         let sequence = sequence.ok_or("clipboard sequence")?;
@@ -478,7 +478,7 @@ mod tests {
                 rtf: None,
             },
             false,
-            None,
+            || None,
             || {},
         )?;
         let next_sequence = next_sequence.ok_or("next clipboard sequence")?;

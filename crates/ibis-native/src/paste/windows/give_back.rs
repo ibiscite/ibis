@@ -49,9 +49,9 @@ struct Pasted {
 
 struct State {
     pasted: Option<Pasted>,
-    /// The sequence after Ibis put the person's copy back: it is theirs again,
-    /// though Ibis wrote it.
-    restored: Option<u32>,
+    /// The sequence of a citation, and the one after Ibis put the person's
+    /// copy back over it: that is theirs again, though Ibis wrote it.
+    restored: Option<(u32, u32)>,
 }
 
 pub struct GiveBack(Mutex<State>);
@@ -73,7 +73,17 @@ impl GiveBack {
         if let Some(pasted) = state.pasted.as_mut().filter(|pasted| Some(pasted.written) == now) {
             return pasted.saved.take();
         }
-        read(state.restored.is_some() && state.restored == now)
+        read(state.restored.is_some_and(|(_, back)| Some(back) == now))
+    }
+
+    /// The sequence at Return, counted on over Ibis's own giving back: nobody
+    /// else changed the clipboard then, and the next citation may replace it.
+    pub fn counted_on(&self, pressed: Option<u32>) -> Option<u32> {
+        let restored = self.0.lock().ok().and_then(|state| state.restored);
+        match (pressed, restored) {
+            (Some(pressed), Some((written, back))) if (written..=back).contains(&pressed) => Some(back),
+            _ => pressed,
+        }
     }
 
     /// The citation of `receipt` is on the clipboard, over `saved`.
@@ -124,7 +134,7 @@ impl GiveBack {
         if next == ClipboardSettlement::GiveBack
             && let Some(Saved(formats)) = pasted.saved
         {
-            state.restored = put(owner, pasted.written, &formats);
+            state.restored = put(owner, pasted.written, &formats).map(|back| (pasted.written, back));
         }
     }
 }
@@ -217,6 +227,10 @@ mod tests {
 
     /// Cite as the picker does, then settle as if the app read it.
     fn cite(receipt: u32) {
+        cite_since(receipt, sequence());
+    }
+
+    fn cite_since(receipt: u32, pressed: Option<u32>) {
         let mut saved = None;
         let content = ClipboardContent {
             text: "(Vale, 2024)",
@@ -224,7 +238,13 @@ mod tests {
             rtf: None,
         };
         let owner = w::HWND::GetDesktopWindow().ptr() as usize;
-        let written = write(owner, content, true, sequence(), || saved = BACK.take());
+        let written = write(
+            owner,
+            content,
+            true,
+            || BACK.counted_on(pressed),
+            || saved = BACK.take(),
+        );
         BACK.wrote(receipt, written.unwrap().unwrap(), saved);
         assert_eq!(clipboard_win::get_clipboard_string().unwrap(), "(Vale, 2024)");
     }
@@ -264,6 +284,14 @@ mod tests {
         settle(2, true);
         assert_eq!(clipboard_win::get_clipboard_string().unwrap(), "(Vale, 2024)");
         settle(3, true);
+        assert_eq!(held(formats::CF_UNICODETEXT).unwrap(), text);
+
+        // It comes back between the next Return and its citation: that one still goes in.
+        cite(9);
+        let pressed = sequence();
+        settle(9, true);
+        cite_since(10, pressed);
+        settle(10, true);
         assert_eq!(held(formats::CF_UNICODETEXT).unwrap(), text);
 
         // A picture, more than once.
