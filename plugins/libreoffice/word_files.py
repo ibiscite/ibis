@@ -320,6 +320,18 @@ def main():
                 step("waits", [told, all(reading), bool(asked) and all(asked), failed, document.hasControllersLocked()])
                 document.close(True)
 
+            # A save that writes the citations as plain text leaves the document to be saved again.
+            if name == "ibis-notes":
+                document = load(folder / f"{name}.odt")
+                again = folder / f"{name} again.docx"
+                document.getUndoManager().lock()  # Ibis puts the document back with Undo, so it does not begin.
+                save_as(document, again)
+                told = [document.isModified(), word_fields(again)["fields"]]
+                document.getUndoManager().unlock()
+                document.store()
+                step("saved again", [*told, document.isModified(), word_fields(again)["fields"]])
+                document.close(True)
+
             # What Ibis itself changes in a Word file goes back into it.
             document = load(path)
             command(document, "refresh")
