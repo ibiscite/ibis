@@ -108,7 +108,7 @@ final class EngineClient: @unchecked Sendable {
         let paths = files.allSatisfy(\.isFileURL) ? files.map(\.standardizedFileURL.path) : []
         let action = SystemAction.dropFiles(paths: paths, place: place)
         let request = SystemActionRequest(action: action, file: nil, language: PickerWords.language)
-        guard case let .droppedFiles(dropped) = try await systemAction(request) else { throw LinkError.invalidFrame }
+        guard case let .droppedFiles(dropped) = try await requestSystemAction(request) else { throw LinkError.invalidFrame }
         return dropped
     }
 
