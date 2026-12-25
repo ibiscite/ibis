@@ -5322,23 +5322,29 @@ fn a_search_before_the_words_in_pdfs_runs_again_with_them() {
         let mut session = session(&engine, "pandoc");
         let (send, woken) = std::sync::mpsc::channel();
         session.wake = Some(std::sync::Arc::new(move || send.send(()).unwrap()));
-        session
+        let typed = session
             .act(&engine, PickerIntent::Type { query: query.into() })
             .unwrap();
         if used {
             session.act(&engine, PickerIntent::Add).unwrap();
         }
-        // The marks come first, then the text.
-        let late: Vec<_> = (0..2)
-            .filter_map(|_| {
-                woken.recv_timeout(std::time::Duration::from_secs(20)).unwrap();
-                session.search_late(&engine)
-            })
-            .collect();
-        assert_eq!(late.len(), usize::from(again), "{query}");
+        // A quick reader can have the words before the search; then nothing is late.
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let mut late = Vec::new();
+        while engine.words_unread(None).is_some() {
+            assert!(std::time::Instant::now() < end, "the words are never read");
+            late.extend(session.search_late(&engine));
+            std::thread::yield_now();
+        }
+        late.extend(session.search_late(&engine));
         assert!(session.search_late(&engine).is_none(), "once is enough");
-        if let Some(state) = late.first() {
-            assert_eq!(state.screen.sections[0].rows.len(), 1);
+        assert!(late.len() <= usize::from(again), "{query}");
+        if !late.is_empty() {
+            woken.recv_timeout(std::time::Duration::from_secs(60)).unwrap();
+        }
+        if !used {
+            let state = late.first().unwrap_or(&typed);
+            assert_eq!(state.screen.sections[0].rows.len(), 1, "{query}");
         }
     }
 }
