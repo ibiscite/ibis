@@ -1,6 +1,7 @@
 """Something to drag a file from: a small square in the corner of the screen that never takes the keyboard.
 
-It says `ready` once it can be dragged, and then `taken` or `refused` for the drop.
+It says `ready` once it can be dragged, `over` once the window below would take the file (or `ignored`
+when none did for a while), and then `taken` or `refused` for the drop.
 """
 import ctypes
 import sys
@@ -35,6 +36,21 @@ def refused(*_):
     return False
 
 
+def begun(_, dragged):
+    """A drop before the window has answered is refused, however soon it would have answered."""
+    waiting = GLib.timeout_add_seconds(15, say, "ignored")
+
+    def answered(*_):
+        nonlocal waiting
+        if waiting and dragged.get_selected_action():
+            GLib.source_remove(waiting)
+            waiting = None
+            say("over")
+
+    dragged.connect("notify::selected-action", answered)
+
+
+drag.connect("drag-begin", begun)
 drag.connect("drag-end", ended)
 drag.connect("drag-cancel", refused)
 window.add_controller(drag)
