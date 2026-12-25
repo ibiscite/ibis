@@ -296,6 +296,35 @@ fn search_handles_disambiguate_shared_keys_and_refuse_changed_content() {
 }
 
 #[test]
+fn withheld_fields_are_named_without_disclosing_the_value() {
+    let (_dir, engine) = library(
+        "synthetic.bib",
+        "@book{lamp, author={Lee, Kim}, title={/home/ada/private.pdf}, year={2024}}",
+    );
+    let search = tool(&engine, "search", json!({"query":"lamp"}));
+    let hit = &search["structuredContent"]["hits"][0];
+    let shown = tool(&engine, "show", json!({"ref":hit["ref"]}));
+    let cited = tool(
+        &engine,
+        "cite",
+        json!({"items":[{"ref":hit["ref"]}],"form":"bibliography-only"}),
+    );
+    for (answer, record) in [
+        (&cited, &cited["structuredContent"]),
+        (&search, hit),
+        (&shown, &shown["structuredContent"]),
+    ] {
+        let serialized = answer.to_string();
+        for fragment in ["private", "ada", "/home"] {
+            assert!(!serialized.contains(fragment));
+        }
+        assert_eq!(record["losses"][0]["field"], "title");
+        assert_eq!(record["losses"][0]["reason"], "unsupported");
+        assert!(answer["content"][0]["text"].as_str().unwrap().contains("title"));
+    }
+}
+
+#[test]
 fn note_overrides_print_but_note_text_and_app_links_never_reach_agents() {
     let (_dir, engine) = library(
         "synthetic.json",
