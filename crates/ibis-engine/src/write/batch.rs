@@ -218,6 +218,7 @@ impl Engine {
                 }
                 // Someone added it to Zotero since the review.
                 Ok(AddOutcome::Existing(_)) => {}
+                Err(error) if error.kind() == WriteProblem::AlreadyInLibrary => {}
                 Ok(AddOutcome::Preview(_)) => {
                     batch.stopped = Some(WriteProblem::Invalid.into());
                     break;
@@ -458,13 +459,30 @@ mod tests {
             assert!(!there(&items).contains(&title));
         }
 
-        // One that came all the same is there: Ibis says so and adds nothing.
-        assert_eq!(add("Invented Late", false).err(), Some(WriteProblem::ZoteroWrite));
-        items.lock().unwrap().last_mut().unwrap().2 += 40;
-        for _ in 0..2 {
-            assert_eq!(add("Invented Late", false).err(), Some(WriteProblem::AlreadyInLibrary));
+        // An app's request is not taken for what the person tried to add.
+        assert_eq!(add("Invented Lost words", false).err(), Some(WriteProblem::ZoteroWrite));
+        let store = Proposals::beside(&settings);
+        let tried = store.list().unwrap().pop().unwrap();
+        let mut asked = Proposal::by_person(destination.clone(), works(&["Invented Lost words"]).remove(0).fields);
+        asked.source = Some(crate::write::Source {
+            app: "codex".into(),
+            name: "Codex".into(),
+        });
+        let refused = engine.submit_add(&settings, asked, &cancel).unwrap_err();
+        assert_eq!(refused.kind(), WriteProblem::AlreadyInLibrary);
+        assert_eq!(store.get(&tried.id).unwrap(), tried);
+
+        // One that came all the same is there: Ibis says so and adds nothing,
+        // whether or not someone changed it since.
+        for (title, changed) in [("Invented Late too", 0), ("Invented Late", 40)] {
+            assert_eq!(add(title, false).err(), Some(WriteProblem::ZoteroWrite));
+            items.lock().unwrap().last_mut().unwrap().2 += changed;
+            for _ in 0..2 {
+                assert_eq!(add(title, false).err(), Some(WriteProblem::AlreadyInLibrary));
+            }
         }
-        assert_eq!(there(&items), ["Invented Late"]);
+        assert_eq!(there(&items), ["Invented Late too", "Invented Late"]);
+        items.lock().unwrap().retain(|item| item.1 == "Invented Late");
         // Someone who wants another copy gets it, and so does one who threw it away.
         add("Invented Late", true).unwrap();
         assert_eq!(there(&items).len(), 2);

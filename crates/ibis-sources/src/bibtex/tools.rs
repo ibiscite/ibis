@@ -475,6 +475,26 @@ pub fn field_values<'f>(file: &'f BibFile<'_>, field: &str) -> Vec<(&'f str, &'f
         .collect()
 }
 
+/// The path of every file an entry names, in `file` or as BibDesk keeps it.
+/// None when one can't be told, such as a value put together from strings.
+pub fn attached_paths(file: &BibFile<'_>) -> Option<Vec<String>> {
+    let mut paths = Vec::new();
+    for entry in file.entries() {
+        if matches!(entry.literal("file"), Some(Err(_))) {
+            return None;
+        }
+        for (name, written) in entry.fields() {
+            if name == "file" {
+                let tokens = crate::attachments::file_tokens(inner(written)?);
+                paths.extend(tokens.into_iter().filter_map(|token| token.path));
+            } else if name.starts_with("bdsk-file-") {
+                paths.push(crate::bibdesk::relative_path(inner(written)?)?);
+            }
+        }
+    }
+    Some(paths)
+}
+
 /// Journal names written several ways take the spelling the file uses most,
 /// or first when as often: “J. of Invented Studies” and “J of Invented
 /// Studies” become one. Abbreviation lists are not consulted.

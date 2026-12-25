@@ -48,6 +48,7 @@ use ibis_sources::bibtex_edit::BibFile;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 const FORMAT: u32 = 4;
@@ -603,18 +604,34 @@ impl Engine {
         let store = Proposals::beside(settings_path);
         let _lock = store.lock()?;
         permit_commit(settings_path, &proposal, |_| Ok(()))?;
-        let working = store.recover(store.list()?, settings_path, &self.zotero_root())?;
+        let entries = store.list()?;
+        let unsure = entries.iter().filter(|other| other.broke_off());
+        let unsure: BTreeSet<String> = unsure.map(|other| other.id.clone()).collect();
+        let working = store.recover(entries, settings_path, &self.zotero_root())?;
         let identity = Identity::new(&proposal.fields);
         let same = |other: &&Proposal| {
-            matches!(other.status, Status::Pending | Status::Writing)
-                && other.target.same_library(&proposal.target)
-                && identity.matches(&Identity::new(&other.fields))
+            other.target.same_library(&proposal.target) && identity.matches(&Identity::new(&other.fields))
         };
-        let tried = working
+        let added = |other: &&Proposal| matches!(other.status, Status::Kept | Status::Applied);
+        // It came after all, which only this check found out.
+        let mut settled = working.iter().filter(|other| unsure.contains(&other.id));
+        if settled.any(|other| added(&other) && same(&other)) {
+            return Err(WriteProblem::AlreadyInLibrary.into());
+        }
+        // Only a person's own try goes on from theirs: an AI app's request
+        // is never taken for something the person added, nor the reverse.
+        let tried = working.iter().find(|other| {
+            other.status == Status::Writing
+                && other.broke_off()
+                && other.source.is_none()
+                && proposal.source.is_none()
+                && same(other)
+        });
+        let tried = tried.cloned();
+        let mut waiting = working
             .iter()
-            .find(|other| other.status == Status::Writing && other.broke_off() && same(other))
-            .cloned();
-        if let Some(same) = working.iter().find(same).filter(|_| !apart && tried.is_none()) {
+            .filter(|other| matches!(other.status, Status::Pending | Status::Writing));
+        if let Some(same) = waiting.find(same).filter(|_| !apart && tried.is_none()) {
             if same.status == Status::Pending && proposal.source.is_some() && same.source == proposal.source {
                 return Ok(AddOutcome::Added {
                     proposal: Box::new(same.clone()),
@@ -629,6 +646,12 @@ impl Engine {
             Planned::Existing(record) => return Ok(AddOutcome::Existing(record)),
             Planned::New(plan) => *plan,
         };
+        if !apart {
+            // The library here may not show yet what Ibis just added.
+            for other in working.iter().filter(added).filter(same) {
+                plan.refuse_again(other.receipt.as_ref())?;
+            }
+        }
         if let Review::Confirm(confirm) = review {
             let preview = plan.preview(&proposal.target);
             if confirm.as_ref() != Some(&preview.changes.confirm) {
@@ -641,18 +664,12 @@ impl Engine {
         };
         let record = plan.record(&proposal.target);
         let mut proposal = match tried.filter(|_| receipt.is_some()) {
-            Some(tried) => {
-                let proposal = Proposal {
-                    id: tried.id,
-                    created_ms: tried.created_ms,
-                    receipt,
-                    ..proposal
-                };
-                if proposal.source.is_some() {
-                    store.save(&proposal)?;
-                }
-                proposal
-            }
+            Some(tried) => Proposal {
+                id: tried.id,
+                created_ms: tried.created_ms,
+                receipt,
+                ..proposal
+            },
             None => store.create(proposal, working)?,
         };
         let attachment_saved = if proposal.source.is_none() {
@@ -1007,6 +1024,19 @@ impl Plan {
         match (self, tried) {
             (Plan::Zotero { client, plan }, Some(tried)) => plan.untaken(client, tried),
             _ => Ok(None),
+        }
+    }
+
+    /// Refuse to add once more what `earlier` added and Zotero has unchanged.
+    fn refuse_again(&self, earlier: Option<&Receipt>) -> Result<(), WriteError> {
+        let (Plan::Zotero { client, plan }, Some(earlier)) = (self, earlier) else {
+            return Ok(());
+        };
+        match plan.unchanged(client, earlier) {
+            Ok(true) => Err(WriteProblem::AlreadyInLibrary.into()),
+            // It is in the bin.
+            Err(error) if error.kind != WriteProblem::Changed => Err(error),
+            _ => Ok(()),
         }
     }
 

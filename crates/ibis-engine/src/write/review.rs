@@ -54,6 +54,18 @@ impl Proposals {
                             continue;
                         }
                         // A later edit must never become our version for Undo.
+                        // What an AI app added is the person's by then.
+                        Ok(Some(_)) if proposal.source.is_some() => {
+                            proposal.status = Status::Kept;
+                            self.save(proposal)?;
+                            continue;
+                        }
+                        // It came, and is in the bin.
+                        Err(error) if error.kind() == WriteProblem::Changed => {
+                            proposal.status = Status::Undone;
+                            self.save(proposal)?;
+                            continue;
+                        }
                         _ => continue,
                     }
                 }

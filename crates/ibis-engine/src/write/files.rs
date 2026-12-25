@@ -38,12 +38,12 @@ pub(super) fn plan(bib: &Path, text: &str) -> (String, Vec<RenamedFile>) {
     let records = records(bib, text);
     let values = once_each(tools::field_values(&file, "file"));
     // By the file itself: another reference can name it by its full path.
+    let Some(named) = tools::attached_paths(&file) else {
+        return unchanged();
+    };
     let mut uses: BTreeMap<PathBuf, usize> = BTreeMap::new();
-    for (_, value) in tools::field_values(&file, "file") {
-        let named = file_tokens(value).into_iter().filter_map(|token| token.path);
-        for found in named.filter_map(|path| found(&base, &path)) {
-            *uses.entry(found).or_default() += 1;
-        }
+    for found in named.iter().filter_map(|path| found(&base, path)) {
+        *uses.entry(found).or_default() += 1;
     }
     let mut claimed: BTreeSet<String> = BTreeSet::new();
     let mut changes: BTreeMap<&str, Vec<(String, String)>> = BTreeMap::new();
@@ -190,8 +190,9 @@ fn found(base: &Path, path: &str) -> Option<PathBuf> {
     for part in Path::new(path).components() {
         match part {
             Component::CurDir => {}
-            // By name: `base` is a Windows path that takes no `..`.
-            Component::ParentDir => drop(full.pop()),
+            // `base` is a Windows path that takes no `..`. Elsewhere the
+            // system follows a link before it.
+            Component::ParentDir if cfg!(windows) => drop(full.pop()),
             part => full.push(part),
         }
     }

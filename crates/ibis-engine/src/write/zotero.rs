@@ -122,17 +122,22 @@ impl Plan {
 
     /// `tried`, if its item never reached Zotero. Its key is used again: Zotero
     /// makes one item of a key, even when the first try arrives after all.
-    /// None when the item came and is in the bin by now.
     pub(super) fn untaken(&self, client: &Client, tried: Receipt) -> Result<Option<Receipt>, WriteError> {
         let Receipt::Zotero { key, .. } = &tried else {
             return Ok(None);
         };
-        match client.item_version(self.library, key) {
-            Ok(None) => Ok(Some(tried)),
-            Ok(Some(_)) => Err(WriteProblem::AlreadyInLibrary.into()),
-            Err(error) if error.kind == WriteProblem::Changed => Ok(None),
-            Err(error) => Err(error),
+        match client.item_version(self.library, key)? {
+            None => Ok(Some(tried)),
+            Some(_) => Err(WriteProblem::AlreadyInLibrary.into()),
         }
+    }
+
+    /// Whether Zotero has the item `receipt` names as Ibis wrote it.
+    pub(super) fn unchanged(&self, client: &Client, receipt: &Receipt) -> Result<bool, WriteError> {
+        let Receipt::Zotero { key, version, .. } = receipt else {
+            return Ok(false);
+        };
+        Ok(client.item_version(self.library, key)? == Some(*version))
     }
 }
 
@@ -321,6 +326,7 @@ pub(crate) fn connect(settings: &Path, root: &str, route: &Route, library: Libra
     })
 }
 
+/// [`Client::item_version`] of an addition Ibis lost the reply to.
 pub(super) fn existing(
     settings: &Path,
     root: &str,
@@ -744,6 +750,8 @@ impl Client {
         }
     }
 
+    /// `key`'s version, none when Zotero has no such item, and
+    /// [`WriteProblem::Changed`] when it is in the bin.
     fn item_version(&self, library: Library, key: &str) -> Result<Option<u64>, WriteError> {
         if !valid_key(key) {
             return Err(WriteProblem::Invalid.into());
@@ -753,13 +761,12 @@ impl Client {
             return Ok(None);
         }
         let item: Value = read_json(response)?;
-        if item["key"] != key || item["data"]["deleted"] == true || item["data"]["deleted"] == 1 {
+        let version = item["version"].as_u64().filter(|_| item["key"] == key);
+        let version = version.ok_or(WriteProblem::ZoteroWrite)?;
+        if item["data"]["deleted"] == true || item["data"]["deleted"] == 1 {
             return Err(WriteProblem::Changed.into());
         }
-        item["version"]
-            .as_u64()
-            .map(Some)
-            .ok_or_else(|| WriteProblem::Changed.into())
+        Ok(Some(version))
     }
 
     /// The item that already has this DOI. Search results are candidates only.
