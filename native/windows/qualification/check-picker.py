@@ -257,7 +257,7 @@ def require_picker_closed(environment=None):
     subprocess.run([str(windows_powershell()), "-NoProfile", "-NonInteractive", "-Command",
                     "if (Get-Process IbisPicker -ErrorAction SilentlyContinue | Where-Object SessionId -eq "
                     "(Get-Process -Id $PID).SessionId) { throw 'Quit Ibis from its tray icon first.' }"],
-                   check=True, timeout=10, env=environment, creationflags=subprocess.CREATE_NO_WINDOW)
+                   check=True, timeout=60, env=environment, creationflags=subprocess.CREATE_NO_WINDOW)  # A first start is slow.
 
 
 @contextmanager
