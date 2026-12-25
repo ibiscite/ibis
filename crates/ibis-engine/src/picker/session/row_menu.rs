@@ -597,23 +597,20 @@ impl PickerSession {
                     }
                     CopyEntry => {
                         // Rich, as Return copies it, so the italics come along.
-                        let format = self.format().filter(|id| {
-                            outputs::find(id).is_some_and(|output| {
-                                matches!(output.output, OutputSpec::Csl { .. }) && !output.entries
-                            })
-                        });
-                        let entry = super::super::bibliography(
+                        let format = self.format().ok_or(ErrorCode::BadInput)?;
+                        let Some(entry) = super::super::bibliography(
                             engine,
-                            // A one-off copy keeps nothing.
                             &mut super::super::Entries::default(),
                             [row],
-                            format.as_deref().unwrap_or(outputs::DEFAULT_STYLE),
+                            &format,
                             false,
                             self.choices.citation_locale.as_deref(),
                             self.language,
                             self.online.lookup(),
-                        )
-                        .ok_or(ErrorCode::NotFound)?;
+                        ) else {
+                            self.set_remark(crate::catalogue::say(self.language, "picker-peek-no-entry", &[]));
+                            return Ok(self.state(engine));
+                        };
                         let rich = !self.choices.plain_references;
                         let mut state = self.state(engine);
                         state.effect = Some(PickerEffect::CopyCitation {
