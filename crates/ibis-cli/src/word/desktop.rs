@@ -32,7 +32,7 @@ fn unique() -> String {
 mod moves {
     use ibis_engine::{CitationPlace, MoveStep};
 
-    /// How many places one script handles within its deadline.
+    /// How many places one script handles.
     #[cfg(target_os = "macos")]
     pub(super) const AT_ONCE: usize = 10;
     /// Between the parts of an answer. Word's text can hold the control
@@ -182,6 +182,9 @@ mod mac {
     use std::time::Duration;
 
     const SCRIPT_TIMEOUT: Duration = Duration::from_secs(30);
+    /// Added for every citation or formatted piece a script changes: to stop
+    /// the script on the way leaves half a change in the document.
+    const EACH_TIME: Duration = Duration::from_secs(2);
     const SCRIPT_STDOUT: u64 = 64 * 1024 * 1024;
     const SCRIPT_STDERR: u64 = 256 * 1024;
 
@@ -209,6 +212,8 @@ mod mac {
         selection: Option<(String, String, WordPlacement)>,
         /// The citations a restyle would move, and what their notes said.
         moving: Vec<(CitationPlace, String)>,
+        /// What Word itself put in the new field.
+        shown: String,
     }
 
     impl Word {
@@ -225,6 +230,7 @@ mod mac {
                 window: None,
                 selection: None,
                 moving: Vec::new(),
+                shown: String::new(),
             })
         }
     }
@@ -275,30 +281,43 @@ mod mac {
             } else {
                 Ok(())
             };
+            let went_off = tracked && matches!(off, Ok(()) | Err(Problem::ChangeUnconfirmed));
             let done = off.and_then(|()| work(self));
-            if tracked || done.is_err() {
-                let back = self.track(Some(tracked));
-                if done.is_ok() {
-                    back.map_err(|_| Problem::ChangeUnconfirmed)?;
-                }
+            if (tracked || done.is_err()) && self.track(Some(tracked)).is_err() && went_off {
+                return Err(Problem::TrackingOff);
             }
             done
         }
 
         /// Runs a script that starts from [`EDITABLE`] on this document.
-        fn on_document(&self, source: &str, args: &[String], kind: ScriptKind) -> Result<String, Problem> {
+        fn on_document(
+            &self,
+            time: Duration,
+            source: &str,
+            args: &[String],
+            kind: ScriptKind,
+        ) -> Result<String, Problem> {
             let name = self.name.as_deref().ok_or(Problem::NoDocument)?;
             let window = self.window.as_deref().ok_or(Problem::NoDocument)?;
             let mut all = vec![name, &self.expected_path, window];
             all.extend(args.iter().map(String::as_str));
-            osascript(source, &all, kind)
+            osascript_within(time, source, &all, kind)
         }
     }
 
+    /// How long a script may take that changes so many citations and pieces.
+    fn time_for(changes: usize) -> Duration {
+        SCRIPT_TIMEOUT.saturating_add(EACH_TIME.saturating_mul(u32::try_from(changes).unwrap_or(u32::MAX)))
+    }
+
     fn osascript(source: &str, args: &[&str], kind: ScriptKind) -> Result<String, Problem> {
+        osascript_within(SCRIPT_TIMEOUT, source, args, kind)
+    }
+
+    fn osascript_within(time: Duration, source: &str, args: &[&str], kind: ScriptKind) -> Result<String, Problem> {
         let mut command = Command::new("/usr/bin/osascript");
         command.arg("-").args(args);
-        run_script(command, source, SCRIPT_TIMEOUT, kind)
+        run_script(command, source, time, kind)
     }
 
     fn run_script(command: Command, source: &str, timeout: Duration, kind: ScriptKind) -> Result<String, Problem> {
@@ -676,16 +695,20 @@ on run argv
         type text selection text arg1
       else if op is "insert-field" then
         set placed to my insertField(d, arg1, arg2)
+        set AppleScript's text item delimiters to "."
+        set j to (text 2 thru -1 of (text item 1 of placed)) as integer
         if arg2 is "1" then
+          set shown to content of result range of field 1 of text object of footnote j of d
           -- Word leaves the cursor before the number, and writing goes on behind it.
           try
-            set AppleScript's text item delimiters to "."
-            set j to (text 2 thru -1 of (text item 1 of placed)) as integer
             set q to end of content of note reference of footnote j of d
             select (create range d start q end q)
           end try
+        else
+          set shown to content of result range of field j of d
         end if
-        return placed
+        if shown is missing value then set shown to ""
+        return placed & (ASCII character 31) & shown
       end if
     end repeat
     error number -1728
@@ -902,14 +925,16 @@ end moveToText"#;
     // its place, or that someone wrote in meanwhile, stays.
     const REMOVE: &str = r#"
 on run argv
-  set {docName, which, code, expectedPath} to argv
+  set {docName, which, code, expectedPath, untouched} to argv
   tell application "Microsoft Word"
     set d to document docName
     my checkBoundDocument(d, expectedPath)
     if which starts with "b" then
       set i to (text 2 thru -1 of which) as integer
       if i > (count of fields of d) then return
-      if content of field code of field i of d is code then delete field i of d
+      set shown to content of result range of field i of d
+      if shown is missing value then set shown to ""
+      if content of field code of field i of d is code and shown is untouched then delete field i of d
     else
       set AppleScript's text item delimiters to "."
       set j to (text 2 thru -1 of (text item 1 of which)) as integer
@@ -921,7 +946,7 @@ on run argv
       set shown to content of result range of field 1 of holder
       if noteText is missing value then set noteText to ""
       if shown is missing value then set shown to ""
-      if noteText is shown then delete footnote j of d
+      if noteText is shown and shown is untouched then delete footnote j of d
     end if
   end tell
 end run"#;
@@ -1247,7 +1272,7 @@ on applyFields(d, argv)
                 .collect::<Vec<_>>();
             let mut args = vec![name, self.expected_path.as_str(), window, start.as_str(), end.as_str()];
             args.extend(arguments.iter().map(String::as_str));
-            osascript(
+            let placed = osascript(
                 &format!("{BOUND_DOCUMENT}{PLACEHOLDER}{INSERT_FIELD}"),
                 &args,
                 ScriptKind::Change,
@@ -1255,7 +1280,10 @@ on applyFields(d, argv)
             .map_err(|problem| match problem {
                 Problem::Word(_) => Problem::ChangeUnconfirmed,
                 problem => problem,
-            })
+            })?;
+            let (id, shown) = placed.split_once('\u{1f}').ok_or(Problem::ChangeUnconfirmed)?;
+            self.shown = shown.to_owned();
+            Ok(id.to_owned())
         }
 
         fn remove(&mut self, id: &str, code: &str) -> Result<(), Problem> {
@@ -1263,7 +1291,7 @@ on applyFields(d, argv)
             self.untracked(|word| {
                 osascript(
                     &format!("{BOUND_DOCUMENT}{REMOVE}"),
-                    &[&name, id, code, &word.expected_path],
+                    &[&name, id, code, &word.expected_path, &word.shown],
                     ScriptKind::Change,
                 )
                 .map(drop)
@@ -1273,7 +1301,7 @@ on applyFields(d, argv)
         fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<Vec<String>, Problem> {
             use std::fmt::Write as _;
 
-            self.check_foreground()?;
+            // The place is taken: the person may go to another app meanwhile.
             let name = self.name.as_deref().ok_or(Problem::NoDocument)?;
             let window = self.window.as_deref().ok_or(Problem::NoDocument)?;
             let pieces = prefs.unwrap_or_default();
@@ -1338,7 +1366,8 @@ end run"#,
                 .write_all(args.join("\0").as_bytes())
                 .map_err(|_| Problem::Engine)?;
             let path = input.path().to_str().ok_or(Problem::Engine)?;
-            let changed = self.untracked(|_| osascript(&source, &[path], ScriptKind::Change))?;
+            let time = time_for(edits.iter().map(|edit| 1 + edit.spans.len()).sum());
+            let changed = self.untracked(|_| osascript_within(time, &source, &[path], ScriptKind::Change))?;
             changed
                 .split('\u{1f}')
                 .filter(|index| !index.is_empty())
@@ -1359,6 +1388,7 @@ end run"#,
                 let mut args = vec![moves::UNIT.to_owned(), moves::RECORD.to_owned()];
                 args.extend(ids.iter().flat_map(|ids| moves::asked(ids)));
                 let reply = self.on_document(
+                    SCRIPT_TIMEOUT,
                     &format!("{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{PLACES}"),
                     &args,
                     ScriptKind::Read,
@@ -1376,7 +1406,12 @@ end run"#,
                 for (part, steps) in steps.chunks(moves::AT_ONCE).enumerate() {
                     let moved = word.check_foreground().and_then(|()| {
                         let args = moves::arguments(steps, &word.moving).ok_or(Problem::Changed)?;
+                        let citations = steps.iter().map(|step| match step {
+                            MoveStep::ToNote { .. } => 1,
+                            MoveStep::ToText { citations } => citations.len(),
+                        });
                         word.on_document(
+                            time_for(citations.sum()),
                             &format!("{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{TRACKED_AS}{CONVERT}{INSERT_FIELD}"),
                             &args,
                             ScriptKind::Change,

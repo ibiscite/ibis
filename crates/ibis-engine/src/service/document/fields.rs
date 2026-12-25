@@ -273,6 +273,12 @@ impl Field {
         self.code.contains(CITATION) && self.review().issues.contains(&"missing")
     }
 
+    /// A new citation's field that stayed when Ibis was stopped before it wrote
+    /// the citation. It cites nothing, whatever Word shows in it, and is left alone.
+    fn never_written(&self) -> bool {
+        self.set.is_none() && matches!(Read::parse(&self.code), Some(Read::Citation { json, .. }) if json.is_empty())
+    }
+
     /// Whether what is asked of this field gives it a reference again. A new
     /// citation's field has nothing in it yet to repair.
     fn repaired(&self) -> bool {
@@ -534,8 +540,11 @@ impl Engine {
         }
         let damaged = request.damaged_beside_a_repair();
         let mut request = Cow::Borrowed(request);
-        if !damaged.is_empty() {
-            request.to_mut().fields.retain(|field| !damaged.contains(&field.id));
+        if !damaged.is_empty() || request.fields.iter().any(Field::never_written) {
+            request
+                .to_mut()
+                .fields
+                .retain(|field| !damaged.contains(&field.id) && !field.never_written());
         }
         match refresh(self, &request, options, !damaged.is_empty(), cancel, moved)? {
             Ok(mut answer) => {

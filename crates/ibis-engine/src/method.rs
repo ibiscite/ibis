@@ -540,7 +540,7 @@ rows! {
         RetractionCheck "retraction-check": CheckOnlineRequest => RetractionResult {
             action: RetractionCheck(RetractionCheck) Direct,
             agent: Online,
-            deadline: Read,
+            deadline: Document,
             answer: online::retraction,
             reply: Reply::Retractions,
             needs: Nothing,
@@ -552,7 +552,7 @@ rows! {
         DeadLinkCheck "dead-link-check": CheckOnlineRequest => LinkResult {
             action: DeadLinkCheck(DeadLinkCheck) Direct,
             agent: Online,
-            deadline: Read,
+            deadline: Document,
             answer: online::dead_link,
             reply: Reply::Links,
             needs: Nothing,
@@ -578,7 +578,7 @@ rows! {
         OpenAccess "open-access": CheckOnlineRequest => OpenAccessResult {
             action: OpenAccess(FindFreeCopy) Direct,
             agent: Online,
-            deadline: Read,
+            deadline: Document,
             answer: online::open_access,
             reply: Reply::OpenAccess,
             needs: Nothing,
@@ -590,7 +590,7 @@ rows! {
         CheckIdentifiers "check-identifiers": CheckOnlineRequest => Suggestions {
             action: CheckIdentifiers Direct,
             agent: Online,
-            deadline: Read,
+            deadline: Document,
             answer: online::identifiers,
             reply: Reply::Changes,
             needs: Nothing,
@@ -602,7 +602,7 @@ rows! {
         SuggestNames "suggest-names": CheckOnlineRequest => Suggestions {
             action: SuggestNames Direct,
             agent: Online,
-            deadline: Read,
+            deadline: Document,
             answer: online::names,
             reply: Reply::Changes,
             needs: Nothing,
@@ -1099,9 +1099,11 @@ impl Deadline {
             Self::Change => 20_000,
             Self::Delivery => 10_000,
             Self::Ack => ibis_core::destination::PASTE_DEADLINE_MS + 500,
-            Self::HeldWrite => 30_000,
+            // One more citation can renumber a whole paper in Word.
+            Self::HeldWrite => 3 * 60_000,
             Self::Watch => 30_000,
-            // The formatter itself stops a document that stands still.
+            // The formatter itself stops a document that stands still, and each
+            // online lookup of a library has its own limit.
             Self::Document => 15 * 60_000,
             Self::Install => 30 * 60_000,
         }

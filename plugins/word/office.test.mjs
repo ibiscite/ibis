@@ -961,7 +961,7 @@ test("the Document tab's reference options persist in Word and refresh the bibli
   const word = new Word();
   const doc = document(word.context);
   const set = (option, checked) => run("document-options", { style: "apa", [option]: checked }, doc, ibis);
-  assert.deepEqual(documentOptions(await doc.read()), { [delay]: false, [url]: false, [journal]: false });
+  assert.deepEqual(documentOptions(await doc.read()), { [delay]: false, [url]: false, [journal]: true });
   await set(delay, true);
   assert.equal((documentOptions(await doc.read())).delayUpdates, true);
   await set(delay, false);
@@ -972,19 +972,20 @@ test("the Document tab's reference options persist in Word and refresh the bibli
   const bib = () => word.texts().at(-1);
   assert.match(bib(), /https:\/\/example\.org\/clouds/);
   assert.match(bib(), /Journal of Made-up Weather/);
-  assert.deepEqual(documentOptions(await doc.read()), { [delay]: false, [url]: true, [journal]: false });
-
-  await set(journal, true);
-  assert.match(bib(), /J Made-up Weather/);
-  assert.match(bib(), /https:\/\/example\.org\/clouds/);
   assert.deepEqual(documentOptions(await doc.read()), { [delay]: false, [url]: true, [journal]: true });
-  await set(url, false);
-  assert.doesNotMatch(bib(), /https:\/\/example\.org\/clouds/);
-  assert.match(bib(), /J Made-up Weather/);
-  assert.deepEqual(documentOptions(await doc.read()), { [delay]: false, [url]: false, [journal]: true });
+
+  // APA prints whole journal names, whatever the choice.
   await set(journal, false);
   assert.match(bib(), /Journal of Made-up Weather/);
+  assert.match(bib(), /https:\/\/example\.org\/clouds/);
+  assert.deepEqual(documentOptions(await doc.read()), { [delay]: false, [url]: true, [journal]: false });
+  await set(url, false);
+  assert.doesNotMatch(bib(), /https:\/\/example\.org\/clouds/);
+  assert.match(bib(), /Journal of Made-up Weather/);
   assert.deepEqual(documentOptions(await doc.read()), { [delay]: false, [url]: false, [journal]: false });
+  await set(journal, true);
+  assert.match(bib(), /Journal of Made-up Weather/);
+  assert.deepEqual(documentOptions(await doc.read()), { [delay]: false, [url]: false, [journal]: true });
   assert.equal(documentLanguage(await doc.read()), "de-DE");
   assert.match((await doc.read()).prefs, /<style\b[^>]*id="http:\/\/www\.zotero\.org\/styles\/apa"/);
 });
