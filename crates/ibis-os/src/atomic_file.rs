@@ -92,9 +92,11 @@ impl AtomicFile {
     }
 
     fn place_with(mut self, set: impl FnOnce(&File, Permissions) -> io::Result<()>) -> io::Result<()> {
-        if let Some(existing) = permissions(&self.path)? {
+        if let Some(old) = permissions(&self.path)? {
             #[cfg(unix)]
-            let existing = keep_group(&self.file, &fs::metadata(&self.path)?, existing)?;
+            let existing = keep_group(&self.file, &old)?;
+            #[cfg(not(unix))]
+            let existing = old.permissions();
             set(&self.file, existing)?;
         } else if let Some(mode) = self.ordinary {
             ordinary_mode(set(&self.file, mode))?;
@@ -287,10 +289,10 @@ impl Drop for Temporary {
     }
 }
 
-fn permissions(path: &Path) -> io::Result<Option<Permissions>> {
+fn permissions(path: &Path) -> io::Result<Option<fs::Metadata>> {
     match fs::metadata(path) {
         Ok(metadata) if metadata.permissions().readonly() => Err(io::ErrorKind::PermissionDenied.into()),
-        Ok(metadata) if metadata.is_file() => Ok(Some(metadata.permissions())),
+        Ok(metadata) if metadata.is_file() => Ok(Some(metadata)),
         Ok(_) => Err(io::ErrorKind::InvalidInput.into()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
@@ -301,12 +303,12 @@ fn permissions(path: &Path) -> io::Result<Option<Permissions>> {
 /// old file's group or, where that is refused, gives its group only what
 /// everyone already has.
 #[cfg(unix)]
-fn keep_group(file: &File, old: &fs::Metadata, existing: Permissions) -> io::Result<Permissions> {
+fn keep_group(file: &File, old: &fs::Metadata) -> io::Result<Permissions> {
     use std::os::unix::fs::{MetadataExt, PermissionsExt, fchown};
     if file.metadata()?.gid() == old.gid() || fchown(file, None, Some(old.gid())).is_ok() {
-        return Ok(existing);
+        return Ok(old.permissions());
     }
-    let mode = existing.mode();
+    let mode = old.permissions().mode();
     Ok(Permissions::from_mode(mode & (!0o070 | ((mode & 0o007) << 3))))
 }
 
