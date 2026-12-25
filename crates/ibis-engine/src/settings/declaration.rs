@@ -2795,7 +2795,11 @@ mod tests {
             assert_eq!(welcome.landed.id, Practice);
             assert_eq!(
                 welcome.instructions.iter().map(|item| item.event).collect::<Vec<_>>(),
-                [PracticeProgress::Opened, PracticeProgress::Typed, PracticeProgress::Submitted]
+                [
+                    PracticeProgress::Opened,
+                    PracticeProgress::Typed,
+                    PracticeProgress::Submitted
+                ]
             );
             assert_eq!(welcome.instructions[1].key.as_deref(), Some("Shannon"));
             assert_eq!(
