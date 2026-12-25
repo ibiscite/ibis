@@ -1930,7 +1930,6 @@ locator-short-timestamp = 时间
 locator-short-title-locator = 标题
 locator-short-version = 版
 locator-short-act = 法案
-reader-show = 显示 PDF
 reader-cite = 引用此页
 reader-page-in-view = 当前页
 reader-thumbnails = 页面

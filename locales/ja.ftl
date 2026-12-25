@@ -866,7 +866,6 @@ keys-shortcut = ショートカット
 
 ## The picker, setup, menus, notices and receipts.
 
-reader-show = PDFを表示
 reader-cite = このページを引用
 reader-page-in-view = 表示中のページ
 reader-thumbnails = ページ

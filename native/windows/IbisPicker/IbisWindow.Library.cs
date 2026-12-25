@@ -9,7 +9,6 @@ public sealed partial class IbisWindow
     private HomeLibraryOverview? overview;
     private bool readingAgain;
     private string libraryReportTitle = "";
-    private string? BibFile => overview?.Bibliography;
 
     internal void LibrarySourcesChanged()
     {
