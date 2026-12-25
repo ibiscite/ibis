@@ -1610,13 +1610,7 @@ picker-delivery-paste-sent =
 picker-delivery-paste-sent-generic = Paste sent.
 picker-delivery-clipboard-changed = The clipboard changed. Copy the citation again.
 picker-delivery-prior-paste = A paste may already have been sent.
-picker-delivery-sent-to-app =
-    { $named ->
-        [yes] Cited in { $app }.
-       *[no] Cited in the app.
-    }
 picker-delivery-sent-copy-failed = Cited in the app. Ibis couldn’t copy the citation.
-picker-delivery-app-unconfirmed = Citation sent. { picker-delivery-check }
 picker-delivery-app-unconfirmed-copy-failed = Citation sent. Check your document. Ibis couldn’t copy the citation.
 picker-delivery-app-unconfirmed-generic = Citation sent. Check your document before trying again.
 picker-delivery-app-confirmed-generic = Cited in the app.
@@ -1645,6 +1639,10 @@ picker-delivery-waiting = Waiting for { $app }…
 picker-word-insert-editable = Insert Editable Citation
 picker-word-inserted = Inserted an editable citation in Word.
 picker-word-insert-failed = Not inserted. Word couldn’t add the citation. It’s still in the picker.
+picker-damaged-kept = Citation { $position } “{ $text }” couldn’t be read and was left unchanged — check it before refreshing.
+picker-insert-unknown = Ibis couldn’t confirm the insertion — check the document before trying again.
+picker-writer-damaged = Ibis couldn’t read citation { $position } “{ $text }” — repair it in Writer and try again.
+picker-damaged-citation = Ibis couldn’t read citation { $position } “{ $text }” — repair it with Swap in the Word pane and try again.
 # Why nothing was written into Word; $reason is one of the engine's codes.
 picker-word-refused =
     { $reason ->

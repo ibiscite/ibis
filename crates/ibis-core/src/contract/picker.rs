@@ -890,7 +890,16 @@ pub enum WordInsertion {
         stale: Option<String>,
     },
     /// Nothing was written.
-    Refused { reason: WordRefusal },
+    Refused {
+        reason: WordRefusal,
+    },
+    /// An unreadable citation stopped the insert before any write.
+    Damaged {
+        message: String,
+    },
+    WrittenWithWarning {
+        message: String,
+    },
     /// Word may or may not have written it.
     Unconfirmed {},
     /// Word didn't confirm the insert or that tracking was restored.

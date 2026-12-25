@@ -772,7 +772,7 @@ public sealed partial class PickerWindow : Window
             return;
 
         InvalidatePreview();
-        DeliveryReceipt? delivered;
+        DeliveryReceipt? delivered = null;
         bool hidden = false;
         bool reopen = false;
         bool heldForWord = false;
@@ -849,7 +849,8 @@ public sealed partial class PickerWindow : Window
         catch (PickerRequestException refusalReply) when (refusalReply.Error.Reason == ErrorReason.NotTaken)
         {
             answered.Cancel();
-            // The engine's own notice says so and offers to try again.
+            if (!AppWindow.IsVisible)
+                notificationArea?.Notify(refusalReply.Error.Text);
             if (IsCurrent(source, input))
                 ApplyReply(await engine.PickerFormatAsync(new(), closing.Token), source, input);
             return;
@@ -870,7 +871,7 @@ public sealed partial class PickerWindow : Window
         {
             answered.Cancel();
             editorDelivering = false;
-            if (reopen && IsCurrent(source, input))
+            if (reopen && delivered?.Effect is not DeliveryEffectWriteFailed && IsCurrent(source, input))
                 ReopenPinnedPicker();
         }
 
@@ -888,10 +889,20 @@ public sealed partial class PickerWindow : Window
             HidePopup(returnFocus: true, forDelivery: true);
         }
 
-        // A picker this delivery closed says what still needs attention from its icon. The sentence never holds the
-        // citation. Closed by the person, the delivery was cancelled and says nothing.
+        // Only the original Word window may get a focused retry. A newer
+        // summon already owns the keyboard and its own capture.
         if (hidden && delivered is { SayOutside: true } && !AppWindow.IsVisible && !closing.IsCancellationRequested)
-            notificationArea?.Notify(delivered.Text);
+        {
+            if (delivered.Effect is DeliveryEffectWriteFailed && heldForWord && IsCurrent(source, input) &&
+                openingCapture is { Window: var original } && original != 0 && GetForegroundWindow() == original)
+            {
+                ShowPopup(pressedIn: original);
+                return;
+            }
+            if (notificationArea?.Notify(delivered.Text) != true && delivered.Effect is DeliveryEffectWriteFailed &&
+                IsCurrent(source, input))
+                ReopenPinnedPicker(); // No Explorer icon. Show the notice without taking focus.
+        }
         else if (hidden && delivered is { Show: true, NeedsAttention: false } && !closing.IsCancellationRequested &&
             (!AppWindow.IsVisible || delivered.Effect is not DeliveryEffectCopied))
         {
@@ -915,10 +926,8 @@ public sealed partial class PickerWindow : Window
 
         if (delivered.Effect is DeliveryEffectWriteFailed)
         {
-            // The engine spent the ticket even though the clipboard refused it.
+            // The engine keeps the reason and issues a fresh ticket for Try Again.
             ApplyReply(await engine.PickerFormatAsync(new(), closing.Token), source, input);
-            if (!closing.IsCancellationRequested && input == inputRevision)
-                SetStatus(delivered.Text);
             return;
         }
 

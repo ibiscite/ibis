@@ -1211,7 +1211,6 @@ picker-delivery-uncertain =
        *[partial-input] ペーストの操作を最後まで送信できませんでした。{ picker-delivery-check }
     }
 picker-delivery-sent-copy-failed = アプリに引用を挿入しました。Ibisは引用をコピーできませんでした。
-picker-delivery-app-unconfirmed = 引用を送信しました。{ picker-delivery-check }
 picker-delivery-app-unconfirmed-copy-failed = 引用を送信しました。書類を確認してください。Ibisは引用をコピーできませんでした。
 picker-delivery-app-unconfirmed-generic = 引用を送信しました。再試行する前に書類を確認してください。
 picker-delivery-app-confirmed-generic = アプリに引用を挿入しました。
@@ -1226,6 +1225,10 @@ picker-delivery-waiting = { $app }を待っています…
 picker-word-insert-editable = 編集可能な引用を挿入
 picker-word-inserted = Wordに編集可能な引用を挿入しました。
 picker-word-insert-failed = 挿入されませんでした。Wordで引用を追加できませんでした。引用はピッカーに残っています。
+picker-damaged-kept = 引用 { $position }「{ $text }」は読み取れず変更していないため、更新前に確認してください。
+picker-insert-unknown = 挿入を確認できなかったため、再試行する前に文書を確認してください。
+picker-writer-damaged = 引用 { $position }「{ $text }」を読み取れなかったため、Writer で修正し、もう一度お試しください。
+picker-damaged-citation = 引用 { $position }「{ $text }」を読み取れなかったため、Word のウィンドウで「置き換え」を使って修正し、もう一度お試しください。
 picker-word-refused =
     { $reason ->
         [automation] 挿入されませんでした。macOSでIbisによるWordの制御がまだ許可されていません。「プライバシーとセキュリティ」›「オートメーション」で、Ibisの下にあるMicrosoft Wordをオンにしてください。
@@ -2763,10 +2766,6 @@ picker-native-repeat-reference = この参考文献を再度引用
 picker-reference-already-added = この文献はすでに引用に含まれています。もう一度追加するには「{ picker-native-repeat-reference }」を選んでください。
 picker-native-paste-reference-bibtex = 引用した文献のBibTeXをペースト
 picker-native-copy-reference-bibtex = 引用した文献のBibTeXをコピー
-picker-delivery-sent-to-app = { $named ->
-    [yes] { $app } で引用しました。
-   *[no] アプリで引用しました。
-}
 picker-suggestion-zotero-selection = { $count ->
    *[other] Zoteroで参考文献を { $count } 件選択中
 }

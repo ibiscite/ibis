@@ -288,6 +288,8 @@ def edit(command, *args):
         return False
     # All of it in one message: each names something else to settle.
     told = []
+    if done.get("warning"):
+        told.append(done["warning"])
     if done.get("outdated"):
         told.append(WORDS["library-kept"])
     if done.get("unresolved"):

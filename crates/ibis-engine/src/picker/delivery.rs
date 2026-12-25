@@ -454,9 +454,12 @@ impl Granted {
             target_label: self.target_label,
             attempted_paste: self.promised_paste
                 || matches!(self.expected, Expected::Clipboard(DeliveryAction::Paste, _)),
-            word_refused: matches!(self.expected, Expected::Held(_))
-                && matches!(effect, DeliveryEffect::WriteFailed {}),
-            word: report.word,
+            word: report.word.or_else(|| {
+                (matches!(self.expected, Expected::Held(_)) && matches!(effect, DeliveryEffect::WriteFailed {}))
+                    .then_some(WordInsertion::Refused {
+                        reason: WordRefusal::Failed,
+                    })
+            }),
         };
         receipt(crate::SYSTEM, facts, preferences, Some(self.text))
     }
@@ -467,8 +470,14 @@ pub(super) struct ReceiptFacts {
     pub language: Language,
     pub target_label: Option<String>,
     pub attempted_paste: bool,
-    pub word_refused: bool,
     pub word: Option<WordInsertion>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum DocumentEnd<R> {
+    Arrived,
+    Refused(R),
+    Unknown,
 }
 
 pub(super) fn receipt(
@@ -482,13 +491,12 @@ pub(super) fn receipt(
         target_label,
         attempted_paste,
         language,
-        word_refused,
         word,
     } = request;
     let target = target_label.as_deref();
     let mut fix = None;
     let mut counts_for_login = false;
-    let mut text = match effect {
+    let text = match effect {
         DeliveryEffect::Copied { reason } => {
             if attempted_paste {
                 fix = permission_fix(system, reason);
@@ -511,15 +519,13 @@ pub(super) fn receipt(
             counts_for_login = true;
             word_inserted(language, word.as_ref())
         }
-        DeliveryEffect::DestinationSent { send, copied } => {
+        DeliveryEffect::DestinationSent { send, .. } => {
             counts_for_login = send == DestinationSend::Confirmed;
-            let id = match (send, copied) {
-                (DestinationSend::Confirmed, true) => "picker-delivery-sent-to-app",
-                (DestinationSend::Confirmed, false) => "picker-delivery-sent-copy-failed",
-                (DestinationSend::Unconfirmed, true) => "picker-delivery-app-unconfirmed",
-                (DestinationSend::Unconfirmed, false) => "picker-delivery-app-unconfirmed-copy-failed",
-            };
-            delivery_words(language, system, target, id, "")
+            if counts_for_login {
+                String::new()
+            } else {
+                crate::catalogue::say(language, "picker-insert-unknown", &[])
+            }
         }
         DeliveryEffect::PasteSent {} => {
             counts_for_login = true;
@@ -540,42 +546,59 @@ pub(super) fn receipt(
                 code.trim_start_matches('-'),
             )
         }
-        DeliveryEffect::WriteFailed {} => crate::catalogue::say(language, "picker-delivery-write-failed", &[]),
+        DeliveryEffect::WriteFailed {} => match &word {
+            Some(WordInsertion::Damaged { message }) => message.clone(),
+            Some(WordInsertion::Refused { reason }) => {
+                fix = (*reason == WordRefusal::Automation && system == System::Macos)
+                    .then_some(PickerFix::AllowAutomation);
+                let code = crate::catalogue::id("", reason);
+                crate::catalogue::say(
+                    language,
+                    "picker-word-refused",
+                    &[("reason", code.trim_start_matches('-'))],
+                )
+            }
+            _ => crate::catalogue::say(language, "picker-delivery-write-failed", &[]),
+        },
     };
-    if word_refused && matches!(effect, DeliveryEffect::WriteFailed {}) {
-        let reason = match word {
-            Some(WordInsertion::Refused { reason }) => reason,
-            _ => WordRefusal::Failed,
-        };
-        fix = (reason == WordRefusal::Automation && system == System::Macos).then_some(PickerFix::AllowAutomation);
-        let code = crate::catalogue::id("", reason);
-        text = crate::catalogue::say(
-            language,
-            "picker-word-refused",
-            &[("reason", code.trim_start_matches('-'))],
-        );
-    }
     // The switches govern ordinary copies: those the person asked for, or set for
     // the app. Refusals, nowhere to paste and write failures always surface.
     let confirmation = !attempted_paste
-        && !word_refused
         && matches!(
             effect,
             DeliveryEffect::Copied {
                 reason: None | Some(CopyReason::PasteOff | CopyReason::CopyOnly)
             }
         );
-    let show = !confirmation || preferences.show_copy_receipt();
-    let copied_text = delivered_text.filter(|_| confirmation && show && preferences.show_copied_text());
-    let needs_attention = match effect {
-        DeliveryEffect::Copied { .. } => !confirmation,
-        DeliveryEffect::PasteSent {} => false,
-        DeliveryEffect::WordInserted {} => {
-            matches!(&word, Some(WordInsertion::Written { stale: Some(_), .. }))
-        }
-        DeliveryEffect::DestinationSent { send, copied } => send != DestinationSend::Confirmed || !copied,
-        DeliveryEffect::Unknown { .. } | DeliveryEffect::WriteFailed {} => true,
+    let end = match effect {
+        DeliveryEffect::WordInserted {}
+        | DeliveryEffect::DestinationSent {
+            send: DestinationSend::Confirmed,
+            ..
+        } => Some(DocumentEnd::Arrived),
+        DeliveryEffect::WriteFailed {} => Some(DocumentEnd::Refused(())),
+        DeliveryEffect::Unknown { .. }
+        | DeliveryEffect::DestinationSent {
+            send: DestinationSend::Unconfirmed,
+            ..
+        } => Some(DocumentEnd::Unknown),
+        DeliveryEffect::Copied { .. } | DeliveryEffect::PasteSent {} => None,
     };
+    let (show, needs_attention) = match end {
+        Some(DocumentEnd::Arrived) => {
+            let warn = matches!(
+                word,
+                Some(WordInsertion::WrittenWithWarning { .. } | WordInsertion::Written { stale: Some(_), .. })
+            );
+            (warn, warn)
+        }
+        Some(DocumentEnd::Refused(()) | DocumentEnd::Unknown) => (true, true),
+        None => (
+            !confirmation || preferences.show_copy_receipt(),
+            !confirmation && matches!(effect, DeliveryEffect::Copied { .. }),
+        ),
+    };
+    let copied_text = delivered_text.filter(|_| confirmation && show && preferences.show_copied_text());
     DeliveryReceipt {
         needs_attention,
         say_outside: show && needs_attention,
@@ -591,6 +614,7 @@ pub(super) fn receipt(
 /// The insertion, and what it left alone elsewhere in the document.
 fn word_inserted(language: Language, word: Option<&WordInsertion>) -> String {
     let (id, count) = match word {
+        Some(WordInsertion::WrittenWithWarning { message }) => return message.clone(),
         Some(WordInsertion::Written { stale: Some(stale), .. }) => {
             return crate::catalogue::say(language, "picker-word-inserted-stale", &[("stale", stale)]);
         }
@@ -685,7 +709,6 @@ pub(super) fn resolve_write(
                 target_label: None,
                 attempted_paste: !matches!(effect, DeliveryEffect::Copied { reason: None }),
                 language,
-                word_refused: false,
                 word: None,
             },
             preferences,
@@ -862,8 +885,10 @@ pub(super) fn deliver(
         }
         // Both bridges return None only while a guarded paste is still
         // possible. Even an unconfirmed claim consumes the insertion.
-        let destination_send = send_until.and_then(|until| match route {
-            Write::Lyx(id) => citation_keys(engine, &items).and_then(|keys| crate::lyx::cite(&keys, id, until)),
+        let sent = send_until.and_then(|until| match route {
+            Write::Lyx(id) => citation_keys(engine, &items)
+                .and_then(|keys| crate::lyx::cite(&keys, id, until))
+                .map(Ok),
             Write::Writer => checked.citation().word_citation().and_then(|citation| {
                 let whole = crate::Deadline::Delivery.duration();
                 let pressed = context.entered.or_else(|| context.until.checked_sub(whole));
@@ -871,15 +896,22 @@ pub(super) fn deliver(
                     Some(corrected) => Some(corrected(citation.references.clone())?),
                     None => None,
                 };
-                crate::libreoffice::cite(&citation, corrected.as_ref(), pressed.unwrap_or(until), until)
+                crate::libreoffice::cite(&citation, corrected.as_ref(), pressed.unwrap_or(until), until).map(|end| {
+                    match end {
+                        DocumentEnd::Arrived => Ok(DestinationSend::Confirmed),
+                        DocumentEnd::Refused(reason) => Err(reason),
+                        DocumentEnd::Unknown => Ok(DestinationSend::Unconfirmed),
+                    }
+                })
             }),
             Write::Word | Write::Pane { .. } | Write::Clipboard | Write::Editor => None,
         });
-        if send_until.is_some() && destination_send.is_none() {
+        if send_until.is_some() && !matches!(sent, Some(Ok(_))) {
             claims
                 .not_sent(&request.delivery)
                 .map_err(|_| ErrorCode::SourceUnavailable)?;
         }
+        let destination_send = sent.transpose().map_err(SessionError::WriterRefused)?;
         // Plain text never goes in instead.
         if promised && route == Write::Writer && destination_send.is_none() {
             return Err(EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::NotTaken).into());

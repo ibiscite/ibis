@@ -14,6 +14,8 @@ use std::sync::Arc;
 pub(crate) struct StyleTraits {
     /// Its citations are document numbers, by category or by the number itself.
     pub numeric: bool,
+    author_date: bool,
+    depends_on_others: bool,
     pub citation_has_issued: bool,
     /// Citations are notes: outside a document, the full first note.
     pub note: bool,
@@ -56,6 +58,29 @@ pub(crate) fn style_traits(xml: &str) -> StyleTraits {
                 .normalized_value(XmlVersion::Implicit1_0)
                 .ok()
         };
+        traits.depends_on_others |= [
+            "position",
+            "disambiguate",
+            "et-al-subsequent-min",
+            "et-al-subsequent-use-first",
+        ]
+        .iter()
+        .any(|key| attr(key).is_some())
+            || [
+                "disambiguate-add-names",
+                "disambiguate-add-givenname",
+                "disambiguate-add-year-suffix",
+            ]
+            .iter()
+            .any(|key| attr(key).as_deref() == Some("true"))
+            || attr("variable").is_some_and(|names| {
+                names.split_whitespace().any(|v| {
+                    matches!(
+                        v,
+                        "citation-number" | "first-reference-note-number" | "year-suffix" | "citation-label"
+                    )
+                })
+            });
         let parent = stack.last();
         let mut scope = parent.and_then(|(_, scope, _)| scope.clone());
         let raised = match attr("vertical-align").as_deref() {
@@ -65,6 +90,7 @@ pub(crate) fn style_traits(xml: &str) -> StyleTraits {
         };
         if name == "category" && parent.is_some_and(|(name, ..)| *name == "info") {
             // Labels need not be document citation numbers; only numeric falls back.
+            traits.author_date |= attr("citation-format").as_deref() == Some("author-date");
             traits.numeric |= attr("citation-format").as_deref() == Some("numeric");
         }
         if name == "style" {
@@ -1120,6 +1146,12 @@ impl ResolvedOutput {
 
     pub fn hangs_entries(&self) -> bool {
         self.style.traits.hanging_indent
+    }
+
+    /// Only styles whose citation layout cannot depend on missing works.
+    pub fn independent_citations(&self) -> bool {
+        let t = self.style.traits;
+        t.author_date && !t.note && !t.numeric && !t.depends_on_others
     }
 
     pub fn writes_entries(&self) -> bool {

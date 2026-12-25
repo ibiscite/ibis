@@ -1662,6 +1662,18 @@ test("a bibliography corrected by hand can be brought back under Ibis", async ()
   assert.equal((await run("refresh", {}, doc, ibis)).listKept, undefined);
 });
 
+test("a damaged citation stops a dependent insert before Word changes", async () => {
+  const word = new Word();
+  await apa(word, "insert", { key: "vale2024" });
+  const field = word.main.find((item) => item instanceof Field);
+  field.code = field.code.slice(0, 120);
+  const before = field.code;
+  word.caret = word.main.length;
+  await assert.rejects(apa(word, "insert", { key: "fen2023" }), /Vale.*2024.*Swap/);
+  assert.equal(field.code, before);
+  assert.deepEqual(word.main.filter((item) => item instanceof Field), [field]);
+});
+
 test("a refused refresh names the citation that stopped it", async () => {
   const word = new Word();
   const doc = document(word.context);

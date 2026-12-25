@@ -7801,6 +7801,8 @@ internal sealed class WordEffectConverter : JsonConverter<WordEffect>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "outcome", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(WordInsertionWritten), "written")]
 [JsonDerivedType(typeof(WordInsertionRefused), "refused")]
+[JsonDerivedType(typeof(WordInsertionDamaged), "damaged")]
+[JsonDerivedType(typeof(WordInsertionWrittenWithWarning), "written-with-warning")]
 [JsonDerivedType(typeof(WordInsertionUnconfirmed), "unconfirmed")]
 [JsonDerivedType(typeof(WordInsertionTrackingOff), "tracking-off")]
 public abstract partial record WordInsertion;
@@ -7809,6 +7811,10 @@ public sealed partial record WordInsertionWritten(
     [property: JsonPropertyName("stale")] string? Stale = null) : WordInsertion;
 public sealed partial record WordInsertionRefused(
     [property: JsonPropertyName("reason"), JsonRequired] WordRefusal Reason) : WordInsertion;
+public sealed partial record WordInsertionDamaged(
+    [property: JsonPropertyName("message"), JsonRequired] string Message) : WordInsertion;
+public sealed partial record WordInsertionWrittenWithWarning(
+    [property: JsonPropertyName("message"), JsonRequired] string Message) : WordInsertion;
 public sealed partial record WordInsertionUnconfirmed : WordInsertion;
 public sealed partial record WordInsertionTrackingOff : WordInsertion;
 

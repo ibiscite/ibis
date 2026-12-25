@@ -1623,6 +1623,47 @@ fn damaged_citations_are_repaired_one_at_a_time_and_the_last_one_settles_the_doc
 }
 
 #[test]
+fn damaged_insert_names_the_field_in_word_and_writer() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let independent = ibis_csl::styles("", 500, 0)
+        .unwrap()
+        .styles
+        .into_iter()
+        .find(|s| {
+            s.format.as_deref() == Some("author-date")
+                && ibis_csl::ResolvedOutput::new(&s.id, None).is_ok_and(|r| r.independent_citations())
+        })
+        .unwrap()
+        .id;
+    for app in [FieldsApp::Word, FieldsApp::Libreoffice] {
+        for style in ["apa", "chicago-notes-bibliography", independent.as_str()] {
+            let mut request = numbered(&engine, &["vale2024"]);
+            request.app = app;
+            request.style = Some(style.into());
+            request.prefs = None;
+            request.fields.truncate(1);
+            request.fields[0].code.truncate(120);
+            request.fields[0].text = "(Cedarlanternson, 1902)".into();
+            request
+                .fields
+                .push(field("new", 0, Some(FieldSet::Citation(vec![cite("fen2023", None)]))));
+            if style == independent {
+                let answer = answer(&engine, &request);
+                assert!(answer.warning.unwrap().contains("Cedarlanternson"));
+                assert_eq!(answer.edits.len(), 1);
+                assert_eq!(answer.edits[0].id, "new");
+            } else {
+                let FieldsRefusal::Damaged { message, .. } = refused(&engine, &request) else {
+                    panic!()
+                };
+                assert!(message.contains("Cedarlanternson"));
+                assert_eq!(message.contains("Swap"), app == FieldsApp::Word);
+            }
+        }
+    }
+}
+
+#[test]
 fn a_new_citation_is_no_repair_of_a_damaged_one() {
     let (engine, _folder) = open(Some(LIBRARY));
     let mut request = numbered(&engine, &["vale2024"]);
@@ -1633,10 +1674,8 @@ fn a_new_citation_is_no_repair_of_a_damaged_one() {
         let mut new = field("new", 0, Some(FieldSet::Citation(vec![cite("fen2023", None)])));
         new.code = code.into();
         request.fields.insert(1, new);
-        assert_eq!(
-            refused(&engine, &request),
-            FieldsRefusal::UnreadableField(damaged.clone()),
-            "two works would both be [1]"
+        assert!(
+            matches!(refused(&engine, &request), FieldsRefusal::Damaged { field, message } if field == damaged && message.contains("[1]"))
         );
     }
 }

@@ -352,16 +352,16 @@ internal sealed partial class NotificationArea : IDisposable
     }
 
     /// <summary>A quiet Windows notification from the icon, for news while the picker is hidden.</summary>
-    internal void Notify(string message)
+    internal bool Notify(string message)
     {
         if (!IsRegistered)
-            return;
+            return false;
         var data = Data();
         data.uFlags = NIF_INFO;
         data.szInfo = message.Length < 256 ? message : message[..255];
         data.szInfoTitle = "Ibis";
         data.dwInfoFlags = NOTIFY_ICON_INFOTIP_FLAGS.NIIF_NOSOUND;
-        Shell_NotifyIcon(NIM_MODIFY, data);
+        return Shell_NotifyIcon(NIM_MODIFY, data);
     }
 
     public void Dispose()

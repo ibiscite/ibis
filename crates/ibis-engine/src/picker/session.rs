@@ -322,6 +322,7 @@ impl PickerSession {
             recent,
             has_last_citation: self.has_last_citation,
             scope: Some(scope),
+            not_taken: resume.not_taken.take(),
             query_offered: resume.query_offered,
             query: std::mem::take(&mut resume.query),
             selected: self.selected.take(),
@@ -522,17 +523,18 @@ impl PickerSession {
     }
 
     /// The app never took the citation. It stays here, with a button to send it again.
-    pub(super) fn not_taken(&mut self) {
-        let app = self.delivery_target().unwrap_or_default();
+    pub(super) fn not_taken(&mut self, reason: &str) {
         self.forget_preview();
-        self.not_taken = Some(problem_status(
-            self.language,
-            PickerProblemKind::NotTaken,
-            "picker-delivery-not-taken",
-            Some(("app", &app)),
-            Some(PickerFix::DeliverAgain),
-            None,
-        ));
+        let cause = PickerProblemKind::NotTaken;
+        self.not_taken = Some(PickerStatus {
+            kind: cause.kind(),
+            cause,
+            text: reason.to_owned(),
+            fix: Some(PickerFix::DeliverAgain),
+            subject: None,
+            item: None,
+            occurrence: None,
+        });
     }
 
     pub(super) fn last_search(&self) -> Option<&str> {
@@ -605,8 +607,16 @@ impl PickerSession {
     }
 
     pub(super) fn set_receipt(&mut self, receipt: &mut DeliveryReceipt) {
-        // A kept-open picker comes back and says it itself.
-        receipt.say_outside = receipt.show && receipt.needs_attention && !self.surface.keep_open;
+        // A refusal belongs to the draft until the person acts. Even a pinned
+        // picker stays hidden if the person moved on to another document.
+        if matches!(
+            receipt.effect,
+            ibis_core::contract::picker::DeliveryEffect::WriteFailed {}
+        ) {
+            self.not_taken(&receipt.text);
+        } else {
+            receipt.say_outside = receipt.show && receipt.needs_attention && !self.surface.keep_open;
+        }
         self.notices.set_receipt(receipt, Instant::now());
     }
 
@@ -665,6 +675,7 @@ impl PickerSession {
         };
         let correcting = self.take_correction();
         Some(PickerResume {
+            not_taken: self.not_taken.take(),
             // One of the document's is never the ordinary draft.
             citation: if correcting.is_none() {
                 self.draft()
@@ -1109,7 +1120,9 @@ impl PickerSession {
         }
         if !intent.is_passive() {
             self.entered = matches!(intent, PickerIntent::Enter { .. }).then(Instant::now);
-            self.not_taken = None;
+            if !matches!(intent, PickerIntent::Dismiss) {
+                self.not_taken = None;
+            }
         }
     }
 
