@@ -131,9 +131,9 @@ pub struct PickerSession {
     selected: Option<String>,
     /// The words that found the rows of the last search.
     searched: Option<String>,
-    /// The last search came before the words inside PDFs were read, and nothing
-    /// was done with its rows since.
-    early: bool,
+    /// What the last search still lacked of the words inside PDFs, until something
+    /// is done with its rows.
+    early: Option<bool>,
     /// The references in the search. Each keeps the row the person moved to while they
     /// type around its words, or go on to another. The last one is being typed.
     typed: Vec<Typed>,
@@ -712,6 +712,13 @@ impl PickerSession {
         self.added.iter().map(|entry| (&entry.row, &entry.details))
     }
 
+    pub(super) fn kept_added(&self) -> impl Iterator<Item = super::draft::KeptItem> {
+        self.added.iter().map(|entry| {
+            let proposed = entry.proposed.is_some() && entry.proposed == entry.details.locator;
+            super::draft::KeptItem::new(&entry.row, &entry.details, proposed)
+        })
+    }
+
     pub(super) fn missing(&self) -> &[Missing] {
         &self.missing
     }
@@ -733,7 +740,9 @@ impl PickerSession {
             items: self
                 .pending()
                 .into_iter()
-                .map(|entry| super::draft::KeptItem::new(&entry.row, &entry.details))
+                .map(|entry| {
+                    super::draft::KeptItem::new(&entry.row, &entry.details, self.proposed_in(&entry).is_some())
+                })
                 .collect(),
             keep_order: self.keep_order,
             held: self.format(),
@@ -761,14 +770,21 @@ impl PickerSession {
     /// A saved citation comes back: only formats Ibis offers, and forms that format has.
     pub(super) fn restored(
         &mut self,
-        added: Vec<(PickerRow, PickerDetails)>,
+        added: Vec<(PickerRow, PickerDetails, bool)>,
         missing: Vec<Missing>,
         keep_order: bool,
         held: Option<String>,
     ) {
         self.missing = missing;
         self.held = held.filter(|id| outputs::find(id).is_some_and(|output| !output.zotero_items));
-        self.replace_added(added);
+        self.added.clear();
+        for (row, details, proposed) in added {
+            if proposed {
+                self.stage_proposed(row, details);
+            } else {
+                self.stage(row, details);
+            }
+        }
         self.retain_supported_forms();
         self.keep_order = keep_order;
         self.undo = None;
@@ -1071,7 +1087,7 @@ impl PickerSession {
     }
 
     pub(super) fn observe_input(&mut self, intent: &PickerIntent) {
-        self.early &= intent.is_passive();
+        self.early = self.early.filter(|_| intent.is_passive());
         if !intent.is_passive()
             && !matches!(
                 intent,
@@ -1539,11 +1555,14 @@ impl PickerSession {
     /// The search again, if it came before the words inside PDFs and they are there now.
     /// Rows somebody already uses stay, and so does a screen they do not change.
     pub(super) fn search_late(&mut self, engine: &Engine) -> Option<PickerState> {
-        let due = self.early && !self.practice && self.palette_input().is_none() && !self.online.has_lookup();
-        if !due || engine.words_unread(self.wake.clone()) {
+        let due = self.early.is_some()
+            && !self.practice
+            && self.palette_input().is_none()
+            && !self.online.has_lookup()
+            && self.early != engine.words_unread(self.wake.clone());
+        if !due {
             return None;
         }
-        self.early = false;
         let before: Vec<_> = self.rows().cloned().collect();
         self.search(engine).ok()?;
         if self.rows().eq(&before) {
@@ -1576,7 +1595,9 @@ impl PickerSession {
             shelf: &shelf,
         };
         // Asked first: words that arrive during the search are looked at again.
-        let early = !self.query.trim().is_empty() && engine.words_unread(self.wake.clone());
+        let early = (!self.query.trim().is_empty())
+            .then(|| engine.words_unread(self.wake.clone()))
+            .flatten();
         let mut found = search(
             engine,
             self.settled_query(),

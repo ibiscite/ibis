@@ -4087,7 +4087,7 @@ fn zoteros_retraction_mark_flags_a_row_offline_and_crossref_wins() {
 fn a_term_that_also_names_the_type_is_explained_by_the_other_field() {
     use ibis_core::search::MatchField::{Container, ItemType};
     let english = Language::default();
-    let said = |matched: &[ibis_core::search::MatchField]| super::match_reasons(matched, false, false, english);
+    let said = |matched: &[ibis_core::search::MatchField]| super::match_reasons(matched, None, false, false, english);
     assert_eq!(said(&[ItemType, Container]), ["Matched in the journal or book"]);
     assert_eq!(said(&[ItemType]), ["Matched in the reference type"]);
 }
@@ -5328,11 +5328,16 @@ fn a_search_before_the_words_in_pdfs_runs_again_with_them() {
         if used {
             session.act(&engine, PickerIntent::Add).unwrap();
         }
-        woken.recv_timeout(std::time::Duration::from_secs(20)).unwrap();
-        let late = session.search_late(&engine);
-        assert_eq!(late.is_some(), again, "{query}");
+        // The marks come first, then the text.
+        let late: Vec<_> = (0..2)
+            .filter_map(|_| {
+                woken.recv_timeout(std::time::Duration::from_secs(20)).unwrap();
+                session.search_late(&engine)
+            })
+            .collect();
+        assert_eq!(late.len(), usize::from(again), "{query}");
         assert!(session.search_late(&engine).is_none(), "once is enough");
-        if let Some(state) = late {
+        if let Some(state) = late.first() {
             assert_eq!(state.screen.sections[0].rows.len(), 1);
         }
     }

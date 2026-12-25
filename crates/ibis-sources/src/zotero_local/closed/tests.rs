@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn fixture() -> tempfile::TempDir {
+pub(crate) fn fixture() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap_or_else(|_| panic!("synthetic database directory"));
     let db =
         rusqlite::Connection::open(dir.path().join("zotero.sqlite")).unwrap_or_else(|_| panic!("synthetic database"));

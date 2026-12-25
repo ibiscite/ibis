@@ -399,6 +399,12 @@ picker-matched-in =
         [year] تطابق في السنة
        *[other] تطابق في { $field }
     }
+picker-matched-highlight =
+    { $found ->
+        [no-page] تطابق في تمييز
+        [one-page] تمييز، ص. { $pages }
+       *[pages] تمييز، ص. { $pages }
+    }
 picker-recent-heading =
     { $state ->
         [cited] استُشهد به هنا مؤخرًا

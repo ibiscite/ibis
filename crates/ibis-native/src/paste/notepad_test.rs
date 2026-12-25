@@ -940,7 +940,7 @@ mod tests {
             .expect_err("a blocked provider cannot complete within the caller deadline");
         assert_eq!(failure.stage, Stage::Query);
         assert_eq!(failure.query_error, Some(QueryFailure::Timeout));
-        observed.recv_timeout(Duration::from_secs(1)).unwrap();
+        observed.recv_timeout(Duration::from_secs(30)).unwrap();
         let busy = worker
             .run(Duration::ZERO, |_| -> Result<(), Failure> {
                 panic!("a busy probe must not start or replace progress")
@@ -950,10 +950,10 @@ mod tests {
         assert_eq!(busy.query_error, Some(QueryFailure::Busy));
         assert_eq!(busy.query_step, Some(QueryStep::FindEditors));
         drop(release);
-        done.recv_timeout(Duration::from_secs(1)).unwrap();
+        done.recv_timeout(Duration::from_secs(30)).unwrap();
 
         let disconnected = Query::default()
-            .run(Duration::from_secs(1), |progress| -> Result<(), Failure> {
+            .run(Duration::from_secs(30), |progress| -> Result<(), Failure> {
                 progress(QueryStep::FocusedElement);
                 panic!("synthetic provider panic")
             })

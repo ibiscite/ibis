@@ -1,4 +1,4 @@
-//! Index available attachment bodies off the search thread. The cache belongs
+//! Index notes, highlights and available attachment bodies off the search thread. The cache belongs
 //! to the exact published snapshot and holds no paths or document text on disk.
 use super::*;
 use ibis_core::search::{Passage, SearchContent};
@@ -30,6 +30,8 @@ pub(super) struct Indexing {
     revision: Revision,
     cancel: Cancellation,
     ready: Option<Arc<SearchContent>>,
+    /// Nothing more is to be read.
+    whole: bool,
     /// Tells a search that came too early that it can run again.
     wake: Option<Wake>,
 }
@@ -44,21 +46,15 @@ impl Engine {
         state.index.passage(search, item, &content, &|| false)
     }
 
-    /// Whether the words inside PDFs are still being read, which starts here at
-    /// the latest. `wake` is called once they are there.
-    pub(crate) fn words_unread(&self, wake: Option<Wake>) -> bool {
-        let Ok(state) = self.state() else { return false };
-        if self.search_content(&state).is_some() {
-            return false;
-        }
+    /// What is not read yet of the words inside PDFs: nothing, or whether at least
+    /// the marked ones are there. Reading starts here at the latest, and `wake` is
+    /// called whenever more is there.
+    pub(crate) fn words_unread(&self, wake: Option<Wake>) -> Option<bool> {
+        self.search_content(&self.state().ok()?);
         let mut cache = self.shared.search_content.recover_lock();
-        match cache.as_mut().filter(|indexing| indexing.ready.is_none()) {
-            Some(indexing) => {
-                indexing.wake = wake.or(indexing.wake.take());
-                true
-            }
-            None => false,
-        }
+        let indexing = cache.as_mut().filter(|indexing| !indexing.whole)?;
+        indexing.wake = wake.or(indexing.wake.take());
+        Some(indexing.ready.is_some())
     }
 
     pub(super) fn search_content(&self, state: &Arc<State>) -> Option<Arc<SearchContent>> {
@@ -86,6 +82,7 @@ impl Engine {
             revision: revision.clone(),
             cancel: cancel.clone(),
             ready: None,
+            whole: false,
             wake,
         };
         let state = state.clone();
@@ -93,17 +90,26 @@ impl Engine {
         if std::thread::Builder::new()
             .name("ibis-search-text".into())
             .spawn(move || {
-                let content = engine.index_search_content(&state, &cancel);
-                let mut cache = engine.shared.search_content.recover_lock();
-                if let Some(current) = cache.as_mut().filter(|current| current.revision.matches(&revision)) {
-                    current.ready = Some(Arc::new(content));
-                    let wake = current.wake.take();
-                    drop(cache);
-                    let _ = engine.shared.notify();
-                    if let Some(wake) = wake {
-                        wake();
+                let publish = |content, whole| {
+                    let mut cache = engine.shared.search_content.recover_lock();
+                    if let Some(current) = cache.as_mut().filter(|current| current.revision.matches(&revision)) {
+                        current.ready = Some(Arc::new(content));
+                        current.whole = whole;
+                        let wake = current.wake.clone();
+                        drop(cache);
+                        let _ = engine.shared.notify();
+                        if let Some(wake) = wake {
+                            wake();
+                        }
                     }
+                };
+                let mut content = SearchContent::default();
+                if let Some((zotero, _)) = &state.zotero_search {
+                    // These are at hand. The text of every PDF takes a while.
+                    zotero.index_marks(&mut content);
+                    publish(content.clone(), false);
                 }
+                publish(engine.index_search_content(&state, content, &cancel), true);
             })
             .is_ok()
         {
@@ -112,15 +118,14 @@ impl Engine {
         None
     }
 
-    fn index_search_content(&self, state: &State, cancel: &Cancellation) -> SearchContent {
-        let mut content = SearchContent::default();
+    fn index_search_content(&self, state: &State, mut content: SearchContent, cancel: &Cancellation) -> SearchContent {
         let deadline = Instant::now() + Duration::from_secs(30);
         let stop = {
             let cancel = cancel.clone();
             Arc::new(move || cancel.is_cancelled() || Instant::now() >= deadline)
         };
         if let Some((zotero, port)) = &state.zotero_search {
-            zotero.index_search_text(LocalZotero::on_port(*port), &mut content, |id| id, stop.clone());
+            zotero.index_search_text(LocalZotero::on_port(*port), &mut content, stop.clone());
         }
         let Some(reader) = &self.pdf else { return content };
         let snapshot = state.index.snapshot();
