@@ -543,11 +543,10 @@ public sealed partial class PickerWindow : Window
         Enqueue(engine => Act(engine, new PickerIntentScreenText(lines), source, input));
     }
 
-    private void ResultSelected(object sender, SelectionChangedEventArgs args)
+    private void ChooseResult(PickerResult result)
     {
-        // The list reports a selection the app made too; only the person's own is a choice.
-        if (!applying && palette is null && shownState?.Query == Search.Text && Results.SelectedItem is PickerResult result
-            && result.Row.Id != shownState.Highlight)
+        if (!applying && palette is null && Search.IsEnabled && shownState?.Query == Search.Text &&
+            (InputPending || result.Row.Id != shownState.Highlight) && resultGroups.Any(group => group.Contains(result)))
             SubmitAct(new PickerIntentHighlight(result.Row.Id));
     }
 
