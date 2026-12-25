@@ -38,6 +38,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0  # To count what changed since a real try.
+          filter: blob:none
       - name: Validate the request on main
         id: release
         env:
@@ -81,7 +83,9 @@ jobs:
           shared-key: quick
           save-if: false
       - run: cargo fetch --locked
-      - name: Compare Ibis with Zotero Quick Copy
+      - name: List when each writing app was last tried
+        run: python3 scripts/tried.py >> "$GITHUB_STEP_SUMMARY"
+      - name: Ask the real Zotero and lookup services
         run: scripts/dev.sh check release
 
   notices:
