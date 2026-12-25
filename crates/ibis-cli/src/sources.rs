@@ -133,12 +133,7 @@ pub(crate) fn keep(engine: &crate::headless::Backend<'_>, matches: &ArgMatches) 
         text.push('\n');
         reports.push(json!({"folder": folder, "kept": total}));
     }
-    Ok(DispatchResult {
-        text: Some(text),
-        data: json!({"folders": reports}),
-        source_findings: false,
-        exit_code: ExitCode::Ok,
-    })
+    Ok(crate::success(json!({"folders": reports}), Some(text)))
 }
 
 struct Check {

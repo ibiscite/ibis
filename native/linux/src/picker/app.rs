@@ -51,7 +51,7 @@ impl PickerApplication {
                 app.connect_shutdown(move |_| drop(panel.take()));
                 owner.tray_available.set(true);
                 if let Some(window) = owner.window.borrow().as_ref() {
-                    window.picker.enqueue(Input::ReadSettings);
+                    window.picker.enqueue(Input::Ask(Turn::ReadSettings));
                 } else {
                     owner.follow_tray();
                 }
@@ -147,7 +147,7 @@ impl PickerApplication {
                     }
                     tray::Action::PauseAi(paused) => {
                         if let Some(window) = state.window.borrow().as_ref() {
-                            window.picker.enqueue(Input::PauseAi(paused));
+                            window.picker.enqueue(Input::Ask(Turn::PauseAi(paused)));
                         }
                     }
                     tray::Action::CopyRecent(copy) => {

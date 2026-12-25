@@ -77,24 +77,6 @@ final class LibrarySources: ObservableObject {
             throw error
         }
     }
-
-    var savedCondition: PickerLibraryCondition? {
-        guard let saved else { return nil }
-        if let library = opened?.libraries.first {
-            if let file = saved.file, library.isFile(at: URL(fileURLWithPath: file)) {
-                return library.condition
-            }
-            if saved.file == nil, sessionFile == nil, library.kind == .zotero {
-                return library.condition
-            }
-        }
-        return saved.missing ? .missing : nil
-    }
-
-    var missingFile: URL? {
-        guard savedCondition == .missing else { return nil }
-        return saved?.file.map(URL.init(fileURLWithPath:))
-    }
 }
 
 private extension PickerLibrary {

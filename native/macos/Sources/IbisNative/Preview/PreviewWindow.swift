@@ -11,14 +11,14 @@ final class PreviewReader: ObservableObject {
     @Published private(set) var error: String?
     private(set) var openFailure: PreviewFailure?
     @Published private(set) var words: [String: String] = [:]
-    @Published private(set) var outline: [PreviewOutline.Entry] = []
+    @Published private(set) var outline: [PdfRenderBookmark] = []
     @Published private(set) var outlineInferred = false
     @Published private(set) var pageInfo: [Int: PreviewPageInfo] = [:] { didSet { fillPages() } }
     @Published private(set) var current = PreviewPlace(page: 1) {
         didSet { fillPages(again: current.page != oldValue.page) }
     }
     @Published private(set) var jump: PreviewCanvasJump?
-    @Published private(set) var matches: [PreviewMatches.Hit] = []
+    @Published private(set) var matches: [PreviewWireHit] = []
     @Published private(set) var currentMatch: Int?
     @Published private(set) var searching = false
     @Published private(set) var searchFailure: String?
@@ -173,12 +173,8 @@ final class PreviewReader: ObservableObject {
             } catch {
                 guard let self, !Task.isCancelled else { return }
                 self.openTask = nil
-                if let failure = error as? PreviewFailure {
-                    self.openFailure = failure
-                    self.error = failure.message
-                } else {
-                    self.error = pickerError(error)
-                }
+                self.openFailure = error as? PreviewFailure
+                self.error = previewError(error)
             }
         }
         Task { [weak self, client] in
@@ -252,14 +248,6 @@ final class PreviewReader: ObservableObject {
             guard let marks = try? await client.highlights(document.doc),
                   !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
             self.savedMarks = marks
-        }
-    }
-
-    private func report(_ error: Error) {
-        if let failure = error as? PreviewFailure {
-            status = failure.message
-        } else {
-            status = pickerError(error)
         }
     }
 
@@ -369,7 +357,7 @@ final class PreviewReader: ObservableObject {
         searchTask = Task { [weak self, client] in
             do {
                 try await Task.sleep(for: .milliseconds(150))
-                var from = 0
+                var from: UInt64 = 0
                 repeat {
                     let result = try await client.find(value, from: from, in: document.doc)
                     try Task.checkCancellation()
@@ -382,7 +370,7 @@ final class PreviewReader: ObservableObject {
                 if !Task.isCancelled { self?.searching = false }
             } catch {
                 guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
-                searchFailure = (error as? PreviewFailure)?.message ?? pickerError(error)
+                searchFailure = previewError(error)
                 searching = false
             }
         }
@@ -429,7 +417,7 @@ final class PreviewReader: ObservableObject {
             } catch {
                 guard !Task.isCancelled, let self, self.document?.doc == document.doc,
                       self.printed.trimmingCharacters(in: .whitespacesAndNewlines) == label else { return }
-                report(error)
+                status = previewError(error)
             }
         }
     }
@@ -574,7 +562,7 @@ final class PreviewReader: ObservableObject {
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 self.actTask = nil
-                self.report(error)
+                self.status = previewError(error)
             }
         }
     }

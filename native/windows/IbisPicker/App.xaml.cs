@@ -306,7 +306,29 @@ public partial class App : Application
         if (Environment.GetEnvironmentVariable("IBIS_CONFIRM_START") == "1")
         {
             Environment.SetEnvironmentVariable("IBIS_CONFIRM_START", null);
-            dispatcher.TryEnqueue(() => File.WriteAllText(Path.Combine(AppContext.BaseDirectory, ".ibis-started"), ""));
+            dispatcher.TryEnqueue(() => _ = ConfirmStartup(lifetime));
+        }
+    }
+
+    private async Task ConfirmStartup(CancellationToken lifetime)
+    {
+        // Only a live dispatcher confirms startup. The updater waits up to 60 seconds.
+        for (int attempt = 0; !lifetime.IsCancellationRequested; attempt++)
+        {
+            try
+            {
+                File.WriteAllText(Path.Combine(AppContext.BaseDirectory, ".ibis-started"), "");
+                return;
+            }
+            catch (Exception error) when (PickerWindow.IsShellError(error))
+            {
+                if (attempt == 10)
+                {
+                    picker?.ReportRequestFailure();
+                    return;
+                }
+            }
+            await Task.Delay(500);
         }
     }
 }

@@ -4,7 +4,6 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using System.Collections.ObjectModel;
-using System.Runtime.InteropServices;
 using Windows.System;
 
 namespace IbisPicker;
@@ -604,7 +603,7 @@ public sealed partial class IbisWindow
             if (LibraryFilePicker.Pick(this, ["pdf"], null, button: words.AttachPdf.TrimEnd('…')) is { } path)
                 await ChangeLibraryAsync(new HomeLibraryChangeAttachPdf(row.Author, row.Item, path, row.Title, row.Year));
         }
-        catch (COMException) { ShowProblem(SettingsDeclaration.Text("requestFailed")); }
+        catch (Exception error) when (PickerWindow.IsShellError(error)) { ShowProblem(SettingsDeclaration.Text("requestFailed")); }
     }
 
     private static Button AddLibraryButton(Panel panel, string label, Func<Task> action)
@@ -623,7 +622,7 @@ public sealed partial class IbisWindow
                 return LibraryFilePicker.PickFolder(this, model!.Words.ChooseFolder) is { } path ? [path] : [];
             return LibraryFilePicker.PickMany(this, model!.LibraryImportExtensions, words.ImportFiles);
         }
-        catch (COMException)
+        catch (Exception error) when (PickerWindow.IsShellError(error))
         {
             ShowProblem(SettingsDeclaration.Text("requestFailed"));
             return [];

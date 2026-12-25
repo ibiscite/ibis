@@ -288,8 +288,7 @@ mod tests {
             output: CaywOutput::Style,
             form: CitationForm::Normal,
             clipboard: false,
-            document: None,
-            bibliography: None,
+            has_context: false,
             csl: None,
         };
         let stopped = AtomicBool::new(false);

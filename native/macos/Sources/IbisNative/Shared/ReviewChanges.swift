@@ -1,32 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// The words Review Changes shows; the engine owns them.
-struct ReviewChangesWords {
-    let title: String
-    let showDiff: String
-    let added: String
-    let removed: String
-    let changed: String
-    let moved: String
-    let cancel: String
-
-    init(_ words: HomeWords) {
-        title = words.reviewChanges
-        showDiff = words.showDiff
-        added = words.changeAdded
-        removed = words.changeRemoved
-        changed = words.changeChanged
-        moved = words.changeMoved
-        cancel = words.cancel
-    }
-
+private extension HomeWords {
     func label(_ kind: EntryChangeKind) -> String {
         switch kind {
-        case .added: added
-        case .removed: removed
-        case .changed: changed
-        case .moved: moved
+        case .added: changeAdded
+        case .removed: changeRemoved
+        case .changed: changeChanged
+        case .moved: changeMoved
         }
     }
 }
@@ -37,7 +18,7 @@ struct ReviewChangesWords {
 struct ReviewChangesView: View {
     @ObservedObject var store: HomeStore
     let review: HomeStore.ChangeReview
-    let words: ReviewChangesWords
+    let words: HomeWords
     @State private var showsDiff = false
 
     @FocusState private var cancelFocused: Bool
@@ -47,7 +28,7 @@ struct ReviewChangesView: View {
         switch changes.presentation {
         case .batch:
             VStack(alignment: .leading, spacing: DesignTokens.gapSection) {
-                Text(words.title).macTextStyle(.headline).accessibilityAddTraits(.isHeader)
+                Text(words.reviewChanges).macTextStyle(.headline).accessibilityAddTraits(.isHeader)
                 header
                 if showsDiff {
                     UnifiedDiffView(diff: changes.diff)
@@ -131,7 +112,7 @@ struct ReviewChangesView: View {
 /// An entry's key, its badge, and each field that changes.
 struct EntryChangeRow: View {
     let entry: EntryChange
-    let words: ReviewChangesWords
+    let words: HomeWords
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.gapTight) {

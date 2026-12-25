@@ -23,19 +23,23 @@ impl Picker {
                 glib::clone!(
                     #[weak(rename_to = picker)]
                     self,
-                    move |command, binding| picker.enqueue(Input::SetKey(command, binding))
+                    move |command, binding| picker
+                        .enqueue(Input::Ask(Turn::ChangeSettings(Change::SetKey { command, binding })))
                 ),
                 glib::clone!(
                     #[weak(rename_to = picker)]
                     self,
                     move |act| picker.enqueue(match act {
                         settings::SettingsAct::ChooseLibrary => return picker.open_chooser(false),
-                        settings::SettingsAct::OpenFile => Input::OpenSettingsFile,
-                        settings::SettingsAct::Reset => Input::ResetSettings,
-                        settings::SettingsAct::ClearHistory => Input::ClearHistory,
-                        settings::SettingsAct::SetEditorEndpoint(on) => Input::SetEditorEndpoint(on),
-                        settings::SettingsAct::SetUnpaywallEmail(email) => Input::SetUnpaywallEmail(email),
-                        settings::SettingsAct::Read => Input::ReadSettings,
+                        settings::SettingsAct::OpenFile => Input::Ask(Turn::OpenSettingsFile),
+                        settings::SettingsAct::Reset => Input::Ask(Turn::ChangeSettings(Change::ResetAll {})),
+                        settings::SettingsAct::ClearHistory =>
+                            Input::Ask(Turn::ChangeSettings(Change::ClearHistory {})),
+                        settings::SettingsAct::SetEditorEndpoint(on) =>
+                            Input::Ask(Turn::ChangeSettings(Change::SetEditorEndpoint { on })),
+                        settings::SettingsAct::SetUnpaywallEmail(email) =>
+                            Input::Ask(Turn::ChangeSettings(Change::SetUnpaywallEmail { email })),
+                        settings::SettingsAct::Read => Input::Ask(Turn::ReadSettings),
                         settings::SettingsAct::ReloadLibrary => Input::Reload,
                         settings::SettingsAct::Diagnostics => Input::Diagnostics(shortcut_registered),
                     })
@@ -65,7 +69,7 @@ impl Picker {
         });
         view.present(shortcut);
         self.leave_practice();
-        self.enqueue(Input::Discover);
+        self.enqueue(Input::Ask(Turn::Discover));
         if self.process.borrow().is_none() {
             self.start(false);
         }
@@ -116,7 +120,8 @@ impl Picker {
                 glib::clone!(
                     #[weak(rename_to = picker)]
                     self,
-                    move |places| picker.enqueue(Input::ChooseWritingPlaces(places))
+                    move |places| picker
+                        .enqueue(Input::Ask(Turn::ChangeSettings(Change::ChooseWritingPlaces { places })))
                 ),
                 glib::clone!(
                     #[weak(rename_to = picker)]
@@ -126,14 +131,15 @@ impl Picker {
                 glib::clone!(
                     #[weak(rename_to = picker)]
                     self,
-                    move |on, login| picker.enqueue(Input::UseRecommended(on, login))
+                    move |on, login| picker
+                        .enqueue(Input::Ask(Turn::ChangeSettings(Change::UseRecommended { on, login })))
                 ),
             )
         });
         view.present(shortcut, status);
         self.leave_practice();
         // Discovery also finds the libraries already on this computer.
-        self.enqueue(Input::Discover);
+        self.enqueue(Input::Ask(Turn::Discover));
         if self.process.borrow().is_none() {
             self.start(false);
         }
@@ -179,7 +185,7 @@ impl Picker {
         toast.connect_button_clicked(glib::clone!(
             #[weak(rename_to = picker)]
             self,
-            move |_| picker.enqueue(Input::UndoReset(token))
+            move |_| picker.enqueue(Input::Ask(Turn::UndoReset(token)))
         ));
         let toasts = settings.toasts();
         toasts.dismiss_all();
@@ -231,7 +237,7 @@ impl Picker {
                 self.delivery.stop_paste();
             }
         }
-        self.enqueue(Input::SetPreference(key, value));
+        self.enqueue(Input::Ask(Turn::ChangeSettings(Change::Set { key, value })));
     }
 
     pub(super) fn allow_paste(self: &Rc<Self>, window: &gtk::Window) {
