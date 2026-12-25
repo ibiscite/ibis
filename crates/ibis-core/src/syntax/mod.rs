@@ -745,17 +745,33 @@ pub fn cite_with_fields(
     // libraries can share one; an export naming both would be unreadable.
     let mut exported = HashMap::<String, &ItemRef>::new();
     for (index, item) in request.items.iter().enumerate() {
+        if caps.exports_records
+            && let Ok(record) = checked[index]
+        {
+            let project = if caps.syntax == "ris" {
+                CitableFields::for_shared_file
+            } else {
+                project_fields
+            };
+            losses.extend(project(record.csl.to_map()).losses(index));
+        }
         match checked[index].and_then(|record| resolve(record, item, request.form, caps, &owners, project_fields)) {
             Err(error) => outcomes.push(ItemOutcome::Refused { item: index, error }),
             Ok((record, key, form, mut doi_link)) => {
                 let ris = if caps.syntax == "ris" && !linked.contains(&record.id) {
                     let fields = crate::citable::CitableFields::for_shared_file(record.csl.to_map());
-                    let Ok(ris) = crate::ris::record(&fields) else {
-                        outcomes.push(ItemOutcome::Refused {
-                            item: index,
-                            error: CitationError::UnsupportedOutput,
-                        });
-                        continue;
+                    let ris = match crate::ris::record(&fields) {
+                        Ok(ris) => ris,
+                        Err(error) => {
+                            outcomes.push(ItemOutcome::Refused {
+                                item: index,
+                                error: match error {
+                                    crate::ris::ExportError::AmbiguousName => CitationError::RisName,
+                                    crate::ris::ExportError::UnsupportedType => CitationError::UnsupportedOutput,
+                                },
+                            });
+                            continue;
+                        }
                     };
                     linked.insert(&record.id);
                     ris_bytes = ris_bytes.saturating_add(ris.len());

@@ -110,6 +110,7 @@ impl Template {
         for (index, (item, record)) in request.items.iter().zip(checked).enumerate() {
             let rendered = record.and_then(|record| {
                 let fields = project_fields(record.csl.to_map());
+                losses.extend(fields.losses(index));
                 let value = |name: &str| match name {
                     "locator-p" | "locator-pp" | "locator-loc" => locator(item.locator.as_ref(), name),
                     _ => field(&fields, name),

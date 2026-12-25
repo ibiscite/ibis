@@ -581,6 +581,10 @@ fn is_value(text: &str, kind: Value) -> bool {
     text.split([',', '&']).all(|item| is_range(item.trim(), kind))
 }
 
+pub(crate) fn page_values(text: &str) -> bool {
+    is_value(text, Value::Numbers)
+}
+
 /// Plain page numbers: no letters, and no four-digit numbers.
 fn is_plain_pages(text: &str) -> bool {
     !text.is_empty()

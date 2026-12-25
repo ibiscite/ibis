@@ -97,7 +97,7 @@ fn a_ris_export_reads_as_citations_without_keys() {
                 "issued": {"date-parts": [[2025]]},
                 "page": "1654–6",
             }),
-            // A CJK name is never split, a date with text is kept as written,
+            // A name without a comma stays whole, a date with text is kept as written,
             // and a book's T2 is its series.
             json!({
                 "type": "book",
@@ -500,4 +500,69 @@ fn records_past_the_shared_size_bound_are_skipped_in_ris_and_csv() {
         }
         assert_eq!(kept_and_skipped, [(1, false), (0, true)], "{format}");
     }
+}
+
+#[test]
+fn ibis_csv_round_trips_names_dates_and_formula_guards() {
+    use ibis_core::csv;
+    let data = json!({
+        "type":"book","title":"Reefs",
+        "author":[{"family":"王","given":"伟"},{"literal":"王伟"},{"literal":"Ministry of Reefs, Tides and Shores"},
+                  {"non-dropping-particle":"d'","family":"Alembert","given":"Jean"}],
+        "editor":[{"literal":"海洋, 研究所"},{"literal":"مركز, البحار"}],
+        "issued":{"date-parts":[[2019],[2021]],"circa":true},
+        "accessed":{"date-parts":[[2023,4,5]],"circa":true}
+    });
+    let dir = tempfile::tempdir().unwrap();
+    for title in [
+        "@Home",
+        "=2+3",
+        "+1",
+        "-2",
+        "\r\n@Home",
+        "'Home",
+        "'@Home",
+        "''@Home",
+        "'",
+    ] {
+        let mut record = data.clone();
+        record["title"] = json!(title);
+        let fields = CitableFields::for_csv(record.as_object().unwrap().clone());
+        let text = csv::header() + &csv::record(&fields).unwrap();
+        assert!(text.contains("d'Alembert") && text.contains("~2019/2021"));
+        let path = copy(dir.path(), "ibis.csv", &text);
+        assert_eq!(citation_fields(&ibis_sources::load_file(&path).unwrap()), [record]);
+    }
+}
+
+#[test]
+fn external_csv_keeps_apostrophes_names_and_literal_dates() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = copy(
+        dir.path(),
+        "external.csv",
+        "type,title,author,issued\r\nbook,'@Home,\"海洋, 研究所\",~2019/2021\r\n",
+    );
+    let loaded = ibis_sources::load_file(&path).unwrap();
+    assert_eq!(
+        citation_fields(&loaded),
+        [
+            json!({"type":"book","title":"'@Home","author":[{"literal":"海洋, 研究所"}],"issued":{"literal":"~2019/2021"}})
+        ]
+    );
+}
+
+#[test]
+fn ris_keeps_cjk_organisations_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = copy(
+        dir.path(),
+        "names.ris",
+        "TY  - BOOK\r\nTI  - Reefs\r\nAU  - 海洋, 研究所\r\nER  - \r\n",
+    );
+    let loaded = ibis_sources::load_file(&path).unwrap();
+    assert_eq!(
+        citation_fields(&loaded)[0]["author"],
+        json!([{"literal":"海洋, 研究所"}])
+    );
 }

@@ -378,3 +378,20 @@ fn bibtex_dates_keep_the_valid_prefix_without_writing_an_empty_date() {
         assert!(text.contains("Invented atlas"));
     }
 }
+
+#[test]
+fn withheld_title_and_name_are_item_losses() {
+    for format in ["bibtex", "csl-json", "csv", "ris"] {
+        let case = case(
+            format,
+            json!({"type":"book","title":"/home/ada/report.pdf","author":[{"given":"Ada","family":"~/notes"}]}),
+            Some("reef"),
+        );
+        let result = syntax::cite(&case.library, &case.request).unwrap();
+        assert_eq!(
+            result.losses.iter().filter(|loss| loss.item == Some(0)).count(),
+            2,
+            "{format}"
+        );
+    }
+}

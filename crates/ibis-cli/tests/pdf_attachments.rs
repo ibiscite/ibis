@@ -550,3 +550,22 @@ fn a_page_is_read_without_a_windows_package() {
     let text = answer["read"]["text"][0].as_str().unwrap_or_default();
     assert!(text.contains("brass lantern"), "{answer}");
 }
+
+#[test]
+fn pack_names_the_key_and_withheld_field() {
+    let library = Library::new();
+    std::fs::write(
+        library.root.join("refs.bib"),
+        "@book{reef,author={Fen, Ada},title={/Users/ada/secret.pdf},year={2001}}",
+    )
+    .unwrap();
+    let (status, stdout, stderr) = library.run(&["pack", "reef"]);
+    assert_eq!(status, 1, "{stdout}{stderr}");
+    assert!(
+        stdout.contains("References.bib")
+            && stderr.contains("reef")
+            && stderr.contains("title")
+            && !stderr.contains("secret"),
+        "{stdout}{stderr}"
+    );
+}

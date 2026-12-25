@@ -459,6 +459,35 @@ fn selection(snapshot: &Snapshot, style: &str, bibliography: bool) -> CitationRe
 }
 
 #[test]
+fn apa_keeps_prose_and_reports_withheld_fields() {
+    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let formatter = Formatter::new().unwrap();
+    let snapshot = library(&[
+        json!({"type":"book","title":"Why /etc/passwd is world-readable","author":[{"family":"Fen","given":"Ada"}],"issued":{"date-parts":[[2001]]}}),
+    ]);
+    let result = formatter.format(&snapshot, &selection(&snapshot, "apa", true)).unwrap();
+    assert!(result.text.contains("/etc/passwd"), "{}", result.text);
+    assert!(result.losses.is_empty());
+    let snapshot = library(&[
+        json!({"type":"book","title":"/home/ada/draft.pdf","author":[{"family":"Fen","given":"~/private"}],"issued":{"date-parts":[[2001]]}}),
+    ]);
+    for bibliography in [false, true] {
+        let result = formatter
+            .format(&snapshot, &selection(&snapshot, "apa", bibliography))
+            .unwrap();
+        for field in [LossField::Name, LossField::Title] {
+            assert!(
+                result
+                    .losses
+                    .iter()
+                    .any(|loss| loss.item == Some(0) && loss.field == field),
+                "{result:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn formatted_outputs_drop_entity_encoded_device_paths() {
     let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let formatter = Formatter::new().unwrap();

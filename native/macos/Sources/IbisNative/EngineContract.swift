@@ -1258,6 +1258,7 @@ enum CitationError: String, Codable, Hashable, Sendable {
     case ambiguousKey = "ambiguous-key"
     case conflictingKey = "conflicting-key"
     case invalidKey = "invalid-key"
+    case risName = "ris-name"
     case unsupportedOutput = "unsupported-output"
     case unsupportedTimestamp = "unsupported-timestamp"
     case invalidLocale = "invalid-locale"
