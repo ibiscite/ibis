@@ -229,6 +229,7 @@ enum PickerWord {
     case aiAppsWords
     case appTrayHelp
     case appTrayIdea
+    case appTrayOpen
     case appTrayProblem
     case appTraySettings
     case appTrayShortcuts
@@ -787,6 +788,19 @@ enum PickerWord {
     case shortcutsDescription
     case shortcutsUseDefault
     case verifyCommand
+    case welcomeBeforeWriting
+    case welcomeCommands
+    case welcomeEditors
+    case welcomeLanded
+    case welcomeLook
+    case welcomeMoreSources
+    case welcomeNotNow
+    case welcomePracticeLine
+    case welcomePracticeTitle
+    case welcomePress
+    case welcomeRealMac
+    case welcomeSkip
+    case welcomeType
     case previewActualSize
     case previewBack
     case previewChooseFile
@@ -1162,6 +1176,7 @@ enum PickerWords {
             .aiAppsWords: "وكلاء ذكاء اصطناعي ربط فصل إزالة إعداد يدوي agents MCP Claude Codex Cursor VS Code Copilot Gemini Antigravity Devin Windsurf LM Studio Zed Cline ChatGPT AI apps connect disconnect remove manual setup",
             .appTrayHelp: "المساعدة",
             .appTrayIdea: "اقترح فكرة…",
+            .appTrayOpen: "افتح Ibis",
             .appTrayProblem: "أبلغ عن مشكلة…",
             .appTraySettings: "الإعدادات…",
             .appTrayShortcuts: "اختصارات لوحة المفاتيح",
@@ -1720,6 +1735,19 @@ enum PickerWords {
             .shortcutsDescription: "انقر الاختصار، ثم اكتب اختصارًا جديدًا. يلغي Esc.",
             .shortcutsUseDefault: "استخدم الافتراضي",
             .verifyCommand: "تحقّق من الاستشهادات",
+            .welcomeBeforeWriting: "Before you write",
+            .welcomeCommands: "Find any command",
+            .welcomeEditors: "Word, LibreOffice and Obsidian",
+            .welcomeLanded: "That's all it takes",
+            .welcomeLook: "Look at the paper first",
+            .welcomeMoreSources: "More Sources",
+            .welcomeNotNow: "Not Now",
+            .welcomePracticeLine: "Practice here with a few famous papers. Your documents stay untouched.",
+            .welcomePracticeTitle: "Make your first citation",
+            .welcomePress: "Press",
+            .welcomeRealMac: "In your document, press your shortcut or open Ibis from the menu bar.",
+            .welcomeSkip: "Skip",
+            .welcomeType: "Type",
             .previewActualSize: "الحجم الفعلي",
             .previewBack: "رجوع",
             .previewChooseFile: "اختر ملف PDF…",
@@ -2031,6 +2059,7 @@ enum PickerWords {
             .aiAppsWords: "agents MCP Claude Codex Cursor VS Code Copilot Gemini Antigravity Devin Windsurf LM Studio Zed Cline ChatGPT AI apps connect disconnect remove manual setup",
             .appTrayHelp: "Help",
             .appTrayIdea: "Suggest an Idea…",
+            .appTrayOpen: "Open Ibis",
             .appTrayProblem: "Report a Problem…",
             .appTraySettings: "Settings…",
             .appTrayShortcuts: "Keyboard Shortcuts",
@@ -2589,6 +2618,19 @@ enum PickerWords {
             .shortcutsDescription: "Click the shortcut, then type a new one. Esc cancels.",
             .shortcutsUseDefault: "Use Default",
             .verifyCommand: "Check Citations",
+            .welcomeBeforeWriting: "Before you write",
+            .welcomeCommands: "Find any command",
+            .welcomeEditors: "Word, LibreOffice and Obsidian",
+            .welcomeLanded: "That's all it takes",
+            .welcomeLook: "Look at the paper first",
+            .welcomeMoreSources: "More Sources",
+            .welcomeNotNow: "Not Now",
+            .welcomePracticeLine: "Practice here with a few famous papers. Your documents stay untouched.",
+            .welcomePracticeTitle: "Make your first citation",
+            .welcomePress: "Press",
+            .welcomeRealMac: "In your document, press your shortcut or open Ibis from the menu bar.",
+            .welcomeSkip: "Skip",
+            .welcomeType: "Type",
             .previewActualSize: "Actual Size",
             .previewBack: "Back",
             .previewChooseFile: "Choose PDF…",
@@ -2900,6 +2942,7 @@ enum PickerWords {
             .aiAppsWords: "agentes MCP Claude Codex Cursor VS Code Copilot Gemini Antigravity Devin Windsurf LM Studio Zed Cline ChatGPT apps IA conectar desconectar quitar configuración manual",
             .appTrayHelp: "Ayuda",
             .appTrayIdea: "Sugerir una idea…",
+            .appTrayOpen: "Abrir Ibis",
             .appTrayProblem: "Informar de un problema…",
             .appTraySettings: "Ajustes…",
             .appTrayShortcuts: "Atajos de teclado",
@@ -3458,6 +3501,19 @@ enum PickerWords {
             .shortcutsDescription: "Haz clic en el atajo y pulsa la nueva combinación. Pulsa Esc para cancelar.",
             .shortcutsUseDefault: "Usar valor por omisión",
             .verifyCommand: "Comprobar citas",
+            .welcomeBeforeWriting: "Before you write",
+            .welcomeCommands: "Find any command",
+            .welcomeEditors: "Word, LibreOffice and Obsidian",
+            .welcomeLanded: "That's all it takes",
+            .welcomeLook: "Look at the paper first",
+            .welcomeMoreSources: "More Sources",
+            .welcomeNotNow: "Not Now",
+            .welcomePracticeLine: "Practice here with a few famous papers. Your documents stay untouched.",
+            .welcomePracticeTitle: "Make your first citation",
+            .welcomePress: "Press",
+            .welcomeRealMac: "In your document, press your shortcut or open Ibis from the menu bar.",
+            .welcomeSkip: "Skip",
+            .welcomeType: "Type",
             .previewActualSize: "Tamaño real",
             .previewBack: "Atrás",
             .previewChooseFile: "Elegir PDF…",
@@ -3769,6 +3825,7 @@ enum PickerWords {
             .aiAppsWords: "エージェント MCP Claude Codex Cursor VS Code Copilot Gemini Antigravity Devin Windsurf LM Studio Zed Cline ChatGPT AIアプリ 接続 切断 削除 手動設定",
             .appTrayHelp: "ヘルプ",
             .appTrayIdea: "アイデアを提案…",
+            .appTrayOpen: "Ibisを開く",
             .appTrayProblem: "問題を報告…",
             .appTraySettings: "設定…",
             .appTrayShortcuts: "キーボードショートカット",
@@ -4327,6 +4384,19 @@ enum PickerWords {
             .shortcutsDescription: "ショートカットをクリックして、新しいキーを入力します。Escキーでキャンセルできます。",
             .shortcutsUseDefault: "デフォルトを使用",
             .verifyCommand: "引用を確認",
+            .welcomeBeforeWriting: "Before you write",
+            .welcomeCommands: "Find any command",
+            .welcomeEditors: "Word, LibreOffice and Obsidian",
+            .welcomeLanded: "That's all it takes",
+            .welcomeLook: "Look at the paper first",
+            .welcomeMoreSources: "More Sources",
+            .welcomeNotNow: "Not Now",
+            .welcomePracticeLine: "Practice here with a few famous papers. Your documents stay untouched.",
+            .welcomePracticeTitle: "Make your first citation",
+            .welcomePress: "Press",
+            .welcomeRealMac: "In your document, press your shortcut or open Ibis from the menu bar.",
+            .welcomeSkip: "Skip",
+            .welcomeType: "Type",
             .previewActualSize: "実際のサイズ",
             .previewBack: "戻る",
             .previewChooseFile: "PDFを選択…",
@@ -4638,6 +4708,7 @@ enum PickerWords {
             .aiAppsWords: "代理 连接 断开 移除 手动设置 agents MCP Claude Codex Cursor VS Code Copilot Gemini Antigravity Devin Windsurf LM Studio Zed Cline ChatGPT AI apps connect disconnect remove manual setup",
             .appTrayHelp: "帮助",
             .appTrayIdea: "提出建议…",
+            .appTrayOpen: "打开 Ibis",
             .appTrayProblem: "报告问题…",
             .appTraySettings: "设置…",
             .appTrayShortcuts: "键盘快捷键",
@@ -5196,6 +5267,19 @@ enum PickerWords {
             .shortcutsDescription: "点按快捷键，然后输入新的快捷键。按 Esc 取消。",
             .shortcutsUseDefault: "使用默认",
             .verifyCommand: "检查引用",
+            .welcomeBeforeWriting: "Before you write",
+            .welcomeCommands: "Find any command",
+            .welcomeEditors: "Word, LibreOffice and Obsidian",
+            .welcomeLanded: "That's all it takes",
+            .welcomeLook: "Look at the paper first",
+            .welcomeMoreSources: "More Sources",
+            .welcomeNotNow: "Not Now",
+            .welcomePracticeLine: "Practice here with a few famous papers. Your documents stay untouched.",
+            .welcomePracticeTitle: "Make your first citation",
+            .welcomePress: "Press",
+            .welcomeRealMac: "In your document, press your shortcut or open Ibis from the menu bar.",
+            .welcomeSkip: "Skip",
+            .welcomeType: "Type",
             .previewActualSize: "实际大小",
             .previewBack: "后退",
             .previewChooseFile: "选择 PDF…",
