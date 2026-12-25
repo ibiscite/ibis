@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import XCTest
 @testable import IbisNative
 
@@ -423,6 +424,19 @@ final class HomeWindowTests: XCTestCase {
         store.applyReview(review)
         store.applyReview(review)
         try await eventually { store.receipt != nil && !store.busy }
+        let window = try XCTUnwrap(controller.window)
+        let find = try keyEvent("f", key: UInt16(kVK_ANSI_F), flags: .command, to: window)
+        XCTAssertTrue(window.performKeyEquivalent(with: find))
+        try await eventually { window.firstResponder is NSTextView }
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+        editor.insertText("fen", replacementRange: editor.selectedRange())
+        try await eventually { editor.undoManager?.canUndo == true }
+        let undo = try keyEvent("z", key: UInt16(kVK_ANSI_Z), flags: .command, to: window)
+        XCTAssertFalse(window.performKeyEquivalent(with: undo))
+        XCTAssertTrue(NSApp.sendAction(Selector(("undo:")), to: nil, from: nil))
+        XCTAssertEqual(editor.string, "")
+        XCTAssertFalse(store.busy)
+        XCTAssertNotNil(store.receipt)
         // Someone else changed the file, so Undo is refused. It stays, and works once the file is as Ibis left it.
         let corrected = try Data(contentsOf: library)
         try (corrected + Data("\n% A note by hand\n".utf8)).write(to: library)
