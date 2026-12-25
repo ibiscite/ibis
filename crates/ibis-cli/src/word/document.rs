@@ -773,8 +773,8 @@ fn store(
     let changed = if prefs.is_some() || !edits.is_empty() {
         match document.write(prefs.as_deref(), &edits) {
             Err(problem) if problem.tracking_off() => return Err(problem),
-            Err(_) if inserted.is_some() => return Err(Problem::ChangeUnconfirmed),
             Err(problem) if problem.refused() => return Err(problem),
+            Err(_) if inserted.is_some() => return Err(Problem::ChangeUnconfirmed),
             Err(problem) => return Err(stopped(document, snapshot, problem)),
             Ok(changed) => changed,
         }

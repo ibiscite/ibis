@@ -1564,6 +1564,24 @@ fn a_new_citation_is_no_repair_of_a_damaged_one() {
 }
 
 #[test]
+fn a_field_that_never_got_its_citation_stops_nothing() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request = numbered(&engine, &["vale2024", "fen2023"]);
+    let whole = answer(&engine, &request);
+    let mut left = field("left", 0, None);
+    left.code = " ADDIN ZOTERO_ITEM CSL_CITATION {} ".into();
+    left.text = "0/0/00 0:00:00 AM".into(); // What Word for Mac puts in it.
+    request.fields.insert(1, left);
+    assert_eq!(answer(&engine, &request).edits, whole.edits);
+    let mut new = field("new", 0, Some(FieldSet::Citation(vec![cite("fen2023", None)])));
+    new.code.clone_from(&request.fields[1].code);
+    request.fields.insert(2, new);
+    let cited = answer(&engine, &request);
+    assert!(cited.edits.iter().any(|edit| edit.id == "new"));
+    assert!(cited.edits.iter().all(|edit| edit.id != "left"));
+}
+
+#[test]
 fn a_held_citation_or_bibliography_is_named_and_left() {
     let (engine, _folder) = open(Some(LIBRARY));
     let mut request = numbered(&engine, &["vale2024", "fen2023"]);

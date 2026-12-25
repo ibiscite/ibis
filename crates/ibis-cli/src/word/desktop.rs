@@ -212,6 +212,8 @@ mod mac {
         selection: Option<(String, String, WordPlacement)>,
         /// The citations a restyle would move, and what their notes said.
         moving: Vec<(CitationPlace, String)>,
+        /// What Word itself put in the new field.
+        shown: String,
     }
 
     impl Word {
@@ -228,6 +230,7 @@ mod mac {
                 window: None,
                 selection: None,
                 moving: Vec::new(),
+                shown: String::new(),
             })
         }
     }
@@ -692,16 +695,20 @@ on run argv
         type text selection text arg1
       else if op is "insert-field" then
         set placed to my insertField(d, arg1, arg2)
+        set AppleScript's text item delimiters to "."
+        set j to (text 2 thru -1 of (text item 1 of placed)) as integer
         if arg2 is "1" then
+          set shown to content of result range of field 1 of text object of footnote j of d
           -- Word leaves the cursor before the number, and writing goes on behind it.
           try
-            set AppleScript's text item delimiters to "."
-            set j to (text 2 thru -1 of (text item 1 of placed)) as integer
             set q to end of content of note reference of footnote j of d
             select (create range d start q end q)
           end try
+        else
+          set shown to content of result range of field j of d
         end if
-        return placed
+        if shown is missing value then set shown to ""
+        return placed & (ASCII character 31) & shown
       end if
     end repeat
     error number -1728
@@ -918,14 +925,16 @@ end moveToText"#;
     // its place, or that someone wrote in meanwhile, stays.
     const REMOVE: &str = r#"
 on run argv
-  set {docName, which, code, expectedPath} to argv
+  set {docName, which, code, expectedPath, untouched} to argv
   tell application "Microsoft Word"
     set d to document docName
     my checkBoundDocument(d, expectedPath)
     if which starts with "b" then
       set i to (text 2 thru -1 of which) as integer
       if i > (count of fields of d) then return
-      if content of field code of field i of d is code then delete field i of d
+      set shown to content of result range of field i of d
+      if shown is missing value then set shown to ""
+      if content of field code of field i of d is code and shown is untouched then delete field i of d
     else
       set AppleScript's text item delimiters to "."
       set j to (text 2 thru -1 of (text item 1 of which)) as integer
@@ -937,7 +946,7 @@ on run argv
       set shown to content of result range of field 1 of holder
       if noteText is missing value then set noteText to ""
       if shown is missing value then set shown to ""
-      if noteText is shown then delete footnote j of d
+      if noteText is shown and shown is untouched then delete footnote j of d
     end if
   end tell
 end run"#;
@@ -1263,7 +1272,7 @@ on applyFields(d, argv)
                 .collect::<Vec<_>>();
             let mut args = vec![name, self.expected_path.as_str(), window, start.as_str(), end.as_str()];
             args.extend(arguments.iter().map(String::as_str));
-            osascript(
+            let placed = osascript(
                 &format!("{BOUND_DOCUMENT}{PLACEHOLDER}{INSERT_FIELD}"),
                 &args,
                 ScriptKind::Change,
@@ -1271,7 +1280,10 @@ on applyFields(d, argv)
             .map_err(|problem| match problem {
                 Problem::Word(_) => Problem::ChangeUnconfirmed,
                 problem => problem,
-            })
+            })?;
+            let (id, shown) = placed.split_once('\u{1f}').ok_or(Problem::ChangeUnconfirmed)?;
+            self.shown = shown.to_owned();
+            Ok(id.to_owned())
         }
 
         fn remove(&mut self, id: &str, code: &str) -> Result<(), Problem> {
@@ -1279,7 +1291,7 @@ on applyFields(d, argv)
             self.untracked(|word| {
                 osascript(
                     &format!("{BOUND_DOCUMENT}{REMOVE}"),
-                    &[&name, id, code, &word.expected_path],
+                    &[&name, id, code, &word.expected_path, &word.shown],
                     ScriptKind::Change,
                 )
                 .map(drop)
@@ -1289,7 +1301,7 @@ on applyFields(d, argv)
         fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<Vec<String>, Problem> {
             use std::fmt::Write as _;
 
-            self.check_foreground()?;
+            // The place is taken: the person may go to another app meanwhile.
             let name = self.name.as_deref().ok_or(Problem::NoDocument)?;
             let window = self.window.as_deref().ok_or(Problem::NoDocument)?;
             let pieces = prefs.unwrap_or_default();
