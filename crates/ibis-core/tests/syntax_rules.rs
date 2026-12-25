@@ -231,3 +231,20 @@ fn typst_prefix_escapes_heading_and_list_markers() {
         assert_eq!(typst_prefix(prefix), format!("{escaped} @synthetic2024"));
     }
 }
+
+#[test]
+fn latex_labels_page_lists() {
+    for (value, label) in [
+        ("12 & 15", "pp."),
+        ("12 and 15", "pp."),
+        ("12 & n. 3", "p."),
+        ("12 and note 4", "p."),
+        ("12 recto", "p."),
+        ("12 n. 3", "p."),
+        ("12 sand 15", "p."),
+        ("12 and", "p."),
+    ] {
+        let rendered = text(CITE, &[pages("a", value)]);
+        assert!(rendered.contains(&format!("[{label}~")), "{rendered}");
+    }
+}

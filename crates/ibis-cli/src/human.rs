@@ -276,6 +276,11 @@ pub(super) fn share_report(
     .into_iter()
     .filter(|(_, places)| !places.is_empty())
     .map(|(id, places)| cli(id, &[("keys", &named(places))]))
+    .chain(share.losses.iter().filter_map(|loss| {
+        let what = cli(&catalogue::id("loss", loss.field), &[]);
+        let reference = field(keys.get(loss.item?)?);
+        Some(cli("pack-withheld", &[("what", &what), ("reference", &reference)]))
+    }))
     .collect();
     (lines.join("\n"), notes)
 }

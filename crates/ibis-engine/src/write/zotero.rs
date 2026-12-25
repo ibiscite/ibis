@@ -1116,7 +1116,12 @@ impl Client {
         let mut items = HashMap::new();
         for batch in keys.chunks(50) {
             super::cancelled(cancel)?;
-            let path = format!("{}/items?itemKey={}&limit=50", self.prefix(library), batch.join(","));
+            // Without `top` the Zotero app adds each item's PDFs, notes and highlights.
+            let path = format!(
+                "{}/items/top?itemKey={}&limit=50",
+                self.prefix(library),
+                batch.join(",")
+            );
             let page: Vec<Value> = read_json(self.get(&path)?)?;
             for item in page {
                 let key = item["key"]
@@ -1427,6 +1432,10 @@ pub(super) fn valid_key(key: &str) -> bool {
 }
 
 pub(super) fn key() -> Result<String, WriteError> {
+    #[cfg(test)]
+    if let Some(key) = tests::next_key() {
+        return Ok(key);
+    }
     let mut bytes = [0; 8];
     getrandom::fill(&mut bytes).map_err(|_| WriteProblem::NotSaved)?;
     Ok(bytes
@@ -1447,8 +1456,12 @@ pub(crate) fn allow_in_zotero(allowed: bool) -> bool {
 }
 
 #[cfg(test)]
+mod app;
+
+#[cfg(test)]
 pub(super) mod tests {
     use super::*;
+    use crate::service::sources::zotero_fixture::app::assert_known;
     use std::{cell::RefCell, io::Read};
 
     pub(in crate::write) struct Request {
@@ -1543,9 +1556,24 @@ pub(super) mod tests {
         }
     }
 
+    /// Ask the Zotero at `root` from now on. New keys count up, so each run
+    /// sends the same.
+    pub(super) fn real(root: &str) {
+        REAL.set(Some((root.to_owned(), 0)));
+        SERVED.set(true);
+    }
+
+    pub(super) fn next_key() -> Option<String> {
+        REAL.with_borrow_mut(|real| {
+            let (_, drawn) = real.as_mut()?;
+            *drawn += 1;
+            Some(format!("NVENTED{}", char::from(ALPHABET[*drawn])))
+        })
+    }
+
     pub(super) fn served(route: &Route) -> Option<Client> {
         SERVED.get().then(|| Client {
-            root: ROOT.into(),
+            root: REAL.with_borrow(|real| real.as_ref().map_or(ROOT, |real| &real.0).to_owned()),
             route: route.clone(),
             key: "a".repeat(32),
         })
@@ -1556,6 +1584,7 @@ pub(super) mod tests {
     type Script = Box<dyn FnMut(&Request) -> Reply>;
     thread_local! {
         static SCRIPT: RefCell<Option<Script>>=const {RefCell::new(None)};
+        static REAL: RefCell<Option<(String, usize)>> = const { RefCell::new(None) };
         static REMAINING: std::cell::Cell<usize>=const {std::cell::Cell::new(0)};
         static SERVED: std::cell::Cell<bool>=const {std::cell::Cell::new(false)};
         static ALLOWED: std::cell::Cell<bool>=const {std::cell::Cell::new(true)};
@@ -1576,30 +1605,10 @@ pub(super) mod tests {
         SERVED.get()
     }
 
-    /// What the Zotero app answers, from `server_localAPI.js` of 10.0.11, as
-    /// far as Ibis asks for it. zotero.org answers more, such as `items/new`.
-    fn offered(line: &str) -> bool {
-        let (method, target) = line.split_once(' ').unwrap();
-        let path = target.split('?').next().unwrap().strip_prefix("/api/").unwrap();
-        let parts: Vec<&str> = path.split('/').collect();
-        match (method, parts.as_slice()) {
-            ("GET", ["" | "itemTypeFields" | "itemTypeCreatorTypes"])
-            | ("POST", ["local", "authorize"] | ["local", "uploads", _]) => true,
-            (_, ["users" | "groups", _, rest @ ..]) => match rest {
-                ["items" | "collections"] => matches!(method, "GET" | "POST" | "DELETE"),
-                ["items" | "collections", "top"] => method == "GET",
-                ["items" | "collections", key] if valid_key(key) => {
-                    matches!(method, "GET" | "PATCH" | "PUT" | "DELETE")
-                }
-                ["items", key, "children"] | ["collections", key, "items"] if valid_key(key) => method == "GET",
-                ["items", key, "file"] if valid_key(key) => matches!(method, "GET" | "POST" | "PATCH"),
-                _ => false,
-            },
-            _ => false,
+    pub(super) fn respond(req: ureq::http::Request<ureq::SendBody>, next: ureq::middleware::MiddlewareNext) -> Reply {
+        if REAL.with_borrow(Option::is_some) {
+            return next.handle(req);
         }
-    }
-
-    pub(super) fn respond(req: ureq::http::Request<ureq::SendBody>, _: ureq::middleware::MiddlewareNext) -> Reply {
         let (parts, body) = req.into_parts();
         let mut data = vec![];
         body.into_reader().read_to_end(&mut data).unwrap();
@@ -1612,11 +1621,7 @@ pub(super) mod tests {
                 .collect(),
             body: data,
         };
-        assert!(
-            offered(&request.line),
-            "the Zotero app does not answer {}",
-            request.line
-        );
+        assert_known(&request.line);
         SCRIPT.with_borrow_mut(|script| script.as_mut().expect("unscripted Zotero request")(&request))
     }
 
@@ -1633,9 +1638,9 @@ pub(super) mod tests {
         let (client, done) = zotero(5, |step, _, _| {
             let (path, body) = match step {
                 0 | 2 => ("items?format=versions&limit=1", json!({})),
-                1 => ("items?itemKey=ABCD2345&limit=50", json!([])),
+                1 => ("items/top?itemKey=ABCD2345&limit=50", json!([])),
                 3 => (
-                    "items?itemKey=ABCD2345&limit=50",
+                    "items/top?itemKey=ABCD2345&limit=50",
                     json!([{"key":"ABCD2345","version":3,"data":{"collections":[]}}]),
                 ),
                 _ => (
@@ -1763,7 +1768,7 @@ pub(super) mod tests {
                         json!({}),
                     ),
                     1 | 4 | 7 | 10 => (
-                        format!("GET {path}/items?itemKey=ABCD2345,EFGH6789&limit=50"),
+                        format!("GET {path}/items/top?itemKey=ABCD2345,EFGH6789&limit=50"),
                         "200 OK",
                         4,
                         previous,
@@ -1821,7 +1826,7 @@ pub(super) mod tests {
                             page[1]["data"]["collections"] = json!([collection]);
                         }
                         (
-                            format!("GET {path}/items?itemKey=ABCD2345,EFGH6789&limit=50"),
+                            format!("GET {path}/items/top?itemKey=ABCD2345,EFGH6789&limit=50"),
                             "200 OK",
                             6,
                             page,

@@ -55,8 +55,24 @@ right, once any `scripts/dev.sh` command has run in the checkout. GitHub runs
 every test.
 `scripts/dev.sh check tests -E 'test(NAME)'` runs one test
 and stops it if it hangs, which `cargo test` never does. Don't name a crate
-with `-p`: Cargo then builds every outside package again. Use invented data. The `release`
-mode runs the Zotero Quick Copy comparison before every release.
+with `-p`: Cargo then builds every outside package again. Use invented data.
+
+Tests ask stand-ins, not real apps. A stand-in may say only what the real one has said,
+and `scripts/dev.sh check real` asks the real one again: every release runs it, no pull
+request does.
+
+| Real thing | In the tests | Asked again by |
+| --- | --- | --- |
+| Zotero | `fixtures/zotero/app.json`, its recorded answers; a question it never answered fails | `check real`, on Linux in about a minute |
+| Lookup services | invented replies | `check real`, one well-known work from each |
+| Zotero's Quick Copy | `fixtures/zotero/quick-copy` | `check release` |
+| Word, LibreOffice, LaTeX | an object model, real Writer, sample files | the paper test, `native/*/paper-test.py` |
+
+To ask Zotero something new, add it to the journey in
+`crates/ibis-engine/src/write/zotero/app.rs` and run `scripts/dev.sh check real --record`.
+A whole paper test that passes marks its commit; `python3 scripts/tried.py` lists what
+changed since. Run the ones that are behind before a test build.
+
 For speed and long lists, `scripts/dev.sh library 10000` writes the same invented
 10,000 references on every machine. Try 100,000 too.
 A new way to save gets a test in `crates/ibis-cli/tests/stopped`, which stops it at
