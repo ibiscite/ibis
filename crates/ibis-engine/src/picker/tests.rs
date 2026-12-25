@@ -5444,6 +5444,41 @@ fn down_moves_on_the_screen_it_was_pressed_on() {
     assert_eq!(state.citation[0].details.locator.as_ref().unwrap().value, "23");
 }
 
+/// The library is read again while a page is typed, and one of the answers misses the chosen row.
+#[test]
+fn a_choice_missing_from_one_answer_comes_back_with_its_row() {
+    let book = |id: &str, title: &str, who: &str, year: i32| json!({"id":id, "title":title, "type":"book", "author":[{"family":who}], "issued":{"date-parts":[[year]]}});
+    let books = [
+        book("atlas", "Quartzite atlas", "Taylor", 2026),
+        book("census", "A quartz census", "Vale", 2020),
+    ];
+    for rest in [&["quar, p. 23"][..], &["quar,", "quar, p", "quar, p. 2", "quar, p. 23"]] {
+        let (dir, engine) = library(books.to_vec());
+        let path = dir.path().join("invented.csljson");
+        let mut picker = session(&engine, "apa");
+        let shown = typed(&mut picker, &engine, "quar");
+        assert_eq!(selected(&shown), "Quartzite atlas");
+        let down = json!({"intent":"move","step":1,"shown":shown.revision});
+        let moved = act(&mut picker, &engine, down);
+        assert_eq!(selected(&moved), "A quartz census");
+        for held in [&books[..1], &books[..]] {
+            std::fs::write(&path, serde_json::to_vec(held).unwrap()).unwrap();
+            engine.open_file_id(&path, &Cancellation::default()).unwrap();
+            picker.refresh(&engine);
+        }
+        assert_eq!(selected(&picker.state(&engine)), "A quartz census");
+        for query in rest {
+            assert_eq!(selected(&typed(&mut picker, &engine, query)), "A quartz census", "{query}");
+        }
+        let state = picker.state(&engine);
+        let enter = json!({"intent":"enter","shown":state.revision,"run_action":true});
+        let sent = act(&mut picker, &engine, enter);
+        assert!(sent.deliver.is_some());
+        assert_eq!(sent.citation[0].row.title, "A quartz census");
+        assert_eq!(sent.citation[0].details.locator.as_ref().unwrap().value, "23");
+    }
+}
+
 #[test]
 fn two_arrows_on_one_screen_move_twice() {
     let (_dir, engine) = keepers();
