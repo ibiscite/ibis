@@ -71,6 +71,7 @@ struct NativeTextField: NSViewRepresentable {
 
     func updateNSView(_ field: NSTextField, context: Context) {
         context.coordinator.parent = self
+        if field.isEnabled != context.environment.isEnabled { field.isEnabled = context.environment.isEnabled }
         if field.font != font { field.font = font }
         if style == .launcher {
             let size: NSControl.ControlSize = switch context.environment.controlSize {

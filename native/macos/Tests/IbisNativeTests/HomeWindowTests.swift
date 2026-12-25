@@ -55,6 +55,15 @@ final class HomeWindowTests: XCTestCase {
         try await eventually { !store.busy && store.library?.selected?.title == title }
         let row = try XCTUnwrap(store.library?.selected)
 
+        store.setLibraryFilter(\.query, to: "marsh")
+        try await eventually { store.library?.query.query == "marsh" && !store.libraryLoading }
+        store.openReferencePane(row.item)
+        try await eventually { store.library?.selected?.item == row.item }
+        XCTAssertEqual(store.libraryPane, .reference)
+        store.toggleReferencePane()
+        XCTAssertNil(store.libraryPane)
+        XCTAssertEqual(store.chosen, [row.item])
+
         let manuscript = fixture.root.appendingPathComponent("Invented marsh.md")
         try Data("An invented note.\n".utf8).write(to: manuscript)
         XCTAssertTrue(store.open(manuscript))
@@ -64,6 +73,7 @@ final class HomeWindowTests: XCTestCase {
         store.select(.library)
         store.refresh()
         try await eventually { !store.libraryLoading && store.library?.selected?.item == row.item }
+        XCTAssertEqual(store.libraryFilters.query, "marsh")
         XCTAssertEqual(store.librarySelection, row.item)
     }
 
@@ -213,7 +223,9 @@ final class HomeWindowTests: XCTestCase {
         let controller = HomeWindow(store: store, additions: nil, closed: {})
         controller.showWindow(nil)
         defer { controller.close() }
-        try await eventually { store.model != nil }
+        try await eventually { store.model != nil && store.librarySearch != nil }
+        let window = try XCTUnwrap(controller.window)
+        let items = try XCTUnwrap(window.toolbar?.items.map(\.itemIdentifier))
 
         store.open(manuscript)
         try await eventually(details: "Opening should check the document and render its bibliography.",
@@ -222,7 +234,8 @@ final class HomeWindowTests: XCTestCase {
                                   .reviewBibliography(items: store.shownItems, style: nil)])
         XCTAssertEqual(store.sidebarDocuments.first, manuscript)
         XCTAssertEqual(remembered, [manuscript])
-        try await eventually { controller.window?.title == manuscript.lastPathComponent }
+        try await eventually { window.title == manuscript.lastPathComponent && store.librarySearch?.isEnabled == false }
+        XCTAssertEqual(window.toolbar?.items.map(\.itemIdentifier), items)
 
         requests.removeAll()
         store.shareShown()
@@ -429,12 +442,20 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertTrue(window.performKeyEquivalent(with: find))
         try await eventually { window.firstResponder is NSTextView }
         let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+        XCTAssertTrue(store.librarySearch?.hasFocus == true)
         editor.insertText("fen", replacementRange: editor.selectedRange())
-        try await eventually { editor.undoManager?.canUndo == true }
+        try await eventually { store.libraryFilters.query == "fen" && editor.undoManager?.canUndo == true }
         let undo = try keyEvent("z", key: UInt16(kVK_ANSI_Z), flags: .command, to: window)
         XCTAssertFalse(window.performKeyEquivalent(with: undo))
         XCTAssertTrue(NSApp.sendAction(Selector(("undo:")), to: nil, from: nil))
         XCTAssertEqual(editor.string, "")
+        editor.insertText("fen", replacementRange: editor.selectedRange())
+        let escape = try keyEvent("\u{1b}", key: UInt16(kVK_Escape), flags: [], to: window)
+        window.sendEvent(escape)
+        try await eventually { store.libraryFilters.query.isEmpty && editor.string.isEmpty }
+        XCTAssertTrue(store.librarySearch?.hasFocus == true)
+        window.sendEvent(escape)
+        try await eventually { store.librarySearch?.hasFocus == false }
         XCTAssertFalse(store.busy)
         XCTAssertNotNil(store.receipt)
         // Someone else changed the file, so Undo is refused. It stays, and works once the file is as Ibis left it.

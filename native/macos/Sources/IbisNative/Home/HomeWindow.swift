@@ -40,6 +40,11 @@ final class HomeWindow: NSWindowController, NSWindowDelegate {
     private func adopt(_ window: HomeKeyWindow) {
         window.pasteIntake = { [weak self] in self?.store.pasteIntake() == true }
         window.selectSection = { [weak self] in self?.store.select(index: $0) == true }
+        window.findReferences = { [weak store] in
+            guard let store, store.section == .library, let field = store.librarySearch else { return false }
+            field.focus()
+            return field.hasFocus
+        }
         window.delegate = self
         store.window = window
     }
@@ -89,6 +94,7 @@ final class HomeWindow: NSWindowController, NSWindowDelegate {
 
 @MainActor
 private final class HomeKeyWindow: NSWindow {
+    var findReferences: (() -> Bool)?
     var pasteIntake: (() -> Bool)?
     var selectSection: ((Int) -> Bool)?
 
@@ -98,6 +104,7 @@ private final class HomeKeyWindow: NSWindow {
            let key = event.charactersIgnoringModifiers {
             // Leave Undo to the Edit menu while typing, ahead of SwiftUI's receipt shortcut.
             if key == "z", firstResponder is NSTextView { return false }
+            if key == "f", findReferences?() == true { return true }
             if key == "v", !(firstResponder is NSTextView), pasteIntake?() == true { return true }
             if let section = Int(key), selectSection?(section - 1) == true { return true }
         }
@@ -125,6 +132,7 @@ private struct HomeStyleChoice: View {
 /// toolbar. The window title names what is shown, once; the subtitle says
 /// how it stands.
 private struct HomeRoot: View {
+    @State private var addingRecord = false
     @ObservedObject var store: HomeStore
 
     var body: some View {
@@ -139,6 +147,9 @@ private struct HomeRoot: View {
                 .navigationSubtitle(subtitle)
         }
         .toolbar { toolbar }
+        .sheet(isPresented: $addingRecord) {
+            if let library = store.library { RecordFields(store: store, cancel: library.words.cancel) }
+        }
     }
 
     private var title: String {
@@ -156,14 +167,46 @@ private struct HomeRoot: View {
 
     private var document: HomeDocument? { store.section == .thisDocument ? store.document : nil }
 
-    /// The same six items on every page from the first moment, and only their state changes. Items that come and go
+    /// The same items on every page from the first moment, and only their state changes. Items that come and go
     /// while the window is on screen can send AppKit's layout round in circles until it stops Ibis.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         let words = store.model?.words
+        // A bridged searchable field has no independent disabled state in Documents.
+        ToolbarItem(placement: .principal) {
+            NativeTextField(text: store.libraryFilters.query, placeholder: PickerWords.text(.search),
+                            style: .search, register: { store.librarySearch = $0 }, command: { selector in
+                guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
+                if store.libraryFilters.query.isEmpty { store.window?.makeFirstResponder(nil) }
+                else { store.setLibraryFilter(\.query, to: "") }
+                return true
+            }, change: { query in
+                if store.section == .library, query != store.libraryFilters.query {
+                    store.setLibraryFilter(\.query, to: query)
+                }
+            })
+            .frame(minWidth: 110, idealWidth: 180, maxWidth: 250)
+            .disabled(store.section != .library)
+        }
+        .visibilityPriority(.high)
+        ToolbarItem(placement: .primaryAction) {
+            Menu {
+                if let library = store.library, let words {
+                    Button(library.words.add) { addingRecord = true }.disabled(!library.canAdd)
+                    Button(words.startReferences) { store.startReferences?(NSApp.keyWindow) }
+                    Button(words.pasteToAdd) { store.openAddReference() }.disabled(!library.canAdd)
+                    Button(library.words.importFiles, action: store.chooseLibraryFiles).disabled(!library.canAdd)
+                }
+            } label: {
+                Label(PickerWords.text(.verifyAdd), systemImage: "plus")
+            }
+            .help(PickerWords.text(.verifyAdd))
+            .disabled(store.section != .library || store.library == nil || store.busy
+                      || store.libraryLoading || store.libraryReadError != nil)
+        }
         ToolbarItem(placement: .primaryAction) {
             HomeStyleChoice(store: store).disabled(store.busy || words == nil || store.shownItems.isEmpty)
         }
-        // The style stands in its own glass; the actions on the shown list share one.
+        // Keep Add and the style apart from actions on the shown list.
         ToolbarSpacer(.fixed, placement: .primaryAction)
         ToolbarItemGroup(placement: .primaryAction) {
             let check = document?.checkAction

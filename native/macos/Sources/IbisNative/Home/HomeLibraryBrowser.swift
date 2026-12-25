@@ -5,30 +5,33 @@ import SwiftUI
 struct HomeLibraryBrowser: View {
     @ObservedObject var store: HomeStore
     let homeWords: HomeWords
-    @State private var addingRecord = false
     @State private var removal: HomeLibraryRow?
-    @FocusState private var searching: Bool
+    @FocusState private var listFocused: Bool
 
     var body: some View {
         if let library = store.library {
-            GeometryReader { geometry in
-                let wide = geometry.size.width >= 680
-                VStack(spacing: 0) {
-                    notices
-                    HStack(spacing: 0) {
-                        if wide || store.libraryPane == nil {
-                            browser(library)
-                        }
-                        if store.libraryPane != nil {
-                            if wide { Divider() }
-                            pane(library, narrow: !wide)
-                                .frame(width: wide ? max(290, geometry.size.width * 0.38) : nil)
-                        }
+            VStack(spacing: 0) {
+                notices
+                browser(library)
+            }
+            .inspector(isPresented: Binding(
+                get: { store.libraryPane != nil },
+                set: { if !$0 { store.libraryPane = nil } }
+            )) {
+                Group {
+                    if store.libraryPane == .check {
+                        HomeCheckResults(store: store, words: homeWords)
+                    } else if let row = library.selected, row.item == store.librarySelection || store.libraryLoading {
+                        // The last reference's details stay until the next one's are here; their actions wait.
+                        details(row, library).id(row.item)
+                    } else if store.libraryLoading {
+                        ProgressView()
                     }
                 }
+                .inspectorColumnWidth(min: 280, ideal: 330)
             }
-            .sheet(isPresented: $addingRecord) {
-                RecordFields(store: store, cancel: library.words.cancel)
+            .onChange(of: store.libraryPane) { _, pane in
+                if pane == nil, store.librarySearch?.hasFocus != true { listFocused = true }
             }
             .confirmationDialog(PickerWords.text(.aiRemove), isPresented: Binding(
                 get: { removal != nil }, set: { if !$0 { removal = nil } }
@@ -76,16 +79,6 @@ struct HomeLibraryBrowser: View {
     private func browser(_ library: HomeLibraryView) -> some View {
         let words = library.words
         return VStack(spacing: DesignTokens.gapRelated) {
-            TextField(words.search, text: filter(\.query))
-                .textFieldStyle(.roundedBorder)
-                .focused($searching)
-                .background {
-                    Button(words.search) { searching = true }
-                        .keyboardShortcut("f", modifiers: .command)
-                        .opacity(0)
-                        .accessibilityHidden(true)
-                }
-                .padding([.top, .horizontal])
             HStack {
                 Picker(words.show, selection: filter(\.list)) {
                     Text(words.all).tag(nil as HomeLibraryListId?)
@@ -94,15 +87,13 @@ struct HomeLibraryBrowser: View {
                     }
                 }
                 .pickerStyle(.menu)
-                .fixedSize()
                 filters(library)
                 Spacer()
                 if let keepAll = library.keepAll {
                     Button(PickerWords.text(.aiKeepAll)) { store.aiAdditions?.review(keepAll) }
                 }
-                additions(library)
             }
-            .padding(.horizontal)
+            .padding([.top, .horizontal])
             if let note = library.note {
                 Text(note).foregroundStyle(supportingInk)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -151,6 +142,7 @@ struct HomeLibraryBrowser: View {
                 }
             }
         }
+        .focused($listFocused)
         .contextMenu(forSelectionType: ItemRef.self) { items in
             HomeReferenceActions(store: store, library: library, items: items.sorted { $0.key < $1.key })
         } primaryAction: { items in
@@ -158,26 +150,16 @@ struct HomeLibraryBrowser: View {
         }
     }
 
-    private func additions(_ library: HomeLibraryView) -> some View {
-        let words = library.words
-        return Menu {
-            Button(words.add) { addingRecord = true }
-                .disabled(!library.canAdd)
-            Button(homeWords.startReferences) { store.startReferences?(NSApp.keyWindow) }
-            Button(homeWords.pasteToAdd) { store.openAddReference() }
-                .disabled(!library.canAdd)
-            Button(words.importFiles, action: store.chooseLibraryFiles)
-                .disabled(!library.canAdd)
-        } label: {
-            Label(words.addMenu, systemImage: "plus")
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .disabled(store.busy || store.libraryLoading || store.libraryReadError != nil)
-    }
-
     private func filters(_ library: HomeLibraryView) -> some View {
         let words = library.words
+        let active = store.libraryFilters
+        let names = [
+            library.sources.first { $0.id == active.source }?.name,
+            active.year,
+            active.pdf.map { $0 == .with ? words.withPdf : words.withoutPdf },
+            library.sorts.first { $0.sort == active.sort }?.title
+        ].compactMap { $0 }
+        let label = ([words.filter] + names).joined(separator: " · ")
         return Menu {
             if library.sources.count > 1 {
                 Picker(words.source, selection: filter(\.source)) {
@@ -203,10 +185,11 @@ struct HomeLibraryBrowser: View {
                 }
             }
         } label: {
-            Label(words.filter, systemImage: "line.3.horizontal.decrease")
+            Label(names.isEmpty ? words.filter : names.joined(separator: " · "), systemImage: "line.3.horizontal.decrease")
         }
         .menuStyle(.borderlessButton)
-        .fixedSize()
+        .accessibilityLabel(label)
+        .help(label)
     }
 
     private func filter<Value>(_ key: WritableKeyPath<HomeStore.LibraryFilters, Value>) -> Binding<Value> {
@@ -214,32 +197,24 @@ struct HomeLibraryBrowser: View {
                 set: { store.setLibraryFilter(key, to: $0) })
     }
 
-    @ViewBuilder private func pane(_ library: HomeLibraryView, narrow: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                if narrow {
-                    Button(library.words.back, systemImage: "chevron.left") { store.libraryPane = nil }
-                } else {
-                    Spacer()
-                    Button(PickerWords.text(.dismissSuggestion), systemImage: "xmark") { store.libraryPane = nil }
-                        .labelStyle(.iconOnly)
-                }
-            }
-            .buttonStyle(.borderless)
-            .padding([.top, .horizontal])
-            if store.libraryPane == .check {
-                HomeCheckResults(store: store, words: homeWords)
-            } else if let row = library.selected, row.item == store.librarySelection {
-                details(row, library)
-            } else {
-                Spacer(minLength: 0)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
     private func details(_ row: HomeLibraryRow, _ library: HomeLibraryView) -> some View {
         Form {
+            Section {
+                VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
+                    Text(row.title).font(.title3)
+                    Text([row.author, row.year].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .foregroundStyle(.secondary)
+                }
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                let actions = HomeReferenceActions(store: store, library: library, items: [row.item], inspected: row)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: DesignTokens.gapTight) { actions }
+                    VStack(alignment: .leading) { actions }
+                }
+                .buttonStyle(.bordered)
+                .disabled(store.busy || store.libraryLoading || store.libraryReadError != nil)
+            }
             Section {
                 ForEach(Array(row.details.enumerated()), id: \.offset) { _, property in
                     LabeledContent(property.label) {
@@ -251,12 +226,6 @@ struct HomeLibraryBrowser: View {
                     }
                 }
             }
-            Section {
-                HomeReferenceActions(store: store, library: library, items: [row.item])
-                // The reference is changed where it is kept.
-                if let edit = row.edit { HomeActionButton(store: store, action: edit) }
-            }
-            .disabled(store.busy || store.libraryLoading || store.libraryReadError != nil)
         }
         .formStyle(.grouped)
     }
@@ -268,19 +237,41 @@ private struct HomeReferenceActions: View {
     let library: HomeLibraryView
     let items: [ItemRef]
 
+    var inspected: HomeLibraryRow?
+
     var body: some View {
-        let words = library.words
         if !items.isEmpty {
-            Button(words.cite) { store.copy(items, app: store.listApp) }
-            if items.count == 1, let row = store.libraryRows.first(where: { $0.item == items[0] }) {
-                if row.canOpen { Button(words.open) { store.openReference(row.item) } }
-                if row.hasPdf { Button(PickerWords.text(.previewOpen)) { store.openPreview?(row.item) } }
-                if row.canAttach { Button(words.attachPdf) { store.attachPdf(to: row) } }
+            let row = inspected ?? (items.count == 1 ? store.libraryRows.first { $0.item == items[0] } : nil)
+            Button(library.words.cite) { store.copy(items, app: store.listApp) }
+            if let row, row.hasPdf {
+                Button(PickerWords.text(.previewOpen)) { store.openPreview?(row.item) }
             }
-            Menu(words.export) {
-                HomeExportOptions(choices: store.model?.exports ?? []) { store.exportReferences(items, choice: $0) }
+            if inspected != nil {
+                Menu {
+                    more(row)
+                } label: {
+                    Label(PickerWords.text(.actionsTitle), systemImage: "ellipsis.circle")
+                }
+                .labelStyle(.iconOnly)
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help(PickerWords.text(.actionsTitle))
+            } else {
+                more(row)
             }
         }
+    }
+
+    @ViewBuilder private func more(_ row: HomeLibraryRow?) -> some View {
+        let words = library.words
+        if let row {
+            if row.canOpen { Button(words.open) { store.openReference(row.item) } }
+            if row.canAttach { Button(words.attachPdf) { store.attachPdf(to: row) } }
+        }
+        Menu(words.export) {
+            HomeExportOptions(choices: store.model?.exports ?? []) { store.exportReferences(items, choice: $0) }
+        }
+        if let edit = inspected?.edit { HomeActionButton(store: store, action: edit) }
     }
 }
 
