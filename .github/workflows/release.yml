@@ -257,7 +257,8 @@ jobs:
     name: Sign the Sparkle feed
     needs: [prepare, sign-mac]
     if: needs.sign-mac.outputs.signed == 'true'
-    runs-on: xcode-27
+    # It signs a file and builds nothing, so it need not wait for the scarce Mac with the newest Xcode.
+    runs-on: macos-26
     timeout-minutes: 30
     environment: nightly
     outputs:
