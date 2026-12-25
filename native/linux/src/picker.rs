@@ -695,6 +695,7 @@ mod tests {
     fn large_results_fit_four_whole_rows() {
         adw::init().unwrap();
         let app = adw::Application::builder()
+            .application_id("org.ibiscite.Test.PickerRows")
             .flags(gio::ApplicationFlags::NON_UNIQUE)
             .build();
         app.register(gio::Cancellable::NONE).unwrap();
