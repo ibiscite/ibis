@@ -128,6 +128,7 @@ final class PickerTests: XCTestCase {
         let cases: [(String, WordInsertion, DeliveryEffect, Int)] = [
             (word, .written(changed: 0, edited: 0), .wordInserted, 0),
             (word, .refused(reason: .zotero), .writeFailed, 0),
+            (word, .trackingOff, .unknown(uncertainty: .wordField), 0),
             (word, .unconfirmed, .unknown(uncertainty: .wordField), 0),
             ("com.apple.TextEdit", .written(changed: 0, edited: 0), .writeFailed, 0),
         ]

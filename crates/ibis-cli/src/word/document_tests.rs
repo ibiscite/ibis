@@ -23,7 +23,7 @@ struct Paper {
     headings: Vec<String>,
     /// Whether each new citation was said to be a raised number.
     raised: Vec<bool>,
-    unconfirmed_write: bool,
+    write_error: Option<Problem>,
     /// Word stops answering after this many changes, counting each move, each
     /// field written and the preferences.
     stops_after: Option<usize>,
@@ -160,8 +160,8 @@ impl Document for Paper {
     }
 
     fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<Vec<String>, Problem> {
-        if self.unconfirmed_write {
-            return Err(Problem::ChangeUnconfirmed);
+        if let Some(problem) = self.write_error.take() {
+            return Err(problem);
         }
         if std::mem::take(&mut self.switched_before_write) {
             return Err(Problem::Switched);
@@ -314,7 +314,7 @@ fn a_new_citation_is_placed_as_the_style_prints_it() {
 fn an_unconfirmed_word_change_does_not_remove_its_placeholder() {
     let engine = engine();
     let mut paper = Paper {
-        unconfirmed_write: true,
+        write_error: Some(Problem::ChangeUnconfirmed),
         ..Paper::new()
     };
     let result = run(
@@ -618,6 +618,27 @@ fn a_citation_refused_before_it_is_written_leaves_no_field() {
     assert_eq!(insert(&mut paper), Err(Problem::Switched));
     assert_eq!(paper.fields, before);
     assert!(insert(&mut paper).is_ok());
+}
+
+#[test]
+fn the_picker_hears_when_word_may_have_left_tracking_off() {
+    let engine = engine();
+    let mut paper = Paper {
+        write_error: Some(Problem::TrackingOff),
+        ..Paper::new()
+    };
+    let problem = run(
+        &mut paper,
+        Command::Insert(cite("vale2024")),
+        Some("apa"),
+        false,
+        &mut ask(&engine),
+    )
+    .unwrap_err();
+    assert_eq!(
+        problem.insertion(),
+        ibis_core::contract::picker::WordInsertion::TrackingOff {}
+    );
 }
 
 #[test]

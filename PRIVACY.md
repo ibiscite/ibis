@@ -140,7 +140,7 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   on PATH, with a receipt and a `command-settled` marker in
   `~/.local/share/ibis`. Later launches leave the choice in Settings alone;
   Remove Command deletes the link and receipt.
-- **AI apps:** Settings › Connections › AI Apps and `ibis agents` read the apps’
+- **AI apps:** Settings › AI Apps and `ibis agents` read the apps’
   settings on this computer to find the `ibis` server entry. When you change
   a connection, Ibis edits that entry or uses the app’s own MCP command.
   For each direct edit to an existing file, Ibis keeps a private numbered
@@ -170,20 +170,20 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   Search queries and citation text stay out of this file.
 - **Cited since opening:** identities and undo stay in memory. Copy/export
   writes a bibliography only when requested.
-- **The citation being built:** while Recent citations is on, the native
+- **The citation being built:** while Citation history is on, the native
   picker keeps the references it has added, with their pages, prefixes,
   suffixes and forms, in `picker-draft.json`, so an engine that restarts picks
   up the citation where it was. Never the typed search or citation text. The
   file is removed when the citation is delivered or emptied, when the picker
-  opens afresh, or when Recent citations is turned off, and it is
+  opens afresh, or when Citation history is turned off, and it is
   ignored after ten minutes. When the picker hides, its warm engine can
   resume the draft, search and highlighted row for ten minutes. The search
   and highlighted row stay in that connection’s memory.
-- **Places in PDFs:** while Recent citations is on, `pdf-places.json` keeps,
+- **Places in PDFs:** while Citation history is on, `pdf-places.json` keeps,
   for up to 200 PDFs the Mac picker previewed, an opaque fingerprint of the
   reference and attachment, the PDF page last read and the difference between
   printed and PDF page numbers learned from a page number you typed. Never a
-  path, title, search or text. The file is removed when Recent citations is
+  path, title, search or text. The file is removed when Citation history is
   turned off.
 - **Deliveries:** `deliveries.json` holds up to 64 random IDs, times and
   write outcomes. Each new delivery removes entries older than an hour.
@@ -231,13 +231,13 @@ The command line and MCP share a local engine. On Unix a private domain
 socket checks the peer's user ID. On Windows a local named pipe checks the
 peer's user token. The engine holds loaded libraries and sessions in memory
 and has no network listener. Temporary runtime files contain no reference
-data. **Online actions** in Settings → Permissions is on by default, with
+data. **Online actions** in Settings › Libraries is on by default, with
 the lookup services (Crossref, PubMed and PubMed Central, arXiv, Open Library,
 OpenAlex, Wikidata, ClinicalTrials.gov and the Federal Register), and
 the Welcome window says so beside its switch. It stays on this computer and is
 left out of exported settings backups. It permits the requests below only
 when you run an action, such as adding a reference or checking a library, and
-only to the services switched on under Settings › Online › Online services,
+only to the services switched on under Settings › Libraries › Online services,
 each with one line on what it receives. Software lookups (`pypi:`, `cran:`,
 `npm:`, `github:` and Zenodo) need only Online actions, because you name the
 package or record yourself. Adding a reference that has a DOI
@@ -291,7 +291,7 @@ from Microsoft separately from these local requests.
 | Running Zotero | `127.0.0.1:23119`, after choosing Zotero. Reads metadata and Better BibTeX keys; requests stay on this computer. |
 | Editor endpoint | Off by default. While enabled and Ibis is running, the daemon listens on `127.0.0.1:23124` with a private address token and refuses browser requests. The requesting editor receives the citation you select. Protocol. |
 | Native Mac app updates | Sparkle checks its signed GitHub feed and downloads verified updates automatically in the background. There is no update switch. A downloaded update installs while Ibis is idle, when you choose Restart to Update or when you quit, never while a citation is in progress. Ibis keeps three records in its preferences on this computer: the last unexpected updater error from a feed check, download or install (its error domain, code and time); the last update's paste-permission check (the builds it came from and went to, whether permission was on before and after, and the time); and, from an update until Ibis next starts, a marker whose preference name includes the app's location, holding the previous build, whether paste permission was on and the time. GitHub receives the IP address and standard request headers with app and Sparkle versions. Ibis disables Sparkle’s optional system profile. |
-| Other app updates | Until 1.0, automatic checks are on by default, shown as a switch on the welcome screen before any check runs and in Settings › About. Check for Updates… checks on request. GitHub receives the IP address and app version. Downloads require agreement and a valid channel signature. |
+| Other app updates | Until 1.0, automatic checks are on by default, shown as a switch on the welcome screen before any check runs and in Settings › General › Updates. Check for Updates… checks on request. GitHub receives the IP address and app version. Downloads require agreement and a valid channel signature. |
 | Windows installation | Downloads Microsoft's WebView2 bootstrapper/runtime if missing. Microsoft's runtime updates are separate. |
 | Feedback | Opens GitHub in your browser with app version and OS; you decide whether to submit. |
 | Look up an identifier | DOI to `doi.org` and its supported Crossref or DataCite resolver. PMID or PMCID to NCBI’s citation exporter or E-utilities. NCT number to ClinicalTrials.gov, ISRCTN as its registry DOI to Crossref, and Federal Register document number to federalregister.gov. Scanning a manuscript for trial numbers stays offline. arXiv ID to arXiv or DataCite. ISBN to Open Library or Crossref. Ibis extracts identifiers from publisher URLs and dropped PDFs on this computer. |

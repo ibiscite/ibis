@@ -13,6 +13,16 @@ fn placement(at: &WordPlacement, insert: WordInsertion) -> Result<Vec<WordStep>,
     plan_word_placement(at, insert).ok_or(Problem::NoDocument)
 }
 
+/// The space these steps put before the field.
+#[cfg(any(target_os = "macos", windows))]
+fn space(steps: &[WordStep]) -> String {
+    let texts = steps.iter().filter_map(|step| match step {
+        WordStep::InsertText { text } => Some(text.as_str()),
+        _ => None,
+    });
+    texts.collect()
+}
+
 #[cfg(target_os = "macos")]
 pub(crate) use mac::Word;
 #[cfg(windows)]
@@ -216,6 +226,8 @@ mod mac {
         moving: Vec<(CitationPlace, String)>,
         /// What Word itself put in the new field.
         shown: String,
+        /// The space Ibis put before the new field.
+        space: String,
     }
 
     impl Word {
@@ -234,6 +246,7 @@ mod mac {
                 selection: None,
                 moving: Vec::new(),
                 shown: String::new(),
+                space: String::new(),
             })
         }
     }
@@ -943,7 +956,7 @@ end moveToText"#;
     // its place, or that someone wrote in meanwhile, stays.
     const REMOVE: &str = r#"
 on run argv
-  set {docName, which, code, expectedPath, untouched} to argv
+  set {docName, which, code, expectedPath, untouched, gapText} to argv
   tell application "Microsoft Word"
     set d to document docName
     my checkBoundDocument(d, expectedPath)
@@ -952,7 +965,15 @@ on run argv
       if i > (count of fields of d) then return
       set shown to content of result range of field i of d
       if shown is missing value then set shown to ""
-      if content of field code of field i of d is code and shown is untouched then delete field i of d
+      if content of field code of field i of d is code and shown is untouched then
+        set p to (start of content of field code of field i of d) - 1
+        delete field i of d
+        if gapText is not "" and p is not less than (length of gapText) then
+          if content of (create range d start (p - (length of gapText)) end p) is gapText then
+            set content of (create range d start (p - (length of gapText)) end p) to ""
+          end if
+        end if
+      end if
     else
       set AppleScript's text item delimiters to "."
       set j to (text 2 thru -1 of (text item 1 of which)) as integer
@@ -1353,6 +1374,7 @@ on applyFields(d, argv)
             let window = self.window.as_deref().ok_or(Problem::NoDocument)?;
             let (start, end, at) = self.selection.take().ok_or(Problem::Changed)?;
             let steps = placement(&at, insert)?;
+            self.space = space(&steps);
             let arguments = steps
                 .into_iter()
                 .flat_map(|step| match step {
@@ -1390,7 +1412,7 @@ on applyFields(d, argv)
             self.untracked(|word| {
                 osascript(
                     &format!("{BOUND_DOCUMENT}{REMOVE}"),
-                    &[&name, id, code, &word.expected_path, &word.shown],
+                    &[&name, id, code, &word.expected_path, &word.shown, &word.space],
                     ScriptKind::Change,
                 )
                 .map(drop)
@@ -1677,6 +1699,8 @@ mod windows {
         input: ChildStdin,
         output: BufReader<ChildStdout>,
         placeholder: String,
+        /// The space Ibis put before the new field.
+        space: String,
         placement: Option<WordPlacement>,
         window: Option<i32>,
     }
@@ -1714,6 +1738,7 @@ mod windows {
                 input,
                 output,
                 placeholder: unique(),
+                space: String::new(),
                 placement: None,
                 window,
             })
@@ -1818,6 +1843,7 @@ mod windows {
         fn placeholder(&mut self, insert: WordInsertion) -> Result<String, Problem> {
             let at = self.placement.take().ok_or(Problem::NoDocument)?;
             let steps = placement(&at, insert)?;
+            self.space = space(&steps);
             let id = self
                 .ask("placeholder", json!({ "steps": steps }))
                 .map_err(|problem| match problem {
@@ -1832,7 +1858,8 @@ mod windows {
         }
 
         fn remove(&mut self, _id: &str, code: &str) -> Result<(), Problem> {
-            self.ask("remove", json!({ "code": code })).map(|_| ())
+            self.ask("remove", json!({ "code": code, "space": self.space }))
+                .map(|_| ())
         }
 
         fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<Vec<String>, Problem> {

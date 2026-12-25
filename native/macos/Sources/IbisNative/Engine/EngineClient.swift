@@ -795,7 +795,7 @@ final class EngineClient: @unchecked Sendable {
                         effect = .destinationSent(copied: receipt != 0, send: sent)
                     } else {
                         switch result {
-                        case nil where word == .unconfirmed: effect = .unknown(uncertainty: .wordField)
+                        case nil where word == .unconfirmed || word == .trackingOff: effect = .unknown(uncertainty: .wordField)
                         case nil: effect = .writeFailed
                         case IbisPasted: effect = held ? .wordInserted : .pasteSent
                         case let result?:

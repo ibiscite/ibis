@@ -433,10 +433,10 @@ internal static class PublicDeadlines
     internal const int Bib = 20000;
     internal const int Call = 20000;
     internal const int Check = 10000;
-    internal const int CheckIdentifiers = 10000;
+    internal const int CheckIdentifiers = 900000;
     internal const int Cite = 10000;
     internal const int Clues = 10000;
-    internal const int DeadLinkCheck = 10000;
+    internal const int DeadLinkCheck = 900000;
     internal const int Entry = 10000;
     internal const int ExportBib = 20000;
     internal const int Fields = 900000;
@@ -448,7 +448,7 @@ internal static class PublicDeadlines
     internal const int IndexStatus = 10000;
     internal const int Libraries = 200000;
     internal const int Lookup = 10000;
-    internal const int OpenAccess = 10000;
+    internal const int OpenAccess = 900000;
     internal const int Outputs = 10000;
     internal const int Pack = 20000;
     internal const int PageImage = 20000;
@@ -458,12 +458,12 @@ internal static class PublicDeadlines
     internal const int Read = 10000;
     internal const int Records = 10000;
     internal const int ReferenceSet = 20000;
-    internal const int RetractionCheck = 10000;
+    internal const int RetractionCheck = 900000;
     internal const int Schema = 10000;
     internal const int Search = 10000;
     internal const int Show = 10000;
     internal const int Styles = 10000;
-    internal const int SuggestNames = 10000;
+    internal const int SuggestNames = 900000;
     internal const int Trials = 10000;
     internal const int Undo = 20000;
     internal const int Verify = 60000;
@@ -2475,7 +2475,6 @@ public sealed partial record HomeLibraryRow(
     [property: JsonPropertyName("key"), JsonRequired] string Key,
     [property: JsonPropertyName("sources"), JsonRequired] string[] Sources,
     [property: JsonPropertyName("title"), JsonRequired] string Title,
-    [property: JsonPropertyName("told_apart"), JsonRequired] string ToldApart,
     [property: JsonPropertyName("venue"), JsonRequired] string Venue,
     [property: JsonPropertyName("year"), JsonRequired] string Year,
     [property: JsonPropertyName("edit")] HomeAction? Edit = null,
@@ -2818,7 +2817,6 @@ public sealed partial record HomeWords(
     [property: JsonPropertyName("pack_numbered"), JsonRequired] string PackNumbered,
     [property: JsonPropertyName("pack_zip"), JsonRequired] string PackZip,
     [property: JsonPropertyName("paste_to_add"), JsonRequired] string PasteToAdd,
-    [property: JsonPropertyName("recopy"), JsonRequired] string Recopy,
     [property: JsonPropertyName("reference_input"), JsonRequired] string ReferenceInput,
     [property: JsonPropertyName("references_filename"), JsonRequired] string ReferencesFilename,
     [property: JsonPropertyName("refresh"), JsonRequired] string Refresh,
@@ -6519,9 +6517,7 @@ public sealed partial record SettingsDetailRow(
 [JsonDerivedType(typeof(SettingsDetailTargetAboutVersion), "about-version")]
 [JsonDerivedType(typeof(SettingsDetailTargetDiagnostics), "diagnostics")]
 [JsonDerivedType(typeof(SettingsDetailTargetPauseAi), "pause-ai")]
-[JsonDerivedType(typeof(SettingsDetailTargetOnlineGrant), "online-grant")]
 [JsonDerivedType(typeof(SettingsDetailTargetOnlineServices), "online-services")]
-[JsonDerivedType(typeof(SettingsDetailTargetEditorGrant), "editor-grant")]
 [JsonDerivedType(typeof(SettingsDetailTargetClearHistory), "clear-history")]
 [JsonDerivedType(typeof(SettingsDetailTargetClearSearchHistory), "clear-search-history")]
 [JsonDerivedType(typeof(SettingsDetailTargetResetPickerKeys), "reset-picker-keys")]
@@ -6564,9 +6560,7 @@ public sealed partial record SettingsDetailTargetAboutLinks : SettingsDetailTarg
 public sealed partial record SettingsDetailTargetAboutVersion : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetDiagnostics : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetPauseAi : SettingsDetailTarget;
-public sealed partial record SettingsDetailTargetOnlineGrant : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetOnlineServices : SettingsDetailTarget;
-public sealed partial record SettingsDetailTargetEditorGrant : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetClearHistory : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetClearSearchHistory : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetResetPickerKeys : SettingsDetailTarget;
@@ -7002,7 +6996,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("zotero_web")] string[]? ZoteroWeb = null);
 
 [JsonConverter(typeof(SettingsRowIdConverter))]
-public enum SettingsRowId { Shortcut, GeneralShortcut, ShortcutSettings, AboutUpdates, AboutDiagnostics, ReloadLibrary, LibraryDetails, ImportPreflight, KeptBib, ZoteroProfile, DefaultFormat, DefaultKeyFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, ShortcutPortal, AiPermission, OnlinePermission, EditorPermission, ResetPickerKeys, ImportSettings, ExportSettings, BackupFolder, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, UpdateChannel, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionLibreOffice, ConnectionGoogleDocs, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, RepairIbis, RemoveIbis, OpenPicker, WordPane, ObsidianVaults, EditorEndpoint, KeyPage, KeyCitationDetails, KeyAddReference, KeyPeek, KeyQuickLookPdf, KeyFormat, KeyWhyFormat, KeyKeepOrder, KeyUndo, KeyRedo, KeyStartOver, KeyReopenLast, KeyDeliverBibliography, KeyCopyEntry, KeyReferenceList, KeyClearSearch, KeySearchFromScreen, KeyRespondToNotice, KeyDismissNotice, KeyOpenSource, KeyOpenIbisWindow, KeyShareReferences, KeyVerifyCitations, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeySortRelevance, KeySortYear, KeySortDateAdded, KeyCitedSinceOpening, KeyLargerText, KeySmallerText, KeyResetTextSize, KeyLargerPicker, KeyKeepOpen, KeyResetPosition, KeySettings, KeyActions, KeyKeyboardHelp, KeyCopy, KeyPractice, KeyLookupOnline, KeyRetractionCheck, KeyFindFreeCopy, KeyDeadLinkCheck, KeyArchiveLink, KeySaveArchiveLink, KeyCopyOnlineResult, KeyWordBibliography, KeyWordRefresh, KeyWordRestyle, ZoteroWeb }
+public enum SettingsRowId { Shortcut, GeneralShortcut, AboutDiagnostics, ReloadLibrary, LibraryDetails, ImportPreflight, KeptBib, ZoteroProfile, DefaultFormat, DefaultKeyFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, ShortcutPortal, AiPermission, ResetPickerKeys, ImportSettings, ExportSettings, BackupFolder, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, UpdateChannel, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionLibreOffice, ConnectionGoogleDocs, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, RepairIbis, RemoveIbis, WordPane, ObsidianVaults, EditorEndpoint, KeyPage, KeyCitationDetails, KeyAddReference, KeyPeek, KeyQuickLookPdf, KeyFormat, KeyWhyFormat, KeyKeepOrder, KeyUndo, KeyRedo, KeyStartOver, KeyReopenLast, KeyDeliverBibliography, KeyCopyEntry, KeyReferenceList, KeyClearSearch, KeySearchFromScreen, KeyRespondToNotice, KeyDismissNotice, KeyOpenSource, KeyOpenIbisWindow, KeyShareReferences, KeyVerifyCitations, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeySortRelevance, KeySortYear, KeySortDateAdded, KeyCitedSinceOpening, KeyLargerText, KeySmallerText, KeyResetTextSize, KeyLargerPicker, KeyKeepOpen, KeyResetPosition, KeySettings, KeyActions, KeyKeyboardHelp, KeyCopy, KeyPractice, KeyLookupOnline, KeyRetractionCheck, KeyFindFreeCopy, KeyDeadLinkCheck, KeyArchiveLink, KeySaveArchiveLink, KeyCopyOnlineResult, KeyWordBibliography, KeyWordRefresh, KeyWordRestyle, ZoteroWeb }
 
 internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
 {
@@ -7010,8 +7004,6 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
     {
         "shortcut" => SettingsRowId.Shortcut,
         "general-shortcut" => SettingsRowId.GeneralShortcut,
-        "shortcut-settings" => SettingsRowId.ShortcutSettings,
-        "about-updates" => SettingsRowId.AboutUpdates,
         "about-diagnostics" => SettingsRowId.AboutDiagnostics,
         "reload-library" => SettingsRowId.ReloadLibrary,
         "library-details" => SettingsRowId.LibraryDetails,
@@ -7031,8 +7023,6 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         "picker-placement" => SettingsRowId.PickerPlacement,
         "shortcut-portal" => SettingsRowId.ShortcutPortal,
         "ai-permission" => SettingsRowId.AiPermission,
-        "online-permission" => SettingsRowId.OnlinePermission,
-        "editor-permission" => SettingsRowId.EditorPermission,
         "reset-picker-keys" => SettingsRowId.ResetPickerKeys,
         "import-settings" => SettingsRowId.ImportSettings,
         "export-settings" => SettingsRowId.ExportSettings,
@@ -7090,7 +7080,6 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         "reset-settings" => SettingsRowId.ResetSettings,
         "repair-ibis" => SettingsRowId.RepairIbis,
         "remove-ibis" => SettingsRowId.RemoveIbis,
-        "open-picker" => SettingsRowId.OpenPicker,
         "word-pane" => SettingsRowId.WordPane,
         "obsidian-vaults" => SettingsRowId.ObsidianVaults,
         "editor-endpoint" => SettingsRowId.EditorEndpoint,
@@ -7153,8 +7142,6 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
     {
         SettingsRowId.Shortcut => "shortcut",
         SettingsRowId.GeneralShortcut => "general-shortcut",
-        SettingsRowId.ShortcutSettings => "shortcut-settings",
-        SettingsRowId.AboutUpdates => "about-updates",
         SettingsRowId.AboutDiagnostics => "about-diagnostics",
         SettingsRowId.ReloadLibrary => "reload-library",
         SettingsRowId.LibraryDetails => "library-details",
@@ -7174,8 +7161,6 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         SettingsRowId.PickerPlacement => "picker-placement",
         SettingsRowId.ShortcutPortal => "shortcut-portal",
         SettingsRowId.AiPermission => "ai-permission",
-        SettingsRowId.OnlinePermission => "online-permission",
-        SettingsRowId.EditorPermission => "editor-permission",
         SettingsRowId.ResetPickerKeys => "reset-picker-keys",
         SettingsRowId.ImportSettings => "import-settings",
         SettingsRowId.ExportSettings => "export-settings",
@@ -7233,7 +7218,6 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         SettingsRowId.ResetSettings => "reset-settings",
         SettingsRowId.RepairIbis => "repair-ibis",
         SettingsRowId.RemoveIbis => "remove-ibis",
-        SettingsRowId.OpenPicker => "open-picker",
         SettingsRowId.WordPane => "word-pane",
         SettingsRowId.ObsidianVaults => "obsidian-vaults",
         SettingsRowId.EditorEndpoint => "editor-endpoint",
@@ -7772,6 +7756,7 @@ internal sealed class WordEffectConverter : JsonConverter<WordEffect>
 [JsonDerivedType(typeof(WordInsertionWritten), "written")]
 [JsonDerivedType(typeof(WordInsertionRefused), "refused")]
 [JsonDerivedType(typeof(WordInsertionUnconfirmed), "unconfirmed")]
+[JsonDerivedType(typeof(WordInsertionTrackingOff), "tracking-off")]
 public abstract partial record WordInsertion;
 public sealed partial record WordInsertionWritten(
     [property: JsonPropertyName("changed"), JsonRequired] ulong Changed,
@@ -7779,6 +7764,7 @@ public sealed partial record WordInsertionWritten(
 public sealed partial record WordInsertionRefused(
     [property: JsonPropertyName("reason"), JsonRequired] WordRefusal Reason) : WordInsertion;
 public sealed partial record WordInsertionUnconfirmed : WordInsertion;
+public sealed partial record WordInsertionTrackingOff : WordInsertion;
 
 [JsonConverter(typeof(WordRefusalConverter))]
 public enum WordRefusal { NoDocument, Automation, NotInFront, Changed, Selection, Protected, Zotero, Unreadable, Reference, AnotherWork, Citation, Locator, Style, TooLarge, Failed }

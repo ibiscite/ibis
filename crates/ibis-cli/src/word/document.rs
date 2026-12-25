@@ -245,7 +245,7 @@ pub(crate) enum Problem {
     /// An interrupted mutation may still have reached Word.
     ChangeUnconfirmed,
     /// Word stopped answering while Ibis had turned Track Changes off.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", test))]
     TrackingOff,
     /// A change stopped with only a part of it in the document.
     Halfway,
@@ -270,8 +270,8 @@ impl Problem {
     pub(crate) fn insertion(&self) -> WordInsertion {
         let reason = match self {
             Self::ChangeUnconfirmed | Self::Halfway => return WordInsertion::Unconfirmed {},
-            #[cfg(target_os = "macos")]
-            Self::TrackingOff => return WordInsertion::Unconfirmed {},
+            #[cfg(any(target_os = "macos", test))]
+            Self::TrackingOff => return WordInsertion::TrackingOff {},
             #[cfg(target_os = "macos")]
             Self::Automation => WordRefusal::Automation,
             #[cfg(target_os = "macos")]
@@ -311,9 +311,9 @@ impl Problem {
 
     /// Whether Track Changes may still be off, which a person has to know.
     fn tracking_off(&self) -> bool {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", test))]
         return matches!(self, Self::TrackingOff);
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", test)))]
         false
     }
 
@@ -327,7 +327,7 @@ impl Problem {
             Self::Switched => "Another document came to the front; nothing more was changed.".to_owned(),
             Self::Changed => "The document changed while Ibis worked. Try again.".to_owned(),
             Self::ChangeUnconfirmed => "Word didn’t confirm the change. Check the document before retrying.".to_owned(),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", test))]
             Self::TrackingOff => "Word stopped answering. Check the document: the change can be incomplete, and Track Changes can be off now.".to_owned(),
             Self::Halfway => ibis_engine::catalogue::text("word-pane-action-halfway", None, &[])
                 .unwrap_or_else(|| Self::Changed.sentence()),
@@ -372,7 +372,8 @@ pub(crate) trait Document {
     fn shown(&self) -> Option<&str> {
         None
     }
-    /// Removes the placeholder `id`, only while it is still empty.
+    /// Removes the placeholder `id`, only while it is still empty, and the
+    /// space Ibis put before it.
     fn remove(&mut self, id: &str, code: &str) -> Result<(), Problem>;
     /// Writes each edit into a field that still has the code and text it was
     /// read with, then the preference pieces, when given: Undo does not bring
