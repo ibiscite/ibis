@@ -164,8 +164,12 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
         headers: headers.clone(),
         body,
     };
-    if let Some(reply) = catalogues::reply(path, target).or_else(|| wikidata::reply(path, target)) {
+    if let Some(reply) = catalogues::reply(path, target) {
         send_reply(socket, "200 OK", "", reply);
+        return request;
+    }
+    if let Some(reply) = wikidata::reply(path, target) {
+        send_reply(socket, "200 OK", "", &reply);
         return request;
     }
     if let Some((status, extra, reply)) = web_legal::reply(path, target) {
@@ -173,6 +177,31 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
         return request;
     }
     let (status, extra, reply) = match path {
+        "/10.5555/statute" => (
+            "200 OK",
+            "",
+            r#"{"type":"journal-article","title":["Reading 12 U.S.C. § 345"],"author":[{"family":"Fen","given":"Rui"}],"issued":{"date-parts":[[2025]]},"DOI":"10.5555/statute"}"#,
+        ),
+
+        "/10.5555/other-registry" => ("302 Found", "Location: https://registry.example/private\r\n", ""),
+        "/works/https://doi.org/10.5555/other-registry" => (
+            "200 OK",
+            "",
+            r#"{"id":"https://openalex.org/W84","doi":"https://doi.org/10.5555/other-registry","title":"Dune Maps","type":"book"}"#,
+        ),
+
+        "/repos/invented/busy" | "/repos/invented/unreleased" => {
+            ("200 OK", "", r#"{"name":"Dune","created_at":"2008-01-02"}"#)
+        }
+        "/repos/invented/busy/releases/latest" => ("429 Too Many Requests", "", ""),
+
+        "/w/api.php" if target.contains("ids=Q98000") => ("429 Too Many Requests", "", ""),
+        "/10.5555/law" => (
+            "200 OK",
+            "",
+            r#"{"type":"journal-article","title":["Reading Vale v. Dune"],"author":[{"family":"Fen","given":"Rui"}],"issued":{"date-parts":[[2025]]},"DOI":"10.5555/law"}"#,
+        ),
+
         "/gists" if headers.contains("authorization: bearer lost-gist") => return request,
         "/api/deposit/depositions" if headers.contains("authorization: bearer partial-token") => (
             "201 Created",
@@ -1396,7 +1425,7 @@ fn identifier_and_name_reviews_suggest_changes_without_writing_them() {
     let engine = server.engine(folder.path(), true);
     let path = folder.path().join("invented.bib");
     let bib = "@article{fen2025, title={The invented lantern trial}, author={Fen, R.}, year={2025}, doi={doi:10.5555/lanterns}, isbn={9780000000423}}\n\
-        @article{vale2025, title={Invented beacon study}, author={Vale, Ada}, year={2025}}\n\
+        @article{vale2025, title={Invented beacon study}, author={Vale, Ada}, year={2025}, isbn={978-0-000-00042-2 (hardcover); 9780000000422 [pbk.]}}\n\
         @article{gone2024, title={Gone}, year={2024}, doi={10.5555/gone}}\n\
         @article{caps2025, title={Capitals}, year={2025}, doi={10.5555/LANTERNS}}\n\
         @article{link2025, title={Linked}, year={2025}, doi={https://doi.org/10.5555/LANTERNS.}}\n";
@@ -2313,9 +2342,11 @@ fn only_one_redirect_to_a_doi_registry_is_allowed() {
         )
     };
     assert_eq!(lookup("alias").unwrap().data["record"]["DOI"], "10.5555/lanterns");
-    for suffix in ["unsafe", "again"] {
-        assert_eq!(lookup(suffix).unwrap_err().reason, Some(ErrorReason::OnlineService));
-    }
+    assert_eq!(
+        lookup("unsafe").unwrap_err().reason,
+        Some(ErrorReason::OnlineDoiRegistry)
+    );
+    assert_eq!(lookup("again").unwrap_err().reason, Some(ErrorReason::OnlineService));
     let sent = server.requests.lock().unwrap();
     let paths: Vec<_> = sent.iter().map(|r| r.line.split_whitespace().nth(1).unwrap()).collect();
     assert_eq!(
@@ -2324,6 +2355,7 @@ fn only_one_redirect_to_a_doi_registry_is_allowed() {
             "/10.5555/alias",
             "/10.5555/lanterns",
             "/10.5555/unsafe",
+            "/works/https://doi.org/10.5555/unsafe",
             "/10.5555/again",
             "/10.5555/alias"
         ]
@@ -2381,4 +2413,64 @@ fn cancelled_lookup_cannot_send_another_request() {
         ErrorCode::Cancelled
     );
     assert!(server.requests.lock().unwrap().is_empty());
+}
+
+#[test]
+fn legal_terms_in_titles_allow_lookup() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let lookup = |text: &str| engine.dispatch(Method::Lookup, &json!({"identifier":text}), &Cancellation::default());
+    let reference = "Fen, R. (2025). Reading Vale v. Dune. Invented Signals, 3, 1-9. https://doi.org/10.5555/law";
+    assert_eq!(lookup(reference).unwrap().data["record"]["DOI"], "10.5555/law");
+    let statute = "Fen, R. (2025). Reading 12 U.S.C. § 345. Invented Signals, 3, 1-9. https://doi.org/10.5555/statute";
+    assert_eq!(lookup(statute).unwrap().data["record"]["DOI"], "10.5555/statute");
+
+    for title in ["Reading § 230 again", "Invented open lanterns v. mirrors"] {
+        lookup(title).unwrap();
+    }
+}
+
+#[test]
+fn github_release_errors_are_not_missing_releases() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let lookup = |id: &str| engine.dispatch(Method::Lookup, &json!({"identifier":id}), &Cancellation::default());
+    assert_eq!(
+        lookup("github:invented/unreleased").unwrap().data["record"]["issued"]["date-parts"][0][0],
+        2008
+    );
+    assert_eq!(
+        lookup("github:invented/busy").unwrap_err().reason,
+        Some(ErrorReason::OnlineLimited)
+    );
+}
+
+#[test]
+fn off_list_registry_uses_only_the_doi_at_openalex() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let lookup = || {
+        engine.dispatch(
+            Method::Lookup,
+            &json!({"identifier":"10.5555/other-registry"}),
+            &Cancellation::default(),
+        )
+    };
+    assert_eq!(lookup().unwrap().data["record"]["title"], "Dune Maps");
+    std::fs::write(
+        folder.path().join("settings.json"),
+        r#"{"online_actions":true,"online_services":["crossref"]}"#,
+    )
+    .unwrap();
+    assert_eq!(lookup().unwrap_err().reason, Some(ErrorReason::OnlineDoiRegistry));
+    let requests = server.requests.lock().unwrap();
+    assert_eq!(requests.len(), 3);
+    assert!(
+        requests[1]
+            .line
+            .starts_with("GET /works/https://doi.org/10.5555/other-registry ")
+    );
 }

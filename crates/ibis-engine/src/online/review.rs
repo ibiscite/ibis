@@ -328,7 +328,13 @@ pub(crate) fn identifiers(engine: &Engine, request: CheckOnlineRequest, cancel: 
         };
         if let Some(isbns) = text(&fields, "ISBN") {
             for part in isbns.split([',', ';']).map(str::trim).filter(|part| !part.is_empty()) {
-                let valid = isbn13(part).is_some() || part.split_whitespace().all(|each| isbn13(each).is_some());
+                let numbers = part
+                    .strip_suffix(')')
+                    .and_then(|s| s.rsplit_once('('))
+                    .or_else(|| part.strip_suffix(']').and_then(|s| s.rsplit_once('[')))
+                    .map_or(part, |(numbers, _)| numbers.trim());
+                let valid = isbn13(numbers).is_some()
+                    || !numbers.is_empty() && numbers.split_whitespace().all(|each| isbn13(each).is_some());
                 if !valid {
                     issues.push(issue("ISBN", part, IdentifierProblem::InvalidIsbn));
                 }
