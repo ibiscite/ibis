@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -20,6 +21,9 @@ class NativeCheck(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
         self.result = self.root / "test.json"
+        quiet = patch("sys.stderr", io.StringIO())  # The faults these tests invent would read as real ones.
+        quiet.start()
+        self.addCleanup(quiet.stop)
 
     def test_parallel_children(self):
         keys = "HOME USERPROFILE IBIS_CONFIG_DIR APPDATA LOCALAPPDATA XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_RUNTIME_DIR TMPDIR TEMP TMP".split()

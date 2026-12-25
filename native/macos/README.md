@@ -184,12 +184,12 @@ build before opening a downloaded one.
 
 Install Ibis in Applications from the disk image. It downloads verified
 updates in the background and applies them by itself when Ibis is not in use.
-Choose Restart to Update from its menu bar to apply a ready update at once. See the [release workflow](../../GUIDE.md#release)
+Choose Restart to Update from its menu bar to apply a ready update at once. See the [release workflow](../../docs/releasing.md)
 for verification and signing.
 
 ## Build a local Nightly disk image
 
-Run [`scripts/dev.sh package`](../../GUIDE.md#release) on macOS. It builds
+Run [`scripts/dev.sh package`](../../docs/releasing.md) on macOS. It builds
 for Apple silicon by default. For Intel, install the Rust target and set
 `IBIS_MACOS_TARGET=x86_64-apple-darwin`. The script downloads and verifies
 the pinned Sparkle distribution. Set `IBIS_SPARKLE_ARCHIVE` to use a local

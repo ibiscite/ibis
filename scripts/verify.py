@@ -244,6 +244,12 @@ def run(name, command):
     return code == 0
 
 
+def still_needs(devices):
+    """Said at every run, so a pass is never taken for the whole check."""
+    for line in devices:
+        print("Still needs a device:", line)
+
+
 def main(argv):
     options = {arg for arg in argv if arg.startswith("--")}
     if unknown := options - {"--quick", "--dry-run", "--push", "--needs-macos"}:
@@ -275,11 +281,12 @@ def main(argv):
     if "--dry-run" in options:
         for name, command in fixes + steps:
             print(f"{name}: {shlex.join(command)}")
-        print(*(f"Still needs a device: {line}" for line in devices), sep="\n")
+        still_needs(devices)
         return 0
     known = json.loads(passes.read_text()) if passes.exists() else {}
     if known.get("tree") == before and (quick or not known["quick"]):
         print("Already passed, and nothing changed since.")
+        still_needs(devices)
         return 0
 
     for name, command in fixes:
@@ -299,8 +306,7 @@ def main(argv):
         left |= result is None
     if not left and not push:
         passes.write_text(json.dumps({"tree": checked, "quick": quick}))
-    for line in devices:
-        print("Still needs a device:", line)
+    still_needs(devices)
     if not steps and not fixes:
         print("No machine check covers these changes (docs or text only).")
     return 0

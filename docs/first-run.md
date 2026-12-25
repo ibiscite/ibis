@@ -74,7 +74,7 @@ Click **Open**. Ibis opens its welcome page; later launches are ordinary.
 
 If you want proof of where the file came from, compare its checksum and
 verify its build attestation as described in
-[the release guide](../GUIDE.md#release). Sparkle checks updates against a key
+[the release guide](releasing.md). Sparkle checks updates against a key
 built into the app. A release without signing credentials is available as a
 manual download and does not advance the Sparkle feed.
 
@@ -83,7 +83,7 @@ manual download and does not advance the Sparkle feed.
 Installing from a script moves the trust to the script, which is the same
 effect Homebrew removed for casks. Homebrew's policy also disables casks that
 fail Gatekeeper, so Ibis ships a Homebrew formula for the command line only
-([where Ibis is published](../GUIDE.md#release)).
+([where Ibis is published](releasing.md)).
 
 ## If it still will not open
 

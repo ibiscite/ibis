@@ -1,6 +1,12 @@
 """A change runs the tests it can break, and leaves the slow ones it cannot to GitHub."""
 
+import contextlib
+import io
+import json
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 import verify
 
@@ -54,6 +60,16 @@ class Selection(unittest.TestCase):
             _, steps, _ = verify.plan(["scripts/dev.sh"], system)
             for command in (command[2] for step, command in steps if "app" in step):
                 self.assertRegex(script, rf"(?m)^  (?:[\w:|]+\|)?{name}:{command}[|)]")
+
+    def test_a_tree_that_passed_still_says_what_needs_a_device(self):
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as said:
+            passes = Path(folder) / "passes"
+            passes.write_text(json.dumps({"tree": "same", "quick": False}))
+            with mock.patch.multiple(verify, git=lambda *args: str(passes), tree=lambda: "same",
+                                     between=lambda *trees: ["plugins/word/session.mjs"]):
+                self.assertEqual(verify.main([]), 0)
+        self.assertIn("Already passed", said.getvalue())
+        self.assertIn("Still needs a device: Word pane", said.getvalue())
 
     def test_long_values_are_shown_where_they_differ(self):
         same = "a" * 900

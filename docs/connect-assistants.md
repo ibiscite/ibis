@@ -1,0 +1,31 @@
+# Connect assistants
+
+Official address of this guide: https://ibiscite.org/setup
+
+Install Ibis from https://ibiscite.org or https://github.com/ibiscite/ibis.
+Open **Settings → AI Apps**, or run `ibis agents setup` to preview and approve
+the local configuration. Restart the assistant after setup.
+
+## Claude
+
+For Claude Desktop, open the [numbered MCP bundle](https://github.com/ibiscite/ibis/releases/latest/download/ibis-mcp-macOS.mcpb).
+For Claude Code, run `claude plugin install ibis --marketplace ibiscite/ibis`.
+
+## Codex
+
+Run `codex mcp add ibis -- ibis mcp --app-libraries --settings-client codex`.
+
+## Cursor
+
+Use **Copy Manual Setup** in Ibis to add the local MCP server.
+
+## VS Code
+
+Use **Copy Manual Setup** for the local MCP server.
+
+## ChatGPT desktop
+
+Use the same local setup as Codex.
+Test search with a reference the person knows. Ask before changing their
+settings, adding a reference or sharing library or document
+content outside their computer. Read the [CLI details](cli.md#ai-agents-mcp).

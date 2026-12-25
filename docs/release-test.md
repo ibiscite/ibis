@@ -82,6 +82,10 @@ Then, on each system:
   title is searched.
 - The suggestion row: select two items in Zotero, open the picker; "Cite
   Selection" shows at the top and Return cites both. Typing hides it.
+- Type at once after opening the picker: the text replaces the last search. On Windows, choose
+  a word with a Japanese IME: its Up, Down, Return and Escape never reach the results.
+- From the tray or menu bar, copy a recent citation, then Undo an earlier one: the newer one
+  stays as it is.
 
 ## 3. Word (Mac and Windows)
 
@@ -106,6 +110,11 @@ Then, on each system:
 9. End the pane server's process while Ibis runs: Settings > Editors > Word starts it
    again or shows Stopped, and Restart fixes it without a security prompt.
 10. PowerPoint and Excel: the pane inserts plain-text citations.
+11. With Track Changes on, in the text and in a note: change a citation's source and page,
+    restore an edited one, and leave an entry out of the bibliography. Accept some, reject
+    others, then Refresh: each citation is there once and right.
+12. Click in the pane straight after typing: the first click counts. Undo takes back a
+    citation, and the bibliography with its heading and indents.
 
 ## 4. Zotero and Better BibTeX
 
@@ -133,6 +142,10 @@ With the test Zotero profile:
   before and after and Use the right key; the file changes only on that line,
   and Undo restores it byte for byte.
 - Export: BibTeX, biblatex, RIS and CSL-JSON open in their usual tools.
+- Open a cited page in an invented PDF whose printed page numbers differ from its page
+  count. Select text and cite it: the citation has the printed page. Try a scan and a long PDF.
+- Copy PDF Path, Save PDF As, Rename Attached Files and Get Free PDFs do what they say. On
+  Mac, dragging a PDF out hands over a copy.
 - Cloud-only PDFs (device only; CI just fakes the offline flag): put an
   invented PDF in OneDrive on Windows or iCloud Drive on the Mac, set it to
   online only (Free up space or Remove Download), and attach it to a test
@@ -163,6 +176,8 @@ With the test Zotero profile:
 - Reset a row, reset a page, Reset All, and Undo within the time shown.
 - Keyboard only: every row reachable with Tab, every control usable.
 - Screen reader: VoiceOver, Narrator or NVDA, Orca read each row's name and state.
+- On Ubuntu, a row's menu opens with the Menu key, Shift+F10 and a right-click, and Orca
+  reads each action.
 - Language: Settings offers none while the drafts rest. With a pseudo-language
   (`IBIS_PSEUDO_LANGUAGE`), long words still fit.
 
@@ -179,6 +194,7 @@ With the test Zotero profile:
 ## 7. Command line and AI apps
 
 - `ibis --version`, `ibis search`, `ibis cite` work from a fresh terminal.
+- On Windows, Start search finds Ibis, and a separate MSIX install stays as it was.
 - `ibis word status` names the certificate, trust, add-in and server apart.
 - MCP: add Ibis to Claude Desktop (or another MCP client) the way Settings
   shows; the AI app can search and cite, never sees file paths, and anything

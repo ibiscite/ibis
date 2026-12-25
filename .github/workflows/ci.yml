@@ -139,7 +139,7 @@ jobs:
           python3 scripts/pdfium.py linux-x64 --output "$RUNNER_TEMP/pdfium"
           echo "IBIS_PDFIUM=$RUNNER_TEMP/pdfium/libpdfium.so" >> "$GITHUB_ENV"
       - if: matrix.part == 'rust'
-        run: scripts/dev.sh check rust
+        run: python3 scripts/why.py scripts/dev.sh check rust
       - name: Upload the checked engine replies
         if: matrix.part == 'rust'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -152,7 +152,7 @@ jobs:
       - name: Build Windows and check its contract, tray menus and picker commands
         if: matrix.part == 'windows'
         shell: bash
-        run: scripts/dev.sh check native
+        run: python scripts/why.py scripts/dev.sh check native
       # To try the branch by hand without building it: gh run download RUN -n windows-app
       - name: Upload the built app
         if: matrix.part == 'windows' && github.event_name == 'pull_request'
@@ -166,12 +166,12 @@ jobs:
           retention-days: 2
       - name: Test the core's Windows code
         if: matrix.part == 'windows'
-        run: cargo test --locked -p ibis-native -p ibis-native-ffi -p ibis-os -p ibis-sources
+        run: python scripts/why.py cargo test --locked -p ibis-native -p ibis-native-ffi -p ibis-os -p ibis-sources
 
       - name: Check the generated files and the scripts
         id: scripts
         if: matrix.part == 'linux'
-        run: scripts/dev.sh check scripts
+        run: python3 scripts/why.py scripts/dev.sh check scripts
       # What a stale branch should commit, so nobody has to build the workspace for it.
       - name: Upload the generated files that were stale
         if: failure() && steps.scripts.outcome == 'failure'
@@ -188,7 +188,7 @@ jobs:
         env:
           LC_ALL: C.UTF-8
           PYTHON: /usr/bin/python3
-        run: scripts/dev.sh check native
+        run: python3 scripts/why.py scripts/dev.sh check native
 
   mac:
     name: Build Mac
@@ -213,14 +213,14 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build and run the native Mac tests
         timeout-minutes: 20
-        run: scripts/dev.sh check native --skip-shell-replies
+        run: python3 scripts/why.py scripts/dev.sh check native --skip-shell-replies
       - name: Test the core on a Mac
         timeout-minutes: 15
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
         run: |
           brew install --quiet pandoc # A test compares with it.
-          cargo test --locked --no-fail-fast -p ibis-core -p ibis-engine -p ibis-native -p ibis-os -p ibis-sources
+          python3 scripts/why.py cargo test --locked --no-fail-fast -p ibis-core -p ibis-engine -p ibis-native -p ibis-os -p ibis-sources
       # The native suite runs in parallel with Quick check. If this attempt's
       # capture is unavailable at replay time, the script captures locally.
       - name: Fetch checked engine replies from this attempt
@@ -234,10 +234,10 @@ jobs:
         timeout-minutes: 10
         env:
           IBIS_SHELL_REPLIES_DIR: ${{ steps.shell-replies.outcome == 'success' && steps.shell-replies.outputs.download-path || '' }}
-        run: scripts/dev.sh check native --replay-shell-replies
+        run: python3 scripts/why.py scripts/dev.sh check native --replay-shell-replies
       - name: Build the app as people get it
         timeout-minutes: 10
-        run: scripts/dev.sh build
+        run: python3 scripts/why.py scripts/dev.sh build
 
   # Main only: "Mac" on the commit is green, red, or yellow until a Mac has run.
   mac-status:

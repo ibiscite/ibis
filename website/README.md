@@ -15,7 +15,7 @@ same file, replacing `:root` with `:where([data-app-tokens])` and preserving the
 cascade order. Open `http://127.0.0.1:8097/` and check the picker demo in light
 and dark themes and with increased contrast.
 
-The assistant section of [GUIDE.md](../GUIDE.md#connect-assistants) supplies `/setup` and `/setup.md`. The build
+[Connect assistants](../docs/connect-assistants.md) supplies `/setup` and `/setup.md`. The build
 publishes identical Markdown at both paths, resolving relative links to the
 GitHub repository while preserving anchors. `llms.txt` indexes the setup guide,
 CLI and MCP contract, privacy policy, and official name and logo policy.
