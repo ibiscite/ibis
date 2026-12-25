@@ -271,6 +271,8 @@ pub enum ErrorReason {
     NoAttachmentText,
     /// The PDF has no searchable text.
     NoPdfText,
+    /// The part of Ibis that reads PDFs is missing.
+    NoPdfReader,
     PdfIndexing,
     ImportFormat,
     /// The resolved attachment file is outside its library's folder, and

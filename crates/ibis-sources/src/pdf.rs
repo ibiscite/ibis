@@ -129,7 +129,8 @@ pub enum Refusal {
     Indexing,
     /// Reading exceeded its deadline.
     TimedOut,
-    /// Ibis could not start its PDF reader.
+    /// Ibis could not start its PDF reader, or the part it reads PDFs with is
+    /// not beside it.
     Unavailable,
 }
 
@@ -173,12 +174,9 @@ enum PdfInput {
 /// child, mean its answer cannot be trusted.
 fn child_refusal(refusal: Refusal) -> Refusal {
     match refusal {
-        Refusal::Missing
-        | Refusal::NotLocal
-        | Refusal::CloudOnly
-        | Refusal::TimedOut
-        | Refusal::Unavailable
-        | Refusal::Indexing => Refusal::Damaged,
+        Refusal::Missing | Refusal::NotLocal | Refusal::CloudOnly | Refusal::TimedOut | Refusal::Indexing => {
+            Refusal::Damaged
+        }
         refusal => refusal,
     }
 }

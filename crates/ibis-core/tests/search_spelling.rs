@@ -248,3 +248,25 @@ fn when_nothing_matches_every_term_the_closest_matches_are_marked() {
     }
     assert!(index.search("sleep memory quantum", 3, None, &|| true).is_none());
 }
+
+#[test]
+fn a_plural_is_no_misspelling() {
+    let index = index(&[
+        ("tides", json!({"title": "Measuring teacup tides"})),
+        ("lens", json!({"title": "Glasses for lamps"})),
+    ]);
+    for (query, key, typo) in [
+        ("teacups", "tides", false),
+        ("teacups tide", "tides", false),
+        ("glass", "lens", false),
+        ("glass lamp", "lens", false),
+        ("teacop", "tides", true),
+        ("teacop tide", "tides", true),
+    ] {
+        let hits = index.search(query, 10, None, &|| false).unwrap();
+        let found: Vec<_> = (hits.iter())
+            .map(|hit| (hit.item.object.id().key.as_str(), hit.typo, hit.partial))
+            .collect();
+        assert_eq!(found, [(key, typo, false)], "{query}");
+    }
+}

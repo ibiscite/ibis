@@ -1477,6 +1477,11 @@
           "const": "no-pdf-text"
         },
         {
+          "description": "The part of Ibis that reads PDFs is missing.",
+          "type": "string",
+          "const": "no-pdf-reader"
+        },
+        {
           "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
           "type": "string",
           "const": "attachment-outside-library"

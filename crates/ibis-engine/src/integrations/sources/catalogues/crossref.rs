@@ -60,8 +60,54 @@ pub(super) fn doi_record(http: &Http, doi: &str, cancel: &Cancellation) -> Resul
         if returned.is_none_or(|returned| Some(returned) == public_doi(doi)) {
             record["DOI"] = json!(doi);
         }
+        calm_names(&mut record);
     }
     normalize_record(record, doi)
+}
+
+/// Older records keep a byline in capitals, as the page printed it: "WATSON".
+/// Write the names as names when every family name is that way, so that one
+/// short name or an acronym among others stays.
+fn calm_names(record: &mut Value) {
+    let shouted = |name: &str| name.chars().any(char::is_alphabetic) && !name.chars().any(char::is_lowercase);
+    for role in ["author", "editor", "translator"] {
+        let Some(people) = record.get_mut(role).and_then(Value::as_array_mut) else {
+            continue;
+        };
+        let families: Vec<&str> = people.iter().filter_map(|person| person["family"].as_str()).collect();
+        if !families.iter().all(|name| shouted(name)) || !families.iter().any(|name| name.chars().count() > 3) {
+            continue;
+        }
+        for person in people {
+            // Two letters of a given name are initials: "JD".
+            for (part, initials) in [("family", 1), ("given", 2)] {
+                if let Some(name) = person[part].as_str().filter(|name| shouted(name)) {
+                    person[part] = json!(calm(name, initials));
+                }
+            }
+        }
+    }
+}
+
+/// `name` with capitals only where each word starts, and in words of up to
+/// `initials` letters.
+fn calm(name: &str, initials: usize) -> String {
+    let words = name.split_inclusive(|letter: char| !letter.is_alphabetic());
+    let calmed = words.map(|word| {
+        if word.chars().filter(|letter| letter.is_alphabetic()).count() <= initials {
+            return word.to_owned();
+        }
+        let mut calm = String::with_capacity(word.len());
+        for letter in word.chars() {
+            if calm.is_empty() || calm == "Mc" {
+                calm.push(letter);
+            } else {
+                calm.extend(letter.to_lowercase());
+            }
+        }
+        calm
+    });
+    calmed.collect()
 }
 
 pub(super) fn updates(http: &Http, doi: &str) -> Result<(RetractionStatus, Vec<WorkUpdate>), Limited> {
@@ -214,6 +260,43 @@ fn year_of(item: &Value) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_byline_in_capitals_is_written_as_names() {
+        let people = |names: &[(&str, &str)]| -> Value {
+            let people = names
+                .iter()
+                .map(|(family, given)| json!({"family":family, "given":given}));
+            json!({"author": people.collect::<Vec<_>>()})
+        };
+        for (sent, written) in [
+            (
+                people(&[
+                    ("WICKLOW", "J. D."),
+                    ("O'FEN-LARK", "RUI"),
+                    ("LI", "JD"),
+                    ("MCVALE", "Ada"),
+                ]),
+                people(&[
+                    ("Wicklow", "J. D."),
+                    ("O'Fen-Lark", "Rui"),
+                    ("Li", "JD"),
+                    ("McVale", "Ada"),
+                ]),
+            ),
+            // One acronym or short name among others is as it should be.
+            (
+                people(&[("ATLAS", "A."), ("Fen", "RUI")]),
+                people(&[("ATLAS", "A."), ("Fen", "RUI")]),
+            ),
+            (people(&[("NG", "A.")]), people(&[("NG", "A.")])),
+            (json!({"title":"No names"}), json!({"title":"No names"})),
+        ] {
+            let mut record = sent;
+            calm_names(&mut record);
+            assert_eq!(record, written);
+        }
+    }
+
     #[test]
     fn an_isbn_must_select_one_book_even_if_chapters_have_the_same_number() {
         let isbn = "9780000000422";

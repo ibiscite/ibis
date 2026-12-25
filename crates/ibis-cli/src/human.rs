@@ -358,6 +358,7 @@ fn outline_summary(data: &ibis_engine::OutlineResult) -> String {
                 ibis_engine::TextAvailability::Indexing => cli("reason-pdf-indexing", &[]),
                 ibis_engine::TextAvailability::TimedOut => cli("cli-outline-timed-out", &[]),
                 ibis_engine::TextAvailability::NotYet => cli("cli-outline-not-yet", &[]),
+                ibis_engine::TextAvailability::NoReader => cli("reason-no-pdf-reader", &[]),
                 ibis_engine::TextAvailability::OutsideLibrary => cli("cli-outline-outside-library", &[]),
             };
             format!(
@@ -1017,7 +1018,20 @@ pub(crate) fn entry_warning(warning: &SourceWarning) -> String {
             catalogue::sentence("source-warning", warning.code, Audience::Cli, &[])
         }
         ibis_engine::WarningCode::Syntax => {
-            if warning.field.as_deref().is_some() {
+            use ibis_engine::WarningCause as Cause;
+            let cause = warning
+                .cause
+                .map(|cause| catalogue::sentence("cause", cause, Audience::Cli, &[]));
+            if warning.field.is_some()
+                && matches!(
+                    warning.cause,
+                    Some(Cause::UnexpectedText | Cause::MissingValue | Cause::Unbalanced | Cause::NotClosed)
+                )
+            {
+                cli("cli-warning-syntax-mark", &[("subject", &subject)])
+            } else if let Some(cause) = cause.filter(|_| warning.field.is_none()) {
+                cli("cli-warning-syntax-cause", &[("cause", &cause)])
+            } else if warning.field.as_deref().is_some() {
                 cli("cli-warning-syntax-field", &[("subject", &subject)])
             } else {
                 cli("cli-warning-syntax-entry", &[])
@@ -1605,6 +1619,18 @@ mod terminal_tests {
             ),
             "Invented keyless title: the \"issued\" field couldn’t be fully converted; Ibis kept the reference with the fields it could read"
         );
+        for (warning, said) in [
+            (
+                json!({"code":"syntax","line":179,"field":"title","cause":"unexpected-text"}),
+                "entry on line 179: a comma, brace or quote is missing or left over near the \"title\" field; Ibis skips this entry",
+            ),
+            (
+                json!({"code":"syntax","line":3,"cause":"no-key"}),
+                "entry on line 3: this entry can’t be used, as it has no citation key; Ibis skips it",
+            ),
+        ] {
+            assert_eq!(entry_warning(&serde_json::from_value(warning).unwrap()), said);
+        }
         let plain = summary_reply(
             &data,
             Holdings::References,

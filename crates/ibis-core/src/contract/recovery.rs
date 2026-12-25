@@ -286,7 +286,10 @@ impl EngineError {
                 ErrorReason::CsvTemplate | ErrorReason::UnknownFormat => R::ChooseLibrary,
                 ErrorReason::LibraryCutShort => R::ReviewLibrary,
                 ErrorReason::DuplicateRecord | ErrorReason::RejectedRecord => R::EditInput,
-                ErrorReason::NoAttachmentText | ErrorReason::NoPdfText | ErrorReason::PdfIndexing => R::ReviewLibrary,
+                ErrorReason::NoAttachmentText
+                | ErrorReason::NoPdfText
+                | ErrorReason::NoPdfReader
+                | ErrorReason::PdfIndexing => R::ReviewLibrary,
                 ErrorReason::AttachmentOutsideLibrary => R::ReviewSettings,
                 ErrorReason::NoSuchPages
                 | ErrorReason::QuoteNotFound
