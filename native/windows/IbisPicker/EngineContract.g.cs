@@ -1798,7 +1798,7 @@ internal sealed class ErrorCodeConverter : JsonConverter<ErrorCode>
 }
 
 [JsonConverter(typeof(ErrorReasonConverter))]
-public enum ErrorReason { OnlineActionsOff, OnlineService, OnlineNotFound, OnlineInput, OnlinePdf, OnlineZotero, OnlineBib, AiAddingDisabled, AdditionDuplicate, AdditionChanged, ZoteroAddAuthorization, PdfIndexing, ImportFormat, StoreLocked, StoreUnavailable, StoreDenied, StoreAmbiguous, StoreFailed, StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, PdfChanged, ProjectName, FilePermission, LinkRefused, AppMissing, NotIbis, NoAnswer, NotTaken, SettingsReadTimeout, OnlineServiceOff, UnpaywallEmailMissing, OnlineOffline, OnlineLimited, OnlinePath, ReferenceGone, UploadSignIn, NoLibraryChosen, ZoteroSharingOff, ZoteroUpdateNeeded, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, ZoteroReferenceNeeded, ZoteroPdfMissing, ZoteroPdfChoiceNeeded, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, NoPdfText, AttachmentOutsideLibrary, NoSuchPages, QuoteNotFound, QuoteNeedsPdf, QuoteMultiplePages, PageImagesUnavailable, DestinationExists, DestinationChanged, DestinationUnwritable, DocumentCitations, NoDocumentCitations, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed, ZoteroWebKeyNeeded, ZoteroWebKeyRefused, ZoteroWebUnfinished, SettingsInvalid, SettingsUnavailable }
+public enum ErrorReason { OnlineActionsOff, OnlineService, OnlineNotFound, OnlineInput, OnlinePdf, OnlineZotero, OnlineBib, AiAddingDisabled, AdditionDuplicate, AdditionChanged, ZoteroAddAuthorization, PdfIndexing, ImportFormat, StoreLocked, StoreUnavailable, StoreDenied, StoreAmbiguous, StoreFailed, StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, PdfChanged, ProjectName, FilePermission, LinkRefused, AppMissing, NotIbis, NoAnswer, NotTaken, SettingsReadTimeout, OnlineServiceOff, UnpaywallEmailMissing, OnlineOffline, OnlineLimited, OnlinePath, ReferenceGone, UploadSignIn, NoLibraryChosen, ZoteroSharingOff, ZoteroUpdateNeeded, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, ZoteroReferenceNeeded, ZoteroPdfMissing, ZoteroPdfChoiceNeeded, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, NoPdfText, NoPdfReader, AttachmentOutsideLibrary, NoSuchPages, QuoteNotFound, QuoteNeedsPdf, QuoteMultiplePages, PageImagesUnavailable, DestinationExists, DestinationChanged, DestinationUnwritable, DocumentCitations, NoDocumentCitations, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed, ZoteroWebKeyNeeded, ZoteroWebKeyRefused, ZoteroWebUnfinished, SettingsInvalid, SettingsUnavailable }
 
 internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
 {
@@ -1867,6 +1867,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         "rejected-record" => ErrorReason.RejectedRecord,
         "no-attachment-text" => ErrorReason.NoAttachmentText,
         "no-pdf-text" => ErrorReason.NoPdfText,
+        "no-pdf-reader" => ErrorReason.NoPdfReader,
         "attachment-outside-library" => ErrorReason.AttachmentOutsideLibrary,
         "no-such-pages" => ErrorReason.NoSuchPages,
         "quote-not-found" => ErrorReason.QuoteNotFound,
@@ -1957,6 +1958,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         ErrorReason.RejectedRecord => "rejected-record",
         ErrorReason.NoAttachmentText => "no-attachment-text",
         ErrorReason.NoPdfText => "no-pdf-text",
+        ErrorReason.NoPdfReader => "no-pdf-reader",
         ErrorReason.AttachmentOutsideLibrary => "attachment-outside-library",
         ErrorReason.NoSuchPages => "no-such-pages",
         ErrorReason.QuoteNotFound => "quote-not-found",

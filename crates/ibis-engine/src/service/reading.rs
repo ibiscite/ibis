@@ -88,6 +88,8 @@ pub enum TextAvailability {
     /// A file Ibis does not read: not a PDF, or a PDF where no PDF reader runs
     /// (only `ibis` reads PDFs, never the desktop app).
     NotYet,
+    /// This copy of Ibis lacks the part that reads PDFs.
+    NoReader,
     /// Text larger than Ibis reads at once, or a PDF over 256 MiB or 10,000
     /// pages or needing more than 2 GiB of memory to read.
     TooLarge,
@@ -131,7 +133,7 @@ impl From<Refusal> for TextAvailability {
             Refusal::NoText => Self::NoText,
             Refusal::Indexing => Self::Indexing,
             Refusal::TimedOut => Self::TimedOut,
-            Refusal::Unavailable => Self::NotYet,
+            Refusal::Unavailable => Self::NoReader,
         }
     }
 }
@@ -738,6 +740,9 @@ fn unreadable(text: TextState) -> EngineError {
         }
         TextState::Refused(Refusal::CloudOnly) => {
             EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::OnlineOnlyFile)
+        }
+        TextState::Refused(Refusal::Unavailable) => {
+            EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::NoPdfReader)
         }
         _ => EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::NoAttachmentText),
     }
