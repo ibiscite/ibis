@@ -71,6 +71,7 @@ impl Written {
 pub(super) struct Change<'a> {
     pub(super) style: Option<&'a str>,
     pub(super) locale: Option<&'a str>,
+    pub(super) options: Option<DocumentOptions>,
 }
 
 /// The preferences the document's citations are written in: those stored,
@@ -88,6 +89,7 @@ pub(super) fn settled<'a>(
     let change = Change {
         style: Some(&written.style),
         locale: Some(written.locale.as_deref().unwrap_or_default()),
+        options: None,
     };
     let Some(xml) = stored else {
         let new = Prefs::fresh(&written.style, app, &written.session);
@@ -249,9 +251,8 @@ impl Prefs {
         )
     }
 
-    /// Patch only the host settings, and the style and language Ibis is about
-    /// to write in when there is a `change`. Keep unknown elements and
-    /// formatting intact, including when no change is necessary.
+    /// Patch only the host settings and the requested changes. Keep unknown
+    /// elements, attributes and their formatting intact.
     pub(super) fn read(xml: &str, app: FieldsApp, change: Option<Change<'_>>) -> Option<Self> {
         let requested = change.and_then(|change| change.style);
         let mut reader = quick_xml::Reader::from_str(xml);
@@ -275,6 +276,8 @@ impl Prefs {
         let mut field_type = None;
         let mut note = None;
         let mut noted = None;
+        let mut urls = Vec::new();
+        let mut journals = Vec::new();
         let mut changes = Vec::new();
         loop {
             let start = reader.buffer_position() as usize;
@@ -282,15 +285,24 @@ impl Prefs {
             let end = reader.buffer_position() as usize;
             let opens = matches!(event, Event::Start(_));
             match event {
-                Event::Start(mut tag) | Event::Empty(mut tag) => {
+                Event::Start(tag) | Event::Empty(tag) => {
+                    // The reader borrows each attribute from the tag. Keep its exact
+                    // span so that changing one leaves the others byte for byte.
+                    let raw: &str = tag.as_ref();
+                    let offset = |part: &str| {
+                        let at = part.as_ptr().addr().checked_sub(raw.as_ptr().addr())?;
+                        (at <= raw.len()).then_some(start + 1 + at)
+                    };
                     let mut attrs = Vec::new();
                     for attr in tag.attributes() {
                         let attr = attr.ok()?;
                         let key = attr.key.as_ref().to_owned();
+                        let span = offset(attr.key.as_ref())?..offset(&attr.value)? + attr.value.len() + 1;
                         let value = attr.normalized_value(quick_xml::XmlVersion::Implicit1_0).ok()?;
-                        attrs.push((key, value.into_owned()));
+                        attrs.push((key, value.into_owned(), span));
                     }
-                    let get = |key: &str| attrs.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
+                    let attr = |key: &str| attrs.iter().find(|(k, _, _)| k == key);
+                    let get = |key: &str| attr(key).map(|(_, v, _)| v.as_str());
                     match (depth, tag.name().as_ref()) {
                         (0, "data") if opens && data_end.is_none() => {
                             if get("data-version")?.parse::<u32>().ok()? > 3 {
@@ -314,21 +326,17 @@ impl Prefs {
                             result.written.locale = wanted.map(String::from);
                             result.written.style = old.into();
                             let style = requested.unwrap_or(old);
-                            if style != old || wanted != locale {
-                                tag.clear_attributes();
-                                let id = format!("{STYLE_PREFIX}{style}");
-                                for (key, value) in &attrs {
-                                    match key.as_str() {
-                                        "id" => tag.push_attribute(("id", id.as_str())),
-                                        "locale" => {}
-                                        key => tag.push_attribute((key, value.as_str())),
-                                    }
-                                }
-                                if let Some(locale) = wanted {
-                                    tag.push_attribute(("locale", locale));
-                                }
-                                let text = tag.as_ref();
-                                changes.push((start..end, format!("<{text}{}>", if opens { "" } else { "/" })));
+                            if style != old {
+                                let id = quick_xml::escape::escape(style);
+                                changes.push((attr("id")?.2.clone(), format!(r#"id="{STYLE_PREFIX}{id}""#)));
+                            }
+                            if wanted != locale {
+                                let at = end - if opens { 1 } else { 2 };
+                                let span = attr("locale").map_or(at..at, |(_, _, span)| span.start - 1..span.end);
+                                let language = wanted.map_or_else(String::new, |tag| {
+                                    format!(r#" locale="{}""#, quick_xml::escape::escape(tag))
+                                });
+                                changes.push((span, language));
                             }
                         }
                         (1, "prefs") => {
@@ -361,8 +369,14 @@ impl Prefs {
                                     continue;
                                 }
                                 "delayCitationUpdates" => result.delay_updates = enabled,
-                                "includeURL" => result.options.include_url = enabled,
-                                "automaticJournalAbbreviations" => result.options.journal_abbreviations = enabled,
+                                "includeURL" => {
+                                    result.options.include_url = enabled;
+                                    urls.push(attr("value")?.2.clone());
+                                }
+                                "automaticJournalAbbreviations" => {
+                                    result.options.journal_abbreviations = enabled;
+                                    journals.push(attr("value")?.2.clone());
+                                }
                                 _ => {}
                             }
                         }
@@ -393,6 +407,27 @@ impl Prefs {
             .as_ref()
             .is_some_and(|(_, value)| value == FieldsApp::Libreoffice.field_type());
         let mut insert = String::new();
+        if let Some(options) = change.and_then(|change| change.options) {
+            for (name, spans, old, wanted) in [
+                ("includeURL", urls, result.options.include_url, options.include_url),
+                (
+                    "automaticJournalAbbreviations",
+                    journals,
+                    result.options.journal_abbreviations,
+                    options.journal_abbreviations,
+                ),
+            ] {
+                if old != wanted {
+                    if spans.is_empty() {
+                        insert.push_str(&format!(r#"<pref name="{name}" value="{wanted}"/>"#));
+                    }
+                    for span in spans {
+                        changes.push((span, format!(r#"value="{wanted}""#)));
+                    }
+                }
+            }
+            result.options = options;
+        }
         let kind = app.field_type();
         if field_type.as_ref().is_none_or(|(_, value)| value != kind) {
             let field = format!(r#"<pref name="fieldType" value="{kind}"/>"#);

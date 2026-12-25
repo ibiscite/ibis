@@ -279,6 +279,9 @@ const WORDS: &[&str] = &[
     "step-bibliography",
     "step-refresh",
     "step-change",
+    "no-entries",
+    "unlink-body",
+    "left-out",
     "no-ibis",
     "no-picker",
     "failed",
@@ -318,8 +321,12 @@ pub fn writer_errors() -> std::collections::BTreeMap<String, String> {
         .iter()
         .map(|&key| {
             let id = format!("libreoffice-addon-{key}");
-            let text =
-                crate::catalogue::text_in(ibis_core::contract::Language::English, &id, None, &[("kind", "{kind}")]);
+            let text = crate::catalogue::text_in(
+                ibis_core::contract::Language::English,
+                &id,
+                None,
+                &[("kind", "{kind}"), ("entry", "{entry}")],
+            );
             (key.to_owned(), text.unwrap_or(id))
         })
         .collect()
@@ -334,7 +341,13 @@ fn extension() -> Vec<u8> {
     } else {
         "Ibis".to_owned()
     };
-    let addon = |key: &str| crate::catalogue::say(language, &format!("libreoffice-addon-{key}"), &[("kind", "{kind}")]);
+    let addon = |key: &str| {
+        crate::catalogue::say(
+            language,
+            &format!("libreoffice-addon-{key}"),
+            &[("kind", "{kind}"), ("entry", "{entry}")],
+        )
+    };
     // XML text: the menu file keeps its markup.
     let xml = |text: String| text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     let mut words: serde_json::Map<String, serde_json::Value> =
@@ -344,6 +357,18 @@ fn extension() -> Vec<u8> {
         ("step-restyle", "picker-word-restyle"),
         ("adopt-zotero", "word-pane-adopt-zotero"),
         ("style", "word-pane-style"),
+        ("language", "word-pane-language"),
+        ("style-language", "word-pane-style-language"),
+        ("include_url", "word-pane-include-paginated-urls"),
+        ("journal_abbreviations", "word-pane-use-medline-abbreviations"),
+        ("step-entries", "word-pane-edit-bibliography"),
+        ("step-unlink", "word-pane-unlink"),
+        ("unlink-title", "word-pane-unlink-title"),
+        ("unlink-tracked", "word-pane-unlink-tracked"),
+        ("unlink-confirm", "word-pane-unlink-confirm"),
+        ("entry-text", "word-pane-entry-text"),
+        ("omit-entry", "word-pane-omit-entry"),
+        ("restore-entry", "word-pane-restore-entry"),
         ("step-refresh-library", "word-pane-refresh-library"),
         ("library-kept", "app-library-not-refreshed"),
         ("refusal-no-citations", "home-document-no-citations"),
@@ -401,6 +426,8 @@ fn extension() -> Vec<u8> {
                 .replace("@ADD_BIBLIOGRAPHY@", &xml(addon("add-bibliography")))
                 .replace("@RESTYLE@", &xml(addon("restyle")))
                 .replace("@CHANGE@", &xml(addon("change")))
+                .replace("@ENTRIES@", &xml(word("word-pane-edit-bibliography") + "…"))
+                .replace("@UNLINK@", &xml(word("word-pane-unlink") + "…"))
                 .replace("@SAVE_FOR_WORD@", &xml(addon("save-for-word")))
                 .replace("@REFRESH@", &xml(addon("refresh")))
                 .replace("@REFRESH_LIBRARY@", &xml(word("word-pane-refresh-library")));
@@ -420,7 +447,7 @@ fn extension() -> Vec<u8> {
 fn version() -> String {
     let version = ibis_core::VERSION;
     let release = version.find(['-', '+']).map_or(version, |end| &version[..end]);
-    format!("{release}.10")
+    format!("{release}.11")
 }
 
 /// LibreOffice's `soffice` here, if it is installed where its installers put it.
@@ -915,7 +942,11 @@ mod tests {
         assert!(menu.contains(&crate::catalogue::say(None, "libreoffice-addon-add-citation", &[])));
         let words = read(&mut archive, "python/pythonpath/ibis_build.py");
         for &key in WORDS {
-            let said = crate::catalogue::say(None, &format!("libreoffice-addon-{key}"), &[("kind", "{kind}")]);
+            let said = crate::catalogue::say(
+                None,
+                &format!("libreoffice-addon-{key}"),
+                &[("kind", "{kind}"), ("entry", "{entry}")],
+            );
             assert!(!said.starts_with("libreoffice-addon-") && words.contains(key), "{key}");
         }
         let built: String =
