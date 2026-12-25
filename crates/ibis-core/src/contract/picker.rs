@@ -1168,6 +1168,8 @@ pub enum PickerEffect {
     Preview {
         item: ItemRef,
         printed: Option<String>,
+        /// The search that shows this row, for the preview to open at its words.
+        words: Option<String>,
     },
     QuickLook {
         uris: Vec<String>,

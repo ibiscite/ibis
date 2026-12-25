@@ -103,6 +103,7 @@ impl Fixture {
                 first: Err(RenderError::Page),
                 at: None,
                 hit: None,
+                sought: None,
                 shown: None,
             })),
             place: Some(PreviewPlace { page: 2, y: 317 }),

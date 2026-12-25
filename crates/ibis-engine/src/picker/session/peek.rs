@@ -4,7 +4,7 @@ use crate::{
     Cancellation, Engine,
     outputs::{self, OutputInfo},
 };
-use ibis_core::contract::picker::{PickerDetails, PickerPeek, PickerPeekRequest, PickerPeekText};
+use ibis_core::contract::picker::{PickerDetails, PickerEntry, PickerPeek, PickerPeekRequest, PickerPeekText};
 use ibis_core::contract::{CitationForm, EngineError, ErrorCode, ItemRef, Language, OutputSpec};
 use std::collections::BTreeMap;
 use std::sync::mpsc;
@@ -153,11 +153,7 @@ impl PickerSession {
         Some((self.revision, item, peek))
     }
 
-    pub(crate) fn peek_location(
-        &self,
-        revision: u64,
-        item: &ItemRef,
-    ) -> Result<(Option<String>, Option<String>), EngineError> {
+    pub(crate) fn peek_location(&self, revision: u64, item: &ItemRef) -> Result<PeekLocation, EngineError> {
         if self.revision != revision || self.reference_target().map(|r| &r.id) != Some(item) {
             return Err(ErrorCode::BadInput.into());
         }
@@ -181,8 +177,32 @@ impl PickerSession {
         let quote = suggestion
             .map(|card| card.shown.excerpt.clone())
             .filter(|quote| !quote.is_empty());
-        Ok((printed, quote))
+        Ok(PeekLocation {
+            printed,
+            quote,
+            words: suggestion.is_none().then(|| self.words_for(item)).flatten(),
+        })
     }
+
+    /// The words of the search that lists this row. None when it names a page:
+    /// that is where the person wants to be. A page cited before this search is not.
+    pub(super) fn words_for(&self, item: &ItemRef) -> Option<String> {
+        self.rows().find(|row| &row.id == item)?;
+        let named = |entry: &PickerEntry| !entry.added && &entry.row.id == item && entry.details.locator.is_some();
+        if self.pending().iter().any(named) {
+            return None;
+        }
+        self.searched.clone().filter(|words| !words.trim().is_empty())
+    }
+}
+
+/// Where Peek opens a PDF.
+pub(crate) struct PeekLocation {
+    /// The page of the citation or the kept quotation.
+    pub printed: Option<String>,
+    pub quote: Option<String>,
+    /// The search that found the reference.
+    pub words: Option<String>,
 }
 
 pub(crate) fn render(
