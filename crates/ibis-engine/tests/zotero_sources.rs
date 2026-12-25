@@ -764,7 +764,7 @@ mod picker {
             assert_eq!(cited.citation[0].details.locator, None);
             picker.act(PickerIntent::Dismiss);
 
-            // Notes, unknown libraries and repeats are left out; Zotero's order stays.
+            // Notes, unknown libraries and repeats are left out; the card keeps Zotero's order.
             *shared.server.better_bibtex_selection.lock().unwrap() = Some(json!([
                 pick("SYNTH567"),
                 {"uri":"http://zotero.org/users/local/abcd1234/items/NOTE0001","itemType":"note"},
@@ -778,7 +778,11 @@ mod picker {
             assert_eq!(card.excerpt, "Invented harbour charts · Invented atlas");
             let cited = picker.act(PickerIntent::CiteSuggestion);
             let titles: Vec<_> = cited.citation.iter().map(|entry| entry.row.title.as_str()).collect();
-            assert_eq!(titles, ["Invented harbour charts", "Invented atlas"]);
+            assert_eq!(
+                titles,
+                ["Invented atlas", "Invented harbour charts"],
+                "the citation's own order"
+            );
             assert!(cited.can_undo);
             assert_restored(&picker.act(PickerIntent::Undo), state.citation);
 
