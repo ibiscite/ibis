@@ -108,6 +108,8 @@ pub struct Connection<'a> {
     /// only an earlier read's copy is open.
     looked: Option<SystemTime>,
     retained_failure: Option<EngineError>,
+    /// The window was asked to come back and look whether Zotero can be read again.
+    look_again: bool,
     /// For Settings: the last library read apart from the one open here, as
     /// a reference count or the reason the read failed. A failed open or a
     /// replacement Settings validated sets it; a successful open clears it.
@@ -199,6 +201,7 @@ impl<'a> Connection<'a> {
             selection: None,
             looked: None,
             retained_failure: None,
+            look_again: false,
             checked: None,
             target: None,
             target_identity: None,

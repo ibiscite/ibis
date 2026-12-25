@@ -1246,6 +1246,34 @@ fn the_library_window_says_that_a_first_read_is_going_on() {
 }
 
 #[test]
+fn an_open_library_window_notices_that_zotero_is_back() {
+    let shared = picker::Shared::new();
+    shared.server.sharing_off.store(true, Ordering::SeqCst);
+    let looked = || shared.server.requests.lock().unwrap().len();
+    let atlas = "Invented atlas".to_owned();
+    shared.connect(|window| {
+        window.window(false);
+        let start = Instant::now();
+        while window.window(true).2.is_none() {
+            assert!(start.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let said = window.said.clone();
+        let before = looked();
+        while looked() == before {
+            assert!(start.elapsed() < Duration::from_secs(10), "the window looks again");
+            let (again, changed, problem, titles) = window.window(true);
+            assert!(again && !changed && problem.is_some() && titles.is_empty());
+            assert_eq!(window.said, said, "nothing flickers meanwhile");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        shared.server.sharing_off.store(false, Ordering::SeqCst);
+        let (changed, problem, titles) = window.settled_window();
+        assert!(changed && problem.is_none() && titles.contains(&atlas), "{titles:?}");
+    });
+}
+
+#[test]
 fn the_library_window_hears_of_references_another_opening_saved() {
     let shared = picker::Shared::new();
     shared.connect(|window| {
