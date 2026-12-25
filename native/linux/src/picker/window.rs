@@ -501,6 +501,7 @@ impl Picker {
             format,
             choose_library,
             frame: Cell::default(),
+            automatic_size: Cell::default(),
             receipt,
             shortcut_status,
             declaration: OnceCell::new(),
@@ -553,17 +554,28 @@ impl Picker {
         let fit = glib::clone!(
             #[weak]
             picker,
-            move |_: &gtk::Adjustment| {
+            move |resize: bool| {
                 glib::idle_add_local_once(glib::clone!(
                     #[weak]
                     picker,
-                    move || picker.fit_rows()
+                    move || picker.fit_rows(resize)
                 ));
             }
         );
         let adjustment = scrolled.vadjustment();
-        adjustment.connect_changed(fit.clone());
-        adjustment.connect_value_changed(fit);
+        let resized = fit.clone();
+        adjustment.connect_changed(move |_| resized(true));
+        adjustment.connect_value_changed(move |_| fit(false));
+        // Reflow moves the selected row even in a manually sized window.
+        adjustment.connect_upper_notify(glib::clone!(
+            #[weak]
+            picker,
+            move |_| {
+                if let Some(row) = picker.results.selected_row() {
+                    picker.reveal_row(&row);
+                }
+            }
+        ));
         picker.bind();
         picker.install_keys(app, &window);
         PickerWindow { window, picker }
@@ -1261,7 +1273,7 @@ impl Picker {
         }
     }
 
-    fn fit_rows(&self) {
+    fn fit_rows(&self, resize: bool) {
         let Some(window) = self.search.root().and_downcast::<adw::ApplicationWindow>() else {
             return;
         };
@@ -1272,34 +1284,42 @@ impl Picker {
             return;
         }
         let available = view.height() + view.margin_bottom();
-        let mut bottom = 0;
-        let mut needed = 0;
-        let offset = self.results.adjustment().map_or(0, |a| a.value() as i32);
-        let first = self.results.row_at_y(offset).map_or(0, |row| row.index());
-        for index in first.. {
-            let Some(row) = self.results.row_at_index(index) else {
-                break;
-            };
-            let Some(bounds) = row.compute_bounds(&view) else { break };
-            let end = (bounds.y() + bounds.height()).ceil() as i32;
-            if first == 0 && index < 4 {
-                needed = end;
-            }
-            if end <= available {
-                bottom = end;
-            } else if index >= 3 {
-                break;
-            }
-        }
-        if needed > available {
-            let mut height = window.height() + needed - available;
+        let offset = self.results.adjustment().map_or(0, |a| a.value().round() as i32);
+        let bounds = |i| self.results.row_at_index(i)?.compute_bounds(&view);
+        let end = |i| bounds(i).map(|r| (r.y() + r.height()).ceil() as i32);
+        // GTK's default size includes the decorations. A different size is a manual resize.
+        let size = window.default_size();
+        if resize
+            && size == self.automatic_size.get()
+            && let Some((_, preset)) = self.frame.get()
+        {
+            // Make room for any four consecutive results, including two-line titles.
+            let needed = (0..)
+                .map_while(|i| {
+                    let top = if i < 4 {
+                        -offset
+                    } else {
+                        bounds(i - 3)?.y().floor() as i32
+                    };
+                    Some(end(i)? - top)
+                })
+                .max()
+                .unwrap_or_default();
+            let mut height = preset.max(size.1 + needed - available);
             if let Some(monitor) = window.surface().and_then(|s| s.display().monitor_at_surface(&s)) {
                 height = height.min(monitor.geometry().height());
             }
-            if height > window.height() && height != window.default_height() {
+            if height != size.1 {
+                self.automatic_size.set((size.0, height));
                 window.set_default_height(height);
             }
         }
+        let first = self.results.row_at_y(offset).map_or(0, |row| row.index());
+        let bottom = (first..)
+            .map_while(end)
+            .take_while(|&y| y <= available)
+            .last()
+            .unwrap_or_default();
         // Leave spare pixels below the viewport, outside the scrolling list.
         let margin = if bottom > 0 && self.results.height() > available {
             available - bottom
@@ -1323,6 +1343,7 @@ impl Picker {
         // and preserve a manual resize while the results change.
         let size = (frame.width as i32, frame.height as i32);
         if self.frame.replace(Some(size)) != Some(size) {
+            self.automatic_size.set(size);
             window.set_default_size(size.0, size.1);
         }
     }

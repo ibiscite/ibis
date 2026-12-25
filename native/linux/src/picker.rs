@@ -294,6 +294,7 @@ pub(crate) struct Picker {
     choose_library: gtk::Button,
     /// The picker's frame, held to the preset's width.
     frame: Cell<Option<(i32, i32)>>,
+    automatic_size: Cell<(i32, i32)>,
     /// A delivery's receipt, in the action row beside Copy for a few seconds.
     receipt: Receipt,
     shortcut_status: gtk::Label,
@@ -704,12 +705,11 @@ mod tests {
         window.present();
         let until = Instant::now() + Duration::from_secs(2);
         let view = picker.results.ancestor(gtk::ScrolledWindow::static_type()).unwrap();
+        // GTK includes the row margins in its request. Check the actual edges.
         let fits = || {
-            (3..10).any(|i| {
-                let row = picker.results.row_at_index(i).unwrap();
-                row.compute_bounds(&view)
-                    .is_some_and(|r| r.height() >= 109. && (r.y() + r.height() - view.height() as f32).abs() < 1.)
-            })
+            let row = picker.results.row_at_index(3).unwrap();
+            row.compute_bounds(&view)
+                .is_some_and(|r| r.height() > 0. && r.y() + r.height() == view.height() as f32)
         };
         while !fits() && Instant::now() < until {
             glib::MainContext::default().iteration(false);
@@ -876,7 +876,8 @@ mod tests {
     #[ignore = "requires a disposable GTK display"]
     fn row_keeps_the_literal_date_in_its_byline_and_tooltip() {
         let date = "The first week of spring in the year the imaginary city opened its lantern gardens";
-        let reference = invented_row(date);
+        let mut reference = invented_row(date);
+        reference.title = "A very long title about the lantern gardens ".repeat(5);
         let (row, trailing) = reference_row(&reference, None, None, false);
         assert!(trailing.first_child().is_none());
         let content = row.child().unwrap().first_child().unwrap();
@@ -888,8 +889,12 @@ mod tests {
             .next_sibling()
             .and_downcast::<gtk::Label>()
             .unwrap();
+        let title = byline.prev_sibling().and_downcast::<gtk::Label>().unwrap();
+        assert_eq!(title.lines(), 2);
+        assert_eq!(title.ellipsize(), gtk::pango::EllipsizeMode::End);
+        assert!(row.tooltip_text().unwrap().contains(&reference.title));
         let height = |width| byline.measure(gtk::Orientation::Vertical, width).1;
-        assert!(height(160) > height(680));
+        assert_eq!(height(160), height(680));
         assert_eq!(byline.text(), format!("Imani Vale · {date}"));
         assert!(row.tooltip_text().is_some_and(|text| text.contains(date)));
         assert!(gtk::test_accessible_has_property(&row, gtk::AccessibleProperty::Label));
