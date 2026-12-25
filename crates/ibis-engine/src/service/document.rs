@@ -30,7 +30,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::io::{ErrorKind, Write};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -650,22 +650,17 @@ fn write_export(input: &Path, destination: &Path, bytes: &[u8], cancel: &Cancell
         Ok(None) => {}
         Err(_) => return Err(unwritable()),
     }
-    let parent = destination.parent().ok_or_else(unwritable)?;
-    let mut staged = tempfile::NamedTempFile::new_in(parent).map_err(|_| unwritable())?;
-    staged
-        .write_all(bytes)
-        .and_then(|()| staged.as_file().sync_all())
+    let staged = ibis_os::atomic_file::AtomicFile::new(&destination, bytes)
+        .and_then(|file| file.stored())
         .map_err(|_| unwritable())?;
     cancel.check()?;
-    staged.persist_noclobber(&destination).map_err(|failure| {
-        if failure.error.kind() == ErrorKind::AlreadyExists {
+    staged.create().map_err(|failure| {
+        if failure.kind() == ErrorKind::AlreadyExists {
             exists()
         } else {
             unwritable()
         }
-    })?;
-    ibis_os::atomic_file::sync_directory(&destination);
-    Ok(())
+    })
 }
 
 pub(crate) struct OnlineDocument {
@@ -1383,6 +1378,17 @@ fn on_page(locator: &str, page: &str) -> bool {
         };
         let mut ends = part.splitn(2, ['-', '\u{2013}', '\u{2014}']).map(str::trim);
         let (first, last) = (ends.next().unwrap_or_default(), ends.next());
+        let expanded;
+        let last = if let Some(end) = last
+            && !end.is_empty()
+            && end.len() < first.len()
+            && first.bytes().chain(end.bytes()).all(|b| b.is_ascii_digit())
+        {
+            expanded = format!("{}{end}", &first[..first.len() - end.len()]);
+            Some(expanded.as_str())
+        } else {
+            last
+        };
         if first == page || last == Some(page) {
             return true;
         }
