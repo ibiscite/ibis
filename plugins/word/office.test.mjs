@@ -17,6 +17,7 @@ const executable = process.env.IBIS;
 assert.ok(executable, "Run cargo test --locked -p ibis --test all -- --exact plugins::word");
 const LIBRARY = `@book{vale2024, author = {Vale, Avery}, title = {Lanterns of the North}, year = {2024}, publisher = {Imaginary Press}}
 @article{fen2023, author = {Fen, Rowan}, title = {Clouds over invented hills}, journal = {Journal of Made-up Weather}, shortjournal = {J Made-up Weather}, year = {2023}, volume = {4}, pages = {1--9}, url = {https://example.org/clouds}}
+@book{reed2025, author = {Reed, Robin}, title = {Invented Shores}, year = {2025}}
 `;
 let folder;
 let library;
@@ -816,6 +817,64 @@ test("a pane insertion renumbers existing fields and keeps the document style", 
   assert.deepEqual(fields.slice(0, 2).map(({ text }) => text), ["[1]", "[2]"]);
   assert.match(fields[2].text, /Vale.*Fen/s);
   assert.equal((await run("refresh", {}, doc, ibis)).written, 0);
+});
+
+async function numberedPaper() {
+  const word = new Word();
+  const doc = document(word.context);
+  await run("insert", { style: "ieee", key: "fen2023" }, doc, ibis);
+  await run("insert", { key: "vale2024" }, doc, ibis);
+  word.caret = 0;
+  return { word, doc, numbers: () => citedFields(word).map((field) => field.result.text) };
+}
+
+for (const next of ["refresh", "insert"]) {
+  test(`IEEE numbering after a field replacement during insertion, then ${next}`, async () => {
+    const { word, doc, numbers } = await numberedPaper();
+    const [fen, vale] = citedFields(word);
+    // Unlike Office.js loaded properties, this stand-in exposes live values.
+    // Copy Vale over Fen after the final read, before the first write.
+    const result = await run("insert", { key: "reed2025" }, doc, ibis, () => {
+      fen.code = vale.code;
+      fen.result.insertText(vale.result.text, "Replace");
+    });
+    assert.deepEqual(result, { written: 2, changed: ["b1"], kept: [] });
+    const before = numbers();
+    word.caret = word.main.length;
+    const later = await run(next, { key: "vale2024" }, doc, ibis);
+    assert.deepEqual(later, { written: next === "insert" ? 2 : 1, changed: [], kept: [] });
+    const corrected = ["[1]", "[2]", "[2]"];
+    assert.deepEqual(numbers(), next === "insert" ? [...corrected, "[2]"] : corrected);
+    // Both Vale fields already referred to the same work before the follow-up.
+    assert.deepEqual(before, corrected);
+  });
+
+  test(`IEEE counts the embedded work despite a hand edit, then ${next}`, async () => {
+    const { word, doc, numbers } = await numberedPaper();
+    const manual = "[1] (see also)";
+    citedFields(word)[0].result.insertText(manual, "Replace");
+    const result = await run("insert", { key: "reed2025" }, doc, ibis);
+    assert.deepEqual(result, { written: 2, changed: [], kept: [{ id: "b1", reason: "edited" }] });
+    const visible = ["[1]", manual, "[3]"];
+    assert.deepEqual(numbers(), visible);
+    word.caret = word.main.length;
+    const later = await run(next, { key: "fen2023" }, doc, ibis);
+    assert.deepEqual(later, { written: next === "insert" ? 1 : 0, changed: [], kept: [{ id: "b2", reason: "edited" }] });
+    assert.deepEqual(numbers(), next === "insert" ? [...visible, "[2]"] : visible);
+  });
+}
+
+test("Chicago short notes count a first citation whose text was replaced by hand", async () => {
+  const word = new Word();
+  const doc = document(word.context);
+  await run("insert", { style: "chicago-notes-bibliography", key: "fen2023", page: "3" }, doc, ibis);
+  citedFields(word)[0].result.insertText("See the discussion above.", "Replace");
+  const result = await run("insert", { key: "fen2023", page: "5" }, doc, ibis);
+  assert.equal(result.kept[0].reason, "edited");
+  const visible = ["[1] See the discussion above.", "[2] Fen, “Clouds over Invented Hills,” 5."];
+  assert.deepEqual(word.texts(), visible);
+  assert.equal((await run("refresh", {}, doc, ibis)).written, 0);
+  assert.deepEqual(word.texts(), visible);
 });
 
 test("a citation takes the font around it only where that differs from the paragraph's style", async () => {
