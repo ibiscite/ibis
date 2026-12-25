@@ -175,7 +175,7 @@ struct Candidate {
 }
 impl Candidate {
     fn unfinished(&self) -> bool {
-        online::lookup_input::identifier_title(&field(&self.record, "title"))
+        online::lookup_input::identifier_title(field(&self.record, "title"))
     }
 
     /// Everything it came from that can be looked up.
