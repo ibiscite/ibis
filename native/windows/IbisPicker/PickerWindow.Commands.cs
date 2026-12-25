@@ -16,6 +16,8 @@ public sealed partial class PickerWindow
     private PickerScreen? screen;
     // Kept while the picker opens again: right after a citation that takes seconds, and typing doesn't wait.
     private PickerKeyChord? addKey;
+    // A command's key pressed before the first answer, which brings the commands. Run then, never lost.
+    private string? earlyKey;
     private PickerNotice? notice;
     private (ulong Opening, NoticePrompt Prompt)? reportedNotice;
     private PickerPalette? palette;
@@ -115,6 +117,24 @@ public sealed partial class PickerWindow
             }
             ToolTipService.SetToolTip(CopyCitation, tip);
         }
+        if (screen is not null && earlyKey is not null)
+            dispatcher.TryEnqueue(RunEarlyKey);
+    }
+
+    private void RunEarlyKey()
+    {
+        if (earlyKey is not { } pressed || !AppWindow.IsVisible)
+            return;
+        // Only what opens something. A citation the person had not seen yet is never taken for them.
+        var action = screen?.Actions.FirstOrDefault(action => PickerKeys.Has(action.Keys, pressed) && action.Id is PickerActionId.Format
+            or PickerActionId.OpenIbisWindow or PickerActionId.AddReference or PickerActionId.ChooseLibrary
+            or PickerActionId.KeyboardHelp or PickerActionId.SearchFromScreen or PickerActionId.ReopenLast);
+        // The library may still be opening, and the command with it.
+        if (action is { Enabled: false })
+            return;
+        earlyKey = null;
+        if (action is not null && CanRun(action.Id))
+            Run(action.Id, Search);
     }
 
     private void ShowSearchPrompt()
@@ -399,6 +419,8 @@ public sealed partial class PickerWindow
     {
         if (menuOpen || reviewingAddition || PickerKeys.Pressed(args.Key, args.KeyStatus.ScanCode) is not { } pressed)
             return false;
+        if (!args.KeyStatus.WasKeyDown)
+            earlyKey = screen is null && Search.IsEnabled && !Practicing ? pressed : null;
         var origin = FocusManager.GetFocusedElement(Layout.XamlRoot) as Control;
         bool inSearch = Search.FocusState != FocusState.Unfocused;
         // Before the first answer there is no screen to ask. A key pressed right after the picker opens must not be lost:

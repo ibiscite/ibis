@@ -506,6 +506,7 @@ public sealed partial class PickerWindow
         if (returnFocus && shown && !captureSuperseded)
             NativePaste.ReturnFocus();
         AppWindow.IsShownInSwitchers = false;
+        earlyKey = null;
         AppWindow.Hide();
         // One end per showing: a paste counts the showing it was copied in.
         if (shown && !keepCapture)
