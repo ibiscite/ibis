@@ -151,12 +151,24 @@ pub struct FileToken {
 
 /// Each attachment a `file` field's value names, in order.
 pub fn file_tokens(field: &str) -> Vec<FileToken> {
+    read_tokens(field).0
+}
+
+/// [`file_tokens`], none when the field holds more than could be read.
+pub(crate) fn all_file_tokens(field: &str) -> Option<Vec<FileToken>> {
+    let (tokens, whole) = read_tokens(field);
+    whole.then_some(tokens)
+}
+
+fn read_tokens(field: &str) -> (Vec<FileToken>, bool) {
     let mut rest = Some(field);
     let mut tokens = Vec::new();
-    while let Ok(Some(written)) = next_encoded(&mut rest, b';') {
-        if tokens.len() >= MAX_RECORD_TOKENS {
-            break;
-        }
+    loop {
+        let written = match next_encoded(&mut rest, b';') {
+            Ok(None) => return (tokens, true),
+            Ok(Some(written)) if tokens.len() < MAX_RECORD_TOKENS => written,
+            _ => return (tokens, false),
+        };
         let path = decode(&written.replace("\\;", ";"))
             .and_then(|(_, location, _)| matches!(location_kind(&location), LocationKind::File).then_some(location));
         let relative = path.clone().filter(|location| {
@@ -168,7 +180,6 @@ pub fn file_tokens(field: &str) -> Vec<FileToken> {
             relative,
         });
     }
-    tokens
 }
 
 /// `path` as a `file` field writes it.
