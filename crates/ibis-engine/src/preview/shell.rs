@@ -20,6 +20,7 @@ use ibis_core::contract::{
     picker::{PickerPdfPlaceRequest, PickerPrintedPage},
 };
 use ibis_core::locator::read_field;
+use ibis_core::search::PageWords;
 use ibis_sources::pdf::citable_label;
 use serde_json::Value;
 use std::{
@@ -417,7 +418,7 @@ impl Shell {
                 if find.query.len() > 512 {
                     return Err(ErrorCode::BadInput.into());
                 }
-                let query = find.query.trim().to_lowercase();
+                let query = PageWords::query(&find.query);
                 let end = count.min(from + SEARCH_PAGES);
                 (
                     PreviewWork::Inspect {
@@ -997,7 +998,7 @@ impl Shell {
             (ReplyTo::Highlights, PreviewResult::Highlights(found)) => {
                 let row = |(mark, places): (ibis_sources::zotero_local::ItemAnnotation, _)| PreviewHighlight {
                     id: mark.key,
-                    quote: mark.text,
+                    quote: PageWords::new(&mark.text).text,
                     note: mark.comment,
                     color: mark.color,
                     page: mark
@@ -1680,18 +1681,15 @@ fn escape_html(text: &str) -> String {
 }
 
 pub(super) fn quote_hit(page: u32, text: &PageText, quote: &str) -> Option<PreviewHit> {
-    let quote = quote.trim();
-    if quote.is_empty() {
-        return None;
-    }
-    let start = text.text.find(quote)?;
-    let first = text.text[..start].chars().count();
-    let rects = text_rects(text, first, first + quote.chars().count());
+    let words = PageWords::new(&text.text);
+    let query = PageWords::query(quote);
+    let hit = words.matches(&query).next()?;
+    let rects = text_rects(text, hit.chars.start, hit.chars.end);
     let y = rects.first()?.top;
     Some(PreviewHit {
         place: PreviewPlace { page, y },
         rects,
-        snippet: quote.into(),
+        snippet: hit.quote,
     })
 }
 
@@ -1702,7 +1700,7 @@ pub(super) fn passage_hit(page: u32, text: &PageText, place: &PassagePlace) -> P
         .iter()
         .flat_map(|found| text_rects(text, found.start, found.end))
         .collect();
-    let snippet = |found: &std::ops::Range<usize>| text.text.chars().skip(found.start).take(found.len()).collect();
+    let snippet = |range: &std::ops::Range<usize>| PageWords::selection(&text.text, range.clone());
     PreviewHit {
         place: PreviewPlace {
             page,
@@ -1744,52 +1742,44 @@ fn text_rects(words: &PageText, lo: usize, hi: usize) -> Vec<PreviewRect> {
 }
 
 fn find_page(query: &str, page: u32, words: &PageText, hits: &mut Vec<PreviewHit>) {
-    let mut folded = String::new();
-    let mut mapping = Vec::new();
-    for (index, character) in words.text.chars().enumerate() {
-        for lower in character.to_lowercase() {
-            mapping.extend(std::iter::repeat_n(index, lower.len_utf8()));
-            folded.push(lower);
+    let reading = PageWords::new(&words.text);
+    let prefixes = ["fig ", "fig. ", "figure "];
+    let number = prefixes
+        .iter()
+        .find_map(|prefix| query.strip_prefix(prefix))
+        .filter(|n| {
+            let digits = n.strip_prefix(|c: char| c.is_ascii_alphabetic()).unwrap_or(n);
+            !digits.is_empty() && digits.bytes().all(|c| c.is_ascii_digit()) || ibis_core::locator::is_roman(n)
+        });
+    let aliases = number
+        .into_iter()
+        .flat_map(|n| prefixes.map(|p| format!("{p}{n}")))
+        .filter(|q| q != query);
+    let first = hits.len();
+    for q in std::iter::once(query.to_owned()).chain(aliases) {
+        for hit in reading.matches(&q) {
+            if hits.len() >= 500 {
+                return;
+            }
+            if q != query
+                && (reading.text[..hit.bytes.start].ends_with(char::is_alphanumeric)
+                    || reading.text[hit.bytes.end..].starts_with(char::is_alphanumeric))
+            {
+                continue;
+            }
+            let rects = text_rects(words, hit.chars.start, hit.chars.end);
+            hits.push(PreviewHit {
+                place: PreviewPlace {
+                    page,
+                    y: rects.first().map_or(0, |r| r.top),
+                },
+                rects,
+                snippet: hit.quote,
+            });
         }
     }
-    let caption = ["fig ", "fig. ", "figure ", "table "].into_iter().find_map(|prefix| {
-        query
-            .strip_prefix(prefix)
-            .map(|suffix| (prefix.starts_with("table"), suffix))
-    });
-    let mut push = |start: usize, end: usize, snippet: &str| {
-        if hits.len() >= 500 || start >= end {
-            return;
-        }
-        let rects = text_rects(words, mapping[start], mapping[end - 1] + 1);
-        let y = rects.first().map_or(0, |r| r.top);
-        hits.push(PreviewHit {
-            place: PreviewPlace { page, y },
-            rects,
-            snippet: snippet.into(),
-        });
-    };
-    if let Some((table, number)) = caption {
-        let mut start = 0;
-        for line in folded.split_inclusive('\n') {
-            let trimmed = line.trim_start();
-            let prefixes = if table {
-                ["table ", "table ", "table "]
-            } else {
-                ["figure ", "fig. ", "fig "]
-            };
-            if let Some(rest) = prefixes.into_iter().find_map(|prefix| trimmed.strip_prefix(prefix))
-                && let Some(after) = rest.strip_prefix(number)
-                && !after.starts_with(char::is_alphanumeric)
-            {
-                push(start, start + line.len(), line.trim());
-            }
-            start += line.len();
-        }
-    } else {
-        for (start, hit) in folded.match_indices(query) {
-            push(start, start + hit.len(), hit);
-        }
+    if number.is_some() {
+        hits[first..].sort_by_key(|h| h.place.y);
     }
 }
 
@@ -1872,16 +1862,7 @@ fn select_pages(id: u64, select: &Select, pages: &[(PageInfo, Option<PageText>)]
                     unit(&words.text, select.mode, lo).0,
                     unit(&words.text, select.mode, hi).1,
                 );
-                text.push(
-                    words
-                        .text
-                        .chars()
-                        .skip(lo)
-                        .take(hi - lo)
-                        .collect::<String>()
-                        .trim()
-                        .to_owned(),
-                );
+                text.push(PageWords::selection(&words.text, lo..hi));
                 text_rects(words, lo, hi)
             }
         };
@@ -2019,25 +2000,98 @@ mod tests {
         assert_ne!(key, source.handle_key(&revision, None));
     }
 
-    #[test]
-    fn text_find_treats_page_prefix_as_document_text() {
-        let rect = PreviewRect {
-            left: 12_000,
-            top: 32_000,
-            right: 90_000,
-            bottom: 44_000,
-        };
-        let text = PageText {
-            text: "See page 17".into(),
-            chars: vec![
-                PreviewChar {
-                    rect: Some(rect),
-                    font_size: 12000
-                };
-                11
-            ],
+    const WORDS: &str = include_str!("../../../../fixtures/page-words.txt");
+
+    fn printed(text: &str) -> PageText {
+        let mut page = PageText {
+            text: text.into(),
+            chars: vec![],
             runs: vec![],
         };
+        for (n, line) in text.split_inclusive('\n').enumerate() {
+            let start = page.chars.len() as u32;
+            let rect = PreviewRect {
+                left: 10,
+                right: 100,
+                top: n as i32 * 1000,
+                bottom: n as i32 * 1000 + 100,
+            };
+            page.chars.extend(line.chars().zip(0..).map(|(_, left)| PreviewChar {
+                rect: Some(PreviewRect {
+                    left: left * 200,
+                    right: left * 200 + 100,
+                    ..rect
+                }),
+                font_size: 12000,
+            }));
+            page.runs.push(PreviewRun {
+                start,
+                end: page.chars.len() as u32,
+                rect,
+            });
+        }
+        page
+    }
+
+    #[test]
+    fn wrapped_find_marks_both_lines() {
+        let (a, b) = WORDS.trim().split_once("\n\n").unwrap();
+        for (page, query) in [
+            (a, "cold season"),
+            (a, "well-known problem"),
+            (a, "wellknown problem"),
+            (b, "representative"),
+            (b, "climate change"),
+            ("中文\n文字", "中文文字"),
+        ] {
+            let mut hits = vec![];
+            find_page(query, 1, &printed(page), &mut hits);
+            assert_eq!(hits.len(), 1, "{query}");
+            assert_eq!(hits[0].rects.len(), 2);
+        }
+    }
+
+    #[test]
+    fn captions_also_find_prose() {
+        for (page, query, count) in [
+            (WORDS, "table salt", 1),
+            ("Fig. IV here\nSee Figure IV", "figure iv", 2),
+            ("Fig. A3 here", "figure a3", 1),
+            ("Fig. salt here", "figure salt", 0),
+            ("Fig. civil here", "figure civil", 0),
+        ] {
+            let mut hits = vec![];
+            find_page(query, 1, &printed(page), &mut hits);
+            assert_eq!(hits.len(), count, "{query}");
+        }
+    }
+
+    #[test]
+    fn copy_and_highlight_agree() {
+        let page = PageInfo {
+            page: 1,
+            width: 600000,
+            height: 800000,
+            rotation: 0,
+            label: None,
+        };
+        let point = |y| Point { page: 1, x: 10, y };
+        let select = Select {
+            doc: 1,
+            from: point(0),
+            to: Point { x: 1000, ..point(3000) },
+            mode: Mode::Text,
+        };
+        let text = printed("well\u{2}\nknown repre\u{2}sentative\n\nﬁ\u{fffe}sh!");
+        let selected = select_pages(1, &select, &[(page, Some(text.clone()))]);
+        assert_eq!(selected.text, "well-known representative\n\nfish!");
+        assert!(quote_hit(1, &text, &selected.text).is_some());
+    }
+
+    #[test]
+    fn text_find_treats_page_prefix_as_document_text() {
+        let text = printed("See page 17");
+        let rect = text_rects(&text, 4, 11)[0];
         let mut hits = Vec::new();
         find_page("page 17", 2, &text, &mut hits);
         assert_eq!(hits.len(), 1);
@@ -2457,7 +2511,7 @@ mod tests {
         assert_eq!(click(Mode::Line, (105_000, 6_000)), "It isn't pier 35.");
         assert_eq!(
             select(Mode::Word, (105_000, 6_000), (55_000, 26_000)).text,
-            "pier 35.\nÉté clair"
+            "pier 35. Été clair"
         );
         // A click on the space means the nearest word, and the margin means none.
         assert_eq!(click(Mode::Word, (24_000, 6_000)), "It");

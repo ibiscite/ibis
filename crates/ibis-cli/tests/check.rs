@@ -94,7 +94,7 @@ fn a_manuscript_is_checked_line_by_line_and_fails_the_build_on_findings() {
         stdout,
         "3:46\tatlas2026\tThe quotation isn’t on the cited page; it is on 2\n\
          5:31\tokafor2018\tThe quotation is cited without a page or other locator\n\
-         5:31\tokafor2018\tThe cited reference has no attachment whose text could be read\n\
+         5:31\tokafor2018\tQuotation not checked. Attachment text was unavailable. Run ibis attachments on this reference to check for files outside the library folder.\n\
          5:49\tghost\tNo open library has this reference\n\
          Citations read: 4. Keys: 3. Problems: 4.\n\
          Read Pandoc citation markers such as [@key, p. 12].\n"
@@ -247,4 +247,22 @@ fn verify_reads_a_reference_list_named_by_its_file() {
     let (status, _, stderr) = project.run(&["verify", "draft.docx"]);
     assert_ne!(status, 0);
     assert!(stderr.contains("ibis check draft.docx"), "{stderr}");
+}
+
+#[test]
+fn outside_pdf_leaves_other_quotations_checked() {
+    let project = Project::new();
+    let outside = Project::new();
+    project.write("refs.bib",&format!("@book{{atlas2026,title={{Atlas}},file={{papers/atlas.pdf}}}}\n@book{{okafor2018,title={{Seas}},file={{{}}}}}",outside.home.path().join("papers/atlas.pdf").display()));
+    project.write(
+        "draft.md",
+        "Lee finds “a brass lantern” [@okafor2018, p. 2].\n\nLee finds “a brass lantern” [@atlas2026, p. 1].",
+    );
+    let (status, stdout, stderr) = project.run(&["check", "draft.md", "--quotes"]);
+    assert_eq!(status, 1, "{stdout}{stderr}");
+    assert!(
+        stdout.contains("okafor2018\tQuotation not checked")
+            && stdout.contains("atlas2026\tThe quotation isn’t on the cited page"),
+        "{stdout}"
+    );
 }

@@ -148,33 +148,10 @@ fn contradicted(page: &str, label: &str) -> bool {
 /// The page's characters in PDFium's order, one line per text line: the same
 /// ones the Reader selects and quotes.
 fn page_text(page: &PdfPage) -> String {
-    page.text().map_or_else(
-        |_| String::new(),
-        |text| clean(text.chars().iter().filter_map(|character| character.unicode_char())),
-    )
-}
-
-/// No control characters but line breaks and tabs: they would only grow the
-/// answer and could never be shown. PDFium joins a word broken at a line's
-/// end with a mark of its own, given back here as the hyphen the page shows.
-fn clean(text: impl Iterator<Item = char>) -> String {
-    let mut clean = String::new();
-    for character in text {
-        match character {
-            '\u{2}' | '\u{fffe}' => clean.push_str("-\n"),
-            '\u{fb00}' => clean.push_str("ff"),
-            '\u{fb01}' => clean.push_str("fi"),
-            '\u{fb02}' => clean.push_str("fl"),
-            '\u{fb03}' => clean.push_str("ffi"),
-            '\u{fb04}' => clean.push_str("ffl"),
-            '\u{c}' => clean.push(' '),
-            '\n' | '\t' => clean.push(character),
-            other if other.is_control() => (),
-            other => clean.push(other),
-        }
-    }
-    clean.truncate(clean.trim_end().len());
-    clean
+    let Ok(text) = page.text() else { return String::new() };
+    let mut lines = ibis_core::search::PageWords::lines(text.chars().iter().filter_map(|c| c.unicode_char()));
+    lines.truncate(lines.trim_end().len());
+    lines
 }
 
 /// Lower the child's own limits before parsing: no core dumps, processor
