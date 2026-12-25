@@ -36,6 +36,7 @@ const WORDS = {
     "added": "أُضيف \u2068{key}\u2069 إلى \u2068{library}\u2069.",
     "after": "بعده",
     "afterExample": "التشديد مضاف",
+    "ambiguous": "Several of your references have this key, so Ibis can’t tell which one is meant.",
     "author": "المؤلف",
     "authorBrackets": "بين قوسين",
     "authorLeftOut": "المؤلف محذوف",
@@ -274,6 +275,13 @@ const WORDS = {
     "noteUnreadable": "تعذّر على Ibis قراءة استشهادات هذه الملاحظة: \u2068{reason}\u2069",
     "notesCiteNothing": "لا تستشهد هذه الملاحظات بشيء من مكتباتك بعد.",
     "notesHeading": "ملاحظات",
+    "onLines": {
+      "forms": {
+        "one": "line \u2068{lines}\u2069",
+        "other": "lines \u2068{lines}\u2069"
+      },
+      "rules": "en-US"
+    },
     "onlineOff": "\u200fIbis: البحث عن المراجع عبر الإنترنت معطّل. فعّل الإجراءات عبر الإنترنت في Ibis › الإعدادات › المكتبات، ثم حاول مجددًا.",
     "openANote": "افتح ملاحظة لترى ما تستشهد به.",
     "openBase": "افتح القاعدة",
@@ -282,7 +290,6 @@ const WORDS = {
     "openReferenceNote": "افتح ملاحظة المرجع",
     "openReferencesBase": "افتح قاعدة المراجع",
     "pageOrPlace": "الصفحة أو الموضع",
-    "paragraphTooLong": "\u200fIbis: هذه الفقرة أطول من أن تُقرأ دفعة واحدة.",
     "paragraphUnreadable": "تعذّر على Ibis قراءة استشهادات هذه الفقرة.",
     "partlyRead": "الملاحظة أطول مما يقرؤه Ibis دفعة واحدة؛ لا تُسرد الاستشهادات اللاحقة.",
     "pickedCount": {
@@ -334,7 +341,7 @@ const WORDS = {
     "template": "القالب",
     "templateAbout": "ملاحظة في هذه الخزنة تبدأ منها كل ملاحظة مرجع، باستخدام أيٍّ من \u2068{fields}\u2069. اتركه فارغًا لقالب Ibis نفسه.",
     "templateNotFound": "\u200fIbis: لم يُعثر على القالب \u2068{path}\u2069.",
-    "tooLong": "هذه الملاحظة أطول مما تقرؤه اللوحة دفعة واحدة (64 كيلوبايت)، لذا لا تُسرد استشهاداتها.",
+    "tooLong": "Ibis: this note is longer than Ibis reads at once, so its citations aren’t shown.",
     "triggerBrackets": "[@ داخل أقواس",
     "typeToSearch": "اكتب للبحث في مراجعك",
     "undo": "تراجع",
@@ -345,7 +352,6 @@ const WORDS = {
     "updateRow": "حدّث إلى \u2068{citation}\u2069",
     "useKey": "استخدم \u2068{key}\u2069",
     "view": "المراجع",
-    "writtenInFull": "مكتوب كاملًا.",
     "zoteroAbout": "ابحث أيضًا في مكتبة Zotero المحلية، مفتوحة كانت أو مغلقة.",
     "zoteroFailed": "\u200fIbis: تعذّر على Zotero فتح \u2068{key}\u2069."
   },
@@ -357,6 +363,7 @@ const WORDS = {
     "added": "Added \u2068{key}\u2069 to \u2068{library}\u2069.",
     "after": "After",
     "afterExample": "emphasis added",
+    "ambiguous": "Several of your references have this key, so Ibis can’t tell which one is meant.",
     "author": "Author",
     "authorBrackets": "In brackets",
     "authorLeftOut": "author left out",
@@ -583,6 +590,13 @@ const WORDS = {
     "noteUnreadable": "Ibis couldn’t read this note’s citations: \u2068{reason}\u2069",
     "notesCiteNothing": "These notes cite nothing in your libraries yet.",
     "notesHeading": "Notes",
+    "onLines": {
+      "forms": {
+        "one": "line \u2068{lines}\u2069",
+        "other": "lines \u2068{lines}\u2069"
+      },
+      "rules": "en-US"
+    },
     "onlineOff": "Ibis: looking up references online is off. Turn on Online actions in Ibis › Settings › Libraries, then try again.",
     "openANote": "Open a note to see what it cites.",
     "openBase": "Open base",
@@ -591,7 +605,6 @@ const WORDS = {
     "openReferenceNote": "Open reference note",
     "openReferencesBase": "Open references base",
     "pageOrPlace": "Page or place",
-    "paragraphTooLong": "Ibis: this paragraph is too long to read at once.",
     "paragraphUnreadable": "Ibis couldn’t read this paragraph’s citations.",
     "partlyRead": "The note is longer than Ibis reads at once; later citations aren’t listed.",
     "pickedCount": {
@@ -639,7 +652,7 @@ const WORDS = {
     "template": "Template",
     "templateAbout": "A note in this vault to start each reference note from, using any of \u2068{fields}\u2069. Leave empty for Ibis’s own.",
     "templateNotFound": "Ibis: the template \u2068{path}\u2069 wasn’t found.",
-    "tooLong": "This note is longer than the panel reads at once (64 KB), so its citations aren’t listed.",
+    "tooLong": "Ibis: this note is longer than Ibis reads at once, so its citations aren’t shown.",
     "triggerBrackets": "[@ inside brackets",
     "typeToSearch": "Type to search your references",
     "undo": "Undo",
@@ -650,7 +663,6 @@ const WORDS = {
     "updateRow": "Update to \u2068{citation}\u2069",
     "useKey": "Use \u2068{key}\u2069",
     "view": "References",
-    "writtenInFull": "Written out in full.",
     "zoteroAbout": "Also search the local Zotero library, open or closed.",
     "zoteroFailed": "Ibis: Zotero couldn’t open \u2068{key}\u2069."
   },
@@ -662,6 +674,7 @@ const WORDS = {
     "added": "Se añadió \u2068{key}\u2069 a \u2068{library}\u2069.",
     "after": "Después",
     "afterExample": "énfasis añadido",
+    "ambiguous": "Several of your references have this key, so Ibis can’t tell which one is meant.",
     "author": "Autor",
     "authorBrackets": "Entre paréntesis",
     "authorLeftOut": "autor omitido",
@@ -888,6 +901,13 @@ const WORDS = {
     "noteUnreadable": "Ibis no pudo leer las citas de esta nota: \u2068{reason}\u2069",
     "notesCiteNothing": "Estas notas aún no citan ninguna referencia de tus bibliotecas.",
     "notesHeading": "Notas",
+    "onLines": {
+      "forms": {
+        "one": "line \u2068{lines}\u2069",
+        "other": "lines \u2068{lines}\u2069"
+      },
+      "rules": "en-US"
+    },
     "onlineOff": "Ibis: las búsquedas en línea están desactivadas. Activa «Acciones en línea» en Ibis › Ajustes › Bibliotecas y vuelve a intentarlo.",
     "openANote": "Abre una nota para ver qué referencias cita.",
     "openBase": "Abrir base",
@@ -896,7 +916,6 @@ const WORDS = {
     "openReferenceNote": "Abrir nota de referencia",
     "openReferencesBase": "Abrir base de referencias",
     "pageOrPlace": "Página o ubicación",
-    "paragraphTooLong": "Ibis: este párrafo es demasiado largo para leerlo de una vez.",
     "paragraphUnreadable": "Ibis no pudo leer las citas de este párrafo.",
     "partlyRead": "La nota supera el tamaño que Ibis puede leer de una vez. La lista solo incluye las citas de la parte que se ha leído.",
     "pickedCount": {
@@ -944,7 +963,7 @@ const WORDS = {
     "template": "Plantilla",
     "templateAbout": "Elige una nota de esta bóveda como plantilla para las notas de referencia. Puedes usar cualquiera de estos campos: \u2068{fields}\u2069. Deja el campo vacío para usar la plantilla de Ibis.",
     "templateNotFound": "Ibis: no se encontró la plantilla \u2068{path}\u2069.",
-    "tooLong": "Esta nota es más larga de lo que el panel lee de una vez (64 KB), por lo que sus citas no figuran en la lista.",
+    "tooLong": "Ibis: this note is longer than Ibis reads at once, so its citations aren’t shown.",
     "triggerBrackets": "[@ entre corchetes",
     "typeToSearch": "Escribe para buscar tus referencias",
     "undo": "Deshacer",
@@ -955,7 +974,6 @@ const WORDS = {
     "updateRow": "Actualizar a \u2068{citation}\u2069",
     "useKey": "Usar \u2068{key}\u2069",
     "view": "Referencias",
-    "writtenInFull": "Se ha generado la lista completa.",
     "zoteroAbout": "Incluye en la búsqueda la biblioteca local de Zotero, tanto si Zotero está abierto como si está cerrado.",
     "zoteroFailed": "Ibis: Zotero no pudo abrir \u2068{key}\u2069."
   },
@@ -967,6 +985,7 @@ const WORDS = {
     "added": "\u2068{key}\u2069 を \u2068{library}\u2069 に追加しました。",
     "after": "後ろに付けるテキスト",
     "afterExample": "強調は引用者",
+    "ambiguous": "Several of your references have this key, so Ibis can’t tell which one is meant.",
     "author": "著者",
     "authorBrackets": "括弧内",
     "authorLeftOut": "著者名を省略",
@@ -1190,6 +1209,13 @@ const WORDS = {
     "noteUnreadable": "Ibisはこのノートの引用を読み込めませんでした。\u2068{reason}\u2069",
     "notesCiteNothing": "これらのノートでは、ライブラリの参考文献をまだ引用していません。",
     "notesHeading": "メモ",
+    "onLines": {
+      "forms": {
+        "one": "line \u2068{lines}\u2069",
+        "other": "lines \u2068{lines}\u2069"
+      },
+      "rules": "en-US"
+    },
     "onlineOff": "Ibis：オンラインでの照会はオフです。Ibisの「設定」›「ライブラリ」で「オンライン操作」をオンにしてから、もう一度お試しください。",
     "openANote": "ノートを開くと、引用している参考文献が表示されます。",
     "openBase": "ベースを開く",
@@ -1198,7 +1224,6 @@ const WORDS = {
     "openReferenceNote": "参考文献ノートを開く",
     "openReferencesBase": "参考文献ベースを開く",
     "pageOrPlace": "ページまたは箇所",
-    "paragraphTooLong": "Ibis：この段落は長すぎて一度に読み込めません。",
     "paragraphUnreadable": "Ibisはこの段落の引用を読み込めませんでした。",
     "partlyRead": "ノートが長くて一度に読み込めないため、後半の引用は表示されません。",
     "pickedCount": {
@@ -1245,7 +1270,7 @@ const WORDS = {
     "template": "テンプレート",
     "templateAbout": "各参考文献ノートのひな型にする、この保管庫内のノートです。\u2068{fields}\u2069 を使用できます。空欄の場合はIbisのひな型を使用します。",
     "templateNotFound": "Ibis：テンプレート \u2068{path}\u2069 が見つかりませんでした。",
-    "tooLong": "このノートはパネルが一度に読み込めるサイズ（64 KB）を超えているため、引用は一覧に表示されません。",
+    "tooLong": "Ibis: this note is longer than Ibis reads at once, so its citations aren’t shown.",
     "triggerBrackets": "括弧内の [@",
     "typeToSearch": "入力して参考文献を検索",
     "undo": "取り消す",
@@ -1256,7 +1281,6 @@ const WORDS = {
     "updateRow": "\u2068{citation}\u2069 に更新",
     "useKey": "\u2068{key}\u2069 を使う",
     "view": "参考文献",
-    "writtenInFull": "省略せずに記載しています。",
     "zoteroAbout": "Zoteroの起動状態にかかわらず、ローカルのZoteroライブラリも検索します。",
     "zoteroFailed": "Ibis：Zoteroで \u2068{key}\u2069 を開けませんでした。"
   },
@@ -1268,6 +1292,7 @@ const WORDS = {
     "added": "已将 \u2068{key}\u2069 添加到 \u2068{library}\u2069。",
     "after": "后置",
     "afterExample": "着重号为引者所加",
+    "ambiguous": "Several of your references have this key, so Ibis can’t tell which one is meant.",
     "author": "作者",
     "authorBrackets": "括号内",
     "authorLeftOut": "已省略作者",
@@ -1491,6 +1516,13 @@ const WORDS = {
     "noteUnreadable": "Ibis 无法读取此笔记的引用：\u2068{reason}\u2069",
     "notesCiteNothing": "这些笔记尚未引用你文献库中的任何内容。",
     "notesHeading": "笔记",
+    "onLines": {
+      "forms": {
+        "one": "line \u2068{lines}\u2069",
+        "other": "lines \u2068{lines}\u2069"
+      },
+      "rules": "en-US"
+    },
     "onlineOff": "Ibis：在线查询参考文献已关闭。请在 Ibis ›“设置”›“文献库”中打开“在线操作”，然后重试。",
     "openANote": "打开一条笔记以查看其引用的内容。",
     "openBase": "打开数据库",
@@ -1499,7 +1531,6 @@ const WORDS = {
     "openReferenceNote": "打开参考文献笔记",
     "openReferencesBase": "打开参考文献数据库",
     "pageOrPlace": "页码或位置",
-    "paragraphTooLong": "Ibis：此段落太长，无法一次读取。",
     "paragraphUnreadable": "Ibis 无法读取此段落的引用。",
     "partlyRead": "此笔记超过 Ibis 一次能读取的长度；后面的引用不会列出。",
     "pickedCount": {
@@ -1546,7 +1577,7 @@ const WORDS = {
     "template": "模板",
     "templateAbout": "此仓库中用作每条参考文献笔记起点的笔记，可使用 \u2068{fields}\u2069 中的任意字段。留空则使用 Ibis 自带的模板。",
     "templateNotFound": "Ibis：找不到模板 \u2068{path}\u2069。",
-    "tooLong": "此笔记超过面板一次能读取的长度（64 KB），因此不会列出其引用。",
+    "tooLong": "Ibis: this note is longer than Ibis reads at once, so its citations aren’t shown.",
     "triggerBrackets": "括号内的 [@",
     "typeToSearch": "输入以搜索你的参考文献",
     "undo": "撤销",
@@ -1557,7 +1588,6 @@ const WORDS = {
     "updateRow": "更新为 \u2068{citation}\u2069",
     "useKey": "使用 \u2068{key}\u2069",
     "view": "参考文献",
-    "writtenInFull": "已完整写出。",
     "zoteroAbout": "同时搜索本地 Zotero 文献库，无论 Zotero 是否打开。",
     "zoteroFailed": "Ibis：Zotero 无法打开 \u2068{key}\u2069。"
   }
@@ -1618,8 +1648,8 @@ added: {{date}}
 
 `;
 const NO_MATCHES = word("noMatches");
-// The most note text the panel sends to `ibis verify`, and what it says beyond that.
-const VERIFY_BYTES = 64 * 1024;
+// The largest request the running Ibis reads; a larger one would stop it.
+const REQUEST_BYTES = 1024 * 1024;
 const TOO_LONG = word("tooLong");
 // The references panel's view type.
 const VIEW = "ibis-references";
@@ -1870,6 +1900,7 @@ class Engine {
     const id = ++this.next;
     ticket.id = id;
     const body = Buffer.from(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
+    if (body.length > REQUEST_BYTES) return Promise.reject(new Error(TOO_LONG));
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
       child.stdin.write(`Content-Length: ${body.length}\r\n\r\n`);
@@ -1944,10 +1975,10 @@ async function search(plugin, query, ticket, limit = 20) {
     // A newer search replaced this one.
     if (error.data?.code === "cancelled") return [];
     // The one-off command words the reason, such as a library that moved.
-    const { stdout } = await run(plugin, ["search", query, "--json", "--limit", "20", ...libraries(plugin)]);
+    const { stdout } = await run(plugin, ["search", query, "--shorthand", "--json", "--limit", String(limit), ...libraries(plugin)]);
     const envelope = JSON.parse(stdout);
     if (!envelope.ok) throw new Error(word("failed", { reason: envelope.error.code }));
-    return envelope.data.hits.map((hit) => reference(hit));
+    answer = envelope.data;
   }
   return answer.hits.map((hit) => reference(hit, answer.shorthand));
 }
@@ -2019,7 +2050,6 @@ async function citationAt(plugin, lines, cursor) {
   let last = cursor.line;
   while (last < lines.length - 1 && lines[last + 1].trim()) last++;
   const text = lines.slice(first, last + 1).join("\n");
-  if (Buffer.byteLength(text) > VERIFY_BYTES) throw new Error(word("paragraphTooLong"));
   const cited = await citationsIn(plugin, text);
   if (!cited) throw new Error(word("paragraphUnreadable"));
   const line = lines[cursor.line];
@@ -3057,7 +3087,6 @@ function suggestedKeys(help) {
  * comment or the note's properties is left alone.
  */
 async function keyPlaces(plugin, text, key) {
-  if (Buffer.byteLength(text) > VERIFY_BYTES) throw new Error(TOO_LONG);
   const read = withoutProperties(text);
   const cited = await citationsIn(plugin, read);
   if (!cited) throw new Error(word("paragraphUnreadable"));
@@ -3122,10 +3151,10 @@ async function lookUp(plugin, key, whole = false) {
 }
 
 /** Fills `el` with what a record says, as text: never the library's markup. */
-function card(el, key, record) {
+function card(el, key, record, problem = word("missing")) {
   if (!record) {
     el.createEl("div", { text: `@${key}` });
-    el.createEl("small", { text: word("missing") });
+    el.createEl("small", { text: problem });
     return;
   }
   const csl = record.csl || {};
@@ -3135,56 +3164,27 @@ function card(el, key, record) {
 }
 
 /**
- * What a note cites, from Ibis's own reading of its text: each reference
- * once, in the order first cited, with the lines that cite it.
+ * What a note cites, as the note is shown and counted: each reference once,
+ * in the order first cited, with the lines that cite it, and its reference
+ * list, each entry with the row it is. A key that names no one reference is
+ * `not-found` or `ambiguous`, with no record.
  */
-async function cited(plugin, text) {
-  // Ibis reads at most this much pasted text at once.
-  if (Buffer.byteLength(text) > VERIFY_BYTES) throw new Error(TOO_LONG);
-  const answer = await plugin.engine.call("verify", { text: withoutProperties(text) });
+async function cited(plugin, text, path) {
+  const found = await written(plugin, text, path);
   const rows = new Map();
-  for (const found of answer.citations) {
-    const name = found.key || found.citation;
-    const row = rows.get(name) || { key: found.key, citation: found.citation, status: found.status, lines: [], record: null };
-    if (!row.lines.includes(found.line)) row.lines.push(found.line);
-    rows.set(name, row);
+  const row = (name, status, line) => {
+    if (!rows.has(name)) rows.set(name, { key: name, status, lines: [], record: null });
+    const { lines } = rows.get(name);
+    if (!lines.includes(line)) lines.push(line);
+  };
+  for (const one of found.citations) {
+    for (const { key } of one.cited.cites) {
+      row(key, one.missing.includes(key) ? "not-found" : one.ambiguous.includes(key) ? "ambiguous" : "found", one.cited.place.line);
+    }
   }
-  for (const row of rows.values()) if (row.key) row.record = await lookUp(plugin, row.key);
-  return { rows: [...rows.values()], complete: answer.complete };
-}
-
-/**
- * The note's reference list in the chosen CSL style, in the style's order:
- * each entry's runs of text with their italics and bold, and the row it is.
- */
-async function bibliography(plugin, rows) {
-  const found = rows.filter((row) => row.record && row.record.id);
-  if (!found.length) return [];
-  const answer = await plugin.engine.call("cite", {
-    items: found.map((row) => ({ item: row.record.id })),
-    form: "bibliography-only",
-    output: { kind: "csl", style: plugin.settings.style || DEFAULT_STYLE },
-  });
-  return (answer.display?.nodes || [])
-    .filter((node) => Number.isInteger(node.item) && found[node.item])
-    .map((node) => ({ row: found[node.item], runs: node.content.filter((run) => run.text.trim() || run.text === " ") }));
-}
-
-/**
- * The note's reference list, numbered and lettered as its citations are, or,
- * from an ibis that cannot read a note in a style, the list alone.
- */
-async function noteEntries(plugin, text, rows, path) {
-  let found;
-  try {
-    found = await written(plugin, text, path);
-  } catch {
-    return bibliography(plugin, rows);
-  }
-  const byKey = new Map(rows.filter((row) => row.key && row.record).map((row) => [row.key, row]));
-  return found.entries
-    .filter((entry) => byKey.has(entry.key))
-    .map((entry) => ({ row: byKey.get(entry.key), runs: entryRuns(entry) }));
+  for (const one of rows.values()) if (one.status === "found") one.record = await lookUp(plugin, one.key);
+  const entries = found.entries.filter((entry) => rows.get(entry.key)?.record).map((entry) => ({ row: rows.get(entry.key), runs: entryRuns(entry) }));
+  return { rows: [...rows.values()], entries, help: found.help, complete: found.complete };
 }
 
 /** A reference list entry's runs: its number or label, then its text. */
@@ -3322,8 +3322,10 @@ function written(plugin, text, path, chosen = false, want = null) {
     let note = 0;
     const citations = (checked.cited || []).map((cited, index) => {
       const runs = checked.written.citations[index] || null;
-      const missing = (checked.findings || []).filter((finding) => finding.key && samePlace(finding.place, cited.place) && !["renamed", "ambiguous", "duplicate", "quote-without-locator"].includes(finding.problem));
-      const one = { cited, runs, note: runs && notes ? ++note : 0, source: null, missing: missing.map((finding) => finding.key) };
+      const here = (checked.findings || []).filter((finding) => finding.key && samePlace(finding.place, cited.place));
+      const missing = here.filter((finding) => !["renamed", "ambiguous", "duplicate", "quote-without-locator"].includes(finding.problem)).map((finding) => finding.key);
+      const ambiguous = here.filter((finding) => finding.problem === "ambiguous").map((finding) => finding.key);
+      const one = { cited, runs, note: runs && notes ? ++note : 0, source: null, missing, ambiguous };
       if (cited.end && cited.end.line === cited.place.line) {
         one.source = [...lines[cited.place.line - 1]].slice(cited.place.column - 1, cited.end.column - 1).join("");
       }
@@ -3332,7 +3334,7 @@ function written(plugin, text, path, chosen = false, want = null) {
     // For a key no library holds: the keys a letter or two away and the references its words name.
     const help = {};
     for (const finding of checked.findings || []) if (finding.problem === "missing" && finding.key && finding.help) help[finding.key] = finding.help;
-    return { style, citations, notes, entries: checked.written.entries || [], help };
+    return { style, citations, notes, entries: checked.written.entries || [], help, complete: checked.complete };
   });
   // A style or language the note names that Ibis does not have: the chosen style.
   const named = !chosen && (asked.style !== (plugin.settings.style || DEFAULT_STYLE) || asked.locale);
@@ -3585,7 +3587,7 @@ async function renderCitations(plugin, el, ctx, again = false) {
     } else {
       replaceText(el, one.source, (span) => {
         span.addClass("ibis-cite", "ibis-unwritten");
-        span.setAttr("aria-label", word("unwritten"));
+        span.setAttr("aria-label", word(one.ambiguous?.length ? "ambiguous" : "unwritten"));
         span.setText(one.source);
       });
     }
@@ -3728,7 +3730,7 @@ function livePreview(plugin) {
               // A raised number sits against the word before it, as Pandoc prints it.
               if (one.runs && raised(one) && from > line.from && editor.state.doc.sliceString(from - 1, from) === " ") from -= 1;
               const to = line.from + unitsBefore(line.text, one.cited.end.column);
-              this.ranges.push({ from, to, widget: one.runs ? new Citation(one) : null, missing: one.missing });
+              this.ranges.push({ from, to, widget: one.runs ? new Citation(one) : null, missing: one.missing, ambiguous: one.ambiguous || [] });
             }
           }
           editor.dispatch({ effects: arrived.of(null) });
@@ -3753,7 +3755,7 @@ function livePreview(plugin) {
           // The citation being written shows as it is, unmarked.
           if (selection.some((one) => one.from <= range.to && one.to >= range.from)) continue;
           if (!range.widget && !range.missing.length) {
-            decorations.push(view.Decoration.mark({ class: "ibis-unwritten", attributes: { "aria-label": word("unwritten") } }).range(range.from, range.to));
+            decorations.push(view.Decoration.mark({ class: "ibis-unwritten", attributes: { "aria-label": word(range.ambiguous.length ? "ambiguous" : "unwritten") } }).range(range.from, range.to));
           } else if (!range.widget) {
             const label = word("missingKeys", { keys: range.missing.map((key) => `@${key}`).join(", ") });
             decorations.push(view.Decoration.mark({ class: "ibis-unresolved", attributes: { "aria-label": label } }).range(range.from, range.to));
@@ -3889,26 +3891,16 @@ class ReferencesView extends ItemView {
     }
     let answer;
     try {
-      answer = await cited(this.plugin, note.editor.getValue());
+      answer = await cited(this.plugin, note.editor.getValue(), note.file?.path);
     } catch (error) {
       if (asked !== this.asked) return;
       el.empty();
-      el.createEl("p", { text: [NOT_INSTALLED, NO_LIBRARY_CHOSEN, TOO_LONG].includes(error.message) ? error.message : word("noteUnreadable", { reason: error.message }) });
+      el.createEl("p", { text: [NOT_INSTALLED, NO_LIBRARY_CHOSEN, UPDATE_IBIS, TOO_LONG].includes(error.message) ? error.message : word("noteUnreadable", { reason: error.message }) });
       return;
     }
     if (asked !== this.asked) return;
-    // The reference list in the chosen style; without it, each reference's card.
-    let entries = null;
-    let zotero = new Set();
-    let help = {};
-    try {
-      entries = await noteEntries(this.plugin, note.editor.getValue(), answer.rows, note.file?.path);
-      // The same reading noteEntries asked for, kept, so no second request.
-      help = (await written(this.plugin, note.editor.getValue(), note.file?.path)).help || {};
-      zotero = await zoteroLibraries(this.plugin);
-    } catch {
-      // An older ibis, or a style it does not have: the cards still show.
-    }
+    const { entries, help } = answer;
+    const zotero = await zoteroLibraries(this.plugin).catch(() => new Set());
     if (asked !== this.asked) return;
     el.empty();
     const missing = answer.rows.filter((row) => row.status === "not-found").length;
@@ -3918,7 +3910,7 @@ class ReferencesView extends ItemView {
     const head = el.createDiv({ cls: "nav-header ibis-panel-head" });
     const buttons = head.createDiv({ cls: "nav-buttons-container" });
     const button = (icon, label, act) => iconButton(buttons, "clickable-icon nav-action-button", icon, label, act);
-    if (entries && entries.length) {
+    if (entries.length) {
       const text = entries.map((entry) => markdown(entry.runs)).join("\n\n");
       button("copy", word("copyList"), async () => {
         await navigator.clipboard.writeText(text);
@@ -3927,7 +3919,7 @@ class ReferencesView extends ItemView {
       button("list-plus", word("insertListText"), () => this.plugin.note?.editor?.replaceSelection(`${text}\n`));
     }
     if (note.file) button("palette", word("chooseStyle"), () => this.plugin.note?.file && chooseNoteStyle(this.plugin, this.plugin.note.file, this.plugin.note.editor.getValue()));
-    if (entries && entries.length) button("clipboard-check", word("copyNote"), () => this.plugin.note && copyFinished(this.plugin, this.plugin.note));
+    if (entries.length) button("clipboard-check", word("copyNote"), () => this.plugin.note && copyFinished(this.plugin, this.plugin.note));
     if (!note.editor.getValue().includes(`\`\`\`${BLOCK}`)) {
       button("list-restart", word("insertLiveList"), () => this.plugin.note?.editor?.replaceSelection(`\`\`\`${BLOCK}\n\`\`\`\n`));
     }
@@ -3938,15 +3930,12 @@ class ReferencesView extends ItemView {
     for (const row of answer.rows) {
       if (row.status !== "not-found") continue;
       const item = el.createDiv({ cls: "ibis-reference is-missing" });
-      item.createEl("div", { text: row.key ? `@${row.key}` : row.citation.replace(/^@?/, "@") });
-      item.createEl("small", { text: word("missing") });
-      // Ibis's reading gives a key no library holds as the citation's text.
-      const missing = row.key || row.citation.replace(/^@/, "");
-      this.suggestions(item, missing, suggestedKeys(help[missing]));
+      card(item, row.key, null);
+      this.suggestions(item, row.key, suggestedKeys(help[row.key]));
       this.links(item.createEl("small", { cls: "ibis-links" }), row, false);
     }
     const listed = new Set(answer.rows.filter((row) => row.status === "not-found"));
-    for (const entry of entries || []) {
+    for (const entry of entries) {
       listed.add(entry.row);
       const item = el.createDiv({ cls: "ibis-reference ibis-entry" });
       runsInto(item.createDiv({ cls: "ibis-entry-text" }), entry.runs);
@@ -3955,11 +3944,7 @@ class ReferencesView extends ItemView {
     for (const row of answer.rows) {
       if (listed.has(row)) continue;
       const item = el.createDiv({ cls: "ibis-reference" });
-      if (row.key) card(item, row.key, row.record);
-      else {
-        item.createEl("div", { text: row.citation });
-        item.createEl("small", { text: word(row.status === "not-found" ? "missing" : "writtenInFull") });
-      }
+      card(item, row.key, row.record, word(row.status === "ambiguous" ? "ambiguous" : "missing"));
       this.links(item.createEl("small", { cls: "ibis-links" }), row, false);
     }
     if (!answer.complete) el.createEl("small", { text: word("partlyRead") });
@@ -4024,7 +4009,9 @@ class ReferencesView extends ItemView {
       });
       parts.push(zotero);
     }
-    const lines = createSpan({ text: row.lines.length > 1 ? "lines " : "line " });
+    // The words around the numbers, as the language puts them.
+    const [before, after = ""] = word("onLines", { count: row.lines.length, lines: "\u0000" }).split("\u0000");
+    const lines = createSpan({ text: before });
     row.lines.forEach((number, index) => {
       if (index) lines.appendText(", ");
       const link = lines.createEl("a", { text: String(number), href: "#" });
@@ -4037,6 +4024,7 @@ class ReferencesView extends ItemView {
         this.app.workspace.setActiveLeaf(this.plugin.note.leaf, { focus: true });
       });
     });
+    lines.appendText(after);
     parts.push(lines);
     parts.forEach((part, index) => {
       if (index) el.appendText(" · ");
@@ -4653,8 +4641,7 @@ class IbisPlugin extends Plugin {
       editorCallback: async (editor, view) => {
         try {
           const { text, check } = noteTarget(this, editor);
-          const { rows } = await cited(this, text);
-          const entries = await noteEntries(this, text, rows, view.file?.path);
+          const { entries } = await cited(this, text, view.file?.path);
           if (!entries.length) return new Notice(word("citesNothing"));
           check();
           editor.replaceSelection(`${entries.map((entry) => markdown(entry.runs)).join("\n\n")}\n`);
@@ -4840,19 +4827,13 @@ class IbisPlugin extends Plugin {
     try {
       if (text && text.includes("@")) found = await written(this, text, note.file?.path);
     } catch {
-      // An older ibis writes no style: count what the panel counts.
-      found = await cited(this, text)
-        .then((answer) => ({
-          entries: answer.rows.filter((row) => row.status !== "not-found"),
-          citations: [{ missing: answer.rows.filter((row) => row.status === "not-found").map((row) => row.key) }],
-        }))
-        .catch(() => null);
+      // The panel says why.
     }
     if (asked !== this.counted || !this.status) return;
     const missing = new Set((found?.citations || []).flatMap((one) => one.missing));
     // Each work cited once, written in the style or not, as the panel counts them.
-    const keys = new Set((found?.citations || []).flatMap((one) => (one.cited?.cites || []).map((cite) => cite.key)).filter(Boolean));
-    const works = keys.size ? [...keys].filter((key) => !missing.has(key)).length : found?.entries.length || 0;
+    const keys = new Set((found?.citations || []).flatMap((one) => one.cited.cites.map((cite) => cite.key)));
+    const works = [...keys].filter((key) => !missing.has(key)).length;
     if (!works && !missing.size) {
       this.status.empty();
       this.status.hide?.();
@@ -4931,7 +4912,6 @@ module.exports.citationAt = citationAt;
 module.exports.KeySuggest = KeySuggest;
 module.exports.picked = picked;
 module.exports.remember = remember;
-module.exports.bibliography = bibliography;
 module.exports.markdown = markdown;
 module.exports.written = written;
 module.exports.noteStyle = noteStyle;
