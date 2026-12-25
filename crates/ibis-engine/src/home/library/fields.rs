@@ -274,7 +274,7 @@ pub(super) fn details<'a>(
     rows
 }
 
-pub(crate) fn record_form(request: HomeRecordRequest) -> RecordForm {
+pub fn record_form(request: HomeRecordRequest) -> RecordForm {
     form(Words(request.language), request.draft)
 }
 
