@@ -203,6 +203,8 @@ def run(writer, command, *args, title="", moved=None, **asked):
                 except Exception as error:
                     # UNO errors can quote the document; only their kind goes back.
                     reply = {"error": type(error).__name__}
+                if name in asked:
+                    writer.survey = None  # The document may be another by now.
                 body = json.dumps(reply, ensure_ascii=False).encode()
                 if len(body) > MAX_FRAME:
                     raise ValueError

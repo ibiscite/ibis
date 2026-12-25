@@ -35,7 +35,9 @@ export default {
   "format-plain": "This file format can’t hold live citations, so the file has them as plain text. To keep them live, also save the document as .odt or .docx.",
   "kept-edited": "You changed a citation or the bibliography by hand, so Ibis left it as it is. To have Ibis write it again, choose Refresh Citations.",
   "kept-held": "Ibis left a citation or the bibliography as it is, because its text holds a change to accept or reject, a note or a picture. Deal with that first, then choose Refresh Citations.",
+  "left-out": "Left out: {entry}",
   "no-citation": "The citation from the Ibis picker didn’t arrive in time. Choose it again.",
+  "no-entries": "This document has no bibliography with entries yet. Cite a reference, then choose Add Bibliography.",
   "no-ibis": "Ibis isn’t installed, or this add-on can’t find it. Install Ibis from ibiscite.org, then try again.",
   "no-picker": "Ibis couldn’t open its picker. Open Ibis, then press its shortcut.",
   "not-in-citation": "Put the cursor in a citation, then try again.",
@@ -55,6 +57,7 @@ export default {
   "step-insert": "Add Citation",
   "step-refresh": "Refresh Citations",
   "unfinished": "LibreOffice didn’t finish the change. Check the document, then try again.",
+  "unlink-body": "Every citation and the bibliography become plain text. Ibis and Zotero can no longer update them. Writer’s Undo brings them back.",
   "word-beside": "The file from before this save still has live citations. Ibis kept it beside this one:",
   "word-held": "In the Word file, a citation or the bibliography is plain text, because it holds a note, a picture or a field. It’s still live in the open document. To keep it live, also save the document as .odt.",
   "word-plain": "The citations in the Word file are plain text, because Ibis couldn’t keep them live. Save the document again before you close it. If that doesn’t help, save it as .odt, which keeps them live."

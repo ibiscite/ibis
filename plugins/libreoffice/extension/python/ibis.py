@@ -2,16 +2,19 @@
 """The Ibis menu in Writer, and the door the Ibis picker comes in by."""
 
 from contextlib import contextmanager
+import re
 import subprocess
 from urllib.parse import unquote
 
+import unohelper
+from com.sun.star.awt import XActionListener, XItemListener, XTextListener
 from com.sun.star.awt.MessageBoxResults import YES
 from com.sun.star.awt.PosSize import POS
 from com.sun.star.io import IOException
 from com.sun.star.ui.dialogs.TemplateDescription import FILESAVE_AUTOEXTENSION
 from ibis_build import WORDS
 from ibis_session import Lent, Step, hidden, ibis_command, message_box, once, run, watch_front
-from ibis_writer import Writer, WriterError, from_word, property_value, remember
+from ibis_writer import Writer, WriterError, from_word, has_marks, property_value, remember
 
 
 def say(text):
@@ -51,44 +54,167 @@ def writer_document():
     return document
 
 
-def dialog(title, entries, caption, selected=None):
-    context = XSCRIPTCONTEXT.getComponentContext()  # noqa: F821
+class Dialog:
+    """A dialog of Ibis's own, in the middle of the document's window."""
 
+    def __init__(self, title, width, height, confirm="apply"):
+        self.model = self.create("UnoControlDialogModel")
+        self.model.Title, self.model.Width, self.model.Height = WORDS[title], width, height
+        self.window = self.create("UnoControlDialog")
+        for x, name, options in (
+                (width - 139, "cancel", {"PushButtonType": 2, "DefaultButton": confirm != "apply"}),
+                (width - 70, confirm, {"PushButtonType": 1, "DefaultButton": confirm == "apply"})):
+            self.add(name, "Button", x, height - 23, 62, Label=WORDS[name], **options)
+
+    @staticmethod
     def create(kind):
+        context = XSCRIPTCONTEXT.getComponentContext()  # noqa: F821
         return context.ServiceManager.createInstanceWithContext("com.sun.star.awt." + kind, context)
 
-    model = create("UnoControlDialogModel")
-    model.Title, model.Width, model.Height = WORDS[title], 240, 76
-
-    def control(name, kind, x, y, width, **options):
-        item = model.createInstance("com.sun.star.awt.UnoControl" + kind + "Model")
-        item.PositionX, item.PositionY, item.Width, item.Height = x, y, width, 15
+    def add(self, name, kind, x, y, width, height=15, **options):
+        item = self.model.createInstance("com.sun.star.awt.UnoControl" + kind + "Model")
+        item.PositionX, item.PositionY, item.Width, item.Height = x, y, width, height
         for key, value in options.items():
             setattr(item, key, value)
-        model.insertByName(name, item)
+        self.model.insertByName(name, item)
 
-    control("label", "FixedText", 8, 7, 224, Label=WORDS[caption])
-    control("value", "ListBox", 8, 23, 224, Dropdown=True, StringItemList=tuple(entries))
-    control("cancel", "Button", 101, 53, 62, Label=WORDS["cancel"], PushButtonType=2)
-    control("apply", "Button", 170, 53, 62, Label=WORDS["apply"], PushButtonType=1, DefaultButton=True)
-    window = create("UnoControlDialog")
-    try:
-        window.setModel(model)
-        parent = writer_document().getCurrentController().getFrame().getContainerWindow()
-        window.createPeer(create("Toolkit"), parent)
-        # A new dialog opens in the window's corner; LibreOffice's own open in the middle.
-        outer, inner = parent.getPosSize(), window.getPosSize()
-        window.setPosSize(max(0, (outer.Width - inner.Width) // 2), max(0, (outer.Height - inner.Height) // 2),
-                          0, 0, POS)
-        value = window.getControl("value")
-        if selected is not None:
-            value.selectItemPos(selected, True)
-        value.setFocus()
-        if not window.execute() or value.getSelectedItemPos() < 0:
+    def control(self, name):
+        return self.window.getControl(name)
+
+    def run(self, prepare, answer):
+        """The `answer` once the person chose Apply. `prepare` runs when the controls are there."""
+        try:
+            self.window.setModel(self.model)
+            parent = writer_document().getCurrentController().getFrame().getContainerWindow()
+            self.window.createPeer(self.create("Toolkit"), parent)
+            # A new dialog opens in the window's corner; LibreOffice's own open in the middle.
+            outer, inner = parent.getPosSize(), self.window.getPosSize()
+            self.window.setPosSize(max(0, (outer.Width - inner.Width) // 2), max(0, (outer.Height - inner.Height) // 2),
+                                   0, 0, POS)
+            prepare()
+            if not self.window.execute():
+                raise WriterError("cancelled")
+            return answer()
+        finally:
+            self.window.dispose()
+
+
+def dialog(styles, languages, selected):
+    shown = Dialog("step-restyle", 300, 148)
+    languages[0] = WORDS["style-language"]
+    for y, name, entries in ((7, "style", styles), (42, "language", languages)):
+        shown.add(name + "-label", "FixedText", 8, y, 284, Label=WORDS[name])
+        shown.add(name, "ListBox", 8, y + 14, 284, Dropdown=True, StringItemList=tuple(entries))
+    checks = ("include_url", "journal_abbreviations")
+    for index, name in enumerate(checks):
+        shown.add(name, "CheckBox", 8, 77 + index * 21, 284, 20,
+                  Label=WORDS[name], MultiLine=True, State=int(selected[name]))
+
+    def prepare():
+        for name in ("style", "language"):
+            shown.control(name).selectItemPos(selected[name], True)
+        shown.control("style").setFocus()
+
+    def answer():
+        choices = {name: shown.control(name).getSelectedItemPos() for name in ("style", "language")}
+        if -1 in choices.values():
             raise WriterError("cancelled")
-        return value.getSelectedItemPos()
-    finally:
-        window.dispose()
+        return {**choices, **{name: bool(shown.control(name).getState()) for name in checks}}
+
+    return shown.run(prepare, answer)
+
+
+class Wording:
+    """The person's own words for the entries of a bibliography: `None` for
+    what the style writes, and empty for an entry left out."""
+
+    def __init__(self, entries):
+        self.entries = entries
+        self.own = [own for _, _, own in entries]
+
+    def text(self, index):
+        return self.entries[index][1] if self.own[index] is None else self.own[index]
+
+    def write(self, index, text):
+        # An entry is one paragraph, also when it is typed or pasted in lines.
+        text = re.sub(r"\s*[\r\n\t]+\s*", " ", text)
+        self.own[index] = None if text == self.entries[index][1] else text if text.strip() else ""
+
+    def listed(self):
+        return tuple(self.text(index) or WORDS["left-out"].format(entry=entry[1])
+                     for index, entry in enumerate(self.entries))
+
+    def can_omit(self, index):
+        """A bibliography without any entry can't be written."""
+        return any(self.text(other) for other in range(len(self.own)) if other != index)
+
+    def changes(self):
+        return {uri: own for (uri, _, before), own in zip(self.entries, self.own) if own != before}
+
+
+class Heard(unohelper.Base, XActionListener, XItemListener, XTextListener):
+    def __init__(self, act):
+        self.actionPerformed = self.itemStateChanged = self.textChanged = lambda _: act()
+
+    def disposing(self, _):
+        pass
+
+
+def entries_dialog(entries):
+    """What the person changed about the entries of the bibliography."""
+    words = Wording(entries)
+    shown = Dialog("step-entries", 320, 214)
+    shown.add("entries", "ListBox", 8, 8, 304, 96, StringItemList=words.listed())
+    shown.add("label", "FixedText", 8, 110, 304, 10, Label=WORDS["entry-text"])
+    shown.add("text", "Edit", 8, 122, 304, 42, MultiLine=True, VScroll=True)
+    for x, name in ((8, "omit-entry"), (94, "restore-entry")):
+        shown.add(name, "Button", x, 168, 82, Label=WORDS[name])
+    at, busy = 0, False
+
+    def show(text=True):
+        """Its own changes to the controls are not the person's."""
+        nonlocal busy
+        busy = True
+        model = shown.model.getByName("entries")
+        if tuple(model.StringItemList) != words.listed():
+            model.StringItemList = words.listed()
+        if shown.control("entries").getSelectedItemPos() != at:
+            shown.control("entries").selectItemPos(at, True)
+        if text:
+            shown.control("text").setText(words.text(at))
+        omitted = not words.text(at)
+        shown.control("omit-entry").setEnable(not omitted and words.can_omit(at))
+        shown.control("restore-entry").setEnable(words.own[at] is not None)
+        shown.control("apply").setEnable(not omitted or words.can_omit(at))
+        busy = False
+
+    def select():
+        nonlocal at
+        chosen = shown.control("entries").getSelectedItemPos()
+        if not busy and chosen >= 0:
+            at = chosen
+            show()
+
+    def typed():
+        if not busy:
+            words.write(at, shown.control("text").getText())
+            show(text=False)
+
+    def put(own):
+        words.own[at] = own
+        show()
+        # The button pressed is off now, and Cancel would be next in line for Enter.
+        shown.control("entries").setFocus()
+
+    def prepare():
+        shown.control("entries").addItemListener(Heard(select))
+        shown.control("text").addTextListener(Heard(typed))
+        shown.control("omit-entry").addActionListener(Heard(lambda: put("")))
+        shown.control("restore-entry").addActionListener(Heard(lambda: put(None)))
+        show()
+        shown.control("entries").setFocus()
+
+    return shown.run(prepare, words.changes)
 
 
 @contextmanager
@@ -131,9 +257,10 @@ def edit(command, *args):
         with writer.still():
             survey = writer.look_over()
         # Text pasted from a Word file brings Word's fields with it.
-        pasted = from_word(document, survey.word)
+        # Restyle waits for Apply before it converts pasted fields.
+        pasted = command != "restyle" and from_word(document, survey.word)
         answer = lambda: run(  # noqa: E731
-            writer, command, *args, title=title, moved=moved, dialog=dialog,
+            writer, command, *args, title=title, moved=moved, dialog=dialog, entries=entries_dialog,
             confirm_zotero=lambda: ask(WORDS["adopt-zotero"]))
         # Edit Citation changes nothing before the picker answers, unless the cursor is in one of these.
         done, failed = answer() if command == "change" else (None, None)
@@ -199,6 +326,46 @@ def add_bibliography(*_):
 def change_citation(*_):
     if edit("change"):
         open_picker()
+
+
+# The person's own words for an entry, or leaving it out.
+def edit_bibliography(*_):
+    edit("entries")
+
+
+def unlink_dialog(text):
+    shown = Dialog("unlink-title", 280, 84, "unlink-confirm")
+    shown.add("message", "FixedText", 8, 8, 264, 48, Label=text, MultiLine=True)
+    shown.run(lambda: shown.control("cancel").setFocus(), lambda: None)
+
+
+def unlink(*_):
+    document = writer_document()
+    if document is None:
+        say(WORDS["open-first"])
+        return
+    step = failed = None
+    try:
+        if document.isReadonly():
+            raise WriterError("read-only")
+        if not has_marks(document) and not from_word(document):
+            raise WriterError("refusal-no-citations")
+        text = WORDS["unlink-body"]
+        if document.RecordChanges:
+            text += "\n\n" + WORDS["unlink-tracked"]
+        unlink_dialog(text)
+        # The document may have changed while the question was open.
+        step = Step(document, WORDS["step-unlink"])
+        Writer(document, context=XSCRIPTCONTEXT.getComponentContext()).unlink()  # noqa: F821
+    except WriterError as error:
+        failed = str(error)
+    except Exception:
+        failed = "failed"
+    finally:
+        if step:
+            failed = step.end(failed)
+    if failed and failed != "cancelled":
+        say(WORDS[failed])
 
 
 def restyle(*_):
@@ -268,4 +435,5 @@ def open_picker():
         say(WORDS["no-picker"])
 
 
-g_exportedScripts = (add_citation, add_bibliography, change_citation, refresh, refresh_library, insert, restyle, save_for_word)
+g_exportedScripts = (add_citation, add_bibliography, change_citation, edit_bibliography, unlink, refresh,
+                     refresh_library, insert, restyle, save_for_word)

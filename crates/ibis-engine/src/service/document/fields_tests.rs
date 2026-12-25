@@ -303,6 +303,67 @@ fn bibliography(answer: &FieldsAnswer) -> &str {
 }
 
 #[test]
+fn writer_changes_only_the_chosen_preferences() {
+    let app = FieldsApp::Libreoffice;
+    let xml = concat!(
+        r#"<data data-version="3"><style id='apa' other='A &amp; B' locale="de-DE"/><prefs>"#,
+        r#"<pref name="fieldType" value="ReferenceMark"/><pref name="ibisStyle" value="apa de-DE"/>"#,
+        r#"<pref value='1' name='includeURL'></pref><!-- <pref name="includeURL" value="false"/> -->"#,
+        r#"<pref name='delayCitationUpdates' value='true'/><pref value='A &amp; B'  name="other"/>"#,
+        r#"</prefs></data>"#,
+    );
+    let (style, locale, mut options) = Field::document_preferences(app, Some(xml), std::iter::empty()).unwrap();
+    assert_eq!(style, "apa");
+    assert_eq!(locale.as_deref(), Some("de-DE"));
+    assert!(options.include_url && !options.journal_abbreviations);
+    let change = |options, locale| Change {
+        style: None,
+        locale,
+        options: Some(options),
+    };
+    let same = Prefs::read(xml, app, Some(change(options, None))).unwrap();
+    assert_eq!(same.xml, xml);
+
+    options.journal_abbreviations = true;
+    let on = Prefs::read(xml, app, Some(change(options, Some("")))).unwrap();
+    let expected = xml
+        .replace(r#" locale="de-DE""#, "")
+        .replace("apa de-DE", "apa ")
+        .replace(
+            "<prefs>",
+            r#"<prefs><pref name="automaticJournalAbbreviations" value="true"/>"#,
+        );
+    assert_eq!(on.xml, expected);
+    assert!(on.options.journal_abbreviations && on.delay_updates);
+    options.include_url = false;
+    let off = Prefs::read(&on.xml, app, Some(change(options, None))).unwrap();
+    assert_eq!(off.xml, expected.replace("value='1'", r#"value="false""#));
+}
+
+#[test]
+fn writer_renders_both_options_in_the_same_refresh() {
+    let (engine, _folder) = open(Some(JOURNALS));
+    let mut request = journal_document();
+    request.app = FieldsApp::Libreoffice;
+    let options = DocumentOptions {
+        include_url: true,
+        journal_abbreviations: true,
+    };
+    let FieldsResult::Refreshed(on) = engine
+        .document_fields_with_options(&request, Some(options), &Cancellation::default(), &mut |_, _| ())
+        .unwrap()
+    else {
+        panic!("Writer could not format the document");
+    };
+    assert!(bibliography(&on).contains("https://example.org/clouds"));
+    assert!(bibliography(&on).contains("J Imag Weather"));
+    apply(&mut request, &on);
+    let again = answer(&engine, &request);
+    assert_eq!(again.prefs, on.prefs);
+    assert!(again.edits.is_empty());
+}
+
+#[test]
 fn document_preferences_include_urls_of_paginated_articles() {
     let (engine, _folder) = open(Some(JOURNALS));
     let mut request = journal_document();

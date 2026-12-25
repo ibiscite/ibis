@@ -175,8 +175,9 @@ class StoppedEditTest(unittest.TestCase):
                     raise Stopped
                 yield message
 
-        def dialog(title, entries, **_):
-            return next(at for at, name in enumerate(entries) if all(word in name.lower() for word in style.split()))
+        def dialog(styles, selected, **_):
+            chosen = next(at for at, name in enumerate(styles) if all(word in name.lower() for word in style.split()))
+            return {**selected, "style": chosen}
 
         # What a restyle never asks for.
         unused = dict.fromkeys(["selected", "preceding", "following", "placeholder", "remove", "after"])
@@ -187,7 +188,7 @@ class StoppedEditTest(unittest.TestCase):
     def assert_whole_or_as_before(self, stop):
         cited = Paper()
         cited.steps = [("Typing", [], "[]")] * 3
-        self.assertIsNone(self.restyle(cited, "apa"))
+        self.assertIsNone(self.restyle(cited, "mla"))
         for at in range(50):
             paper = deepcopy(cited)
             before = paper.state()

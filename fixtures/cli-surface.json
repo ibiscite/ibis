@@ -10368,6 +10368,51 @@
                 "subcommandRequired": false,
                 "subcommands": {}
               },
+              "entries": {
+                "aliases": [],
+                "arguments": {
+                  "help": {
+                    "action": "Help",
+                    "allowHyphenValues": false,
+                    "allowNegativeNumbers": false,
+                    "arity": {
+                      "max": 0,
+                      "min": 0
+                    },
+                    "conflicts": [],
+                    "default": [],
+                    "delimiter": null,
+                    "exclusive": false,
+                    "global": false,
+                    "help": "Print help",
+                    "hidden": false,
+                    "ignoreCase": false,
+                    "index": null,
+                    "last": false,
+                    "long": "help",
+                    "longAliases": [],
+                    "possibleValues": {},
+                    "requireEquals": false,
+                    "required": false,
+                    "short": "h",
+                    "shortAliases": [],
+                    "spelling": "--help",
+                    "terminator": null,
+                    "trailingVarArg": false,
+                    "valueNames": []
+                  }
+                },
+                "argumentsRequiredElseHelp": false,
+                "description": "The person's own words for entries of the bibliography",
+                "groups": {},
+                "hidden": false,
+                "longFlag": null,
+                "longFlagAliases": [],
+                "shortFlag": null,
+                "shortFlagAliases": [],
+                "subcommandRequired": false,
+                "subcommands": {}
+              },
               "insert": {
                 "aliases": [],
                 "arguments": {

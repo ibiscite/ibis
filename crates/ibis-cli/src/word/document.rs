@@ -437,6 +437,60 @@ fn is_zero(count: &usize) -> bool {
     *count == 0
 }
 
+fn answered(result: FieldsResult) -> Result<FieldsAnswer, Problem> {
+    match result {
+        FieldsResult::Refreshed(answer) => Ok(*answer),
+        FieldsResult::Refused(refusal) => Err(Problem::Refused(
+            serde_json::to_value(&refusal)
+                .ok()
+                .and_then(|value| value["reason"].as_str().map(str::to_owned))
+                .unwrap_or_else(|| "unknown".to_owned()),
+        )),
+    }
+}
+
+/// An entry of the bibliography: its name, its text in the style, and the
+/// person's words for it, which are empty when it is left out.
+pub(crate) type Entry = (String, String, Option<String>);
+
+/// The document's bibliography and the entries in it. Nothing is written.
+pub(crate) fn entries(
+    snapshot: &Snapshot,
+    app: FieldsApp,
+    fields: &mut dyn FnMut(&FieldsRequest) -> Result<FieldsResult, Problem>,
+) -> Result<(DocField, Vec<Entry>), Problem> {
+    let none = || Problem::Refused("no-entries".into());
+    let list = snapshot.fields.iter().find(|field| field.code.contains("ZOTERO_BIBL "));
+    let list = list.ok_or_else(none)?;
+    let look = FieldSet::EditBibliography(std::collections::BTreeMap::new());
+    let answer = answered(fields(&FieldsRequest {
+        // Zotero's consent is asked for once something is to be written.
+        adopt_zotero: true,
+        current_library: false,
+        app,
+        prefs: snapshot.prefs.clone(),
+        style: None,
+        default_style: false,
+        locale: None,
+        places: None,
+        fields: snapshot
+            .fields()
+            .map(|mut field| {
+                field.set = (field.id == list.id).then(|| look.clone());
+                field
+            })
+            .collect(),
+    })?)?;
+    if let Some(kept) = answer.kept.iter().find(|kept| kept.id == list.id) {
+        let held = kept.reason == KeptReason::Held;
+        return Err(Problem::Refused(if held { "kept-held" } else { "kept-edited" }.into()));
+    }
+    if answer.entries.is_empty() {
+        return Err(none());
+    }
+    Ok((list.clone(), answer.entries))
+}
+
 /// Runs `command` on a Word `document`, asking `fields` what to write.
 /// `style` is used only for a document that has no style yet, unless `restyle`.
 pub(crate) fn run(
@@ -504,15 +558,7 @@ fn run_steps(
                     })
                     .collect(),
             };
-            match fields(&request)? {
-                FieldsResult::Refreshed(answer) => Ok(*answer),
-                FieldsResult::Refused(refusal) => Err(Problem::Refused(
-                    serde_json::to_value(&refusal)
-                        .ok()
-                        .and_then(|value| value["reason"].as_str().map(str::to_owned))
-                        .unwrap_or_else(|| "unknown".to_owned()),
-                )),
-            }
+            answered(fields(&request)?)
         };
     let mut ask = |snapshot: &Snapshot, set: Option<(&str, FieldSet)>, adopt| ask_with(snapshot, set, adopt, None);
     if empty {
