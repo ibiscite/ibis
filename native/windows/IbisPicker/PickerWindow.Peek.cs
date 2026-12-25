@@ -283,6 +283,12 @@ public sealed partial class PickerWindow
             }
             if (rendered.Note is { } note)
                 AddText(note, "CaptionTextBlockStyle");
+            if (rendered.History is { Length: > 0 } places)
+            {
+                AddText(SettingsDeclaration.Text("reader-recently-cited"), "CaptionTextBlockStyle").Opacity = SecondaryOpacity;
+                foreach (var place in places)
+                    AddText(place, "BodyTextBlockStyle");
+            }
         }
 
         uint? physical = peekPage?.Page;
