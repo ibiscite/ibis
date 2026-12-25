@@ -18,6 +18,7 @@ pub(crate) fn load(library: &LibraryId, text: &str, previous: Option<&Snapshot>)
     if text.trim().is_empty() {
         return Ok(records.finish());
     }
+    let ibis = text.starts_with(&ibis_core::csv::header());
     let first = text.lines().next().unwrap_or_default();
     // A spreadsheet set to a comma decimal separates cells with semicolons.
     let separator = if first.matches(';').count() > first.matches(',').count() {
@@ -62,7 +63,7 @@ pub(crate) fn load(library: &LibraryId, text: &str, previous: Option<&Snapshot>)
             if cells.len() != columns.len() {
                 return Err((WarningCause::WrongCells, None));
             }
-            csl(&columns, &cells)
+            csl(&columns, &cells, ibis)
         });
         match parsed {
             Ok((csl, dropped)) => {
@@ -77,24 +78,55 @@ pub(crate) fn load(library: &LibraryId, text: &str, previous: Option<&Snapshot>)
     Ok(records.finish())
 }
 
+fn date(cell: &str, ibis: bool) -> Option<Value> {
+    let text = cell.strip_prefix('~').unwrap_or(cell);
+    let endpoint = |date: &str| {
+        let mut fields = date.splitn(3, '-');
+        date_parts(fields.next()?, fields.next(), fields.next())
+    };
+    if !ibis {
+        return endpoint(cell);
+    }
+    let mut dates = text.split('/');
+    let mut value = endpoint(dates.next()?)?;
+    if let Some(end) = dates.next() {
+        value["date-parts"]
+            .as_array_mut()?
+            .push(endpoint(end)?["date-parts"][0].take());
+    }
+    if text != cell {
+        value["circa"] = Value::Bool(true);
+    }
+    dates.next().is_none().then_some(value)
+}
+
 /// One row's CSL data, and whether a cell was dropped.
-fn csl(columns: &[&str], cells: &[String]) -> Result<(BTreeMap<String, Value>, bool), RecordProblem> {
+fn csl(columns: &[&str], cells: &[String], ibis: bool) -> Result<(BTreeMap<String, Value>, bool), RecordProblem> {
     let mut csl = BTreeMap::new();
     let mut dropped = false;
     for (&column, cell) in columns.iter().zip(cells) {
-        let cell = cell.trim();
+        let cell = if ibis {
+            ibis_core::csv::unguard(cell.trim())
+        } else {
+            cell.trim()
+        };
         if cell.is_empty() {
             continue;
         }
         let value = match column {
             "type" if crate::csl_json::valid_type(cell) => Value::String(cell.into()),
             "type" => return Err((WarningCause::UnknownType, None)),
-            "author" | "editor" => Value::Array(cell.split(';').filter_map(|name| person(name, false)).collect()),
-            "issued" | "accessed" => {
-                let mut parts = cell.splitn(3, '-');
-                let (year, month, day) = (parts.next().unwrap_or_default(), parts.next(), parts.next());
-                date_parts(year, month, day).unwrap_or_else(|| serde_json::json!({"literal": cell}))
-            }
+            "author" | "editor" => Value::Array(
+                cell.split(';')
+                    .filter_map(|name| {
+                        if ibis && let Ok(literal) = serde_json::from_str::<String>(name.trim()) {
+                            return Some(serde_json::json!({"literal":literal}));
+                        }
+                        person(name, ibis)
+                    })
+                    .collect(),
+            ),
+            "issued" | "accessed" => date(cell, ibis).unwrap_or_else(|| serde_json::json!({"literal":cell})),
             "ISBN" | "ISSN" => {
                 let kind = if column == "ISBN" { Serial::Isbn } else { Serial::Issn };
                 match serials(kind, &[cell]) {
