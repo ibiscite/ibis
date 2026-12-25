@@ -1083,11 +1083,12 @@ opens and saves an `.odt` in headless Writer through UNO using a temporary profi
 
 The add-in uses `ibis word setup` to make its local certificate and manifest
 and `ibis word serve` to run the pane on desktop Word for Mac and Windows.
-An existing field can send `set: "fix"` to restore formatted text from its
-embedded records or `set: {"revise":{"index":0,"item":null,"locator":{"term":"page","value":"42"}}}`
-to change one reference's locator. The zero-based index names the reference
-within the field. Give an item selector to swap the reference, or null to
-keep it. A null locator clears it.
+An existing field can send `set: "restore"` to restore formatted text from its
+embedded records, or `set: {"correct":{"cites":[…]}}` with the references it
+is to have. Each one is `kept`, `new` or `cite`. `{"kept":{"index":0,"was":{},"now":{"locator":{"term":"page","value":"42"}}}}`
+keeps the first reference and gives it a page: only what differs between `was`
+and `now` changes. `{"cite":{"item":{"by":"id","value":"id:…"}}}` cites a work
+from the library.
 
 The [Google Docs sidebar](../plugins/google-docs/README.md) uses the same
 `fields` method with `"app":"google-docs"`. Named ranges mark the text.
