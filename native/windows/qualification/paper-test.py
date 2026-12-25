@@ -208,7 +208,7 @@ def blank(file, version):
 class WordApp:
     """Word with the Ibis pane, and the picker over it."""
 
-    makes_notes = True
+    makes_notes, tried = True, "word-windows"
     FORMATS = {"apa": "apa", "ieee": "ieee", "chicago-notes-bibliography": "chicago notes"}
 
     def __init__(self, home, out, driver, ibis, draft):
@@ -626,6 +626,7 @@ def main():
                     run.app.first_opening()
                     run.app.open()
                     run.whole(args.draft)
+                    run.finish()
                 except BaseException as error:
                     print("stopped:", type(error).__name__, error, flush=True)
                     if run.app:

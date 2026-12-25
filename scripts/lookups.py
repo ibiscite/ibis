@@ -5,16 +5,17 @@ The tests answer for these services with invented replies, so they cannot tell
 when a service changes. `scripts/dev.sh check real` runs this before a release.
 
 A wrong answer fails. So does "the service couldn't answer" when a plain
-request to the same service is answered. A service that is down only warns.
+request to the same service is answered. A service that is down, or asks to slow down, only warns.
 Only public identifiers of well-known works are sent.
 """
-import json, os, subprocess, sys, tempfile, time, urllib.request
+import itertools, json, os, subprocess, sys, tempfile, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urlsplit
 
 # What a person types, what its title holds, and an address of the service that answers it.
 ASKED = [
-    ("10.1038/nature12373", "thermometry in a living cell", "https://doi.org/10.1038/nature12373"),
-    ("10.5061/dryad.8515", "A new malaria agent", "https://doi.org/10.5061/dryad.8515"),
+    ("10.1038/nature12373", "thermometry in a living cell", "https://api.crossref.org/works/10.1038/nature12373"),
+    ("10.5061/dryad.8515", "A new malaria agent", "https://api.datacite.org/dois/10.5061/dryad.8515"),
     ("arXiv:1706.03762", "Attention Is All You Need", "https://export.arxiv.org/api/query?id_list=1706.03762"),
     ("PMID:23903748", "thermometry in a living cell", "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pubmed&id=23903748"),
     ("PMC4221854", "thermometry in a living cell", "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pmc&id=4221854"),
@@ -34,7 +35,7 @@ ASKED = [
     ("10.5281/zenodo.3509134", "pandas", "https://zenodo.org/api/records/3509134"),
     ("https://www.gutenberg.org/ebooks/1342", "Pride and Prejudice", "https://www.gutenberg.org/ebooks/1342"),
 ]
-UNANSWERED = {"online-service", "online-limited", "online-offline", "timed-out"}
+UNANSWERED = {"online-service", "online-offline", "timed-out"}
 
 
 def look_up(ibis, asked):
@@ -61,11 +62,13 @@ def answers(address):
 
 def outcome(ibis, asked, expected, address):
     title, problem = look_up(ibis, asked)
-    if problem in UNANSWERED:
-        if not answers(address):
-            return f"no answer from the service, not checked ({problem})"
+    if problem in UNANSWERED and answers(address):
         time.sleep(10)
         title, problem = look_up(ibis, asked)
+    elif problem in UNANSWERED:
+        return "not checked: the service is down"
+    if problem == "online-limited":
+        return "not checked: the service asks to slow down"
     if problem:
         return f"FAILED: {problem}"
     return "ok" if expected.casefold() in title.casefold() else f"FAILED: got “{title}”"
@@ -73,11 +76,15 @@ def outcome(ibis, asked, expected, address):
 
 def main():
     ibis = sys.argv[1] if len(sys.argv) > 1 else "target/debug/ibis"
-    with ThreadPoolExecutor(6) as at_once:
-        said = list(at_once.map(lambda row: outcome(ibis, *row), ASKED))
-    for row, result in zip(ASKED, said):
-        print(f"{row[0][:60]:60} {result}")
-    if failed := sum(result.startswith("FAILED") for result in said):
+    services = {}
+    for row in ASKED:
+        services.setdefault(urlsplit(row[2]).hostname, []).append(row)
+    # Every service at once, but one question at a time to each.
+    with ThreadPoolExecutor() as at_once:
+        said = list(at_once.map(lambda rows: [(row[0], outcome(ibis, *row)) for row in rows], services.values()))
+    for asked, result in itertools.chain(*said):
+        print(f"{asked[:60]:60} {result}")
+    if failed := sum(result.startswith("FAILED") for _, result in itertools.chain(*said)):
         raise SystemExit(f"{failed} of {len(ASKED)} lookups failed.")
 
 

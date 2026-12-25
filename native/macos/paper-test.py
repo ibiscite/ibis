@@ -175,7 +175,7 @@ class Editor:
 
 
 class Word(Editor):
-    offer, makes_notes = say("picker-word-insert-editable"), True
+    offer, makes_notes, tried = say("picker-word-insert-editable"), True, "word-mac"
     name, bundle, app_name = "Invented paper.docx", "com.microsoft.Word", "Microsoft Word"
 
     # Every script works on the paper by its name, never on whatever document is in front.
@@ -366,7 +366,7 @@ return out""").splitlines()
 
 
 class TeXShop(Editor):
-    offer, makes_notes = say("picker-bar-paste", app="TeXShop"), False
+    offer, makes_notes, tried = say("picker-bar-paste", app="TeXShop"), False, "latex"
     name, bundle, app_name = "Invented paper.tex", "TeXShop", "TeXShop"
     STYLES = {"apa": "authoryear", "ieee": "numeric", "chicago-notes-bibliography": "verbose"}
 
@@ -525,6 +525,7 @@ def test(args, kind):
         run.whole(args.draft)
         if args.app == "latex":
             run.app.finish(run)
+        run.finish()
     except Exception:
         if desk.ibis:
             desk.picture("stopped")

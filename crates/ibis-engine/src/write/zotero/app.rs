@@ -8,10 +8,8 @@ use super::*;
 use crate::service::sources::zotero_fixture::app::{Exchange, recorded};
 use crate::write::{BatchUndo, Destination, NewWork};
 use crate::{Engine, Method};
-use ibis_sources::zotero_source::{
-    LocalZotero, ZoteroSource, discovery::Discovery, discovery::DiscoveryRoots, discovery::Platform,
-    discovery::discover,
-};
+use discovery::{Discovery, DiscoveryRoots, Platform, discover};
+use ibis_sources::zotero_source::{LocalZotero, ZoteroMode, ZoteroSource, discovery};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
