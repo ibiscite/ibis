@@ -1979,8 +1979,8 @@ fn terminal_display(text: &str) -> String {
 /// An unknown style's message, naming up to three styles whose titles or ids hold
 /// the words typed ("chicago", "harvard"), so the next try can succeed.
 fn unknown_style(style: &str) -> String {
-    if style.starts_with("custom-") {
-        return cli("picker-missing-style", &[("style", &human::field(style))]);
+    if ibis_engine::outputs::is_custom_style(style) {
+        return cli("reason-unknown-style", &[]);
     }
     let choices = ibis_engine::outputs::close_styles(style, 3);
     if choices.is_empty() {

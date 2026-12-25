@@ -2421,10 +2421,24 @@ impl PickerSession {
         let defer = std::mem::take(&mut self.defer_preview) && !self.practice;
         let mut pending = false;
         let (preview, render_problem) = match &format {
+            Some(id) if outputs::find(id).is_none() && !self.blocked() => {
+                self.rendered = None;
+                engine.citations().invalidate(SessionId::PICKER);
+                (
+                    None,
+                    Some(problem_status(
+                        language,
+                        PickerProblemKind::FormatUnavailable,
+                        "reason-unknown-style",
+                        None,
+                        Some(PickerFix::ChooseFormat),
+                        None,
+                    )),
+                )
+            }
             Some(format) if !entries.is_empty() && !self.blocked() => {
                 let unchanged = self.rendered.as_ref().is_some_and(|cached| {
                     cached.format == *format
-                        && outputs::find(format).is_some()
                         && cached.keep_order == keep_order
                         && cached.entries.len() == entries.len()
                         && cached.entries.iter().zip(&entries).all(|(before, after)| {

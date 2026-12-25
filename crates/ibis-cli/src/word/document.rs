@@ -333,8 +333,10 @@ impl Problem {
             Self::TrackingOff => "Word stopped answering. Check the document: the change can be incomplete, and Track Changes can be off now.".to_owned(),
             Self::Halfway => ibis_engine::catalogue::text("word-pane-action-halfway", None, &[])
                 .unwrap_or_else(|| Self::Changed.sentence()),
-            Self::MissingStyle(style) => ibis_engine::catalogue::text("picker-missing-style", None, &[("style", style)])
-                .unwrap_or_else(|| style.clone()),
+            Self::MissingStyle(style) => {
+                let message = Self::Refused("unknown-style".into()).sentence();
+                if ibis_engine::outputs::is_custom_style(style) { message } else { format!("{style} — {message}") }
+            }
             Self::Refused(reason) if reason == "citations-lost" => {
                 ibis_engine::catalogue::text("word-pane-citations-lost", None, &[]).unwrap_or_else(|| reason.clone())
             }

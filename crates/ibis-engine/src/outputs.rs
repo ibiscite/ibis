@@ -272,6 +272,11 @@ pub fn offered() -> impl Iterator<Item = Cow<'static, OutputInfo>> {
         .chain(installed_styles().into_iter().map(Cow::Owned))
 }
 
+/// An installed style's file identity is for storage, never a display name.
+pub fn is_custom_style(id: &str) -> bool {
+    crate::settings::custom_styles::valid(id)
+}
+
 /// The installed styles for the document style menu.
 pub fn installed_styles() -> Vec<OutputInfo> {
     crate::settings::custom_styles::list()

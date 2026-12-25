@@ -79,17 +79,19 @@ impl ScreenInput<'_> {
         } else {
             (self.practice || searchable).then(|| w("picker-search-label"))
         };
-        let format_name = self
-            .format
-            .map(|id| {
-                outputs::find(id).map_or_else(
-                    || crate::catalogue::say(lang, "picker-missing-style", &[("style", id)]),
-                    |format| super::output_name(&format, lang),
-                )
-            })
-            .unwrap_or_else(|| w("citations-unlisted"));
-        let format_accessibility_label =
-            crate::catalogue::say(lang, "picker-native-format-value", &[("format", &format_name)]);
+        let (format_name, format_accessibility_label) = match self.format.map(outputs::find) {
+            Some(None) => {
+                let missing = w("picker-missing-style");
+                (missing.clone(), missing)
+            }
+            entry => {
+                let name = entry
+                    .flatten()
+                    .map_or_else(|| w("citations-unlisted"), |format| super::output_name(&format, lang));
+                let label = crate::catalogue::say(lang, "picker-native-format-value", &[("format", &name)]);
+                (name, label)
+            }
+        };
         let format_owner = self
             .scope
             .and_then(|scope| scope.remembers_for.as_deref())

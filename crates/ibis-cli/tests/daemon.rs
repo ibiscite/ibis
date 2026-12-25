@@ -7772,7 +7772,13 @@ fn custom_style_round_trips_and_refuses_without_the_file() {
             std::fs::write(installed, "unreadable").unwrap();
         }
         let lost = engine.call("picker/act", query);
-        assert!(lost["screen"]["format_name"].as_str().unwrap().contains("Settings"));
+        assert_eq!(lost["screen"]["format_name"], "Style missing");
+        assert!(
+            lost["screen"]["notice"]["text"]
+                .as_str()
+                .unwrap()
+                .contains("Settings › Citing")
+        );
         assert!(lost["screen"]["preview"].is_null());
         let copy = home
             .command()
@@ -7781,7 +7787,8 @@ fn custom_style_round_trips_and_refuses_without_the_file() {
             .output()
             .unwrap();
         assert!(!copy.status.success() && copy.stdout.is_empty());
-        assert!(String::from_utf8_lossy(&copy.stderr).contains("Settings"));
+        let message = String::from_utf8_lossy(&copy.stderr);
+        assert!(message.contains("Settings") && !message.contains(style), "{message}");
         let missing = edit(refresh.clone());
         assert_eq!(missing["reason"], "unknown-style", "{missing}");
         assert_eq!(missing["detail"], title);

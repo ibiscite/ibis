@@ -10,7 +10,7 @@ app-settings-error-invalid = 设置文件无效。请打开“设置”进行检
     .settings = settings.json 无效，因此 Ibis 正在使用你上次有效的设置。
 
 -proposal-ask-again = 请让提出此更改的应用重新提议。
-reason-unknown-style = 引用样式不可用。请在“设置”→“引用”中添加 .csl 文件，或选择其他样式。
+reason-unknown-style = 找不到所选样式。请在“设置”›“引用”中添加其 .csl 文件，或选择其他样式。
 reason-unknown-output = 没有该 ID 的输出。
 reason-unknown-locale = 该引用语言不可用。
 reason-duplicate-key = 文献库中有多个条目使用此引用键，因此 Ibis 会全部跳过。请为每个条目设置唯一的键。
@@ -454,7 +454,7 @@ picker-word-refused =
         [another-work] 未插入。{ word-pane-refusal-another-work }
         [citation] 未插入。文稿的引用样式无法格式化此引用。
         [locator] 未插入。文稿的引用样式无法显示你输入的页码或章节。
-        [style] 未插入。 请在“设置”→“引用”中添加 .csl 文件，或选择其他样式。
+        [style] 未插入。 请在“设置”›“引用”中添加 .csl 文件，或选择其他样式。
         [too-large] 未插入。{ word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
@@ -536,7 +536,7 @@ picker-native-start-over = 重新开始
 picker-native-resumed-now = 从上次离开的地方继续，刚刚
 picker-native-format = 格式
 picker-native-cite-highlight = 引用此页
-picker-missing-style = 引用样式不可用 ({ $style })。请在“设置”→“引用”中添加 .csl 文件，或选择其他样式。
+picker-missing-style = 样式缺失
 picker-native-format-value = 格式，{ $format }
 picker-native-search-hint = 可按文献库中的任何内容搜索。
 picker-type-for-actions = 输入 > 查看命令
@@ -1509,7 +1509,7 @@ word-pane-action-clues-changed = 文档已更改。请重新查找占位符。
 word-pane-action-field-missing = Word 未保留新域。
 word-pane-action-clues-not-formatted = Ibis 未能为所有选定的占位符设置格式。
 word-pane-refusal-no-style = 请为此文稿选择引用样式。
-word-pane-refusal-unknown-style = 引用样式不可用。请在“设置”→“引用”中添加 .csl 文件，或选择其他样式。
+word-pane-refusal-unknown-style = 引用样式不可用。请在“设置”›“引用”中添加 .csl 文件，或选择其他样式。
 word-pane-refusal-unreadable-prefs = Ibis 无法读取此文稿中的引用偏好设置。
 word-pane-refusal-unreadable-field = Ibis 无法读取某条引用。请检查是否缺少参考文献，并尝试“替换”。
 word-pane-refusal-second-bibliography = 此文稿已有参考文献表。更新它即可更新其中的条目。

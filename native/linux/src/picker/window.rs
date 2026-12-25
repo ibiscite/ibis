@@ -650,7 +650,7 @@ impl Picker {
                 picker.result_stack.set_visible_child_name("results");
                 picker
                     .details_button
-                    .set_visible(!picker.practice.get() && !picker.entries.borrow().is_empty());
+                    .set_visible(!picker.practice.get() && !picker.preview.text().is_empty());
                 picker
                     .search
                     .update_relation(&[gtk::accessible::Relation::Controls(&[picker.results.upcast_ref()])]);

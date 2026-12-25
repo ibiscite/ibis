@@ -32,7 +32,7 @@ error-cancelled = Se canceló la solicitud.
 
 ## Why, when the code alone cannot say.
 
-reason-unknown-style = Estilo no disponible. Añade el archivo .csl en Ajustes → Citas o elige otro estilo.
+reason-unknown-style = Falta el estilo que elegiste. Añade su archivo .csl en Ajustes › Citas o elige otro.
 reason-unknown-output = Ningún formato de salida tiene ese identificador.
 reason-unknown-locale = Ese idioma para las citas no está disponible.
 reason-duplicate-key = Más de una entrada de la biblioteca usa esta clave de cita. Ibis omite todas esas entradas. Asigna una clave distinta a cada una.
@@ -1288,7 +1288,7 @@ picker-word-refused =
         [another-work] No se insertó. { word-pane-refusal-another-work }
         [citation] No se insertó. El estilo de cita del documento no puede dar formato a esta cita.
         [locator] No se insertó. El estilo de cita del documento no permite mostrar la página o sección que has introducido.
-        [style] No se insertó. Añade el archivo .csl en Ajustes → Citas o elige otro estilo.
+        [style] No se insertó. Añade el archivo .csl en Ajustes › Citas o elige otro estilo.
         [too-large] No se insertó. { word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
@@ -1888,7 +1888,7 @@ picker-native-resumed-minutes =
     }
 picker-native-format = Formato
 picker-native-cite-highlight = Citar esta página
-picker-missing-style = Estilo no disponible ({ $style }). Añade el archivo .csl en Ajustes → Citas o elige otro estilo.
+picker-missing-style = Falta el estilo
 picker-native-format-value = Formato, { $format }
 picker-native-search-hint = Busca en tu biblioteca por cualquier dato de la referencia.
 picker-type-for-actions = Escribe > para buscar comandos
@@ -2620,7 +2620,7 @@ word-pane-action-clues-changed = El documento cambió. Vuelve a buscar los marca
 word-pane-action-field-missing = Word no conservó el campo nuevo.
 word-pane-action-clues-not-formatted = Ibis no pudo dar formato a todos los marcadores de posición seleccionados.
 word-pane-refusal-no-style = Elige un estilo de cita para este documento.
-word-pane-refusal-unknown-style = Estilo no disponible. Añade el archivo .csl en Ajustes → Citas o elige otro estilo.
+word-pane-refusal-unknown-style = Estilo no disponible. Añade el archivo .csl en Ajustes › Citas o elige otro estilo.
 word-pane-refusal-unreadable-prefs = Ibis no pudo leer los ajustes de las citas de este documento.
 word-pane-refusal-unreadable-field = Ibis no pudo leer una cita. Comprueba si falta alguna referencia y prueba con «Sustituir».
 word-pane-refusal-second-bibliography = Este documento ya tiene una bibliografía. Actualízala para poner al día las entradas.

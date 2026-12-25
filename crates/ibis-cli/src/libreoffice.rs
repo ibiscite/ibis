@@ -248,7 +248,12 @@ struct Selection {
 /// A document can name a style or language outside the list.
 fn selected(choices: &mut Vec<(String, String)>, current: &str) -> usize {
     choices.iter().position(|(_, id)| id == current).unwrap_or_else(|| {
-        choices.push((current.to_owned(), current.to_owned()));
+        let label = if ibis_engine::outputs::is_custom_style(current) {
+            ibis_engine::catalogue::text("picker-missing-style", None, &[]).unwrap_or_default()
+        } else {
+            current.to_owned()
+        };
+        choices.push((label, current.to_owned()));
         choices.len() - 1
     })
 }
@@ -458,6 +463,7 @@ fn sentence(problem: &Problem) -> String {
         {
             reason.clone()
         }
+        Problem::MissingStyle(style) if ibis_engine::outputs::is_custom_style(style) => "refusal-unknown-style".into(),
         Problem::MissingStyle(style) => format!("refusal-unknown-style:{style}"),
         Problem::NoDocument => "open-first".to_owned(),
         Problem::Changed | Problem::Switched => "field-changed".into(),

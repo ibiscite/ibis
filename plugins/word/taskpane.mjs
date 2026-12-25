@@ -275,6 +275,7 @@ export function mountPane(page, office, word, host, platform) {
     : (callback) => word.run((context) => callback(wordDocument(context, (request) => rpc("placement", request))));
   const fields = (params) => rpc("fields", params);
   const style = get("style");
+  const unlistedStyle = (id) => /^custom-[0-9a-f]{32}$/.test(id) ? words.missingStyle : id;
   let defaultStyle = words.defaultStyle;
   const newStyle = () => {
     const typed = (style.control?.value ?? "").trim();
@@ -368,7 +369,8 @@ export function mountPane(page, office, word, host, platform) {
     }
     if (!shownStyle && !style.options.some(({ value }) => value === defaultStyle)) {
       const custom = style.querySelector("fluent-option[freeform]");
-      custom.value = custom.textContent = defaultStyle;
+      custom.value = defaultStyle;
+      custom.textContent = unlistedStyle(defaultStyle);
       custom.selected = true;
     }
   }).catch(() => {
@@ -393,7 +395,7 @@ export function mountPane(page, office, word, host, platform) {
     if (error.word === "emptyLeft") return words.emptyLeft(errorMessage(error.cause));
     if (error.word === "actionFieldsRefused") {
       const message = words.refusals[error.values.reason] ?? words.didNotFinish;
-      if (error.values.style) return `${error.values.style} — ${message}`;
+      if (error.values.style && unlistedStyle(error.values.style) === error.values.style) return `${error.values.style} — ${message}`;
       const { citation } = error.values;
       return citation ? fill("refusalNamed", { message, citation }) : message;
     }
@@ -791,7 +793,7 @@ export function mountPane(page, office, word, host, platform) {
     const option = match ?? style.querySelector("fluent-option[freeform]");
     if (!match) {
       option.value = id;
-      option.textContent = id;
+      option.textContent = unlistedStyle(id);
     }
     // One check: the dropdown keeps an earlier option selected otherwise.
     for (const other of style.options) other.selected = other === option;

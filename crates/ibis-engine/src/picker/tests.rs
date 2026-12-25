@@ -5261,11 +5261,15 @@ fn unavailable_style_stays_visible_and_cannot_be_copied() {
         let mut picker = PickerSession::default();
         picker.open(&engine, ready_library(), scope, Vec::new(), Language::English, None);
         let state = typed(&mut picker, &engine, "vale");
-        assert!(
-            state.screen.format_name.contains("Settings"),
-            "{}",
-            state.screen.format_name
+        assert_eq!(state.screen.format_name, "Style missing");
+        assert_eq!(state.screen.format_accessibility_label, state.screen.format_name);
+        let notice = state.screen.notice.unwrap();
+        assert_eq!(
+            notice.text,
+            "The style you chose is missing. Add its .csl file in Settings › Citing, or choose another."
         );
+        assert!(notice.status.unwrap().fix == Some(PickerFix::ChooseFormat));
+        assert!(!state.screen.preview_pending && state.screen.shown_preview.is_none());
         assert!(state.screen.preview.is_none());
     }
 }
