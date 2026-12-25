@@ -40,7 +40,7 @@ while the installed app is open. They share the picker, and cites fall back to
    - On step 4, turn Recommended on, then off, and check that every row is back
      as it was. Compare shortcut and login with the OS. Close, reopen and check
      the saved values in Settings. Try no shortcut and follow the launcher hint.
-     Add Your First Paper opens the Library.
+     Done closes the guide.
 4. Deny shortcut, login, screen and paste access when explicitly requested.
    Verify the effective state and a usable fallback. On Mac open Accessibility
    in System Settings, return without granting, then grant and return. Check

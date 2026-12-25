@@ -87,9 +87,8 @@ def welcome(pid, shots):
     login.wrapper_object().iface_toggle.Toggle()
     login.wait("enabled", timeout=30)
     assert registration()["Run"]
-    control(guide, title="Add Your First Paper", control_type="Button").iface_invoke.Invoke()
+    control(guide, auto_id="Next").iface_invoke.Invoke()  # Done.
     guide.wait_not("visible", timeout=20)
-    window(pid, "Ibis")
     print("Completed Welcome, made a practice citation and enabled login", flush=True)
 
 

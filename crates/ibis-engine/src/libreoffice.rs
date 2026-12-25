@@ -975,6 +975,8 @@ mod tests {
             };
             leave(&handoff.request, &request).unwrap();
             let start = std::sync::Barrier::new(2);
+            // Writer's side reads the request first, which takes some computers longer than this.
+            let ahead = if won[0] == 0 { 3 << (round / 3).min(7) } else { 3 };
             std::thread::scope(|scope| {
                 let writer = scope.spawn(|| {
                     start.wait();
@@ -983,7 +985,7 @@ mod tests {
                     take_from(folder.path(), &token)
                 });
                 start.wait();
-                std::thread::sleep(Duration::from_millis(3 * u64::from(round % 3 == 1)));
+                std::thread::sleep(Duration::from_millis(if round % 3 == 1 { ahead } else { 0 }));
                 let back = handoff.take();
                 assert_ne!(back, Taking::Unknown);
                 assert_ne!(back == Taking::Mine, writer.join().unwrap().is_some());

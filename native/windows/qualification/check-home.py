@@ -167,7 +167,7 @@ class LibraryPage:
     def order(self, *titles):
         def listed():
             rows = [self.read("HomeLibraryRow", title=title) for title in titles]
-            return all(row.get("found") for row in rows) and [row["top"] for row in rows] == sorted(row["top"] for row in rows)
+            return all(row.get("found") and row["top"] is not None for row in rows) and [row["top"] for row in rows] == sorted(row["top"] for row in rows)
 
         self.wait(listed, f"the order {', '.join(titles)}")
 
@@ -209,6 +209,8 @@ class LibraryPage:
             return window if ours and self.look(window, id="MoreButton").get("name") else None
 
         self.reader = self.wait(opened, "the Reader")
+        # The page takes the keyboard once it has loaded, which would close a menu opened before.
+        self.wait(lambda: self.look(self.reader, id="Viewport").get("focused"), "the keyboard on the page")
         self.go(self.reader, id="MoreButton")
         self.go(self.reader, name=say("preview-page-text"))
         self.wait(lambda: words in (self.page_words().get("text") or ""), f"{words} in Page Text")
@@ -284,7 +286,12 @@ def exercise(app, environment, document, unreadable, module, driver, pictures):
             press(picker, check.CTRL, check.SHIFT, 0x4C)  # Ctrl+Shift+L
             home = show_window(driver, process, "Ibis")
             open_document(home, document, pictures / "home.png" if pictures is not None else None)
-            wait(process, lambda: checked(home), "the selected document and its missing citation finding")
+            try:
+                wait(process, lambda: checked(home), "the selected document and its missing citation finding")
+            except AssertionError:
+                if pictures is not None:
+                    capture_window(home, process.pid, pictures / "home-document-missing.png")
+                raise
             if pictures is not None:
                 capture_window(home, process.pid, pictures / "home-document.png")
             wait(process, lambda: read(home, action="HomeReviewControl",
@@ -368,6 +375,7 @@ def journey(app, env, step):
                 yield look
             except AssertionError:
                 ours = [w for w in driver.windows() if process and driver.owner(w) == process.pid]
+                print(f"windows {name}: {len(ours)} of Ibis's windows open, {driver.kind(driver.foreground())} in front")
                 if ours:
                     look(picture(driver.foreground() if driver.foreground() in ours else ours[0]))
                 raise
