@@ -1390,7 +1390,7 @@ final class PickerStore: ObservableObject {
     }
 
     func move(_ step: Int) {
-        send(.move(step: Int64(step)))
+        send(.move(shown: state?.revision, step: Int64(step)))
     }
 
     func highlight(_ item: ItemRef) {

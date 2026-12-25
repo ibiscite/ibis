@@ -5,6 +5,9 @@ pub(super) struct Shown {
     revision: u64,
     query: String,
     highlight: Option<ItemRef>,
+    rows: Vec<ItemRef>,
+    /// Where a click or the arrows went from this screen, before the next one was drawn.
+    moved_to: Option<ItemRef>,
     /// What the delivery button said it does, where there was one.
     plan: Option<Plan>,
     editable: bool,
@@ -98,6 +101,12 @@ impl PickerSession {
             revision: state.revision,
             query: state.query.clone(),
             highlight: state.highlight.clone(),
+            rows: if state.palette.is_some() {
+                self.palette_rows.clone()
+            } else {
+                self.rows().map(|row| row.id.clone()).collect()
+            },
+            moved_to: None,
             plan: state
                 .screen
                 .actions
@@ -112,6 +121,33 @@ impl PickerSession {
                 .map(|list| (list.plan.action, list.plan.reason)),
             offer: Offer::of(state),
         });
+    }
+
+    /// An arrow after a click starts from the row that was clicked.
+    pub(super) fn point_on_screens(&mut self, item: &ItemRef) {
+        for screen in &mut self.shown {
+            if screen.rows.contains(item) {
+                screen.moved_to = Some(item.clone());
+            }
+        }
+    }
+
+    /// The row an arrow meant on the screen it was pressed on.
+    pub(super) fn move_on_screen(&mut self, shown: Option<u64>, step: i32) -> Option<ItemRef> {
+        let revision = shown?;
+        let screen = self.shown.iter_mut().rfind(|screen| screen.revision == revision)?;
+        let from = screen.moved_to.as_ref().or(screen.highlight.as_ref());
+        screen.moved_to = moved(&screen.rows, from, step);
+        screen.moved_to.clone()
+    }
+
+    pub(super) fn command_seen(&self, shown: Option<u64>) -> bool {
+        let Some(revision) = shown else { return true };
+        self.shown
+            .iter()
+            .rfind(|screen| screen.revision == revision)
+            .and_then(|screen| screen.moved_to.as_ref().or(screen.highlight.as_ref()))
+            == self.palette_highlight.as_ref()
     }
 
     /// A suggestion joins the screen that is up, without a new revision.
@@ -147,7 +183,7 @@ impl PickerSession {
     /// anything: the press copies, and only what the engine is sure of. `None`
     /// for a press on a retired screen.
     pub(super) fn press(
-        &self,
+        &mut self,
         id: Option<u64>,
         shown: Option<u64>,
         variant: DeliveryVariant,
@@ -158,6 +194,11 @@ impl PickerSession {
             return None;
         }
         let screen = shown.and_then(|revision| self.shown.iter().rfind(|screen| screen.revision == revision));
+        // A page typed after seeing the fallback keeps that choice too.
+        self.unconfirmed = self.unconfirmed.take().filter(|(item, moved)| {
+            !screen.is_some_and(|screen| screen.revision > *moved && screen.highlight.as_ref() == Some(item))
+        });
+        let seen = seen.filter(|_| self.unconfirmed.is_none());
         // A pane has no button of its own to hold to: only what it cites must have been on screen.
         if self.word_pane() {
             return Some(Press {
@@ -181,7 +222,7 @@ impl PickerSession {
             seen: match shown {
                 None => seen,
                 Some(_) => screen
-                    .filter(|screen| screen.query == self.query)
+                    .filter(|screen| screen.query == self.query && self.unconfirmed.is_none())
                     .and_then(|screen| screen.highlight.clone()),
             },
             plan: screen.and_then(|screen| screen.plan).or(copies),

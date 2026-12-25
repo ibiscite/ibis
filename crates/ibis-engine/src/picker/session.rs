@@ -157,6 +157,9 @@ pub struct PickerSession {
     pdf_places: Option<super::PdfPlaces>,
     /// The explicitly chosen work. After Add it can be on the shelf with no result selected.
     chosen: Option<ItemRef>,
+    /// The row an arrow fell back to in a list nobody had seen, and the revision it had then.
+    /// Only a later screen can have shown the person that choice.
+    unconfirmed: Option<(ItemRef, u64)>,
     added: Vec<Added>,
     next_occurrence: u64,
     focused_occurrence: Option<u64>,
@@ -827,6 +830,7 @@ impl PickerSession {
     fn clear_selection(&mut self) {
         self.highlight = None;
         self.chosen = None;
+        self.unconfirmed = None;
     }
 
     pub(super) fn read_suggestion(
@@ -1274,6 +1278,7 @@ impl PickerSession {
                 self.search(engine)?;
             }
             Highlight { item } => {
+                self.point_on_screens(&item);
                 if self.palette_input().is_some() {
                     if self.palette_rows.contains(&item) {
                         self.palette_highlight = Some(item);
@@ -1293,6 +1298,9 @@ impl PickerSession {
                 page,
                 run_action,
             } => {
+                if clicked.is_none() && self.palette_input().is_some() && !self.command_seen(shown) {
+                    return Ok(self.state(engine));
+                }
                 let Some(press) = self.press(press, shown, variant, copy, seen) else {
                     return Ok(self.state(engine));
                 };
@@ -1307,13 +1315,19 @@ impl PickerSession {
                 }
                 return self.enter(engine, press, clicked, page, run_action);
             }
-            Move { step } => {
+            Move { step, shown } => {
+                let target = self.move_on_screen(shown, step);
                 if self.palette_input().is_some() {
-                    self.palette_highlight = moved(&self.palette_rows, self.palette_highlight.as_ref(), step);
+                    self.palette_highlight = target
+                        .filter(|id| self.palette_rows.contains(id))
+                        .or_else(|| moved(&self.palette_rows, self.palette_highlight.as_ref(), step));
+                } else if let Some(item) = target.filter(|id| self.rows().any(|row| row.id == *id)) {
+                    self.pick(item);
                 } else {
                     let rows: Vec<_> = self.rows().map(|row| row.id.clone()).collect();
                     if let Some(item) = moved(&rows, self.highlight.as_ref(), step) {
-                        self.pick(item);
+                        self.pick(item.clone());
+                        self.unconfirmed = shown.map(|_| (item, self.revision));
                     }
                 }
             }
@@ -1669,6 +1683,7 @@ impl PickerSession {
 
     /// The person moved to a row.
     fn pick(&mut self, item: ItemRef) {
+        self.unconfirmed = None;
         self.focused_occurrence = None;
         self.highlight = Some(item.clone());
         self.chosen = Some(item);
@@ -2097,7 +2112,8 @@ impl PickerSession {
                 .and_then(|found| found.segments.last())
                 .filter(|segment| !segment.complete)
                 .and_then(|segment| segment.row.as_ref());
-            decided = self.chosen.as_ref() == Some(&row.id) || best.is_some_and(|best| best.id == row.id);
+            decided = self.unconfirmed.as_ref().is_none_or(|(item, _)| *item != row.id)
+                && (self.chosen.as_ref() == Some(&row.id) || best.is_some_and(|best| best.id == row.id));
             entries.push(proposed(entries.len(), row, self.cited_details(&row.id)));
         }
         (entries, decided)
