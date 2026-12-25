@@ -731,6 +731,11 @@ mod tests {
             .build();
         app.register(gio::Cancellable::NONE).unwrap();
         let PickerWindow { window, picker } = Picker::new_window(&app, None);
+        picker.update_empty_actions();
+        assert!(!picker.empty_actions.get_visible());
+        picker.sample_button.set_visible(true);
+        picker.update_empty_actions();
+        assert!(picker.empty_actions.get_visible());
         picker.preview.set_text("(Vale 2025)");
         picker.details_button.set_visible(true);
         window.present();

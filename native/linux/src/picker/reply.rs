@@ -74,6 +74,14 @@ impl Picker {
         }
     }
 
+    pub(super) fn update_empty_actions(&self) {
+        self.empty_actions.set_visible(
+            self.sample_button.get_visible()
+                || self.choose_library.get_visible()
+                || self.empty_others.iter().any(|button| button.get_visible()),
+        );
+    }
+
     pub(super) fn present_reply(
         self: &Rc<Self>,
         mut state: PickerState,
@@ -168,6 +176,7 @@ impl Picker {
         } else {
             self.choose_library.remove_css_class("suggested-action");
         }
+        self.update_empty_actions();
         self.copy_keys.replace(
             action(&state.screen, PickerActionId::Copy)
                 .into_iter()

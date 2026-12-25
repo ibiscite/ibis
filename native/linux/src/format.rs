@@ -211,8 +211,9 @@ impl Selector {
             .vexpand(true)
             .build();
         let side = gtk::Box::builder()
+            .margin_top(design::GAP_SECTION)
             .orientation(gtk::Orientation::Vertical)
-            .spacing(design::GAP_RELATED)
+            .spacing(design::GAP_SECTION)
             .hexpand(true)
             .build();
         side.append(&preview_title);
@@ -1050,6 +1051,18 @@ mod tests {
         assert_eq!(preview.id, "pandoc");
         selector.show_preview(generation, &preview, sample("[@invented]"));
         assert_eq!(selector.preview.text(), "[@invented]");
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while selector.preview.width() == 0 && std::time::Instant::now() < until {
+            glib::MainContext::default().iteration(false);
+        }
+        let row = selector
+            .choices
+            .selected_row()
+            .unwrap()
+            .compute_bounds(&window)
+            .unwrap();
+        let example = selector.preview.compute_bounds(&window).unwrap();
+        assert!((row.y()..row.y() + row.height()).contains(&example.center().y()));
         let older = PickerFormatPreviewRequest {
             id: preview.id.clone(),
             revision: preview.revision - 1,
