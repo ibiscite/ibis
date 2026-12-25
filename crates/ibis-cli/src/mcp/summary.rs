@@ -195,6 +195,18 @@ fn show(data: &Map<String, Value>) -> Vec<String> {
             lines.push(format!("{name}: {value}"));
         }
     }
+    if let Some(files) = data.get("files").and_then(Value::as_u64) {
+        let message = if data.get("files_readable") == Some(&Value::Bool(true)) {
+            "mcp-files-open"
+        } else {
+            "mcp-files-closed"
+        };
+        lines.extend(catalogue::counted(
+            message,
+            &[],
+            &[("count", usize::try_from(files).unwrap_or(usize::MAX))],
+        ));
+    }
     lines
 }
 
