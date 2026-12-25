@@ -234,8 +234,10 @@ pub(super) fn check_bib(
         .take(MAX_FINDINGS)
         .map(|finding| {
             let mut value = json!(finding);
-            if finding.key.as_deref().is_some_and(|key| !keylike(key)) {
-                value.as_object_mut().unwrap().remove("key");
+            if finding.key.as_deref().is_some_and(|key| !keylike(key))
+                && let Some(value) = value.as_object_mut()
+            {
+                value.remove("key");
             }
             if let Some(others) = value.get_mut("with").and_then(Value::as_array_mut) {
                 others.retain(|other| other.as_str().is_some_and(keylike));

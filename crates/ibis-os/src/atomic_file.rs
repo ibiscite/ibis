@@ -93,6 +93,8 @@ impl AtomicFile {
 
     fn place_with(mut self, set: impl FnOnce(&File, Permissions) -> io::Result<()>) -> io::Result<()> {
         if let Some(existing) = permissions(&self.path)? {
+            #[cfg(unix)]
+            let existing = keep_group(&self.file, &fs::metadata(&self.path)?, existing)?;
             set(&self.file, existing)?;
         } else if let Some(mode) = self.ordinary {
             ordinary_mode(set(&self.file, mode))?;
@@ -295,6 +297,19 @@ fn permissions(path: &Path) -> io::Result<Option<Permissions>> {
     }
 }
 
+/// A folder can give a new file its own group. The replacement returns to the
+/// old file's group or, where that is refused, gives its group only what
+/// everyone already has.
+#[cfg(unix)]
+fn keep_group(file: &File, old: &fs::Metadata, existing: Permissions) -> io::Result<Permissions> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt, fchown};
+    if file.metadata()?.gid() == old.gid() || fchown(file, None, Some(old.gid())).is_ok() {
+        return Ok(existing);
+    }
+    let mode = existing.mode();
+    Ok(Permissions::from_mode(mode & (!0o070 | ((mode & 0o007) << 3))))
+}
+
 /// Create a new file with Unix mode 0600 and otherwise default security.
 /// Refuse every existing entry.
 pub fn create_private(path: &Path) -> io::Result<File> {
@@ -489,6 +504,28 @@ mod tests {
         assert_eq!(failure.map(|error| error.kind()), Some(io::ErrorKind::AlreadyExists));
         assert_eq!(fs::read(&path)?, b"invented");
         assert_eq!(fs::read_dir(directory.path())?.count(), 1);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_replaced_file_keeps_its_group() -> io::Result<()> {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt, chown};
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("invented.pdf");
+        fs::write(&path, b"first")?;
+        fs::set_permissions(&path, Permissions::from_mode(0o640))?;
+        let ours = fs::metadata(&path)?.gid();
+        // Any other group this account is in; an account may have only one.
+        let Some(other) = [12, 20, 61, 80, 100, 1000]
+            .into_iter()
+            .find(|&gid| gid != ours && chown(&path, None, Some(gid)).is_ok())
+        else {
+            return Ok(());
+        };
+        AtomicFile::export(&path, b"second")?.place()?;
+        let after = fs::metadata(&path)?;
+        assert_eq!((after.gid(), after.mode() & 0o777), (other, 0o640));
         Ok(())
     }
 
