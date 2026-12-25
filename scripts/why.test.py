@@ -72,7 +72,7 @@ FAIL: test_quick (__main__.Selection.test_quick)
         with tempfile.TemporaryDirectory() as folder:
             summary = Path(folder) / "summary.md"
             for script, said, noted in (
-                    ("print('ok'); raise ValueError('no <b> here')", "ValueError: no &lt;b> here", "::error::ValueError: no <b> here"),
+                    ("print('ok', flush=True); raise ValueError('no <b> here')", "ValueError: no &lt;b> here", "::error::ValueError: no <b> here"),
                     ("print('ok'); print('It stopped'); exit(3)", "    It stopped", "It stopped")):
                 run = subprocess.run([sys.executable, why.__file__, sys.executable, "-c", script], capture_output=True,
                                      text=True, encoding="utf-8", env={**os.environ, "GITHUB_STEP_SUMMARY": str(summary)})
