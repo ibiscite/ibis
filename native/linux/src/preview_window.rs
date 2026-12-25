@@ -219,6 +219,12 @@ struct Reader {
     page_dialog: glib::WeakRef<adw::AlertDialog>,
 }
 
+/// Under a page in the sidebar: its printed number, or else its place in the PDF.
+fn short_label(meta: &PageMeta) -> String {
+    let place = || word_with("preview-pdf-page", &[("page", &meta.page.to_string())]);
+    meta.label.clone().unwrap_or_else(place)
+}
+
 fn page_widget(meta: &PageMeta, width: i32, scale: u32) -> Option<Page> {
     let info = PageInfo {
         page: meta.page,
@@ -1432,7 +1438,7 @@ impl Reader {
 
     fn populate_pages(&self) {
         let labels: Vec<_> = (1..=self.page_count.get())
-            .map(|page| word_with("preview-go-to-pdf-page", &[("page", &page.to_string())]))
+            .map(|page| word_with("preview-pdf-page", &[("page", &page.to_string())]))
             .collect();
         let labels: Vec<_> = labels.iter().map(String::as_str).collect();
         self.pages.splice(0, 0, &labels);
@@ -1485,7 +1491,7 @@ impl Reader {
             if current()
                 && let Some(label) = label.upgrade()
             {
-                label.set_text(&meta.indicator);
+                label.set_text(&short_label(&meta));
             }
             let longest = meta.width.max(meta.height).max(1) as u32;
             let scale = (144_000_000 / longest).clamp(1, 16_000);
@@ -1738,8 +1744,9 @@ impl Reader {
             return;
         };
 
-        if self.pages.string(number - 1).as_deref() != Some(meta.indicator.as_str()) {
-            self.pages.splice(number - 1, 1, &[&meta.indicator]);
+        let label = short_label(&meta);
+        if self.pages.string(number - 1).as_deref() != Some(label.as_str()) {
+            self.pages.splice(number - 1, 1, &[&label]);
         }
         let weak = Rc::downgrade(self);
         page.connect_selection(move |from, to, presses, modifiers| {
@@ -2297,7 +2304,7 @@ impl Reader {
                 ]);
             }
             if value.page > 0 && value.page <= self.pages.n_items() {
-                self.pages.splice(value.page - 1, 1, &[&value.indicator]);
+                self.pages.splice(value.page - 1, 1, &[&short_label(&value)]);
             }
             if self.place.get().page == value.page {
                 self.indicator.set_label(&value.indicator);
