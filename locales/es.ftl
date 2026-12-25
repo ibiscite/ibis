@@ -2210,6 +2210,10 @@ ai-apps-test = Probar búsqueda
 ai-apps-test-help = Copia la solicitud y pégala en un chat nuevo de esta aplicación.
 ai-apps-test-prompt = Usa Ibis para buscar un título en mi biblioteca. Pregúntame qué título buscar.
 ai-add-reviewed = Se han revisado todas las referencias añadidas
+ai-add-to-confirm = { $count ->
+    [one] Una referencia de una app de IA espera tu respuesta
+   *[other] { $count } referencias de apps de IA esperan tu respuesta
+}
 settings-pause-ai = Pausar todo el acceso de las apps de IA a Ibis
 settings-resume-ai = Reanudar el acceso de las apps de IA a Ibis
 settings-pause-paste = Pausar el pegado
@@ -2267,7 +2271,7 @@ ai-add-confirm-title = { $app } quiere añadir una referencia
 ai-add-confirm-message = ¿Añadir “{ $reference }” a { $library }? { $reason }
 ai-add-confirm-yes = Añadir
 ai-add-confirm-no = No añadir
-ai-add-no-identifier = La solicitud no incluye un identificador de catálogo reconocido.
+ai-add-no-identifier = La app no dio ningún DOI, ISBN u otro número, así que Ibis no pudo comprobar esta referencia.
 ai-add-online-off = Las acciones en línea están desactivadas, por lo que Ibis no pudo verificar esta referencia.
 ai-add-no-match = Ibis no pudo encontrar un registro de catálogo coincidente.
 ai-add-lookup-unavailable = Ibis no pudo verificar esta referencia con el catálogo.
@@ -2794,6 +2798,8 @@ home-checking-identifiers = Comprobando DOI e ISBN…
 home-checking-names = Consultando nombres más completos en ORCID…
 home-checking-free-copies = Buscando copias gratuitas…
 home-free-copy = Copia gratuita de «{ $title }»
+home-twice = «{ $title }» está más de una vez en esta biblioteca
+home-twice-keys = «{ $title }» está más de una vez en esta biblioteca: { $keys }
 home-uploading = Subiendo el paquete…
 home-uploaded-gist = Se creó un Gist secreto con { $files } archivos. No aparece en las listas públicas, pero cualquiera que tenga el enlace puede leerlo.
 home-upload-draft = Crear borrador en { $account }
@@ -3762,7 +3768,7 @@ home-local-with-pdf = Con PDF
 home-local-without-pdf = Sin PDF
 home-local-import = Importar archivos…
 home-local-back = Atrás
-home-local-ready = Tu biblioteca está lista
+home-local-empty = Aún no hay referencias
 home-local-no-matches = No hay referencias que coincidan
 home-local-clear-filters = Borrar filtros
 home-local-select-all = Seleccionar todo (hasta 1000)

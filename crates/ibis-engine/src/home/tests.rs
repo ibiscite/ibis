@@ -756,6 +756,61 @@ fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_re
     assert_eq!(report.note.unwrap(), words.get("review-offline"));
 }
 
+/// It counts under the app its list belongs to, or under Ibis.
+#[test]
+fn a_citation_copied_in_the_library_window_counts_as_cited() {
+    let mut fixture = Fixture::new();
+    let history = crate::recents::SessionReferences::default();
+    history.set_enabled(true).unwrap();
+    fixture.jobs.cited = Some(history.clone());
+    let loaded = ibis_sources::load_file(&fixture.library).unwrap();
+    let item = loaded.snapshot.objects()[0].object.id().clone();
+    for app in [None, Some("com.example.writer".to_owned())] {
+        let job = fixture.run(HomeWork::CopyCitation {
+            items: vec![item.clone()],
+            app,
+        });
+        assert!(matches!(job.result, Some(HomeResult::Copied { .. })), "{}", job.status);
+    }
+    let groups = |history: &crate::recents::SessionReferences| {
+        let list = history.lock();
+        let groups = list.groups().iter();
+        groups
+            .map(|group| (group.app.clone(), group.items.clone()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        groups(&history),
+        [
+            ("com.example.writer".into(), vec![item.clone()]),
+            ("ibis".into(), vec![item])
+        ]
+    );
+}
+
+/// Two keys for one paper print it twice, so the check names them. Another
+/// edition is a work of its own.
+#[test]
+fn check_library_names_a_paper_kept_under_two_keys() {
+    let mut fixture = Fixture::new();
+    let fen = "author={Fen, Rui}, title={Invented Bridges}, year={2025}";
+    fs::write(
+        &fixture.library,
+        format!(
+            "@article{{fen2025, {fen}, doi={{10.5555/bridges}}}}\n@article{{fenbridges, {fen}}}\n\
+             @book{{moss1, author={{Moss, Ivo}}, title={{Moss}}, year={{2020}}, edition={{1}}}}\n\
+             @book{{moss2, author={{Moss, Ivo}}, title={{Moss}}, year={{2020}}, edition={{2}}}}\n"
+        ),
+    )
+    .unwrap();
+    let report = fixture.report(HomeWork::CheckLibrary {});
+    let named: Vec<_> = report.findings.iter().map(|finding| finding.text.as_str()).collect();
+    assert_eq!(
+        named,
+        ["“\u{2068}Invented Bridges\u{2069}” is in this library more than once: \u{2068}fen2025, fenbridges\u{2069}"]
+    );
+}
+
 /// The file gives the key to another paper after the check, before the change is
 /// shown or after.
 #[test]
