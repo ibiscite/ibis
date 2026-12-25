@@ -83,22 +83,14 @@ fn json_usage_errors_are_envelopes() {
 }
 
 #[test]
-fn schema_matches_the_published_contract() {
-    let expected: Value = serde_json::from_str(include_str!("../../../fixtures/cli-schema.json"))
-        .unwrap_or_else(|error| panic!("{error}"));
-    for (args, expected) in [
-        (&["schema"][..], &expected["data"]),
-        (&["schema", "--json"][..], &expected),
-    ] {
+fn schema_prints_the_contract_with_and_without_its_envelope() {
+    let [plain, enveloped] = [&["schema"][..], &["schema", "--json"]].map(|args| {
         let output = ibis(args);
         assert!(output.status.success());
         assert!(output.stderr.is_empty());
-        let value: Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(
-            &value, expected,
-            "update the snapshot only after reviewing an intentional schema change"
-        );
-    }
+        serde_json::from_slice::<Value>(&output.stdout).unwrap_or_else(|error| panic!("{error}"))
+    });
+    assert_eq!(enveloped, json!({"ibis": 1, "ok": true, "data": plain}));
 }
 
 #[test]

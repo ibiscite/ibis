@@ -22,9 +22,8 @@ text, loses work or stops a person goes before every line here.
   Tell a person's own folder, chosen with `IBIS_CONFIG_DIR`, from a test profile; follow a
   link that stands for a single file; give the Mac test app an identifier, preferences and
   crash reports of its own. Try the Keychain, Credential Manager, start at login and Word.
-- **Take out what nobody uses**: names only tests reach (`node scripts/leftovers.mjs`), the
-  generated copy of the whole command line, and the Word test programs with the Google
-  Docs buttons that need them.
+- **Take out what nobody uses**: names only tests reach (`node scripts/leftovers.mjs`), and
+  the Word test programs with the Google Docs buttons that need them.
 
 ## 2. Features
 
