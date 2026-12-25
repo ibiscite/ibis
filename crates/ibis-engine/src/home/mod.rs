@@ -19,6 +19,7 @@ pub(crate) use references::clear_old_packs;
 
 use crate::catalogue::{self, Audience};
 use crate::events::Subscription;
+use crate::recents::SessionReferences;
 use crate::write::WriteProblem;
 use crate::{Cancellation, Engine, settings};
 use ibis_core::contract::home::*;
@@ -205,6 +206,8 @@ impl Session {
 pub(crate) struct Session {
     pub(crate) browse: library::Browse,
     pub(crate) checked_documents: CheckedDocuments,
+    /// Where a citation copied here is noted as cited.
+    pub(crate) cited: Option<SessionReferences>,
     intake: library::intake::Pending,
     next: u64,
     state: Arc<Mutex<State>>,
@@ -443,6 +446,19 @@ impl Session {
         };
         let progress = work.progress.clone();
         let checked_documents = self.checked_documents.clone();
+        let copied = match (&request.work, &self.cited) {
+            (CopyCitation { items, app }, Some(cited)) => {
+                // Copied for no app in particular, it counts as cited in Ibis.
+                let id = app.clone().unwrap_or_else(|| "ibis".into());
+                let app = ibis_core::destination::AppId {
+                    system: crate::SYSTEM,
+                    id,
+                }
+                .normalized();
+                Some((cited.clone(), cited.lock().epoch(), app, items.clone()))
+            }
+            _ => None,
+        };
         std::thread::Builder::new()
             .name("ibis-home-job".into())
             .spawn(crate::catalogue::carried(move || {
@@ -474,6 +490,10 @@ impl Session {
                     })
                 }))
                 .unwrap_or_else(|_| Err(words.error(ErrorCode::Internal.into())));
+                if let (Ok(HomeResult::Copied { .. }), Some((cited, epoch, app, items))) = (&result, copied) {
+                    cited.record(&epoch, Some(&app), None, &items);
+                    let _ = cited.flush();
+                }
                 progress.finish(result, |result, memory| {
                     if checks_library {
                         memory.library = offers;

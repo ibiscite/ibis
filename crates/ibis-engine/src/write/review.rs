@@ -106,6 +106,13 @@ impl Proposals {
             })
             .collect()
     }
+
+    /// How many additions wait for the person's yes.
+    pub(crate) fn to_confirm(&self) -> usize {
+        let entries = self.list().unwrap_or_default();
+        let waiting = |entry: &&Proposal| entry.status == Status::Pending && entry.source.is_some();
+        entries.iter().filter(waiting).count()
+    }
 }
 
 const PAGE: usize = 100;

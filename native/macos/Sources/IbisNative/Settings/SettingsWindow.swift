@@ -67,6 +67,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
         model.refreshPasteAccess()
         loginItem.refresh()
         model.read()
+        model.readZoteroAnswer()
     }
     func windowDidResignKey(_ notification: Notification) {
         shortcuts.cancelRecording()
@@ -214,6 +215,7 @@ final class SettingsModel: ObservableObject {
         }
     }
     private var readWhenIdle = false
+    private var askedZotero = false
     @Published var details: [SettingsDetailTarget] = []
     @Published private(set) var detailRevision = 0
     @Published var notice: String?
@@ -352,12 +354,22 @@ final class SettingsModel: ObservableObject {
 
     func applyDetail(_ request: SettingsChangeRequest, back: Bool) {
         let path = details
+        askedZotero = request == .askZotero
         send(afterSaving: { [weak self] in
             if back, self?.details == path { _ = self?.details.popLast() }
         }) { [engine] in try await engine.changeSettings(request) }
     }
 
     func refreshDetails() { detailRevision += 1 }
+
+    /// Zotero asks in its own window, and stores the answer a moment after this one is back in front.
+    func readZoteroAnswer() {
+        guard askedZotero else { return }
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            self?.refreshDetails()
+        }
+    }
 
     func changeAssistant(_ request: SettingsAiChangeRequest) {
         guard !busy else { return }

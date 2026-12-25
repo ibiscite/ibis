@@ -2308,7 +2308,7 @@ public sealed partial record HomeFinding(
     [property: JsonPropertyName("place")] Place? Place = null);
 
 [JsonConverter(typeof(HomeFindingKindConverter))]
-public enum HomeFindingKind { Citation, Document, Quote, Link, Retraction, Identifier, Name, FreeCopy }
+public enum HomeFindingKind { Citation, Document, Quote, Link, Retraction, Identifier, Name, FreeCopy, Duplicate }
 
 internal sealed class HomeFindingKindConverter : JsonConverter<HomeFindingKind>
 {
@@ -2322,6 +2322,7 @@ internal sealed class HomeFindingKindConverter : JsonConverter<HomeFindingKind>
         "identifier" => HomeFindingKind.Identifier,
         "name" => HomeFindingKind.Name,
         "free-copy" => HomeFindingKind.FreeCopy,
+        "duplicate" => HomeFindingKind.Duplicate,
         _ => null,
     };
 
@@ -2335,6 +2336,7 @@ internal sealed class HomeFindingKindConverter : JsonConverter<HomeFindingKind>
         HomeFindingKind.Identifier => "identifier",
         HomeFindingKind.Name => "name",
         HomeFindingKind.FreeCopy => "free-copy",
+        HomeFindingKind.Duplicate => "duplicate",
         _ => throw new JsonException($"Unknown HomeFindingKind {value}"),
     };
 

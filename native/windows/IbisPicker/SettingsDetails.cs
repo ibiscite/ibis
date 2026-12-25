@@ -55,6 +55,7 @@ public sealed partial class SettingsWindow
         view.Children.Add(rows);
         long revision = 0;
         bool performing = false;
+        bool askedZotero = false;
 
         async Task Load(bool debounce = false, string? notice = null)
         {
@@ -137,6 +138,7 @@ public sealed partial class SettingsWindow
                 switch (action)
                 {
                     case SettingsDetailActionChange change:
+                        askedZotero = change.Request is SettingsChangeRequestAskZotero;
                         var saved = await engine.SettingsChangeAsync(change.Request, CancellationToken.None);
                         confirmSaved(saved);
                         // Applying another computer's settings can be undone right after.
@@ -218,7 +220,22 @@ public sealed partial class SettingsWindow
             }
         }
 
-        view.Loaded += async (_, _) => await Load();
+        // Zotero asks in its own window, and stores the answer a moment after this one is back in front.
+        async void ReadAnswer(object _, WindowActivatedEventArgs args)
+        {
+            if (!askedZotero || args.WindowActivationState == WindowActivationState.Deactivated)
+                return;
+            await Task.Delay(1000);
+            if (view.IsLoaded)
+                await Load();
+        }
+
+        view.Loaded += async (_, _) =>
+        {
+            Activated += ReadAnswer;
+            await Load();
+        };
+        view.Unloaded += (_, _) => Activated -= ReadAnswer;
         search.TextChanged += async (_, _) => await Load(debounce: true);
         return view;
     }

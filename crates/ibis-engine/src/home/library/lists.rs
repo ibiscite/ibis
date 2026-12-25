@@ -101,7 +101,8 @@ pub(super) fn read(beside: Beside<'_>, snapshot: &Snapshot, words: Words) -> Lis
             ));
         }
     }
-    let waiting = Proposals::beside(beside.settings).to_review(words.0);
+    let proposals = Proposals::beside(beside.settings);
+    let waiting = proposals.to_review(words.0);
     let total = waiting.len();
     let mut at: BTreeMap<(&LibraryId, &str), &ItemRef> = BTreeMap::new();
     if total > 0 {
@@ -135,7 +136,11 @@ pub(super) fn read(beside: Beside<'_>, snapshot: &Snapshot, words: Words) -> Lis
         None,
         added,
     );
-    ai.empty = words.get("ai-add-reviewed");
+    // What still waits for a yes is in no library, and so in no row.
+    ai.empty = match proposals.to_confirm() {
+        0 => words.get("ai-add-reviewed"),
+        count => words.counted("ai-add-to-confirm", &[("count", count)]),
+    };
     all.push(ai);
     Lists {
         all,

@@ -1592,7 +1592,9 @@ impl<'a> Connection<'a> {
             }
             ShellMethod::HomeStart => answer::<shell_methods::HomeStart>(params, |request| {
                 let changes = self.changes.as_ref().ok_or(ErrorCode::BadInput)?;
-                self.home.checked_documents = self.history().checked_documents.clone();
+                let history = self.history();
+                self.home.checked_documents = history.checked_documents.clone();
+                self.home.cited = history.enabled(&self.settings).then(|| history.refs.clone());
                 self.home
                     .start(request, self.services.engine, self.settings.clone(), changes.clone())
             }),

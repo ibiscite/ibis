@@ -1013,4 +1013,5 @@ pub enum HomeFindingKind {
     Identifier,
     Name,
     FreeCopy,
+    Duplicate,
 }

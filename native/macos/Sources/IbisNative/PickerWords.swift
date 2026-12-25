@@ -317,6 +317,7 @@ enum PickerWord {
     case appTraySettings
     case appTrayShortcuts
     case appTrayWhatsNew
+    case attachmentTextOutsideLabel
     case citationsEditor
     case citationsEditorAddress
     case citationsEditorAddressDescription
@@ -654,6 +655,7 @@ enum PickerWord {
     case settingsLibraries
     case settingsLibraryDetails
     case settingsLibraryDetailsDescription
+    case settingsLibraryInclude
     case settingsLibraryPath
     case settingsLibraryReload
     case settingsLibraryReloadLine
@@ -724,7 +726,10 @@ enum PickerWord {
     case settingsPreviewPanelLine
     case settingsPreviewPanelWords
     case settingsPrivacy
+    case settingsProjectAppendBibliography
+    case settingsProjectBibliography
     case settingsProjectChooseBibliography
+    case settingsProjectFormat
     case settingsProjects
     case settingsProjectsLine
     case settingsRecentCitations
@@ -870,12 +875,18 @@ enum PickerWord {
     case settingsWordRemove
     case settingsWordSetUp
     case settingsWordWords
+    case settingsZoteroAdding
+    case settingsZoteroAutoExport
+    case settingsZoteroBetterBibtex
+    case settingsZoteroGroups
     case settingsZoteroProfile
     case settingsZoteroProfileDefault
     case settingsZoteroProfileLine
     case settingsZoteroWeb
+    case settingsZoteroWebKey
     case settingsZoteroWebRowLine
     case settingsZoteroWebSetUp
+    case settingsZoteroWebSync
     case setupSampleTitle
     case setupSamples
     case shortcutsActionTextSize
@@ -1346,6 +1357,7 @@ enum PickerWords {
             .appTraySettings: "الإعدادات…",
             .appTrayShortcuts: "اختصارات لوحة المفاتيح",
             .appTrayWhatsNew: "ما الجديد",
+            .attachmentTextOutsideLabel: "قراءة المرفقات خارج مجلدات المكتبات",
             .citationsEditor: "استشهد من محررك",
             .citationsEditorAddress: "العنوان لمحررك",
             .citationsEditorAddressDescription: "الصق هذا في إعداد عنوان Cite as You Write في المحرر. يستطيع أي شخص يملكه فتح المنتقي على هذا الحاسوب؛ وإيقافه ثم تشغيله ينشئ عنوانًا جديدًا.",
@@ -1683,6 +1695,7 @@ enum PickerWords {
             .settingsLibraries: "المكتبات",
             .settingsLibraryDetails: "تفاصيل المكتبة",
             .settingsLibraryDetailsDescription: "محتوى كل مكتبة وكيفية إصلاح أي مكتبة يتعذّر على Ibis قراءتها.",
+            .settingsLibraryInclude: "أدرجها في بحث المنتقي",
             .settingsLibraryPath: "المسار",
             .settingsLibraryReload: "أعد تحميل المكتبة",
             .settingsLibraryReloadLine: "اقرأ أحدث المراجع من مكتبتك.",
@@ -1753,7 +1766,10 @@ enum PickerWords {
             .settingsPreviewPanelLine: "يعرض استشهاد المرجع المميّز ومدخله في قائمة المراجع أثناء البحث.",
             .settingsPreviewPanelWords: "لوحة معاينة استشهاد قائمة المراجع نظرة خاطفة preview peek quick look",
             .settingsPrivacy: "الخصوصية",
+            .settingsProjectAppendBibliography: "أضف المراجع إلى قائمة المراجع",
+            .settingsProjectBibliography: "قائمة المراجع",
             .settingsProjectChooseBibliography: "اختر ملف BibTeX…",
+            .settingsProjectFormat: "تنسيق الاستشهاد",
             .settingsProjects: "المشاريع",
             .settingsProjectsLine: "اختر تنسيق استشهاد وقائمة مراجع اختيارية لكل مشروع.",
             .settingsRecentCitations: "سجل الاستشهادات",
@@ -1899,12 +1915,18 @@ enum PickerWords {
             .settingsWordRemove: "أزل",
             .settingsWordSetUp: "أعِدّ Word…",
             .settingsWordWords: "وورد إضافة لوحة مكوّن قائمة المراجع حقول word microsoft office add-in pane zotero docx",
+            .settingsZoteroAdding: "Adding to Zotero",
+            .settingsZoteroAutoExport: "أبقِ ملف \u{200e}.bib محدّثًا",
+            .settingsZoteroBetterBibtex: "استخدم مفاتيح Better BibTeX",
+            .settingsZoteroGroups: "مكتبات Zotero ومجموعاته",
             .settingsZoteroProfile: "ملف Zotero الشخصي",
             .settingsZoteroProfileDefault: "اسأل عند الحاجة",
             .settingsZoteroProfileLine: "اختر المكتبة التي يقرأها Ibis حين يكون Zotero مغلقًا.",
             .settingsZoteroWeb: "zotero.org",
+            .settingsZoteroWebKey: "مفتاح API",
             .settingsZoteroWebRowLine: "استخدم مكتبتك على zotero.org دون تطبيق Zotero.",
             .settingsZoteroWebSetUp: "إعداد…",
+            .settingsZoteroWebSync: "آخر مزامنة",
             .setupSampleTitle: "مراجع نموذجية",
             .setupSamples: "جرّب مراجع نموذجية",
             .shortcutsActionTextSize: "كبّر النص أو صغّره",
@@ -2307,6 +2329,7 @@ enum PickerWords {
             .appTraySettings: "Settings…",
             .appTrayShortcuts: "Keyboard Shortcuts",
             .appTrayWhatsNew: "What’s New",
+            .attachmentTextOutsideLabel: "Read attachment files outside library folders",
             .citationsEditor: "Cite from your editor",
             .citationsEditorAddress: "Address for your editor",
             .citationsEditorAddressDescription: "Paste this into the editor’s Cite as You Write URL setting. Anyone with it can open the picker on this computer; switching off and on makes a new one.",
@@ -2644,6 +2667,7 @@ enum PickerWords {
             .settingsLibraries: "Libraries",
             .settingsLibraryDetails: "Library details",
             .settingsLibraryDetailsDescription: "What each library holds, and how to fix one Ibis can’t read.",
+            .settingsLibraryInclude: "Include in picker search",
             .settingsLibraryPath: "Path",
             .settingsLibraryReload: "Reload Library",
             .settingsLibraryReloadLine: "Read the latest references from your library.",
@@ -2714,7 +2738,10 @@ enum PickerWords {
             .settingsPreviewPanelLine: "Shows the highlighted reference’s citation and bibliography entry as you search.",
             .settingsPreviewPanelWords: "preview panel citation bibliography peek quick look",
             .settingsPrivacy: "Privacy",
+            .settingsProjectAppendBibliography: "Add references to the bibliography",
+            .settingsProjectBibliography: "Bibliography",
             .settingsProjectChooseBibliography: "Choose BibTeX File…",
+            .settingsProjectFormat: "Citation Format",
             .settingsProjects: "Projects",
             .settingsProjectsLine: "Choose a citation format and an optional bibliography for each project.",
             .settingsRecentCitations: "Citation history",
@@ -2860,12 +2887,18 @@ enum PickerWords {
             .settingsWordRemove: "Remove",
             .settingsWordSetUp: "Set Up Word…",
             .settingsWordWords: "word microsoft office add-in addin pane plugin bibliography fields zotero docx",
+            .settingsZoteroAdding: "Adding to Zotero",
+            .settingsZoteroAutoExport: "Keep a .bib current",
+            .settingsZoteroBetterBibtex: "Use Better BibTeX keys",
+            .settingsZoteroGroups: "Zotero libraries and groups",
             .settingsZoteroProfile: "Zotero profile",
             .settingsZoteroProfileDefault: "Ask when needed",
             .settingsZoteroProfileLine: "Choose the library Ibis reads when Zotero is closed.",
             .settingsZoteroWeb: "zotero.org",
+            .settingsZoteroWebKey: "API key",
             .settingsZoteroWebRowLine: "Use your library on zotero.org, without the Zotero app.",
             .settingsZoteroWebSetUp: "Set Up…",
+            .settingsZoteroWebSync: "Last sync",
             .setupSampleTitle: "Sample references",
             .setupSamples: "Try Sample References",
             .shortcutsActionTextSize: "Make text larger or smaller",
@@ -3268,6 +3301,7 @@ enum PickerWords {
             .appTraySettings: "Ajustes…",
             .appTrayShortcuts: "Atajos de teclado",
             .appTrayWhatsNew: "Novedades",
+            .attachmentTextOutsideLabel: "Leer adjuntos fuera de las carpetas de las bibliotecas",
             .citationsEditor: "Citar desde tu editor",
             .citationsEditorAddress: "Dirección de tu editor",
             .citationsEditorAddressDescription: "Pega esta dirección en el ajuste de URL de Cite as You Write del editor. Cualquiera con esa dirección puede abrir el selector en este equipo. Desactiva la opción y vuelve a activarla para generar una dirección nueva.",
@@ -3605,6 +3639,7 @@ enum PickerWords {
             .settingsLibraries: "Bibliotecas",
             .settingsLibraryDetails: "Detalles de la biblioteca",
             .settingsLibraryDetailsDescription: "Qué contiene cada biblioteca y cómo reparar las que Ibis no puede leer.",
+            .settingsLibraryInclude: "Incluir en la búsqueda del selector",
             .settingsLibraryPath: "Ruta",
             .settingsLibraryReload: "Volver a cargar la biblioteca",
             .settingsLibraryReloadLine: "Lee las últimas referencias de tu biblioteca.",
@@ -3675,7 +3710,10 @@ enum PickerWords {
             .settingsPreviewPanelLine: "Al buscar, muestra la cita y la entrada bibliográfica de la referencia resaltada.",
             .settingsPreviewPanelWords: "vista previa panel cita bibliografía vista rápida",
             .settingsPrivacy: "Privacidad",
+            .settingsProjectAppendBibliography: "Añadir referencias a la bibliografía",
+            .settingsProjectBibliography: "Bibliografía",
             .settingsProjectChooseBibliography: "Elegir archivo BibTeX…",
+            .settingsProjectFormat: "Formato de cita",
             .settingsProjects: "Proyectos",
             .settingsProjectsLine: "Elige un formato de cita y una bibliografía opcional para cada proyecto.",
             .settingsRecentCitations: "Historial de citas",
@@ -3821,12 +3859,18 @@ enum PickerWords {
             .settingsWordRemove: "Quitar",
             .settingsWordSetUp: "Configurar Word…",
             .settingsWordWords: "Word Microsoft Office complemento panel campos bibliografía Zotero DOCX",
+            .settingsZoteroAdding: "Adding to Zotero",
+            .settingsZoteroAutoExport: "Mantener actualizado un archivo .bib",
+            .settingsZoteroBetterBibtex: "Usar las claves de Better BibTeX",
+            .settingsZoteroGroups: "Bibliotecas y grupos de Zotero",
             .settingsZoteroProfile: "Perfil de Zotero",
             .settingsZoteroProfileDefault: "Preguntar cuando haga falta",
             .settingsZoteroProfileLine: "Elige qué biblioteca lee Ibis cuando Zotero está cerrado.",
             .settingsZoteroWeb: "zotero.org",
+            .settingsZoteroWebKey: "Clave de API",
             .settingsZoteroWebRowLine: "Usa tu biblioteca de zotero.org sin la aplicación Zotero.",
             .settingsZoteroWebSetUp: "Configurar…",
+            .settingsZoteroWebSync: "Última sincronización",
             .setupSampleTitle: "Referencias de muestra",
             .setupSamples: "Probar con referencias de muestra",
             .shortcutsActionTextSize: "Agrandar o reducir el texto",
@@ -4229,6 +4273,7 @@ enum PickerWords {
             .appTraySettings: "設定…",
             .appTrayShortcuts: "キーボードショートカット",
             .appTrayWhatsNew: "新機能",
+            .attachmentTextOutsideLabel: "ライブラリフォルダ外の添付ファイルを読み取る",
             .citationsEditor: "エディタから引用",
             .citationsEditorAddress: "エディタ用のアドレス",
             .citationsEditorAddressDescription: "エディタの「Cite as You Write」のURL設定にペーストしてください。このアドレスを知っている人は誰でも、このコンピュータのピッカーを開けます。オフにしてからオンにすると、新しいアドレスが作成されます。",
@@ -4566,6 +4611,7 @@ enum PickerWords {
             .settingsLibraries: "ライブラリ",
             .settingsLibraryDetails: "ライブラリの詳細情報",
             .settingsLibraryDetailsDescription: "各ライブラリの内容とIbisが読み込めない場合の修復方法です。",
+            .settingsLibraryInclude: "ピッカーの検索対象に含める",
             .settingsLibraryPath: "パス",
             .settingsLibraryReload: "ライブラリを再読み込み",
             .settingsLibraryReloadLine: "ライブラリから最新の参考文献を読み込みます。",
@@ -4636,7 +4682,10 @@ enum PickerWords {
             .settingsPreviewPanelLine: "検索中に、選択した参考文献の引用と文献リストの項目を表示します。",
             .settingsPreviewPanelWords: "プレビュー パネル 引用 文献リスト クイックルック",
             .settingsPrivacy: "プライバシー",
+            .settingsProjectAppendBibliography: "参考文献を文献リストに追加",
+            .settingsProjectBibliography: "文献リスト",
             .settingsProjectChooseBibliography: "BibTeXファイルを選択…",
+            .settingsProjectFormat: "引用形式",
             .settingsProjects: "プロジェクト",
             .settingsProjectsLine: "プロジェクトごとに引用形式を選び、必要に応じて文献リストも指定します。",
             .settingsRecentCitations: "引用履歴",
@@ -4782,12 +4831,18 @@ enum PickerWords {
             .settingsWordRemove: "削除",
             .settingsWordSetUp: "Wordアドインを設定…",
             .settingsWordWords: "Word Microsoft Office アドイン 作業ウインドウ プラグイン 文献リスト フィールド Zotero docx",
+            .settingsZoteroAdding: "Adding to Zotero",
+            .settingsZoteroAutoExport: ".bibを最新に保つ",
+            .settingsZoteroBetterBibtex: "Better BibTeXのキーを使用",
+            .settingsZoteroGroups: "Zoteroライブラリとグループ",
             .settingsZoteroProfile: "Zoteroプロファイル",
             .settingsZoteroProfileDefault: "必要なときに確認",
             .settingsZoteroProfileLine: "Zoteroが閉じているときにIbisが読み込むライブラリを選択します。",
             .settingsZoteroWeb: "zotero.org",
+            .settingsZoteroWebKey: "APIキー",
             .settingsZoteroWebRowLine: "Zoteroアプリを使わずにzotero.orgのライブラリを利用できます。",
             .settingsZoteroWebSetUp: "設定…",
+            .settingsZoteroWebSync: "前回の同期",
             .setupSampleTitle: "サンプル参考文献",
             .setupSamples: "サンプル参考文献を試す",
             .shortcutsActionTextSize: "テキストを大きくまたは小さくする",
@@ -5190,6 +5245,7 @@ enum PickerWords {
             .appTraySettings: "设置…",
             .appTrayShortcuts: "键盘快捷键",
             .appTrayWhatsNew: "新功能",
+            .attachmentTextOutsideLabel: "读取文献库文件夹外的附件",
             .citationsEditor: "从编辑器引用",
             .citationsEditorAddress: "编辑器地址",
             .citationsEditorAddressDescription: "将此地址粘贴到编辑器的“Cite as You Write”网址设置中。任何拥有它的人都可以在这台电脑上打开选取器；关闭再打开会生成新的地址。",
@@ -5527,6 +5583,7 @@ enum PickerWords {
             .settingsLibraries: "文献库",
             .settingsLibraryDetails: "文献库详细信息",
             .settingsLibraryDetailsDescription: "每个文献库的内容，以及如何修复 Ibis 无法读取的文献库。",
+            .settingsLibraryInclude: "包含在选取器搜索中",
             .settingsLibraryPath: "路径",
             .settingsLibraryReload: "重新载入文献库",
             .settingsLibraryReloadLine: "从你的文献库读取最新的参考文献。",
@@ -5597,7 +5654,10 @@ enum PickerWords {
             .settingsPreviewPanelLine: "搜索时显示高亮参考文献的引用和参考文献条目。",
             .settingsPreviewPanelWords: "预览 面板 引用 参考文献 速览 快速查看 preview panel citation bibliography peek quick look",
             .settingsPrivacy: "隐私",
+            .settingsProjectAppendBibliography: "将参考文献添加到参考文献文件",
+            .settingsProjectBibliography: "参考文献",
             .settingsProjectChooseBibliography: "选择 BibTeX 文件…",
+            .settingsProjectFormat: "引用格式",
             .settingsProjects: "项目",
             .settingsProjectsLine: "为每个项目选择引用格式，并可选择参考文献文件。",
             .settingsRecentCitations: "引用历史",
@@ -5743,12 +5803,18 @@ enum PickerWords {
             .settingsWordRemove: "移除",
             .settingsWordSetUp: "设置 Word…",
             .settingsWordWords: "加载项 窗格 插件 参考文献 域 word microsoft office add-in addin pane plugin bibliography fields zotero docx",
+            .settingsZoteroAdding: "Adding to Zotero",
+            .settingsZoteroAutoExport: "保持 .bib 文件最新",
+            .settingsZoteroBetterBibtex: "使用 Better BibTeX 键",
+            .settingsZoteroGroups: "Zotero 文献库和群组",
             .settingsZoteroProfile: "Zotero 配置文件",
             .settingsZoteroProfileDefault: "需要时询问",
             .settingsZoteroProfileLine: "选择 Zotero 关闭时 Ibis 读取的文献库。",
             .settingsZoteroWeb: "zotero.org",
+            .settingsZoteroWebKey: "API 密钥",
             .settingsZoteroWebRowLine: "无需 Zotero 应用即可使用你在 zotero.org 上的文献库。",
             .settingsZoteroWebSetUp: "设置…",
+            .settingsZoteroWebSync: "上次同步",
             .setupSampleTitle: "示例参考文献",
             .setupSamples: "试用示例参考文献",
             .shortcutsActionTextSize: "放大或缩小文字",

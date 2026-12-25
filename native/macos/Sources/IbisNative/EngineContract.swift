@@ -2168,6 +2168,7 @@ enum HomeFindingKind: String, Codable, Hashable, Sendable {
     case identifier = "identifier"
     case name = "name"
     case freeCopy = "free-copy"
+    case duplicate = "duplicate"
 }
 
 struct HomeHandoff: Codable, Hashable, Sendable {

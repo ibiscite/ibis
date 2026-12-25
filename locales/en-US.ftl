@@ -1853,6 +1853,8 @@ home-checking-identifiers = Checking DOIs and ISBNs…
 home-checking-names = Asking ORCID for fuller names…
 home-checking-free-copies = Looking for free copies…
 home-free-copy = A free copy of “{ $title }”
+home-twice = “{ $title }” is in this library more than once
+home-twice-keys = “{ $title }” is in this library more than once: { $keys }
 home-library-checked = { $changes ->
     [0] No changes to suggest
     [one] 1 change to review
@@ -3265,6 +3267,10 @@ ai-apps-test = Test Search
 ai-apps-test-help = Copy the prompt and paste it into a new chat in this app.
 ai-apps-test-prompt = Use Ibis to search my library for a title. Ask me which title to find.
 ai-add-reviewed = All additions reviewed
+ai-add-to-confirm = { $count ->
+    [one] One reference from an AI app waits for your answer
+   *[other] { $count } references from AI apps wait for your answer
+}
 settings-pause-ai = Pause All AI Access
 settings-resume-ai = Resume AI Access
 settings-pause-paste = Pause Pasting
@@ -3321,7 +3327,7 @@ ai-add-confirm-title = { $app } wants to add a reference
 ai-add-confirm-message = Add “{ $reference }” to { $library }? { $reason }
 ai-add-confirm-yes = Add
 ai-add-confirm-no = Don’t Add
-ai-add-no-identifier = The request doesn’t include a recognized catalog identifier.
+ai-add-no-identifier = The app gave no DOI, ISBN or other number, so Ibis couldn’t check this reference.
 ai-add-online-off = Online actions are off, so Ibis couldn’t check this reference.
 ai-add-no-match = Ibis couldn’t find a matching catalog record.
 ai-add-lookup-unavailable = Ibis couldn’t verify this reference with the catalog.
@@ -3932,7 +3938,7 @@ home-local-with-pdf = With PDF
 home-local-without-pdf = Without PDF
 home-local-import = Import Files…
 home-local-back = Back
-home-local-ready = Your library is ready
+home-local-empty = No references here yet
 home-ai-elsewhere = { $count ->
     [one] One more is in another library. Review it in Settings, under AI Apps.
    *[other] { $count } more are in other libraries. Review them in Settings, under AI Apps.

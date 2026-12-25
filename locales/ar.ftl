@@ -1373,6 +1373,14 @@ ai-apps-test = اختبار البحث
 ai-apps-test-help = انسخ الطلب والصقه في محادثة جديدة في هذا التطبيق.
 ai-apps-test-prompt = استخدم Ibis للبحث عن عنوان في مكتبتي. اسألني عن العنوان الذي أريد البحث عنه.
 ai-add-reviewed = تمت مراجعة كل الإضافات
+ai-add-to-confirm = { $count ->
+    [zero] لا مراجع من تطبيقات الذكاء الاصطناعي بانتظار ردك
+    [one] مرجع واحد من تطبيق ذكاء اصطناعي بانتظار ردك
+    [two] مرجعان من تطبيقات الذكاء الاصطناعي بانتظار ردك
+    [few] { $count } مراجع من تطبيقات الذكاء الاصطناعي بانتظار ردك
+    [many] { $count } مرجعًا من تطبيقات الذكاء الاصطناعي بانتظار ردك
+   *[other] { $count } مرجع من تطبيقات الذكاء الاصطناعي بانتظار ردك
+}
 settings-pause-ai = أوقف كل وصول الذكاء الاصطناعي مؤقتًا
 settings-resume-ai = استأنف وصول الذكاء الاصطناعي
 settings-pause-paste = أوقف اللصق مؤقتًا
@@ -2352,7 +2360,7 @@ ai-add-confirm-title = يريد { $app } إضافة مرجع
 ai-add-confirm-message = أتضيف «{ $reference }» إلى { $library }؟ { $reason }
 ai-add-confirm-yes = أضف
 ai-add-confirm-no = لا تضف
-ai-add-no-identifier = لا يتضمن الطلب معرّف فهرسة معروفًا.
+ai-add-no-identifier = لم يقدّم التطبيق رقم DOI أو ISBN أو غيرهما، فلم يتمكن Ibis من التحقق من هذا المرجع.
 ai-add-online-off = الإجراءات عبر الإنترنت معطّلة، لذا تعذّر على Ibis التحقق من هذا المرجع.
 ai-add-no-match = تعذّر على Ibis العثور على سجل فهرسة مطابق.
 ai-add-lookup-unavailable = تعذّر على Ibis التحقق من هذا المرجع مع الفهرس.
@@ -2819,6 +2827,8 @@ home-checking-identifiers = جارٍ فحص معرّفات DOI وISBN…
 home-checking-names = جارٍ طلب أسماء أكمل من ORCID…
 home-checking-free-copies = جارٍ البحث عن نسخ مجانية…
 home-free-copy = نسخة مجانية من «{ $title }»
+home-twice = «{ $title }» موجود أكثر من مرة في هذه المكتبة
+home-twice-keys = «{ $title }» موجود أكثر من مرة في هذه المكتبة: { $keys }
 home-uploading = جارٍ رفع الحزمة…
 home-uploaded-gist = أُنشئ Gist سرّي يضم { $files } من الملفات. لا يظهر في القوائم العامة، لكن بإمكان كل من يملك الرابط قراءته.
 home-upload-draft = إنشاء مسودة على { $account }
@@ -3835,7 +3845,7 @@ home-local-with-pdf = مع ملف PDF
 home-local-without-pdf = بدون ملف PDF
 home-local-import = استورد ملفات…
 home-local-back = رجوع
-home-local-ready = مكتبتك جاهزة
+home-local-empty = لا توجد مراجع هنا بعد
 home-local-no-matches = لا توجد مراجع مطابقة
 home-local-clear-filters = مسح عوامل التصفية
 home-local-select-all = تحديد الكل (حتى ١٠٠٠)
