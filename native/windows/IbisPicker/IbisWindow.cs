@@ -312,6 +312,12 @@ public sealed partial class IbisWindow : Window
             args.Handled = true;
             PasteIntake();
         }
+        if (args.Key == VirtualKey.F && PickerKeys.IsDown(VirtualKey.Control)
+            && ReferenceEquals(Navigation.SelectedItem, LibraryItem))
+        {
+            args.Handled = true;
+            LibrarySearch.Focus(FocusState.Keyboard);
+        }
         if (args.Key == VirtualKey.Escape && inlinePreview is not null && !busy)
         {
             ClearPreview();

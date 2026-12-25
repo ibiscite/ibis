@@ -1698,6 +1698,8 @@ picker-word-inserted-edited =
         [one] 1 other citation keeps the text you gave it.
        *[other] { $count } other citations keep the text you gave them.
     }
+# $stale: a sentence that names the citations and what they would be now.
+picker-word-inserted-stale = { picker-word-inserted } { $stale }
 picker-word-tracking-off = Word stopped responding. Track Changes may still be off. Check Track Changes and the citation before trying again.
 picker-word-field-unconfirmed = Word didn’t confirm the insert. Check whether the citation is in the document before retrying.
 library-entries-to-check =
@@ -2717,6 +2719,14 @@ cli-project-key-missing = Missing from { $name }
 cli-project-key-unchecked = Couldn’t check { $name }
 cli-project-key-repeated = Key appears more than once (lines { $lines })
 cli-check-summary = Citations read: { $citations }. Keys: { $keys }. Problems: { $problems }.
+# A citation worded by hand ($text), and what Ibis would write in its place today ($now).
+document-stale-edit = “{ $text }” would now be “{ $now }”
+# $citations: one or more of document-stale-edit, separated by semicolons.
+document-stale-edits =
+    { $more ->
+        [0] Edited by hand and now out of date: { $citations }.
+       *[other] Edited by hand and now out of date: { $citations }; and { $more } more.
+    }
 document-unmatched =
     { $more ->
         [0] Ibis couldn’t match these references and kept their saved details: { $titles }.

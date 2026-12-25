@@ -100,12 +100,12 @@ class Dialog:
 
 
 def dialog(styles, languages, selected):
-    shown = Dialog("step-restyle", 300, 148)
+    shown = Dialog("step-restyle", 300, 169)
     languages[0] = WORDS["style-language"]
     for y, name, entries in ((7, "style", styles), (42, "language", languages)):
         shown.add(name + "-label", "FixedText", 8, y, 284, Label=WORDS[name])
         shown.add(name, "ListBox", 8, y + 14, 284, Dropdown=True, StringItemList=tuple(entries))
-    checks = ("include_url", "journal_abbreviations")
+    checks = ("include_url", "journal_abbreviations", "delay_updates")
     for index, name in enumerate(checks):
         shown.add(name, "CheckBox", 8, 77 + index * 21, 284, 20,
                   Label=WORDS[name], MultiLine=True, State=int(selected[name]))
@@ -282,21 +282,32 @@ def edit(command, *args):
     new = command == "insert" and not (done or {}).get("corrected")
     if failed:
         say(WORDS.get(failed, WORDS["failed"]))
-    elif done.get("outdated"):
-        say(WORDS["library-kept"])
-    elif done.get("unresolved"):
-        say(done["unresolved"])
-    elif done.get("held") and (once(document, "kept-held") or not new):
-        say(WORDS["kept-held"])
-    elif done.get("edited") and command == "refresh":
-        if ask(WORDS["restore-edited"]):
-            edit("restore")
-    elif done.get("edited") and (once(document, "kept-edited") or not new):
-        say(WORDS["kept-edited"])
+        return False
+    # All of it in one message: each names something else to settle.
+    told = []
+    if done.get("outdated"):
+        told.append(WORDS["library-kept"])
+    if done.get("unresolved"):
+        told.append(done["unresolved"])
+    if done.get("held") and (once(document, "kept-held") or not new):
+        told.append(WORDS["kept-held"])
     # Writer pastes a copied citation as text only, and the same words may be typed.
-    elif survey.copied and (command == "refresh" or any([once(document, text) for text in survey.copied])):
-        say(WORDS["copied"])
-    return not failed
+    if survey.copied and (any([once(document, text) for text in survey.copied]) or command == "refresh"):
+        told.append(WORDS["copied"])
+    edited = done.get("edited")
+    if edited and done.get("stale") and (once(document, "stale") or not new):
+        told.append(done["stale"])
+        once(document, "kept-edited")
+        told.append(WORDS["kept-edited"])
+    elif edited and (once(document, "kept-edited") or not new):
+        told.append(WORDS["kept-edited"])
+    if edited and command == "refresh":
+        # The question says it too.
+        if ask("\n\n".join([*told[:-1], WORDS["restore-edited"]])):
+            edit("restore")
+    elif told:
+        say("\n\n".join(told))
+    return True
 
 
 # The Ibis picker sends a citation here, with the time of its Return and how many

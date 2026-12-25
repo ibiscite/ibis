@@ -441,6 +441,7 @@ impl Picker {
         }
         trailing.append(&check);
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_TIGHT);
+        actions.add_css_class("ibis-row-actions");
         let named = |key| word_with(key, &[("name", &row.title)]);
         let toggle = if mark.is_some() {
             row_action("list-remove-symbolic", &named("picker-remove-named"))

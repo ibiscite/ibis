@@ -7,6 +7,7 @@ struct HomeLibraryBrowser: View {
     let homeWords: HomeWords
     @State private var addingRecord = false
     @State private var removal: HomeLibraryRow?
+    @FocusState private var searching: Bool
 
     var body: some View {
         if let library = store.library {
@@ -77,6 +78,13 @@ struct HomeLibraryBrowser: View {
         return VStack(spacing: DesignTokens.gapRelated) {
             TextField(words.search, text: filter(\.query))
                 .textFieldStyle(.roundedBorder)
+                .focused($searching)
+                .background {
+                    Button(words.search) { searching = true }
+                        .keyboardShortcut("f", modifiers: .command)
+                        .opacity(0)
+                        .accessibilityHidden(true)
+                }
                 .padding([.top, .horizontal])
             HStack {
                 Picker(words.show, selection: filter(\.list)) {

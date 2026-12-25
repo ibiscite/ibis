@@ -422,9 +422,11 @@ fn edit(
             // The app puts what happened, unread, in the picker's receipt.
             result if with_app => {
                 let (insertion, code) = match result {
-                    Ok(Outcome::Written { edited, held, .. }) => {
+                    Ok(Outcome::Written {
+                        edited, held, stale, ..
+                    }) => {
                         let edited = edited + held;
-                        (WordInsertion::Written { edited }, ExitCode::Ok)
+                        (WordInsertion::Written { edited, stale }, ExitCode::Ok)
                     }
                     Err(problem) => (problem.insertion(), ExitCode::Findings),
                 };
@@ -450,6 +452,7 @@ fn edit(
                 unresolved,
                 outdated,
                 tracked,
+                stale,
                 ..
             } => {
                 let done = match name {
@@ -465,6 +468,9 @@ fn edit(
                         )?;
                     } else if let Some(unresolved) = unresolved {
                         writeln!(output, "{unresolved}")?;
+                    }
+                    if let Some(stale) = stale {
+                        writeln!(output, "{stale}")?;
                     }
                     if restyle && tracked {
                         writeln!(output, "Track Changes doesn't show this.")?;

@@ -427,6 +427,7 @@ export function checkUnchanged(now, snapshot) {
 async function store(doc, snapshot, answer, beginWrite) {
   checkUnchanged(await doc.read(), snapshot);
   const result = await whole(doc, snapshot, () => doc.apply(snapshot, answer, beginWrite));
+  if (answer.stale) result.stale = answer.stale;
   if (answer.unresolved) result.unresolved = answer.unresolved;
   if (listKept(snapshot, answer)) result.listKept = true;
   if (answer.outdated) result.outdated = true;

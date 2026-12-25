@@ -1679,6 +1679,15 @@ fn escape_html(text: &str) -> String {
         .replace('\n', "<br>")
 }
 
+/// Where to open a page to read these words: an inch above them, in thousandths
+/// of a point, so the lines before them are in view.
+fn before(page: u32, words: &[PreviewRect]) -> PreviewPlace {
+    PreviewPlace {
+        page,
+        y: words.first().map_or(0, |line| line.top.saturating_sub(72_000).max(0)),
+    }
+}
+
 pub(super) fn quote_hit(page: u32, text: &PageText, quote: &str) -> Option<PreviewHit> {
     let quote = quote.trim();
     if quote.is_empty() {
@@ -1687,9 +1696,9 @@ pub(super) fn quote_hit(page: u32, text: &PageText, quote: &str) -> Option<Previ
     let start = text.text.find(quote)?;
     let first = text.text[..start].chars().count();
     let rects = text_rects(text, first, first + quote.chars().count());
-    let y = rects.first()?.top;
+    rects.first()?;
     Some(PreviewHit {
-        place: PreviewPlace { page, y },
+        place: before(page, &rects),
         rects,
         snippet: quote.into(),
     })
@@ -1704,10 +1713,7 @@ pub(super) fn passage_hit(page: u32, text: &PageText, place: &PassagePlace) -> P
         .collect();
     let snippet = |found: &std::ops::Range<usize>| text.text.chars().skip(found.start).take(found.len()).collect();
     PreviewHit {
-        place: PreviewPlace {
-            page,
-            y: rects.first().map_or(0, |rect| rect.top),
-        },
+        place: before(page, &rects),
         rects,
         snippet: place.found.iter().map(snippet).collect::<Vec<String>>().join(" … "),
     }
@@ -1762,9 +1768,8 @@ fn find_page(query: &str, page: u32, words: &PageText, hits: &mut Vec<PreviewHit
             return;
         }
         let rects = text_rects(words, mapping[start], mapping[end - 1] + 1);
-        let y = rects.first().map_or(0, |r| r.top);
         hits.push(PreviewHit {
-            place: PreviewPlace { page, y },
+            place: before(page, &rects),
             rects,
             snippet: snippet.into(),
         });
@@ -2041,7 +2046,7 @@ mod tests {
         let mut hits = Vec::new();
         find_page("page 17", 2, &text, &mut hits);
         assert_eq!(hits.len(), 1);
-        assert_eq!(hits[0].place, PreviewPlace { page: 2, y: rect.top });
+        assert_eq!(hits[0].place, PreviewPlace { page: 2, y: 0 });
         assert_eq!(hits[0].rects, [rect]);
     }
 
@@ -2473,9 +2478,9 @@ mod tests {
     fn handoff_keeps_visible_coordinates_and_refuses_a_replayed_or_modified_hit() {
         let rect = PreviewRect {
             left: 700_000,
-            top: 35_000,
+            top: 135_000,
             right: 719_000,
-            bottom: 44_000,
+            bottom: 144_000,
         };
         let text = PageText {
             text: "éΩ".into(),
@@ -2486,7 +2491,8 @@ mod tests {
         };
         let hit = quote_hit(5, &text, "Ω").unwrap();
         assert_eq!(hit.rects, [rect]);
-        assert_eq!(hit.place, PreviewPlace { page: 5, y: rect.top });
+        // An inch above the word, so the lines before it are in view.
+        assert_eq!(hit.place, PreviewPlace { page: 5, y: 63_000 });
         let item = ItemRef {
             library: LibraryId::digest(b"invented"),
             key: "A".into(),
