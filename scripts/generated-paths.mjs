@@ -3,8 +3,6 @@
 export const OUTPUTS = Object.freeze({
   engineSchema: "fixtures/engine-contract.schema.json",
   mcpTools: "fixtures/mcp-tools.json",
-  cliSchema: "fixtures/cli-schema.json",
-  cliSurface: "fixtures/cli-surface.json",
   engineSwift: "native/macos/Sources/IbisNative/EngineContract.swift",
   pickerWords: "native/macos/Sources/IbisNative/PickerWords.swift",
   macSystemWords: "native/macos/SystemWords.json",

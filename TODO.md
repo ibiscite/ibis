@@ -22,9 +22,8 @@ text, loses work or stops a person goes before every line here.
   Tell a person's own folder, chosen with `IBIS_CONFIG_DIR`, from a test profile; follow a
   link that stands for a single file; give the Mac test app an identifier, preferences and
   crash reports of its own. Try the Keychain, Credential Manager, start at login and Word.
-- **Take out what nobody uses**: names only tests reach (`node scripts/leftovers.mjs`), the
-  generated copy of the whole command line, and the Word test programs with the Google
-  Docs buttons that need them.
+- **Take out what nobody uses**: names only tests reach (`node scripts/leftovers.mjs`), and
+  the Word test programs with the Google Docs buttons that need them.
 
 ## 2. Features
 
@@ -38,8 +37,7 @@ text, loses work or stops a person goes before every line here.
 - **Say when a PDF was searched only in part**, and find words in scans
   (`search/content.rs`).
 - **Obsidian**: insert highlights as the writer's own text, open the exact reference and
-  come back, follow Ibis's style, show more than 100 citations. Try a vault with a note of
-  150.
+  come back, follow Ibis's style.
 - **Suggest the .bib beside the document**, one press to use it. Try a project with two.
 - **Show what to fix in a document's references with the fix beside it**, in one list.
 - **Name an unreadable citation and leave it alone** while the rest still work, and say so
