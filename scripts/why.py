@@ -25,6 +25,7 @@ FAULTS = [re.compile(pattern) for pattern in (
     rf"(?:.*: )?-?{AT}:(?P<line>\d+): error: -\[(?P<name>[^\]]+)\] : (?P<says>.+)$",  # Xcode, a test
     rf"{AT}:(?P<line>\d+):\d+: error: (?P<says>.+)$",  # Swift
     r"(?P<file>(?:[A-Za-z]:)?[^:()]+)\((?P<line>\d+),\d+\): error (?P<says>.+?)(?: \[[^\]]+\])?$",  # C#
+    r"(?P<says>Diff) in (?P<file>.+?):(?P<line>\d+):$",  # cargo fmt
     r"error(?:\[E\d+\])?: (?P<says>.+)$",  # Rust; the next line has the place
     r"(?:(?P<name>[\w -]+): )?(?P<says>(?:\w+\.)*[A-Z]\w*(?:Error|Exception|Expired)\b.*)$",  # Python and Node
     r"(?:FAIL|ERROR): (?P<name>test_\w+)",  # Python's unittest
@@ -44,6 +45,8 @@ def faults(lines):
             continue
         part = {"file": None, "line": None, "name": None, "says": None, **match.groupdict()}
         after = [text.strip() for text in lines[at + 1:at + 8]]
+        if part["says"] == "Diff":
+            part["says"] = "not formatted, run cargo fmt"
         if part["says"] == "":
             sides = [text for text in after[1:3] if text.startswith(("left: ", "right: "))]
             part["says"] = " ".join(after[:1] + sides)
@@ -59,7 +62,7 @@ def faults(lines):
                 file = f"native/linux/{file}" if (ROOT / "native/linux" / file).is_file() else None
         text = ": ".join(filter(None, (part["name"], part["says"])))
         text = text if len(text) <= 300 else f"{text[:297]}..."
-        found.setdefault(text, (file, part["line"], text))
+        found.setdefault((file, text), (file, part["line"], text))
     return list(found.values())
 
 

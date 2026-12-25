@@ -46,6 +46,10 @@ error: could not compile `ibis-gtk` (bin "ibis-gtk") due to 1 previous error""")
         self.assertEqual(self.broke(f"{app}\n{app}"),
                          [("native/windows/IbisPicker/App.xaml.cs", "36", "CS0103: No 'Gone'")])
 
+    def test_formatting(self):
+        self.assertEqual(self.broke(f"Diff in {why.ROOT}/{PICKER}:7:\n-a\nDiff in {why.ROOT}/{PICKER}:9:"),
+                         [(PICKER, "7", "not formatted, run cargo fmt")])
+
     def test_the_mac_and_the_real_app_checks(self):
         self.assertEqual(self.broke("""\
 <unknown>:0: error: -[IbisNativeTests.HomeWindowTests testWindow] : The window needs another pass
