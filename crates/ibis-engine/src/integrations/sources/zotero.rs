@@ -216,7 +216,8 @@ impl Module {
     ) -> Result<(Library, Route), WriteError> {
         if let Some(library) = info.zotero {
             if info.zotero_read != Some(ZoteroRead::Live) || info.refresh_error.is_some() {
-                return Err(WriteProblem::NotOpen.into());
+                // Its reading says "Open Zotero and try again."
+                return Err(WriteProblem::ZoteroWrite.into());
             }
             let server = zotero::server_id(&engine.zotero_root())?;
             return Ok((

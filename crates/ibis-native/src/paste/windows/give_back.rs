@@ -1,0 +1,338 @@
+//! What the person had copied comes back after a paste, as on the Mac.
+//!
+//! It is read in the moment the citation replaces it, with the clipboard held
+//! open, so nothing can change in between. Only content that stands on its own
+//! is kept: text with its formatting, a picture, files. An app's private
+//! formats belong to its own copy, which ends when Ibis writes.
+
+use super::super::windows_clipboard::{private, put, sequence};
+use clipboard_win::{EnumFormats, formats, raw};
+use ibis_core::contract::write::ClipboardSettlement;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+use winsafe::{self as w, co};
+
+/// Registered formats that hold everything in themselves.
+const NAMED: [&str; 4] = [
+    "HTML Format",
+    "Rich Text Format",
+    "PNG",
+    // What Chrome, Edge and Electron apps copy beside the HTML.
+    "Chromium Web Custom MIME Data Format",
+];
+/// Whether copied files were cut.
+const DROP_EFFECT: &str = "Preferred DropEffect";
+
+/// Longer text, as of a whole spreadsheet, can take its app seconds to hand
+/// over, and the paste would wait. The citation then stays on the clipboard.
+const TEXT_LIMIT: usize = 1024 * 1024;
+/// Nothing larger is held in memory.
+const LIMIT: usize = 64 * 1024 * 1024;
+/// An app that takes longer than this to answer, or to hand its copy over, is
+/// not waited for.
+const PATIENCE: Duration = Duration::from_millis(50);
+/// How long the destination has to read the citation. Windows reports no moment
+/// when it did.
+const AFTER: Duration = Duration::from_secs(1);
+/// A destination this many waits behind keeps the citation.
+const WAITS: usize = 10;
+
+/// One copy, by format. It lives only in memory, and is never logged.
+pub struct Saved(Vec<(u32, Vec<u8>)>);
+
+struct Pasted {
+    receipt: u32,
+    /// The clipboard's sequence with the citation.
+    written: u32,
+    saved: Option<Saved>,
+}
+
+struct State {
+    pasted: Option<Pasted>,
+    /// The sequence of a citation, and the one after Ibis put the person's
+    /// copy back over it: that is theirs again, though Ibis wrote it.
+    restored: Option<(u32, u32)>,
+}
+
+pub struct GiveBack(Mutex<State>);
+
+impl GiveBack {
+    #[expect(clippy::new_without_default, reason = "it lives in one static")]
+    pub const fn new() -> Self {
+        Self(Mutex::new(State {
+            pasted: None,
+            restored: None,
+        }))
+    }
+
+    /// What a paste is about to replace, with the clipboard held open. A paste
+    /// over a citation still waiting owes what came before that one.
+    pub fn take(&self) -> Option<Saved> {
+        let mut state = self.0.lock().ok()?;
+        let now = sequence();
+        if let Some(pasted) = state.pasted.as_mut().filter(|pasted| Some(pasted.written) == now) {
+            return pasted.saved.take();
+        }
+        read(state.restored.is_some_and(|(_, back)| Some(back) == now))
+    }
+
+    /// The sequence at Return, counted on over Ibis's own giving back: nobody
+    /// else changed the clipboard then, and the next citation may replace it.
+    pub fn counted_on(&self, pressed: Option<u32>) -> Option<u32> {
+        let restored = self.0.lock().ok().and_then(|state| state.restored);
+        match (pressed, restored) {
+            (Some(pressed), Some((written, back))) if (written..=back).contains(&pressed) => Some(back),
+            _ => pressed,
+        }
+    }
+
+    /// The citation of `receipt` is on the clipboard, over `saved`.
+    pub fn wrote(&self, receipt: u32, written: u32, saved: Option<Saved>) {
+        if let Ok(mut state) = self.0.lock() {
+            state.pasted = Some(Pasted {
+                receipt,
+                written,
+                saved,
+            });
+        }
+    }
+
+    /// The paste of `receipt` went to the app in front. Once that app had time
+    /// to read it, the earlier copy comes back in the name of `owner`.
+    pub fn landed(&'static self, receipt: u32, owner: usize) {
+        let owes = |state: &State| {
+            (state.pasted.as_ref()).is_some_and(|pasted| pasted.receipt == receipt && pasted.saved.is_some())
+        };
+        if !self.0.lock().is_ok_and(|state| owes(&state)) {
+            return;
+        }
+        let front = w::HWND::GetForegroundWindow().map(|window| window.ptr() as usize);
+        let wait = move || {
+            // An app that is busy reads its paste late, and would get the earlier copy instead.
+            let read = (0..WAITS).any(|_| {
+                std::thread::sleep(AFTER);
+                front.is_none_or(answers)
+            });
+            self.settle(receipt, owner, read);
+        };
+        // Without a thread the citation stays, which is never wrong.
+        drop(
+            std::thread::Builder::new()
+                .name("ibis-give-back".to_owned())
+                .spawn(wait),
+        );
+    }
+
+    fn settle(&self, receipt: u32, owner: usize, read: bool) {
+        let Ok(mut state) = self.0.lock() else { return };
+        let Some(pasted) = state.pasted.take_if(|pasted| pasted.receipt == receipt) else {
+            return;
+        };
+        let current = sequence().map_or(0, |now| now as isize);
+        let written = pasted.written as isize;
+        let next = ClipboardSettlement::decide((receipt, written), receipt, current, read, pasted.saved.is_some());
+        if next == ClipboardSettlement::GiveBack
+            && let Some(Saved(formats)) = pasted.saved
+        {
+            state.restored = put(owner, pasted.written, &formats).map(|back| (pasted.written, back));
+        }
+    }
+}
+
+/// What the open clipboard holds, unless its app asked for no copy, Ibis itself
+/// wrote it, or it cannot be had in time.
+fn read(ours: bool) -> Option<Saved> {
+    let started = Instant::now();
+    if !ours {
+        if let Some(owner) = clipboard_win::get_owner() {
+            let owner = owner.as_ptr() as usize;
+            if window(owner).GetWindowThreadProcessId().1 == std::process::id() || !answers(owner) {
+                return None;
+            }
+        }
+        if private() {
+            return None;
+        }
+    }
+    let there: Vec<u32> = EnumFormats::new().collect();
+    let format = |name| raw::register_format(name).map(std::num::NonZeroU32::get);
+    let mut wanted: Vec<u32> = NAMED.into_iter().filter_map(format).collect();
+    wanted.push(formats::CF_UNICODETEXT);
+    // Windows draws each kind of picture from the first one, which is enough.
+    wanted.extend((there.iter()).find(|kind| matches!(**kind, formats::CF_DIB | formats::CF_DIBV5)));
+    if there.contains(&formats::CF_HDROP) {
+        wanted.push(formats::CF_HDROP);
+        wanted.extend(format(DROP_EFFECT));
+    }
+    if there.contains(&formats::CF_UNICODETEXT) && raw::size(formats::CF_UNICODETEXT)?.get() > TEXT_LIMIT {
+        return None;
+    }
+    let mut left = LIMIT;
+    let mut saved = Vec::new();
+    for kind in there.into_iter().filter(|kind| wanted.contains(kind)) {
+        if started.elapsed() > PATIENCE {
+            return None;
+        }
+        left = left.checked_sub(raw::size(kind)?.get())?;
+        let mut data = Vec::new();
+        raw::get_vec(kind, &mut data).ok()?;
+        saved.push((kind, data));
+    }
+    (!saved.is_empty()).then_some(Saved(saved))
+}
+
+/// Whether the app behind a window takes messages now.
+fn answers(raw: usize) -> bool {
+    // SAFETY: WM_NULL carries no data and does nothing. The call tells the app is there, or gives up.
+    #[allow(unsafe_code)]
+    let answer = unsafe {
+        window(raw).SendMessageTimeout(
+            w::msg::WmNull {},
+            co::SMTO::ABORTIFHUNG,
+            PATIENCE.as_millis().try_into().unwrap_or(50),
+        )
+    };
+    answer.is_ok()
+}
+
+fn window(raw: usize) -> w::HWND {
+    // SAFETY: Only a name for a window; every call on it checks that the window still exists.
+    #[allow(unsafe_code)]
+    unsafe {
+        w::HWND::from_ptr(raw as *mut _)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::write;
+    use super::*;
+    use clipboard_win::Clipboard;
+    use ibis_core::contract::ClipboardContent;
+
+    static BACK: GiveBack = GiveBack::new();
+
+    fn copy(formats: &[(u32, &[u8])]) {
+        // Without an owner, as after an app that copied and quit.
+        let _open = Clipboard::new_attempts(20).unwrap();
+        raw::empty().unwrap();
+        for (kind, data) in formats {
+            raw::set_without_clear(*kind, data).unwrap();
+        }
+    }
+
+    fn utf16(text: &str) -> Vec<u8> {
+        text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
+    }
+
+    /// Cite as the picker does, then settle as if the app read it.
+    fn cite(receipt: u32) {
+        cite_since(receipt, sequence());
+    }
+
+    fn cite_since(receipt: u32, pressed: Option<u32>) {
+        let mut saved = None;
+        let content = ClipboardContent {
+            text: "(Vale, 2024)",
+            html: None,
+            rtf: None,
+        };
+        let owner = w::HWND::GetDesktopWindow().ptr() as usize;
+        let written = write(
+            owner,
+            content,
+            true,
+            || BACK.counted_on(pressed),
+            || saved = BACK.take(),
+        );
+        BACK.wrote(receipt, written.unwrap().unwrap(), saved);
+        assert_eq!(clipboard_win::get_clipboard_string().unwrap(), "(Vale, 2024)");
+    }
+
+    fn settle(receipt: u32, read: bool) {
+        BACK.settle(receipt, w::HWND::GetDesktopWindow().ptr() as usize, read);
+    }
+
+    fn held(kind: u32) -> Option<Vec<u8>> {
+        let _open = Clipboard::new_attempts(20).unwrap();
+        let mut data = Vec::new();
+        raw::get_vec(kind, &mut data).ok().map(|_| data)
+    }
+
+    // One test, because there is one clipboard.
+    #[test]
+    fn what_the_person_copied_comes_back_whole_or_the_citation_stays() {
+        if std::env::var_os("CI").is_none() && std::env::var_os("IBIS_TEST_CLIPBOARD").is_none() {
+            eprintln!("skipped: it would replace what is copied on this computer");
+            return;
+        }
+        let named = |name| raw::register_format(name).unwrap().get();
+        let (html, own) = (named("HTML Format"), named("Ibis invented private format"));
+        let text = utf16("Copied before 山田");
+        let mine = |kinds: &[(u32, &[u8])]| copy(kinds);
+
+        mine(&[(own, b"x"), (html, b"<b>Copied</b>"), (formats::CF_UNICODETEXT, &text)]);
+        cite(1);
+        settle(1, true);
+        assert_eq!(held(formats::CF_UNICODETEXT).unwrap(), text);
+        assert!(held(html).unwrap().starts_with(b"<b>Copied</b>"));
+        assert_eq!(held(own), None);
+
+        // It is the person's again: two quick citations and it still comes back, once.
+        cite(2);
+        cite(3);
+        settle(2, true);
+        assert_eq!(clipboard_win::get_clipboard_string().unwrap(), "(Vale, 2024)");
+        settle(3, true);
+        assert_eq!(held(formats::CF_UNICODETEXT).unwrap(), text);
+
+        // It comes back between the next Return and its citation: that one still goes in.
+        cite(9);
+        let pressed = sequence();
+        settle(9, true);
+        cite_since(10, pressed);
+        settle(10, true);
+        assert_eq!(held(formats::CF_UNICODETEXT).unwrap(), text);
+
+        // A picture, more than once.
+        let mut picture = vec![40, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 32, 0];
+        picture.resize(44, 0);
+        mine(&[(formats::CF_DIB, &picture)]);
+        for receipt in [4, 5] {
+            cite(receipt);
+            settle(receipt, true);
+            assert!(held(formats::CF_DIB).unwrap().starts_with(&picture), "{receipt}");
+        }
+
+        // Copied since, by the person: that stays.
+        cite(6);
+        mine(&[(formats::CF_UNICODETEXT, &utf16("Newer"))]);
+        settle(6, true);
+        assert_eq!(clipboard_win::get_clipboard_string().unwrap(), "Newer");
+
+        // An app that never read its paste keeps the citation, and so do a
+        // password, a private format alone and a whole spreadsheet.
+        cite(7);
+        settle(7, false);
+        assert_eq!(clipboard_win::get_clipboard_string().unwrap(), "(Vale, 2024)");
+        let never = 0_u32.to_le_bytes();
+        let long = utf16(&"x".repeat(TEXT_LIMIT));
+        for kinds in [
+            &[
+                (named("CanIncludeInClipboardHistory"), &never[..]),
+                (formats::CF_UNICODETEXT, &text),
+            ][..],
+            &[
+                (named("ExcludeClipboardContentFromMonitorProcessing"), b"1"),
+                (formats::CF_UNICODETEXT, &text),
+            ],
+            &[(own, b"x")],
+            &[(formats::CF_UNICODETEXT, &long)],
+        ] {
+            mine(kinds);
+            cite(8);
+            settle(8, true);
+            assert_eq!(clipboard_win::get_clipboard_string().unwrap(), "(Vale, 2024)");
+        }
+    }
+}

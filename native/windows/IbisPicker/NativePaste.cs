@@ -89,7 +89,8 @@ internal static class NativePaste
     internal static uint Begin(NativeCapture? openedFor) => ibis_native_begin(openedFor?.Generation ?? 0);
 
     /// <summary>Write the granted citation for <paramref name="request"/>, from <see cref="Begin"/>. With
-    /// <paramref name="paste"/> the write keeps a ticket for <see cref="Paste"/>. Returns the write's receipt, or 0
+    /// <paramref name="paste"/> the write keeps a ticket for <see cref="Paste"/>, and
+    /// what the person had copied comes back after it when the grant says so. Returns the write's receipt, or 0
     /// when the clipboard was not written.</summary>
     internal static uint Write(uint request, PickerDeliverResult grant, bool paste)
     {
@@ -101,7 +102,8 @@ internal static class NativePaste
             Utf8 Borrow(int index) => buffers[index] is { } bytes
                 ? new Utf8(pins[index].AddrOfPinnedObject(), (nuint)bytes.Length)
                 : default;
-            return ibis_native_write(request, Borrow(0), Borrow(1), Borrow(2), paste ? (byte)1 : (byte)0);
+            return ibis_native_write(request, Borrow(0), Borrow(1), Borrow(2), paste ? (byte)1 : (byte)0,
+                paste && grant.GiveBack ? (byte)1 : (byte)0);
         }
         finally
         {
@@ -188,7 +190,7 @@ internal static class NativePaste
     private static extern uint ibis_native_begin(ulong generation);
 
     [DllImport(Library, ExactSpelling = true)]
-    private static extern uint ibis_native_write(uint request, Utf8 text, Utf8 html, Utf8 rtf, byte paste);
+    private static extern uint ibis_native_write(uint request, Utf8 text, Utf8 html, Utf8 rtf, byte paste, byte giveBack);
 
     [DllImport(Library, ExactSpelling = true)]
     private static extern void ibis_native_return_focus();
