@@ -222,6 +222,10 @@ impl Cache {
     ) -> Result<Check, EngineError> {
         let base = engine.state()?;
         let source = engine.resources.zotero.recover_lock().clone();
+        // A copy kept from an earlier run has no attachments. Its first read is
+        // whole, also beside an unfinished citation.
+        let first = source.mode().is_none();
+        let whole = whole || first;
         let libraries = source.libraries();
         let prepare = |next: State, source: ZoteroSource| PreparedZoteroReload {
             origin: Arc::downgrade(&engine.shared),
@@ -306,7 +310,7 @@ impl Cache {
                 };
                 let available_again = recovering_access && presence == Presence::Available;
                 if whole && (within_budget || available_again) && failure.reason != update {
-                    full = true;
+                    full = !first;
                     probe_failure = (failure.code != ErrorCode::Cancelled).then_some(failure);
                     engine
                         .prepare_zotero(true, Some(&libraries), None, cancel, None)
