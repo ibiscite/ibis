@@ -130,10 +130,6 @@ fn plain(label: &str) -> String {
     label.replace('_', "__")
 }
 
-pub(super) fn local_path(file: gio::File) -> Option<String> {
-    file.path()?.into_os_string().into_string().ok()
-}
-
 impl Home {
     pub(super) fn library_root(self: &Rc<Self>) -> adw::OverlaySplitView {
         self.library.widgets.get_or_init(|| self.library_widgets()).root.clone()
@@ -1695,7 +1691,7 @@ impl Home {
         let (author, year) = (row.author.clone(), row.year.clone());
         dialog.open(Some(&self.window), gio::Cancellable::NONE, move |chosen| {
             if let Some(home) = home.upgrade()
-                && let Some(path) = chosen.ok().and_then(local_path)
+                && let Some(path) = chosen.ok().and_then(crate::local_path)
             {
                 home.change_library(HomeLibraryChange::AttachPdf {
                     item,
@@ -1716,7 +1712,7 @@ impl Home {
                 let paths = files
                     .iter::<gio::File>()
                     .filter_map(Result::ok)
-                    .filter_map(local_path)
+                    .filter_map(crate::local_path)
                     .collect::<Vec<_>>();
                 if !paths.is_empty() {
                     picked(paths);

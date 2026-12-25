@@ -5,7 +5,6 @@ import argparse
 import importlib.util
 import re
 import struct
-import subprocess
 
 ROOT = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("ibis_brand", ROOT / "build.py")
@@ -63,13 +62,6 @@ def store_assets():
     return assets
 
 
-def render(svg, size):
-    return subprocess.run(
-        ["rsvg-convert", "--width", str(size), "--height", str(size)],
-        input=svg.encode(), capture_output=True, check=True, env=brand.RENDER_ENV,
-    ).stdout
-
-
 def main(mac_icon, assets):
     windows = brand.mark(brand.GRADIENT, "m")
     art = {
@@ -79,22 +71,17 @@ def main(mac_icon, assets):
     }
     assets.mkdir(parents=True, exist_ok=True)
     for name, size, source in store_assets():
-        (assets / name).write_bytes(render(art[source], size))
+        (assets / name).write_bytes(brand.render_square(art[source], size))
     # The unpackaged app's own icon (exe, title bars, Alt+Tab), drawn as the taskbar's unplated art.
-    images = [(size, render(art["windows-small.svg" if size < 48 else "windows.svg"], size))
+    images = [(size, brand.render_square(art["windows-small.svg" if size < 48 else "windows.svg"], size))
               for size in (16, 20, 24, 32, 40, 48, 64, 256)]
-    entries, payload = bytearray(), bytearray()
-    for size, data in images:
-        entries += struct.pack("<BBBBHHII", size % 256, size % 256, 0, 0, 1, 32, len(data),
-                               6 + len(images) * 16 + len(payload))
-        payload += data
-    (assets / "Ibis.ico").write_bytes(struct.pack("<HHH", 0, 1, len(images)) + entries + payload)
+    brand.ico(assets.resolve() / "Ibis.ico", images)
 
     payload = bytearray()
     for kind, size in [("icp4", 16), ("icp5", 32), ("icp6", 64), ("ic07", 128),
                        ("ic08", 256), ("ic09", 512), ("ic10", 1024), ("ic11", 32),
                        ("ic12", 64), ("ic13", 256), ("ic14", 512)]:
-        data = render(macos(size <= 32), size)
+        data = brand.render_square(macos(size <= 32), size)
         payload += kind.encode() + struct.pack(">I", len(data) + 8) + data
     mac_icon.parent.mkdir(parents=True, exist_ok=True)
     mac_icon.write_bytes(b"icns" + struct.pack(">I", len(payload) + 8) + payload)

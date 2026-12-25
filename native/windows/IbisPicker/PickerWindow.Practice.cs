@@ -21,8 +21,7 @@ public sealed partial class PickerWindow
         PickerEngine practice;
         try
         {
-            practice = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
-                interfaceLanguage: SettingsDeclaration.Language);
+            practice = SettingsDeclaration.OpenEngine();
         }
         catch (Exception error) when (IsEngineError(error))
         {

@@ -34,7 +34,7 @@ use ibis_core::contract::diagnostics::ShellFacts;
 use ibis_core::contract::home::{HomeLibraryListId, HomeSection};
 use ibis_core::contract::picker::{
     DeliveryAction, DeliveryEffect, DeliveryId, DeliveryVariant, NoticeFeedback, NoticePrompt, PasteUncertainty,
-    PickerAction, PickerActionId, PickerAdditionReview, PickerAnnouncement, PickerChangeFormatRequest, PickerDelivery,
+    PickerAction, PickerActionId, PickerAdditionReview, PickerAnnouncement, PickerDelivery,
     PickerDeliveryReceiptRequest, PickerDetailControl, PickerDragRequest, PickerEditTarget, PickerEffect,
     PickerEmptyKind, PickerEnterAction, PickerEntry, PickerEscapeStep, PickerForm, PickerFormsRequest, PickerIntent,
     PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerOpenResult, PickerPalette, PickerPeek,
@@ -43,7 +43,8 @@ use ibis_core::contract::picker::{
     TrayLibraryCommand,
 };
 use ibis_core::contract::settings::{
-    Accent, Appearance, Density, PickerSize, Preference, PreferenceValue, SearchIcon, SettingsResult, TextSize,
+    Accent, Appearance, Density, PickerSize, Preference, PreferenceValue, SearchIcon, SettingsChangeRequest as Change,
+    SettingsResult, TextSize,
 };
 use ibis_core::contract::system_actions::RecentAction;
 use ibis_core::contract::{ErrorReason, ItemRef};
@@ -102,34 +103,16 @@ impl Drop for Outside {
 }
 
 enum Input {
+    Ask(Turn),
     /// A summon of the open window: opens again on the same connection.
     Open(Option<String>),
     Reload,
     /// Undo switched the library back.
     ReopenLibrary,
     LibraryChanged(Box<PickerOpenResult>),
-    ResyncChanges,
     Worker(Box<ibis_core::contract::events::Change>),
-    ReadSettings,
     CopyRecent(RecentAction),
-    SetPreference(Preference, PreferenceValue),
-    SetEditorEndpoint(bool),
-    ChooseWritingPlaces(Vec<ibis_core::contract::settings::WritingPlace>),
-    UseRecommended(bool, bool),
-    SetUnpaywallEmail(Option<String>),
-    SetKey(PickerActionId, Option<String>),
-    OpenSettingsFile,
-    ResetSettings,
-    ClearHistory,
-    UndoReset(u64),
-    PauseAi(bool),
     RecordUse(Option<PickerActionId>, bool),
-    NoticeShown(u64, NoticePrompt),
-    ChooseLibrary(String),
-    ChooseZotero,
-    StartLibrary(String),
-    RestoreNightly,
-    Discover,
     Command(PickerActionId),
     Edit(PickerIntent),
     EditReference(PickerEditTarget),
@@ -137,7 +120,6 @@ enum Input {
     /// Welcome's Try it page: practice over sample papers, whatever the picker shows.
     WelcomePractice,
     ShowRowMenu(Option<ItemRef>),
-    UseFormat(String),
     FormatMenu,
     FormatPreview,
     WhyFormat,
@@ -151,14 +133,11 @@ enum Input {
     ),
     /// Copy the diagnostics report, as the Mac's Help menu does, with whether the shortcut is live.
     Diagnostics(bool),
-    ChangeFormat(PickerChangeFormatRequest),
     CopyOnlineResult,
     /// Return, the main button or a chosen row: the input it was made at, and what the engine is asked.
     Press(u64, PickerIntent),
     /// The engine answered a press with a delivery.
     Deliver(Box<PickerDelivery>),
-    /// Show what the engine kept after it refused an input, with its words.
-    Recover(String),
 }
 
 type FirstOpen = Box<dyn FnOnce(bool)>;
@@ -397,9 +376,9 @@ impl Picker {
                                 match notice {
                                     engine::Notice::Job(_) => {} // Home has its own session.
                                     engine::Notice::Opened(opened) => picker.enqueue(Input::LibraryChanged(opened)),
-                                    engine::Notice::Settings => picker.enqueue(Input::ReadSettings),
+                                    engine::Notice::Settings => picker.enqueue(Input::Ask(Turn::ReadSettings)),
                                     engine::Notice::Worker(change) => picker.enqueue(Input::Worker(change)),
-                                    engine::Notice::Resync => picker.enqueue(Input::ResyncChanges),
+                                    engine::Notice::Resync => picker.enqueue(Input::Ask(Turn::ResyncChanges)),
                                 }
                             }
                         }
@@ -497,9 +476,7 @@ impl Picker {
         self.delivery.stop();
         self.first_open.take();
         drop(self.stream.take());
-        if let Some(process) = self.process.take() {
-            process.close();
-        }
+        drop(self.process.take());
     }
 
     /// Hides the picker without closing it: the draft waits to resume, as after a copy.
@@ -557,9 +534,7 @@ impl Picker {
             first_open(false);
         }
         drop(self.stream.take());
-        if let Some(process) = self.process.take() {
-            process.close();
-        }
+        drop(self.process.take());
         self.pending.borrow_mut().clear();
         self.close_peek();
         self.peek_target.take();
@@ -818,7 +793,10 @@ mod tests {
             Some(Input::Edit(PickerIntent::OpenPalette { target: None }))
         ));
         picker.run_command(PickerActionId::Library);
-        assert!(matches!(picker.pending.borrow().back(), Some(Input::Discover)));
+        assert!(matches!(
+            picker.pending.borrow().back(),
+            Some(Input::Ask(Turn::Discover))
+        ));
         picker.run_command(PickerActionId::QuickLookPdf);
         assert!(matches!(
             picker.pending.borrow().back(),

@@ -67,7 +67,7 @@ struct HomeLibraryBrowser: View {
         }
         // Check Library shows its own changes beside what it found.
         if store.libraryPane != .check, let review = store.inlineReview() {
-            ReviewChangesView(store: store, review: review, words: ReviewChangesWords(homeWords))
+            ReviewChangesView(store: store, review: review, words: homeWords)
                 .id(review.id)
                 .padding()
         }
@@ -319,7 +319,7 @@ private struct HomeCheckResults: View {
                     Text(report.message).textSelection(.enabled)
                     if let note = report.note { Text(note).foregroundStyle(supportingInk) }
                     if let review = store.inlineReview() {
-                        ReviewChangesView(store: store, review: review, words: ReviewChangesWords(words)).id(review.id)
+                        ReviewChangesView(store: store, review: review, words: words).id(review.id)
                     }
                 }
                 if !report.findings.isEmpty {

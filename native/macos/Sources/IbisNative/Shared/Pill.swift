@@ -8,14 +8,12 @@ struct Pill: View {
     @Environment(\.pickerScale) private var picker
 
     var body: some View {
-        let inset = picker?.pillInset ?? EdgeInsets(top: MacLayout.pillInset.height, leading: MacLayout.pillInset.width,
-                                                     bottom: MacLayout.pillInset.height, trailing: MacLayout.pillInset.width)
         Text(text)
             .macTextStyle(.caption)
             .fontWeight(.medium)
             .monospacedDigit()
             .foregroundStyle(.primary)
-            .padding(inset)
+            .padding(.horizontal, picker?.tightSpacing ?? DesignTokens.gapTight)
             .background(fill, in: Capsule())
     }
 

@@ -368,10 +368,7 @@ when asked, PDFs located by the source's own attachment rules with
 (`zip`, stored entries) or folder and never replaces one; its answer names
 files inside the pack, never a location.
 
-The desktop warms its saved default style, locale and runtime in the background,
-independently of the library, and shares that formatter for the session. Warm-up
-publishes no citation; a foreground request retires it. The idle worker sleeps
-while Ibis is hidden.
+The idle worker sleeps while Ibis is hidden.
 
 Desktop drafts, previews, display trees, locators and all six citation forms
 come from core through generated bindings. Output and locale resolve together

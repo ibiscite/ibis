@@ -617,8 +617,7 @@ public sealed partial class IbisWindow : Window
         RefreshControls();
         try
         {
-            engine ??= new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
-                interfaceLanguage: SettingsDeclaration.Language);
+            engine ??= SettingsDeclaration.OpenEngine();
             await operation(engine);
         }
         catch (PickerRequestException refusal)
