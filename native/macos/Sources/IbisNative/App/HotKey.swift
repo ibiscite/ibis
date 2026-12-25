@@ -24,6 +24,14 @@ final class HotKey {
     private var reservation: Reservation?
     private let action: () -> Void
 
+    var pickerKeys: [PickerKeyChord] = [] {
+        didSet {
+            if let active, active.shortcut.conflictsWithPicker(at: active.code, keys: pickerKeys) {
+                UnregisterEventHotKey(active.reference)
+                self.active = nil
+            }
+        }
+    }
     var registered: OpeningShortcut? { active?.shortcut }
 
     init(action: @escaping () -> Void) {
@@ -60,7 +68,7 @@ final class HotKey {
     func reserve(_ shortcut: OpeningShortcut) -> Bool {
         guard handler != nil, reservation == nil else { return false }
         let code = shortcut.resolvedCode()
-        guard !shortcut.conflictsWithPicker(at: code) else { return false }
+        guard !shortcut.conflictsWithPicker(at: code, keys: pickerKeys) else { return false }
         let candidate = shortcut.registered(at: code)
         if let active, active.code == code, active.shortcut.modifiers == shortcut.modifiers {
             reservation = .existing(candidate)

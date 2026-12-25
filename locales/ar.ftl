@@ -3728,14 +3728,12 @@ cli-export-bib-written = { $count ->
 }
 
 preview-window = معاينة
-preview-open = افتح المعاينة
-open-preview = افتح المعاينة
-preview-open-window = افتح المعاينة
+preview-open = افتح PDF
 preview-passage-missing = لم يعثر Ibis على الصفحة التي فيها كلماتك. تحقق من الصفحة قبل الاستشهاد بها.
 preview-passage-partly = هذا الملف طويل، لذلك لم يفحص Ibis كل صفحاته. قد ترد كلماتك في صفحة أخرى أيضًا.
 preview-passage-several = ترد كلماتك في عدة صفحات ({ $count }). تأكد من أن هذه هي الصفحة التي تريدها.
 preview-passage-unplaced = لم يعثر Ibis على الصفحة التي فيها كلماتك. أدخل الصفحة التي تريد الاستشهاد بها.
-preview-recent = افتح المعاينة…
+preview-recent = افتح PDF…
 preview-contents = جدول المحتويات
 preview-pages = الصفحات
 preview-sidebar = إظهار الشريط الجانبي أو إخفاؤه
@@ -3749,6 +3747,7 @@ preview-previous-page = الصفحة السابقة
 preview-next-page = الصفحة التالية
 preview-find-count = { $index } من { $count }
 preview-match-count = { $index } من { $count }
+preview-find-incomplete = البحث غير مكتمل
 preview-no-matches = لا توجد نتائج
 preview-no-text = هذه الصفحة صورة بلا نص
 preview-page-text = نص الصفحة

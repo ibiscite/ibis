@@ -347,6 +347,10 @@ fn open_result(
             })
             .collect(),
         paste_enabled: editor_form.is_none() && loaded.cites().is_ok_and(|saved| saved.portable.paste()),
+        document_extensions: crate::home::document::EXTENSIONS
+            .iter()
+            .map(|ext| (*ext).into())
+            .collect(),
         library_extensions: crate::library_file_extensions().map(str::to_owned).collect(),
         appearance: settings.portable.appearance(),
         accent: settings.portable.accent(),

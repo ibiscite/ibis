@@ -4,6 +4,7 @@ struct IntakeReviewSheet: View {
     @ObservedObject var store: HomeStore
     let words: HomeWords
     @FocusState private var inputFocused: Bool
+    @State private var attempted = false
     @State private var paths: [URL] = []
     /// Where the person changed what Ibis ticked.
     @State private var ticks: [Int: Bool] = [:]
@@ -47,6 +48,7 @@ struct IntakeReviewSheet: View {
                     if let message = review.message { Text(message) }
                     if let lookUp = review.lookUp {
                         Button(lookUp) {
+                            attempted = true
                             store.changeLibrary(.lookUpIntake(picks: picks(review), revision: review.revision))
                         }
                     }
@@ -72,7 +74,7 @@ struct IntakeReviewSheet: View {
                     }
                 }
             }.disabled(store.busy)
-            if let message = store.messages[.library] { Text(message) }
+            if attempted, let message = store.messages[.library] { Text(message) }
             HStack {
                 if store.busy { ProgressView().controlSize(.small) }
                 Spacer()
@@ -84,10 +86,12 @@ struct IntakeReviewSheet: View {
                 .disabled(store.busy && store.job?.cancellable == false)
                 if let review = store.intake {
                     Button(review.save) {
+                        attempted = true
                         store.changeLibrary(.saveIntake(picks: picks(review), revision: review.revision))
                     }.keyboardShortcut(.defaultAction).disabled(store.busy || picks(review).isEmpty)
                 } else {
                     Button(words.reviewIntake) {
+                        attempted = true
                         store.changeLibrary(.readIntake(paths: paths.map(\.path), text: store.referenceInput))
                     }
                     .keyboardShortcut(.defaultAction)

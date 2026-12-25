@@ -77,13 +77,10 @@ private func drawn(width: Int) -> Data? {
 private func recognize(_ request: VNRecognizeTextRequest) throws -> String? {
     guard let page = page(), let bitmap = image(of: page) else { return nil }
     try VNImageRequestHandler(cgImage: bitmap, options: [:]).perform([request])
-    let ordered = request.results?.sorted { a, b in
-        let rowA = Int((a.boundingBox.midY * 180).rounded())
-        let rowB = Int((b.boundingBox.midY * 180).rounded())
-        if rowA != rowB { return rowA > rowB }
-        return a.boundingBox.minX < b.boundingBox.minX
-    } ?? []
-    return ordered.compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+    let lines = request.results ?? []
+    return readingOrder(lines.map(\.boundingBox)).compactMap {
+        lines[$0].topCandidates(1).first?.string
+    }.joined(separator: "\n")
 }
 
 if CommandLine.arguments.count == 3 {

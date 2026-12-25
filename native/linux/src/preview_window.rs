@@ -193,6 +193,7 @@ struct Reader {
     find_count: gtk::Label,
     matches: gtk::Box,
     current_hit: Cell<Option<usize>>,
+    find_failed: Cell<bool>,
     anchor_hit: RefCell<Option<Hit>>,
     anchored_query: RefCell<Option<String>>,
     hits: RefCell<Vec<Hit>>,
@@ -351,6 +352,9 @@ pub fn peek(
             {
                 preview.show_marks(Vec::new(), marks);
                 view.append(&preview.widget);
+                let caption = gtk::Label::new(Some(&meta.short));
+                caption.set_tooltip_text(Some(&meta.indicator));
+                view.append(&caption);
             }
         }
         let Some(view) = slot.upgrade().filter(|_| current()) else {
@@ -518,7 +522,7 @@ pub fn choose_file(app: &adw::Application) {
     let filters = gio::ListStore::new::<gtk::FileFilter>();
     filters.append(&filter);
     let dialog = gtk::FileDialog::builder()
-        .title(word("preview-open-window"))
+        .title(word("preview-open"))
         .filters(&filters)
         .build();
     let owner = app.clone();
@@ -757,6 +761,7 @@ pub fn open(
         find_count,
         matches,
         current_hit: Cell::new(None),
+        find_failed: Cell::new(false),
         anchor_hit: RefCell::default(),
         anchored_query: RefCell::default(),
         hits: RefCell::default(),
@@ -2043,6 +2048,7 @@ impl Reader {
         let generation = self.find_revision.get() + 1;
         self.find_revision.set(generation);
         self.hits.borrow_mut().clear();
+        self.find_failed.set(false);
         self.current_hit.set(None);
         self.draw_marks();
         self.find_count.set_text("");
@@ -2070,7 +2076,8 @@ impl Reader {
                     .await;
                 let Ok(Reply::Hits { value: found }) = found else {
                     if current() {
-                        reader.tell_count(&word("picker-native-request-failed"));
+                        reader.find_failed.set(true);
+                        reader.match_count();
                     }
                     return;
                 };
@@ -2134,17 +2141,18 @@ impl Reader {
     fn match_count(&self) {
         let count = self.hits.borrow().len().to_string();
         let index = self.current_hit.get().map(|index| index + 1).unwrap_or(0).to_string();
-        self.tell_count(&if count == "0" {
-            word("preview-no-matches")
+        let mut message = if count == "0" {
+            word(if self.find_failed.get() { "preview-find-incomplete" } else { "preview-no-matches" })
         } else {
             word_with("preview-match-count", &[("index", &index), ("count", &count)])
-        });
-    }
-
-    fn tell_count(&self, text: &str) {
-        self.find_count.set_text(text);
+        };
+        if self.find_failed.get() && count != "0" {
+            message.push_str(" · ");
+            message.push_str(&word("preview-find-incomplete"));
+        }
+        self.find_count.set_text(&message);
         self.find_count
-            .announce(text, gtk::AccessibleAnnouncementPriority::Low);
+            .announce(&message, gtk::AccessibleAnnouncementPriority::Low);
     }
 
     fn select(self: &Rc<Self>, range: Option<PageRange>, presses: i32, modifiers: gdk::ModifierType) {
@@ -2513,7 +2521,7 @@ impl Reader {
         self.status.set_text(text);
         self.status.set_visible(!text.is_empty());
         if !text.is_empty() {
-            self.status.announce(text, gtk::AccessibleAnnouncementPriority::Low);
+            self.status.announce(&message, gtk::AccessibleAnnouncementPriority::Low);
         }
     }
 }

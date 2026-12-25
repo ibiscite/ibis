@@ -166,6 +166,7 @@ pub struct PreviewPageReply {
     pub label: Option<String>,
     /// From where the last citation began through this page.
     pub through: Option<String>,
+    pub short: String,
     pub indicator: String,
     pub description: String,
 }

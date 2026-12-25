@@ -212,7 +212,6 @@ fn words() -> Vec<PreviewCatalogueWord> {
     const WORDS: &[&str] = &[
         "preview-window",
         "preview-open",
-        "preview-open-window",
         "preview-recent",
         "preview-contents",
         "preview-pages",
@@ -226,6 +225,7 @@ fn words() -> Vec<PreviewCatalogueWord> {
         "preview-previous-page",
         "preview-next-page",
         "preview-find-count",
+        "preview-find-incomplete",
         "preview-match-count",
         "preview-no-matches",
         "preview-no-text",
@@ -954,7 +954,7 @@ impl Shell {
                             .ok()
                             .and_then(|p| view.serve(p.page, info.pages).ok()),
                         anchor,
-                        peek_open_label: peek.map(|_| word("preview-open-window", &[])),
+                        peek_open_label: peek.map(|_| word("preview-open", &[])),
                         zotero,
                         choose,
                         passage: sought.and_then(passage_notice),
@@ -1302,6 +1302,7 @@ impl View {
             width: info.width,
             height: info.height,
             rotation: info.rotation,
+            short: label.clone().unwrap_or_else(|| word("preview-pdf-page", &args[..1])),
             label,
             through: self
                 .cited_from
@@ -1988,6 +1989,30 @@ mod tests {
     use super::*;
     use ibis_core::contract::{ErrorReason, LibraryId};
     use serde_json::json;
+
+    #[test]
+    fn peek_page_keeps_the_explanation_out_of_the_label() {
+        let info = PageInfo {
+            page: 3,
+            width: 600,
+            height: 800,
+            rotation: 0,
+            label: None,
+        };
+        let reply = View::default().page(&info, 9);
+        assert_eq!(reply.short, "PDF page 3");
+        assert_ne!(reply.indicator, "PDF page 3");
+
+        let mut view = View::default();
+        view.confirmed.insert(3, "iv".into());
+        assert_eq!(view.page(&info, 9).short, "iv");
+    }
+
+    #[test]
+    fn open_pdf_names_the_file_type() {
+        assert_eq!(word("preview-open", &[]), "Open PDF");
+        assert_eq!(word("preview-recent", &[]), "Open PDF…");
+    }
 
     #[test]
     fn reader_handle_key_tracks_the_authorized_snapshot() {
