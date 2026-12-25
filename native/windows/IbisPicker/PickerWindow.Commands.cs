@@ -555,8 +555,7 @@ public sealed partial class PickerWindow
     {
         if (screen is not { } policy)
         {
-            if (!opening)
-                DismissPopup(returnFocus: true);
+            DismissPopup(returnFocus: true);
             return;
         }
 
