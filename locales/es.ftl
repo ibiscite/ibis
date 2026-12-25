@@ -1097,7 +1097,6 @@ picker-project-moved =
 picker-editor-waiting = Preparando la cita para tu editor en { $format }. Pulsa Esc para cancelar.
 # The header names the format an editor asked for; this line says only who asked.
 picker-delivery-editor = Editor
-picker-find-source-unnamed = Localizar…
 picker-open-library = Abrir biblioteca
 picker-matched-in =
     { $field ->

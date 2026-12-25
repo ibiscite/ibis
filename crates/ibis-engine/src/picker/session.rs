@@ -1298,6 +1298,14 @@ impl PickerSession {
                     self.highlight = None;
                 }
                 self.search(engine)?;
+                // Sorted another way, the same words can lose the chosen row. What took its place counts.
+                // A search nobody asked for never forgets it: the row can be back in the next answer.
+                if self.chosen.is_none()
+                    && self.highlight.is_some()
+                    && let Some(typing) = self.typed.last_mut()
+                {
+                    typing.picked = None;
+                }
             }
             Highlight { item } => {
                 self.point_on_screens(&item);
@@ -1695,28 +1703,15 @@ impl PickerSession {
                 .chosen
                 .as_ref()
                 .is_some_and(|item| self.added_index(item, None).is_some());
-        if !shelf_selected
-            && !self
-                .highlight
-                .as_ref()
-                .is_some_and(|id| self.rows().any(|row| &row.id == id))
-        {
-            // A search in between can miss the row, for a page not yet typed out.
-            let back = self.typed.last().and_then(|typing| typing.picked.as_ref());
-            let back = back.and_then(|picked| self.rows().find(|row| row.id == picked.item));
-            self.chosen = back.map(|row| row.id.clone());
-            self.highlight = self
-                .chosen
-                .clone()
-                .or_else(|| self.rows().next().map(|row| row.id.clone()));
-            // Sorted another way, the same words can lose the row. What took its place counts.
-            if same
-                && self.chosen.is_none()
-                && self.highlight.is_some()
-                && let Some(typing) = self.typed.last_mut()
-            {
-                typing.picked = None;
-            }
+        // A search in between can miss the row, for a page not yet typed out or a library read again.
+        let back = self.typed.last().and_then(|typing| typing.picked.as_ref());
+        let back = back.and_then(|picked| self.rows().find(|row| row.id == picked.item));
+        let back = back.map(|row| row.id.clone());
+        let shown = |id: &ItemRef| self.rows().any(|row| &row.id == id);
+        let returns = self.chosen.is_none() && back.is_some();
+        if !shelf_selected && (returns || !self.highlight.as_ref().is_some_and(shown)) {
+            self.highlight = back.clone().or_else(|| self.rows().next().map(|row| row.id.clone()));
+            self.chosen = back;
         }
         // What stays selected is still the choice, for the words as they are now.
         if self.chosen.is_some() && self.chosen == self.highlight {

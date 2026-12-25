@@ -26,18 +26,43 @@ function Without-Tracking($doc, [scriptblock]$work) {
 # place and inserted in another.
 $deletion = 2, 14
 $insertion = 1, 15
-# Most papers have no tracked change, and each question to Word takes time.
-$revised = $true
-function Test-Revised($doc) {
-  foreach ($story in $doc.StoryRanges) { if ($story.Revisions.Count) { return $true } }
-  $false
+# A null list means ask Word at each range. An empty list needs no more
+# questions. Positions belong to one story, and only until the next write.
+$changes = $null
+# On 124 fields, 14 revisions cost 2.8 s to list vs 26.8 s by range.
+# Budget about 0.2 s per revision and 0.2 s per field until measured higher.
+$revisionsPerField = 1
+function Read-Revisions($doc, $story, $queries = $null) {
+  try {
+    $body = $doc.StoryRanges.Item($story)
+    $items = $body.Revisions
+    $count = $items.Count
+    if ($null -eq $items -or $count -isnot [int]) { return $null }
+    if (!$count) { return ,@() }
+    if ($null -eq $queries) { $queries = $body.Fields.Count }
+    if ($count -gt $queries * $revisionsPerField) { return $null }
+    $list = @(foreach ($item in $items) {
+      $kind = $item.Type
+      $span = $item.Range
+      $lo = $span.Start
+      $hi = $span.End
+      if ($null -eq $kind -or $lo -isnot [int] -or $hi -isnot [int] -or $lo -lt 0 -or $hi -lt $lo) {
+        throw 'Missing revision position.'
+      }
+      @{ Type = $kind; Range = @{ Start = $lo; End = $hi } }
+    })
+    if ($list.Count -eq $count) { return ,$list }
+  } catch { return $null }
 }
 
 # Whether one tracked change of these kinds holds the whole range.
-function Test-Tracked($range, $kinds) {
-  if (!$revised) { return $false }
-  foreach ($change in $range.Revisions) {
-    if ($change.Type -in $kinds -and $change.Range.Start -le $range.Start -and $change.Range.End -ge $range.End) { return $true }
+function Test-Tracked($range, $kinds, $items = $changes) {
+  if ($null -ne $items -and !$items.Count) { return $false }
+  if ($null -eq $items) { $items = $range.Revisions }
+  $lo = $range.Start
+  $hi = $range.End
+  foreach ($change in $items) {
+    if ($change.Type -in $kinds -and $change.Range.Start -le $lo -and $change.Range.End -ge $hi) { return $true }
   }
   $false
 }
@@ -45,26 +70,33 @@ function Test-Tracked($range, $kinds) {
 # Whether a part of a citation's text waits to be accepted or rejected. Ibis
 # would write over that part. One only inserted whole is not held.
 function Test-Held($range) {
-  if (!$revised) { return $false }
+  if ($null -ne $changes -and !$changes.Count) { return $false }
+  $items = $changes
+  if ($null -eq $items) { $items = $range.Revisions }
+  $lo = $range.Start
+  $hi = $range.End
   $takenOut = $putIn = 0
-  foreach ($change in $range.Revisions) {
-    $length = [Math]::Min($change.Range.End, $range.End) - [Math]::Max($change.Range.Start, $range.Start)
+  foreach ($change in $items) {
+    $length = [Math]::Min($change.Range.End, $hi) - [Math]::Max($change.Range.Start, $lo)
     if ($length -le 0) { continue }
     if ($change.Type -in $deletion) { $takenOut += $length }
     if ($change.Type -in $insertion) { $putIn += $length }
   }
-  $whole = $range.End - $range.Start
+  $whole = $hi - $lo
   ($takenOut -gt 0 -and $takenOut -lt $whole) -or ($putIn -gt 0 -and $putIn -lt $whole)
 }
 
 # A range's text without what the person deleted while Word tracked it.
 function Read-Kept($doc, $start, $end) {
   $range = $doc.Range($start, $end)
-  if (!$revised -or $range.Revisions.Count -eq 0) { return [string]$range.Text }
+  $items = $changes
+  if ($null -eq $items) { $items = $range.Revisions }
+  if (!$items.Count) { return [string]$range.Text }
   $text = ''
-  foreach ($change in $range.Revisions) {
+  foreach ($change in $items) {
     if ($change.Type -notin $deletion) { continue }
     $cut = $change.Range
+    if ($cut.End -le $start -or $cut.Start -ge $end -or $cut.End -le $cut.Start) { continue }
     if ($cut.Start -gt $start) { $text += [string]$doc.Range($start, $cut.Start).Text }
     $start = [Math]::Max($start, $cut.End)
   }
@@ -74,10 +106,12 @@ function Read-Kept($doc, $start, $end) {
 
 # Where the kept text before a place ends.
 function Skip-Deleted($doc, $end) {
-  while ($revised -and $end -gt 0) {
+  while ($end -gt 0 -and ($null -eq $changes -or $changes.Count)) {
     $cut = $null
-    foreach ($change in $doc.Range($end - 1, $end).Revisions) {
-      if ($change.Type -in $deletion) { $cut = $change.Range }
+    $items = $changes
+    if ($null -eq $items) { $items = $doc.Range($end - 1, $end).Revisions }
+    foreach ($change in $items) {
+      if ($change.Type -in $deletion -and $change.Range.Start -lt $end -and $change.Range.End -ge $end) { $cut = $change.Range }
     }
     if (!$cut) { break }
     $end = $cut.Start
@@ -86,6 +120,7 @@ function Skip-Deleted($doc, $end) {
 }
 
 function Read-Fields($fields, $prefix, $note, $at) {
+  $revised = $null -eq $changes -or $changes.Count
   for ($i = 1; $i -le $fields.Count; $i++) {
     $field = $fields.Item($i)
     $code = [string]$field.Code.Text
@@ -99,9 +134,13 @@ function Read-Fields($fields, $prefix, $note, $at) {
 
 function Read-Document($doc, $pref) {
   $fields = @(
+    $changes = Read-Revisions $doc 1
     Read-Fields $doc.Fields 'b' 0
     foreach ($kind in 'n', 'e') {
       if ($kind -eq 'n') { $notes = $doc.Footnotes } else { $notes = $doc.Endnotes }
+      if (!$notes.Count) { continue }
+      $story = if ($kind -eq 'n') { 2 } else { 3 }
+      $changes = Read-Revisions $doc $story
       for ($j = 1; $j -le $notes.Count; $j++) {
         $note = $notes.Item($j)
         Read-Fields $note.Range.Fields "$kind$j." $j $note.Reference.Start
@@ -392,14 +431,18 @@ function Seen-Places($doc, $places, $ids) {
 # formatting, and stays a tracked insertion if it was one: with its new mark or
 # space untracked, rejecting the insertion would leave those behind.
 function Move-Citations($doc, $steps) {
+  # Tracking is off except when carrying an existing insertion. Empty
+  # stories stay empty. Only stored positions expire on a write.
+  $noteChanges = @{}
   foreach ($step in $steps) {
     if ($step.step -ceq 'to-note') {
       $whole = Field-Range (Find-Field $doc $step.id).field
       $doc.TrackRevisions = Test-Tracked $whole $insertion
+      $end = Skip-Deleted $doc $whole.Start
+      if ($changes.Count) { $changes = $null }
       $note = $doc.Footnotes.Add($doc.Range($whole.End, $whole.End))
       $doc.TrackRevisions = $false
       $note.Range.FormattedText = $whole.FormattedText
-      $end = Skip-Deleted $doc $whole.Start
       $null = $whole.Delete()
       if ($step.remove -and $end -ge $step.remove.Length) {
         $gap = $doc.Range($end - $step.remove.Length, $end)
@@ -411,12 +454,20 @@ function Move-Citations($doc, $steps) {
     $note = (Find-Field $doc $citations[0].id).note
     $start = $note.Reference.Start
     $inserted = Test-Tracked $note.Reference $insertion
+    if ($changes.Count) { $changes = $null }
+    # Only an inserted reference needs a check inside the note.
+    if ($inserted) {
+      $story = $note.Range.StoryType
+      if (!$noteChanges.ContainsKey($story)) {
+        $noteChanges[$story] = Read-Revisions $doc $story
+      }
+    }
     # Last first, each at the place the note's mark had.
     for ($i = $citations.Count - 1; $i -ge 0; $i--) {
       $field = (Find-Field $doc $citations[$i].id).field
       $target = $doc.Range($start, $start)
       $whole = Field-Range $field
-      $doc.TrackRevisions = $inserted -and !(Test-Tracked $whole $insertion)
+      $doc.TrackRevisions = $inserted -and !(Test-Tracked $whole $insertion $noteChanges[$story])
       $target.FormattedText = $whole.FormattedText
       $doc.TrackRevisions = $false
       if ($citations[$i].before) {
@@ -425,6 +476,7 @@ function Move-Citations($doc, $steps) {
         $doc.TrackRevisions = $false
       }
     }
+    if ($inserted -and $noteChanges[$story].Count) { $noteChanges[$story] = $null }
     $note.Delete()
   }
 }
@@ -479,7 +531,7 @@ $undo = $null
       continue
     }
     $data = $null
-    $revised = Test-Revised $doc
+    $changes = $null
     switch ($request.action) {
       # One Undo takes away everything a command wrote: the heading, the
       # field, its text and its formatting.
@@ -495,6 +547,7 @@ $undo = $null
         if (!$identity) { $identity = $doc.FullName }
       }
       'placement' {
+        $changes = Read-Revisions $doc 1 1
         $range = $window.Selection.Range
         $placement = @($window.Hwnd, $range.StoryType, $range.Start, $range.End)
         $data = Selection-Snapshot $doc $range $request.outline
@@ -512,11 +565,13 @@ $undo = $null
       # Range.Delete returns, would be read as the answer to this request.
       'remove' { $null = Without-Tracking $doc { Remove-Placeholder $doc $request } }
       'places' {
+        $changes = Read-Revisions $doc 1 $request.ids.Count
         $data = @(Read-Places $doc $request.notes $request.ids)
         $measured = $request
         $seen = Seen-Places $doc $data $request.ids
       }
       'convert' {
+        $changes = Read-Revisions $doc 1 $measured.ids.Count
         $now = @(Read-Places $doc $measured.notes $measured.ids)
         if ((Seen-Places $doc $now $measured.ids) -cne $seen) {
           [Console]::Out.WriteLine('{"changed":true}')

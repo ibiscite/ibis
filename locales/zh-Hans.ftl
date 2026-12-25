@@ -331,7 +331,6 @@ picker-project-moved =
     }
 picker-editor-waiting = 正在以 { $format } 为你的编辑器引用。按 Esc 取消。
 picker-delivery-editor = 编辑器
-picker-find-source-unnamed = 查找…
 picker-open-library = 打开文献库
 picker-matched-in =
     { $field ->

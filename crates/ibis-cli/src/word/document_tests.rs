@@ -951,7 +951,10 @@ fn starting_paper(engine: &Engine, app: FieldsApp, style: &str, keys: &[usize], 
     store(&mut paper, &snapshot, &answer, None).unwrap();
     paper.written.clear();
     paper.writer_suffix = (app == FieldsApp::Libreoffice).then_some("RNDdeadbeef");
-    paper.placeholder_text = (app == FieldsApp::Word).then_some("0/0/00 0:00:00 AM");
+    // Windows marks the place with unique text. The Mac leaves it empty.
+    if cfg!(windows) && app == FieldsApp::Word {
+        paper.placeholder_text = Some("0123456789abcdef0123456789abcdef");
+    }
     paper
 }
 
