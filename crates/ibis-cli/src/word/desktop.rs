@@ -224,8 +224,6 @@ mod mac {
         selection: Option<(String, String, WordPlacement)>,
         /// The citations a restyle would move, and what their notes said.
         moving: Vec<(CitationPlace, String)>,
-        /// What Word itself put in the new field.
-        shown: String,
         /// The space Ibis put before the new field.
         space: String,
     }
@@ -245,7 +243,6 @@ mod mac {
                 ahead: None,
                 selection: None,
                 moving: Vec::new(),
-                shown: String::new(),
                 space: String::new(),
             })
         }
@@ -726,20 +723,16 @@ on run argv
         type text selection text arg1
       else if op is "insert-field" then
         set placed to my insertField(d, arg1, arg2)
-        set AppleScript's text item delimiters to "."
-        set j to (text 2 thru -1 of (text item 1 of placed)) as integer
         if arg2 is "1" then
-          set shown to content of result range of field 1 of text object of footnote j of d
+          set AppleScript's text item delimiters to "."
+          set j to (text 2 thru -1 of (text item 1 of placed)) as integer
           -- Word leaves the cursor before the number, and writing goes on behind it.
           try
             set q to end of content of note reference of footnote j of d
             select (create range d start q end q)
           end try
-        else
-          set shown to content of result range of field j of d
         end if
-        if shown is missing value then set shown to ""
-        return placed & (ASCII character 31) & shown
+        return placed
       end if
     end repeat
     error number -1728
@@ -753,25 +746,28 @@ on builtinStyle(styleId)
   end tell
 end builtinStyle"#;
 
+    // Word undoes result and code separately. AutoTextList starts empty,
+    // so backing out the citation never reveals a generated date.
     const INSERT_FIELD: &str = r#"
 on insertField(d, code, inNote)
   tell application "Microsoft Word"
     if inNote is "1" then
       set newNote to make new footnote at d
       set content of text object of newNote to ""
-      make new field at text object of newNote with properties {field type:field print date}
+      make new field at text object of newNote with properties {field type:field auto text list}
       set j to entry_index of newNote
       set content of field code of field 1 of text object of footnote j of d to code
       return "n" & j & ".1"
     end if
     set p to selection start of selection
-    make new field at text object of selection with properties {field type:field print date}
+    make new field at text object of selection with properties {field type:field auto text list}
     set lo to p - 1
     if lo < 0 then set lo to 0
     set fieldZone to create range d start lo end (p + 2)
     repeat with k from 1 to (count of fields of fieldZone)
-      if (start of content of field code of field k of fieldZone) >= p then
+      if (start of content of field code of field k of fieldZone) is (p + 1) then
         set i to entry_index of (field k of fieldZone)
+        if (start of content of field code of field i of d) is not (p + 1) then error number -1728
         set content of field code of field i of d to code
         return "b" & i
       end if
@@ -956,7 +952,7 @@ end moveToText"#;
     // its place, or that someone wrote in meanwhile, stays.
     const REMOVE: &str = r#"
 on run argv
-  set {docName, which, code, expectedPath, untouched, gapText} to argv
+  set {docName, which, code, expectedPath, gapText} to argv
   tell application "Microsoft Word"
     set d to document docName
     my checkBoundDocument(d, expectedPath)
@@ -965,7 +961,7 @@ on run argv
       if i > (count of fields of d) then return
       set shown to content of result range of field i of d
       if shown is missing value then set shown to ""
-      if content of field code of field i of d is code and shown is untouched then
+      if content of field code of field i of d is code and shown is "" then
         set p to (start of content of field code of field i of d) - 1
         delete field i of d
         if gapText is not "" and p is not less than (length of gapText) then
@@ -985,7 +981,7 @@ on run argv
       set shown to content of result range of field 1 of holder
       if noteText is missing value then set noteText to ""
       if shown is missing value then set shown to ""
-      if noteText is shown and shown is untouched then delete footnote j of d
+      if noteText is shown and shown is "" then delete footnote j of d
     end if
   end tell
 end run"#;
@@ -1391,7 +1387,7 @@ end writeField{index}"#
                 .collect::<Vec<_>>();
             let mut args = vec![name, self.expected_path.as_str(), window, start.as_str(), end.as_str()];
             args.extend(arguments.iter().map(String::as_str));
-            let placed = osascript(
+            osascript(
                 &format!("{BOUND_DOCUMENT}{PLACEHOLDER}{INSERT_FIELD}"),
                 &args,
                 ScriptKind::Change,
@@ -1399,14 +1395,11 @@ end writeField{index}"#
             .map_err(|problem| match problem {
                 Problem::Word(_) => Problem::ChangeUnconfirmed,
                 problem => problem,
-            })?;
-            let (id, shown) = placed.split_once('\u{1f}').ok_or(Problem::ChangeUnconfirmed)?;
-            self.shown = shown.to_owned();
-            Ok(id.to_owned())
+            })
         }
 
         fn shown(&self) -> Option<&str> {
-            Some(&self.shown)
+            Some("")
         }
 
         fn remove(&mut self, id: &str, code: &str) -> Result<(), Problem> {
@@ -1414,7 +1407,7 @@ end writeField{index}"#
             self.untracked(|word| {
                 osascript(
                     &format!("{BOUND_DOCUMENT}{REMOVE}"),
-                    &[&name, id, code, &word.expected_path, &word.shown, &word.space],
+                    &[&name, id, code, &word.expected_path, &word.space],
                     ScriptKind::Change,
                 )
                 .map(drop)
@@ -1544,6 +1537,20 @@ end run"#,
                 Ok(())
             })
         }
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn undo_leaves_an_empty_field_in_body_and_notes() {
+        assert_eq!(INSERT_FIELD.matches("field type:field auto text list").count(), 2);
+        assert_eq!(Word::front(None, None).unwrap().shown(), Some(""));
+        assert_eq!(REMOVE.matches("shown is \"\"").count(), 2);
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn insertion_only_claims_the_field_at_the_caret() {
+        assert!(INSERT_FIELD.contains("start of content of field code of field k of fieldZone) is (p + 1)"));
     }
 
     #[cfg(test)]
