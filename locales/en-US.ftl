@@ -3671,6 +3671,7 @@ word-pane-shortcut = { $keys } brings Ibis back with the search ready.
 word-pane-plain-text = Citations here are plain text. Ibis keeps what this file cites for its reference list.
 word-pane-reference-list = Insert Reference List
 word-pane-nowhere = Click where the citation goes, in a slide’s text or a cell, then try again.
+word-pane-already-added = This reference is already in the citation with other details. Remove it there to add it again.
 word-pane-unsaved = The citation is in, but Ibis couldn’t note it for the reference list.
 word-pane-search-library = Search your library
 word-pane-search-replacement = Search for a replacement

@@ -2474,6 +2474,7 @@ word-pane-shortcut = Pulsa { $keys } para volver a Ibis con la búsqueda lista.
 word-pane-plain-text = Aquí las citas se insertan como texto sin formato. Ibis guarda las referencias citadas en el archivo para generar su lista de referencias.
 word-pane-reference-list = Insertar lista de referencias
 word-pane-nowhere = Haz clic donde quieras insertar la cita, en el texto de una diapositiva o en una celda, y vuelve a intentarlo.
+word-pane-already-added = Esta referencia ya está en la cita con otros detalles. Quítala de ahí para añadirla de nuevo.
 word-pane-unsaved = La cita está disponible, pero Ibis no pudo registrarla en la lista de referencias.
 word-pane-search-library = Buscar en tu biblioteca
 word-pane-search-replacement = Buscar otra referencia

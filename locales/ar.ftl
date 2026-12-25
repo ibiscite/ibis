@@ -1488,6 +1488,7 @@ word-pane-shortcut = يعيد { $keys } فتح Ibis والبحث جاهز.
 word-pane-plain-text = الاستشهادات هنا نص عادي. يحفظ Ibis ما يستشهد به هذا الملف لقائمة مراجعه.
 word-pane-reference-list = أدرج قائمة المراجع
 word-pane-nowhere = انقر حيث يذهب الاستشهاد، في نص شريحة أو في خلية، ثم حاول مجددًا.
+word-pane-already-added = هذا المرجع موجود بالفعل في الاستشهاد بتفاصيل أخرى. أزله من هناك لإضافته مجددًا.
 word-pane-unsaved = أُدرج الاستشهاد، لكن تعذّر على Ibis تسجيله لقائمة المراجع.
 word-pane-search-library = ابحث في مكتبتك
 word-pane-search-replacement = ابحث عن بديل
