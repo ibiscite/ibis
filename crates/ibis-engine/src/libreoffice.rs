@@ -437,7 +437,7 @@ fn extension() -> Vec<u8> {
 fn version() -> String {
     let version = ibis_core::VERSION;
     let release = version.find(['-', '+']).map_or(version, |end| &version[..end]);
-    format!("{release}.10")
+    format!("{release}.11")
 }
 
 /// LibreOffice's `soffice` here, if it is installed where its installers put it.
