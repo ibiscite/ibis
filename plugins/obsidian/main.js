@@ -34,6 +34,7 @@ const WORDS = {
     "addUndone": "أُزيل \u2068{key}\u2069 مجددًا.",
     "addWhere": "\u200fIbis: لإضافة مرجع، سمِّ ملف \u200e.bib تحت «ملفات المكتبة»، أو فعّل Zotero، في إعدادات هذا المكوّن الإضافي.",
     "added": "أُضيف \u2068{key}\u2069 إلى \u2068{library}\u2069.",
+    "addsTo": "New references go to \u2068{library}\u2069.",
     "after": "بعده",
     "afterExample": "التشديد مضاف",
     "ambiguous": "Several of your references have this key, so Ibis can’t tell which one is meant.",
@@ -326,6 +327,9 @@ const WORDS = {
     "render": "اعرض الاستشهادات بالنمط",
     "renderAbout": "في عرض القراءة والمعاينة الحية، اعرض كل استشهاد كما يطبعه النمط في الملاحظة، مثل (Vale, 2024a, p. 4) أو رقم حاشية. يظهر المصدر حين يدخله المؤشر.",
     "searchPlaceholder": "ابحث بالمؤلف أو العنوان أو السنة أو المفتاح؛ أضف صفحة مثل p 12",
+    "searching": "Libraries in use",
+    "searchingAbout": "The libraries this vault searches.",
+    "searchingNames": "This vault searches \u2068{libraries}\u2069.",
     "serviceOff": "\u200fIbis: الخدمة عبر الإنترنت التي يحتاجها هذا البحث معطّلة. فعّلها في Ibis › الإعدادات › المكتبات › الخدمات عبر الإنترنت، ثم حاول مجددًا.",
     "sharedKey": "\u200fIbis: تستخدم عدة مراجع لديك \u2068{key}\u2069، لذا لا يمكن تعديل هذا الاستشهاد هنا.",
     "showReferences": "اعرض المراجع في هذه الملاحظة",
@@ -334,6 +338,7 @@ const WORDS = {
     "style": "نمط الاستشهاد",
     "styleAbout": "كيف تعرض الملاحظات الاستشهادات، وكيف تكتبها قائمة لوحة المراجع و«أدرج قائمة المراجع». تحلّ خاصيتا csl وlang في الملاحظة نفسها، كما يقرؤهما Pandoc، محلّه في تلك الملاحظة.",
     "styleDefault": "استخدم النمط الافتراضي (\u2068{style}\u2069)",
+    "styleFollow": "As in Ibis (\u2068{style}\u2069)",
     "stylePlaceholder": "ابحث عن أنماط الاستشهاد بالاسم أو المجال أو اسم المجلة",
     "styleSet": "\u200fIbis: تستخدم هذه الملاحظة الآن نمط \u2068{style}\u2069 للاستشهاد.",
     "suggest": "اقترح المراجع أثناء الكتابة",
@@ -361,6 +366,7 @@ const WORDS = {
     "addUndone": "Removed \u2068{key}\u2069 again.",
     "addWhere": "Ibis: to add a reference, name a .bib file under Library files, or turn on Zotero, in this plugin’s settings.",
     "added": "Added \u2068{key}\u2069 to \u2068{library}\u2069.",
+    "addsTo": "New references go to \u2068{library}\u2069.",
     "after": "After",
     "afterExample": "emphasis added",
     "ambiguous": "Several of your references have this key, so Ibis can’t tell which one is meant.",
@@ -637,6 +643,9 @@ const WORDS = {
     "render": "Show citations in the style",
     "renderAbout": "In reading view and Live Preview, show each citation as the style prints it in the note, such as (Vale, 2024a, p. 4) or a note’s number. The source shows when the cursor enters it.",
     "searchPlaceholder": "Search by author, title, year or key; add a page such as p 12",
+    "searching": "Libraries in use",
+    "searchingAbout": "The libraries this vault searches.",
+    "searchingNames": "This vault searches \u2068{libraries}\u2069.",
     "serviceOff": "Ibis: the online service this lookup needs is off. Turn it on in Ibis › Settings › Libraries › Online services, then try again.",
     "sharedKey": "Ibis: several of your references use \u2068{key}\u2069, so this citation can’t be edited here.",
     "showReferences": "Show references in this note",
@@ -645,6 +654,7 @@ const WORDS = {
     "style": "Citation style",
     "styleAbout": "How notes show citations, and the references panel’s list and Insert reference list write them. A note’s own csl and lang properties, as Pandoc reads them, take its place in that note.",
     "styleDefault": "Use the default style (\u2068{style}\u2069)",
+    "styleFollow": "As in Ibis (\u2068{style}\u2069)",
     "stylePlaceholder": "Search citation styles by name, field or journal",
     "styleSet": "Ibis: this note now cites in \u2068{style}\u2069.",
     "suggest": "Suggest references as you type",
@@ -672,6 +682,7 @@ const WORDS = {
     "addUndone": "Se quitó \u2068{key}\u2069 de nuevo.",
     "addWhere": "Ibis: para añadir una referencia, indica un archivo .bib en «Archivos de biblioteca» o activa Zotero en los ajustes del complemento.",
     "added": "Se añadió \u2068{key}\u2069 a \u2068{library}\u2069.",
+    "addsTo": "New references go to \u2068{library}\u2069.",
     "after": "Después",
     "afterExample": "énfasis añadido",
     "ambiguous": "Several of your references have this key, so Ibis can’t tell which one is meant.",
@@ -948,6 +959,9 @@ const WORDS = {
     "render": "Mostrar las citas con el estilo elegido",
     "renderAbout": "En la vista de lectura y en la vista previa en vivo, muestra las citas con el estilo de la nota, por ejemplo, (Vale, 2024a, p. 4) o el número de una nota al pie. El código de la cita se muestra al colocar el cursor dentro de ella.",
     "searchPlaceholder": "Busca por autor, título, año o clave de cita. Para indicar una página, escribe, por ejemplo, p 12",
+    "searching": "Libraries in use",
+    "searchingAbout": "The libraries this vault searches.",
+    "searchingNames": "This vault searches \u2068{libraries}\u2069.",
     "serviceOff": "Ibis: el servicio en línea que necesita esta consulta está desactivado. Actívalo en Ibis › Ajustes › Bibliotecas › Servicios en línea y vuelve a intentarlo.",
     "sharedKey": "Ibis: varias de tus referencias usan \u2068{key}\u2069, por lo que esta cita no se puede editar aquí.",
     "showReferences": "Mostrar referencias en esta nota",
@@ -956,6 +970,7 @@ const WORDS = {
     "style": "Estilo de cita",
     "styleAbout": "Este estilo determina cómo se muestran las citas en las notas y cómo se genera la lista del panel de referencias y del comando «Insertar lista de referencias». Las propiedades csl y lang de cada nota, interpretadas según las reglas de Pandoc, tienen prioridad en esa nota.",
     "styleDefault": "Usar el estilo predeterminado (\u2068{style}\u2069)",
+    "styleFollow": "As in Ibis (\u2068{style}\u2069)",
     "stylePlaceholder": "Busca estilos de cita por nombre, disciplina o revista",
     "styleSet": "Ibis: esta nota ahora usa el estilo \u2068{style}\u2069.",
     "suggest": "Sugerir referencias mientras escribes",
@@ -983,6 +998,7 @@ const WORDS = {
     "addUndone": "追加した \u2068{key}\u2069 を削除しました。",
     "addWhere": "Ibis：参考文献を追加するには、このプラグインの設定で「ライブラリファイル」に .bibファイルを指定するか、Zoteroをオンにしてください。",
     "added": "\u2068{key}\u2069 を \u2068{library}\u2069 に追加しました。",
+    "addsTo": "New references go to \u2068{library}\u2069.",
     "after": "後ろに付けるテキスト",
     "afterExample": "強調は引用者",
     "ambiguous": "Several of your references have this key, so Ibis can’t tell which one is meant.",
@@ -1255,6 +1271,9 @@ const WORDS = {
     "render": "スタイルを適用して引用を表示",
     "renderAbout": "閲覧ビューとライブプレビューで、(Vale, 2024a, p. 4) や注番号のように、指定したスタイルで引用を表示します。カーソルを引用に置くと、元の記述が表示されます。",
     "searchPlaceholder": "著者、タイトル、年、キーで検索。p 12のようにページを追加",
+    "searching": "Libraries in use",
+    "searchingAbout": "The libraries this vault searches.",
+    "searchingNames": "This vault searches \u2068{libraries}\u2069.",
     "serviceOff": "Ibis：照会に必要なサービスがオフです。Ibisの「設定」›「ライブラリ」›「オンラインサービス」でオンにしてから、もう一度お試しください。",
     "sharedKey": "Ibis：\u2068{key}\u2069 を使う文献が複数あるため、ここではこの引用を編集できません。",
     "showReferences": "このノートの参考文献を表示",
@@ -1263,6 +1282,7 @@ const WORDS = {
     "style": "引用スタイル",
     "styleAbout": "ノートに表示する引用や、「参考文献」パネルと「文献リストを挿入」で使う引用スタイルです。ノートにPandocが読み取れる csl や lang のプロパティがある場合、そのノートではそちらが優先されます。",
     "styleDefault": "既定のスタイル（\u2068{style}\u2069）を使用",
+    "styleFollow": "As in Ibis (\u2068{style}\u2069)",
     "stylePlaceholder": "名前、分野、学術誌で引用スタイルを検索",
     "styleSet": "Ibis：このノートの引用スタイルを \u2068{style}\u2069 に変更しました。",
     "suggest": "入力中に参考文献を表示",
@@ -1290,6 +1310,7 @@ const WORDS = {
     "addUndone": "已移除刚添加的 \u2068{key}\u2069。",
     "addWhere": "Ibis：若要添加参考文献，请在此插件的设置中，在“文献库文件”下指定一个 .bib 文件，或打开 Zotero。",
     "added": "已将 \u2068{key}\u2069 添加到 \u2068{library}\u2069。",
+    "addsTo": "New references go to \u2068{library}\u2069.",
     "after": "后置",
     "afterExample": "着重号为引者所加",
     "ambiguous": "Several of your references have this key, so Ibis can’t tell which one is meant.",
@@ -1562,6 +1583,9 @@ const WORDS = {
     "render": "按样式显示引用",
     "renderAbout": "在阅读视图和实时预览中，按样式在笔记中的显示方式呈现每条引用，例如 (Vale, 2024a, p. 4) 或注释编号。光标进入时会显示源码。",
     "searchPlaceholder": "按作者、标题、年份或键搜索；可添加页码，例如 p 12",
+    "searching": "Libraries in use",
+    "searchingAbout": "The libraries this vault searches.",
+    "searchingNames": "This vault searches \u2068{libraries}\u2069.",
     "serviceOff": "Ibis：此查询所需的在线服务已关闭。请在 Ibis ›“设置”›“文献库”›“在线服务”中将其打开，然后重试。",
     "sharedKey": "Ibis：你的多条参考文献使用 \u2068{key}\u2069，因此无法在此编辑此引用。",
     "showReferences": "显示此笔记中的参考文献",
@@ -1570,6 +1594,7 @@ const WORDS = {
     "style": "引用样式",
     "styleAbout": "笔记如何显示引用，以及参考文献面板的列表和“插入参考文献列表”如何写出引用。笔记自身的 csl 和 lang 属性（按 Pandoc 的读法）会在该笔记中取而代之。",
     "styleDefault": "使用默认样式（\u2068{style}\u2069）",
+    "styleFollow": "As in Ibis (\u2068{style}\u2069)",
     "stylePlaceholder": "按名称、学科或期刊搜索引文样式",
     "styleSet": "Ibis：此笔记现在使用 \u2068{style}\u2069 样式引用。",
     "suggest": "输入时建议参考文献",
@@ -1614,9 +1639,10 @@ function noteWord(name, values = {}) {
   return word(name, values).replace(/[\u2068\u2069]/g, "");
 }
 
-// The reference list's style when none is chosen.
+// The style from an ibis too old to say which one was chosen in it.
 const DEFAULT_STYLE = WORDS_HERE.defaultStyle;
-const DEFAULTS = { file: "", zotero: false, notes: "References", template: "", suggest: true, trigger: "@", style: DEFAULT_STYLE, render: true };
+// Without a style, the vault follows the one chosen in Ibis.
+const DEFAULTS = { file: "", zotero: false, notes: "References", template: "", suggest: true, trigger: "@", style: "", render: true };
 // What starts @ suggestions: any @, an @ inside square brackets, or @@.
 const TRIGGERS = { "@": "@", "[@": word("triggerBrackets"), "@@": "@@" };
 // Kept on this computer, not in the synced data.json: the ibis command's path
@@ -1793,6 +1819,31 @@ async function openFiles(plugin, ask) {
   if (none) throw new Error(word("noLibrary", { path: missing }));
 }
 
+/**
+ * What the person chose in Ibis, which a vault follows where it names nothing
+ * else: the style and language, whether citations are remembered, and the
+ * libraries. Answers whether the style or language changed.
+ */
+async function follow(plugin, ask) {
+  const before = plugin.choices;
+  plugin.choices = await ask("choices", {}).catch((error) => {
+    // Only an older ibis has no answer; one that stopped says why.
+    if (error.message !== UPDATE_IBIS) throw error;
+    return { style: DEFAULT_STYLE, citation_history: true, libraries: [] };
+  });
+  if (!plugin.choices.citation_history && Object.keys(plugin.picks || {}).length) {
+    plugin.picks = {};
+    plugin.lately = null;
+    plugin.app.saveLocalStorage(LOCAL_PICKS, null);
+  }
+  return !!before && (before.style !== plugin.choices.style || before.locale !== plugin.choices.locale);
+}
+
+/** The vault's style: its own, or the one chosen in Ibis. */
+function vaultStyle(plugin) {
+  return plugin.settings.style || plugin.choices?.style || DEFAULT_STYLE;
+}
+
 /** Words for a server that stopped by itself, from what it said last. */
 function stopped(reason, stderr) {
   if (reason?.data?.reason === "missing-file") return word("libraryGone");
@@ -1821,10 +1872,12 @@ class Engine {
     // A server still opening its library files is not ready for requests.
     if (this.starting) return this.starting;
     if (this.child) return Promise.resolve(this.child);
-    this.starting = this.spawn().finally(() => {
-      this.starting = null;
+    // Stopped and started again meanwhile, the newer start is the one to wait for.
+    const starting = this.spawn().finally(() => {
+      if (this.starting === starting) this.starting = null;
     });
-    return this.starting;
+    this.starting = starting;
+    return starting;
   }
 
   async spawn() {
@@ -1883,7 +1936,9 @@ class Engine {
     child.on("error", gone);
     child.on("exit", () => gone());
     try {
-      await openFiles(this.plugin, (method, params) => this.send(child, method, params));
+      const ask = (method, params) => this.send(child, method, params);
+      await openFiles(this.plugin, ask);
+      await follow(this.plugin, ask);
     } catch (error) {
       if (this.child === child) this.stop();
       throw error;
@@ -1984,6 +2039,20 @@ async function search(plugin, query, ticket, limit = 20) {
 }
 
 /**
+ * The citation from the running Ibis, in the format chosen there for Obsidian
+ * at this moment. Empty unless every reference is in it.
+ */
+async function rendered(plugin, items, lost) {
+  const { cites_as: output } = await plugin.engine.call("choices", { app: APP_ID });
+  if (!output) return "";
+  const citation = await plugin.engine.call("cite", { items, output });
+  // A library file that no longer reads, or a reference that changed: the command line says so.
+  if (citation.source_health.status !== "ok" || citation.outcomes.length !== items.length || citation.outcomes.some(({ outcome }) => outcome !== "rendered")) return "";
+  if (citation.losses.some(({ reason }) => reason === "unsupported")) lost(word("leftOut"));
+  return citation.text.trim();
+}
+
+/**
  * The citation for the chosen references, in order, in Obsidian's format.
  * `lost` hears what that format cannot show, such as a page in a wiki link.
  */
@@ -1997,11 +2066,15 @@ async function cite(plugin, picks, lost = () => {}) {
     if (pick.narrative) item.form = "narrative";
     return item;
   });
-  const { stdout, stderr } = await run(plugin, ["cite", "--request", "--for-app", APP_ID, ...libraries(plugin)], JSON.stringify({ items }));
-  const text = stdout.trim();
-  if (!text) throw new Error(firstLine(stderr) ? word("failed", { reason: firstLine(stderr) }) : word("noCitation"));
-  // The command line's English for a loss: `cli-loss-left-out` in the catalogue.
-  if (/ can’t show .+ left out\.$/mu.test(stderr)) lost(word("leftOut"));
+  let text = await rendered(plugin, items, lost).catch(() => "");
+  if (!text) {
+    // A project chosen for Obsidian also gets the reference in its file, and a citation Ibis refused gets its reason in words.
+    const { stdout, stderr } = await run(plugin, ["cite", "--request", "--for-app", APP_ID, ...libraries(plugin)], JSON.stringify({ items }));
+    text = stdout.trim();
+    if (!text) throw new Error(firstLine(stderr) ? word("failed", { reason: firstLine(stderr) }) : word("noCitation"));
+    // The command line's English for a loss: `cli-loss-left-out` in the catalogue.
+    if (/ can’t show .+ left out\.$/mu.test(stderr)) lost(word("leftOut"));
+  }
   // Words around a citation are the note's own Markdown: *see* stays as typed.
   return text.replace(/\\([*_])((?:(?!\\\1)[^\n])+)\\\1/gu, "$1$2$1");
 }
@@ -2137,6 +2210,7 @@ function noteLink(plugin, key) {
 
 /** Counts each reference just cited, and when, for an empty search. */
 async function remember(plugin, picks) {
+  if (plugin.choices?.citation_history === false) return;
   const now = Date.now();
   const all = { ...plugin.picks };
   for (const { key } of picks) all[key] = { count: (all[key]?.count || 0) + 1, last: now };
@@ -2984,14 +3058,15 @@ function openCitation(line, from, to) {
 
 /**
  * The citation key written at character `at` of a line, as Pandoc writes one
- * after `@`, with the trailing punctuation a sentence adds left out. An `@`
- * inside a word, as in an address, starts no key.
+ * after `@`: in braces, such as `@{o'brien2020}`, or with the trailing
+ * punctuation a sentence adds left out. An `@` inside a word, as in an
+ * address, starts no key.
  */
 function keyAt(line, at) {
-  for (const match of line.matchAll(/(^|[^\p{L}\p{N}_@])@([\p{L}\p{N}_][\p{L}\p{N}_:.#$%&\-+?<>~/]*)/gu)) {
-    const key = match[2].replace(/[:.#$%&\-+?<>~/]+$/u, "");
+  for (const match of line.matchAll(/(^|[^\p{L}\p{N}_@])@(?:\{([^{}\s]+)\}|([\p{L}\p{N}_][\p{L}\p{N}_:.#$%&\-+?<>~/]*))/gu)) {
+    const key = match[2] || match[3].replace(/[:.#$%&\-+?<>~/]+$/u, "");
     const from = match.index + match[1].length;
-    const to = from + 1 + key.length;
+    const to = from + (match[2] ? 3 : 1) + key.length;
     if (at >= from && at <= to) return { key, from, to };
   }
   return null;
@@ -3266,14 +3341,15 @@ async function openInZotero(plugin, key) {
 
 /**
  * The style and language a note asks for in its own properties, as Pandoc
- * reads them (`csl: chicago-author-date.csl`, `lang: en-GB`), or the chosen
- * style. A `csl` path names the style by its file's name.
+ * reads them (`csl: chicago-author-date.csl`, `lang: en-GB`), or the vault's
+ * style and the language chosen in Ibis. A `csl` path names the style by its
+ * file's name.
  */
 function noteStyle(plugin, path, text = null) {
   const file = path && plugin.app.vault.getAbstractFileByPath(path);
   // The text being written knows its properties before Obsidian's cache does.
   const front = frontOf(text) || (file && plugin.app.metadataCache.getFileCache(file)?.frontmatter) || {};
-  return { style: styleName(front.csl) || plugin.settings.style || DEFAULT_STYLE, locale: localeName(front.lang) };
+  return { style: styleName(front.csl) || vaultStyle(plugin), locale: localeName(front.lang) || plugin.choices?.locale || null };
 }
 
 /** The `csl` and `lang` a note's text names in its front matter, or null without one. */
@@ -3304,18 +3380,29 @@ function localeName(lang) {
  * numbers, year letters and notes the whole note gives it, and the
  * reference list. Answers are kept for the last few texts.
  */
-function written(plugin, text, path, chosen = false, want = null) {
-  if (!DESKTOP) return Promise.resolve(shownFrom(plugin, text, path));
+async function written(plugin, text, path, chosen = false, want = null) {
+  if (!DESKTOP) return shownFrom(plugin, text, shownAs(path, want));
+  // The style can be Ibis's own, known once it runs.
+  if (!plugin.choices) await plugin.engine.start();
   const own = noteStyle(plugin, path, text);
   const asked = { style: want?.style || own.style, locale: want?.locale || own.locale };
-  const { style, locale } = chosen ? { style: plugin.settings.style || DEFAULT_STYLE, locale: null } : asked;
+  const { style, locale } = chosen ? { style: vaultStyle(plugin), locale: null } : asked;
   if (path && plugin.styles && !plugin.styles.has(path)) plugin.styles.set(path, `${own.style}\u0000${own.locale || ""}`);
   const cacheKey = `${style}\u0000${locale || ""}\u0000${text}`;
+  // What a phone or tablet shows for this note, or for this list in it.
+  const shown = path?.endsWith(".md") ? shownAs(path, want) : null;
+  const keep = (reading) => shown && reading.then((found) => keepShown(plugin, shown, found)).catch(() => {});
   const kept = plugin.written.get(cacheKey);
-  if (kept) return kept;
+  if (kept) {
+    // The same words in another note, such as a copy.
+    if (!plugin.shown?.[shown]) keep(kept);
+    return kept;
+  }
   const request = { text, kind: "markdown", cited: true, style };
   if (locale) request.output_locale = locale;
-  const answer = plugin.engine.call("check", request).then((checked) => {
+  // A blank note cites nothing, and Ibis reads no blank text.
+  const blank = { outcome: "checked", complete: true, written: { citations: [] } };
+  const answer = (text.trim() ? plugin.engine.call("check", request) : Promise.resolve(blank)).then((checked) => {
     if (checked.outcome !== "checked" || !checked.written) throw new Error(UPDATE_IBIS);
     const lines = text.split("\n");
     const notes = !!checked.written.notes;
@@ -3337,12 +3424,11 @@ function written(plugin, text, path, chosen = false, want = null) {
     return { style, citations, notes, entries: checked.written.entries || [], help, complete: checked.complete };
   });
   // A style or language the note names that Ibis does not have: the chosen style.
-  const named = !chosen && (asked.style !== (plugin.settings.style || DEFAULT_STYLE) || asked.locale);
+  const named = !chosen && (asked.style !== vaultStyle(plugin) || asked.locale);
   const result = named ? answer.catch((error) => (error.message === UPDATE_IBIS ? Promise.reject(error) : written(plugin, text, path, true))) : answer;
   plugin.written.set(cacheKey, result);
   result.catch(() => plugin.written.delete(cacheKey));
-  // A whole note's reading, kept for the same note on a phone or tablet.
-  if (!want && path?.endsWith(".md")) result.then((found) => keepShown(plugin, path, found)).catch(() => {});
+  keep(result);
   // Only the newest few texts are kept: the open notes as they read now.
   while (plugin.written.size > 8) plugin.written.delete(plugin.written.keys().next().value);
   return result;
@@ -3350,6 +3436,24 @@ function written(plugin, text, path, chosen = false, want = null) {
 
 /** How many notes' citations data.json keeps for phones and tablets, the latest read first. */
 const SHOWN_NOTES = 200;
+
+/** What a reading is kept under: its note's path, and for a list with options of its own those too. */
+function shownAs(path, want) {
+  const own = want && (want.style || want.locale || want.from.length);
+  return own ? [path, want.style, want.locale || "", ...want.from].join("\n") : path;
+}
+
+/** The readings kept for a note follow its name, and go when it goes. */
+function moveShown(plugin, old, path) {
+  let moved = false;
+  for (const [name, kept] of Object.entries(plugin.shown || {})) {
+    if (name !== old && !name.startsWith(`${old}\n`)) continue;
+    delete plugin.shown[name];
+    if (path) plugin.shown[path + name.slice(old.length)] = kept;
+    moved = true;
+  }
+  if (moved) plugin.saveShown();
+}
 
 /** Keeps a note's citations as its style prints them, for a phone or tablet to show. */
 function keepShown(plugin, path, found) {
@@ -3361,8 +3465,10 @@ function keepShown(plugin, path, found) {
   };
   const now = JSON.stringify(kept);
   if (JSON.stringify(plugin.shown[path]) === now) return;
+  const nothing = !kept.citations.length && !kept.entries.length;
+  if (nothing && !plugin.shown[path]) return;
   delete plugin.shown[path];
-  if (!kept.citations.length && !kept.entries.length) return plugin.saveShown();
+  if (nothing) return plugin.saveShown();
   plugin.shown[path] = kept;
   const paths = Object.keys(plugin.shown);
   for (const old of paths.slice(0, Math.max(0, paths.length - SHOWN_NOTES))) delete plugin.shown[old];
@@ -3481,7 +3587,7 @@ class Bibliography extends MarkdownRenderChild {
     }
     const missing = new Set(found.citations.flatMap((one) => one.missing));
     const notes = [];
-    if (!DESKTOP && !this.plugin.shown[this.path]) notes.push(word("readOnComputer"));
+    if (!DESKTOP && !this.plugin.shown[shownAs(this.path, this.options)]) notes.push(word("readOnComputer"));
     else if (!found.entries.length) notes.push(word(read.paths.length > 1 ? "notesCiteNothing" : "noteCitesNothing"));
     if (missing.size) notes.push(word("missingKeys", { keys: [...missing].map((key) => `@${key}`).join(", ") }));
     if (read.missing.length) notes.push(word("noNoteNamed", { links: read.missing.map((link) => `[[${link}]]`).join(", ") }));
@@ -4354,7 +4460,7 @@ class StyleModal extends SuggestModal {
 /** Chooses the style one note cites in, kept in its `csl` property as Pandoc reads it. */
 function chooseNoteStyle(plugin, file, text) {
   const own = styleName(frontOf(text)?.csl);
-  const fallback = own ? plugin.settings.style || DEFAULT_STYLE : null;
+  const fallback = own ? vaultStyle(plugin) : null;
   new StyleModal(plugin, noteStyle(plugin, file.path, text).style, async (one) => {
     try {
       await plugin.app.fileManager.processFrontMatter(file, (front) => {
@@ -4458,6 +4564,15 @@ async function copyFinished(plugin, view) {
   new Notice(word("noteCopied", { style }));
 }
 
+/** The libraries this vault searches and where a new reference goes, as Settings says it. */
+function librariesInUse(plugin) {
+  const { libraries, adds_to: target } = plugin.choices;
+  const names = new Intl.ListFormat(LANGUAGES[require("obsidian").getLanguage?.()] ?? "en-US").format(libraries);
+  const where = destination(plugin);
+  const adds = where?.kind === "bibtex" ? where.path.split(/[\\/]/).pop().replace(/\.bib(tex)?$/i, "") : where?.kind === "zotero" ? "Zotero" : target;
+  return [libraries.length ? word("searchingNames", { libraries: names }) : NO_LIBRARY_CHOSEN, adds && word("addsTo", { library: adds })].filter(Boolean).join(" ");
+}
+
 class IbisSettings extends PluginSettingTab {
   constructor(plugin) {
     super(plugin.app, plugin);
@@ -4474,23 +4589,37 @@ class IbisSettings extends PluginSettingTab {
     const info = preview ? [{ id: "language", items: [{ name: "Ibis", desc: preview, render: () => {} }] }] : [];
     if (!DESKTOP) return info;
     const settings = this.plugin.settings;
-    const save = (key) => async (value) => {
-      settings[key] = value;
-      this.plugin.found = null;
-      this.plugin.engine.stop();
-      await this.plugin.saveSettings();
-      this.plugin.restyle();
-      this.plugin.refresh(600);
+    const save = (key) => (value) => {
+      // Not `settings`: a sync may have put new ones in its place since this was drawn.
+      this.plugin.settings[key] = value;
+      this.plugin.apply();
+      return this.plugin.saveSettings();
+    };
+    // A name being typed is saved at each letter and used once typing pauses, so half a path is never looked for.
+    const type = (key) => (value) => {
+      this.plugin.settings[key] = value;
+      window.clearTimeout(this.plugin.typing);
+      this.plugin.typing = window.setTimeout(() => this.plugin.apply(), 800);
+      return this.plugin.saveSettings();
     };
     return [
       ...info,
       {
         items: [
           {
+            name: word("searching"),
+            desc: word("searchingAbout"),
+            render: (setting) => {
+              // Not by setDesc: Obsidian 1.13 draws a row again when that is called.
+              const say = (text) => setting.descEl.setText(text);
+              this.plugin.engine.start().then(() => say(librariesInUse(this.plugin)), (error) => say(error.message));
+            },
+          },
+          {
             name: word("libraryFiles"),
             desc: word("libraryFilesAbout"),
             aliases: ["BibTeX", "BibLaTeX", "CSL-JSON", "RIS"],
-            render: (setting) => setting.addTextArea((text) => text.setPlaceholder("/path/to/references.bib").setValue(settings.file).onChange(save("file"))),
+            render: (setting) => setting.addTextArea((text) => text.setPlaceholder("/path/to/references.bib").setValue(settings.file).onChange(type("file"))),
           },
           {
             name: "Zotero",
@@ -4501,7 +4630,7 @@ class IbisSettings extends PluginSettingTab {
             name: word("command"),
             desc: word("commandAbout"),
             aliases: ["ibis", "PATH"],
-            render: (setting) => setting.addText((text) => text.setPlaceholder("ibis").setValue(settings.command).onChange(save("command"))),
+            render: (setting) => setting.addText((text) => text.setPlaceholder("ibis").setValue(settings.command).onChange(type("command"))),
           },
         ],
       },
@@ -4526,14 +4655,18 @@ class IbisSettings extends PluginSettingTab {
             aliases: ["CSL"],
             render: (setting) =>
               setting.addDropdown((menu) => {
-                menu.addOption(settings.style, settings.style).setValue(settings.style).onChange(save("style"));
+                const follow = () => menu.addOption("", word("styleFollow", { style: this.plugin.choices?.style_name || "" }));
+                follow();
+                if (settings.style) menu.addOption(settings.style, settings.style);
+                menu.setValue(settings.style).onChange(save("style"));
                 // The styles Ibis carries, curated ones first, once the command answers.
                 this.plugin.engine
                   .call("styles", {})
                   .then((answer) => {
                     menu.selectEl.empty();
                     const styles = answer.styles.filter((one) => one.curated);
-                    if (!styles.some((one) => one.id === settings.style)) styles.unshift({ id: settings.style, title: settings.style });
+                    follow();
+                    if (settings.style && !styles.some((one) => one.id === settings.style)) styles.unshift({ id: settings.style, title: settings.style });
                     for (const one of styles) menu.addOption(one.id, one.title);
                     menu.setValue(settings.style);
                   })
@@ -4542,7 +4675,7 @@ class IbisSettings extends PluginSettingTab {
                 button.setButtonText(word("browseStyles")).onClick(() =>
                   new StyleModal(this.plugin, settings.style, async (one) => {
                     await save("style")(one.id);
-                    this.display?.();
+                    this.redraw();
                   }).open(),
                 ),
               ),
@@ -4560,12 +4693,12 @@ class IbisSettings extends PluginSettingTab {
           {
             name: word("folder"),
             desc: word("folderAbout"),
-            render: (setting) => setting.addText((text) => text.setPlaceholder("References").setValue(settings.notes).onChange(save("notes"))),
+            render: (setting) => setting.addText((text) => text.setPlaceholder("References").setValue(settings.notes).onChange(type("notes"))),
           },
           {
             name: word("template"),
             desc: word("templateAbout", { fields: TEMPLATE_FIELDS.map((field) => `{{${field}}}`).join(", ") }),
-            render: (setting) => setting.addText((text) => text.setPlaceholder("Templates/Reference.md").setValue(settings.template).onChange(save("template"))),
+            render: (setting) => setting.addText((text) => text.setPlaceholder("Templates/Reference.md").setValue(settings.template).onChange(type("template"))),
           },
           {
             name: word("referencesBase"),
@@ -4576,6 +4709,12 @@ class IbisSettings extends PluginSettingTab {
         ],
       },
     ];
+  }
+
+  /** Draws the tab again: from its definitions in Obsidian 1.13 and later. */
+  redraw() {
+    if (this.update) this.update();
+    else this.display();
   }
 
   getSettingDefinitions() {
@@ -4701,7 +4840,8 @@ class IbisPlugin extends Plugin {
     this.registerMarkdownCodeBlockProcessor(BLOCK, (source, el, ctx) => ctx.addChild(new Bibliography(this, el, source, ctx.sourcePath)));
     const preview = livePreview(this);
     if (preview) this.registerEditorExtension(preview);
-    this.addSettingTab(new IbisSettings(this));
+    this.tab = new IbisSettings(this);
+    this.addSettingTab(this.tab);
     this.registerView(VIEW, (leaf) => new ReferencesView(leaf, this));
     const extension = hover(this);
     if (extension) this.registerEditorExtension(extension);
@@ -4723,8 +4863,14 @@ class IbisPlugin extends Plugin {
     this.citing = new Citing(this);
     this.registerEvent(this.app.vault.on("modify", (file) => this.citing.changed(file)));
     this.registerEvent(this.app.vault.on("create", (file) => this.citing.changed(file)));
-    this.registerEvent(this.app.vault.on("rename", (file, old) => this.citing.renamed(file, old)));
-    this.registerEvent(this.app.vault.on("delete", (file) => this.citing.deleted(file)));
+    this.registerEvent(this.app.vault.on("rename", (file, old) => {
+      this.citing.renamed(file, old);
+      if (DESKTOP) moveShown(this, old, file.path);
+    }));
+    this.registerEvent(this.app.vault.on("delete", (file) => {
+      this.citing.deleted(file);
+      if (DESKTOP) moveShown(this, file.path, null);
+    }));
     this.registerEvent(this.app.workspace.on("layout-change", () => {
       for (const leaf of this.app.workspace.getLeavesOfType(VIEW)) {
         if (leaf.view instanceof ReferencesView && leaf.view.stale && leaf.view.containerEl.isShown?.() !== false) leaf.view.refresh();
@@ -4747,11 +4893,22 @@ class IbisPlugin extends Plugin {
     this.registerEvent(this.app.workspace.on("editor-change", (_editor, info) => {
       if (info === this.note) this.refresh(600);
     }));
+    // A style, language or history choice made in Ibis meanwhile.
+    this.registerDomEvent(window, "focus", () => this.followIbis());
     // The status bar counts what the note cites; a click opens the panel.
     this.status = this.addStatusBarItem();
     this.status.addClass("mod-clickable", "ibis-status");
     this.registerDomEvent(this.status, "click", () => this.reveal());
     this.app.workspace.onLayoutReady(() => this.refresh(0));
+  }
+
+  /** Asks what is chosen in Ibis now, and draws the notes again when that changes how they read. */
+  async followIbis() {
+    if (!this.engine.child) return;
+    const changed = await follow(this, (method, params) => this.engine.call(method, params)).catch(() => false);
+    if (!changed) return;
+    this.restyle();
+    this.refresh(0);
   }
 
   /**
@@ -4880,14 +5037,20 @@ class IbisPlugin extends Plugin {
   /** Another device changed data.json through sync. */
   async onExternalSettingsChange() {
     await this.loadSettings();
+    this.apply();
+    if (this.tab?.containerEl.isShown?.()) this.tab.redraw();
+  }
+
+  /** Starts over with the settings as they are now. */
+  apply() {
     this.found = null;
     this.engine?.stop();
     this.restyle();
+    this.refresh(600);
   }
 
   onunload() {
-    window.clearTimeout(this.waiting);
-    window.clearTimeout(this.savingShown);
+    for (const timer of [this.waiting, this.savingShown, this.typing]) window.clearTimeout(timer);
     this.engine?.stop();
   }
 }
