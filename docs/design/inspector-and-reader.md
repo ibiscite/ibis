@@ -29,8 +29,7 @@ Windows.
 
 Peek opened with ⌘Y, or by a click on the page, gives the PDF the keyboard once it
 is ready. The page is as wide as the panel, below the details, with Zotero's
-highlights and, after a search for words inside a PDF, the passage found.
-Return then cites that page and Escape goes back to Search. **Open Preview** opens the full window
+highlights. Return then cites that page and Escape goes back to Search. **Open Preview** opens the full window
 at the same place.
 
 ## Preview
