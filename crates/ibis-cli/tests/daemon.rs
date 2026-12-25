@@ -4233,7 +4233,7 @@ fn picker_announcements_name_citation_edits_once_per_occurrence() {
     let item = &found["highlight"];
     assert_eq!(
         found["announcement"]["results"]["selection"],
-        "Invented Lantern, Ada Vale"
+        "Invented Lantern, Ada Vale, 2026"
     );
     let added = act(json!({"intent":"add"}));
     let cited = json!(["Invented Lantern, In citation"]);

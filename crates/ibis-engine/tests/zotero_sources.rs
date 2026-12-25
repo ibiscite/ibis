@@ -1178,15 +1178,20 @@ fn a_saved_picker_shows_the_zotero_update_notice_until_the_next_successful_check
     shared.connect(|picker| {
         assert!(picker.open(false).0);
         picker.inner.finish_check();
-        shared.server.major.store(10, Ordering::SeqCst);
-        let (ready, stale) = picker.open(false);
-        assert!(ready);
-        let notice = stale.screen.notice.and_then(|notice| notice.status).unwrap();
+        use ibis_core::contract::picker::PickerIntent;
+        let stale = picker.act(PickerIntent::Type { query: "atlas".into() });
+        let notice = stale.screen.notice.unwrap();
         assert_eq!(notice.text, "Update to Zotero 10 to use your library in Ibis.");
+        assert_eq!(notice.action_label.as_deref(), Some("Open Zotero"));
+        assert!(notice.remaining_ms.is_some());
+        assert_eq!(stale.screen.sections[0].rows[0].title, "Invented atlas");
+
+        shared.server.major.store(10, Ordering::SeqCst);
+        picker.act(PickerIntent::RefreshNotice {});
         picker.inner.finish_check();
-        let (_, fresh) = picker.open(false);
+        let fresh = picker.act(PickerIntent::RefreshNotice {});
         assert!(fresh.screen.notice.and_then(|notice| notice.status).is_none());
-        assert_eq!(picker.search("atlas"), ["Invented atlas"]);
+        assert_eq!(fresh.screen.sections[0].rows[0].title, "Invented atlas");
     });
 }
 
