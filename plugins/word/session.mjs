@@ -54,7 +54,7 @@ export function paneRequest(server, method, params, signal) {
 }
 
 // Keep the platform's editing keys and IME candidate selection in the host.
-export function resultKey(event) {
+export function resultKey(event, shown) {
   if (event.isComposing || event.keyCode === 229) return null;
   if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) return "commands";
   // Word would take these for a page or column break, so a view swallows them all.
@@ -64,8 +64,8 @@ export function resultKey(event) {
   if (event.key === "Enter" && !event.repeat && !event.altKey && !event.shiftKey) return "choose";
   if (event.key === "Escape") return "clear";
   if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return null;
-  if (event.key === "ArrowDown") return { intent: "move", step: 1 };
-  if (event.key === "ArrowUp") return { intent: "move", step: -1 };
+  if (event.key === "ArrowDown") return { intent: "move", step: 1, shown };
+  if (event.key === "ArrowUp") return { intent: "move", step: -1, shown };
   return null;
 }
 
