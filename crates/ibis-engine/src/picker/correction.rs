@@ -39,8 +39,8 @@ pub(super) enum Correcting {
     Shown(Box<Correction>, Vec<(Shown, Option<usize>)>, bool),
 }
 
-/// A reference on the shelf.
-type Shown = (PickerRow, PickerDetails);
+/// A reference on the shelf, and whether Ibis proposed its page.
+type Shown = (PickerRow, PickerDetails, bool);
 
 /// Whether the picker can show this citation at all.
 pub(crate) fn readable(code: &str) -> bool {
@@ -102,10 +102,10 @@ impl PickerSession {
                 }
                 let (shown, places) = shown
                     .into_iter()
-                    .map(|((row, details), place)| {
+                    .map(|((row, details, proposed), place)| {
                         // The library can have it now, or not anymore.
                         let row = place.map_or(row, |place| rows[place].0.clone());
-                        ((row, details), place)
+                        ((row, details, proposed), place)
                     })
                     .unzip();
                 (shown, places, keep_order)
@@ -145,7 +145,7 @@ impl PickerSession {
                 .and_then(|object| super::row(object, self.language(), self.choices().details))
                 .or_else(|| self.held_row(outside.get(name)?))?;
             references.push((row.id.clone(), cited.details.clone()));
-            shown.push((row, cited.details.clone()));
+            shown.push((row, cited.details.clone(), false));
         }
         let correction = Correction {
             asked,
@@ -176,7 +176,9 @@ impl PickerSession {
     pub(super) fn take_correction(&mut self) -> Option<Correcting> {
         let correction = self.correction.take()?;
         let places = self.occurrences().map(|id| correction.places.get(&id).copied());
-        let shown = self.added().map(|(row, details)| (row.clone(), details.clone()));
+        let proposed = self.kept_added().map(|kept| kept.page_proposed);
+        let shown = self.added().zip(proposed);
+        let shown = shown.map(|((row, details), proposed)| (row.clone(), details.clone(), proposed));
         let shown = shown.zip(places).collect();
         Some(Correcting::Shown(Box::new(correction), shown, self.keeps_order()))
     }
