@@ -718,7 +718,7 @@ fn plain(caps: &SyntaxCapabilities, runs: &RichText, suffix: bool) -> String {
         .to_string()
 }
 
-/// Org 9.5 citations: `[cite/style:prefix @key, locator, suffix; ...]`.
+/// A reference's locator, then its suffix, joined with a comma.
 fn notes(caps: &SyntaxCapabilities, pick: &Pick<'_>) -> String {
     pick.item
         .locator
@@ -730,6 +730,7 @@ fn notes(caps: &SyntaxCapabilities, pick: &Pick<'_>) -> String {
         .join(", ")
 }
 
+/// Org 9.5 citations: `[cite/style:prefix @key, locator, suffix; ...]`.
 fn org(picks: &[Pick<'_>]) -> String {
     let caps = CAPABILITIES
         .iter()
