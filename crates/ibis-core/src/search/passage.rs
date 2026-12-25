@@ -119,7 +119,7 @@ impl Passage {
                 .map(|run| PassagePlace {
                     fit,
                     spread: run.len(),
-                    found: vec![words[run.start].at.start..words[run.end - 1].at.end],
+                    found: std::iter::once(words[run.start].at.start..words[run.end - 1].at.end).collect(),
                 })
         };
         let together: Vec<String> = self.wanted.concat();
@@ -299,6 +299,6 @@ mod tests {
         assert_eq!(vale.place("Vale: shallow ridges").unwrap().fit, PassageFit::Typed);
         let quoted = passage("shallow ridges", &["shallow ridges"]);
         assert_eq!(quoted.place("shallow old ridges"), None);
-        assert_eq!(quoted.place("a shallow ridges").unwrap().found, [2..16]);
+        assert_eq!(quoted.place("a shallow ridges").unwrap().found.first(), Some(&(2..16)));
     }
 }
