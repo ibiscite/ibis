@@ -42,12 +42,13 @@ impl Home {
         let (dialog, content) = pack_dialog(&words.share_pack);
         let rows = adw::PreferencesGroup::new();
         let name = match &source {
+            HomePackSource::Selection { items } | HomePackSource::Draft { items } if items.is_empty() => return,
             HomePackSource::Document { path } => PathBuf::from(path)
                 .file_name()
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into_owned(),
-            HomePackSource::Selection { .. } => words.chosen_references.clone(),
+            HomePackSource::Selection { items } => format!("{} ({})", words.chosen_references, items.len()),
             HomePackSource::Draft { .. } => words.current_draft.clone(),
         };
         content.append(&label(&name));

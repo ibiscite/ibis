@@ -231,7 +231,7 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
     [language, settings.words]));
   const gtkWords = JSON.parse(made("gtk-words.json"));
   const previewWords = (language) => Object.fromEntries(Object.entries(gtkWords[language])
-    .filter(([id]) => id.startsWith("preview-") || id.startsWith("reader-") || id === "open-preview"));
+    .filter(([id]) => id.startsWith("preview-") || id.startsWith("reader-")));
   const macWords = settingsWords("macos");
   for (const [language, words] of Object.entries(macWords)) {
     Object.assign(words, Object.fromEntries(Object.entries(previewWords(language))

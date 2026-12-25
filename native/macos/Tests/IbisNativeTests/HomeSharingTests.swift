@@ -2,6 +2,44 @@ import XCTest
 @testable import IbisNative
 
 final class HomeSharingTests: XCTestCase {
+    func testConfirmedArchiveReplacesOnlyAFile() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let archive = root.appendingPathComponent("新しい pack.zip")
+        let destination = root.appendingPathComponent("old pack.zip")
+        let folder = root.appendingPathComponent("folder")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        try Data("new".utf8).write(to: archive)
+        try Data("old".utf8).write(to: destination)
+        XCTAssertThrowsError(try HomeStore.copyPack(folder, to: destination))
+        XCTAssertThrowsError(try HomeStore.copyPack(archive, to: folder))
+        XCTAssertEqual(try Data(contentsOf: destination), Data("old".utf8))
+        try HomeStore.copyPack(archive, to: destination)
+        XCTAssertEqual(try Data(contentsOf: destination), Data("new".utf8))
+        XCTAssertEqual(try Data(contentsOf: archive), Data("new".utf8))
+    }
+
+    @MainActor
+    func testLibraryShareUsesChosenOrShownRows() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let home = try await store(in: fixture)
+        home.sharing = false
+        home.share([], asDraft: true)
+        XCTAssertFalse(home.sharing)
+        try await eventually { !home.libraryLoading && !home.libraryRows.isEmpty }
+        let items = home.libraryRows.map(\.item)
+        home.shareShown()
+        XCTAssertEqual(home.packSource, .selection(items: items))
+        home.sharing = false
+        let first = try XCTUnwrap(items.first)
+        home.selectLibraryItems([first])
+        try await eventually { !home.libraryLoading }
+        home.shareShown()
+        XCTAssertEqual(home.packSource, .selection(items: [first]))
+    }
+
     @MainActor
     func testShareAsLinkWritesUniqueZIPsAndSharesTheSavedFile() async throws {
         let fixture = try Fixture()

@@ -3365,14 +3365,12 @@ cli-export-bib-written = { $count ->
 }
 
 preview-window = 预览
-preview-open = 打开预览
-open-preview = 打开预览
-preview-open-window = 打开预览
+preview-open = 打开 PDF
 preview-passage-missing = Ibis 找不到包含这些词的页面。引用前请核对页面。
 preview-passage-partly = 此 PDF 较长，Ibis 未检查所有页面。这些词也可能出现在其他页面。
 preview-passage-several = 这些词出现在多个页面（{ $count }）。请确认这是您要的页面。
 preview-passage-unplaced = Ibis 找不到包含这些词的页面。请输入要引用的页码。
-preview-recent = 打开预览…
+preview-recent = 打开 PDF…
 preview-contents = 目录
 preview-pages = 页面
 preview-sidebar = 显示或隐藏边栏
@@ -3386,6 +3384,7 @@ preview-previous-page = 上一页
 preview-next-page = 下一页
 preview-find-count = 第 { $index } 项，共 { $count } 项
 preview-match-count = 第 { $index } 项，共 { $count } 项
+preview-find-incomplete = 搜索未完成
 preview-no-matches = 无匹配项
 preview-no-text = 此页是没有文本的图像
 preview-page-text = 页面文本

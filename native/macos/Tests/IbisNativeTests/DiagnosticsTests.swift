@@ -3,6 +3,22 @@ import XCTest
 @testable import IbisNative
 
 final class DiagnosticsTests: XCTestCase {
+    @MainActor
+    func testSettingsReadsCurrentUpdaterFacts() throws {
+        let fixture = try Fixture()
+        var current: UpdateFacts?
+        let model = SettingsModel(engine: fixture.client(), updateFacts: { current }) { _ in }
+        XCTAssertNil(model.diagnosticsFacts(shortcutRegistered: true).updates)
+        current = UpdateFacts(lastFailure: nil, lastGrantCheck: nil, staged: true)
+        XCTAssertEqual(model.diagnosticsFacts(shortcutRegistered: true).updates, current)
+    }
+
+    @MainActor
+    func testDiagnosticsReturnsClipboardRefusal() {
+        XCTAssertFalse(Diagnostics.copy("invented report", write: { _ in false }))
+        XCTAssertTrue(Diagnostics.copy("invented report", write: { _ in true }))
+    }
+
     func testTheDeliveryLogKeepsTheLatestDeliveriesNewestFirst() {
         var log = Diagnostics.DeliveryLog()
         for index in 0..<25 {

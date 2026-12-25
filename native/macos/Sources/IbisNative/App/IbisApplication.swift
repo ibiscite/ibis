@@ -149,6 +149,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             chooseLibrary: { [weak self] window in self?.chooseLibrary(missing: nil, in: window) },
             aiAdditions: aiAdditions,
             updates: updates.status ?? ReviewState.requested?.updateStatus,
+            updateFacts: { [weak self] in self?.updates.diagnostics },
             applied: { [weak self] saved in
                 guard let self else { return }
                 store.applySettings(saved)
@@ -771,7 +772,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
 
     private func refreshChangedSettings() async {
         guard let saved = try? await aiSettingsEngine.readSettings(), !Task.isCancelled else { return }
-        if !shortcuts.recording { shortcuts.restore(saved.shortcut, firstRun: saved.firstRun) }
+        if !shortcuts.recording { shortcuts.restore(saved.shortcut, firstRun: saved.firstRun, keys: saved.keys) }
         libraries.read(saved)
         store.applySettings(saved)
         menuState.appliedSettings(saved)
@@ -875,8 +876,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         let facts = Diagnostics.facts(shortcutRegistered: shortcuts.active != nil && shortcuts.registrationIssue == nil,
                                       updates: updates.diagnostics)
         Task { [engine] in
-            Diagnostics.copy(await engine.diagnostics(facts))
-            NoticeHUD.shared.show(PickerWords.text(.diagnosticsCopied), kind: .copy)
+            let copied = Diagnostics.copy(await engine.diagnostics(facts))
+            NoticeHUD.shared.show(PickerWords.text(copied ? .diagnosticsCopied : .requestFailed), kind: copied ? .copy : .info)
         }
     }
 

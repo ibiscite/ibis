@@ -86,6 +86,7 @@ pub struct PickerOpenResult {
     pub locators: Vec<PickerLocator>,
     /// Skip hidden controls. Leaving either end returns to search.
     pub details_tab_order: Vec<PickerDetailControl>,
+    pub document_extensions: Vec<String>,
     pub library_extensions: Vec<String>,
     pub paste_enabled: bool,
     pub appearance: Appearance,

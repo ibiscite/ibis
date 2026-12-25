@@ -4,6 +4,21 @@ import XCTest
 @testable import IbisNative
 
 final class PickerOpeningTests: XCTestCase {
+    @MainActor
+    func testFrontDocumentUsesTheEngineFormats() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library)
+        store.present(app: nil)
+        defer { store.dismiss() }
+        try await eventually { store.libraryReady }
+        let formats = try XCTUnwrap(store.catalog?.documentExtensions)
+        for name in ["Many words.QMD", "報告.typ", "<i>Title</i>.rmd", "<span class=\"nocase\">X</span>.md", "Paper.docx", "Paper.tex"] {
+            XCTAssertTrue(formats.contains(URL(fileURLWithPath: name).pathExtension.lowercased()))
+        }
+        XCTAssertFalse(formats.contains("pdf"))
+    }
+
     func testOpenApplicationEventShowsPicker() {
         XCTAssertFalse(PickerOpening.launchedAsLoginItem(launchEvent()))
         XCTAssertTrue(PickerOpening.launch(loginItem: false, pendingToggle: false).shouldShow)

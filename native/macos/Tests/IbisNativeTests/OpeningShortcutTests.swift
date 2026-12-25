@@ -4,6 +4,17 @@ import XCTest
 @testable import IbisNative
 
 final class OpeningShortcutTests: XCTestCase {
+    func testOpenerFollowsActivePickerBindings() throws {
+        let keys = [PickerKeyChord(key: "c", modifiers: [.shift, .command]),
+                    PickerKeyChord(key: "y", modifiers: [.alt, .command])]
+        for input in ["Shift+Command+C", "Alt+Command+Y", "Shift+Command+P"] {
+            let shortcut = try OpeningShortcut.parse(input)
+            let code = shortcut.resolvedCode()
+            XCTAssertEqual(shortcut.conflictsWithPicker(at: code, keys: keys), input != "Shift+Command+P")
+            XCTAssertFalse(shortcut.conflictsWithPicker(at: code, keys: []))
+        }
+    }
+
     @MainActor
     func testDefaultRegistersTheOriginalChordAndKeepsOptionDistinct() throws {
         let original = try OpeningShortcut.parse("Command+Shift+Y")

@@ -3654,14 +3654,12 @@ cli-export-bib-written = { $count ->
 }
 
 preview-window = Vista previa
-preview-open = Abrir vista previa
-open-preview = Abrir vista previa
-preview-open-window = Abrir vista previa
+preview-open = Abrir PDF
 preview-passage-missing = Ibis no encontró la página con tus palabras. Comprueba la página antes de citarla.
 preview-passage-partly = Este PDF es largo y Ibis no revisó todas las páginas. Tus palabras también pueden estar en otra página.
 preview-passage-several = Tus palabras están en varias páginas ({ $count }). Comprueba que esta es la que quieres.
 preview-passage-unplaced = Ibis no encontró la página con tus palabras. Escribe la página que quieres citar.
-preview-recent = Abrir vista previa…
+preview-recent = Abrir PDF…
 preview-contents = Índice
 preview-pages = Páginas
 preview-sidebar = Mostrar u ocultar la barra lateral
@@ -3675,6 +3673,7 @@ preview-previous-page = Página anterior
 preview-next-page = Página siguiente
 preview-find-count = { $index } de { $count }
 preview-match-count = { $index } de { $count }
+preview-find-incomplete = Búsqueda incompleta
 preview-no-matches = Sin coincidencias
 preview-no-text = Esta página es una imagen sin texto
 preview-page-text = Texto de la página
