@@ -624,7 +624,7 @@ fn with_args() -> Vec<(&'static str, &'static str, &'static str, &'static str)> 
         ),
         ("loginItem", "general-login-label", "platform", "macos"),
         ("pasteNeedsAccess", "general-paste-guide-why", "platform", "macos"),
-        ("formatRememberFor", "picker-native-remember-format", "app", VALUE),
+        ("formatRememberFor", "picker-why-make-default-for", "app", VALUE),
         ("formatHeld", "picker-format-held", "format", VALUE),
         ("shortcutCardTitle", "onboarding-card-title", "value", VALUE),
         ("shortcutCardTaken", "onboarding-card-taken", "value", VALUE),

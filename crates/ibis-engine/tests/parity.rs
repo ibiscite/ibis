@@ -797,3 +797,41 @@ fn windows_draws_every_settings_control_and_runs_every_action() {
         [""; 0]
     );
 }
+
+const WINDOWS_FORMATS: &str = include_str!("../../../native/windows/IbisPicker/PickerWindow.Formats.cs");
+const GNOME_FORMATS: &str = include_str!("../../../native/linux/src/format.rs");
+const MAC_FORMATS: &str = include_str!("../../../native/macos/Sources/IbisNative/Picker/PickerFormatMenu.swift");
+
+#[test]
+fn pending_format_previews_do_not_report_failure() {
+    let reset = shell_method(GNOME_FORMATS, "fn reset_preview(");
+    assert!(reset.contains("picker-native-format-preview\""));
+    let clear = shell_method(WINDOWS_FORMATS, "void ClearFormatPreview(");
+    assert!(clear.contains("Visibility.Collapsed"));
+    let preview = shell_method(MAC_FORMATS, "private var preview: some View");
+    let (pending, _) = preview.split_once(".formatPreviewUnavailable").unwrap();
+    assert!(pending.contains("mode.previewPending") && pending.contains("ProgressView()"));
+}
+
+#[test]
+fn sample_footnote_precedes_the_bibliography() {
+    let mac = include_str!("../../../native/macos/Sources/IbisNative/Picker/PickerSamplePage.swift");
+    for (page, note, entry) in [
+        (
+            shell_method(mac, "private var page: some View"),
+            "footnote(mark)",
+            "Text(heading)",
+        ),
+        (
+            WINDOWS_FORMATS,
+            "page.Children.Add(separator)",
+            "page.Children.Add(heading)",
+        ),
+        (GNOME_FORMATS, "sheet.append(&note)", "sheet.append(&entry_heading)"),
+    ] {
+        assert!(
+            page.find(note).unwrap() < page.find(entry).unwrap(),
+            "{note} should come before {entry}"
+        );
+    }
+}
