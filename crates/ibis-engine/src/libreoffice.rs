@@ -7,10 +7,7 @@
 //! window by handing LibreOffice's own command line a script URL, which a
 //! running LibreOffice runs in place. The citation waits in a file only this
 //! person can read, which the add-on's `insert` takes once.
-use ibis_core::contract::{
-    ErrorCode,
-    picker::{DestinationSend, PickerWordCitation},
-};
+use ibis_core::contract::{ErrorCode, picker::PickerWordCitation};
 use ibis_os::atomic_file::{AtomicFile, create_private};
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
@@ -797,6 +794,36 @@ pub(crate) fn warm() {
     }
 }
 
+/// A claim alone is never proof of a write. Keep the claim file in place
+/// even after the result is read, so a late process cannot claim it again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Refusal {
+    Damaged(String),
+    Changed,
+    Failed,
+}
+
+impl Refusal {
+    pub fn sentence(&self, language: Option<ibis_core::contract::Language>) -> String {
+        match self {
+            Self::Damaged(message) => message.clone(),
+            Self::Changed => crate::catalogue::say(language, "picker-word-refused", &[("reason", "changed")]),
+            Self::Failed => crate::catalogue::say(language, "libreoffice-addon-failed", &[]),
+        }
+    }
+}
+
+pub type Answer = crate::picker::DocumentEnd<Refusal>;
+
+/// Only the process that took the request may leave an answer in its place.
+pub fn answer(token: &str, result: Answer) {
+    if let Some(handoff) = requests().and_then(|folder| Handoff::new(&folder, token))
+        && handoff.is_taken()
+    {
+        let _ = leave(&handoff.request, &result);
+    }
+}
+
 /// Send a citation into Writer and wait until `until` for Writer to take it.
 /// Writer having taken it does not prove the insertion. Only a citation that was
 /// never sent, or that Ibis took back, allows a normal paste.
@@ -807,7 +834,7 @@ pub fn cite(
     corrected: Option<&Corrected>,
     pressed: Instant,
     until: Instant,
-) -> Option<DestinationSend> {
+) -> Option<Answer> {
     let program = program()?;
     if !ready() {
         return None;
@@ -828,7 +855,7 @@ fn send(
     (citation, corrected): (&PickerWordCitation, Option<&Corrected>),
     until: Instant,
     ask: impl FnOnce(&str) -> bool,
-) -> Option<DestinationSend> {
+) -> Option<Answer> {
     let token = crate::library::identity::random_id().ok()?;
     let handoff = Handoff::new(folder, &token)?;
     sweep(folder);
@@ -855,7 +882,16 @@ fn send(
         let _ = std::fs::remove_file(&handoff.request);
         return None;
     }
-    Some(DestinationSend::Unconfirmed)
+    // The request was removed on claim. Its replacement is a final answer.
+    // An interrupted command might already have written, so never retry it.
+    while let Some(left) = until.checked_duration_since(Instant::now()) {
+        if let Ok(result) = read::<Answer>(&handoff.request) {
+            let _ = std::fs::remove_file(&handoff.request);
+            return Some(result);
+        }
+        std::thread::sleep(left.min(Duration::from_millis(15)));
+    }
+    Some(Answer::Unknown)
 }
 
 /// Hands `arguments` to LibreOffice's command line, which passes them to the
@@ -993,14 +1029,28 @@ mod tests {
         let started = Instant::now();
         let sent = send(folder.path(), (&invented(), None), within(4_500), |token| {
             taken = Some((token.to_owned(), take_from(folder.path(), token)));
+            let handoff = Handoff::new(folder.path(), token).unwrap();
+            leave(&handoff.request, &Answer::Arrived).unwrap();
             true
         });
-        assert_eq!(sent, Some(DestinationSend::Unconfirmed));
+        assert_eq!(sent, Some(Answer::Arrived));
         // Ibis goes on as soon as Writer has it.
         assert!(started.elapsed() < Duration::from_secs(4));
         let (token, citation) = taken.unwrap();
         assert_eq!(citation, Some((invented(), None)));
         assert_eq!(take_from(folder.path(), &token), None);
+    }
+
+    #[test]
+    fn writer_returns_a_damaged_citation_instead_of_permission_to_paste() {
+        let folder = tempfile::tempdir().unwrap();
+        let refusal = Answer::Refused(Refusal::Damaged("(Vale, 2024)".into()));
+        let sent = send(folder.path(), (&invented(), None), within(1000), |token| {
+            take_from(folder.path(), token).unwrap();
+            leave(&Handoff::new(folder.path(), token).unwrap().request, &refusal).unwrap();
+            true
+        });
+        assert_eq!(sent, Some(refusal));
     }
 
     #[test]
@@ -1020,10 +1070,10 @@ mod tests {
     fn writer_that_took_a_citation_and_never_answered_is_not_followed_by_a_paste() {
         let folder = tempfile::tempdir().unwrap();
         // Writer has it and stops before it reads it: Ibis can't know more.
-        let sent = send(folder.path(), (&invented(), None), within(4_500), |token| {
+        let sent = send(folder.path(), (&invented(), None), within(100), |token| {
             Handoff::new(folder.path(), token).unwrap().take() == Taking::Mine
         });
-        assert_eq!(sent, Some(DestinationSend::Unconfirmed));
+        assert_eq!(sent, Some(Answer::Unknown));
     }
 
     #[test]

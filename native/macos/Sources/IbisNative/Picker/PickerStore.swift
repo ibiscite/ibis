@@ -1678,6 +1678,7 @@ final class PickerStore: ObservableObject {
         }
         Task { [self] in
             var reopen = false
+            var retry = false
             defer {
                 waiting?.cancel()
                 // A copy, or a paste refused before it began, never took it.
@@ -1722,14 +1723,17 @@ final class PickerStore: ObservableObject {
                 // The citation may be in the document. The person looks there, and Return can't send it again.
                 if case .unknown(.noAnswer) = result.effect { panel?.dismiss(forDelivery: true) }
                 if case .writeFailed = result.effect {
-                    failure = .words(result.text)
                     if result.fix == .allowAutomation, !Self.showedAutomation {
                         Self.showedAutomation = true
                         Self.openPrivacy("Privacy_Automation")
                     }
-                    if result.sayOutside, panel?.pickerIsOpen == false { didReceiveDelivery?(result.text, result.effect) }
-                    // The engine drops a preview whose write failed: fetch a new ticket for the next Return.
-                    await refreshState(attempt)
+                    reopen = false
+                    if panel?.pickerIsOpen == false {
+                        retry = wordDestination?.active != nil
+                        if !retry { didReceiveDelivery?(result.text, result.effect) }
+                    } else {
+                        await refreshState(attempt)
+                    }
                 } else {
                     let willReopen = reopen && panel?.pickerIsOpen == false
                     if !willReopen && result.show {
@@ -1754,7 +1758,11 @@ final class PickerStore: ObservableObject {
             } catch {
                 guard delivery == attempt else { return }
                 // The engine's own notice says so and offers to try again.
-                if (error as? EngineClient.Rejected)?.data.reason != .notTaken { failure = .operation(error) }
+                if let refusal = error as? EngineClient.Rejected, refusal.data.reason == .notTaken {
+                    if panel?.pickerIsOpen == false { didReceiveDelivery?(refusal.data.text, .writeFailed) }
+                } else {
+                    failure = .operation(error)
+                }
                 await refreshState(attempt)
             }
             if delivery == attempt {
@@ -1765,14 +1773,14 @@ final class PickerStore: ObservableObject {
                 if pasteDecision != footer {
                     send(.presentation(presentation: presentation()))
                 }
-                if reopen, panel?.pickerIsOpen == false {
+                if reopen || retry, panel?.pickerIsOpen == false {
                     openDocument = document
                     open(PickerOpenRequest(app: opening.app, appRun: opening.appRun, editor: nil,
                                            file: opening.file, historyDocument: opening.historyDocument,
                                            identity: opening.identity, language: opening.language,
                                            presentation: initialPresentation(), reload: nil, resume: true,
                                            rowsFirst: opening.rowsFirst, site: opening.site, summoned: false))
-                    panel?.show(takeFocus: false)
+                    panel?.show(takeFocus: retry)
                 }
             }
         }

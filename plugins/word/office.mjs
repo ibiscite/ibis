@@ -390,7 +390,7 @@ async function writeAll(context, found, snapshot, answer, replacements, beginWri
   beginWrite?.();
   await untracked(context, found.tracking,
     (track) => writeEdits(context, found, answer, byId, newById, decided, track));
-  return { written: answer.edits.length, kept: answer.kept, ...(tracked ? { tracked } : {}) };
+  return { written: answer.edits.length, kept: answer.kept, ...(answer.warning ? { warning: answer.warning } : {}), ...(tracked ? { tracked } : {}) };
 }
 
 async function writeEdits(context, found, answer, byId, newById, decided, track) {

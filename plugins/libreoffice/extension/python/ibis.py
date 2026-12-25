@@ -282,6 +282,8 @@ def edit(command, *args):
     new = command == "insert" and not (done or {}).get("corrected")
     if failed:
         say(WORDS.get(failed, WORDS["failed"]))
+    elif done.get("warning"):
+        say(done["warning"])
     elif done.get("outdated"):
         say(WORDS["library-kept"])
     elif done.get("unresolved"):

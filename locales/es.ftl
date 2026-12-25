@@ -1264,7 +1264,6 @@ picker-delivery-uncertain =
        *[partial-input] Ibis no pudo enviar el comando Pegar por completo. { picker-delivery-check }
     }
 picker-delivery-sent-copy-failed = Cita insertada en la aplicación. Ibis no pudo copiarla.
-picker-delivery-app-unconfirmed = Cita enviada. { picker-delivery-check }
 picker-delivery-app-unconfirmed-copy-failed = Cita enviada. Revisa el documento. Ibis no pudo copiar la cita.
 picker-delivery-app-unconfirmed-generic = Cita enviada. Revisa el documento antes de volver a intentarlo.
 picker-delivery-app-confirmed-generic = Cita insertada en la aplicación.
@@ -1279,6 +1278,10 @@ picker-delivery-waiting = Esperando a { $app }…
 picker-word-insert-editable = Insertar cita editable
 picker-word-inserted = Se insertó una cita editable en Word.
 picker-word-insert-failed = No se insertó. Word no pudo añadir la cita. Sigue en el selector.
+picker-damaged-kept = No se pudo leer la cita { $position } «{ $text }» y quedó intacta — revísala antes de actualizar.
+picker-insert-unknown = Ibis no pudo confirmar la inserción — revisa el documento antes de volver a intentarlo.
+picker-writer-damaged = Ibis no pudo leer la cita { $position } «{ $text }» — corrígela en Writer y vuelve a intentarlo.
+picker-damaged-citation = Ibis no pudo leer la cita { $position } «{ $text }» — corrígela con Sustituir en el panel de Word y vuelve a intentarlo.
 picker-word-refused =
     { $reason ->
         [automation] No se insertó. macOS aún no permite que Ibis controle Word. En Privacidad y seguridad › Automatización, activa Microsoft Word en la sección de Ibis.
@@ -2887,10 +2890,6 @@ picker-native-repeat-reference = Volver a citar esta referencia
 picker-reference-already-added = Esta obra ya está en la cita. Elige «{ picker-native-repeat-reference }» para añadirla de nuevo.
 picker-native-paste-reference-bibtex = Pegar BibTeX de las referencias citadas
 picker-native-copy-reference-bibtex = Copiar BibTeX de las referencias citadas
-picker-delivery-sent-to-app = { $named ->
-    [yes] Cita insertada en { $app }.
-   *[no] Cita insertada en la aplicación.
-}
 picker-suggestion-zotero-selection = { $count ->
     [one] 1 referencia seleccionada en Zotero
     [many] { $count } referencias seleccionadas en Zotero
