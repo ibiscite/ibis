@@ -14,7 +14,10 @@ use crate::{Defaults, Failure};
 use clap::{Arg, ArgMatches, Command};
 use ibis_core::contract::{EngineError, ErrorCode, ExitCode};
 use ibis_engine::libreoffice::{State, Status, status};
-use ibis_engine::{CitationPlace, Engine, FieldsApp, MoveStep, WordInsertion, citation_spaces, libreoffice, protocol};
+use ibis_engine::{
+    Cancellation, CitationPlace, DocumentOptions, Engine, FieldsApp, MoveStep, WordInsertion, citation_spaces,
+    libreoffice, protocol,
+};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -74,6 +77,7 @@ pub(super) fn run(
                 input,
                 output: &output,
                 placed: None,
+                shown: None,
                 corrects: false,
             };
             let answer = change(engine, matches, defaults, name, params, &mut writer);
@@ -118,8 +122,15 @@ fn change(
     params: &ArgMatches,
     writer: &mut Writer<impl BufRead, impl Write>,
 ) -> Result<document::Outcome, Problem> {
-    let libraries = Libraries::new(engine, matches, defaults);
     let output = writer.output;
+    // Nobody to hear it is no reason to stop.
+    let mut moved = |done, total| {
+        let _ = protocol::write_frame(&mut *output.borrow_mut(), &json!({ "moved": [done, total] }));
+    };
+    if name == "restyle" {
+        return writer.restyle(engine, &mut moved);
+    }
+    let libraries = Libraries::new(engine, matches, defaults);
     let mut fields = |request: &ibis_engine::FieldsRequest| {
         let mut request = request.clone();
         if name == "restore" {
@@ -127,10 +138,6 @@ fn change(
                 field.set = field.corrected().then_some(ibis_engine::FieldSet::Restore);
             }
         }
-        // Nobody to hear it is no reason to stop.
-        let mut moved = |done, total| {
-            let _ = protocol::write_frame(&mut *output.borrow_mut(), &json!({ "moved": [done, total] }));
-        };
         libraries.fields(&request, &mut moved).map_err(|_| Problem::Engine)
     };
     let mut style = None;
@@ -168,22 +175,6 @@ fn change(
             style = Some("apa".to_owned());
             Edit::Bibliography
         }
-        "restyle" => {
-            let choices = document_styles();
-            // The list starts on the document's own style, so Apply alone changes nothing.
-            let snapshot = writer.read()?;
-            let codes = snapshot.fields.iter().map(|field| field.code.as_str());
-            let current = ibis_engine::Field::document_style(FieldsApp::Libreoffice, snapshot.prefs.as_deref(), codes)
-                .map(|current| choices.iter().position(|(_, style)| *style == current));
-            let index = writer.choose(
-                "step-restyle",
-                "style",
-                choices.iter().map(|(name, _)| name.as_str()).collect(),
-                current.unwrap_or(Some(0)),
-            )?;
-            style = Some(choices[index].1.clone());
-            Edit::Refresh
-        }
         "change" => return writer.hand_over(),
         "entries" => {
             let snapshot = writer.read()?;
@@ -194,10 +185,7 @@ fn change(
             if changes.is_empty() {
                 return Err(Problem::Refused("cancelled".into()));
             }
-            // The entries were shown for the document as it was then.
-            if writer.read()? != snapshot {
-                return Err(Problem::Changed);
-            }
+            writer.shown = Some(snapshot);
             Edit::Revise(list, ibis_engine::FieldSet::EditBibliography(changes))
         }
         "to-word" => return document::carry(writer, FieldsApp::Word),
@@ -210,7 +198,7 @@ fn change(
         FieldsApp::Libreoffice,
         command,
         style.as_deref(),
-        name == "restyle",
+        false,
         &mut fields,
     )
 }
@@ -243,27 +231,88 @@ struct Writer<'a, R, W> {
     output: &'a RefCell<W>,
     /// The empty field placed for this command, where the cursor goes after.
     placed: Option<String>,
+    /// The next edit must start from the document the dialog showed.
+    shown: Option<Snapshot>,
     /// The picker changed a citation that was already there.
     corrects: bool,
 }
 
+#[derive(serde::Serialize, serde::Deserialize, PartialEq)]
+struct Selection {
+    style: usize,
+    language: usize,
+    include_url: bool,
+    journal_abbreviations: bool,
+}
+
+/// A document can name a style or language outside the list.
+fn selected(choices: &mut Vec<(String, String)>, current: &str) -> usize {
+    choices.iter().position(|(_, id)| id == current).unwrap_or_else(|| {
+        choices.push((current.to_owned(), current.to_owned()));
+        choices.len() - 1
+    })
+}
+
 impl<R: BufRead, W: Write> Writer<'_, R, W> {
-    /// `title` and `caption` name the add-on's words; `selected` is what the list starts on.
-    fn choose(
-        &mut self,
-        title: &str,
-        caption: &str,
-        entries: Vec<&str>,
-        selected: Option<usize>,
-    ) -> Result<usize, Problem> {
-        let index = self.ask(json!({
-            "action":"dialog", "title":title, "caption":caption, "entries":entries, "selected":selected,
+    fn restyle(&mut self, engine: &Engine, moved: &mut dyn FnMut(u32, u32)) -> Result<document::Outcome, Problem> {
+        let app = FieldsApp::Libreoffice;
+        let snapshot = self.read()?;
+        let codes = snapshot.fields.iter().map(|field| field.code.as_str());
+        let current = ibis_engine::Field::document_preferences(app, snapshot.prefs.as_deref(), codes);
+        let mut styles = document_styles();
+        let mut languages: Vec<_> = engine
+            .styles(&ibis_engine::request::StylesRequest::default())
+            .map_err(|_| Problem::Engine)?
+            .locales
+            .into_iter()
+            .map(|locale| (locale.english, locale.tag))
+            .collect();
+        languages.sort();
+        languages.insert(0, (String::new(), String::new()));
+        // Without preferences yet, the choices shown are new ones too.
+        let new = current.is_none();
+        let (style, locale, options) = current.unwrap_or_default();
+        let shown = Selection {
+            style: if style.is_empty() {
+                0
+            } else {
+                selected(&mut styles, &style)
+            },
+            language: selected(&mut languages, locale.as_deref().unwrap_or_default()),
+            include_url: options.include_url,
+            journal_abbreviations: options.journal_abbreviations,
+        };
+        let answer = self.ask(json!({
+            "action":"dialog", "selected":shown,
+            "styles":styles.iter().map(|(name, _)| name).collect::<Vec<_>>(),
+            "languages":languages.iter().map(|(name, _)| name).collect::<Vec<_>>(),
         }))?;
-        index
-            .as_u64()
-            .and_then(|n| usize::try_from(n).ok())
-            .filter(|n| *n < entries.len())
-            .ok_or(Problem::Word(None))
+        let chosen: Selection = serde_json::from_value(answer).map_err(|_| Problem::Word(None))?;
+        if chosen == shown && !new {
+            return Ok(document::Outcome::nothing());
+        }
+        let (_, style) = styles.get(chosen.style).ok_or(Problem::Word(None))?;
+        let (_, language) = languages.get(chosen.language).ok_or(Problem::Word(None))?;
+        let options = DocumentOptions {
+            include_url: chosen.include_url,
+            journal_abbreviations: chosen.journal_abbreviations,
+        };
+        // Wait until Apply to turn fields pasted from Word into Writer marks.
+        let pasted = snapshot
+            .fields
+            .iter()
+            .any(|field| field.code.trim_start().starts_with("ADDIN "));
+        self.shown = Some(snapshot);
+        if pasted {
+            document::carry(self, app)?;
+        }
+        document::run_in(self, app, Edit::Refresh, Some(style), true, &mut |request| {
+            let mut request = request.clone();
+            request.locale = (chosen.language != shown.language).then(|| language.clone());
+            engine
+                .document_fields_with_options(&request, Some(options), &Cancellation::default(), moved)
+                .map_err(|_| Problem::Engine)
+        })
     }
 
     /// Leaves the citation at the cursor for the picker, which the add-on opens next.
@@ -316,7 +365,11 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
         let pieces = serde_json::from_value(read["properties"].take()).map_err(|_| Problem::Word(None))?;
         let fields = serde_json::from_value(read["fields"].take()).map_err(|_| Problem::Word(None))?;
         let name = read["document"].as_str().unwrap_or("writer").to_owned();
-        Ok(Snapshot::new(name, pieces, fields))
+        let snapshot = Snapshot::new(name, pieces, fields);
+        if self.shown.take().is_some_and(|shown| shown != snapshot) {
+            return Err(Problem::Changed);
+        }
+        Ok(snapshot)
     }
 
     fn placeholder(&mut self, insert: WordInsertion) -> Result<String, Problem> {
@@ -421,6 +474,15 @@ fn document_styles() -> Vec<(String, String)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_document_can_keep_a_choice_outside_the_list() {
+        let mut choices = vec![("Style’s language".into(), String::new())];
+        assert_eq!(super::selected(&mut choices, ""), 0);
+        assert_eq!(super::selected(&mut choices, "de"), 1);
+        assert_eq!(super::selected(&mut choices, "de"), 1);
+        assert_eq!(choices[1].1, "de");
+    }
+
     #[test]
     fn a_document_can_take_author_date_numbered_and_note_styles() {
         let styles = super::document_styles();

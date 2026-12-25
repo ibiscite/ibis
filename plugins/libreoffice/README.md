@@ -37,9 +37,12 @@ In Writer:
 - **Ibis › Refresh from Current Library** first reads the library Ibis uses,
   such as Zotero, and brings its corrections into the document. A reference it
   no longer holds keeps the details in the document.
-- **Ibis › Restyle Document** changes the style and moves citations into or
-  out of notes. A note that says anything else keeps its
-  citations and its text.
+- **Ibis › Restyle Document** lets you choose the citation style and language
+  for this document. Choose **Style’s language** to use the style’s own language.
+  You can include URLs for articles with page numbers and use MEDLINE journal
+  abbreviations. **Apply** updates the citations and bibliography together.
+  One Undo brings back the text and settings. Changing styles can move citations
+  into or out of notes. A note that says anything else keeps its citations and text.
 - Citations also work in table cells, frames such as a caption's, and headers.
   A caption, frame or header can't hold a note, so a notes style writes them in
   place there. To cite in a header, copy a citation there from the text.

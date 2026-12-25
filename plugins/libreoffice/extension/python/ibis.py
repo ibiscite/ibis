@@ -99,21 +99,29 @@ class Dialog:
             self.window.dispose()
 
 
-def dialog(title, entries, caption, selected=None):
-    shown = Dialog(title, 240, 76)
-    shown.add("label", "FixedText", 8, 7, 224, Label=WORDS[caption])
-    shown.add("value", "ListBox", 8, 23, 224, Dropdown=True, StringItemList=tuple(entries))
+def dialog(styles, languages, selected):
+    shown = Dialog("step-restyle", 300, 148)
+    languages[0] = WORDS["style-language"]
+    for y, name, entries in ((7, "style", styles), (42, "language", languages)):
+        shown.add(name + "-label", "FixedText", 8, y, 284, Label=WORDS[name])
+        shown.add(name, "ListBox", 8, y + 14, 284, Dropdown=True, StringItemList=tuple(entries))
+    checks = ("include_url", "journal_abbreviations")
+    for index, name in enumerate(checks):
+        shown.add(name, "CheckBox", 8, 77 + index * 21, 284, 20,
+                  Label=WORDS[name], MultiLine=True, State=int(selected[name]))
 
     def prepare():
-        value = shown.control("value")
-        if selected is not None:
-            value.selectItemPos(selected, True)
-        value.setFocus()
+        for name in ("style", "language"):
+            shown.control(name).selectItemPos(selected[name], True)
+        shown.control("style").setFocus()
 
-    chosen = shown.run(prepare, lambda: shown.control("value").getSelectedItemPos())
-    if chosen < 0:
-        raise WriterError("cancelled")
-    return chosen
+    def answer():
+        choices = {name: shown.control(name).getSelectedItemPos() for name in ("style", "language")}
+        if -1 in choices.values():
+            raise WriterError("cancelled")
+        return {**choices, **{name: bool(shown.control(name).getState()) for name in checks}}
+
+    return shown.run(prepare, answer)
 
 
 class Wording:
@@ -249,7 +257,8 @@ def edit(command, *args):
         with writer.still():
             survey = writer.look_over()
         # Text pasted from a Word file brings Word's fields with it.
-        pasted = from_word(document, survey.word)
+        # Restyle waits for Apply before it converts pasted fields.
+        pasted = command != "restyle" and from_word(document, survey.word)
         answer = lambda: run(  # noqa: E731
             writer, command, *args, title=title, moved=moved, dialog=dialog, entries=entries_dialog,
             confirm_zotero=lambda: ask(WORDS["adopt-zotero"]))

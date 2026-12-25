@@ -77,15 +77,13 @@ class WriterLiveTest(unittest.TestCase):
         cls.serial = 0
 
     def setUp(self):
-        self.said, self.answer, self.yes = [], None, False
+        self.said, self.yes = [], False
 
         def message_box(_context, _document, text, question=False):
             self.said.append(text)
             return self.menu.YES if question and self.yes else None
 
         self.menu.message_box = self.files.message_box = message_box
-        self.menu.dialog = lambda title, entries, **_: (
-            next(index for index, name in enumerate(entries) if name == self.answer))
         self.open("private:factory/swriter")
 
     def tearDown(self):
@@ -146,9 +144,18 @@ class WriterLiveTest(unittest.TestCase):
             self.fail(raised)
         return list(self.said)
 
-    def restyle(self, style):
-        self.answer = style
-        return self.command("restyle")
+    def restyle(self, style=None, language=None, **checks):
+        def window(styles, languages, selected):
+            self.preferences = {**selected, "style": styles[selected["style"]],
+                                "language": languages[selected["language"]]}
+            if style is not None:
+                selected["style"] = styles.index(style)
+            if language is not None:
+                selected["language"] = languages.index(language)
+            return {**selected, **checks}
+
+        with patch.object(self.menu, "dialog", window):
+            return self.command("restyle")
 
     def dispatch(self, command, **options):
         self.context.ServiceManager.createInstanceWithContext(
@@ -399,18 +406,89 @@ class WriterLiveTest(unittest.TestCase):
         self.files.saved(self.context, self.document)
         self.assertEqual(self.said, [self.words["format-plain"]])
 
+    def test_citation_language_changes_the_paper_and_one_undo_brings_it_back(self):
+        book = json.loads(VALE["item_data"])
+        del book["issued"]
+        self.type("Claim.")
+        self.cite({**VALE, "item_data": json.dumps(book)})
+        self.command("add_bibliography")
+        self.assertIn("n.d.", self.mark().getString())
+        self.assertIn("n.d.", self.listed())
+        before = self.writer.Writer(self.document).read()
+        self.assertEqual(self.restyle(language="German (Germany)"), [])
+        self.assertEqual(self.preferences, {"style": "APA", "language": "",
+                                            "include_url": False, "journal_abbreviations": False})
+        for text in (self.mark().getString(), self.listed()):
+            self.assertIn("o. J.", " ".join(text.split()))
+        self.assertEqual(self.restyle(), [])
+        self.assertEqual(self.preferences["language"], "German (Germany)")
+        self.document.getUndoManager().undo()
+        self.assertEqual(self.writer.Writer(self.document).read(), before)
+
+    def test_journal_choices_change_the_list_and_keep_zoteros_other_preferences(self):
+        article = {**json.loads(FEN["item_data"]), "type": "article-journal", "page": "1-9",
+                   "container-title": "Journal of Imaginary Weather", "container-title-short": "J Imag Weather",
+                   "URL": "https://example.org/clouds"}
+        self.type("Claim.")
+        self.cite({**FEN, "item_data": json.dumps(article)})
+        self.command("add_bibliography")
+        writer = self.writer.Writer(self.document)
+        other = """<pref value='A &amp; B'  name="unfamiliar"></pref>"""
+
+        def prefs():
+            return "".join(value for _, value in self.writer.read_prefs(writer.properties))
+
+        xml = prefs().replace("</prefs>", other + "</prefs>")
+        self.writer.set_prefs(writer.properties, [["ZOTERO_PREF_1", xml]])
+        self.assertNotIn(article["URL"], self.listed())
+        self.assertEqual(self.restyle(include_url=True), [])
+        self.assertIn(article["URL"], self.listed())
+        self.assertIn(article["container-title"], self.listed())
+        self.assertEqual(self.restyle(journal_abbreviations=True), [])
+        self.assertTrue(self.preferences["include_url"])
+        self.assertFalse(self.preferences["journal_abbreviations"])
+        self.assertIn(article["container-title-short"], self.listed())
+        self.assertNotIn(article["container-title"], self.listed())
+        self.assertIn(article["URL"], self.listed())
+        self.assertIn(other, prefs())
+        self.assertEqual(self.restyle(include_url=False, journal_abbreviations=False), [])
+        self.assertTrue(self.preferences["journal_abbreviations"])
+        self.assertEqual(prefs(), xml)
+
+    def test_unchanged_apply_and_cancel_leave_even_pasted_fields_alone(self):
+        self.paste_from_word()
+        self.document.setModified(False)
+        undo = self.document.getUndoManager()
+        before = self.writer.Writer(self.document).read(), undo.getAllUndoActionTitles()
+        self.assertEqual(self.restyle(), [])
+        with patch.object(self.menu, "dialog", side_effect=self.writer.WriterError("cancelled")):
+            self.assertEqual(self.command("restyle"), [])
+        self.assertEqual((self.writer.Writer(self.document).read(), undo.getAllUndoActionTitles()), before)
+        self.assertFalse(self.document.isModified())
+
+    def test_preferences_apply_only_to_the_paper_the_dialog_showed(self):
+        self.type("Claim.")
+        self.cite(VALE)
+
+        def meanwhile(selected, **_):
+            self.mark().setString("")
+            return {**selected, "include_url": True}
+
+        with patch.object(self.menu, "dialog", meanwhile):
+            self.assertEqual(self.command("restyle"), [self.words["field-changed"]])
+
     def test_the_time_a_person_takes_in_a_dialog_is_not_counted(self):
         self.type("Claim.")
         self.cite(VALE)
 
-        def comparing_the_styles(entries, **_):
+        def comparing_the_styles(styles, selected, **_):
             time.sleep(3)
-            return list(entries).index("MLA")
+            return {**selected, "style": styles.index("MLA")}
 
-        self.menu.dialog = comparing_the_styles
         deadline, self.session.DEADLINE = self.session.DEADLINE, 2
         self.addCleanup(setattr, self.session, "DEADLINE", deadline)
-        self.assertEqual(self.command("restyle"), [])
+        with patch.object(self.menu, "dialog", comparing_the_styles):
+            self.assertEqual(self.command("restyle"), [])
         self.assertEqual(self.mark().getString(), "(Vale)")
 
     def edit_entries(self, change):

@@ -357,6 +357,10 @@ fn extension() -> Vec<u8> {
         ("step-restyle", "picker-word-restyle"),
         ("adopt-zotero", "word-pane-adopt-zotero"),
         ("style", "word-pane-style"),
+        ("language", "word-pane-language"),
+        ("style-language", "word-pane-style-language"),
+        ("include_url", "word-pane-include-paginated-urls"),
+        ("journal_abbreviations", "word-pane-use-medline-abbreviations"),
         ("step-entries", "word-pane-edit-bibliography"),
         ("step-unlink", "word-pane-unlink"),
         ("unlink-title", "word-pane-unlink-title"),
@@ -443,7 +447,7 @@ fn extension() -> Vec<u8> {
 fn version() -> String {
     let version = ibis_core::VERSION;
     let release = version.find(['-', '+']).map_or(version, |end| &version[..end]);
-    format!("{release}.12")
+    format!("{release}.13")
 }
 
 /// LibreOffice's `soffice` here, if it is installed where its installers put it.
