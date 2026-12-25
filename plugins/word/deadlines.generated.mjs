@@ -8,6 +8,7 @@ export const deadlineMs = {
   "call": 20000,
   "check": 10000,
   "check-identifiers": 900000,
+  "choices": 10000,
   "cite": 10000,
   "clues": 10000,
   "dead-link-check": 900000,

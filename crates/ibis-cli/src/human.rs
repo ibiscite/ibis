@@ -226,6 +226,7 @@ fn summary_reply(
         | Reply::PdfIndex(_)
         | Reply::ImportPreflight(_)
         | Reply::IndexStatus(_)
+        | Reply::Choices(_)
         | Reply::OpenAccess(_)
         | Reply::Changes(_) => None,
     }

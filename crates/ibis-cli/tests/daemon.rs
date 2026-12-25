@@ -723,8 +723,8 @@ fn a_single_windows_sharing_violation_keeps_the_last_successful_library_check() 
 
 fn comparable(mut reply: Value) -> Value {
     if let Some(libraries) = reply.pointer_mut("/result/libraries").and_then(Value::as_array_mut) {
-        for library in libraries {
-            library.as_object_mut().unwrap().remove("updated_at_ms");
+        for library in libraries.iter_mut().filter_map(Value::as_object_mut) {
+            library.remove("updated_at_ms");
         }
     }
     if let Some(sources) = reply
