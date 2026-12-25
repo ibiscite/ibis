@@ -158,9 +158,9 @@ pub struct ExportName {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub suffix: Option<String>,
     #[serde(rename = "dropping-particle", skip_serializing_if = "Option::is_none")]
-    pub(crate) dropping: Option<String>,
+    pub dropping: Option<String>,
     #[serde(rename = "non-dropping-particle", skip_serializing_if = "Option::is_none")]
-    pub(crate) non_dropping: Option<String>,
+    pub non_dropping: Option<String>,
     #[serde(flatten)]
     other_parts: Map<String, Value>,
 }

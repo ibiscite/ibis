@@ -42,13 +42,24 @@ pub(super) fn doi_record(http: &Http, doi: &str, cancel: &Cancellation) -> Resul
         let next = location(&response, "location", &endpoint).ok_or_else(service)?;
         // Only one hop, to a registry other than the resolver itself.
         // Http checks the scheme, port, credentials and service again.
-        if !next
-            .host_str()
-            .is_some_and(|host| host != "doi.org" && SOURCE.hosts.contains(&host))
-        {
+        let host = next.host_str().ok_or_else(service)?;
+        if host == "doi.org" {
             return Err(service());
         }
         cancel.check()?;
+        if !SOURCE.hosts.contains(&host) {
+            // Never follow the redirect. Ask only about the original DOI.
+            if http.allows(OnlineService::Openalex) {
+                match lookup_openalex::by_doi(http, doi) {
+                    Err(error) if error.code == ErrorCode::NotFound => {}
+                    result => return result,
+                }
+            }
+            return Err(EngineError::because(
+                ErrorCode::SourceUnavailable,
+                ErrorReason::OnlineDoiRegistry,
+            ));
+        }
         metadata(http, &next, CSL)?
     } else {
         metadata_response(response)?

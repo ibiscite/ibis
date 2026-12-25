@@ -18,10 +18,10 @@ let publicDeadlines: [String: Int] = [
     "bib": 20000,
     "call": 20000,
     "check": 10000,
-    "check-identifiers": 10000,
+    "check-identifiers": 900000,
     "cite": 10000,
     "clues": 10000,
-    "dead-link-check": 10000,
+    "dead-link-check": 900000,
     "entry": 10000,
     "export-bib": 20000,
     "fields": 900000,
@@ -33,7 +33,7 @@ let publicDeadlines: [String: Int] = [
     "index-status": 10000,
     "libraries": 200000,
     "lookup": 10000,
-    "open-access": 10000,
+    "open-access": 900000,
     "outputs": 10000,
     "pack": 20000,
     "page-image": 20000,
@@ -43,12 +43,12 @@ let publicDeadlines: [String: Int] = [
     "read": 10000,
     "records": 10000,
     "reference-set": 20000,
-    "retraction-check": 10000,
+    "retraction-check": 900000,
     "schema": 10000,
     "search": 10000,
     "show": 10000,
     "styles": 10000,
-    "suggest-names": 10000,
+    "suggest-names": 900000,
     "trials": 10000,
     "undo": 20000,
     "verify": 60000,
@@ -1710,6 +1710,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case onlineActionsOff = "online-actions-off"
     case onlineService = "online-service"
     case onlineNotFound = "online-not-found"
+    case onlineDoiRegistry = "online-doi-registry"
     case onlineInput = "online-input"
     case onlinePdf = "online-pdf"
     case onlineZotero = "online-zotero"
@@ -2374,7 +2375,6 @@ struct HomeLibraryRow: Codable, Hashable, Sendable {
     let sources: [String]
     let title: String
     let toReview: HomeLibraryReview?
-    let toldApart: String
     let venue: String
     let year: String
 
@@ -2390,7 +2390,6 @@ struct HomeLibraryRow: Codable, Hashable, Sendable {
         case sources = "sources"
         case title = "title"
         case toReview = "to_review"
-        case toldApart = "told_apart"
         case venue = "venue"
         case year = "year"
     }
@@ -2908,7 +2907,6 @@ struct HomeWords: Codable, Hashable, Sendable {
     let packNumbered: String
     let packZip: String
     let pasteToAdd: String
-    let recopy: String
     let referenceInput: String
     let referencesFilename: String
     let refresh: String
@@ -2974,7 +2972,6 @@ struct HomeWords: Codable, Hashable, Sendable {
         case packNumbered = "pack_numbered"
         case packZip = "pack_zip"
         case pasteToAdd = "paste_to_add"
-        case recopy = "recopy"
         case referenceInput = "reference_input"
         case referencesFilename = "references_filename"
         case refresh = "refresh"
@@ -7034,9 +7031,7 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
     case aboutVersion
     case diagnostics
     case pauseAi
-    case onlineGrant
     case onlineServices
-    case editorGrant
     case clearHistory
     case clearSearchHistory
     case resetPickerKeys
@@ -7083,9 +7078,7 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
         case "about-version": self = .aboutVersion
         case "diagnostics": self = .diagnostics
         case "pause-ai": self = .pauseAi
-        case "online-grant": self = .onlineGrant
         case "online-services": self = .onlineServices
-        case "editor-grant": self = .editorGrant
         case "clear-history": self = .clearHistory
         case "clear-search-history": self = .clearSearchHistory
         case "reset-picker-keys": self = .resetPickerKeys
@@ -7165,12 +7158,8 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
             try container.encode("diagnostics", forKey: .kind)
         case .pauseAi:
             try container.encode("pause-ai", forKey: .kind)
-        case .onlineGrant:
-            try container.encode("online-grant", forKey: .kind)
         case .onlineServices:
             try container.encode("online-services", forKey: .kind)
-        case .editorGrant:
-            try container.encode("editor-grant", forKey: .kind)
         case .clearHistory:
             try container.encode("clear-history", forKey: .kind)
         case .clearSearchHistory:
@@ -7595,8 +7584,6 @@ struct SettingsResult: Codable, Hashable, Sendable {
 enum SettingsRowId: String, Codable, Hashable, Sendable {
     case shortcut = "shortcut"
     case generalShortcut = "general-shortcut"
-    case shortcutSettings = "shortcut-settings"
-    case aboutUpdates = "about-updates"
     case aboutDiagnostics = "about-diagnostics"
     case reloadLibrary = "reload-library"
     case libraryDetails = "library-details"
@@ -7616,8 +7603,6 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case pickerPlacement = "picker-placement"
     case shortcutPortal = "shortcut-portal"
     case aiPermission = "ai-permission"
-    case onlinePermission = "online-permission"
-    case editorPermission = "editor-permission"
     case resetPickerKeys = "reset-picker-keys"
     case importSettings = "import-settings"
     case exportSettings = "export-settings"
@@ -7675,7 +7660,6 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case resetSettings = "reset-settings"
     case repairIbis = "repair-ibis"
     case removeIbis = "remove-ibis"
-    case openPicker = "open-picker"
     case wordPane = "word-pane"
     case obsidianVaults = "obsidian-vaults"
     case editorEndpoint = "editor-endpoint"
@@ -8338,6 +8322,7 @@ enum WordInsertion: Codable, Hashable, Sendable {
     case written(changed: UInt64, edited: UInt64)
     case refused(reason: WordRefusal)
     case unconfirmed
+    case trackingOff
 
     private enum CodingKeys: String, CodingKey {
         case outcome = "outcome"
@@ -8352,6 +8337,7 @@ enum WordInsertion: Codable, Hashable, Sendable {
         case "written": self = .written(changed: try container.decode(UInt64.self, forKey: .changed), edited: try container.decode(UInt64.self, forKey: .edited))
         case "refused": self = .refused(reason: try container.decode(WordRefusal.self, forKey: .reason))
         case "unconfirmed": self = .unconfirmed
+        case "tracking-off": self = .trackingOff
         default: throw DecodingError.dataCorruptedError(forKey: .outcome, in: container, debugDescription: "Unknown WordInsertion")
         }
     }
@@ -8368,6 +8354,8 @@ enum WordInsertion: Codable, Hashable, Sendable {
             try container.encode(reason, forKey: .reason)
         case .unconfirmed:
             try container.encode("unconfirmed", forKey: .outcome)
+        case .trackingOff:
+            try container.encode("tracking-off", forKey: .outcome)
         }
     }
 }

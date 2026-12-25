@@ -527,7 +527,11 @@ impl<'a> Connection<'a> {
             ShellMethod::ProjectUndo => answer::<shell_methods::ProjectUndo>(params, |request| {
                 let store = crate::write::Proposals::beside(&self.settings);
                 let append = &request.append;
-                let result = crate::write::bib::undo(&store, &append.file, &append.token, &Cancellation::default());
+                let result = if self.owner().additions.offers(&append.token) {
+                    crate::write::bib::undo(&store, &append.file, &append.token, &Cancellation::default())
+                } else {
+                    Err(crate::write::WriteProblem::Changed.into())
+                };
                 let undone = result.is_ok();
                 if undone {
                     self.owner().additions.undone(&append.token);
