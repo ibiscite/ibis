@@ -891,7 +891,9 @@ public sealed partial class PickerWindow : Window
             if (delivered.Effect is DeliveryEffectWriteFailed && heldForWord && IsCurrent(source, input) &&
                 openingCapture is { Window: var original } && original != 0 && GetForegroundWindow() == original)
             {
-                ShowPopup(pressedIn: original);
+                ShowPopup(forceForeground: true, pressedIn: original);
+                if (GetForegroundWindow() != Handle)
+                    RaiseWithoutKeyboard();
                 return;
             }
             if (notificationArea?.Notify(delivered.Text) != true && delivered.Effect is DeliveryEffectWriteFailed &&
