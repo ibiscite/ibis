@@ -118,7 +118,8 @@ pub struct SourceWarning {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
     /// The entry's citation key, or its title when no key is available. Like
-    /// `key`, this is source text for the person's diagnostics, never MCP.
+    /// `key`, this is source text: a search answer never holds it, and the
+    /// library list gives it to an AI app as library text, with its marks.
     /// Display labels are bounded to 256 characters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entry: Option<String>,

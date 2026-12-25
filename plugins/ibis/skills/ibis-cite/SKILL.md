@@ -34,26 +34,27 @@ write is a record the user actually has.
   spelling was corrected. Offer those as suggestions and ask before citing them.
 - `complete: false` means more references match than you received. Use more
   distinctive words before saying which one is meant.
-- `library_notes` says results may be missing or out of date. Tell the user.
+- `library_notes` says what is wrong with the library behind an answer. Tell the user.
 - When a result lists `notices`, `losses` or `warnings`, tell the user what needs
   checking. A `losses` entry for a locator means the page is not in the citation.
+
 ## Adding a reference
 
 - Search first. Call `add_reference` for a new reference only when the user
   wants it added. Pass a DOI, arXiv ID, ISBN or PubMed ID when available.
-  Use `additions` to find a target library ID if there are several.
+  If several libraries have `can_add` in `libraries`, ask which one and pass its `id`.
 - Supply CSL-JSON `fields` when you have bibliographic metadata. Send no
   notes, file paths or record IDs.
 - Every addition needs the user's confirmation in Ibis, including catalogue
   matches and project appends. Report `pending` as awaiting review. After
   approval, use `search` to get the new reference's `ref` before citing it.
-- Use `project_append` with a `ref` and the name of a saved project that
-  allows additions to its bibliography. Ask the user to make any changes
+- Use `project_append` with a `ref` and one of the `projects` that `libraries`
+  names. `additions` says what became of what you asked to add. Ask the user to make any changes
   to existing items in their reference manager.
 
 ## The tools
 
-Use these four tools from the `ibis` MCP server, in this order:
+To cite, use these tools from the `ibis` MCP server, in this order:
 
 1. `search` with a few distinctive words: an author surname, title words, a year or a
    key. Each hit has a `ref`, which you pass on exactly as it is. Results are short;
@@ -74,6 +75,19 @@ Use these four tools from the `ibis` MCP server, in this order:
 ```json
 {"items": [{"ref": "vale2024lanterns#6aa5054b", "locator": "p. 12", "prefix": "see"}], "style": "apa"}
 ```
+
+For everything around a citation:
+
+- `check` reads a manuscript, as `path` or as `text` with its `kind`, and lists each
+  key the library lacks, with its line. `bib_check` does the same for a `.bib` file.
+- `verify` takes a pasted reference list, your own included, and says which entries
+  exist: in the library, or `online` when the user allows it. Run it on any reference
+  you did not get from `search`. "Not found" is not proof that a work is invented.
+- `libraries` lists what is open and what is wrong in it, entry by entry. Call it when
+  a search misses something the user expects to be there.
+- `lookup` finds a work online from an identifier, link or title, and
+  `retraction_check` and `open_access` check one. They are listed only while the user
+  allows online actions.
 
 ## Finding the page to cite
 

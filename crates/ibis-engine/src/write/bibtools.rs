@@ -1250,6 +1250,42 @@ mod tests {
         ] {
             std::fs::write(dir.path().join(name), bytes).unwrap_or_else(|error| panic!("{error}"));
         }
+        // One reference names a shared file from the library's folder, the other in full.
+        let full = std::fs::read_to_string(&path).unwrap().replacen(
+            "file = {papers/shared.pdf}",
+            &format!(
+                "file = {{{}}}",
+                papers.join("shared.pdf").display().to_string().replace('\\', "/")
+            ),
+            1,
+        );
+        let second = |written: &str| {
+            let (first, last) = LINKED.rsplit_once("file = {papers/shared.pdf}").unwrap();
+            format!("{first}{written}{last}")
+        };
+        let bibdesk = "bdsk-file-1 = {YnBsaXN0MDDRAQJccmVsYXRpdmVQYXRoXxARcGFwZXJzL3NoYXJlZC5wZGYICxgAAAAAAAABAQAAAAAAAAADAAAAAAAAAAAAAAAAAAAALA==}";
+        let many = format!("file = {{{}papers/shared.pdf}}", "none.pdf;".repeat(256));
+        let parts = "file = \"papers/\" # \"shared.pdf\"";
+        for (name, text, renamed) in [
+            ("full.bib", full, 1),
+            ("dotted.bib", second("file = {./papers/shared.pdf}"), 1),
+            ("bibdesk.bib", second(bibdesk), 1),
+            // Which files it names can't all be told, so none is renamed.
+            ("many.bib", second(&many), 0),
+            ("parts.bib", second(parts), 0),
+        ] {
+            let path = path.with_file_name(name);
+            std::fs::write(&path, &text).unwrap();
+            let named: Vec<_> = files::plan(&path, &text).1.into_iter().map(|file| file.key).collect();
+            assert_eq!(named, ["lee2026"][..renamed], "{name}");
+        }
+        #[cfg(unix)]
+        {
+            std::fs::create_dir(papers.join("sub")).unwrap();
+            std::os::unix::fs::symlink(papers.join("sub"), dir.path().join("alias")).unwrap();
+            let named = files::plan(&path, &second("file = {alias/../shared.pdf}")).1;
+            assert_eq!(named.len(), 1, "{named:?}");
+        }
         let engine = engine(dir.path());
         let cancel = Cancellation::default();
         let fix = |keys, apply| BibRequest::Fix {
