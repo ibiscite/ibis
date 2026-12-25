@@ -157,8 +157,8 @@ final class PreviewReader: ObservableObject {
                 }
                 if !compact {
                     self.loadOutline()
-                    self.loadMarks()
                 }
+                self.loadMarks()
                 self.applyOpen(self.request, find: self.initialQuery, reopening: false)
                 if document.linkLabel != nil {
                     self.restoreTask = Task { [weak self] in
@@ -293,8 +293,27 @@ final class PreviewReader: ObservableObject {
         let scale = max(1, min(16000, Int(edge * min(2, backingScale) * 1000 / max(1, longestSide))))
         let width = max(1, Int((page.size.width * CGFloat(scale) / 1000).rounded()))
         let height = max(1, Int((page.size.height * CGFloat(scale) / 1000).rounded()))
-        return try await client.tile(PreviewCanvasTileRequest(page: number, scale: scale, x: 0, y: 0,
-            width: width, height: height, prefetch: prefetch), in: doc)
+        let side = PreviewCanvasTileRequest.side
+        if width <= side, height <= side {
+            return try await client.tile(PreviewCanvasTileRequest(page: number, scale: scale, x: 0, y: 0,
+                width: width, height: height, prefetch: prefetch), in: doc)
+        }
+        // A page as wide as Peek takes several tiles, drawn into one picture.
+        guard let picture = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue) else {
+            throw PreviewClientError.invalidTile
+        }
+        for y in stride(from: 0, to: height, by: side) {
+            for x in stride(from: 0, to: width, by: side) {
+                let across = min(side, width - x), down = min(side, height - y)
+                let tile = try await client.tile(PreviewCanvasTileRequest(page: number, scale: scale, x: x, y: y,
+                    width: across, height: down, prefetch: prefetch), in: doc)
+                picture.draw(tile, in: CGRect(x: x, y: height - y - down, width: across, height: down))
+            }
+        }
+        guard let image = picture.makeImage() else { throw PreviewClientError.invalidTile }
+        return image
     }
 
     func remember(_ point: PreviewCanvasPoint) {

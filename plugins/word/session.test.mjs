@@ -156,6 +156,17 @@ test("a Docs sidebar never asks for a Word suggestion", async () => {
   assert.deepEqual(sent, ["library/open"]);
 });
 
+test("an Ibis that stops is told in the pane's words, never the browser's", async () => {
+  const call = async (_, { frame }) => ({ jsonrpc: "2.0", id: frame.id, result: opening("ready", 1) });
+  const broken = new ReadableStream({ start: (stream) => stream.error(new TypeError("network error")) });
+  for (const follow of [async () => new Response(broken), async () => { throw new TypeError("Failed to fetch"); }]) {
+    const session = pickerSession(() => ({}), call, "Ibis is not open", { follow });
+    const told = new Promise((done) => session.onLibraryChange(() => {}, done));
+    await session.open();
+    assert.equal((await told).message, "Ibis is not open");
+  }
+});
+
 test("the pane releases the turn before writing, then reports the same delivery", async () => {
   for (const outcome of ["word-inserted", "write-failed", "unknown"]) {
     const events = [];

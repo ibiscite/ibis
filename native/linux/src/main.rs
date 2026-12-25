@@ -35,7 +35,7 @@ use engine::{Preview, Process, Reply, Row, Stream, Turn, action, row_date};
 use gtk::{gdk, gio, glib, pango};
 use ibis_core::contract::citation::{DisplayTree, Script};
 use ibis_core::contract::diagnostics::ShellFacts;
-use ibis_core::contract::home::{HomeReference, HomeSection};
+use ibis_core::contract::home::{HomeLibraryListId, HomeSection};
 use ibis_core::contract::picker::{
     DeliveryAction, DeliveryEffect, DeliveryId, DeliveryVariant, NoticeFeedback, NoticePrompt, PasteUncertainty,
     PickerAction, PickerActionId, PickerAdditionReview, PickerAnnouncement, PickerChangeFormatRequest, PickerDelivery,
@@ -460,7 +460,7 @@ impl PickerApplication {
                         }
                     }
                     tray::Action::ReviewAiAdditions => {
-                        state.show_ibis_window(&app, Vec::new(), Some(HomeSection::AddedByAi));
+                        state.show_library_list(&app, HomeLibraryListId::AddedByAi {});
                     }
                     tray::Action::OpenPreview => preview_window::choose_file(&app),
                     tray::Action::OpenRecentPreview(target, library) => {
@@ -690,30 +690,25 @@ impl PickerApplication {
                     {
                         shown.picker.step_aside(&shown.window);
                     }
-                    state.show_ibis_window(
-                        &app,
-                        Vec::new(),
-                        Some(if add { HomeSection::Library } else { HomeSection::Cited }),
-                    );
+                    if !add {
+                        return state.show_library_list(&app, HomeLibraryListId::CitedSinceOpening {});
+                    }
+                    state.show_ibis_window(&app, Vec::new(), Some(HomeSection::Library));
                     if let Some(window) = state.ibis_window.borrow().as_ref() {
-                        if add {
-                            window.open_add_reference();
-                        } else {
-                            window.show_cited_since_opening();
-                        }
+                        window.open_add_reference();
                     }
                 }
             ));
             app.add_action(&action);
         }
-        // A delivered citation joins Cited.
+        // A delivered citation joins the Library's cited lists.
         let cited = gio::SimpleAction::new("cited-changed", None);
         cited.connect_activate(glib::clone!(
             #[weak(rename_to = state)]
             self,
             move |_, _| {
                 if let Some(window) = state.ibis_window.borrow().as_ref() {
-                    window.cited_changed();
+                    window.lists_changed();
                 }
             }
         ));
@@ -906,7 +901,12 @@ impl PickerApplication {
                             };
                             match change.event {
                                 Event::Editor { request } => owner.editor_changed(&app, request, &mut shown),
-                                Event::AiAdditions { state } => tray::set_ai_additions(&state),
+                                Event::AiAdditions { state } => {
+                                    tray::set_ai_additions(&state);
+                                    if let Some(window) = owner.ibis_window.borrow().as_ref() {
+                                        window.lists_changed();
+                                    }
+                                }
                                 Event::ProjectAdditions { undo, open, notice } => {
                                     if let Some(notice) = notice.filter(|notice| notice.id > noticed) {
                                         noticed = notice.id;
@@ -991,7 +991,7 @@ impl PickerApplication {
     fn show_ibis_window(
         self: &Rc<Self>,
         app: &adw::Application,
-        references: Vec<HomeReference>,
+        references: Vec<ItemRef>,
         section: Option<HomeSection>,
     ) {
         let (draft, file, references) = match self.window.borrow().as_ref() {
@@ -1014,6 +1014,14 @@ impl PickerApplication {
         let window = shown.get_or_insert_with(|| ibis_window::IbisWindow::new(app, self.home_hooks(app)));
         window.set_library_file(file, false);
         window.present(draft, references, section);
+    }
+
+    /// The Library with one of its lists.
+    fn show_library_list(self: &Rc<Self>, app: &adw::Application, list: HomeLibraryListId) {
+        self.show_ibis_window(app, Vec::new(), Some(HomeSection::Library));
+        if let Some(window) = self.ibis_window.borrow().as_ref() {
+            window.show_list(list);
+        }
     }
 
     fn open_preview_target(
@@ -1644,7 +1652,7 @@ struct Picker {
     /// A row's menu is open; it sits under Search, so Search's keys leave it alone.
     row_menu_open: Cell<bool>,
     /// The references Share These References hands to the Ibis window.
-    share: RefCell<Vec<HomeReference>>,
+    share: RefCell<Vec<ItemRef>>,
     pending: RefCell<VecDeque<Input>>,
     search_revision: Cell<u64>,
     /// A refused search leaves the engine and the search field on different input.
@@ -4394,7 +4402,7 @@ impl Picker {
                     let sent = grant.destination_send.is_some();
                     let accepted = copied || current && grant.plan.action == DeliveryAction::SendToEditor;
                     if accepted || sent {
-                        // The tray's recent citations and Cited follow the delivery.
+                        // The tray's recent citations and the Library's lists follow the delivery.
                         picker.enqueue(Input::ReadSettings);
                         let _ = picker.search.activate_action("app.cited-changed", None);
                     }
@@ -5971,16 +5979,8 @@ impl Picker {
                 }
             }
             ShareReferences => {
-                self.share.replace(
-                    self.entries
-                        .borrow()
-                        .iter()
-                        .map(|entry| HomeReference {
-                            item: entry.row.id.clone(),
-                            title: entry.row.title.clone(),
-                        })
-                        .collect(),
-                );
+                self.share
+                    .replace(self.entries.borrow().iter().map(|entry| entry.row.id.clone()).collect());
                 let _ = self.search.activate_action("app.ibis-window", None);
             }
             DismissNotice => self.dismiss_notice(),
@@ -7485,22 +7485,33 @@ mod language_tests {
     }
 
     #[test]
-    fn traditional_chinese_never_gets_simplified() {
-        assert_eq!(pick(&[("LANG", "zh_TW.UTF-8")]), Language::English);
-        assert_eq!(pick(&[("LANG", "zh_CN.UTF-8")]), Language::ChineseSimplified);
+    fn only_reviewed_languages_are_picked() {
+        for pairs in [
+            [("LANG", "zh_TW.UTF-8"), ("LANGUAGE", "")],
+            [("LANG", "zh_CN.UTF-8"), ("LANGUAGE", "")],
+            [("LANG", "fr_FR.UTF-8"), ("LANGUAGE", "fr:ar")],
+        ] {
+            assert_eq!(pick(&pairs), Language::English, "{pairs:?}");
+        }
+    }
+
+    #[test]
+    fn languages_are_read_as_gettext_reads_them() {
+        let listed = |pairs: &[(&str, &str)]| {
+            preferred_languages(|name| {
+                pairs
+                    .iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| (*value).to_owned())
+            })
+        };
+        assert_eq!(listed(&[("LANG", "zh_CN.UTF-8")]), ["zh_CN.UTF-8"]);
+        assert_eq!(listed(&[("LANGUAGE", "fr:ar"), ("LANG", "fr_FR.UTF-8")]), ["fr", "ar"]);
+        assert_ne!(listed(&[("LANGUAGE", "ar"), ("LANG", "C.UTF-8")]), ["ar"]);
+        assert_eq!(listed(&[("LANGUAGE", ":"), ("LANG", "zh_CN.UTF-8")]), ["zh_CN.UTF-8"]);
         assert_eq!(
-            pick(&[("LANGUAGE", "fr:ar"), ("LANG", "fr_FR.UTF-8")]),
-            Language::Arabic
-        );
-        assert_eq!(pick(&[("LANGUAGE", "ar"), ("LANG", "C.UTF-8")]), Language::English);
-        assert_eq!(pick(&[("LANGUAGE", "fr"), ("LANG", "zh_CN.UTF-8")]), Language::English);
-        assert_eq!(
-            pick(&[("LANGUAGE", ":"), ("LANG", "zh_CN.UTF-8")]),
-            Language::ChineseSimplified
-        );
-        assert_eq!(
-            pick(&[("LC_ALL", "zh_CN.UTF-8"), ("LANG", "en_US.UTF-8")]),
-            Language::ChineseSimplified
+            listed(&[("LC_ALL", "zh_CN.UTF-8"), ("LANG", "en_US.UTF-8")]),
+            ["zh_CN.UTF-8"]
         );
     }
 }

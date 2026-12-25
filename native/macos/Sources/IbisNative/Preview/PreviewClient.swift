@@ -273,7 +273,7 @@ struct PreviewClient: Sendable {
     }
 
     private static func image(at path: String, width: Int, height: Int) throws -> CGImage {
-        guard (1...512).contains(width), (1...512).contains(height) else { throw PreviewClientError.invalidTile }
+        guard (1...PreviewCanvasTileRequest.side).contains(width), (1...PreviewCanvasTileRequest.side).contains(height) else { throw PreviewClientError.invalidTile }
         let bytes = try Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe)
         guard bytes.count == width * height * 4,
               let provider = CGDataProvider(data: bytes as CFData),
@@ -354,7 +354,7 @@ struct PreviewClient: Sendable {
     }
 }
 
-private enum PreviewClientError: Error {
+enum PreviewClientError: Error {
     case invalidReply
     case invalidTile
 }
