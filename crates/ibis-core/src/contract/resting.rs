@@ -41,11 +41,3 @@ impl Resting {
         }
     }
 }
-
-#[cfg(test)]
-mod broken_on_purpose {
-    #[test]
-    fn the_summary_names_this_test() {
-        assert_eq!(1 + 1, 3, "broken on purpose, to see what GitHub says");
-    }
-}
