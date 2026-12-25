@@ -11,6 +11,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use super::{CollectionData, Highlight, valid_key};
+use crate::zotero::{ZoteroCreator, ZoteroItem};
 use crate::zotero_local::api::{Response, Transport, TransportError};
 use ibis_core::source::IdentityClaims;
 pub use ibis_core::zotero::Library;
@@ -141,61 +142,6 @@ pub(crate) fn annotations(
     Ok(found)
 }
 
-/// Raw bibliographic data. Locations, versions and modification watermarks are
-/// provider state, never fields passed to the shared source mapper.
-#[derive(Clone, PartialEq, Eq)]
-pub struct ItemData {
-    pub key: String,
-    pub item_type: String,
-    pub creators: Vec<CreatorData>,
-    pub fields: BTreeMap<String, String>,
-    pub tags: Vec<String>,
-    pub collections: Vec<String>,
-}
-impl fmt::Debug for ItemData {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ItemData").finish_non_exhaustive()
-    }
-}
-
-impl From<&ItemData> for crate::zotero::ZoteroItem {
-    fn from(raw: &ItemData) -> Self {
-        Self {
-            key: raw.key.clone(),
-            item_type: raw.item_type.clone(),
-            fields: raw.fields.clone(),
-            tags: raw.tags.clone(),
-            collections: raw.collections.clone(),
-            creators: raw
-                .creators
-                .iter()
-                .map(|creator| crate::zotero::ZoteroCreator {
-                    creator_type: creator.creator_type.clone(),
-                    first_name: creator.first_name.clone(),
-                    last_name: creator.last_name.clone(),
-                    name: creator.name.clone(),
-                    field_mode: creator.field_mode,
-                })
-                .collect(),
-            better_bibtex_keys: Vec::new(),
-        }
-    }
-}
-
-#[derive(Clone, Default, PartialEq, Eq)]
-pub struct CreatorData {
-    pub creator_type: String,
-    pub first_name: String,
-    pub last_name: String,
-    pub name: String,
-    pub field_mode: u8,
-}
-impl fmt::Debug for CreatorData {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("CreatorData").finish_non_exhaustive()
-    }
-}
-
 pub use super::api::LiveError;
 
 /// Per-refresh limits, shared across selected libraries and every retry. Cancellation is cooperative:
@@ -239,7 +185,7 @@ struct Inventory {
 #[derive(Clone, PartialEq, Eq)]
 struct Entry {
     warning: Option<LiveWarning>,
-    item: Option<ItemData>,
+    item: Option<ZoteroItem>,
     modified: Option<String>,
 }
 struct State {
@@ -270,13 +216,13 @@ impl LiveReader {
     pub fn library(&self) -> Library {
         self.library
     }
-    pub(crate) fn iter_items(&self) -> impl Iterator<Item = &ItemData> {
+    pub(crate) fn iter_items(&self) -> impl Iterator<Item = &ZoteroItem> {
         self.state
             .iter()
             .flat_map(|state| state.entries.values())
             .filter_map(|entry| entry.item.as_ref())
     }
-    pub(crate) fn item(&self, key: &str) -> Option<&ItemData> {
+    pub(crate) fn item(&self, key: &str) -> Option<&ZoteroItem> {
         self.state.as_ref()?.entries.get(key)?.item.as_ref()
     }
     pub fn collections(&self) -> impl Iterator<Item = (&String, &CollectionData)> {
@@ -329,7 +275,7 @@ impl State {
                 bytes = bytes.saturating_add(
                     item.creators
                         .capacity()
-                        .saturating_mul(std::mem::size_of::<CreatorData>()),
+                        .saturating_mul(std::mem::size_of::<ZoteroCreator>()),
                 );
                 for creator in &item.creators {
                     for text in [
@@ -836,7 +782,7 @@ pub(crate) fn item_row(row: Value) -> Result<ItemRow, LiveError> {
 
 pub(crate) struct ItemRow {
     pub(crate) key: Option<String>,
-    pub(crate) item: Option<ItemData>,
+    pub(crate) item: Option<ZoteroItem>,
     pub(crate) warning: Option<LiveWarning>,
     pub(crate) version: Option<u64>,
 }
@@ -913,7 +859,7 @@ fn entry(row: Value) -> Result<(Option<String>, Entry, Option<u64>), LiveError> 
     ))
 }
 
-fn item_data(data: &serde_json::Map<String, Value>, key: &str, kind: &str) -> Result<ItemData, LiveError> {
+fn item_data(data: &serde_json::Map<String, Value>, key: &str, kind: &str) -> Result<ZoteroItem, LiveError> {
     if serde_json::to_vec(data).map_err(|_| LiveError::Incomplete)?.len() > 2 * 1024 * 1024 {
         return Err(LiveError::Limit);
     }
@@ -937,7 +883,7 @@ fn item_data(data: &serde_json::Map<String, Value>, key: &str, kind: &str) -> Re
                 None => 0,
                 Some(v) => v.as_u64().filter(|v| *v <= 1).ok_or(LiveError::Incomplete)? as u8,
             };
-            creators.push(CreatorData {
+            creators.push(ZoteroCreator {
                 creator_type: text("creatorType")?,
                 first_name: text("firstName")?,
                 last_name: text("lastName")?,
@@ -1001,13 +947,14 @@ fn item_data(data: &serde_json::Map<String, Value>, key: &str, kind: &str) -> Re
         values.dedup();
         Ok(values)
     };
-    Ok(ItemData {
+    Ok(ZoteroItem {
         key: key.into(),
         item_type: kind.into(),
         creators,
         fields,
         tags: strings("tags", |value| value.get("tag")?.as_str().filter(|tag| !tag.is_empty()))?,
         collections: strings("collections", |value| value.as_str().filter(|key| valid_key(key)))?,
+        better_bibtex_keys: Vec::new(),
     })
 }
 
