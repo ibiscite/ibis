@@ -5,7 +5,7 @@ extension PickerIntent {
         switch self {
         case let .type(query): .type(query: query)
         case .add: .add
-        case let .move(step): .move(step: step)
+        case let .move(_, step): .move(step: step)
         case let .highlight(item): .highlight(item: item)
         default: nil
         }

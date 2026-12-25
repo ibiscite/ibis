@@ -4238,7 +4238,8 @@ public sealed partial record PickerIntentZoteroRows(
 public sealed partial record PickerIntentHighlight(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : PickerIntent;
 public sealed partial record PickerIntentMove(
-    [property: JsonPropertyName("step"), JsonRequired] long Step) : PickerIntent;
+    [property: JsonPropertyName("step"), JsonRequired] long Step,
+    [property: JsonPropertyName("shown")] ulong? Shown = null) : PickerIntent;
 public sealed partial record PickerIntentPreview : PickerIntent;
 public sealed partial record PickerIntentEnter(
     [property: JsonPropertyName("run_action"), JsonRequired] bool RunAction,

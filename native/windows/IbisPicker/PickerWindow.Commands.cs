@@ -525,7 +525,7 @@ public sealed partial class PickerWindow
 
         if (inSearch && Search.IsEnabled && pressed is "Up" or "Down")
         {
-            SubmitAct(new PickerIntentMove(pressed == "Up" ? -1 : 1));
+            SubmitAct(new PickerIntentMove(Step: pressed == "Up" ? -1 : 1, Shown: shownState?.Revision));
             return true;
         }
         return false;

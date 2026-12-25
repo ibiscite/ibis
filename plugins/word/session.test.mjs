@@ -291,8 +291,8 @@ test("RPC and the change stream cannot follow redirects or leave the pane origin
 
 test("result navigation leaves composition, native Copy and Office Undo alone", () => {
   for (const [event, action] of [
-    [{ key: "ArrowDown" }, { intent: "move", step: 1 }],
-    [{ key: "ArrowUp" }, { intent: "move", step: -1 }],
+    [{ key: "ArrowDown" }, { intent: "move", step: 1, shown: 17 }],
+    [{ key: "ArrowUp" }, { intent: "move", step: -1, shown: 17 }],
     [{ key: "ArrowUp", shiftKey: true }, null],
     [{ key: "Enter" }, "choose"], [{ key: "Enter", repeat: true }, null],
     [{ key: "Enter", altKey: true }, null], [{ key: "F10", shiftKey: true, isComposing: true }, null],
@@ -300,7 +300,7 @@ test("result navigation leaves composition, native Copy and Office Undo alone", 
     [{ key: "Enter", isComposing: true }, null], [{ key: "ArrowUp", keyCode: 229 }, null],
     [{ key: "z", metaKey: true }, null], [{ key: "z", ctrlKey: true }, null],
     [{ key: "c", ctrlKey: true }, null], [{ key: "c", metaKey: true }, null],
-  ]) assert.deepEqual(resultKey(event), action);
+  ]) assert.deepEqual(resultKey(event, 17), action);
 });
 
 test("Command and Ctrl with Return open the paper once and never reach Word", () => {

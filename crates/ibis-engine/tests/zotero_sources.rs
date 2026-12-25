@@ -1386,7 +1386,7 @@ fn a_stalled_or_refusing_zotero_never_delays_or_empties_the_opening() {
         shared.server.pause.store(false, Ordering::SeqCst);
         picker.inner.finish_check();
         // Moving acts on the rows shown; the next search finds what the check found.
-        let moved = picker.act(PickerIntent::Move { step: 1 });
+        let moved = picker.act(PickerIntent::Move { step: 1, shown: None });
         assert!(moved.screen.sections.iter().all(|section| section.rows.is_empty()));
         assert_eq!(picker.search("harbour"), ["Invented harbour charts"]);
 

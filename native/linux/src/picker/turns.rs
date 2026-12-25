@@ -424,14 +424,14 @@ impl Picker {
                 Input::Edit(PickerIntent::Type { query }) if self.practice.get() => {
                     Turn::Practice(PickerPracticeRequest::Type { query })
                 }
-                Input::Edit(PickerIntent::Move { step }) if self.practice.get() => {
+                Input::Edit(PickerIntent::Move { step, .. }) if self.practice.get() => {
                     Turn::Practice(PickerPracticeRequest::Move { step })
                 }
                 Input::Edit(PickerIntent::Highlight { item }) if self.practice.get() => {
                     Turn::Practice(PickerPracticeRequest::Highlight { item })
                 }
                 Input::Edit(PickerIntent::Type { query }) => Turn::Search(query),
-                Input::Edit(PickerIntent::Move { step }) => Turn::Move(step),
+                Input::Edit(PickerIntent::Move { step, shown }) => Turn::Move(step, shown),
                 Input::Edit(PickerIntent::Highlight { item }) => Turn::Highlight(item),
                 Input::Edit(intent) => Turn::Edit(intent),
                 Input::UseFormat(id) => Turn::UseFormat(id),
@@ -641,7 +641,7 @@ impl Picker {
         );
         let opening_practice = matches!(turn, Turn::PracticeOpen);
         let resolving_enter = matches!(turn, Turn::Edit(PickerIntent::Enter { .. }));
-        let picking = matches!(&turn, Turn::Search(_) | Turn::Move(_) | Turn::Highlight(_))
+        let picking = matches!(&turn, Turn::Search(_) | Turn::Move(..) | Turn::Highlight(_))
             || matches!(&turn, Turn::Edit(intent) if !intent.is_passive());
         let sets_query = matches!(turn, Turn::Edit(_))
             && !matches!(
