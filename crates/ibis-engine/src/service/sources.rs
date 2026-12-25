@@ -207,7 +207,7 @@ pub(crate) fn info(loaded: &LoadedLibrary) -> LibraryInfo {
             .snapshot
             .objects()
             .iter()
-            .filter(|item| !matches!(item.object, LibraryObject::Collection(_) | LibraryObject::Tag(_)))
+            .filter(|item| matches!(item.object, LibraryObject::Record(_)))
             .count(),
         warnings: loaded.warnings.iter().take(MAX_WARNING_DETAILS).cloned().collect(),
         warnings_total: loaded.warnings.len(),
