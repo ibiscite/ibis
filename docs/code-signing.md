@@ -11,23 +11,26 @@ self-signed identity. This is not Developer ID or notarization and does not
 remove Gatekeeper warnings. The source supports both configured signing and
 ad-hoc signing; it does not establish which repository secrets are set.
 
-Preview's `sign-macos` job verifies source-bound package provenance before
-importing the identity into a temporary keychain. It signs with the pinned
-certificate, verifies signatures/designated requirements, removes the
-keychain; the sbom job attests the signed packages. It installs no dependencies and
-does not execute the app while holding the identity.
+The release workflow's `sign-mac` job checks the package's sums, imports the identity
+into a temporary keychain, signs with the pinned certificate, verifies the signature and
+its designated requirement, and removes the keychain. Then it installs and starts the
+app. The `publish` job attests the signed packages.
 
-Without `MACOS_SIGNING_LEAF`, the job is disabled and packages stay ad-hoc
-signed. With the pin, missing signing secrets fail the job. Stable and Nightly
-use distinct bundle IDs even when they share the certificate. The certificate
-is not a boundary between channels; [Sparkle signing](releasing.md)
-are separate.
+Without `MACOS_SIGNING_LEAF` or either signing secret, the job says so and the packages
+stay ad-hoc signed, without a Sparkle feed.
+
+Stable and Nightly share one bundle ID, `com.ibiscite.ibis.native`, and one certificate,
+so to macOS they are the same app with the same permissions. Ibis 0.3.13 and earlier were
+`com.ibiscite.ibis` and need the permission once more. macOS ties a permission to ID and
+certificate together: a local build has its own certificate, so changing between a local
+build and a release loses the permission until Ibis is removed from Accessibility in
+System Settings and added again.
 
 ## Roles and review
 
 [AGENTS.md](../AGENTS.md) defines merge rules; signing changes get an [independent review](../GUIDE.md#develop) before merge.
 The maintainer controls signing configuration and stable publication approval.
-Nightly publication is automatic. Signing changes do not waive those gates.
+Every release is started by hand. Signing changes do not waive those gates.
 
 ## One-time macOS identity preparation
 
@@ -69,21 +72,21 @@ The workflow reads these settings:
 | `MACOS_SIGNING_LEAF` | Repository variable: lowercase 40-digit fingerprint. Set last to enable signing. |
 
 That environment is for `main` and `v*` tags. Preserve existing reviewers and
-protections when configuring it. Removing the pin disables signing. Stable
-publishing still uses its separate `updates` approval.
+protections when configuring it. Removing the pin disables signing. Publishing
+uses the `release` environment, and the update feed the `nightly` one.
 
 ## Qualification before claiming permission survival
 
 `bash scripts/macos-sign.sh requirement APP IDENTIFIER LEAF` verifies an app's
-signature, pin and requirement. Preview retains package checksums and
-source/provenance proofs, including signing provenance when configured.
+signature, pin and requirement. The release keeps package checksums and
+provenance attestations.
 These checks do not prove permissions survive an update.
 
 That claim requires two signed builds in the same installed channel: grant
 permission on N, update through Ibis to N+1, relaunch and paste into an invented
 blank document without another grant. Record OS, versions/source SHAs and
 outcomes. Equal requirements or a fresh install cannot replace this check.
-Paid signing and outstanding qualification are in the roadmap.
+What is still to try is in [TODO.md](../TODO.md).
 
 ## Native Mac Nightly updates
 

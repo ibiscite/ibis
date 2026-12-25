@@ -167,11 +167,9 @@ cause. `tests/conformance/known-failures.json` lists each failure with a
 one-line reason; the run fails when a fixture starts failing or stops failing
 without a change to that list.
 
-CI fetches the suite because upstream publishes it without a licence. The
-required **CI result** checks CSL conformance on main pushes, on scheduled and
-manual runs, and when a pull request affects the formatter or one of its
-workspace dependencies or runs the full suite. Run it locally with these
-commands.
+GitHub's Quick check fetches the suite, because upstream publishes it without a
+licence, and runs it on every pull request and on main. It takes 18 seconds.
+Run it locally with these commands.
 
 ```sh
 node scripts/csl-suite.mjs                                    # fetch and check the pinned suite
