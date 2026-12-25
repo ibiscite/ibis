@@ -219,6 +219,35 @@ fn a_broken_entry_elsewhere_leaves_a_good_answer_good() {
 }
 
 #[test]
+fn add_explains_why_the_bibliography_cannot_be_opened() {
+    let lab = Lab::new();
+    let path = lab.0.path().join("refs.bib");
+    let check = |reason: &str| {
+        let (code, _, stderr) = lab.run(&[
+            "add",
+            "@book{x, title={Brass Atlas}, author={Fen, Rui}, year={2022}}",
+            "--bib",
+            path.to_str().unwrap(),
+        ]);
+        assert_ne!(code, 0);
+        assert!(stderr.contains(reason), "{stderr}");
+    };
+    check("there is no file at that path; check the spelling or give the full path");
+    std::fs::create_dir(&path).unwrap();
+    check("it is a folder; give the library file inside it");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::write(&path, BIB).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::File::open(&path).is_err() {
+            check("check its permissions");
+        }
+    }
+}
+
+#[test]
 fn a_reference_is_added_in_one_step_and_taken_back_in_another() {
     let lab = Lab::new();
     let folder = tempfile::tempdir().unwrap();

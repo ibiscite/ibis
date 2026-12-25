@@ -79,7 +79,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }, defaults: OwnPreferences.store)
         panel.dropped = { [weak self] in _ = self?.use($0, onPicker: true) }
         panel.openSettings = { [weak self] in self?.showSettings() }
-        panel.openCited = { [weak self] in self?.showHome(list: .citedSinceOpening) }
+        panel.openList = { [weak self] list in self?.showHome(list: list) }
         panel.addReference = { [weak self] in self?.addReference() }
         panel.openHome = { [weak self] references in self?.showHome(references: references) }
         panel.openHomeDraft = { [weak self] references in self?.showHome(references: references, shareDraft: true) }

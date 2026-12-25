@@ -30,7 +30,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     private var preferences: Set<AnyCancellable> = []
     var keyboardFocus: FocusState<PickerControl?>.Binding?
     var openSettings: (() -> Void)?
-    var openCited: (() -> Void)?
+    var openList: ((HomeLibraryListId) -> Void)?
     var addReference: (() -> Void)?
     var openHome: (([ItemRef]) -> Void)?
     var openHomeDraft: (([ItemRef]) -> Void)?

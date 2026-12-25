@@ -316,8 +316,12 @@ impl PickerApplication {
             }
         ));
         app.add_action(&document);
-        // Cited Since Opening and Add Reference: the picker steps aside for the Ibis window, as on the Mac and Windows.
-        for (name, add) in [("cited-since-opening", false), ("add-reference", true)] {
+        // The picker steps aside for the Ibis window, as on the Mac and Windows.
+        for (name, list) in [
+            ("cited-since-opening", Some(HomeLibraryListId::CitedSinceOpening {})),
+            ("review-ai-additions", Some(HomeLibraryListId::AddedByAi {})),
+            ("add-reference", None),
+        ] {
             let action = gio::SimpleAction::new(name, None);
             action.connect_activate(glib::clone!(
                 #[weak]
@@ -332,8 +336,8 @@ impl PickerApplication {
                     {
                         shown.picker.step_aside(&shown.window);
                     }
-                    if !add {
-                        return state.show_library_list(&app, HomeLibraryListId::CitedSinceOpening {});
+                    if let Some(list) = &list {
+                        return state.show_library_list(&app, list.clone());
                     }
                     state.show_ibis_window(&app, Vec::new(), Some(HomeSection::Library));
                     if let Some(window) = state.ibis_window.borrow().as_ref() {
