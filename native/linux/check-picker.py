@@ -646,10 +646,12 @@ def tab_until(node, label):
 
 
 def click(root, label, *, item=False):
-    """`item` is one in an open menu, whose button can have the same name."""
+    """`item` is one in an open menu. Another button in the window can have the same name."""
+    items = (pyatspi.ROLE_MENU_ITEM, pyatspi.ROLE_CHECK_MENU_ITEM, pyatspi.ROLE_RADIO_MENU_ITEM)
+
     def action():
         for node in walk(root):
-            if (plain(node.name) == label and not (item and node.getRole() == pyatspi.ROLE_TOGGLE_BUTTON)
+            if (plain(node.name) == label and (not item or node.getRole() in items)
                     and node.getState().contains(pyatspi.STATE_SHOWING)
                     and node.getState().contains(pyatspi.STATE_SENSITIVE)):
                 try:
@@ -1103,6 +1105,8 @@ class LibraryPage:
         wait(lambda: field.queryText().getText(0, -1) == text, f"{name} did not take the typed text")
 
     def pick(self, file, title=say("home-local-import")):
+        if title == say("home-attach-pdf"):
+            title = title.rstrip("…")  # Its button has the same words.
         dialog = wait(lambda: output("xdotool", "search", "--onlyvisible", "--name", f"^{title}$"),
                       "the file dialog did not open")
         output("xdotool", "windowactivate", "--sync", dialog)

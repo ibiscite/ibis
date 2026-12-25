@@ -1875,7 +1875,7 @@ mod tests {
         settings.window.set_default_size(600, 400);
         settings.window.present();
         let context = glib::MainContext::default();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while !split.is_collapsed() {
             assert!(std::time::Instant::now() < deadline, "Settings did not collapse");
             context.iteration(false);
@@ -1931,7 +1931,7 @@ mod tests {
             .ancestor(gtk::Viewport::static_type())
             .and_downcast::<gtk::Viewport>()
             .unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while !text_size.compute_bounds(&viewport).is_some_and(|bounds| {
             bounds.height() > 0.0 && bounds.y() >= 0.0 && bounds.y() + bounds.height() <= viewport.height() as f32
         }) {

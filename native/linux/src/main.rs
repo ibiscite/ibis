@@ -7490,23 +7490,26 @@ mod language_tests {
     }
 
     #[test]
-    fn traditional_chinese_never_gets_simplified() {
-        assert_eq!(pick(&[("LANG", "zh_TW.UTF-8")]), Language::English);
-        assert_eq!(pick(&[("LANG", "zh_CN.UTF-8")]), Language::ChineseSimplified);
-        assert_eq!(
-            pick(&[("LANGUAGE", "fr:ar"), ("LANG", "fr_FR.UTF-8")]),
-            Language::Arabic
-        );
-        assert_eq!(pick(&[("LANGUAGE", "ar"), ("LANG", "C.UTF-8")]), Language::English);
-        assert_eq!(pick(&[("LANGUAGE", "fr"), ("LANG", "zh_CN.UTF-8")]), Language::English);
-        assert_eq!(
-            pick(&[("LANGUAGE", ":"), ("LANG", "zh_CN.UTF-8")]),
-            Language::ChineseSimplified
-        );
-        assert_eq!(
-            pick(&[("LC_ALL", "zh_CN.UTF-8"), ("LANG", "en_US.UTF-8")]),
-            Language::ChineseSimplified
-        );
+    fn only_reviewed_languages_are_picked() {
+        for pairs in [
+            [("LANG", "zh_TW.UTF-8"), ("LANGUAGE", "")],
+            [("LANG", "zh_CN.UTF-8"), ("LANGUAGE", "")],
+            [("LANG", "fr_FR.UTF-8"), ("LANGUAGE", "fr:ar")],
+        ] {
+            assert_eq!(pick(&pairs), Language::English, "{pairs:?}");
+        }
+    }
+
+    #[test]
+    fn languages_are_read_as_gettext_reads_them() {
+        let listed = |pairs: &[(&str, &str)]| {
+            preferred_languages(|name| pairs.iter().find(|(key, _)| *key == name).map(|(_, value)| (*value).to_owned()))
+        };
+        assert_eq!(listed(&[("LANG", "zh_CN.UTF-8")]), ["zh_CN.UTF-8"]);
+        assert_eq!(listed(&[("LANGUAGE", "fr:ar"), ("LANG", "fr_FR.UTF-8")]), ["fr", "ar"]);
+        assert_ne!(listed(&[("LANGUAGE", "ar"), ("LANG", "C.UTF-8")]), ["ar"]);
+        assert_eq!(listed(&[("LANGUAGE", ":"), ("LANG", "zh_CN.UTF-8")]), ["zh_CN.UTF-8"]);
+        assert_eq!(listed(&[("LC_ALL", "zh_CN.UTF-8"), ("LANG", "en_US.UTF-8")]), ["zh_CN.UTF-8"]);
     }
 }
 
