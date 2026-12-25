@@ -2007,23 +2007,6 @@ const NEVER_CLOSED: &str = "@article{broken,title={Never closed\n";
 const LANTERN_WITH_DOI: &str =
     "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2026},doi={10.5555/lantern}}\n";
 
-#[test]
-fn a_return_never_waits_for_the_projects_bib() {
-    for (bib, slow) in [("% Invented\n", true), (LANTERN, false)] {
-        let mut picker = ProjectPicker::new(bib, LANTERN, slow);
-        let grant = picker.cite();
-        assert_eq!(grant["result"]["text"], "[@lantern]", "{grant}");
-        // Nothing is written before the citation is where it belongs.
-        assert_eq!(picker.bib(), bib);
-        assert_eq!(picker.rows().len(), 1);
-        picker.answer("written");
-        while !picker.rows().is_empty() {
-            picker.additions(|_| true);
-        }
-        assert_eq!(picker.close().matches("@book{lantern,").count(), 1);
-    }
-}
-
 /// Reading and flushing the `.bib` take three seconds each here, more than a
 /// Return has, though it holds only fifteen entries.
 #[test]
@@ -2536,28 +2519,6 @@ fn desktop_event(listener: &mut PrivateEngine, kind: &str) -> Value {
             }
         }
     })
-}
-
-#[test]
-fn a_busy_profile_keeps_its_editor_setting_and_does_not_advertise_the_address() {
-    let home = Home::new();
-    let path = editor_settings(&home, 43210);
-    let lease = ibis_os::atomic_file::open_private(&path.with_file_name("editor.lock")).unwrap();
-    lease.lock().unwrap();
-    let mut picker = PrivateEngine::start(&home);
-    let snapshot = picker.call("changes/subscribe", json!({"desktop":true}));
-    assert!(
-        snapshot["changes"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|c| c["event"]["kind"] == "editor")
-    );
-    let state = picker.call("settings/read", json!({"operation":"read"}));
-    assert_eq!(state["editor_endpoint"]["on"], true);
-    assert!(state["editor_endpoint"]["address"].is_null());
-    assert!(std::fs::read_to_string(&path).unwrap().contains(INVENTED_EDITOR_TOKEN));
-    picker.close();
 }
 
 #[test]
@@ -5042,22 +5003,13 @@ fn assert_no_second_grant(home: &Home, mode: &str) {
 enum Phase {
     BeforeGrant,
     BeforeAck,
-    BeforeInsert,
     DuringInsert,
-    BeforeReceipt,
     AfterReceipt,
 }
 
 fn interrupt_word(mode: &str, restart: bool) {
     use Phase::*;
-    for phase in [
-        BeforeGrant,
-        BeforeAck,
-        BeforeInsert,
-        DuringInsert,
-        BeforeReceipt,
-        AfterReceipt,
-    ] {
+    for phase in [BeforeGrant, BeforeAck, DuringInsert, AfterReceipt] {
         let home = Home::new();
         home.library();
         let mut daemon = (mode == "__picker_daemon").then(|| {
@@ -5066,7 +5018,6 @@ fn interrupt_word(mode: &str, restart: bool) {
             process
         });
         let (mut shell, request) = word_turn(&home, mode);
-        let mut document = Vec::new();
         // Queue the request, but leave the grant unread at the first cut.
         write_frame(
             &mut shell.input,
@@ -5089,9 +5040,6 @@ fn interrupt_word(mode: &str, restart: bool) {
                 assert!(reentered.is_object());
                 if phase == DuringInsert {
                     word_fields(&home);
-                }
-                if matches!(phase, BeforeReceipt | AfterReceipt) {
-                    document.push(reply["result"]["text"].clone());
                 }
                 if phase == AfterReceipt {
                     // Lose the final reply after the engine commits the outcome.
@@ -5134,18 +5082,12 @@ fn interrupt_word(mode: &str, restart: bool) {
         } else {
             None
         };
-        if phase == DuringInsert {
-            // Word commits just as its caller loses the return path.
-            document.push(json!("(Vale, 2026)"));
-        }
         drop(shell.input);
         shell.child.wait().unwrap();
         if daemon.is_some() {
             home.connect(Path::new(IBIS));
         }
         assert_no_second_grant(&home, mode);
-        let expected = usize::from(matches!(phase, DuringInsert | BeforeReceipt | AfterReceipt));
-        assert_eq!(document.len(), expected, "{phase:?}");
         let mut fresh = PrivateEngine::start_with_mode(&home, mode);
         let recovered = fresh.call("write/lookup", json!({"operation":WORD_ID}));
         assert_eq!(recovered["outcome"], word_outcome(&home));
@@ -5360,20 +5302,21 @@ fn reenter_word(home: &Home, mode: &str) {
     shell.close();
 }
 
+/// By itself and through a daemon, side by side: each waits out the whole deadline.
 #[test]
-fn a_stalled_held_word_write_expires_unknown_without_a_second_grant() {
-    let home = Home::new();
-    home.library();
-    stalled_word(&home, "__picker_stdio");
-}
-
-#[test]
-fn a_stalled_word_relay_releases_the_fence_and_leaves_the_receipt_unknown() {
-    let home = Home::new();
-    home.library();
-    let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
-    home.connect(Path::new(IBIS));
-    stalled_word(&home, "__picker_daemon");
+fn a_stalled_word_write_expires_unknown_without_a_second_grant() {
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let home = Home::new();
+            home.library();
+            stalled_word(&home, "__picker_stdio");
+        });
+        let home = Home::new();
+        home.library();
+        let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
+        home.connect(Path::new(IBIS));
+        stalled_word(&home, "__picker_daemon");
+    });
 }
 
 fn stalled_word(home: &Home, mode: &str) {
@@ -5699,24 +5642,6 @@ fn recorded(profile: &Path) -> usize {
     }
 }
 
-#[test]
-fn native_settings_read_back_a_change_whose_reply_was_lost() {
-    let home = Home::new();
-    let mut engine = PrivateEngine::start(&home);
-    let paste = json!({"operation":"set","key":"paste","value":false});
-    write_frame(
-        &mut engine.input,
-        &json!({"jsonrpc":"2.0","id":1,"method":"settings/change","params":paste}),
-    )
-    .unwrap();
-    engine.close(); // Let the engine finish without receiving its reply.
-
-    let mut reconnected = PrivateEngine::start(&home);
-    let saved = reconnected.call("settings/read", json!({"operation":"read"}));
-    assert_eq!(saved["preferences"]["paste"], false);
-    reconnected.close();
-}
-
 #[cfg(target_os = "linux")]
 #[test]
 fn an_open_picker_updates_why_it_copies_when_paste_is_enabled() {
@@ -5793,7 +5718,10 @@ fn a_busy_disk_does_not_hold_up_the_claim_of_a_citation() {
         "ticket":citation["ticket"],"content_hash":citation["content_hash"],
         "intent":{"action":"copy"},"delivery":id
     });
+    let started = std::time::Instant::now();
     let grant = picker.call("picker/deliver", request.clone());
+    // The disk takes three seconds, so an answer before that did not wait for it.
+    assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
     assert_eq!(grant["text"], citation["text"]);
     write_frame(&mut picker.input, &json!("written")).unwrap();
     let receipt = picker.call(

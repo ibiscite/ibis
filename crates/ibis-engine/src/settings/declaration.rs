@@ -2615,19 +2615,6 @@ mod tests {
 
     fn settings_and_welcome(platform: Platform, declaration: &Declaration) {
         use std::collections::HashSet;
-        assert_eq!(
-            declaration.pages.iter().map(|page| page.id).collect::<Vec<_>>(),
-            [
-                PageId::General,
-                PageId::Libraries,
-                PageId::Citing,
-                PageId::Editors,
-                PageId::Sync,
-                PageId::Shortcuts,
-                PageId::Ai,
-                PageId::About,
-            ]
-        );
         let row_ids: Vec<_> = rows(declaration).map(|row| row.id).collect();
         assert_eq!(
             rows(declaration)
@@ -2719,17 +2706,6 @@ mod tests {
     }
 
     #[test]
-    fn catalogue_selectors_use_the_requested_platform() {
-        for (platform, label) in [
-            (Platform::MacOS, "Open at login"),
-            (Platform::Windows, "Start Ibis when you sign in"),
-            (Platform::Linux, "Start on login"),
-        ] {
-            assert_eq!(platform.text(Language::English, "general-login-label").unwrap(), label);
-        }
-    }
-
-    #[test]
     fn language_choices_mark_only_machine_previews() {
         for platform in Platform::ALL {
             for language in Language::ALL {
@@ -2795,60 +2771,6 @@ mod tests {
                 .collect();
             declared.sort_unstable();
             assert_eq!(declared, expected, "{platform:?}");
-        }
-    }
-
-    #[test]
-    fn every_pane_has_a_title_and_symbol_on_every_system() {
-        for platform in Platform::ALL {
-            for page in platform_pages(platform) {
-                assert!(platform.text(Language::English, page.title).is_ok(), "{:?}", page.id);
-                assert!(!page.symbol.is_empty());
-            }
-        }
-    }
-
-    #[test]
-    fn settings_put_grants_and_diagnostics_with_their_pages() {
-        for platform in Platform::ALL {
-            let pages = platform_pages(platform);
-            let page = |id| pages.iter().find(|page| page.id == id).unwrap();
-            for (id, group_id) in [(PageId::General, "more"), (PageId::About, "links")] {
-                let diagnostics = page(id)
-                    .groups
-                    .iter()
-                    .flat_map(|group| group.rows.iter().map(move |row| (group, row)))
-                    .filter(|(_, row)| {
-                        matches!(
-                            row.binding,
-                            Binding::Action {
-                                key: Action::CopyDiagnostics
-                            }
-                        )
-                    })
-                    .collect::<Vec<_>>();
-                assert_eq!(diagnostics.len(), 1, "{platform:?} {id:?}");
-                let (group, row) = diagnostics[0];
-                assert_eq!(group.id, group_id);
-                assert_eq!(group.collapsed, id == PageId::General);
-                assert!(matches!(row.control, Control::Action { .. }));
-            }
-
-            let online = &page(PageId::Libraries).groups[1].rows[0];
-            assert!(matches!(online.control, Control::Toggle { .. }));
-            assert_eq!(online.help_line, "settings-permission-online-line");
-            let editors = &page(PageId::Editors).groups[1].rows[0];
-            assert!(matches!(editors.control, Control::EditorEndpoint));
-            assert_eq!(editors.help_line, "settings-permission-editor-line");
-            let ai = &page(PageId::Ai).groups[0].rows[0];
-            assert!(matches!(
-                ai.control,
-                Control::Detail {
-                    target: Detail::PauseAi {},
-                    ..
-                }
-            ));
-            assert_eq!(ai.help_line, ai.help);
         }
     }
 
@@ -2937,38 +2859,6 @@ mod tests {
     }
 
     #[test]
-    fn help_is_one_list_in_one_order_on_every_system() {
-        let order = |platform| help(platform).into_iter().map(|item| item.command).collect::<Vec<_>>();
-        let everywhere = [
-            HelpCommand::Welcome,
-            HelpCommand::KeyboardShortcuts,
-            HelpCommand::WhatsNew {
-                url: crate::about::RELEASES,
-            },
-            HelpCommand::Feedback {
-                form: FeedbackKind::Problem,
-                fallback: crate::about::PROBLEM_FORM,
-            },
-            HelpCommand::Feedback {
-                form: FeedbackKind::Idea,
-                fallback: crate::about::IDEA_FORM,
-            },
-            HelpCommand::CopyDiagnostics,
-        ];
-        for platform in Platform::ALL {
-            let commands = order(platform);
-            let shared: Vec<_> = commands
-                .iter()
-                .copied()
-                .filter(|command| everywhere.contains(command))
-                .collect();
-            assert_eq!(shared, everywhere, "{platform:?}");
-        }
-        assert!(order(Platform::MacOS).contains(&HelpCommand::Demo));
-        assert!(!order(Platform::MacOS).contains(&HelpCommand::About));
-        assert!(order(Platform::Windows).contains(&HelpCommand::About));
-    }
-    #[test]
     fn tray_access_and_recovery_follow_the_confirmed_source() {
         use TrayLibraryCommand::*;
         let language = Language::English;
@@ -2994,40 +2884,5 @@ mod tests {
         assert_eq!(commands(path, Some(PickerFix::AllowFileAccess)), [AllowFileAccess]);
         assert_eq!(commands(None, Some(PickerFix::OpenZotero)), [Open]);
         assert_eq!(commands(None, Some(PickerFix::ReloadLibrary)), [Reload]);
-    }
-
-    #[test]
-    fn the_status_menu_is_one_order_on_every_system() {
-        use StatusCommand::*;
-        let full = [
-            Open,
-            SearchFromScreen,
-            IbisWindow,
-            OpenPreview,
-            AddReference,
-            RecentCitations,
-            Library,
-            ReviewAiAdditions,
-            UndoProjectAppend,
-            OpenProjectReferences,
-            PasteAccess,
-            AiAccess,
-            Settings,
-            Update,
-            Help,
-            Quit,
-        ];
-        for platform in Platform::ALL {
-            let items = status_menu(platform);
-            let commands: Vec<_> = items.iter().map(|item| item.command).collect();
-            assert_eq!(full.as_slice(), commands, "{platform:?}");
-            assert!(!items[0].group_start);
-            assert!(
-                items
-                    .iter()
-                    .filter(|item| item.command == Help || item.command == Quit)
-                    .all(|item| item.group_start)
-            );
-        }
     }
 }

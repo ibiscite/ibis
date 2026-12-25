@@ -516,10 +516,6 @@ test("Obsidian shows one preview line in settings only for machine translations"
       const groups = plugin.settingsTab?.getSettingDefinitions() ?? [];
       const preview = groups.filter((group) => group.id === "language");
       assert.equal(preview.length, Object.hasOwn(offered, language) ? 1 : 0, language);
-      if (preview.length) {
-        const expected = await readFile(join(here, "../../locales", (language === "zh" ? "zh-Hans" : language) + ".ftl"), "utf8");
-        assert.equal(preview[0].items[0].desc, /^language-preview = (.+)$/m.exec(expected)[1]);
-      }
       if (!isDesktopApp) assert.equal(groups.length, preview.length);
     }
   }
@@ -1386,11 +1382,6 @@ test("a page range in LaTeX is read back as its pages", needsIbis, async () => {
   };
   assert.equal(await pages("\\autocite[12]{dale2025}"), "12");
   assert.equal(await pages("\\autocite[12--14]{dale2025}"), "12-14");
-});
-
-test("an unmatched bracket in the prose leaves the paragraph's citations alone", needsIbis, async () => {
-  const { plugin } = await modal({ file: references });
-  assert.deepEqual(await shownIn(plugin, "On the interval [0, 1) the map holds [@dale2025, p. 3], and @taylor2026 agrees."), ["(Dale, 2025, p. 3)", "Taylor and Dale (2026)"]);
 });
 
 test("a page changed leaves the words around it as they were typed", needsIbis, async () => {

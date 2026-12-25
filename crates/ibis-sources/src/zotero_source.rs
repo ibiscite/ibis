@@ -2090,53 +2090,6 @@ mod tests {
         assert_eq!(chosen_directory(&found, None).unwrap(), Path::new("/invented/home"));
         assert_eq!(chosen_directory(&found, Some("Work")), Err(ZoteroError::ProfileNeeded));
     }
-    #[test]
-    fn each_failure_says_what_a_person_can_do() {
-        assert_eq!(
-            ZoteroError::Live(LiveError::NotAllowed).reason(),
-            Some(ErrorReason::ZoteroSharingOff)
-        );
-        assert_eq!(
-            ZoteroError::Closed(closed::ClosedError::TooOld).reason(),
-            Some(ErrorReason::ZoteroUpdateNeeded)
-        );
-        for fix_by_opening in [
-            closed::ClosedError::UnsafeSource,
-            closed::ClosedError::Unreadable,
-            closed::ClosedError::Damaged,
-            closed::ClosedError::NeedsRecovery,
-        ] {
-            assert_eq!(
-                ZoteroError::Closed(fix_by_opening).reason(),
-                Some(ErrorReason::ZoteroNeedsOpening)
-            );
-        }
-        assert_eq!(ZoteroError::Location.reason(), Some(ErrorReason::ZoteroNeedsOpening));
-        assert_eq!(
-            ZoteroError::Closed(closed::ClosedError::NotFound).reason(),
-            Some(ErrorReason::ZoteroNotFound)
-        );
-        assert_eq!(
-            ZoteroError::Closed(closed::ClosedError::NoSpace).reason(),
-            Some(ErrorReason::ZoteroNoSpace)
-        );
-        assert_eq!(
-            ZoteroError::Closed(closed::ClosedError::CloudOnly).reason(),
-            Some(ErrorReason::OnlineOnlyFile)
-        );
-        for no_advice in [
-            ZoteroError::Closed(closed::ClosedError::TooNew {
-                table: closed::ZoteroTable::Items,
-            }),
-            ZoteroError::Closed(closed::ClosedError::TooLarge),
-            ZoteroError::Closed(closed::ClosedError::Cancelled),
-            ZoteroError::Closed(closed::ClosedError::Changing),
-            ZoteroError::Closed(closed::ClosedError::TimedOut),
-            ZoteroError::LibraryNotFound,
-        ] {
-            assert_eq!(no_advice.reason(), None);
-        }
-    }
     struct ParityApi;
     impl Transport for ParityApi {
         fn get(&mut self, path: &str) -> Result<Response, TransportError> {

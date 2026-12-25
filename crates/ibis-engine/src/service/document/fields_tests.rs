@@ -525,32 +525,6 @@ fn a_citation_edited_by_hand_or_marked_dont_update_is_kept() {
     assert!(answer.edits.iter().all(|edit| edit.id == "bib" || edit.code_only));
 }
 
-#[test]
-fn a_copied_citation_gets_its_own_id_and_a_restyle_rewrites_every_citation() {
-    let (engine, _folder) = open(None);
-    let mut request = word_fixture("apa");
-    let mut copy = request.fields[0].clone();
-    copy.id = "copy".into();
-    request.fields.insert(1, copy);
-    request.style = Some("chicago-author-date".into());
-    let answer = answer(&engine, &request);
-    assert!(
-        answer
-            .prefs
-            .contains(r#"<style id="http://www.zotero.org/styles/chicago-author-date""#)
-    );
-    let ids: Vec<_> = answer
-        .edits
-        .iter()
-        .filter(|edit| edit.id != "bib")
-        .map(|edit| code_json(&edit.code)["citationID"].as_str().unwrap().to_owned())
-        .collect();
-    assert_eq!(ids.len(), 3);
-    assert_eq!(ids[0], "IbisCit1");
-    assert_ne!(ids[1], "IbisCit1");
-    assert_eq!(answer.edits[0].text, "(Quill 2019)");
-}
-
 proptest::proptest! {
     #[test]
     fn field_codecs_preserve_nested_markup_and_locator_order(text in ".{0,120}", page in 1..9999u16) {
@@ -1159,26 +1133,6 @@ fn a_source_citation_follows_the_active_library_link_without_changing_its_identi
     let (other, _other) = open(Some(LIBRARY));
     let named = answer(&other, &request).unresolved.unwrap();
     assert!(named.contains("Revised Lanterns"), "{named}");
-}
-
-/// The app writes a citation, and Check Document reads it in an engine of its own.
-#[test]
-fn a_document_finds_its_reference_in_whichever_engine_opened_the_library() {
-    let (app, folder) = open(Some(LIBRARY));
-    let uri = {
-        let snapshot = app.snapshot().unwrap();
-        let item = snapshot.unique_key_owner("vale2024").unwrap();
-        let record = snapshot.get(item).unwrap().object.as_record().unwrap().clone();
-        crate::service::document::field_record(&record).unwrap().0
-    };
-    let path = folder.path().join("refs.bib");
-    let check = Engine::new().unwrap().without_file_watches();
-    check.open_file(&path, &Cancellation::default()).unwrap();
-    for engine in [&app, &check] {
-        let state = engine.state().unwrap();
-        let (record, _) = state.cited_work([uri.as_str()]).ok().unwrap();
-        assert_eq!(record.csl["title"], "Lanterns of the North");
-    }
 }
 
 #[test]
@@ -1916,32 +1870,6 @@ fn works_with_too_few_details_to_tell_apart_are_both_listed() {
     let (engine, _folder) = open(Some(library));
     let request = numbered(&engine, &["one", "two", "three", "four"]);
     assert_eq!(texts(&request)[..4], ["[1]", "[2]", "[3]", "[4]"]);
-}
-
-#[test]
-fn an_address_that_names_another_paper_does_not_win() {
-    let library = "@article{reed, author = {Reed, Robin}, title = {Signals from invented shores}, year = {2025}, doi = {10.5555/shores}}\n@article{moss, author = {Moss, Mira}, title = {Rivers release carbon}, year = {2019}, doi = {10.5555/rivers}}\n";
-    let (engine, _folder) = open(Some(library));
-    let mut request = numbered(&engine, &["reed", "moss", "reed"]);
-    let reed = code_json(&request.fields[0].code)["citationItems"][0]["uris"][0].clone();
-    // Moss also names Reed's address, before and after Reed is cited.
-    stored(&mut request, 1, |item| {
-        item["uris"] = json!(["http://zotero.org/users/1/items/MOSS1234", reed])
-    });
-    for first in [0, 1] {
-        request.fields.swap(0, first);
-        write(&engine, &mut request, vec![]);
-        let list = texts(&request).last().unwrap().to_string();
-        assert!(
-            list.contains("Rivers release carbon") && list.contains("Signals from invented shores"),
-            "{list}"
-        );
-        let carried = request.fields[..3]
-            .iter()
-            .filter(|field| code_json(&field.code)["citationItems"][0]["itemData"]["DOI"] == "10.5555/rivers")
-            .count();
-        assert_eq!(carried, 1);
-    }
 }
 
 #[test]

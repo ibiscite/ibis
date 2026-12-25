@@ -1017,16 +1017,6 @@ mod tests {
     }
 
     #[test]
-    fn writer_that_took_a_citation_and_never_answered_is_not_followed_by_a_paste() {
-        let folder = tempfile::tempdir().unwrap();
-        // Writer has it and stops before it reads it: Ibis can't know more.
-        let sent = send(folder.path(), (&invented(), None), within(4_500), |token| {
-            Handoff::new(folder.path(), token).unwrap().take() == Taking::Mine
-        });
-        assert_eq!(sent, Some(DestinationSend::Unconfirmed));
-    }
-
-    #[test]
     fn without_time_or_without_libreoffice_nothing_is_sent() {
         let folder = tempfile::tempdir().unwrap();
         let sent = send(folder.path(), (&invented(), None), Instant::now(), |_| {

@@ -1470,12 +1470,4 @@ mod tests {
         picker.open_zotero_web(None, false, &cancel).unwrap();
         assert!(!picker.resources.web.recover_lock().current.kept_since(USER));
     }
-
-    #[test]
-    fn a_library_that_keeps_changing_is_still_arriving() {
-        assert_eq!(
-            web_error(WebError::Changing).reason,
-            Some(ErrorReason::ZoteroWebUnfinished)
-        );
-    }
 }

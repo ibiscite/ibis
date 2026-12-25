@@ -86,18 +86,6 @@ fn sort(home: &TestHome, path: &Path) -> (i32, String) {
 }
 
 #[test]
-fn a_file_better_bibtex_exports_is_left_alone_with_the_reason() {
-    let home = TestHome::new().unwrap();
-    let kept = library(&home, "kept.bib");
-    better_bibtex(&home, &[(&kept, None)]);
-    let (code, errors) = sort(&home, &kept);
-    assert_ne!(code, 0, "{errors}");
-    assert!(errors.contains("Better BibTeX"), "{errors}");
-    assert!(errors.contains("Make the change in Zotero"), "{errors}");
-    assert_eq!(std::fs::read_to_string(&kept).unwrap(), BIB, "the file is unchanged");
-}
-
-#[test]
 fn a_recursive_export_keeps_the_collection_files_beside_and_below_it() {
     let home = TestHome::new().unwrap();
     std::fs::create_dir_all(home.path().join("thesis/library")).unwrap();

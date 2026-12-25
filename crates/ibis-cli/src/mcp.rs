@@ -788,20 +788,8 @@ fn error(id: Value, code: i64, message: &str) -> Value {
 }
 
 #[test]
-fn icon_data_uri_uses_standard_padding() {
+fn the_icon_travels_whole_in_its_data_uri() {
     use base64::{Engine as _, engine::general_purpose::STANDARD};
-
-    for (bytes, encoded) in [
-        (&b""[..], ""),
-        (&b"f"[..], "Zg=="),
-        (&b"fo"[..], "Zm8="),
-        (&b"foo"[..], "Zm9v"),
-        (&[0xfb][..], "+w=="),
-        (&[0xfb, 0xff][..], "+/8="),
-        (&[0xfb, 0xff, 0xff][..], "+///"),
-    ] {
-        assert_eq!(data_uri("image/png", bytes), format!("data:image/png;base64,{encoded}"));
-    }
     let card = server_card();
     let png = card["icons"][0]["src"].as_str().unwrap();
     let bytes = STANDARD

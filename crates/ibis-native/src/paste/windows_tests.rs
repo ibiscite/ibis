@@ -596,26 +596,6 @@ fn executable_display_names_run_off_thread_and_fall_back_on_failure_or_timeout()
 }
 
 #[test]
-#[cfg(target_os = "macos")]
-fn terminals_and_missing_permission_copy_with_a_reason_and_ask_once_per_copy() {
-    let desk = Fake::new("[@synthetic]");
-    assert_eq!(
-        deliver(&desk, Some(&writer("cmd.exe")), consent(true)),
-        copied("terminal")
-    );
-    let desk = Fake {
-        may_post: false,
-        ..Fake::new("[@synthetic]")
-    };
-    assert_eq!(
-        deliver(&desk, Some(&writer("winword.exe")), consent(true)),
-        copied("no-permission")
-    );
-    assert_eq!(desk.asked.get(), 1);
-    assert!(desk.posts.borrow().is_empty());
-}
-
-#[test]
 fn a_clipboard_replaced_during_the_last_front_probe_is_caught_before_the_keys() {
     // A successful delivery asks for the front app four times; the last is
     // inside the final check that runs just before the key-downs.

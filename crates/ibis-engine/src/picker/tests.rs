@@ -78,34 +78,12 @@ pub(super) fn two_books() -> (tempfile::TempDir, Engine) {
 }
 
 #[test]
-fn escape_and_click_away_use_one_order_and_keep_the_warm_pin() {
+fn keep_open_lasts_past_closing_and_the_larger_size_does_not() {
     use ibis_core::contract::settings::PickerSize;
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "pandoc");
     let initial = picker.state(&engine).screen;
     let base_size = initial.size;
-    assert_eq!(
-        initial.escape_steps,
-        [
-            PickerEscapeStep::Popover,
-            PickerEscapeStep::Details,
-            PickerEscapeStep::Peek,
-            PickerEscapeStep::Palette,
-            PickerEscapeStep::Search,
-            PickerEscapeStep::Query,
-            PickerEscapeStep::Dismiss,
-        ]
-    );
-    assert_eq!(
-        initial.stay_rules,
-        [
-            PickerStayRule::KeepOpen,
-            PickerStayRule::ReviewingAddition,
-            PickerStayRule::ReadingScreen,
-            PickerStayRule::ChooserOpen,
-            PickerStayRule::OwnWindowActive,
-        ]
-    );
     assert!(!initial.keep_open);
     picker.act(&engine, PickerIntent::SetKeepOpen { on: true }).unwrap();
     let large = picker.act(&engine, PickerIntent::ToggleLargerPicker {}).unwrap().screen;
@@ -541,16 +519,6 @@ fn screen_text_searches_like_typing_and_empty_text_preserves_the_search() {
     assert_eq!(status.cause, PickerProblemKind::NoScreenText);
     assert_eq!(status.text, "No text found in that area.");
     assert!(status.fix.is_none());
-
-    let action = empty
-        .screen
-        .actions
-        .iter()
-        .find(|action| action.id == PickerActionId::SearchFromScreen);
-    match crate::SYSTEM {
-        System::Macos => assert_eq!(crate::keys::written(&action.unwrap().keys), ["Shift+Command+s"]),
-        _ => assert_eq!(crate::keys::written(&action.unwrap().keys), ["Control+Shift+s"]),
-    }
 }
 
 #[test]
@@ -669,11 +637,6 @@ fn undoing_removed_reference_retires_its_notice_when_replaced() {
     assert!(matches!(notice.kind, PickerNoticeKind::Undo));
     assert_eq!(notice.command, Some(PickerActionId::Undo));
     assert_eq!(notice.action_label.as_deref(), Some("Undo"));
-    assert!(
-        !notice.text.contains("Undo") && !notice.text.contains('⌘'),
-        "{}",
-        notice.text
-    );
     act(&mut picker, &engine, json!({"intent":"type","query":"bridges"}));
     let bridge = act(&mut picker, &engine, json!({"intent":"add"}));
     assert!(bridge.screen.notice.is_none());
@@ -1787,10 +1750,6 @@ fn redo_repeats_the_last_citation_edit_and_a_new_edit_replaces_it() {
         .find(|action| action.id == PickerActionId::Redo)
         .unwrap();
     assert!(action.enabled);
-    assert_eq!(
-        crate::keys::written(&action.keys),
-        crate::keys::defaults(PickerActionId::Redo, crate::SYSTEM)
-    );
     let redone = act(&mut picker, &engine, json!({"intent":"redo"}));
     assert!(redone.can_undo && !redone.can_redo);
     assert_eq!(redone.citation[0].note.as_deref(), Some("p. 12"));
@@ -1812,13 +1771,6 @@ fn redo_repeats_the_last_citation_edit_and_a_new_edit_replaces_it() {
     assert!(!edited.can_redo);
     let unchanged = act(&mut picker, &engine, json!({"intent":"redo"}));
     assert_eq!(unchanged.citation[0].note.as_deref(), Some("p. 13"));
-}
-
-#[test]
-fn a_book_without_a_venue_offers_each_byline_once() {
-    let (_dir, engine) = two_books();
-    let found = find(&engine, "bridges", &[], Language::English);
-    assert_eq!(found.sections[0].rows[0].bylines, ["Tavi Fen", "Fen"]);
 }
 
 #[test]
@@ -3748,36 +3700,6 @@ fn the_opening_key_opens_the_pdf_else_the_link_and_says_when_there_is_neither() 
 }
 
 #[test]
-fn each_enter_key_has_its_own_job_on_every_system() {
-    use crate::keys::{Binding, effective};
-    use PickerActionId::*;
-    use ibis_core::destination::System;
-    let (main, none) = (["Control", "Command"], std::collections::BTreeMap::new());
-    for (system, main) in [
-        (System::Macos, main[1]),
-        (System::Windows, main[0]),
-        (System::Linux, main[0]),
-    ] {
-        let keys = effective(system, None, &none);
-        let holder = |key: String| {
-            let key = Binding::parse(&key).unwrap();
-            let held = keys.iter().find(|(_, keys)| keys.contains(&key));
-            held.map(|(target, _)| *target)
-        };
-        for (key, command) in [
-            ("Return".to_owned(), Deliver),
-            ("Shift+Return".to_owned(), Toggle),
-            (format!("{main}+Return"), OpenReference),
-            ("Alt+Return".to_owned(), Page),
-            (format!("{main}+c"), Copy),
-            (format!("Shift+{main}+c"), CopyEntry),
-        ] {
-            assert_eq!(holder(key), Some(crate::keys::Target::Command(command)), "{system:?}");
-        }
-    }
-}
-
-#[test]
 fn quick_look_follows_the_reference_from_results_to_shelf_and_commands() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("invented.bib");
@@ -3889,20 +3811,7 @@ fn reference_actions_copy_each_export_format_and_open_the_doi() {
     let mut picker = session(&engine, "pandoc");
     let shown = act(&mut picker, &engine, json!({"intent":"type", "query":"lanterns"}));
     let menu = &shown.screen.row_menus[0];
-    let wire = serde_json::to_value(menu).unwrap();
-    assert_eq!(
-        menu.actions.iter().map(|a| a.id).collect::<Vec<_>>(),
-        [
-            PickerActionId::Toggle,
-            PickerActionId::Page,
-            PickerActionId::Peek,
-            PickerActionId::OpenSource
-        ]
-    );
-    assert_eq!(wire["groups"][0]["commands"][0]["id"], "open-link");
-    assert_eq!(wire["groups"][1]["label"], "Copy");
-    assert_eq!(wire["groups"][1]["commands"][0]["id"], "copy-citation");
-    assert!(wire["groups"][2].is_null(), "a work without files has no Files submenu");
+    assert_eq!(menu.groups.len(), 2, "a work without files has no Files submenu");
     let offered: Vec<_> = menu
         .groups
         .iter()

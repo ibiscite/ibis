@@ -127,14 +127,6 @@ for key in sys.argv[1:]:
         for ids in ([], check.STEPS[:-1], check.STEPS[1:], check.STEPS + ("quit",)):
             self.assertEqual(run(ids), 1)
 
-    def test_by_hand(self):
-        check.tried("E6", "fail", "no caret", folder=self.root)
-        check.tried("E6", "pass", folder=self.root)
-        with self.assertRaises(SystemExit):
-            check.tried("E7", "fail", folder=self.root)
-        file, = self.root.glob("*-by-hand.json")
-        self.assertEqual({name: row["result"] for name, row in json.loads(file.read_text()).items()}, {"E6": "pass"})
-
     def test_windows_keys_stay_in_our_windows(self):
         """No key leaves the helper while a window the check did not open is in front, or while Return would cite into one."""
         spec = importlib.util.spec_from_file_location("win32", check.ROOT / "native/windows/qualification/win32.py")

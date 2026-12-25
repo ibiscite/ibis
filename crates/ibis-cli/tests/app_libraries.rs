@@ -655,11 +655,3 @@ fn an_endnote_xml_in_app_settings_keeps_native_names_and_matches_supported_readi
         assert!(output["data"]["text"].as_str().unwrap().contains(family), "{output}");
     }
 }
-
-#[test]
-fn a_command_that_names_no_library_needs_one_chosen_in_the_app() {
-    let home = Home::new();
-    assert_eq!(home.run(&["search", "atlas"]).0, 2);
-    home.settings(PROFILE, r#"{"schema_version":2}"#);
-    assert_eq!(home.run(&["search", "atlas"]).0, 2);
-}

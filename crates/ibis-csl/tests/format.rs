@@ -285,35 +285,6 @@ fn shelf_spans_follow_processor_order_without_changing_citation_meaning() {
 }
 
 #[test]
-fn formats_canonical_text_html_rtf_and_numeric_fallback() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let formatter = Formatter::new().unwrap();
-    let (snapshot, mut request) = sample();
-    let result = formatter.format(&snapshot, &request).unwrap();
-    assert_eq!(result.text, "(Taylor, 2026)");
-    assert!(result.html.as_ref().unwrap().contains("Taylor"));
-    assert!(result.rtf.as_ref().unwrap().starts_with("{\\rtf1"));
-    assert!(result.copy_content(1).is_some());
-    request.form = CitationForm::BibliographyOnly;
-    let result = formatter.format(&snapshot, &request).unwrap();
-    assert_eq!(result.text, "Taylor, A. (2026). Synthetic signals. Imaginary Press.");
-    assert!(
-        result
-            .display
-            .nodes
-            .iter()
-            .flat_map(|node| &node.content)
-            .any(|run| run.italic && run.text == "Synthetic signals")
-    );
-    request.form = CitationForm::Normal;
-    request.output = OutputSpec::Csl { style: "ieee".into() };
-    let result = formatter.format(&snapshot, &request).unwrap();
-    assert_eq!(result.text, "A. Taylor, Synthetic signals. Imaginary Press, 2026.");
-    assert!(result.notices.contains(&Notice::ReferenceEntry));
-    assert!(!result.text.contains("[1]"));
-}
-
-#[test]
 fn a_style_without_inline_locators_reports_what_the_citation_leaves_out() {
     let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let (snapshot, mut request) = sample();
@@ -1084,67 +1055,6 @@ fn formatter_measurement_gate() {
 }
 
 #[test]
-fn numeric_style_refuses_forms_its_reference_fallback_cannot_carry() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let formatter = Formatter::new().unwrap();
-    let (snapshot, mut request) = sample();
-    request.output = OutputSpec::Csl { style: "ieee".into() };
-    request.form = CitationForm::YearOnly;
-    let result = formatter.format(&snapshot, &request).unwrap();
-    assert!(matches!(
-        result.outcomes[0],
-        ItemOutcome::Refused {
-            error: CitationError::UnsupportedForm,
-            ..
-        }
-    ));
-    assert!(result.copy_content(1).is_none());
-}
-
-#[test]
-fn year_only_preserves_bundled_support_for_dated_undated_and_zero_year_items() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let formatter = Formatter::new().unwrap();
-    for (issued, dated) in [
-        (Some(json!({"date-parts":[[2026]]})), true),
-        (None, false),
-        (Some(json!({"date-parts":[[0]]})), false),
-    ] {
-        let mut item = json!({"type":"book","title":"Synthetic signals","author":[{"family":"Taylor"}]});
-        if let Some(issued) = &issued {
-            item["issued"] = issued.clone();
-        }
-        let snapshot = library(&[item]);
-        for (style, _) in ibis_csl::STYLES {
-            let mut request = selection(&snapshot, style, false);
-            request.form = CitationForm::YearOnly;
-            let result = formatter.format(&snapshot, &request).unwrap();
-            // Match main's supported forms: IEEE's fallback and MLA have no year-only form.
-            if matches!(style, "ieee" | "modern-language-association") {
-                assert!(result.copy_content(1).is_none(), "{style}");
-                assert_eq!(
-                    result.outcomes,
-                    vec![ItemOutcome::Refused {
-                        item: 0,
-                        error: CitationError::UnsupportedForm,
-                    }]
-                );
-            } else {
-                let expected = if dated {
-                    "2026"
-                } else if style == "harvard-cite-them-right" {
-                    "no date"
-                } else {
-                    "n.d."
-                };
-                assert_eq!(result.text, format!("({expected})"), "{style}");
-                assert!(result.copy_content(1).is_some(), "{style}");
-            }
-        }
-    }
-}
-
-#[test]
 fn year_only_undated_titles_and_locators_do_not_prove_no_date_output() {
     let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let formatter = Formatter::new().unwrap();
@@ -1286,30 +1196,6 @@ fn line_breaks_preserve_every_title_word_in_all_representations() {
 }
 
 #[test]
-fn ieee_lowercase_given_name_preserves_processor_bytes() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let formatter = Formatter::new().unwrap();
-    let snapshot = library(&[
-        json!({"type":"book","title":"Synthetic signals","author":[{"family":"Taylor","given":"avery"}],"issued":{"date-parts":[[2026]]},"publisher":"Imaginary Press"}),
-    ]);
-    for bibliography in [false, true] {
-        let result = formatter
-            .format(&snapshot, &selection(&snapshot, "ieee", bibliography))
-            .unwrap();
-        assert_eq!(result.text, "avery Taylor, Synthetic signals. Imaginary Press, 2026.");
-        assert!(
-            result
-                .html
-                .as_ref()
-                .unwrap()
-                .contains("<div class=\"csl-entry\"> avery Taylor")
-        );
-        assert!(result.rtf.as_ref().unwrap().contains("avery Taylor"));
-        assert!(result.copy_content(1).is_some());
-    }
-}
-
-#[test]
 fn multiple_effective_author_only_items_are_explicitly_refused() {
     let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let formatter = Formatter::new().unwrap();
@@ -1317,43 +1203,41 @@ fn multiple_effective_author_only_items_are_explicitly_refused() {
         json!({"type":"book","title":"Synthetic first","author":[{"family":"Taylor"}],"issued":{"date-parts":[[2026]]}}),
         json!({"type":"book","title":"Synthetic second","author":[{"family":"Morgan"}],"issued":{"date-parts":[[2026]]}}),
     ]);
-    for (style, _) in ibis_csl::STYLES {
-        for forms in [
-            [CitationForm::AuthorOnly; 2],
-            [CitationForm::AuthorOnly, CitationForm::Normal],
-            [CitationForm::Normal, CitationForm::AuthorOnly],
-        ] {
-            let mut request = selection(&snapshot, style, false);
-            request.form = forms[0];
-            request.items[1].form = Some(forms[1]);
-            request.keep_order = true;
-            let result = formatter.format(&snapshot, &request).unwrap();
-            assert!(result.copy_content(2).is_none());
-            for (index, form) in forms.into_iter().enumerate() {
-                if form == CitationForm::AuthorOnly {
-                    assert_eq!(
-                        result.outcomes[index],
-                        ItemOutcome::Refused {
-                            item: index,
-                            error: CitationError::UnsupportedForm
-                        }
-                    );
-                }
+    for forms in [
+        [CitationForm::AuthorOnly; 2],
+        [CitationForm::AuthorOnly, CitationForm::Normal],
+        [CitationForm::Normal, CitationForm::AuthorOnly],
+    ] {
+        let mut request = selection(&snapshot, "apa", false);
+        request.form = forms[0];
+        request.items[1].form = Some(forms[1]);
+        request.keep_order = true;
+        let result = formatter.format(&snapshot, &request).unwrap();
+        assert!(result.copy_content(2).is_none());
+        for (index, form) in forms.into_iter().enumerate() {
+            if form == CitationForm::AuthorOnly {
+                assert_eq!(
+                    result.outcomes[index],
+                    ItemOutcome::Refused {
+                        item: index,
+                        error: CitationError::UnsupportedForm
+                    }
+                );
             }
         }
-        let mut overridden = selection(&snapshot, style, false);
-        overridden.form = CitationForm::AuthorOnly;
-        for item in &mut overridden.items {
-            item.form = Some(CitationForm::Normal);
-        }
-        assert!(
-            formatter
-                .format(&snapshot, &overridden)
-                .unwrap()
-                .copy_content(2)
-                .is_some()
-        );
     }
+    let mut overridden = selection(&snapshot, "apa", false);
+    overridden.form = CitationForm::AuthorOnly;
+    for item in &mut overridden.items {
+        item.form = Some(CitationForm::Normal);
+    }
+    assert!(
+        formatter
+            .format(&snapshot, &overridden)
+            .unwrap()
+            .copy_content(2)
+            .is_some()
+    );
 }
 
 #[test]

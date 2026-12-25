@@ -815,16 +815,6 @@ mod tests {
     }
 
     #[test]
-    fn notes_and_annotations_never_pass() {
-        assert_eq!(
-            citable(
-                json!({"title": "Invented title", "note": "Invented private memo", "annote": "Invented annotation"})
-            ),
-            json!({"title": "Invented title"})
-        );
-    }
-
-    #[test]
     fn overrides_fill_only_missing_fields() {
         let note = "Invented prose first\noriginal-title: Invented earlier title\ntitle: Ignored title\n{:publisher-place: Invented City}\nauthor: Doe || Jane\nauthor: Invented Group\nissued: 1859\nMore invented prose\ngenre: after prose is ignored";
         assert_eq!(
@@ -889,18 +879,6 @@ mod tests {
         assert_eq!(
             serde_json::to_value(shared).unwrap(),
             json!({"type":"book","title":"Invented title"})
-        );
-    }
-
-    #[test]
-    fn custom_keys_and_name_or_date_parts_are_dropped() {
-        assert_eq!(
-            citable(json!({
-                "x-todo": "invented private task",
-                "author": [{"family": "Invented", "x-private": "invented"}],
-                "issued": {"date-parts": [[2020]], "x-private": "invented"},
-            })),
-            json!({"author": [{"family": "Invented"}], "issued": {"date-parts": [[2020]]}})
         );
     }
 

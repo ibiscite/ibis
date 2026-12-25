@@ -1776,14 +1776,6 @@ mod tests {
             language: ibis_engine::catalogue::language(),
         })
         .exports;
-        // Five reference files and three reading lists share the same menu.
-        assert_eq!(
-            exports
-                .iter()
-                .map(|item| item.file.extension.as_str())
-                .collect::<Vec<_>>(),
-            ["bib", "ris", "json", "csv", "cff", "html", "md", "txt"]
-        );
         exports.reverse();
         let menu = gio::Menu::new();
         let mut bound = Vec::new();

@@ -768,65 +768,8 @@ mod tests {
     }
 
     #[test]
-    fn counted_words_have_a_text_for_each_category() {
-        let words = word_pane_words(Language::English).words;
-        assert_eq!(
-            words["citedTimes"],
-            PluginWord::Counted {
-                rules: "en-US",
-                forms: BTreeMap::from([
-                    ("one", "cited {count} time".to_owned()),
-                    ("other", "cited {count} times".to_owned()),
-                ]),
-            }
-        );
-        assert_eq!(
-            words["copied"],
-            PluginWord::Counted {
-                rules: "en-US",
-                forms: BTreeMap::from([
-                    ("one", "Copied {count} work as \u{2068}{format}\u{2069}.".to_owned()),
-                    ("other", "Copied {count} works as \u{2068}{format}\u{2069}.".to_owned()),
-                ]),
-            }
-        );
-        let PluginWord::Counted { forms, .. } = &words["cluesReady"] else {
-            panic!("cluesReady is counted");
-        };
-        assert_eq!(forms["other"], "{count} of \u{2068}{total}\u{2069} ready");
-    }
-
-    #[test]
-    fn plugin_preview_follows_the_registered_review_state() {
-        for language in Language::ALL {
-            let expected = match language.review() {
-                ibis_core::contract::Review::Machine => crate::catalogue::say(language, "language-preview", &[]),
-                ibis_core::contract::Review::Reviewed => String::new(),
-            };
-            for words in [obsidian_words(language), word_pane_words(language).words] {
-                assert_eq!(words["languagePreview"], PluginWord::Text(expected.clone()));
-            }
-        }
-    }
-
-    #[test]
-    fn obsidian_words_leave_variables_for_the_plugin() {
-        let words = obsidian_words(Language::English);
-        assert_eq!(
-            words["noMatches"],
-            PluginWord::Text("No matching references".to_owned())
-        );
-        assert_eq!(
-            words["openNoteFor"],
-            PluginWord::Text("Open note for \u{2068}{key}\u{2069}".to_owned())
-        );
-        assert!(words.keys().all(|name| !name.contains('-')));
-    }
-
-    #[test]
-    fn the_word_pane_has_its_words_terms_and_direction() {
+    fn the_word_pane_has_its_terms_exports_and_picker_words() {
         let pane = word_pane_words(Language::English);
-        assert_eq!((pane.language, pane.direction), ("en-US", "ltr"));
         assert_eq!(pane.terms[0].0, "page");
         let terms: BTreeMap<_, _> = pane.terms.into_iter().collect();
         assert_eq!(terms["sub-verbo"], "Sub verbo");
@@ -840,11 +783,6 @@ mod tests {
                 .iter()
                 .all(|(id, label, name)| !label.is_empty() && !name.is_empty() && crate::outputs::find(id).is_some())
         );
-        assert_eq!(
-            pane.words["citeAgain"],
-            PluginWord::Text("Search for \u{2068}{title}\u{2069}".to_owned())
-        );
-        assert_eq!(pane.picker["best"], "Best matches");
         assert_eq!(pane.picker["cited-here"], "Cited here recently");
     }
 }

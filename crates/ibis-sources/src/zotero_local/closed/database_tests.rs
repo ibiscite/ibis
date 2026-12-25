@@ -1,5 +1,5 @@
 use super::*;
-use crate::zotero_local::closed::tests::{edit, fixture, read_fixture};
+use crate::zotero_local::closed::tests::{edit, fixture, open, read_fixture};
 
 #[test]
 fn closed_reference_tags_and_collections_keep_library_and_parent() {
@@ -135,10 +135,11 @@ fn journal_recovery_is_refused_without_interpreting_external_paths() {
 #[test]
 fn excessive_schema_objects_are_refused_before_they_are_materialized() {
     let dir = fixture();
-    let mut sql = String::new();
+    let mut sql = String::from("BEGIN;");
     for i in 0..1100 {
         sql.push_str(&format!("CREATE TABLE synthetic_extra_{i}(x);"));
     }
+    sql.push_str("COMMIT;");
     edit(dir.path(), &sql);
     assert!(read_fixture(dir.path()).is_err());
 }
@@ -288,7 +289,7 @@ fn attachments_carry_zoteros_index_counts_and_never_fail_a_read() {
 #[test]
 fn a_highlight_limit_discards_the_list_and_leaves_the_budget_usable() {
     let source = fixture();
-    let db = Connection::open(source.path().join("zotero.sqlite")).unwrap();
+    let db = open(source.path());
     let budget = Budget {
         text: Cell::new(500),
         rows: Cell::new(10),

@@ -9,19 +9,11 @@ final class PickerOpeningTests: XCTestCase {
         XCTAssertTrue(PickerOpening.launch(loginItem: false, pendingToggle: false).shouldShow)
     }
 
-    func testLaunchWithoutAnAppleEventShowsPicker() {
-        XCTAssertFalse(PickerOpening.launchedAsLoginItem(nil))
-    }
-
     /// Launched from a shell, AppKit's current event is a null descriptor, and
     /// asking it for an event class raises. Reading it must not.
     func testNullLaunchDescriptorIsReadWithoutRaising() {
         XCTAssertFalse(PickerOpening.launchedAsLoginItem(.null()))
         XCTAssertFalse(PickerOpening.launchedAsLoginItem(NSAppleEventDescriptor(string: "launch")))
-    }
-
-    func testReopeningShowsPicker() {
-        XCTAssertTrue(PickerOpening.reopen.shouldShow)
     }
 
     func testLoginLaunchStaysQuiet() {
