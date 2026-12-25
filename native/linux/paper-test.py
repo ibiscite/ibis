@@ -175,7 +175,7 @@ class Desk:
 class WriterApp:
     """LibreOffice Writer, with the Ibis add-on."""
 
-    offer, makes_notes = "Insert", True
+    offer, makes_notes, tried = "Insert", True, "writer"
     name = "Invented paper.odt"
 
     def __init__(self, desk, draft):
@@ -409,7 +409,7 @@ class WriterApp:
 class TexApp:
     """TeXstudio, with keys for biblatex. The person compiles; Ibis only writes the commands."""
 
-    offer, makes_notes = "Paste", False
+    offer, makes_notes, tried = "Paste", False, "latex"
     name = "Invented paper.tex"
     STYLES = {"apa": "authoryear", "ieee": "numeric", "chicago-notes-bibliography": "verbose"}
 
@@ -613,6 +613,7 @@ def main():
     finally:
         desk.close()
         manager.terminate()
+    run.finish()
 
 
 if __name__ == "__main__":

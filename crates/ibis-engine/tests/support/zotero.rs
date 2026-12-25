@@ -10,6 +10,10 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+#[path = "zotero_app.rs"]
+#[allow(dead_code)]
+pub mod app;
+
 pub struct Server {
     pub port: u16,
     #[allow(dead_code)]
@@ -129,6 +133,7 @@ impl Server {
                     request.push(byte[0]);
                 }
                 let request = String::from_utf8(request).unwrap();
+                app::assert_known(&request);
                 requested
                     .lock()
                     .unwrap()

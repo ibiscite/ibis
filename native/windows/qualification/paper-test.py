@@ -208,7 +208,7 @@ def blank(file, version):
 class WordApp:
     """Word with the Ibis pane, and the picker over it."""
 
-    makes_notes = True
+    makes_notes, tried = True, "word-windows"
     FORMATS = {"apa": "apa", "ieee": "ieee", "chicago-notes-bibliography": "chicago notes"}
 
     def __init__(self, home, out, driver, ibis, draft):
@@ -638,6 +638,7 @@ def main():
                     if run.app:
                         run.app.close()
                         run.app.ask.close()
+    run.finish()
 
 
 if __name__ == "__main__":

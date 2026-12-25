@@ -2214,6 +2214,7 @@ mod tests {
                 }
                 let mut body = vec![0; length];
                 stream.read_exact(&mut body).unwrap();
+                crate::zotero_app::assert_known(&head);
                 let (status, answer) = if head.starts_with("POST /better-bibtex/json-rpc ") {
                     seen.lock().unwrap().push(String::from_utf8(body).unwrap());
                     bbt.lock().unwrap().clone()
@@ -2389,6 +2390,7 @@ mod tests {
                 }
                 let mut body = vec![0; length];
                 stream.read_exact(&mut body).unwrap();
+                crate::zotero_app::assert_known(&head);
                 let title = if head.contains("groups/7/") {
                     "Invented group atlas"
                 } else {

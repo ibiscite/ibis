@@ -34,7 +34,7 @@ fn isbn_record_from(result: &Value, isbn: &str) -> Result<Value, EngineError> {
     normalize_record(record, &format!("isbn:{isbn}"))
 }
 
-pub(super) fn doi_record(http: &Http, doi: &str, cancel: &Cancellation) -> Result<Value, EngineError> {
+pub(super) fn doi_record(http: &Http, doi: &str) -> Result<Value, EngineError> {
     let mut endpoint = http.endpoint("https://doi.org/")?;
     doi_path(&mut endpoint, doi)?;
     let response = http.get(&endpoint, CSL)?;
@@ -46,7 +46,6 @@ pub(super) fn doi_record(http: &Http, doi: &str, cancel: &Cancellation) -> Resul
         if host == "doi.org" {
             return Err(service());
         }
-        cancel.check()?;
         if !SOURCE.hosts.contains(&host) {
             // Never follow the redirect. Ask only about the original DOI.
             if http.allows(OnlineService::Openalex) {
