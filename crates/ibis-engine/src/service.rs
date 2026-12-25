@@ -1143,15 +1143,12 @@ impl Engine {
                 cancel.check()?;
                 let selected = select(snapshot, &state.libraries, &ItemSelector::Key(key.key.clone()))?;
                 Ok(CitationItem {
-                    item: selected.object.id().clone(),
                     expected_cite: Some(selected.fingerprints.cite.clone()),
-                    form: None,
                     locator: key.locator.clone(),
                     prefix: key.prefix.clone(),
                     suffix: key.suffix.clone(),
                     suppress_author: key.suppress_author,
-                    annotation: None,
-                    expected_annotation_cite: None,
+                    ..CitationItem::new(selected.object.id().clone())
                 })
             })
             .collect::<Result<Vec<_>, EngineError>>()?;
@@ -1247,15 +1244,12 @@ impl Engine {
                     .cite
                     .clone();
                 Ok(CitationItem {
-                    item: id,
                     expected_cite: Some(expected_cite),
-                    form: None,
                     locator: pick.locator,
                     prefix: pick.prefix,
                     suffix: pick.suffix,
                     suppress_author: pick.suppress_author,
-                    annotation: None,
-                    expected_annotation_cite: None,
+                    ..CitationItem::new(id)
                 })
             })
             .collect::<Result<Vec<_>, EngineError>>()?;
