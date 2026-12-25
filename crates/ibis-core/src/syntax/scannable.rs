@@ -193,8 +193,13 @@ pub fn cite(
     let mut outcomes = Vec::with_capacity(request.items.len());
     let mut markers = Vec::with_capacity(request.items.len());
     let mut warnings = Vec::new();
+    let mut losses = Vec::new();
     for (index, item) in request.items.iter().enumerate() {
-        match checked[index].and_then(|record| marker(record, item, &origin)) {
+        match checked[index].and_then(|record| {
+            let fields = CitableFields::new(record.csl.to_map());
+            losses.extend(fields.losses(index));
+            marker(record, item, &origin, &fields)
+        }) {
             Ok((text, record)) => {
                 warnings.extend(record.warnings.iter().map(|code| CitationWarning {
                     item: index,
@@ -232,16 +237,16 @@ pub fn cite(
     if text.len() > MAX_OUTPUT_BYTES {
         return Err(CitationError::OutputTooLarge);
     }
-    Ok(CitationResult::new(text, None, None, display, outcomes, vec![], vec![]).with_warnings(warnings))
+    Ok(CitationResult::new(text, None, None, display, outcomes, losses, vec![]).with_warnings(warnings))
 }
 
 fn marker<'a>(
     record: &'a Record,
     item: &CitationItem,
     origin: &impl Fn(&LibraryId) -> Option<Library>,
+    fields: &CitableFields,
 ) -> Result<(String, &'a Record), CitationError> {
     let identifier = identifier(origin(&record.id.library), &record.id.key)?;
-    let fields = CitableFields::new(record.csl.to_map());
     let locator = match &item.locator {
         None => String::new(),
         Some(locator) => {
@@ -260,7 +265,7 @@ fn marker<'a>(
             format!("{label} {value}")
         }
     };
-    let label = label(&fields);
+    let label = label(fields);
     let label = if item.suppress_author {
         format!("-{label}")
     } else {

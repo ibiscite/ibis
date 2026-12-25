@@ -250,6 +250,13 @@ impl Work {
         for key in review.unresolved {
             exclusions.push(self.words.with("home-pack-unresolved", &[("key", &key)]));
         }
+        for (field, title) in review.withheld {
+            let what = self.words.get(&crate::catalogue::id("loss", field));
+            exclusions.push(
+                self.words
+                    .with("pack-withheld", &[("what", &what), ("reference", &title)]),
+            );
+        }
         for (file, title) in review.omitted {
             exclusions.push(
                 self.words
