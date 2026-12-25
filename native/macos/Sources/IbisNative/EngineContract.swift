@@ -1710,6 +1710,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case onlineActionsOff = "online-actions-off"
     case onlineService = "online-service"
     case onlineNotFound = "online-not-found"
+    case onlineDoiRegistry = "online-doi-registry"
     case onlineInput = "online-input"
     case onlinePdf = "online-pdf"
     case onlineZotero = "online-zotero"
@@ -8321,6 +8322,7 @@ enum WordInsertion: Codable, Hashable, Sendable {
     case written(changed: UInt64, edited: UInt64)
     case refused(reason: WordRefusal)
     case unconfirmed
+    case trackingOff
 
     private enum CodingKeys: String, CodingKey {
         case outcome = "outcome"
@@ -8335,6 +8337,7 @@ enum WordInsertion: Codable, Hashable, Sendable {
         case "written": self = .written(changed: try container.decode(UInt64.self, forKey: .changed), edited: try container.decode(UInt64.self, forKey: .edited))
         case "refused": self = .refused(reason: try container.decode(WordRefusal.self, forKey: .reason))
         case "unconfirmed": self = .unconfirmed
+        case "tracking-off": self = .trackingOff
         default: throw DecodingError.dataCorruptedError(forKey: .outcome, in: container, debugDescription: "Unknown WordInsertion")
         }
     }
@@ -8351,6 +8354,8 @@ enum WordInsertion: Codable, Hashable, Sendable {
             try container.encode(reason, forKey: .reason)
         case .unconfirmed:
             try container.encode("unconfirmed", forKey: .outcome)
+        case .trackingOff:
+            try container.encode("tracking-off", forKey: .outcome)
         }
     }
 }

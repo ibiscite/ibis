@@ -31,7 +31,8 @@ before(async () => {
   await writeFile(join(profile, "settings.json"), JSON.stringify({ schema_version: 2, library: { bibtex: join(folder, "refs.bib") } }));
   const { IBIS_CONFIG_DIR: _, ...env } = process.env;
   Object.assign(env, { HOME: folder, XDG_CONFIG_HOME: join(folder, "config"), XDG_CACHE_HOME: join(folder, ".cache"),
-    XDG_DATA_HOME: join(folder, "data"), XDG_RUNTIME_DIR: folder, IBIS_TEST_PROFILE: "1" });
+    XDG_DATA_HOME: join(folder, "data"), XDG_RUNTIME_DIR: folder, IBIS_TEST_PROFILE: "1",
+    USERPROFILE: folder, APPDATA: join(folder, "config"), LOCALAPPDATA: join(folder, "data") });
   server = spawn(executable, ["word", "serve", "--with-app", "--test-certificate", folder], { env, stdio: ["pipe", "pipe", "inherit"] });
   await once(server.stdout, "data");
   const source = await readFile(new URL("./office.test.mjs", import.meta.url), "utf8");
@@ -59,7 +60,8 @@ after(async () => {
   if (!folder) return;
   await browser?.close();
   server?.kill();
-  await rm(folder, { recursive: true, force: true });
+  // Windows lets go of the files a moment after the server ends.
+  await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
 async function pane() {
@@ -218,6 +220,55 @@ test("a restyle says when the new style prints no pages", { skip }, async () => 
   await cite(page, "vale lanterns p. 7");
   await restyle(page, "nature");
   assert.match(await status(page), /^warning: The document now uses .*doesn’t print the pages/);
+});
+
+test("a citation in the text gets another reference, words around one, and loses one", { skip }, async () => {
+  const page = await pane();
+  await cite(page, "vale lanterns");
+  await page.locator("#tab-document").click();
+  await idle(page);
+  const cited = async () => (await texts(page)).filter((text) => text.trim());
+  const open = () => page.locator("#citation-0").click();
+  const save = async () => {
+    await page.locator("#edit-0 fluent-button[type=submit]").click();
+    await page.waitForTimeout(100);
+    await idle(page);
+  };
+  await open();
+  // The only reference can't go: a citation without one says nothing.
+  assert.equal(await page.locator("#edit-0 .remove").isVisible(), false);
+  const add = async () => {
+    await page.locator("#edit-0 .add-reference > fluent-button").click();
+    await page.locator("#edit-0 .swap-picker input").fill("fen clouds");
+    await page.locator("#edit-0 .swap-picker .choice", { hasText: "Clouds" }).first().waitFor();
+    for (let turn = 0; turn < 20 && await page.locator("#edit-0 .swap-picker").count(); turn += 1) {
+      await page.locator("#edit-0 .swap-picker input").press("Enter");
+      await page.waitForTimeout(100);
+    }
+  };
+  // Cancel leaves the citation as it was, whatever was added.
+  await add();
+  assert.equal(await page.locator("#edit-0 .reference").count(), 2);
+  await page.locator("#edit-0 .editor-actions fluent-button").first().click();
+  assert.deepEqual(await cited(), ["(Vale, 2024)"]);
+
+  await open();
+  await add();
+  const first = page.locator("#edit-0 .reference").first();
+  await first.locator(".reference-actions fluent-button").nth(1).click();
+  await first.locator(".prefix input").fill("see");
+  await first.locator(".suffix input").fill("in short");
+  await save();
+  assert.match((await cited())[0], /^\(Fen, 2023; see Vale, 2024,? in short\)$/);
+
+  // What the citation says already is there to change, and one of the two goes.
+  await open();
+  assert.equal(await first.locator(".prefix input").inputValue(), "see");
+  await page.locator("#edit-0 .remove").nth(1).click();
+  await first.locator("fluent-checkbox").click();
+  await first.locator(".suffix input").fill("");
+  await save();
+  assert.deepEqual(await cited(), ["(see 2024)"]);
 });
 
 test("citations Ibis says to swap can be swapped one after the other", { skip }, async () => {

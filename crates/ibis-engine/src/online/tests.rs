@@ -164,8 +164,12 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
         headers: headers.clone(),
         body,
     };
-    if let Some(reply) = catalogues::reply(path, target).or_else(|| wikidata::reply(path, target)) {
+    if let Some(reply) = catalogues::reply(path, target) {
         send_reply(socket, "200 OK", "", reply);
+        return request;
+    }
+    if let Some(reply) = wikidata::reply(path, target) {
+        send_reply(socket, "200 OK", "", &reply);
         return request;
     }
     if let Some((status, extra, reply)) = web_legal::reply(path, target) {
@@ -173,6 +177,31 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
         return request;
     }
     let (status, extra, reply) = match path {
+        "/10.5555/statute" => (
+            "200 OK",
+            "",
+            r#"{"type":"journal-article","title":["Reading 12 U.S.C. § 345"],"author":[{"family":"Fen","given":"Rui"}],"issued":{"date-parts":[[2025]]},"DOI":"10.5555/statute"}"#,
+        ),
+
+        "/10.5555/other-registry" => ("302 Found", "Location: https://registry.example/private\r\n", ""),
+        "/works/https://doi.org/10.5555/other-registry" => (
+            "200 OK",
+            "",
+            r#"{"id":"https://openalex.org/W84","doi":"https://doi.org/10.5555/other-registry","title":"Dune Maps","type":"book"}"#,
+        ),
+
+        "/repos/invented/busy" | "/repos/invented/unreleased" => {
+            ("200 OK", "", r#"{"name":"Dune","created_at":"2008-01-02"}"#)
+        }
+        "/repos/invented/busy/releases/latest" => ("429 Too Many Requests", "", ""),
+
+        "/w/api.php" if target.contains("ids=Q98000") => ("429 Too Many Requests", "", ""),
+        "/10.5555/law" => (
+            "200 OK",
+            "",
+            r#"{"type":"journal-article","title":["Reading Vale v. Dune"],"author":[{"family":"Fen","given":"Rui"}],"issued":{"date-parts":[[2025]]},"DOI":"10.5555/law"}"#,
+        ),
+
         "/gists" if headers.contains("authorization: bearer lost-gist") => return request,
         "/api/deposit/depositions" if headers.contains("authorization: bearer partial-token") => (
             "201 Created",
@@ -1426,7 +1455,7 @@ fn identifier_and_name_reviews_suggest_changes_without_writing_them() {
     let engine = server.engine(folder.path(), true);
     let path = folder.path().join("invented.bib");
     let bib = "@article{fen2025, title={The invented lantern trial}, author={Fen, R.}, year={2025}, doi={doi:10.5555/lanterns}, isbn={9780000000423}}\n\
-        @article{vale2025, title={Invented beacon study}, author={Vale, Ada}, year={2025}}\n\
+        @article{vale2025, title={Invented beacon study}, author={Vale, Ada}, year={2025}, isbn={978-0-000-00042-2 (hardcover); 9780000000422 [pbk.]}}\n\
         @article{gone2024, title={Gone}, year={2024}, doi={10.5555/gone}}\n\
         @article{caps2025, title={Capitals}, year={2025}, doi={10.5555/LANTERNS}}\n\
         @article{link2025, title={Linked}, year={2025}, doi={https://doi.org/10.5555/LANTERNS.}}\n";
@@ -2343,9 +2372,11 @@ fn only_one_redirect_to_a_doi_registry_is_allowed() {
         )
     };
     assert_eq!(lookup("alias").unwrap().data["record"]["DOI"], "10.5555/lanterns");
-    for suffix in ["unsafe", "again"] {
-        assert_eq!(lookup(suffix).unwrap_err().reason, Some(ErrorReason::OnlineService));
-    }
+    assert_eq!(
+        lookup("unsafe").unwrap_err().reason,
+        Some(ErrorReason::OnlineDoiRegistry)
+    );
+    assert_eq!(lookup("again").unwrap_err().reason, Some(ErrorReason::OnlineService));
     let sent = server.requests.lock().unwrap();
     let paths: Vec<_> = sent.iter().map(|r| r.line.split_whitespace().nth(1).unwrap()).collect();
     assert_eq!(
@@ -2354,6 +2385,7 @@ fn only_one_redirect_to_a_doi_registry_is_allowed() {
             "/10.5555/alias",
             "/10.5555/lanterns",
             "/10.5555/unsafe",
+            "/works/https://doi.org/10.5555/unsafe",
             "/10.5555/again",
             "/10.5555/alias"
         ]
@@ -2411,4 +2443,202 @@ fn cancelled_lookup_cannot_send_another_request() {
         ErrorCode::Cancelled
     );
     assert!(server.requests.lock().unwrap().is_empty());
+}
+
+#[test]
+fn legal_terms_in_titles_allow_lookup() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let lookup = |text: &str| engine.dispatch(Method::Lookup, &json!({"identifier":text}), &Cancellation::default());
+    let reference = "Fen, R. (2025). Reading Vale v. Dune. Invented Signals, 3, 1-9. https://doi.org/10.5555/law";
+    assert_eq!(lookup(reference).unwrap().data["record"]["DOI"], "10.5555/law");
+    let statute = "Fen, R. (2025). Reading 12 U.S.C. § 345. Invented Signals, 3, 1-9. https://doi.org/10.5555/statute";
+    assert_eq!(lookup(statute).unwrap().data["record"]["DOI"], "10.5555/statute");
+
+    for title in ["Reading § 230 again", "Invented open lanterns v. mirrors"] {
+        lookup(title).unwrap();
+    }
+}
+
+#[test]
+fn github_release_errors_are_not_missing_releases() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let lookup = |id: &str| engine.dispatch(Method::Lookup, &json!({"identifier":id}), &Cancellation::default());
+    assert_eq!(
+        lookup("github:invented/unreleased").unwrap().data["record"]["issued"]["date-parts"][0][0],
+        2008
+    );
+    assert_eq!(
+        lookup("github:invented/busy").unwrap_err().reason,
+        Some(ErrorReason::OnlineLimited)
+    );
+}
+
+#[test]
+fn off_list_registry_uses_only_the_doi_at_openalex() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let lookup = || {
+        engine.dispatch(
+            Method::Lookup,
+            &json!({"identifier":"10.5555/other-registry"}),
+            &Cancellation::default(),
+        )
+    };
+    assert_eq!(lookup().unwrap().data["record"]["title"], "Dune Maps");
+    std::fs::write(
+        folder.path().join("settings.json"),
+        r#"{"online_actions":true,"online_services":["crossref"]}"#,
+    )
+    .unwrap();
+    assert_eq!(lookup().unwrap_err().reason, Some(ErrorReason::OnlineDoiRegistry));
+    let requests = server.requests.lock().unwrap();
+    assert_eq!(requests.len(), 3);
+    assert!(
+        requests[1]
+            .line
+            .starts_with("GET /works/https://doi.org/10.5555/other-registry ")
+    );
+}
+
+fn sent_to_zotero(record: serde_json::Value) -> serde_json::Value {
+    crate::online::zotero_item(
+        &ibis_core::citable::CitableFields::new(record.as_object().unwrap().clone()),
+        None,
+    )
+}
+
+#[test]
+fn zotero_keeps_name_parts() {
+    let item = sent_to_zotero(json!({"type":"book","author":[
+        {"family":"Vale","non-dropping-particle":"de la","given":"Ana Lee","suffix":"Jr."},
+        {"family":"林","given":"明","dropping-particle":"van"},
+        {"family":"<i>Vale</i>","given":"<span class=\"nocase\">X</span>","suffix":"Jr."}
+    ]}));
+    assert_eq!(item["creators"][0]["lastName"], "de la Vale");
+    assert_eq!(item["creators"][0]["firstName"], "Ana Lee, Jr.");
+    assert_eq!(item["creators"][1]["firstName"], "明 van");
+    assert_eq!(item["creators"][2]["firstName"], "X, Jr.");
+    assert_eq!(item["creators"][2]["lastName"], "Vale");
+}
+
+#[test]
+fn zotero_keeps_item_kinds() {
+    for (kind, expected) in [
+        ("software", "computerProgram"),
+        ("dataset", "dataset"),
+        ("patent", "patent"),
+        ("speech", "presentation"),
+        ("map", "map"),
+        ("graphic", "artwork"),
+        ("interview", "interview"),
+        ("entry-encyclopedia", "encyclopediaArticle"),
+    ] {
+        let item = sent_to_zotero(json!({"type":kind,"version":"1.2","publisher":"Reed","container-title":"Atlas"}));
+        assert_eq!(item["itemType"], expected);
+        if kind == "software" {
+            assert_eq!(item["versionNumber"], "1.2");
+            assert_eq!(item["company"], "Reed");
+        }
+        if kind == "entry-encyclopedia" {
+            assert_eq!(item["encyclopediaTitle"], "Atlas");
+        }
+    }
+}
+
+#[test]
+fn zotero_keeps_date_ranges_and_qualifiers() {
+    let open = sent_to_zotero(json!({"type":"book","issued":{"date-parts":[[1990],[]]}}));
+    assert_eq!(open["date"], "1990");
+    for (issued, expected) in [
+        (json!({"date-parts":[[1990],[1992]]}), "1990/1992"),
+        (
+            json!({"date-parts":[[1990,3],[1992,4]],"circa":true}),
+            "ca. 1990-03/1992-04",
+        ),
+        (json!({"date-parts":[[1990]],"season":2}), "Summer 1990"),
+        (
+            json!({"date-parts":[[1990]],"season":"Early Spring"}),
+            "Early Spring 1990",
+        ),
+    ] {
+        let (item, read) = through_zotero(&json!({"type":"book","id":"atlas","title":"Atlas","issued":issued}));
+        assert_eq!(item["date"], expected);
+        if expected.contains('/') {
+            assert_eq!(read["issued"], issued);
+        } else {
+            assert!(read["issued"]["season"].is_string(), "{read}");
+        }
+    }
+}
+
+fn large_review(path: &std::path::Path) -> Value {
+    let bib = (0..205)
+        .map(|i| format!("@article{{x{i:03},title={{Study {i}}},author={{Fen, R.}},doi={{10.5555/x{i:03}}}}}\n"))
+        .collect::<String>();
+    std::fs::write(path, bib).unwrap();
+    json!({"target":{"scope":"bib","path":path}})
+}
+
+#[test]
+fn free_copy_limit_counts_only_new_requests() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let target = large_review(&folder.path().join("large.bib"));
+    let first = dispatch(&engine, Method::OpenAccess, target.clone());
+    assert_eq!(server.requests.lock().unwrap().len(), 200);
+    let second = dispatch(&engine, Method::OpenAccess, target);
+    assert_eq!(server.requests.lock().unwrap().len(), 205);
+    assert_eq!(first["not_checked"], 5);
+    assert_eq!(second["not_checked"], 0);
+    assert_eq!(second["checks"].as_array().unwrap().len(), 205);
+}
+
+#[test]
+fn large_reviews_reach_the_last_work_on_retry() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let target = large_review(&folder.path().join("large.bib"));
+    for method in [Method::CheckIdentifiers, Method::SuggestNames] {
+        assert_eq!(dispatch(&engine, method, target.clone())["not_checked"], 5);
+        server.requests.lock().unwrap().clear();
+        dispatch(&engine, method, target.clone());
+        assert!(
+            server
+                .requests
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|request| request.line.contains("x204"))
+        );
+    }
+}
+
+#[test]
+fn an_orcid_person_must_fit_only_one_author() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let path = folder.path().join("authors.bib");
+    for other in ["R.", "Rui Lan"] {
+        std::fs::write(
+            &path,
+            format!(
+                "@article{{fen,title={{Invented Atlas}},author={{Fen, R. and Fen, {other}}},doi={{10.5555/lanterns}}}}"
+            ),
+        )
+        .unwrap();
+        let names = dispatch(
+            &engine,
+            Method::SuggestNames,
+            json!({"target":{"scope":"bib","path":path}}),
+        );
+        assert_eq!(names["changes"], json!([]));
+    }
 }

@@ -117,7 +117,7 @@ final class DemoSession: ObservableObject {
         let receiver = DemoReceiver()
         let store = PickerStore(engine: engine, writeCitation: { grant in receiver.receive(grant) },
                                 nativePasteDecision: { _, _ in IbisPasted })
-        panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: DemoPreferences())
+        panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
         receiver.receive = { [weak self] grant in self?.insert(grant) ?? 0 }
         store.didReceiveDelivery = { [weak self] text, effect in
             if effect == .pasteSent || effect == .wordInserted { NoticeHUD.shared.show(text, kind: .confirmation) }
@@ -386,17 +386,6 @@ final class DemoSession: ObservableObject {
 private final class DemoReceiver {
     var receive: ((PickerDeliverResult) -> UInt32)?
     func receive(_ grant: PickerDeliverResult) -> UInt32 { receive?(grant) ?? 0 }
-}
-
-/// The demo picker's remembered place stays in memory, apart from the person's own.
-private final class DemoPreferences: PreferenceStore {
-    private var values: [String: Any] = [:]
-    func object(forKey key: String) -> Any? { values[key] }
-    func dictionary(forKey key: String) -> [String: Any]? { values[key] as? [String: Any] }
-    func integer(forKey key: String) -> Int { values[key] as? Int ?? 0 }
-    func set(_ value: Any?, forKey key: String) { values[key] = value }
-    func removeObject(forKey key: String) { values[key] = nil }
-    func synchronize() -> Bool { true }
 }
 
 /// The tour's ticks: each step's event, once the picker has done it.

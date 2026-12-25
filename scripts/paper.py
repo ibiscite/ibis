@@ -387,7 +387,7 @@ def printed(file, bib, keys=None):
                                 "\\begin{document}", 1).replace("\\printbibliography", "\\clearpage\\printbibliography")
         (folder / "paper.tex").write_text(source, encoding="utf-8")
         shutil.copy(bib, folder / re.search(r"\\addbibresource\{(.*?)\}", source)[1])
-        done = subprocess.run(["latexmk", "-lualatex", "-interaction=nonstopmode", "-halt-on-error", "paper.tex"], cwd=folder,
+        done = subprocess.run(["latexmk", "-norc", "-lualatex", "-interaction=nonstopmode", "-halt-on-error", "paper.tex"], cwd=folder,
                               capture_output=True, text=True, errors="replace", timeout=120)
         log = "".join(kept.read_text(errors="replace") for name in ("paper.log", "paper.blg") if (kept := folder / name).exists())
         faults = re.findall(r"(?:LaTeX|Package biblatex) Warning: .*(?:undefined|not found).*|^! .*|WARN .*|ERROR .*", log, re.M)
