@@ -64,7 +64,7 @@ public sealed partial class SettingsWindow
                     await Task.Delay(150);
                 if (!view.IsLoaded || turn != revision)
                     return;
-                using var engine = DetailEngine();
+                using var engine = SettingsDeclaration.OpenEngine();
                 var reply = await engine.SettingsDetailAsync(new SettingsDetailRequest(target, search.Text), CancellationToken.None);
                 if (!view.IsLoaded || turn != revision)
                     return;
@@ -133,7 +133,7 @@ public sealed partial class SettingsWindow
                         return;
                 }
 
-                using var engine = DetailEngine();
+                using var engine = SettingsDeclaration.OpenEngine();
                 switch (action)
                 {
                     case SettingsDetailActionChange change:
@@ -398,8 +398,6 @@ public sealed partial class SettingsWindow
     private static extern nint SendMessageTimeout(nint window, uint message, nint wParam, string lParam,
         uint flags, uint timeout, out nint result);
 
-    private static PickerEngine DetailEngine() => new(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
-        interfaceLanguage: SettingsDeclaration.Language);
     private static string DetailError(Exception error) =>
         error is PickerRequestException refusal ? refusal.Error.Text : Text("requestFailed");
 }

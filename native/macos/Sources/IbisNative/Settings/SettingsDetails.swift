@@ -1,5 +1,4 @@
 import AppKit
-import CIbisNative
 import SwiftUI
 
 /// A Settings row whose whole label opens another page.
@@ -68,7 +67,7 @@ struct SettingsDetailContents: View {
         .task(id: Read(query: query, revision: model.detailRevision)) {
             do {
                 if !query.isEmpty { try await Task.sleep(for: .milliseconds(120)) }
-                let reply = try await model.engine.settingsDetail(SettingsDetailRequest(
+                let reply = try await model.engine.requestSettingsDetail(SettingsDetailRequest(
                     query: query.isEmpty ? nil : query, target: target
                 ))
                 try Task.checkCancellation()
@@ -127,7 +126,7 @@ struct SettingsDetailContents: View {
         .help([row.help, row.settingsKey].compactMap { $0 }.joined(separator: "\n"))
         .contextMenu {
             if let key = row.settingsKey {
-                Button(SettingsDeclaration.text("settings-copy-key")) { copy(key) }
+                Button(SettingsDeclaration.text("settings-copy-key")) { _ = Diagnostics.copy(key) }
             }
         }
     }
@@ -224,7 +223,7 @@ struct SettingsDetailContents: View {
         case .refresh: model.refreshDetails()
         case let .change(request, back): model.applyDetail(request, back: back)
         case let .agent(request): model.changeAssistant(request)
-        case let .copy(text): copy(text)
+        case let .copy(text): _ = Diagnostics.copy(text)
         case .copyDiagnostics: copyDiagnostics()
         case let .reveal(path):
             let url = URL(fileURLWithPath: path)
@@ -236,10 +235,6 @@ struct SettingsDetailContents: View {
         case let .pickProjectFile(name): model.pickProjectFile(name)
         case let .installUserPath(directory): model.apply(.installCli(directory: directory))
         }
-    }
-
-    private func copy(_ text: String) {
-        _ = withUtf8(text) { ibis_native_copy_text($0) }
     }
 
 }

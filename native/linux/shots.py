@@ -11,7 +11,6 @@ import importlib.util
 import json
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -824,11 +823,7 @@ def capture(binary, scenario, appearance, out):
                 if scenario == HOME_CITED:
                     check_cited_actions(window, frame, binary, environment, library[0], out, appearance)
             finally:
-                if daemon := check.daemon_pid(environment["XDG_RUNTIME_DIR"]):
-                    os.kill(daemon, signal.SIGTERM)
-                if app.poll() is None:
-                    app.terminate()
-                    app.wait(timeout=5)
+                check.stop_app(app, environment)
 
 
 if __name__ == "__main__":

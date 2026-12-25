@@ -5,8 +5,6 @@
 use std::time::{Duration, Instant};
 
 use ibis_core::destination::CopyReason;
-use objc2::rc::Retained;
-use objc2_app_kit::NSRunningApplication;
 
 use super::super::capture::{OldCitation, SHORT_SELECTION, SelectedText, Selection};
 use super::diagnostics;
@@ -191,17 +189,6 @@ fn readable_control<P: Provider>(
 
 /// The focused control's selection, or why it stays unread. Never touches the
 /// clipboard or posts a key; every failure leaves the search empty.
-#[cfg(test)]
-fn read_selection<P: Provider>(
-    provider: &P,
-    pid: i32,
-    limit: Duration,
-    deadline: Instant,
-) -> Result<(Selection, Option<SelectedText>), CopyReason> {
-    read_control_selection(provider, pid, limit, deadline, None).map(|(_, selection, text)| (selection, text))
-}
-
-/// As `read_selection`, with the control it was read from.
 fn read_control_selection<P: Provider>(
     provider: &P,
     pid: i32,
@@ -287,16 +274,6 @@ fn opening_selection<P: Provider>(
         Err(CopyReason::TargetChanged) if expected.is_some() => Err(CopyReason::TargetChanged),
         Err(_) => Ok((Selection::Unread, None)),
     }
-}
-
-#[cfg(test)]
-fn check_selection<P: Provider>(
-    provider: &P,
-    pid: i32,
-    expected: &Selection,
-    deadline: Instant,
-) -> Result<(), CopyReason> {
-    proved_control(provider, pid, expected, deadline).map(|_| ())
 }
 
 /// The final proof before posting, and the control it holds for: the last
@@ -529,37 +506,7 @@ fn query<P: Provider>(
 mod native;
 pub(crate) use native::captured_window;
 
-pub(super) fn capture(
-    pid: i32,
-    eligible: Option<Retained<NSRunningApplication>>,
-    opening: Option<u32>,
-) -> Result<(u32, Selection, Option<SelectedText>), CopyReason> {
-    native::capture(pid, eligible, opening)
-}
-
-pub(super) fn selection_unchanged(pid: i32, expected: &Selection, deadline: Instant) -> Result<(), CopyReason> {
-    native::selection_unchanged(pid, expected, deadline)
-}
-
-pub(super) fn refused(pid: i32, reason: CopyReason) -> CopyReason {
-    native::refused(pid, reason)
-}
-
-pub(super) fn trusted() -> bool {
-    native::trusted()
-}
-pub(super) fn request_trust() {
-    native::request_trust();
-}
-pub(super) fn current(
-    pid: i32,
-    token: Option<u32>,
-    deadline: Instant,
-    before_final_read: impl FnOnce() -> Result<(), CopyReason>,
-    validate: impl FnOnce() -> Result<(), CopyReason>,
-) -> Result<Option<u32>, CopyReason> {
-    native::current(pid, token, deadline, before_final_read, validate)
-}
+pub(super) use native::{capture, current, refused, request_trust, selection_unchanged, trusted};
 
 #[cfg(test)]
 mod tests {
@@ -669,8 +616,8 @@ mod tests {
         }
 
         fn selection(&self) -> Result<(Selection, Option<String>), CopyReason> {
-            read_selection(self, 42, SELECTION_LIMIT, self.now() + SELECTION_LIMIT)
-                .map(|(selection, text)| (selection, text.map(SelectedText::into_search)))
+            read_control_selection(self, 42, SELECTION_LIMIT, self.now() + SELECTION_LIMIT, None)
+                .map(|(_, selection, text)| (selection, text.map(SelectedText::into_search)))
         }
 
         fn selecting(text: &str) -> Self {
@@ -878,8 +825,9 @@ mod tests {
     #[test]
     fn the_final_proof_passes_only_for_the_selection_the_picker_opened_on() {
         let opened = Selection::of_text("smith 2020").0;
-        let check =
-            |fake: &Fake, expected: &Selection| check_selection(fake, 42, expected, fake.now() + FINAL_SELECTION_LIMIT);
+        let check = |fake: &Fake, expected: &Selection| {
+            proved_control(fake, 42, expected, fake.now() + FINAL_SELECTION_LIMIT).map(|_| ())
+        };
         assert_eq!(check(&Fake::selecting("smith 2020"), &opened), Ok(()));
         assert_eq!(
             check(&Fake::selecting("jones 2021"), &opened),
@@ -900,12 +848,13 @@ mod tests {
     fn a_changed_citation_replaces_only_the_old_citation_proved_selected() {
         let old = OldCitation::of("(Smith, 2020, p. 12)");
         let check = |fake: &Fake| {
-            check_selection(
+            proved_control(
                 fake,
                 42,
                 &Selection::Citation(old.clone()),
                 fake.now() + SELECTION_LIMIT,
             )
+            .map(|_| ())
         };
         assert_eq!(check(&Fake::selecting("(Smith, 2020, p. 12)")), Ok(()));
         assert_eq!(check(&Fake::selecting("(Smith,\u{a0}2020, p.\u{a0}12)")), Ok(()));

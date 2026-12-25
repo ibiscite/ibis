@@ -12,8 +12,7 @@ internal static class IntegrationCards
     {
         try
         {
-            using var engine = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
-                interfaceLanguage: SettingsDeclaration.Language);
+            using var engine = SettingsDeclaration.OpenEngine();
             return await engine.SystemIntegrationAsync(new(action, SettingsDeclaration.Language), CancellationToken.None);
         }
         catch (PickerRequestException refusal)

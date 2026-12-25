@@ -3,7 +3,7 @@
 use super::{ActionId, Route};
 use crate::picker::connection::{Access, Checks, Connection, Histories, Services, Turned};
 use crate::{Cancellation, Engine, ShellMethod, ShellRow, shell_methods};
-use ibis_core::contract::actions::{Confirmation, Surface};
+use ibis_core::contract::actions::Surface;
 use ibis_core::contract::picker::{DeliveryAck, ShellError};
 use ibis_core::contract::{ErrorCode, Language};
 use serde_json::{Value, json};
@@ -91,13 +91,7 @@ fn check_access(id: ActionId, owner: Surface, word: bool, engine: &Engine) {
             assert_eq!(method.action(), Some(id));
             method.as_str()
         }
-        Route::Shell(method) => {
-            assert_eq!(
-                spec.confirmation == Confirmation::Held,
-                method.turn() == crate::Turn::Held
-            );
-            method.as_str()
-        }
+        Route::Shell(method) => method.as_str(),
     };
     assert_eq!(name, wire);
     assert_eq!(serde_json::from_value::<ActionId>(name).unwrap(), id);

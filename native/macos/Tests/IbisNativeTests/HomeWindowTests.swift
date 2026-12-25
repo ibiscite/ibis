@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import XCTest
 @testable import IbisNative
 
@@ -214,7 +215,7 @@ final class HomeWindowTests: XCTestCase {
         defer { controller.close() }
         try await eventually { store.model != nil }
 
-        store.didChooseDocument(manuscript)
+        store.open(manuscript)
         try await eventually(details: "Opening should check the document and render its bibliography.",
                              observed: store.messages[.thisDocument]) { !store.busy && store.bibliography != nil }
         XCTAssertEqual(requests, [.openDocument(path: manuscript.path),
@@ -354,7 +355,7 @@ final class HomeWindowTests: XCTestCase {
                                   if request.work == .checkDocument(path: draft.path) { checks += 1 }
                                   return try await engine.startHome(request)
                               }, noteRecentDocument: { _ in })
-        store.openAndCheck(draft)
+        store.open(draft, checkOnline: true)
         try await eventually { !store.busy }
         let report = try XCTUnwrap(store.reports[.thisDocument])
         let index = try XCTUnwrap(report.findings.firstIndex {
@@ -423,6 +424,19 @@ final class HomeWindowTests: XCTestCase {
         store.applyReview(review)
         store.applyReview(review)
         try await eventually { store.receipt != nil && !store.busy }
+        let window = try XCTUnwrap(controller.window)
+        let find = try keyEvent("f", key: UInt16(kVK_ANSI_F), flags: .command, to: window)
+        XCTAssertTrue(window.performKeyEquivalent(with: find))
+        try await eventually { window.firstResponder is NSTextView }
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+        editor.insertText("fen", replacementRange: editor.selectedRange())
+        try await eventually { editor.undoManager?.canUndo == true }
+        let undo = try keyEvent("z", key: UInt16(kVK_ANSI_Z), flags: .command, to: window)
+        XCTAssertFalse(window.performKeyEquivalent(with: undo))
+        XCTAssertTrue(NSApp.sendAction(Selector(("undo:")), to: nil, from: nil))
+        XCTAssertEqual(editor.string, "")
+        XCTAssertFalse(store.busy)
+        XCTAssertNotNil(store.receipt)
         // Someone else changed the file, so Undo is refused. It stays, and works once the file is as Ibis left it.
         let corrected = try Data(contentsOf: library)
         try (corrected + Data("\n% A note by hand\n".utf8)).write(to: library)
@@ -463,7 +477,7 @@ final class HomeWindowTests: XCTestCase {
         let recents = try await home.readSettings().recentCopies
         XCTAssertEqual(recents?.map(\.action.bibliography), [false, true])
         for copy in recents ?? [] {
-            let result = try await home.systemAction(.init(action: .recent(copy: copy.action),
+            let result = try await home.requestSystemAction(.init(action: .recent(copy: copy.action),
                                                            file: fixture.library.path, language: .enUS))
             guard case let .citation(content) = result else { return XCTFail("Expected a citation") }
             XCTAssertEqual(content.text, copy.action.bibliography ? preview.entry?.text : preview.text)

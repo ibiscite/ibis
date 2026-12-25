@@ -779,7 +779,6 @@ about-fact-scarlet = El ibis escarlata debe su color a los camarones y cangrejos
 about-fact-bill = El ibis busca alimento al tacto: tantea el barro con su pico largo y curvo.
 about-fact-flight = Los ibis vuelan en formación de V y se turnan para ir delante.
 about-fact-label = Curiosidad sobre el ibis
-about-links = Enlaces
 about-website = Sitio web
 about-source = Código fuente
 about-problem = Informar de un problema
@@ -872,7 +871,6 @@ undo-removed = Eliminado { $reference }
 
 choice-use-zotero = Usar Zotero
 choice-library-file = Elegir archivo de biblioteca…
-keys-shortcut = Atajo
 
 ## The picker, setup, menus, notices and receipts.
 
@@ -2041,7 +2039,6 @@ picker-native-engine-disconnected = El motor de Ibis se ha detenido. Inténtalo 
 picker-native-engine-invalid = El motor de Ibis ha enviado una respuesta no válida.
 picker-native-editor-delivery-unconfirmed = Ibis no pudo confirmar que el editor recibiera la cita.
 picker-native-engine-launch = Ibis no pudo arrancar su motor local.
-picker-native-engine-busy = Ibis ya está pegando o copiando otra cita.
 picker-native-engine-changed = La cita ha cambiado. Revísala antes de volver a intentarlo.
 picker-native-request-failed = Ibis no pudo finalizar esta solicitud. Inténtalo de nuevo.
 picker-native-before-example = ver
@@ -3314,8 +3311,6 @@ cli-app-settings-repair = Abre { $app } para reparar los ajustes
 cli-app-settings-zotero-invalid = archivo de ajustes no válido (entrada { $position } de la biblioteca de Zotero)
 cli-app-settings-newer = una versión más reciente de Ibis guardó los ajustes (formato { $version })
 cli-settings-no-folder = No hay carpeta de ajustes de aplicaciones en este equipo (HOME o APPDATA sin definir).
-cli-settings-action-needed = Elige export o import. Consulta ibis settings --help
-cli-settings-backup-needed = Indica la copia de seguridad que quieres restaurar.
 cli-settings-backup-made = copia de seguridad creada en { $system } con Ibis { $version }
 cli-settings-unchanged = { $app } ya tiene los ajustes de { $backup }. No hubo cambios.
 cli-settings-would-restore = Restaurar { $backup } cambiaría los ajustes de { $app }:

@@ -108,17 +108,8 @@ final class EngineClient: @unchecked Sendable {
         let paths = files.allSatisfy(\.isFileURL) ? files.map(\.standardizedFileURL.path) : []
         let action = SystemAction.dropFiles(paths: paths, place: place)
         let request = SystemActionRequest(action: action, file: nil, language: PickerWords.language)
-        guard case let .droppedFiles(dropped) = try await systemAction(request) else { throw LinkError.invalidFrame }
+        guard case let .droppedFiles(dropped) = try await requestSystemAction(request) else { throw LinkError.invalidFrame }
         return dropped
-    }
-
-    func systemAction(_ request: SystemActionRequest) async throws -> SystemActionResult {
-        try await requestSystemAction(request)
-    }
-
-    /// Repair or Remove Ibis: the plan, or with `apply` that plan carried out.
-    func maintain(_ request: MaintenanceRequest) async throws -> MaintenanceResult {
-        try await requestSystemMaintenance(request)
     }
 
     func sendRead<M: ReconnectableRPC & SendableMetatype>(_ method: M.Type, _ request: M.Parameters) async throws -> M.Reply
@@ -130,7 +121,7 @@ final class EngineClient: @unchecked Sendable {
         where M.Parameters: Sendable {
         try await onQueue {
             let link = try self.connect(restoring: false)
-            return try self.homeTurn(M.self, request, on: link)
+            return try self.exchange(M.self, request, on: link)
         }
     }
 
@@ -143,7 +134,7 @@ final class EngineClient: @unchecked Sendable {
         try await onQueue {
             let link = try self.connect(restoring: false)
             if self.changeCursor == nil { try self.subscribe(on: link) }
-            let job = try self.homeTurn(HomeStartMethod.self, request, on: link)
+            let job = try self.exchange(HomeStartMethod.self, request, on: link)
             // Notifications run on this same queue, including an immediate completion.
             self.endHome()
             let (stream, continuation) = HomeJobs.makeStream(bufferingPolicy: .bufferingNewest(1))
@@ -169,7 +160,7 @@ final class EngineClient: @unchecked Sendable {
         queue.async {
             guard self.home?.id == id, let socket = self.socket else { return }
             do {
-                _ = try self.homeTurn(HomeCancelMethod.self, HomeJobRequest(id: id), on: socket)
+                _ = try self.exchange(HomeCancelMethod.self, HomeJobRequest(id: id), on: socket)
             } catch {
                 self.endHome(error)
             }
@@ -185,17 +176,6 @@ final class EngineClient: @unchecked Sendable {
         try? await onQueue(cancellable: false) {
             self.endHome()
             self.socket = nil
-        }
-    }
-
-    private func homeTurn<M: PickerRPC>(_ method: M.Type, _ request: M.Parameters, on socket: EngineChannel) throws -> M.Reply {
-        do {
-            return try exchange(method, request, on: socket)
-        } catch let error as Rejected {
-            throw error
-        } catch {
-            self.socket = nil
-            throw error
         }
     }
 
@@ -406,7 +386,6 @@ final class EngineClient: @unchecked Sendable {
             } catch let error as Rejected {
                 throw error
             } catch {
-                self.socket = nil
                 if error as? LinkError == .timedOut { throw error }
                 throw LinkError.changed
             }
@@ -433,7 +412,6 @@ final class EngineClient: @unchecked Sendable {
                 } catch let error as Rejected {
                     throw error
                 } catch {
-                    self.socket = nil
                     if error as? LinkError == .timedOut { throw error }
                 }
             }
@@ -510,7 +488,6 @@ final class EngineClient: @unchecked Sendable {
         } catch let error as Rejected {
             throw error
         } catch {
-            self.socket = nil
             lastConnectionError = Diagnostics.connectionCode(error)
             throw error
         }
@@ -613,10 +590,6 @@ final class EngineClient: @unchecked Sendable {
         try await onQueue { try self.read(SettingsReadMethod.self, request) }
     }
 
-    func settingsDetail(_ request: SettingsDetailRequest) async throws -> SettingsDetailResult {
-        try await requestSettingsDetail(request)
-    }
-
     func backupSettings(_ file: URL, importing: Bool) async throws -> String {
         try await onQueue {
             let link = try self.connect(restoring: false)
@@ -630,10 +603,6 @@ final class EngineClient: @unchecked Sendable {
 
     func searchSettings(_ query: String) async throws -> [SettingsHit] {
         try await requestSettingsSearch(.init(query: query)).hits
-    }
-
-    func readAiSettings() async throws -> SettingsAiResult {
-        try await requestSettingsAi(.init())
     }
 
     func changeAiSettings(_ request: SettingsAiChangeRequest) async throws -> SettingsAiResult {
@@ -659,12 +628,6 @@ final class EngineClient: @unchecked Sendable {
     /// A refused key comes back with `keyRefusal` and changes nothing.
     func setKey(_ command: PickerActionId, _ binding: String?) async throws -> SettingsResult {
         try await changeSettings(.setKey(binding: binding, command: command))
-    }
-
-    func setAppDelivery(_ app: String, _ choice: AppPaste?) async throws -> SettingsResult {
-        try await changeSettings(.setAppDelivery(app: app, choice: choice), confirming: {
-            $0.appDeliveries.first { $0.app == app }?.choice == choice
-        })
     }
 
     func discoverZotero() async throws -> SettingsResult {
@@ -705,7 +668,6 @@ final class EngineClient: @unchecked Sendable {
             } catch let error as Rejected {
                 throw error
             } catch {
-                self.socket = nil
                 // The write may already be committed. A caller that knows the
                 // exact saved value can confirm it with a separate read.
                 if let matches, let saved = try? self.read(SettingsReadMethod.self, .read), matches(saved) {
