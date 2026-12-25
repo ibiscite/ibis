@@ -1521,6 +1521,7 @@ picker-find-source-unnamed = Find…
 picker-open-library = Open library
 picker-matched-in =
     { $field ->
+        [author] Matched in the authors
         [doi] Matched in the DOI
         [keyword] Matched in the keywords
         [container] Matched in the journal or book

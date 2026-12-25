@@ -1110,6 +1110,7 @@ picker-find-source-unnamed = 場所を探す…
 picker-open-library = ライブラリを開く
 picker-matched-in =
     { $field ->
+        [author] 著者名で一致
         [doi] DOIで一致
         [keyword] キーワードで一致
         [container] 掲載誌または書籍で一致

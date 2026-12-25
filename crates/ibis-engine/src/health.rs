@@ -50,6 +50,10 @@ pub enum SourceFinding {
     #[schemars(skip)]
     Unknown,
 }
+pub(crate) fn entries_to_check(language: Language, count: usize) -> String {
+    crate::catalogue::count_in(language, "library-entries-to-check", count).unwrap_or_default()
+}
+
 impl SourceHealth {
     /// The findings of `libraries`, the ones a result consulted.
     pub fn of<'a>(libraries: impl IntoIterator<Item = &'a LibraryInfo>) -> Self {
@@ -147,6 +151,14 @@ pub fn retains(error: &EngineError, refresh: bool) -> bool {
     }
 }
 impl Engine {
+    pub(crate) fn snapshot_with_health(&self) -> Result<(Arc<Snapshot>, SourceHealth), EngineError> {
+        let state = self.state()?;
+        Ok((
+            state.index.snapshot().clone(),
+            SourceHealth::of(state.libraries.values()),
+        ))
+    }
+
     /// A coherent observation, using the published snapshot and source metadata.
     pub fn health(&self) -> Result<(Arc<Snapshot>, Vec<LibraryInfo>), EngineError> {
         let state = self.state()?;

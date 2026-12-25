@@ -579,6 +579,13 @@ fn a_reference_the_file_has_is_not_typed_in_again() {
 }
 
 #[test]
+fn library_rows_show_the_pickers_entry_warning() {
+    let mut page =
+        Page::new("@book{a,title={Invented Shore}}\n@book{b,title={Invented Bay}}\n@book{broken,title={Unclosed\n");
+    assert_eq!(page.all().matches, "2 references · 1 entry to check");
+}
+
+#[test]
 fn the_library_says_how_many_entries_it_left_out() {
     let lantern = "@book{lantern,title={Invented Lantern}}";
     let mut page = Page::new(&format!(

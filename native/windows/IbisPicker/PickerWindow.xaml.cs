@@ -551,7 +551,12 @@ public sealed partial class PickerWindow : Window
     private void EmptyActionClicked(object sender, RoutedEventArgs args)
     {
         if (sender is Button { Tag: PickerAction action } button && CanRun(action.Id))
-            Run(action.Id, button);
+        {
+            if (action.Intent is PickerIntentType search)
+                Search.Text = search.Query;
+            else
+                Run(action.Id, button);
+        }
     }
 
     private void LocatePickerLibrary()
