@@ -108,6 +108,57 @@ struct Word {
     joined: Option<String>,
 }
 
+/// The search for the best page, one page after the other.
+#[derive(Debug)]
+pub struct PassageSearch<'a> {
+    passage: &'a Passage,
+    /// How many pages answer the search equally well.
+    pages: u32,
+    /// Whether every page was read.
+    whole: bool,
+    best: Option<(u32, PassagePlace)>,
+}
+
+impl<'a> PassageSearch<'a> {
+    pub fn new(passage: &'a Passage) -> Self {
+        Self {
+            passage,
+            pages: 0,
+            whole: true,
+            best: None,
+        }
+    }
+
+    /// Of pages that answer the search equally well the first read is kept.
+    pub fn read(&mut self, page: u32, text: &str) {
+        let Some(place) = self.passage.place(text) else {
+            return;
+        };
+        let same = self.best.as_ref().is_some_and(|(_, best)| best.fit == place.fit);
+        if self.best.as_ref().is_none_or(|(_, best)| place.beats(best)) {
+            self.pages = if same { self.pages + 1 } else { 1 };
+            self.best = Some((page, place));
+        } else if same {
+            self.pages += 1;
+        }
+    }
+
+    /// Some page was not read.
+    pub fn miss(&mut self) {
+        self.whole = false;
+    }
+
+    /// The page to show, how many answer equally well, and whether all were
+    /// read. Words that are apart prove nothing while a page that was not read
+    /// may have them together.
+    pub fn end(self) -> (Option<u32>, u32, bool) {
+        match self.best {
+            Some((page, place)) if self.whole || place.fit > PassageFit::Apart => (Some(page), self.pages, self.whole),
+            _ => (None, 0, self.whole),
+        }
+    }
+}
+
 impl Passage {
     /// The best place for the words on a page with this text.
     pub fn place(&self, text: &str) -> Option<PassagePlace> {
@@ -290,6 +341,32 @@ mod tests {
         assert!(!typed.beats(&typed.clone()));
         assert_eq!(shallow.place("only shallow water"), None);
         assert_eq!(shallow.place(""), None);
+    }
+
+    #[test]
+    fn a_search_cut_short_shows_no_page_with_the_words_apart() {
+        let shallow = passage("shallow ridges", &["shallow", "ridges"]);
+        let apart = "shallow water under old ridges";
+        let look = |pages: &[&str], missed: bool| {
+            let mut search = PassageSearch::new(&shallow);
+            for (page, text) in (1..).zip(pages) {
+                search.read(page, text);
+            }
+            if missed {
+                search.miss();
+            }
+            search.end()
+        };
+        // The page that has them together may be one that was not read.
+        assert_eq!(look(&["", apart], true), (None, 0, false));
+        assert_eq!(look(&["", apart], false), (Some(2), 1, true));
+        assert_eq!(look(&["", apart, "shallow ridges"], false), (Some(3), 1, true));
+        assert_eq!(look(&[apart, "shallow ridges"], true), (Some(2), 1, false));
+        assert_eq!(
+            look(&["shallow ridges", apart, "shallow ridges"], false),
+            (Some(1), 2, true)
+        );
+        assert_eq!(look(&["", ""], true), (None, 0, false));
     }
 
     #[test]
