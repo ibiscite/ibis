@@ -135,6 +135,8 @@ struct Home {
     pending_document: RefCell<Option<String>>,
     process: RefCell<Option<Process>>,
     stream: Cell<Option<Stream>>,
+    /// Questions wait for each other: the connection answers one at a time, and a whole job counts as one.
+    turn: tokio::sync::Semaphore,
     /// Bumped when the window closes, so a late answer from its old connection is dropped.
     generation: Cell<u64>,
 }
@@ -310,6 +312,7 @@ impl IbisWindow {
             process: RefCell::default(),
             stream: Cell::new(None),
             generation: Cell::new(0),
+            turn: tokio::sync::Semaphore::new(1),
         });
         home.build();
         Self(home)
@@ -558,6 +561,25 @@ impl Home {
 
     /// One engine call on the window's own connection, off the main thread.
     async fn call<T: Send + 'static>(
+        self: &Rc<Self>,
+        turn: impl FnOnce(&mut Stream) -> io::Result<T> + Send + 'static,
+    ) -> io::Result<T> {
+        let _turn = self.wait_turn().await?;
+        self.ask(turn).await
+    }
+
+    async fn wait_turn(&self) -> io::Result<tokio::sync::SemaphorePermit<'_>> {
+        let generation = self.generation.get();
+        let turn = self.turn.acquire().await.map_err(|_| io::ErrorKind::BrokenPipe)?;
+        // The window closed meanwhile.
+        if generation != self.generation.get() {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        Ok(turn)
+    }
+
+    /// For whoever has the turn.
+    async fn ask<T: Send + 'static>(
         self: &Rc<Self>,
         turn: impl FnOnce(&mut Stream) -> io::Result<T> + Send + 'static,
     ) -> io::Result<T> {
@@ -958,7 +980,8 @@ impl Home {
     ) -> io::Result<HomeJobState> {
         use futures_util::{FutureExt, select_biased};
 
-        let mut job = self.call(move |stream| stream.home_start(library, work)).await?;
+        let _turn = self.wait_turn().await?;
+        let mut job = self.ask(move |stream| stream.home_start(library, work)).await?;
         let (send, cancel) = oneshot::channel();
         let mut cancel = cancel.fuse();
         self.cancel_job.replace(Some(send));
@@ -981,7 +1004,7 @@ impl Home {
                 }
                 self.stream.set(Some(stream));
                 let Some(notices) = notices else {
-                    job = self.call(move |stream| stream.home_cancel(id)).await?;
+                    job = self.ask(move |stream| stream.home_cancel(id)).await?;
                     break;
                 };
                 for notice in notices {
@@ -990,7 +1013,7 @@ impl Home {
                             job = std::sync::Arc::unwrap_or_clone(state);
                             break 'waiting;
                         }
-                        Notice::Resync => self.call(Stream::subscribe).await?,
+                        Notice::Resync => self.ask(Stream::subscribe).await?,
                         Notice::Job(_) | Notice::Settings | Notice::Opened(_) | Notice::Worker(_) => {}
                     }
                 }

@@ -357,6 +357,13 @@ pub fn peek(
             return;
         };
         let controls = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
+        let failed = gtk::Label::builder()
+            .label(word("picker-native-request-failed"))
+            .wrap(true)
+            .xalign(0.0)
+            .css_classes(["error"])
+            .visible(false)
+            .build();
         for (label, action) in [
             ("preview-cite-page", Action::Cite),
             ("preview-open-in", Action::Open),
@@ -370,9 +377,12 @@ pub fn peek(
                 button.set_sensitive(opened.reference.is_some());
             }
             let (lease, slot, expand, updated) = (lease.clone(), slot.clone(), expand.clone(), updated.clone());
+            let failed = failed.clone();
             button.connect_clicked(move |button| {
                 let button = button.downgrade();
                 let (lease, slot, expand, updated) = (lease.clone(), slot.clone(), expand.clone(), updated.clone());
+                let failed = failed.clone();
+                failed.set_visible(false);
                 glib::spawn_future_local(async move {
                     let current = || slot.upgrade().is_some_and(|view| view.root().is_some());
                     let effect = lease
@@ -405,13 +415,18 @@ pub fn peek(
                                 button.set_sensitive(false);
                             }
                         }
-                        Ok(Effect::File { .. } | Effect::None {} | Effect::Print { .. } | Effect::PageText { .. })
-                        | Err(_) => {}
+                        Ok(Effect::File { .. } | Effect::None {} | Effect::Print { .. } | Effect::PageText { .. }) => {}
+                        Err(_) if current() => {
+                            failed.set_visible(true);
+                            failed.announce(&failed.text(), gtk::AccessibleAnnouncementPriority::Medium);
+                        }
+                        Err(_) => {}
                     }
                 });
             });
             controls.append(&button);
         }
+        controls.append(&failed);
         view.append(&controls);
     });
 }
@@ -2054,8 +2069,12 @@ impl Reader {
                     )
                     .await;
                 let Ok(Reply::Hits { value: found }) = found else {
+                    if current() {
+                        reader.tell_count(&word("picker-native-request-failed"));
+                    }
                     return;
                 };
+                let done = found.done || found.searched_pages <= from;
                 if !current() {
                     return;
                 }
@@ -2079,8 +2098,11 @@ impl Reader {
                 } else {
                     reader.draw_marks();
                 }
-                reader.match_count();
-                if found.done || found.searched_pages <= from {
+                // None yet is not none: the rest of the paper is still searched.
+                if done || !reader.hits.borrow().is_empty() {
+                    reader.match_count();
+                }
+                if done {
                     break;
                 }
                 from = found.searched_pages;
@@ -2112,13 +2134,17 @@ impl Reader {
     fn match_count(&self) {
         let count = self.hits.borrow().len().to_string();
         let index = self.current_hit.get().map(|index| index + 1).unwrap_or(0).to_string();
-        self.find_count.set_text(&if count == "0" {
+        self.tell_count(&if count == "0" {
             word("preview-no-matches")
         } else {
             word_with("preview-match-count", &[("index", &index), ("count", &count)])
         });
+    }
+
+    fn tell_count(&self, text: &str) {
+        self.find_count.set_text(text);
         self.find_count
-            .announce(&self.find_count.text(), gtk::AccessibleAnnouncementPriority::Low);
+            .announce(text, gtk::AccessibleAnnouncementPriority::Low);
     }
 
     fn select(self: &Rc<Self>, range: Option<PageRange>, presses: i32, modifiers: gdk::ModifierType) {

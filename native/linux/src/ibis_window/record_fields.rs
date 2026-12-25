@@ -370,15 +370,9 @@ impl Home {
             #[weak]
             kind,
             move |_| {
-                if home.busy.get() {
-                    return;
-                }
-                dialog.set_can_close(false);
                 dialog.set_sensitive(false);
-                home.library.saving.replace(Some(dialog));
-                home.change_library(HomeLibraryChange::Save {
-                    draft: draft(kind.selected()),
-                });
+                let draft = draft(kind.selected());
+                home.save_from(dialog, HomeLibraryChange::Save { draft });
             }
         ));
         view.set_content(Some(&page));

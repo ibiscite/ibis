@@ -512,6 +512,7 @@ impl Picker {
         }
         picker.practice.set(false);
         picker.practice_status.set_visible(false);
+        picker.practice_button.set_visible(false);
         picker
             .delivery
             .enabled
