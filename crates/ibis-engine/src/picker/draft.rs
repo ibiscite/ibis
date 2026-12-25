@@ -9,10 +9,11 @@
 
 use super::session::PickerSession;
 use crate::delivered::Deliveries;
+use crate::service::verification::ConfirmedWork;
 use crate::settings::{LibrarySetting, writer_lock};
 use crate::{Engine, request};
 use ibis_core::contract::picker::{PickerDetails, PickerRow};
-use ibis_core::contract::{Fingerprint, ItemRef, PICKER_DRAFT_RETENTION_SECONDS};
+use ibis_core::contract::{Fingerprint, ItemRef, PICKER_DRAFT_RETENTION_SECONDS, Snapshot};
 use ibis_os::atomic_file::AtomicFile;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -22,13 +23,39 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const KEPT_FOR: Duration = Duration::from_secs(PICKER_DRAFT_RETENTION_SECONDS);
 const MAX_BYTES: u64 = 256 * 1024;
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
+
+/// One reference of a kept citation. A key in a file can move to another entry,
+/// so the work itself is kept beside its address.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeptItem {
+    pub item: ItemRef,
+    pub work: ConfirmedWork,
+    pub details: PickerDetails,
+}
+
+impl KeptItem {
+    pub(super) fn new(row: &PickerRow, details: &PickerDetails) -> Self {
+        Self {
+            item: row.id.clone(),
+            work: ConfirmedWork::shown(row),
+            details: details.clone(),
+        }
+    }
+
+    /// Where the open library has this work today, a merged one where it went.
+    pub(crate) fn located(&self, snapshot: &Snapshot) -> Option<ItemRef> {
+        let record = snapshot.get(&self.item)?.object.as_record()?;
+        self.work.still(record).then(|| record.id.clone())
+    }
+}
 
 /// What a picker session keeps of its citation.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PickerDraft {
-    pub items: Vec<(ItemRef, PickerDetails)>,
+    pub items: Vec<KeptItem>,
     pub keep_order: bool,
     pub held: Option<String>,
     /// The citation that was waiting when an editor asked for this one. Undo brings it back.
@@ -213,20 +240,16 @@ impl From<PickerDraft> for PickerResume {
 #[derive(Clone)]
 pub(super) struct Missing {
     place: usize,
-    item: ItemRef,
-    details: PickerDetails,
+    kept: KeptItem,
 }
 
 impl PickerSession {
     /// The citation as a draft to save, with what the open library doesn't have.
     pub fn draft(&self) -> PickerDraft {
-        let mut items: Vec<_> = self
-            .added()
-            .map(|(row, details)| (row.id.clone(), details.clone()))
-            .collect();
+        let mut items: Vec<_> = self.added().map(|(row, details)| KeptItem::new(row, details)).collect();
         for missing in self.missing() {
             let place = missing.place.min(items.len());
-            items.insert(place, (missing.item.clone(), missing.details.clone()));
+            items.insert(place, missing.kept.clone());
         }
         PickerDraft {
             items,
@@ -238,35 +261,38 @@ impl PickerSession {
 
     /// Take back a saved citation in a new opening and redraw. Each reference is
     /// read afresh, a merged one where it went. One the open library doesn't
-    /// have stays in the draft, and the picker says so.
+    /// have, or has another work for, stays in the draft, and the picker says so.
     pub(super) fn restore_citation(&mut self, engine: &Engine, draft: PickerDraft) {
         let (mut found, mut missing) = (Vec::<(ItemRef, PickerRow, PickerDetails)>::new(), Vec::new());
-        for (place, (item, details)) in draft.items.into_iter().enumerate() {
-            let row = located(engine, &item)
+        let snapshot = engine.snapshot().ok();
+        for (place, kept) in draft.items.into_iter().enumerate() {
+            let row = snapshot
+                .as_ref()
+                .and_then(|snapshot| kept.located(snapshot))
                 .and_then(|item| {
                     let item = request::ItemSelector::Id(item);
                     engine.show(&request::ShowRequest { item }).ok()
                 })
+                // The library can have been read again since the snapshot.
+                .filter(|found| {
+                    let record = found.object.as_record();
+                    record.is_some_and(|record| kept.work.still(record))
+                })
                 .and_then(|item| super::row(&item, self.language(), self.choices().details));
+            let KeptItem { item, details, .. } = &kept;
             match row {
                 // Two that became one are cited once. One repeated on purpose stays.
                 Some(row)
                     if found
                         .iter()
-                        .any(|(was, kept, with)| *was != item && kept.id == row.id && *with == details) => {}
-                Some(row) => found.push((item, row, details)),
-                None => missing.push(Missing { place, item, details }),
+                        .any(|(was, found, with)| was != item && found.id == row.id && with == details) => {}
+                Some(row) => found.push((kept.item, row, kept.details)),
+                None => missing.push(Missing { place, kept }),
             }
         }
         let found = found.into_iter().map(|(_, row, details)| (row, details)).collect();
         self.restored(found, missing, draft.keep_order, draft.held);
     }
-}
-
-/// The reference `item` names in the open library today.
-pub(super) fn located(engine: &Engine, item: &ItemRef) -> Option<ItemRef> {
-    let snapshot = engine.snapshot().ok()?;
-    Some(snapshot.get(item)?.object.id().clone())
 }
 
 fn now_ms() -> u64 {

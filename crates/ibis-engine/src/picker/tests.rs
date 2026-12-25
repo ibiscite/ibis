@@ -3106,8 +3106,21 @@ fn a_word_receipt_gives_words_own_reason_and_never_advises_fixed_text() {
     };
     use WordRefusal::*;
     let reasons = [
-        Automation, NotInFront, NoDocument, Changed, Selection, Protected, Zotero, Unreadable, Reference, Citation,
-        Locator, Style, TooLarge, Failed,
+        Automation,
+        NotInFront,
+        NoDocument,
+        Changed,
+        Selection,
+        Protected,
+        Zotero,
+        Unreadable,
+        Reference,
+        AnotherWork,
+        Citation,
+        Locator,
+        Style,
+        TooLarge,
+        Failed,
     ];
     for language in Language::ALL {
         let mut said = std::collections::BTreeSet::new();
@@ -5117,7 +5130,7 @@ fn a_format_that_cites_by_key_saves_a_missing_one_in_zotero_only_when_asked() {
     let (server, _dir, engine) = keyless_zotero(invented_lanterns());
     let mut picker = session(&engine, "pandoc");
     let state = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
-    let notice = state.screen.notice.unwrap();
+    let notice = state.screen.notice.clone().unwrap();
     let status = notice.status.unwrap();
     assert!(status.cause == PickerProblemKind::NoCitationKey);
     assert!(status.fix == Some(PickerFix::SaveCitationKeys));
@@ -5130,11 +5143,7 @@ fn a_format_that_cites_by_key_saves_a_missing_one_in_zotero_only_when_asked() {
     assert_eq!(notice.action_label.as_deref(), Some("Save in Zotero"));
     assert!(server.added.lock().unwrap().as_ref().unwrap()["citationKey"].is_null());
 
-    let state = act(
-        &mut picker,
-        &engine,
-        json!({"intent":"online","command":"save-citation-keys"}),
-    );
+    let state = act(&mut picker, &engine, answer(&state));
     assert_eq!(
         state.screen.notice.unwrap().text,
         "Saved in Zotero: \u{2068}vale2024invented\u{2069}"
@@ -5147,19 +5156,118 @@ fn a_format_that_cites_by_key_saves_a_missing_one_in_zotero_only_when_asked() {
     assert_eq!(state.screen.preview.unwrap().text, "[@vale2024invented]");
 }
 
+/// The first time, the button has Zotero ask, and the same button then saves.
+#[test]
+fn zotero_is_asked_for_permission_by_the_button_that_needs_it() {
+    let (server, _dir, engine) = keyless_zotero(invented_lanterns());
+    crate::write::allow_in_zotero(false);
+    let mut picker = session(&engine, "pandoc");
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let state = act(&mut picker, &engine, answer(&state));
+    let again = answer(&state);
+    let notice = state.screen.notice.unwrap();
+    assert!(
+        notice.text.starts_with("Choose Always Allow in Zotero") && notice.text.contains("Save in Zotero"),
+        "{}",
+        notice.text
+    );
+    assert_eq!(notice.command, Some(PickerActionId::SaveCitationKeys));
+    assert!(server.added.lock().unwrap().as_ref().unwrap()["citationKey"].is_null());
+    assert!(crate::write::allow_in_zotero(true), "Zotero was asked");
+
+    let state = act(&mut picker, &engine, again);
+    assert_eq!(state.screen.preview.unwrap().text, "[@vale2024invented]");
+}
+
+/// The edit the message's button carries.
+fn answer(state: &PickerState) -> serde_json::Value {
+    let mut actions = state.screen.actions.iter();
+    let save = actions.find(|action| action.id == PickerActionId::SaveCitationKeys);
+    json!(save.and_then(|action| action.intent.clone()).unwrap())
+}
+
+/// The offer for one work, pressed after `meanwhile` changed something.
+fn press_a_key_offer_after(meanwhile: impl FnOnce(&mut serde_json::Value)) -> (serde_json::Value, bool) {
+    // A style never prints this article's address, as it has pages.
+    let mut article = invented_lanterns();
+    article["itemType"] = json!("journalArticle");
+    article["pages"] = json!("1-9");
+    article["url"] = json!("https://example.org/draft");
+    let (server, _dir, engine) = keyless_zotero(article);
+    let mut picker = session(&engine, "pandoc");
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let pressed = serde_json::from_value(answer(&state)).unwrap();
+    let mut item = server.added.lock().unwrap().clone().unwrap();
+    meanwhile(&mut item);
+    *server.added.lock().unwrap() = Some(item.clone());
+    let said = picker.act(&engine, pressed).ok();
+    let saved = said.and_then(|state| state.screen.notice);
+    let saved = saved.is_some_and(|notice| notice.text.starts_with("Saved"));
+    let now = server.added.lock().unwrap().clone().unwrap();
+    assert_eq!(saved, now != item, "{now}");
+    (now, saved)
+}
+
 #[test]
 fn a_key_added_in_zotero_meanwhile_is_kept() {
+    assert!(press_a_key_offer_after(|_| {}).1);
+    let (item, _) = press_a_key_offer_after(|item| item["citationKey"] = json!("own-key"));
+    assert_eq!(item["citationKey"], "own-key");
+    for extra in [
+        "Citation Key: own",
+        "citation-key: own",
+        "citationKey: own",
+        "Read. {:citation-key: own}",
+    ] {
+        let (item, saved) = press_a_key_offer_after(|item| item["extra"] = json!(extra));
+        assert!(!saved && item["citationKey"].is_null(), "{extra}");
+    }
+}
+
+#[test]
+fn an_offered_key_is_saved_only_for_the_reference_as_it_was() {
+    let title = json!("Invented lanterns of the coast");
+    for (field, now) in [("title", title), ("url", json!("https://example.org/lanterns"))] {
+        assert!(!press_a_key_offer_after(|item| item[field] = now).1, "{field}");
+    }
+}
+
+#[test]
+fn an_offered_key_that_another_reference_took_is_not_saved() {
+    let (server, dir, engine) = keyless_zotero(invented_lanterns());
+    let engine = engine.without_file_watches();
+    let file = dir.path().join("other.bib");
+    std::fs::write(&file, "@book{bridge,title={Imagined bridge}}\n").unwrap();
+    engine.open_file(&file, &Default::default()).unwrap();
+    let mut picker = session(&engine, "pandoc");
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    // Another program saves the file, and Ibis has not read it again yet.
+    std::fs::write(&file, "@book{vale2024invented,title={Imagined bridge}}\n").unwrap();
+    let _ = picker.act(&engine, serde_json::from_value(answer(&state)).unwrap());
+    assert!(server.added.lock().unwrap().as_ref().unwrap()["citationKey"].is_null());
+}
+
+#[test]
+fn an_offered_key_is_not_saved_when_the_library_cannot_be_read_again() {
+    let (server, _dir, engine) = keyless_zotero(invented_lanterns());
+    let mut picker = session(&engine, "pandoc");
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    server.added.lock().unwrap().as_mut().unwrap()["title"] = json!("Paper bridges");
+    server.sharing_off.store(true, std::sync::atomic::Ordering::Relaxed);
+    let _ = picker.act(&engine, serde_json::from_value(answer(&state)).unwrap());
+    assert!(server.added.lock().unwrap().as_ref().unwrap()["citationKey"].is_null());
+}
+
+#[test]
+fn only_the_offer_the_button_showed_is_answered() {
     let (server, _dir, engine) = keyless_zotero(invented_lanterns());
     let mut picker = session(&engine, "pandoc");
     act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
-    let mut item = server.added.lock().unwrap();
-    item.as_mut().unwrap()["citationKey"] = json!("own-key");
-    drop(item);
-    let _ = picker.act(
-        &engine,
-        serde_json::from_value(json!({"intent":"online","command":"save-citation-keys"})).unwrap(),
-    );
-    assert_eq!(server.added.lock().unwrap().as_ref().unwrap()["citationKey"], "own-key");
+    let older = json!({"intent":"save-citation-keys","offer":ibis_core::contract::Fingerprint::of_bytes(b"older")});
+    for pressed in [older, json!({"intent":"online","command":"save-citation-keys"})] {
+        assert!(picker.act(&engine, serde_json::from_value(pressed).unwrap()).is_err());
+    }
+    assert!(server.added.lock().unwrap().as_ref().unwrap()["citationKey"].is_null());
 }
 
 #[test]

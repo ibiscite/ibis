@@ -196,7 +196,7 @@ struct Reader {
     anchor_hit: RefCell<Option<Hit>>,
     anchored_query: RefCell<Option<String>>,
     hits: RefCell<Vec<Hit>>,
-    saved: RefCell<Vec<ibis_core::contract::preview::PreviewSelectionPage>>,
+    saved: RefCell<Vec<ibis_core::contract::preview::PreviewHighlight>>,
     find_revision: Cell<u64>,
     shortcuts: RefCell<Vec<Shortcut>>,
     commands: RefCell<Vec<Command>>,
@@ -1233,9 +1233,7 @@ impl Reader {
             if let Ok(Reply::Highlights { value }) = reply
                 && current()
             {
-                reader
-                    .saved
-                    .replace(value.highlights.into_iter().flat_map(|mark| mark.places).collect());
+                reader.saved.replace(value.highlights);
                 reader.draw_marks();
             }
         });
@@ -1978,14 +1976,20 @@ impl Reader {
         let hits = self.hits.borrow();
         let selection = self.selection.value.borrow();
         for (&page, slot) in &self.flow.borrow().loaded {
-            let (mut matches, mut active) = page_marks(page, &hits, self.current_hit.get(), selection.as_ref());
+            let (matches, mut active) = page_marks(page, &hits, self.current_hit.get(), selection.as_ref());
             if let Some(hit) = self.anchor_hit.borrow().as_ref().filter(|hit| hit.place.page == page) {
                 active.extend_from_slice(&hit.rects);
             }
-            for saved in self.saved.borrow().iter().filter(|mark| mark.page == page) {
-                matches.extend_from_slice(&saved.rects);
-            }
             slot.page.show_marks(matches, active);
+            let saved = self.saved.borrow();
+            let here = saved.iter().flat_map(|mark| {
+                // Zotero's first color, for a highlight that names none.
+                let color = mark.color.as_deref().unwrap_or("#ffd400");
+                let color = gdk::RGBA::parse(color).unwrap_or(gdk::RGBA::BLACK);
+                let places = mark.places.iter().filter(|place| place.page == page);
+                places.map(move |place| (color, place.rects.clone()))
+            });
+            slot.page.show_highlights(here.collect());
         }
     }
 

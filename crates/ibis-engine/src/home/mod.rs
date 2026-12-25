@@ -11,7 +11,7 @@ mod references;
 mod review;
 
 pub(crate) use checked_documents::CheckedDocuments;
-pub(crate) use library::record_form;
+pub(crate) use library::{Beside, record_form};
 use offers::{Change, Memory, Offers};
 pub(crate) use offers::{Rename, Target};
 
@@ -31,17 +31,12 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
     let words = Words(request.language);
     use HomeSection::*;
     HomeModel {
-        sections: [
-            (Library, "home-library"),
-            (ThisDocument, "home-document"),
-            (Cited, "home-cited"),
-            (AddedByAi, "home-added-by-ai"),
-        ]
-        .map(|(section, id)| HomeSectionRow {
-            section,
-            title: words.get(id),
-        })
-        .into(),
+        sections: [(Library, "home-library"), (ThisDocument, "home-document")]
+            .map(|(section, id)| HomeSectionRow {
+                section,
+                title: words.get(id),
+            })
+            .into(),
         pack_defaults: HomePackOptions::default(),
         exports: document::exports(words, None),
         styles: settings::native::settings_catalogue(
@@ -102,9 +97,6 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
             paste_to_add: words.get("home-paste-to-add"),
             reference_input: words.get("home-reference-input"),
             add_reference: words.get("home-add-reference"),
-            history: words.get("home-history"),
-            history_all: words.get("home-history-all"),
-            history_since_opening: words.get("home-history-since-opening"),
             references_filename: words.get("home-references-filename"),
             cancel: words.get("home-cancel"),
             documents: words.get("home-documents"),
@@ -256,8 +248,6 @@ fn writes(work: &HomeWork) -> bool {
         | OpenDocument { .. }
         | CheckDocument { .. }
         | CheckDocumentLocal { .. }
-        | Cited {}
-        | CitedSinceOpening {}
         | CopyCitation { .. }
         | ReviewBibliography { .. }
         | OpenReference { .. }
@@ -359,7 +349,6 @@ impl Session {
         request: HomeStartRequest,
         engine: impl FnOnce() -> Result<Engine, EngineError>,
         settings: PathBuf,
-        opening: Option<Vec<crate::recents::RecentGroup>>,
         changes: Arc<Subscription>,
     ) -> Result<HomeJobState, EngineError> {
         // A new document can supersede a read, never an in-flight write.
@@ -441,7 +430,6 @@ impl Session {
                 engine
             },
             settings,
-            opening,
             words,
             cancel: job.cancel.clone(),
             progress: Progress {
@@ -551,7 +539,6 @@ struct Work {
     targets: std::cell::RefCell<Vec<Target>>,
     engine: Engine,
     settings: PathBuf,
-    opening: Option<Vec<crate::recents::RecentGroup>>,
     words: Words,
     cancel: Cancellation,
     progress: Progress,
@@ -569,7 +556,6 @@ impl Work {
             manuscript: Default::default(),
             engine: engine.with_online_settings(settings.to_owned()),
             settings: settings.to_owned(),
-            opening: None,
             words,
             cancel: Cancellation::default(),
             progress: Progress::default(),
@@ -637,11 +623,6 @@ impl Work {
     ) -> Result<HomeResult, String> {
         use HomeWork::*;
         let loaded = settings::load(&self.settings);
-        if matches!(request.work, Cited {} | CitedSinceOpening {})
-            && !loaded.cites().is_ok_and(|saved| saved.portable.recent_citations())
-        {
-            return Ok(self.history_off());
-        }
         let defaults = settings::Settings::default();
         let saved = loaded.cites().unwrap_or(&defaults);
         let work = request.work;
@@ -682,7 +663,6 @@ impl Work {
                 destination,
                 style,
             } => self.finish(path, destination, style, saved),
-            Cited {} | CitedSinceOpening {} => self.cited(),
             CopyCitation { items, app } => self.copy(items, app, saved),
             ReviewBibliography { items, style } => self.bibliography(items, style, saved),
             OpenReference { item } => self.open_reference(item),

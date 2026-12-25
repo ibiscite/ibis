@@ -1098,13 +1098,15 @@ pub fn offer_sources(
         .margin_start(design::GAP_GROUP)
         .margin_end(design::GAP_GROUP)
         .build();
-    let hint = gtk::Label::builder()
-        .label(&sheet.hint)
-        .wrap(true)
-        .xalign(0.0)
-        .css_classes(["dim-label"])
-        .build();
-    content.append(&hint);
+    if !sheet.hint.is_empty() {
+        let hint = gtk::Label::builder()
+            .label(&sheet.hint)
+            .wrap(true)
+            .xalign(0.0)
+            .css_classes(["dim-label"])
+            .build();
+        content.append(&hint);
+    }
     content.append(&rows);
     content.append(&manager_line(&sheet.manager));
     let cancel = gtk::Button::with_label(&sheet.cancel);

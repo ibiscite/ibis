@@ -101,6 +101,8 @@ impl Inputs {
 
 pub(in crate::home) struct Proposal {
     revision: u64,
+    /// The library the review names and compares with: nothing is saved elsewhere.
+    library: Option<LibraryId>,
     inputs: Inputs,
     sources: BTreeMap<PathBuf, SourceRevision>,
     candidates: Vec<Candidate>,
@@ -335,6 +337,7 @@ impl Work {
             known: Known::default(),
             proposal: Proposal {
                 revision: self.revision,
+                library: self.engine.add_library(),
                 inputs,
                 sources: Default::default(),
                 candidates: vec![],
@@ -345,7 +348,7 @@ impl Work {
         read.inputs()?;
         self.cancel.check()?;
         let again = again.or_else(|| read.lost_a_ticked_file().then_some("intake-changed"));
-        let library = self.engine.add_library();
+        let library = read.proposal.library.clone();
         let snapshot = self.engine.snapshot()?;
         let there = snapshot.objects().iter();
         let there: Vec<_> = there
@@ -378,10 +381,7 @@ impl Work {
             // Named, so nobody wonders where their references went.
             save: library.and_then(|id| self.engine.picker_library_name(&id)).map_or_else(
                 || self.words.get("home-local-save"),
-                |name| {
-                    let name = crate::picker::library_display_name(LibraryKind::File, &name);
-                    self.words.with("intake-save-to", &[("library", &name)])
-                },
+                |name| self.words.with("intake-save-to", &[("library", &name)]),
             ),
         };
         // Until here an earlier review stays valid, so a cancelled read loses nothing.
@@ -1230,7 +1230,11 @@ impl Work {
         if proposal.sources.iter().any(|(path, read)| !read.is_current(path)) {
             return Err(WriteProblem::Changed.into());
         }
-        let destination = self.adds_to()?;
+        if self.engine.add_library() != proposal.library {
+            return Err(WriteProblem::Changed.into());
+        }
+        let library = proposal.library.as_ref().ok_or(WriteProblem::NoTarget)?;
+        let destination = self.engine.add_destination(&self.settings, Some(library))?;
         if matches!(destination, Destination::Zotero { .. }) && picks.len() > crate::write::MAX_ZOTERO {
             let most = crate::write::MAX_ZOTERO.to_string();
             return Ok(Err(self.words.with("intake-zotero-limit", &[("count", &most)])));

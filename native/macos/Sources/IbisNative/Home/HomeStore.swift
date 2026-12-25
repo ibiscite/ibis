@@ -16,19 +16,19 @@ final class HomeStore: ObservableObject {
     @Published private(set) var libraryFilters = LibraryFilters()
     @Published private(set) var librarySelection: ItemRef?
     @Published private(set) var libraryLoading = false
-    @Published var showingLibraryDetail = false
+    /// Beside the list, or over it in a narrow window: one reference, or what Check Library found.
+    enum LibraryPane { case reference, check }
+    @Published var libraryPane: LibraryPane?
     private var libraryTask: Task<Void, Never>?
     private var selectingAll = false
     private var pendingLibraryFiles: [String] = []
 
-    /// The configured library's file tools, also available from Cited.
+    /// The library shown, and what can be done with its file.
     @Published private(set) var overview: HomeLibraryOverview?
     private var overviewTask: Task<Void, Never>?
     private var dropTask: Task<Void, Never>?
     @Published private(set) var libraryRows: [HomeLibraryRow] = []
     @Published private(set) var chosen: Set<ItemRef> = []
-    @Published private(set) var groups: [HomeCitedGroup] = []
-    @Published private(set) var citedSinceOpening = false
     @Published private(set) var reports: [HomeSection: HomeReport] = [:]
     @Published private(set) var savedFiles: [HomeSection: HomeReport] = [:]
     @Published private(set) var messages: [HomeSection: String] = [:]
@@ -70,7 +70,14 @@ final class HomeStore: ObservableObject {
     }
     @Published private(set) var receipt: ChangeReceipt?
     @Published private(set) var recentDocuments: [URL] = []
-    weak var aiAdditions: AiAdditions?
+    weak var aiAdditions: AiAdditions? {
+        didSet {
+            // Keep and Remove change the list, and so does an app that adds one.
+            additionsObservation = aiAdditions?.$state.removeDuplicates().dropFirst()
+                .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.refreshLibrary() }
+        }
+    }
+    private var additionsObservation: AnyCancellable?
     var startReferences: ((NSWindow?) -> Void)?
     @Published private(set) var packSource: HomePackSource?
     @Published private(set) var packTitle: String?
@@ -85,7 +92,7 @@ final class HomeStore: ObservableObject {
     @Published var packStyle: SettingsCatalogueOption? { didSet { clearShareReport() } }
     @Published var packFolder = false { didSet { clearShareReport() } }
 
-    private var pendingShare: (references: [HomeReference], draft: Bool)?
+    private var pendingShare: (references: [ItemRef], draft: Bool)?
 
     /// A preview belongs to the tool section or the exact finding that requested it.
     struct ChangeReview: Identifiable {
@@ -131,7 +138,6 @@ final class HomeStore: ObservableObject {
     private var draft: [ItemRef] = []
     private var task: Task<Void, Never>?
     private var pendingDocument: (url: URL, checkOnline: Bool)?
-    private var pendingCitedScope: Bool?
     private var copyToken: UInt32 = 0
     private var copyBibliographyOnReply = false
     private var pendingBibliography: (section: HomeSection, items: [ItemRef])?
@@ -143,17 +149,7 @@ final class HomeStore: ObservableObject {
         let rtf: String?
     }
 
-    @Published private(set) var scopes: [HomeCitedScope] = []
-    @Published private(set) var scope = 0
     @Published private(set) var evidence: Int?
-
-    var citedItems: [ItemRef] { scopes.indices.contains(scope) ? scopes[scope].items : [] }
-
-    func selectScope(_ index: Int) {
-        guard !busy, scopes.indices.contains(index) else { return }
-        scope = index
-        renderShownBibliography()
-    }
 
     func showEvidence(_ index: Int) {
         guard !busy else { return }
@@ -163,18 +159,14 @@ final class HomeStore: ObservableObject {
 
     func recheck(_ path: String) { run(.checkDocument(path: path)) }
 
-    /// The shown section's bibliography: the document's, or the cited references'.
+    /// The shown document's bibliography.
     var bibliography: Bibliography? { bibliographies[section] }
 
-    /// The references the shown section lists, for its bibliography.
-    var shownItems: [ItemRef] { items(in: section) }
-
-    private func items(in section: HomeSection) -> [ItemRef] {
+    /// The references Copy Bibliography is about: the document's, or the chosen ones.
+    var shownItems: [ItemRef] {
         switch section {
-        case .thisDocument:
-            return reports[.thisDocument]?.tools?.items ?? []
-        case .cited: return citedItems
-        case .library, .addedByAi: return []
+        case .thisDocument: reports[.thisDocument]?.tools?.items ?? []
+        case .library: selectedItems
         }
     }
 
@@ -232,19 +224,13 @@ final class HomeStore: ObservableObject {
         if !busy { refresh() }
     }
 
-    func showCited(sinceOpening: Bool) {
-        if busy {
-            pendingCitedScope = sinceOpening
-            return
-        }
-        let changed = section != .cited || citedSinceOpening != sinceOpening
-        citedSinceOpening = sinceOpening
-        section = .cited
-        if changed {
-            groups = []
-            scopes = []
-            refresh()
-        }
+    /// Show the Library with one of its lists alone.
+    func show(_ list: HomeLibraryListId) {
+        resetSelection()
+        libraryFilters = LibraryFilters()
+        libraryFilters.list = list
+        if section != .library { select(.library) }
+        readLibrary()
     }
 
     func select(index: Int) -> Bool {
@@ -262,12 +248,9 @@ final class HomeStore: ObservableObject {
         case .thisDocument:
             guard let document, let source = reports[.thisDocument]?.tools?.pack else { return }
             beginShare(source, title: document.name)
-        case .cited:
-            guard scopes.indices.contains(scope) else { shareDraft(label: words.currentDraft); return }
-            beginShare(.selection(items: citedItems), title: scopes[scope].title)
         case .library where !chosen.isEmpty:
             beginShare(.selection(items: selectedItems), title: words.chosenReferences)
-        case .library, .addedByAi:
+        case .library:
             shareDraft(label: words.currentDraft)
         }
     }
@@ -276,9 +259,8 @@ final class HomeStore: ObservableObject {
         beginShare(.draft(items: draft), title: label)
     }
 
-    func share(_ references: [HomeReference], asDraft: Bool = false) {
-        guard let words = model?.words, !busy else { pendingShare = (references, asDraft); return }
-        let items = references.map(\.item)
+    func share(_ items: [ItemRef], asDraft: Bool = false) {
+        guard let words = model?.words, !busy else { pendingShare = (items, asDraft); return }
         beginShare(asDraft ? .draft(items: items) : .selection(items: items),
                    title: asDraft ? words.currentDraft : words.chosenReferences)
     }
@@ -318,7 +300,7 @@ final class HomeStore: ObservableObject {
         if earlier.section == .thisDocument, let document = earlier.document {
             open(URL(fileURLWithPath: document.path))
         } else {
-            citedSinceOpening = earlier.citedSinceOpening
+            libraryFilters.list = earlier.libraryFilters.list
             section = earlier.section
         }
         earlier.retire()
@@ -338,27 +320,22 @@ final class HomeStore: ObservableObject {
 
     func refresh() {
         switch section {
-        case .cited:
-            readOverview()
-            run(citedSinceOpening ? .citedSinceOpening : .cited)
-        case .library:
-            readOverview()
-            readLibrary()
+        case .library: refreshLibrary()
         case .thisDocument: break
-        case .addedByAi: break
         }
     }
 
+    private func refreshLibrary() {
+        if section == .library { readOverview() }
+    }
+
     func hideHistory() {
-        guard !groups.isEmpty else { return }
-        groups = []
-        scopes = []
-        bibliographies[.cited] = nil
-        if section == .cited && !busy { refresh() }
+        guard library?.lists.contains(where: { $0.id != .addedByAi && $0.count > 0 }) == true else { return }
+        updateCited()
     }
 
     func updateCited() {
-        if section == .cited && !busy { refresh() }
+        if section == .library { readLibrary() }
     }
 
     @discardableResult
@@ -439,6 +416,7 @@ final class HomeStore: ObservableObject {
     }
 
     struct LibraryFilters: Equatable {
+        var list: HomeLibraryListId?
         var source: String?
         var year: String?
         var pdf: HomeLibraryPdf?
@@ -448,6 +426,7 @@ final class HomeStore: ObservableObject {
         init() {}
 
         init(_ query: HomeLibraryQuery) {
+            list = query.list
             source = query.source
             year = query.year
             pdf = query.pdf
@@ -456,7 +435,7 @@ final class HomeStore: ObservableObject {
         }
 
         func request(selected: ItemRef? = nil, offset: UInt64 = 0) -> HomeLibraryQuery {
-            HomeLibraryQuery(offset: offset, pdf: pdf, query: query, selected: selected, sort: sort,
+            HomeLibraryQuery(list: list, offset: offset, pdf: pdf, query: query, selected: selected, sort: sort,
                              source: source, year: year)
         }
     }
@@ -470,7 +449,7 @@ final class HomeStore: ObservableObject {
     private func resetSelection() {
         chosen = []
         librarySelection = nil
-        showingLibraryDetail = false
+        libraryPane = nil
     }
 
     func clearFilters() {
@@ -491,8 +470,32 @@ final class HomeStore: ObservableObject {
         guard selection != chosen else { return }
         chosen = selection
         librarySelection = selection.count == 1 ? selection.first : nil
-        showingLibraryDetail = librarySelection != nil
+        if libraryPane == .check { libraryPane = nil }
         if librarySelection != nil { readLibrary() }
+    }
+
+    /// The reference's details stand beside the list only while they are wanted.
+    func toggleReferencePane() {
+        libraryPane = libraryPane == nil && librarySelection != nil ? .reference : nil
+    }
+
+    func openReferencePane(_ item: ItemRef) {
+        selectLibraryItems([item])
+        libraryPane = .reference
+    }
+
+    /// The app this list was cited into, so a copy takes the shape it takes there.
+    var listApp: String? { library?.lists.first { $0.id == libraryFilters.list }?.app }
+
+    func attachPdf(to row: HomeLibraryRow) {
+        guard let window, let words = library?.words, !busy else { return }
+        let panel = NSOpenPanel()
+        panel.message = words.attachPdf
+        panel.allowedContentTypes = [.pdf]
+        panel.beginSheetModal(for: window.attachedSheet ?? window) { [weak self] result in
+            guard result == .OK, let url = panel.url else { return }
+            self?.changeLibrary(.attachPdf(author: row.author, item: row.item, path: url.path, title: row.title, year: row.year))
+        }
     }
 
     func selectAllLibraryItems() { readLibrary(all: true) }
@@ -539,7 +542,7 @@ final class HomeStore: ObservableObject {
                     chosen = Set(result.selection)
                     // One reference's details would hide that every other one is chosen too.
                     librarySelection = nil
-                    showingLibraryDetail = false
+                    libraryPane = nil
                 }
                 libraryReadError = nil
                 libraryLoading = false
@@ -621,7 +624,7 @@ final class HomeStore: ObservableObject {
 
     private func renderShownBibliography() {
         bibliographies[section] = nil
-        if !shownItems.isEmpty { renderBibliography(shownItems, style: style?.id) }
+        if section == .thisDocument, !shownItems.isEmpty { renderBibliography(shownItems, style: style?.id) }
     }
 
     // MARK: Review Changes
@@ -644,7 +647,8 @@ final class HomeStore: ObservableObject {
                         reports[.library] = nil
                     }
                     overview = result
-                    if again, result.rowsChanged, section == .library { readLibrary() }
+                    // The rows come from what this just read, so they are asked for after it.
+                    if result.rowsChanged, section == .library { readLibrary() }
                     guard let wait = result.readAgainMs else { return }
                     again = true
                     try await Task.sleep(for: .milliseconds(wait))
@@ -798,7 +802,7 @@ final class HomeStore: ObservableObject {
             do {
                 try Data(content.utf8).write(to: url, options: .atomic)
                 NoticeHUD.shared.show(PickerWords.text(.bibliographySaved))
-            } catch { self?.messages[.cited] = pickerError(error) }
+            } catch { self?.messages[.thisDocument] = pickerError(error) }
         }
     }
 
@@ -952,9 +956,6 @@ final class HomeStore: ObservableObject {
         else { messages[destination] = nil }
         switch work {
         case .checkDocument, .checkDocumentLocal, .undoRename: clearDocumentReport()
-        case .cited, .citedSinceOpening:
-            bibliographies[.cited] = nil
-            savedFiles[.cited] = nil
         case .finishDocument, .exportDocument, .exportReferences: savedFiles[destination] = nil
         default: break
         }
@@ -1027,12 +1028,6 @@ final class HomeStore: ObservableObject {
             }
         case let .pack(pack):
             if sharing { reviewedPack = pack }
-        case let .cited(groups, message, scopes):
-            self.scopes = scopes
-            scope = 0
-            self.groups = groups
-            if groups.isEmpty { messages[destination] = message }
-            else { pendingBibliography = (destination, citedItems) }
         case let .copied(html, message, rtf, text):
             messages[destination] = write(text, html: html, rtf: rtf, token: copyToken)
                 ? message : PickerWords.text(.requestFailed)
@@ -1061,10 +1056,11 @@ final class HomeStore: ObservableObject {
             librarySelection = item
             messages[destination] = message
             readOverview()
-            readLibrary()
         }
         if case .checkLibrary = work, case let .report(report) = result {
             readOverview()
+            messages[destination] = nil
+            libraryPane = .check
             end(section: destination, reviewing: report)
             return
         }
@@ -1074,7 +1070,7 @@ final class HomeStore: ObservableObject {
         } else if let pending = pendingBibliography.take(), !busy, !pending.items.isEmpty {
             copyBibliographyOnReply = false
             run(.reviewBibliography(items: pending.items, style: styles[pending.section]?.id), in: pending.section)
-        } else if overview == nil || section == .cited {
+        } else if overview == nil {
             // A check, a tidy or a new library changes what the Library page says.
             readOverview()
         }
@@ -1104,9 +1100,6 @@ final class HomeStore: ObservableObject {
             let paths = pendingLibraryFiles
             pendingLibraryFiles.removeAll()
             changeLibrary(.readIntake(paths: paths, text: ""))
-        } else if let pendingCitedScope {
-            self.pendingCitedScope = nil
-            showCited(sinceOpening: pendingCitedScope)
         } else if section != destination {
             refresh()
         }

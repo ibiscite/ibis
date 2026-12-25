@@ -25,6 +25,7 @@ use super::placement::{CitationPlace, MoveStep, numbers_after, plan_moves};
 use super::{Problem as KeyProblem, key_problem};
 pub(crate) use crate::library::identity::field_record;
 use crate::request::ItemSelector;
+use crate::service::verification::ConfirmedWork;
 use codec::*;
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::{
@@ -442,6 +443,9 @@ pub enum FieldsRefusal {
     SameId(String),
     /// A reference the libraries cannot give.
     Reference { field: String, problem: KeyProblem },
+    /// This field cites another work than the reference to cite now, which has
+    /// got its citation key since. Writing one would change the other.
+    AnotherWork(String),
     /// The style cannot cite this field's reference this way.
     Citation { field: String, problem: CitationError },
     /// The style would print the citation this field was asked to become
@@ -644,6 +648,7 @@ fn refresh(
         .filter(|read| matches!(read, Read::Bibliography { .. }))
         .count();
     let mut fresh: BTreeMap<String, Value> = BTreeMap::new();
+    let mut moving: BTreeMap<String, ConfirmedWork> = BTreeMap::new();
     for (field, read) in request.fields.iter().zip(&mut reads) {
         cancel.check()?;
         let Some(set) = &field.set else {
@@ -665,7 +670,17 @@ fn refresh(
             return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
         };
         match revise(engine, set, json) {
-            Ok(new) => fresh.extend(new),
+            Ok(new) => {
+                for New { item, can_move } in new {
+                    let Some((uri, data)) = first_uri(&item).zip(item.get("itemData").cloned()) else {
+                        continue;
+                    };
+                    if let Some(work) = held_work(&item).filter(|_| can_move) {
+                        moving.insert(uri.clone(), work);
+                    }
+                    fresh.insert(uri, data);
+                }
+            }
             Err(Err(problem)) => {
                 return Ok(Err(FieldsRefusal::Reference {
                     field: field.id.clone(),
@@ -673,6 +688,17 @@ fn refresh(
                 }));
             }
             Err(Ok(failure)) => return Err(failure),
+        }
+    }
+
+    // One address stands for one work in the whole document.
+    for (field, read) in request.fields.iter().zip(&reads) {
+        let Read::Citation { json, .. } = read else {
+            continue;
+        };
+        let cited = json.get("citationItems").and_then(Value::as_array);
+        if cited.into_iter().flatten().any(|entry| takes_over(entry, &moving)) {
+            return Ok(Err(FieldsRefusal::AnotherWork(field.id.clone())));
         }
     }
 
@@ -759,7 +785,7 @@ fn refresh(
                     uris.iter().filter_map(Value::as_str).collect()
                 });
                 let found = state.cited_work(uris).ok();
-                if let Some((record, linked)) = found.filter(|(record, _)| state.is_still(entry, record)) {
+                if let Some((record, linked)) = found.filter(|(record, _)| is_still(entry, record)) {
                     let (live, mut data) = field_record(record)?;
                     if linked {
                         // A link is not a merge. Keep the source identity usable
@@ -1175,7 +1201,7 @@ fn revise(
     engine: &Engine,
     set: &FieldSet,
     json: &mut Map<String, Value>,
-) -> Result<Vec<(String, Value)>, Result<EngineError, KeyProblem>> {
+) -> Result<Vec<New>, Result<EngineError, KeyProblem>> {
     let new = match set {
         FieldSet::Citation(_) | FieldSet::ResolvedCitation(_) => {
             let new = match set {
@@ -1183,7 +1209,8 @@ fn revise(
                 FieldSet::ResolvedCitation(cites) => resolved_items(cites)?,
                 _ => unreachable!(),
             };
-            json.insert("citationItems".into(), Value::Array(new.clone()));
+            let items = new.iter().map(|new| new.item.clone()).collect();
+            json.insert("citationItems".into(), Value::Array(items));
             // Preserve unsorted, custom and dontUpdate on a whole-cluster edit.
             // Only Restore clears the protection on a manual result.
             new
@@ -1209,7 +1236,7 @@ fn revise(
                     }],
                 )?;
                 entry.remove("uri");
-                if let Some(replacement) = new.first().and_then(Value::as_object) {
+                if let Some(replacement) = new.first().and_then(|new| new.item.as_object()) {
                     entry.extend(replacement.clone());
                 }
             }
@@ -1240,15 +1267,18 @@ fn revise(
         }
         FieldSet::Bibliography | FieldSet::EditBibliography(_) => Vec::new(),
     };
-    Ok(new
-        .into_iter()
-        .filter_map(|item| Some((first_uri(&item)?, item.get("itemData")?.clone())))
-        .collect())
+    Ok(new)
+}
+
+/// A citation item written now, and whether its address can go to another work.
+struct New {
+    item: Value,
+    can_move: bool,
 }
 
 /// Citation items for new references: their share-safe CSL-JSON, carried in
 /// the document, and a URI that is the same wherever the reference is cited.
-fn new_items(engine: &Engine, cites: &[FieldCite]) -> Result<Vec<Value>, Result<EngineError, KeyProblem>> {
+fn new_items(engine: &Engine, cites: &[FieldCite]) -> Result<Vec<New>, Result<EngineError, KeyProblem>> {
     if cites.is_empty() {
         return Err(Ok(error(ErrorCode::BadInput)));
     }
@@ -1271,21 +1301,24 @@ fn new_items(engine: &Engine, cites: &[FieldCite]) -> Result<Vec<Value>, Result<
             return Err(Err(KeyProblem::Invalid));
         };
         let (identity, data) = field_record(record).map_err(Ok)?;
-        items.push(field_item(
-            identity,
-            data,
-            cite.locator.as_ref(),
-            &cite.prefix,
-            &cite.suffix,
-            cite.suppress_author,
-        ));
+        items.push(New {
+            can_move: !ibis_core::zotero::is_item_key(&record.id.key),
+            item: field_item(
+                identity,
+                data,
+                cite.locator.as_ref(),
+                &cite.prefix,
+                &cite.suffix,
+                cite.suppress_author,
+            ),
+        });
     }
     Ok(items)
 }
 
 fn resolved_items(
     cites: &[ibis_core::contract::picker::PickerWordReference],
-) -> Result<Vec<Value>, Result<EngineError, KeyProblem>> {
+) -> Result<Vec<New>, Result<EngineError, KeyProblem>> {
     if cites.is_empty() {
         return Err(Ok(error(ErrorCode::BadInput)));
     }
@@ -1304,14 +1337,17 @@ fn resolved_items(
                 return Err(Err(KeyProblem::Invalid));
             };
             data.insert("id".into(), Value::String(cite.identity.clone()));
-            Ok(field_item(
-                cite.identity.clone(),
-                data,
-                cite.locator.as_ref(),
-                &cite.prefix,
-                &cite.suffix,
-                cite.suppress_author,
-            ))
+            Ok(New {
+                can_move: !cite.in_zotero,
+                item: field_item(
+                    cite.identity.clone(),
+                    data,
+                    cite.locator.as_ref(),
+                    &cite.prefix,
+                    &cite.suffix,
+                    cite.suppress_author,
+                ),
+            })
         })
         .collect()
 }
@@ -1376,18 +1412,6 @@ impl super::State {
         None
     }
 
-    /// Whether a reference is still the work a citation holds. Zotero never gives
-    /// an item's address to another, but in a file a key can move to another entry.
-    fn is_still(&self, entry: &Value, record: &ibis_core::contract::Record) -> bool {
-        use ibis_core::contract::LibraryKind;
-        let kind = self.libraries.get(&record.id.library).map(|info| info.kind);
-        let Some(held) = entry.get("itemData").and_then(Value::as_object) else {
-            return true;
-        };
-        matches!(kind, Some(LibraryKind::Zotero | LibraryKind::ZoteroWeb))
-            || crate::service::verification::ConfirmedWork::of(&held.clone().into()).can_be(record)
-    }
-
     /// Whether the library a cited reference comes from could not be read
     /// again. A reference that isn't found, or whose source isn't known, may
     /// come from any that failed.
@@ -1406,6 +1430,28 @@ impl super::State {
             None => self.libraries.keys().any(failed),
         }
     }
+}
+
+/// The work a citation item holds, when it carries one.
+fn held_work(entry: &Value) -> Option<ConfirmedWork> {
+    let data = entry.get("itemData")?.as_object()?;
+    Some(ConfirmedWork::of(&data.clone().into()))
+}
+
+/// Whether a reference is still the work a citation holds.
+fn is_still(entry: &Value, record: &ibis_core::contract::Record) -> bool {
+    held_work(entry).is_none_or(|work| work.still(record))
+}
+
+/// Whether one of the works to cite now has the address of another that `entry` holds.
+fn takes_over(entry: &Value, new: &BTreeMap<String, ConfirmedWork>) -> bool {
+    let beside = entry.get("uris").and_then(Value::as_array).into_iter().flatten();
+    let first = first_uri(entry);
+    let mut uris = beside.filter_map(Value::as_str).chain(first.as_deref());
+    uris.any(|uri| {
+        new.get(uri)
+            .is_some_and(|new| held_work(entry).is_some_and(|held| !held.can_be(new)))
+    })
 }
 
 /// The URI a citation item's work is known by: its first, as Zotero matches them.

@@ -56,9 +56,16 @@ pub(super) fn wanted(bib: &Path, text: &str) -> Vec<(String, String)> {
         })
         .map(|(key, _)| *key)
         .collect();
+    let in_parts = |entry: &&ibis_sources::bibtex_edit::Entry<'_>| matches!(entry.literal("file"), Some(Err(_)));
+    let in_parts: BTreeSet<&str> = file
+        .entries()
+        .iter()
+        .filter(in_parts)
+        .map(|entry| entry.key.as_str())
+        .collect();
     records(bib, text)
         .into_iter()
-        .filter(|(key, _)| !attached.contains(key.as_str()))
+        .filter(|(key, _)| !attached.contains(key.as_str()) && !in_parts.contains(key.as_str()))
         .filter_map(|(key, record)| {
             let doi = record.csl.to_map().get("DOI")?.as_str()?.trim().to_owned();
             (!doi.is_empty()).then_some((key, doi))
@@ -100,13 +107,16 @@ pub(super) fn plan(bib: &Path, text: &str, found: &BTreeMap<String, OpenAccess>)
     (attach(&file, &places(&pdfs)), pdfs)
 }
 
-/// Each PDF's entry and its path from the library's folder.
+/// Each PDF's entry and its path from the library's folder, as a field writes it.
 pub(super) fn places(pdfs: &[FreePdf]) -> Vec<(String, String)> {
-    pdfs.iter().map(|pdf| (pdf.key.clone(), pdf.to.clone())).collect()
+    pdfs.iter()
+        .map(|pdf| (pdf.key.clone(), written_path(&pdf.to)))
+        .collect()
 }
 
-/// `file`'s text with each of `pdfs`, by key and path, attached to its entry,
-/// after any file the entry names, written as the file writes attachments.
+/// `file`'s text with each of `pdfs`, by key and written path, attached to its
+/// entry, after any file the entry names, written as the file writes
+/// attachments. An entry that names its file in parts stays as it is.
 pub(super) fn attach(file: &BibFile<'_>, pdfs: &[(String, String)]) -> String {
     let jabref = tools::field_values(file, "file")
         .iter()
@@ -126,6 +136,7 @@ pub(super) fn attach(file: &BibFile<'_>, pdfs: &[(String, String)]) -> String {
             }
             let value = match entry.literal("file") {
                 Some(Ok(existing)) if !existing.trim().is_empty() => format!("{existing};{token}"),
+                Some(Err(_)) => return None,
                 _ => token,
             };
             Some((index, entry.edited_text(&[("file", Some(format!("{{{value}}}")))])))
@@ -151,10 +162,12 @@ fn named(base: &Path, path: &Path) -> Option<String> {
 impl crate::Engine {
     /// Name a PDF on this computer in the `.bib` entry of `item`. Returns the
     /// file and the token that undoes it, or none when the entry has it already.
+    /// `is_it` says whether the entry is still the work the person chose.
     pub(crate) fn attach_pdf(
         &self,
         settings: &Path,
         item: &ibis_core::contract::ItemRef,
+        is_it: &dyn Fn(&ibis_core::contract::Record) -> bool,
         pdf: &Path,
         cancel: &crate::Cancellation,
     ) -> Result<Option<super::BatchUndo>, WriteError> {
@@ -170,6 +183,9 @@ impl crate::Engine {
         let bibliography = BibFile::read(&before).map_err(super::bib::problem)?;
         let current = super::bib::sound(&file, &before)?;
         let entry = current.snapshot.get(item).and_then(|object| object.object.as_record());
+        if entry.is_some_and(|record| !is_it(record)) {
+            return Err(WriteProblem::Changed.into());
+        }
         let key = entry
             .and_then(|record| record.citation_key().ok().flatten())
             .ok_or(WriteProblem::UnknownReference)?;
@@ -248,7 +264,7 @@ impl Copies {
 
     pub(super) fn places(&self) -> Vec<(String, String)> {
         let each = self.files.iter();
-        each.flat_map(|(key, files)| files.iter().map(|(to, _)| (key.clone(), to.clone())))
+        each.flat_map(|(key, files)| files.iter().map(|(to, _)| (key.clone(), written_path(to))))
             .collect()
     }
 

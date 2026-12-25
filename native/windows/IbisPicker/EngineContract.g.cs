@@ -2238,15 +2238,6 @@ public sealed partial record HomeCitation(
     [property: JsonPropertyName("text"), JsonRequired] string Text,
     [property: JsonPropertyName("works")] string[]? Works = null);
 
-public sealed partial record HomeCitedGroup(
-    [property: JsonPropertyName("references"), JsonRequired] HomeReference[] References,
-    [property: JsonPropertyName("title"), JsonRequired] string Title,
-    [property: JsonPropertyName("app")] string? App = null);
-
-public sealed partial record HomeCitedScope(
-    [property: JsonPropertyName("items"), JsonRequired] ItemRef[] Items,
-    [property: JsonPropertyName("title"), JsonRequired] string Title);
-
 public sealed partial record HomeCloudFolder(
     [property: JsonPropertyName("name"), JsonRequired] string Name,
     [property: JsonPropertyName("path"), JsonRequired] string Path,
@@ -2385,8 +2376,11 @@ public sealed partial record HomeLibraryChangeSave(
 public sealed partial record HomeLibraryChangeUndo(
     [property: JsonPropertyName("change"), JsonRequired] string Change) : HomeLibraryChange;
 public sealed partial record HomeLibraryChangeAttachPdf(
+    [property: JsonPropertyName("author"), JsonRequired] string Author,
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
-    [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeLibraryChange;
+    [property: JsonPropertyName("path"), JsonRequired] string Path,
+    [property: JsonPropertyName("title"), JsonRequired] string Title,
+    [property: JsonPropertyName("year"), JsonRequired] string Year) : HomeLibraryChange;
 public sealed partial record HomeLibraryChangeReadIntake(
     [property: JsonPropertyName("paths"), JsonRequired] string[] Paths,
     [property: JsonPropertyName("text"), JsonRequired] string Text) : HomeLibraryChange;
@@ -2396,6 +2390,24 @@ public sealed partial record HomeLibraryChangeLookUpIntake(
 public sealed partial record HomeLibraryChangeSaveIntake(
     [property: JsonPropertyName("picks"), JsonRequired] ulong[] Picks,
     [property: JsonPropertyName("revision"), JsonRequired] ulong Revision) : HomeLibraryChange;
+
+public sealed partial record HomeLibraryList(
+    [property: JsonPropertyName("count"), JsonRequired] ulong Count,
+    [property: JsonPropertyName("id"), JsonRequired] HomeLibraryListId Id,
+    [property: JsonPropertyName("title"), JsonRequired] string Title,
+    [property: JsonPropertyName("app")] string? App = null);
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "list", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(HomeLibraryListIdCited), "cited")]
+[JsonDerivedType(typeof(HomeLibraryListIdCitedSinceOpening), "cited-since-opening")]
+[JsonDerivedType(typeof(HomeLibraryListIdCitedIn), "cited-in")]
+[JsonDerivedType(typeof(HomeLibraryListIdAddedByAi), "added-by-ai")]
+public abstract partial record HomeLibraryListId;
+public sealed partial record HomeLibraryListIdCited : HomeLibraryListId;
+public sealed partial record HomeLibraryListIdCitedSinceOpening : HomeLibraryListId;
+public sealed partial record HomeLibraryListIdCitedIn(
+    [property: JsonPropertyName("place"), JsonRequired] string Place) : HomeLibraryListId;
+public sealed partial record HomeLibraryListIdAddedByAi : HomeLibraryListId;
 
 public sealed partial record HomeLibraryOverview(
     [property: JsonPropertyName("actions"), JsonRequired] HomeAction[] Actions,
@@ -2438,11 +2450,16 @@ internal sealed class HomeLibraryPdfConverter : JsonConverter<HomeLibraryPdf>
 public sealed partial record HomeLibraryQuery(
     [property: JsonPropertyName("offset"), JsonRequired] ulong Offset,
     [property: JsonPropertyName("query"), JsonRequired] string Query,
+    [property: JsonPropertyName("list")] HomeLibraryListId? List = null,
     [property: JsonPropertyName("pdf")] HomeLibraryPdf? Pdf = null,
     [property: JsonPropertyName("selected")] ItemRef? Selected = null,
     [property: JsonPropertyName("sort")] HomeLibrarySort? Sort = null,
     [property: JsonPropertyName("source")] string? Source = null,
     [property: JsonPropertyName("year")] string? Year = null);
+
+public sealed partial record HomeLibraryReview(
+    [property: JsonPropertyName("detail"), JsonRequired] string Detail,
+    [property: JsonPropertyName("id"), JsonRequired] string Id);
 
 public sealed partial record HomeLibraryRow(
     [property: JsonPropertyName("author"), JsonRequired] string Author,
@@ -2457,10 +2474,11 @@ public sealed partial record HomeLibraryRow(
     [property: JsonPropertyName("told_apart"), JsonRequired] string ToldApart,
     [property: JsonPropertyName("venue"), JsonRequired] string Venue,
     [property: JsonPropertyName("year"), JsonRequired] string Year,
-    [property: JsonPropertyName("edit")] HomeAction? Edit = null);
+    [property: JsonPropertyName("edit")] HomeAction? Edit = null,
+    [property: JsonPropertyName("to_review")] HomeLibraryReview? ToReview = null);
 
 [JsonConverter(typeof(HomeLibrarySortConverter))]
-public enum HomeLibrarySort { DateAdded, Title, Author, Year, Relevance }
+public enum HomeLibrarySort { DateAdded, Title, Author, Year, Relevance, LastCited }
 
 internal sealed class HomeLibrarySortConverter : JsonConverter<HomeLibrarySort>
 {
@@ -2471,6 +2489,7 @@ internal sealed class HomeLibrarySortConverter : JsonConverter<HomeLibrarySort>
         "author" => HomeLibrarySort.Author,
         "year" => HomeLibrarySort.Year,
         "relevance" => HomeLibrarySort.Relevance,
+        "last-cited" => HomeLibrarySort.LastCited,
         _ => null,
     };
 
@@ -2481,6 +2500,7 @@ internal sealed class HomeLibrarySortConverter : JsonConverter<HomeLibrarySort>
         HomeLibrarySort.Author => "author",
         HomeLibrarySort.Year => "year",
         HomeLibrarySort.Relevance => "relevance",
+        HomeLibrarySort.LastCited => "last-cited",
         _ => throw new JsonException($"Unknown HomeLibrarySort {value}"),
     };
 
@@ -2490,6 +2510,10 @@ internal sealed class HomeLibrarySortConverter : JsonConverter<HomeLibrarySort>
     public override void Write(Utf8JsonWriter writer, HomeLibrarySort value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
+
+public sealed partial record HomeLibrarySortRow(
+    [property: JsonPropertyName("sort"), JsonRequired] HomeLibrarySort Sort,
+    [property: JsonPropertyName("title"), JsonRequired] string Title);
 
 public sealed partial record HomeLibrarySource(
     [property: JsonPropertyName("id"), JsonRequired] string Id,
@@ -2504,15 +2528,19 @@ public sealed partial record HomeLibraryView(
     [property: JsonPropertyName("can_add"), JsonRequired] bool CanAdd,
     [property: JsonPropertyName("can_select_all"), JsonRequired] bool CanSelectAll,
     [property: JsonPropertyName("knows_pdfs"), JsonRequired] bool KnowsPdfs,
+    [property: JsonPropertyName("lists"), JsonRequired] HomeLibraryList[] Lists,
     [property: JsonPropertyName("matches"), JsonRequired] string Matches,
     [property: JsonPropertyName("query"), JsonRequired] HomeLibraryQuery Query,
     [property: JsonPropertyName("rows"), JsonRequired] HomeLibraryRow[] Rows,
     [property: JsonPropertyName("selection"), JsonRequired] ItemRef[] Selection,
     [property: JsonPropertyName("sort"), JsonRequired] HomeLibrarySort Sort,
+    [property: JsonPropertyName("sorts"), JsonRequired] HomeLibrarySortRow[] Sorts,
     [property: JsonPropertyName("sources"), JsonRequired] HomeLibrarySource[] Sources,
     [property: JsonPropertyName("total"), JsonRequired] ulong Total,
     [property: JsonPropertyName("words"), JsonRequired] HomeLibraryWords Words,
     [property: JsonPropertyName("years"), JsonRequired] string[] Years,
+    [property: JsonPropertyName("keep_all")] AiAdditionDecision? KeepAll = null,
+    [property: JsonPropertyName("note")] string? Note = null,
     [property: JsonPropertyName("selected")] HomeLibraryRow? Selected = null,
     [property: JsonPropertyName("undo")] HomeLibraryUndo? Undo = null);
 
@@ -2524,9 +2552,10 @@ public sealed partial record HomeLibraryWords(
     [property: JsonPropertyName("author"), JsonRequired] string Author,
     [property: JsonPropertyName("back"), JsonRequired] string Back,
     [property: JsonPropertyName("cancel"), JsonRequired] string Cancel,
+    [property: JsonPropertyName("check_results"), JsonRequired] string CheckResults,
     [property: JsonPropertyName("cite"), JsonRequired] string Cite,
     [property: JsonPropertyName("clear_filters"), JsonRequired] string ClearFilters,
-    [property: JsonPropertyName("date_added"), JsonRequired] string DateAdded,
+    [property: JsonPropertyName("details"), JsonRequired] string Details,
     [property: JsonPropertyName("documents"), JsonRequired] string Documents,
     [property: JsonPropertyName("empty"), JsonRequired] string Empty,
     [property: JsonPropertyName("export"), JsonRequired] string Export,
@@ -2536,10 +2565,10 @@ public sealed partial record HomeLibraryWords(
     [property: JsonPropertyName("open"), JsonRequired] string Open,
     [property: JsonPropertyName("pdf"), JsonRequired] string Pdf,
     [property: JsonPropertyName("refresh"), JsonRequired] string Refresh,
-    [property: JsonPropertyName("relevance"), JsonRequired] string Relevance,
     [property: JsonPropertyName("search"), JsonRequired] string Search,
     [property: JsonPropertyName("select_all"), JsonRequired] string SelectAll,
     [property: JsonPropertyName("share"), JsonRequired] string Share,
+    [property: JsonPropertyName("show"), JsonRequired] string Show,
     [property: JsonPropertyName("sort"), JsonRequired] string Sort,
     [property: JsonPropertyName("source"), JsonRequired] string Source,
     [property: JsonPropertyName("title"), JsonRequired] string Title,
@@ -2606,10 +2635,6 @@ public sealed partial record HomeRecordRequest(
     [property: JsonPropertyName("language"), JsonRequired] Language Language,
     [property: JsonPropertyName("draft")] RecordDraft? Draft = null);
 
-public sealed partial record HomeReference(
-    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
-    [property: JsonPropertyName("title"), JsonRequired] string Title);
-
 public sealed partial record HomeReport(
     [property: JsonPropertyName("files"), JsonRequired] string[] Files,
     [property: JsonPropertyName("findings"), JsonRequired] HomeFinding[] Findings,
@@ -2628,7 +2653,6 @@ public sealed partial record HomeReport(
 [JsonDerivedType(typeof(HomeResultPack), "pack")]
 [JsonDerivedType(typeof(HomeResultDocument), "document")]
 [JsonDerivedType(typeof(HomeResultReport), "report")]
-[JsonDerivedType(typeof(HomeResultCited), "cited")]
 [JsonDerivedType(typeof(HomeResultCopied), "copied")]
 [JsonDerivedType(typeof(HomeResultBibliography), "bibliography")]
 [JsonDerivedType(typeof(HomeResultOpen), "open")]
@@ -2643,10 +2667,6 @@ public sealed partial record HomeResultDocument(
     [property: JsonPropertyName("document"), JsonRequired] HomeDocument Document) : HomeResult;
 public sealed partial record HomeResultReport(
     [property: JsonPropertyName("report"), JsonRequired] HomeReport Report) : HomeResult;
-public sealed partial record HomeResultCited(
-    [property: JsonPropertyName("groups"), JsonRequired] HomeCitedGroup[] Groups,
-    [property: JsonPropertyName("message"), JsonRequired] string Message,
-    [property: JsonPropertyName("scopes"), JsonRequired] HomeCitedScope[] Scopes) : HomeResult;
 public sealed partial record HomeResultCopied(
     [property: JsonPropertyName("message"), JsonRequired] string Message,
     [property: JsonPropertyName("text"), JsonRequired] string Text,
@@ -2678,7 +2698,7 @@ public sealed partial record HomeSave(
     [property: JsonPropertyName("extension"), JsonRequired] string Extension);
 
 [JsonConverter(typeof(HomeSectionConverter))]
-public enum HomeSection { Library, ThisDocument, Cited, AddedByAi }
+public enum HomeSection { Library, ThisDocument }
 
 internal sealed class HomeSectionConverter : JsonConverter<HomeSection>
 {
@@ -2686,8 +2706,6 @@ internal sealed class HomeSectionConverter : JsonConverter<HomeSection>
     {
         "library" => HomeSection.Library,
         "this-document" => HomeSection.ThisDocument,
-        "cited" => HomeSection.Cited,
-        "added-by-ai" => HomeSection.AddedByAi,
         _ => null,
     };
 
@@ -2695,8 +2713,6 @@ internal sealed class HomeSectionConverter : JsonConverter<HomeSection>
     {
         HomeSection.Library => "library",
         HomeSection.ThisDocument => "this-document",
-        HomeSection.Cited => "cited",
-        HomeSection.AddedByAi => "added-by-ai",
         _ => throw new JsonException($"Unknown HomeSection {value}"),
     };
 
@@ -2783,9 +2799,6 @@ public sealed partial record HomeWords(
     [property: JsonPropertyName("export_text"), JsonRequired] string ExportText,
     [property: JsonPropertyName("file_copied"), JsonRequired] string FileCopied,
     [property: JsonPropertyName("finish_document"), JsonRequired] string FinishDocument,
-    [property: JsonPropertyName("history"), JsonRequired] string History,
-    [property: JsonPropertyName("history_all"), JsonRequired] string HistoryAll,
-    [property: JsonPropertyName("history_since_opening"), JsonRequired] string HistorySinceOpening,
     [property: JsonPropertyName("include_pdfs"), JsonRequired] string IncludePdfs,
     [property: JsonPropertyName("include_reference_files"), JsonRequired] string IncludeReferenceFiles,
     [property: JsonPropertyName("library"), JsonRequired] string Library,
@@ -2828,8 +2841,6 @@ public sealed partial record HomeWords(
 [JsonDerivedType(typeof(HomeWorkCheckDocumentLocal), "check-document-local")]
 [JsonDerivedType(typeof(HomeWorkExportDocument), "export-document")]
 [JsonDerivedType(typeof(HomeWorkFinishDocument), "finish-document")]
-[JsonDerivedType(typeof(HomeWorkCited), "cited")]
-[JsonDerivedType(typeof(HomeWorkCitedSinceOpening), "cited-since-opening")]
 [JsonDerivedType(typeof(HomeWorkCopyCitation), "copy-citation")]
 [JsonDerivedType(typeof(HomeWorkReviewBibliography), "review-bibliography")]
 [JsonDerivedType(typeof(HomeWorkOpenReference), "open-reference")]
@@ -2859,8 +2870,6 @@ public sealed partial record HomeWorkFinishDocument(
     [property: JsonPropertyName("destination"), JsonRequired] string Destination,
     [property: JsonPropertyName("path"), JsonRequired] string Path,
     [property: JsonPropertyName("style")] string? Style = null) : HomeWork;
-public sealed partial record HomeWorkCited : HomeWork;
-public sealed partial record HomeWorkCitedSinceOpening : HomeWork;
 public sealed partial record HomeWorkCopyCitation(
     [property: JsonPropertyName("items"), JsonRequired] ItemRef[] Items,
     [property: JsonPropertyName("app")] string? App = null) : HomeWork;
@@ -4178,6 +4187,7 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentUndo), "undo")]
 [JsonDerivedType(typeof(PickerIntentRedo), "redo")]
 [JsonDerivedType(typeof(PickerIntentOnline), "online")]
+[JsonDerivedType(typeof(PickerIntentSaveCitationKeys), "save-citation-keys")]
 [JsonDerivedType(typeof(PickerIntentLookupPdf), "lookup-pdf")]
 [JsonDerivedType(typeof(PickerIntentLookupText), "lookup-text")]
 [JsonDerivedType(typeof(PickerIntentLookupBibtex), "lookup-bibtex")]
@@ -4266,6 +4276,8 @@ public sealed partial record PickerIntentUndo : PickerIntent;
 public sealed partial record PickerIntentRedo : PickerIntent;
 public sealed partial record PickerIntentOnline(
     [property: JsonPropertyName("command"), JsonRequired] PickerActionId Command) : PickerIntent;
+public sealed partial record PickerIntentSaveCitationKeys(
+    [property: JsonPropertyName("offer"), JsonRequired] string Offer) : PickerIntent;
 public sealed partial record PickerIntentLookupPdf(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : PickerIntent;
 public sealed partial record PickerIntentLookupText(
@@ -5175,6 +5187,7 @@ public sealed partial record PickerWordCitation(
 public sealed partial record PickerWordReference(
     [property: JsonPropertyName("identity"), JsonRequired] string Identity,
     [property: JsonPropertyName("item_data"), JsonRequired] string ItemData,
+    [property: JsonPropertyName("in_zotero")] bool? InZotero = null,
     [property: JsonPropertyName("locator")] Locator? Locator = null,
     [property: JsonPropertyName("prefix")] string? Prefix = null,
     [property: JsonPropertyName("suffix")] string? Suffix = null,
@@ -6243,6 +6256,7 @@ public sealed partial record SettingsCatalogueResult(
 [JsonDerivedType(typeof(SettingsChangeRequestSetZoteroWebLibrary), "set-zotero-web-library")]
 [JsonDerivedType(typeof(SettingsChangeRequestForgetAccount), "forget-account")]
 [JsonDerivedType(typeof(SettingsChangeRequestSyncZoteroWeb), "sync-zotero-web")]
+[JsonDerivedType(typeof(SettingsChangeRequestAskZotero), "ask-zotero")]
 [JsonDerivedType(typeof(SettingsChangeRequestEnter), "enter")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetZoteroBetterBibtex), "set-zotero-better-bibtex")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetOutsideFiles), "set-outside-files")]
@@ -6357,6 +6371,7 @@ public sealed partial record SettingsChangeRequestSetZoteroWebLibrary(
 public sealed partial record SettingsChangeRequestForgetAccount(
     [property: JsonPropertyName("purpose"), JsonRequired] SettingsEntryPurpose Purpose) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSyncZoteroWeb : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestAskZotero : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestEnter(
     [property: JsonPropertyName("purpose"), JsonRequired] SettingsEntryPurpose Purpose,
     [property: JsonPropertyName("text"), JsonRequired] string Text) : SettingsChangeRequest;
@@ -7759,7 +7774,7 @@ public sealed partial record WordInsertionRefused(
 public sealed partial record WordInsertionUnconfirmed : WordInsertion;
 
 [JsonConverter(typeof(WordRefusalConverter))]
-public enum WordRefusal { NoDocument, Automation, NotInFront, Changed, Selection, Protected, Zotero, Unreadable, Reference, Citation, Locator, Style, TooLarge, Failed }
+public enum WordRefusal { NoDocument, Automation, NotInFront, Changed, Selection, Protected, Zotero, Unreadable, Reference, AnotherWork, Citation, Locator, Style, TooLarge, Failed }
 
 internal sealed class WordRefusalConverter : JsonConverter<WordRefusal>
 {
@@ -7774,6 +7789,7 @@ internal sealed class WordRefusalConverter : JsonConverter<WordRefusal>
         "zotero" => WordRefusal.Zotero,
         "unreadable" => WordRefusal.Unreadable,
         "reference" => WordRefusal.Reference,
+        "another-work" => WordRefusal.AnotherWork,
         "citation" => WordRefusal.Citation,
         "locator" => WordRefusal.Locator,
         "style" => WordRefusal.Style,
@@ -7793,6 +7809,7 @@ internal sealed class WordRefusalConverter : JsonConverter<WordRefusal>
         WordRefusal.Zotero => "zotero",
         WordRefusal.Unreadable => "unreadable",
         WordRefusal.Reference => "reference",
+        WordRefusal.AnotherWork => "another-work",
         WordRefusal.Citation => "citation",
         WordRefusal.Locator => "locator",
         WordRefusal.Style => "style",

@@ -557,6 +557,12 @@ impl Home {
                 });
                 tools.append(&open);
             }
+            if row.can_attach {
+                let attach = button(&words.attach_pdf, false);
+                let (item, prompt) = (row.item.clone(), words.attach_pdf.clone());
+                self.on_click(&attach, move |home| home.attach_pdf(item.clone(), &prompt));
+                tools.append(&attach);
+            }
             // The reference is changed where it is kept.
             if let Some(edit) = &row.edit {
                 tools.append(&self.home_action(edit, None));
@@ -893,6 +899,24 @@ impl Home {
         self.pick_files(prompt, extensions, move |paths| {
             if let Some(home) = weak.upgrade() {
                 home.import_paths(paths);
+            }
+        });
+    }
+
+    /// Names one PDF on this computer in the reference's entry.
+    fn attach_pdf(self: &Rc<Self>, item: ItemRef, prompt: &str) {
+        let prompt = prompt.trim_end_matches('…');
+        let dialog = gtk::FileDialog::builder()
+            .title(prompt)
+            .accept_label(prompt)
+            .default_filter(&crate::settings::files_named(&["pdf"]))
+            .build();
+        let home = Rc::downgrade(self);
+        dialog.open(Some(&self.window), gio::Cancellable::NONE, move |chosen| {
+            if let Some(home) = home.upgrade()
+                && let Some(path) = chosen.ok().and_then(local_path)
+            {
+                home.change_library(HomeLibraryChange::AttachPdf { item, path });
             }
         });
     }

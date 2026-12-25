@@ -312,6 +312,7 @@ impl Work {
 
 use super::Words;
 use ibis_core::{
+    contract::system_actions::AiAdditionDecision,
     contract::{Attachment, Availability, Csl, ItemRef, LibraryId, LibraryKind, Record, Snapshot, home::*},
     summary::{RecordSummary, capped},
 };
@@ -348,7 +349,8 @@ struct Cache {
     snapshot: Arc<Snapshot>,
     /// References with a PDF on this computer, as far as the library says.
     pdfs: BTreeSet<ItemRef>,
-    order: Option<(HomeLibraryQuery, Vec<usize>)>,
+    /// The rows for a question, and what its list held then.
+    order: Option<(HomeLibraryQuery, Option<Vec<ItemRef>>, Vec<usize>)>,
 }
 
 /// A PDF listed as a web address has nothing here to open.
@@ -357,7 +359,11 @@ fn is_local_pdf(file: &Attachment) -> bool {
 }
 
 impl Browse {
-    pub(crate) fn read(&mut self, request: HomeBrowseRequest) -> Result<HomeLibraryView, EngineError> {
+    pub(crate) fn read(
+        &mut self,
+        request: HomeBrowseRequest,
+        beside: Beside<'_>,
+    ) -> Result<HomeLibraryView, EngineError> {
         let Self {
             libraries,
             problem,
@@ -388,6 +394,22 @@ impl Browse {
             });
         }
         let cache = cache.as_mut().ok_or(ErrorCode::Internal)?;
+        let lists::Lists {
+            all: lists,
+            to_review,
+            verified,
+            elsewhere,
+        } = lists::read(beside, &cache.snapshot, words);
+        let list = query
+            .list
+            .as_ref()
+            .and_then(|id| lists.iter().find(|list| &list.row.id == id));
+        // A document that left the history shows nothing rather than everything.
+        let listed = query
+            .list
+            .as_ref()
+            .map(|_| list.map_or_else(Vec::new, |list| list.items.clone()));
+        let cited = list.is_some_and(|list| list.is_cited());
         let objects = cache.snapshot.objects();
         let records: Vec<&Record> = objects.iter().filter_map(|row| row.object.as_record()).collect();
         let record = |i: usize| records[i];
@@ -400,15 +422,25 @@ impl Browse {
         let searching = !query.query.trim().is_empty();
         let sort = query.sort.unwrap_or(if searching {
             HomeLibrarySort::Relevance
+        } else if cited {
+            HomeLibrarySort::LastCited
         } else {
             HomeLibrarySort::DateAdded
         });
         let mut key = query.clone();
         key.offset = 0;
         key.selected = None;
-        if cache.order.as_ref().is_none_or(|(last, _)| last != &key) {
+        if cache
+            .order
+            .as_ref()
+            .is_none_or(|(last, items, _)| last != &key || items != &listed)
+        {
+            let among: Option<BTreeMap<&ItemRef, usize>> = listed
+                .as_ref()
+                .map(|items| items.iter().enumerate().map(|(at, item)| (item, at)).collect());
             let matches = |r: &Record| {
-                query.source.as_ref().is_none_or(|id| r.id.library.as_str() == id)
+                among.as_ref().is_none_or(|among| among.contains_key(&r.id))
+                    && query.source.as_ref().is_none_or(|id| r.id.library.as_str() == id)
                     && query
                         .pdf
                         .is_none_or(|filter| pdfs.contains(&r.id) == (filter == HomeLibraryPdf::With))
@@ -448,10 +480,16 @@ impl Browse {
                 }),
                 HomeLibrarySort::Year => order.sort_by_cached_key(|&i| std::cmp::Reverse(year_of(record(i)))),
                 HomeLibrarySort::Relevance => {}
+                HomeLibrarySort::LastCited => {
+                    if let Some(among) = &among {
+                        order.sort_by_key(|&i| among.get(&record(i).id));
+                    }
+                }
             }
-            cache.order = Some((key, order));
+            drop(among);
+            cache.order = Some((key, listed, order));
         }
-        let order = &cache.order.as_ref().ok_or(ErrorCode::Internal)?.1;
+        let order = &cache.order.as_ref().ok_or(ErrorCode::Internal)?.2;
         let count = order.len();
         let within_limit = count <= SELECTION_LIMIT;
         let all = request.select_all == Some(true);
@@ -479,13 +517,7 @@ impl Browse {
             HomeLibraryRow {
                 can_open: has_pdf || Links::can_open(record, zotero),
                 item: record.id.clone(),
-                title: if full {
-                    title
-                } else if title.is_empty() {
-                    words.get("picker-native-untitled")
-                } else {
-                    capped(&title, 300)
-                },
+                title: if full { title } else { row_title(&title, words) },
                 author: if full { author } else { capped(&author, 240) },
                 year,
                 details: if full {
@@ -507,6 +539,7 @@ impl Browse {
                     .into_iter()
                     .collect(),
                 has_pdf,
+                to_review: to_review.get(&record.id).cloned(),
                 can_attach: engine
                     .as_ref()
                     .is_some_and(|engine| engine.proposal_path(&record.id.library).is_some()),
@@ -544,7 +577,14 @@ impl Browse {
             format!("{opening} {}", words.get("picker-native-library-loading-hint"))
         } else if libraries.is_empty() {
             words.get("settings-welcome-library-none")
-        } else if searching || query.source.is_some() || query.year.is_some() || query.pdf.is_some() {
+        } else if let Some(list) = list.filter(|list| list.items.is_empty()) {
+            list.empty.clone()
+        } else if searching
+            || query.list.is_some()
+            || query.source.is_some()
+            || query.year.is_some()
+            || query.pdf.is_some()
+        {
             words.get("home-local-no-matches")
         } else {
             words.get("home-local-ready")
@@ -568,6 +608,27 @@ impl Browse {
             selection,
             total: count,
             undo: adding::offered(last),
+            keep_all: (list.is_some_and(|list| !list.is_cited()) && !verified.is_empty())
+                .then_some(AiAdditionDecision::KeepAll { ids: verified }),
+            note: list
+                .filter(|list| !list.is_cited() && elsewhere > 0)
+                .map(|_| words.counted("home-ai-elsewhere", &[("count", elsewhere)])),
+            sorts: [
+                (searching, HomeLibrarySort::Relevance, "home-local-relevance"),
+                (cited, HomeLibrarySort::LastCited, "home-local-last-cited"),
+                (true, HomeLibrarySort::DateAdded, "home-local-date-added"),
+                (true, HomeLibrarySort::Title, "home-local-title"),
+                (true, HomeLibrarySort::Author, "home-local-author"),
+                (true, HomeLibrarySort::Year, "home-local-year"),
+            ]
+            .into_iter()
+            .filter(|(offered, ..)| *offered)
+            .map(|(_, sort, title)| HomeLibrarySortRow {
+                sort,
+                title: words.get(title),
+            })
+            .collect(),
+            lists: lists.into_iter().map(|list| list.row).collect(),
             selected,
             matches,
             words: library_words(words),
@@ -605,6 +666,15 @@ fn field<'a>(record: &'a Record, name: &str) -> &'a str {
     record.csl.get(name).and_then(Value::as_str).unwrap_or_default()
 }
 
+/// A title as a row of the list shows it.
+fn row_title(title: &str, words: Words) -> String {
+    if title.is_empty() {
+        words.get("picker-native-untitled")
+    } else {
+        capped(title, 300)
+    }
+}
+
 fn summary(record: &Record) -> (String, String, String) {
     let summary = RecordSummary::of(|key| record.csl.get(key));
     (
@@ -623,6 +693,7 @@ fn library_words(words: Words) -> HomeLibraryWords {
     let get = |id: &str| words.get(id);
     HomeLibraryWords {
         filter: get("home-local-filter"),
+        show: get("home-local-show"),
         add_menu: get("verify-add"),
         venue: get("local-venue"),
         source: get("local-origin"),
@@ -640,8 +711,6 @@ fn library_words(words: Words) -> HomeLibraryWords {
         cite: get("home-local-cite"),
         all: get("home-local-all"),
         sort: get("home-local-sort"),
-        date_added: get("home-local-date-added"),
-        relevance: get("home-local-relevance"),
         with_pdf: get("home-local-with-pdf"),
         without_pdf: get("home-local-without-pdf"),
         import_files: get("home-local-import"),
@@ -651,6 +720,8 @@ fn library_words(words: Words) -> HomeLibraryWords {
         empty: get("home-local-ready"),
         pdf: get("home-local-pdf"),
         attach_pdf: get("home-attach-pdf"),
+        details: get("home-local-details"),
+        check_results: get("home-check-results"),
         refresh: get("home-refresh"),
     }
 }
@@ -664,7 +735,9 @@ fn text(value: &str, limit: usize) -> Result<&str, EngineError> {
 }
 
 mod adding;
+mod lists;
 pub(super) use adding::Last;
+pub(crate) use lists::Beside;
 mod fields;
 
 pub(crate) use fields::record_form;

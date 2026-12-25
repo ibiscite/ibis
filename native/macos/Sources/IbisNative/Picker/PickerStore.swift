@@ -483,6 +483,7 @@ final class PickerStore: ObservableObject {
             // failed one again), or the Settings that turn one on.
             if notice.command == .startOver { startOver() }
             else if notice.command == .settings { panel?.openSettings?() }
+            else if notice.command == .saveCitationKeys { saveCitationKeys() }
             else if let command = notice.command,
                     [.lookupOnline, .enableOnlineLookup, .retractionCheck, .findFreeCopy, .deadLinkCheck, .archiveLink, .saveArchiveLink,
                      .addLookupBibtex, .addLookupZotero, .undoLookup].contains(command) {
@@ -1640,7 +1641,7 @@ final class PickerStore: ObservableObject {
 
     private func openHomeWithCitation() {
         guard settled, !citation.isEmpty, let panel, let open = panel.openHome else { return }
-        let references = citation.map { HomeReference(item: $0.row.id, title: $0.row.title) }
+        let references = citation.map { $0.row.id }
         panel.dismiss()
         open(references)
     }
@@ -2108,7 +2109,8 @@ private extension PickerIntent {
     var isAddition: Bool {
         switch self {
         case .lookupPdf, .lookupText, .lookupBibtex, .confirmLookup, .cancelLookupPreview, .dismissOnlineResult,
-             .online(.enableOnlineLookup), .online(.addLookupBibtex), .online(.addLookupZotero), .online(.undoLookup):
+             .online(.enableOnlineLookup), .online(.addLookupBibtex), .online(.addLookupZotero), .online(.undoLookup),
+             .saveCitationKeys:
             true
         default: false
         }

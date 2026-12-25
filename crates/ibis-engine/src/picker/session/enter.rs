@@ -352,6 +352,12 @@ impl PickerSession {
             self.held = Some(REFERENCE_LIST_RECORDS.into());
         }
         self.replace_added(rows);
+        if let Some(lost) = (list.lost > 0)
+            .then(|| crate::catalogue::count_in(language, "picker-citation-missing", list.lost))
+            .flatten()
+        {
+            self.set_remark(lost);
+        }
         self.keep_order = false;
         self.prepared_reference_list = Some(list.epoch);
         Ok(())
