@@ -560,6 +560,9 @@ fn pdf_word_cache_survives_restart_and_reports_failures() {
         .iter()
         .find(|p| std::fs::read_to_string(p).unwrap().contains(private))
         .unwrap();
+    let export = engine.dispatch(Method::ExportBib, &json!({"items":[{"by":"key","value":"k003"}]}), &cancel).unwrap();
+    assert!(export.data["bibtex"].as_str().unwrap().contains("k003"));
+    assert!(!export.data.to_string().contains(private));
     let backup = ibis_engine::settings_backup::export_file(settings.clone(), "1.0.0").unwrap();
     assert!(!backup.contains(private));
     // A numbered pack can include arbitrary files. Even a library explicitly

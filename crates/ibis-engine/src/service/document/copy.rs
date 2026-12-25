@@ -74,3 +74,15 @@ thread_local! {
     pub(in crate::service::document) static BEFORE_COMMIT: std::cell::Cell<Option<fn(&Path)>> =
         const { std::cell::Cell::new(None) };
 }
+
+#[cfg(all(test,unix))]
+#[test]
+fn a_document_copy_never_replaces_a_private_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("private");
+    AtomicFile::new(&path,b"private").unwrap().create().unwrap();
+    assert!(matches!(CheckedOutput(path.clone()).create(b"copy",&Cancellation::default()), Err(CopyError::OutputExists)));
+    assert_eq!(std::fs::read(&path).unwrap(),b"private");
+    assert_eq!(std::fs::metadata(path).unwrap().permissions().mode() & 0o777,0o600);
+}

@@ -1068,6 +1068,15 @@ mod tests {
     }
 
     #[test]
+    fn sorting_and_renaming_keep_case_distinct_references() {
+        let text = "@book{vale2024,title={South}}\n@book{Vale2024,title={North}}";
+        let ordered = sorted(&read(text));
+        assert!(ordered.contains("vale2024,title={South}") && ordered.contains("Vale2024,title={North}"));
+        let (changed, _) = rekey(&read(&ordered), &[("Vale2024".into(), "coast".into())]);
+        assert_eq!(changed, ordered.replace("Vale2024","coast"));
+    }
+
+    #[test]
     fn sorting_keeps_entries_after_macros_and_comments_beside_them() {
         let text = "@book{zebra2020, title = {Zebra}, year = {2020}}\n\n\
             % Journal abbreviations\n\

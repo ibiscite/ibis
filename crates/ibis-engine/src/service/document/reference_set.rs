@@ -522,3 +522,15 @@ impl Engine {
         Ok(())
     }
 }
+
+#[cfg(all(test,unix))]
+#[test]
+fn project_pins_stay_private_on_creation_and_replacement() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("project-keys.json");
+    for before in [None,Some(b"{}".as_slice())] {
+        write_if_same(AtomicFile::new,&path,before,b"{}",1024,&Cancellation::default()).unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,0o600);
+    }
+}
