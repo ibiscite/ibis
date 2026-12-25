@@ -3569,6 +3569,11 @@ obsidian-template-not-found = Ibis: the template { $path } wasn’t found.
 obsidian-folder-not-note = Ibis: { $path } is a folder, not a note.
 obsidian-open-note-placeholder = Open the note for a reference: search by author, title, year or key
 obsidian-no-key-to-name = Ibis: this reference has no citation key to name its note.
+# The first row of the plugin's settings: which libraries the vault searches now.
+obsidian-searching = Libraries in use
+obsidian-searching-about = The libraries this vault searches.
+obsidian-searching-names = This vault searches { $libraries }.
+obsidian-adds-to = New references go to { $library }.
 obsidian-library-files = Library files
 obsidian-library-files-about = A .bib, CSL-JSON or RIS file to search, one path per line: a full path, one starting with ~/, or one in this vault, such as References/library.bib. Leave empty to use the libraries chosen in the Ibis app.
 obsidian-zotero-about = Also search the local Zotero library, open or closed.
@@ -3580,6 +3585,8 @@ obsidian-suggest-about = Typing the trigger in a note lists matching references,
 obsidian-trigger-brackets = [@ inside brackets
 obsidian-style = Citation style
 obsidian-style-about = How notes show citations, and the references panel’s list and Insert reference list write them. A note’s own csl and lang properties, as Pandoc reads them, take its place in that note.
+# A vault with no style of its own; $style is the style chosen in Ibis, such as "APA".
+obsidian-style-follow = As in Ibis ({ $style })
 obsidian-render = Show citations in the style
 obsidian-render-about = In reading view and Live Preview, show each citation as the style prints it in the note, such as (Vale, 2024a, p. 4) or a note’s number. The source shows when the cursor enters it.
 obsidian-reference-notes = Reference notes

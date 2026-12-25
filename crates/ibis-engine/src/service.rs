@@ -41,6 +41,7 @@ pub(crate) mod accounts;
 pub(crate) mod answers;
 pub use answers::MethodSchema;
 pub(crate) mod bibfile;
+pub(crate) mod choices;
 mod clues;
 mod document;
 pub(crate) mod preflight;
@@ -54,6 +55,7 @@ pub use verification::{MAX_VERIFY_BYTES, Verification, VerifyRequest};
 mod share;
 mod shorthand;
 pub use bibfile::*;
+pub use choices::Choices;
 pub use clues::{ClueCandidate, CluesRequest, CluesResult};
 pub(crate) use document::OnlineDocument;
 pub use document::{
@@ -339,6 +341,7 @@ pub enum Reply {
     Clues(CluesResult),
     Styles(StylesResult),
     Outputs(crate::outputs::OutputsResult),
+    Choices(choices::Choices),
     Schema(Vec<answers::MethodSchema>),
     Lookup(crate::online::LookupResult),
     Added(crate::online::Added),

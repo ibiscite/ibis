@@ -899,6 +899,16 @@ rows! {
             palette: [],
             facts: [Repeatable, WordPane],
         }
+        /// What a writing app follows from your choices in Ibis: its citations' format, style, language, history, libraries and where a new reference goes.
+        Choices "choices": ChoicesRequest => crate::service::Choices {
+            deadline: Read,
+            answer: crate::service::choices::choices,
+            reply: Reply::Choices,
+            needs: Nothing,
+            network: Offline,
+            palette: [],
+            facts: [ReadsApp, Repeatable],
+        }
         /// The citation formats and record exports, with what each can do.
         Outputs "outputs": OutputsRequest => OutputsResult {
             action: Outputs Direct,
