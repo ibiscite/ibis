@@ -77,6 +77,9 @@ checkout. For anything else, name one with `IBIS_CONFIG_DIR=/full/path`.
 CI, the scripts and test fixtures set `IBIS_TEST_PROFILE=1` for offline tests.
 Set `0` to try real lookups. `scripts/dev.sh shots` uses the real defaults offline.
 
+A failed check on GitHub says in a line each what broke, on the run's summary page and
+beside the code. Read that, not the log: `gh api repos/ibiscite/ibis/check-runs/JOB/annotations`.
+
 Quick check runs the Rust tests on Linux. A pull request also builds Windows and
 GNOME, and runs the Mac tests when it changes the Mac app or the core. A draft runs
 only Quick check, and its `Checks` stays red until it is marked ready and all has
