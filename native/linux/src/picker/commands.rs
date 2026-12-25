@@ -1,0 +1,465 @@
+//! The commands and menus, and what each one does.
+
+use super::*;
+
+impl Picker {
+    pub(super) fn toggle_commands(self: &Rc<Self>, mouse: bool) {
+        if self.practice.get() {
+            return;
+        }
+        let target = self.focused_citation();
+        self.format.dismiss();
+        self.close_details();
+        self.search.grab_focus_without_selecting();
+        self.enqueue(Input::RecordUse(Some(PickerActionId::Actions), mouse));
+        if self.palette.borrow().is_some() {
+            self.enqueue(Input::Edit(PickerIntent::ClosePalette));
+        } else {
+            // Commands start with an empty Search. What is typed from here on looks for a command.
+            self.applying_query.set(true);
+            self.search.set_text("");
+            self.applying_query.set(false);
+            self.search_for(PickerIntent::OpenPalette { target });
+        }
+    }
+
+    /// Right-click, Shift+F10 or the Menu key: highlight the row, then its menu opens on the reply.
+    pub(super) fn open_row_menu(self: &Rc<Self>, row: &gtk::ListBoxRow) {
+        if self.practice.get() || self.palette.borrow().is_some() {
+            return;
+        }
+        let Some(item) = self.row_id(row) else {
+            return;
+        };
+        if self.row_menu_target.borrow().as_ref() != Some(&item) {
+            self.enqueue(Input::Edit(PickerIntent::Highlight { item: item.clone() }));
+        }
+        self.enqueue(Input::ShowRowMenu(Some(item)));
+    }
+
+    fn current_menu_target(&self, item: &ItemRef, revision: u64) -> bool {
+        self.accept_row_input.get()
+            && self.revision.get() == revision
+            && self.row_menu_target.borrow().as_ref() == Some(item)
+    }
+
+    pub(crate) fn show_row_menu(self: &Rc<Self>, item: &ItemRef) {
+        let anchor = self
+            .rows
+            .borrow()
+            .iter()
+            .position(|row| &row.id == item)
+            .and_then(|index| self.results.row_at_index(index as i32))
+            .map(|row| row.upcast::<gtk::Widget>())
+            .unwrap_or_else(|| self.details_button.clone().upcast());
+        let menus = self.row_menus.borrow();
+        let Some(model) = menus.iter().find(|menu| menu.items.contains(item)) else {
+            return;
+        };
+        let revision = self.revision.get();
+        let group = gio::SimpleActionGroup::new();
+        let menu = gio::Menu::new();
+        let section = gio::Menu::new();
+        let actions = self.row_actions.borrow();
+        for item_action in &model.actions {
+            let id = item_action.id;
+            let Some(action) = actions.iter().find(|action| action.id == id) else {
+                continue;
+            };
+            let name = format!("{id:?}").to_lowercase();
+            let run = gio::SimpleAction::new(&name, None);
+            let target = item.clone();
+            let intent = action.intent.clone();
+            run.connect_activate(glib::clone!(
+                #[weak(rename_to = picker)]
+                self,
+                move |_, _| {
+                    if picker.current_menu_target(&target, revision) {
+                        if let Some(intent) = intent.as_deref() {
+                            picker.enqueue(Input::Edit(intent.clone()));
+                        } else {
+                            picker.run_command(id);
+                        }
+                    }
+                }
+            ));
+            group.add_action(&run);
+            let entry = gio::MenuItem::new(Some(&item_action.label), Some(&format!("row.{name}")));
+            if let Some(accel) = action.keys.first().and_then(keys::accelerator) {
+                entry.set_attribute_value("accel", Some(&accel.to_variant()));
+            }
+            section.append_item(&entry);
+        }
+        menu.append_section(None, &section);
+        for (index, commands) in model.groups.iter().enumerate() {
+            let entries = gio::Menu::new();
+            for (position, command) in commands.commands.iter().enumerate() {
+                let name = format!("command-{index}-{position}");
+                let run = gio::SimpleAction::new(&name, None);
+                let (item, action) = (item.clone(), command.id);
+                run.connect_activate(glib::clone!(
+                    #[weak(rename_to = picker)]
+                    self,
+                    move |_, _| {
+                        if picker.current_menu_target(&item, revision) {
+                            picker.enqueue(Input::Edit(PickerIntent::RowAction {
+                                item: item.clone(),
+                                action,
+                            }));
+                        }
+                    }
+                ));
+                group.add_action(&run);
+                entries.append(Some(&command.label), Some(&format!("row.{name}")));
+            }
+            if let Some(label) = &commands.label {
+                menu.append_submenu(Some(label), &entries);
+            } else {
+                menu.append_section(None, &entries);
+            }
+        }
+        drop(actions);
+        drop(menus);
+        // Search holds the menu, pointing at the row: the results sit in a subtree that never takes
+        // focus (search drives them), and a menu there could not take the keyboard either.
+        self.search.insert_action_group("row", Some(&group));
+        let popover = gtk::PopoverMenu::from_model(Some(&menu));
+        popover.set_parent(&self.search);
+        if let Some(bounds) = anchor.compute_bounds(&self.search) {
+            popover.set_pointing_to(Some(&gdk::Rectangle::new(
+                bounds.x() as i32,
+                bounds.y() as i32,
+                bounds.width() as i32,
+                bounds.height() as i32,
+            )));
+        }
+        popover.set_has_arrow(false);
+        popover.set_position(gtk::PositionType::Top);
+        popover.set_halign(gtk::Align::Start);
+        popover.connect_closed(glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
+            move |popover| {
+                // A menu item closes the menu before it runs its action, and the
+                // actions live on its parent: unparent once the action has run.
+                picker.row_menu_open.set(false);
+                let popover = popover.clone();
+                glib::idle_add_local_once(move || popover.unparent());
+                picker.search.grab_focus_without_selecting();
+            }
+        ));
+        self.cancel_speech();
+        popover.popup();
+        // Mutter can decline the grab when the opening key is already up.
+        // An unmapped popover never gets a close event to release Search.
+        if !popover.is_mapped() {
+            popover.popdown();
+            return;
+        }
+        self.row_menu_open.set(true);
+        name_menu_items(popover.upcast_ref());
+    }
+
+    /// The one executor for what a reply asks: run a command, copy what a row command
+    /// made, or open its PDF or Zotero item.
+    pub(super) fn perform_effect(self: &Rc<Self>, effect: PickerEffect) {
+        let copying = matches!(effect, PickerEffect::CopyCitation { .. } | PickerEffect::Copy { .. });
+        let done = match effect {
+            PickerEffect::Run { action } => {
+                self.run_effect_command(action);
+                true
+            }
+            PickerEffect::ReopenLibrary {} => {
+                // What was typed since Undo is a search in the library that comes back.
+                if !self.search_queued() {
+                    self.search.set_text("");
+                }
+                self.pending.borrow_mut().push_front(Input::ReopenLibrary);
+                true
+            }
+            PickerEffect::CopyCitation { content } => {
+                let data = citation_content(&content.text, content.html.as_deref(), content.rtf.as_deref());
+                self.search.clipboard().set_content(Some(&data)).is_ok()
+            }
+            PickerEffect::Copy { text } => {
+                self.search.clipboard().set_text(&text);
+                true
+            }
+            PickerEffect::Open { uri, page } => open_link(&uri, page),
+            // The file manager selects the file, through the portal when sandboxed.
+            PickerEffect::Reveal { uri } => {
+                let status = self.status.clone();
+                let window = self.search.root().and_downcast::<gtk::Window>();
+                gtk::FileLauncher::new(Some(&gio::File::for_uri(&uri))).open_containing_folder(
+                    window.as_ref(),
+                    gio::Cancellable::NONE,
+                    move |result| {
+                        if result.is_err() {
+                            status.set_text(&word("picker-native-request-failed"));
+                            status.set_visible(true);
+                        }
+                    },
+                );
+                true
+            }
+            // The save dialog asks before replacing a file; the engine then copies.
+            PickerEffect::SaveCopy { item, name } => {
+                let dialog = gtk::FileDialog::builder().initial_name(name).build();
+                let window = self.search.root().and_downcast::<gtk::Window>();
+                let picker = Rc::downgrade(self);
+                let outside = Outside::new(self);
+                dialog.save(window.as_ref(), gio::Cancellable::NONE, move |chosen| {
+                    drop(outside);
+                    let destination = chosen
+                        .ok()
+                        .and_then(|file| file.path())
+                        .and_then(|path| path.into_os_string().into_string().ok());
+                    if let (Some(picker), Some(destination)) = (picker.upgrade(), destination) {
+                        picker.enqueue(Input::Edit(PickerIntent::SavePdfCopy { item, destination }));
+                    }
+                });
+                true
+            }
+            PickerEffect::QuickLook { uris } => quick_look::show(self.search.upcast_ref(), uris),
+            PickerEffect::Preview { item, printed } => {
+                self.open_preview(
+                    &item,
+                    preview_window::Location {
+                        printed,
+                        ..Default::default()
+                    },
+                );
+                true
+            }
+        };
+        if done
+            && copying
+            && let Some(message) = self.copy_confirmation.borrow().as_ref()
+        {
+            self.set_status(message);
+            self.search
+                .announce(message, gtk::AccessibleAnnouncementPriority::Medium);
+        }
+        if !done {
+            self.set_status(&word("picker-native-request-failed"));
+        }
+    }
+
+    /// A command the palette or Return asked for, run as its key would.
+    pub(super) fn run_effect_command(self: &Rc<Self>, action: PickerActionId) {
+        use PickerActionId::*;
+        match action {
+            CopyOnlineResult => self.copy_online_result(),
+            Settings => {
+                if let Some(app) = gio::Application::default() {
+                    app.activate_action("settings", None);
+                }
+            }
+            Page => self.pending.borrow_mut().push_front(Input::Command(Page)),
+            Format | WhyFormat => {
+                if self.format.button.is_sensitive() {
+                    self.format.popup();
+                    if action == WhyFormat {
+                        self.pending.borrow_mut().push_front(Input::WhyFormat);
+                    }
+                }
+            }
+            Reload => self.pending.borrow_mut().push_front(Input::Reload),
+            _ => self.run_command(action),
+        }
+    }
+
+    /// Run one engine command chosen from Actions, as its key would.
+    /// A menu that is open stays as it is until one of its commands changes.
+    pub(super) fn show_citation_menu(self: &Rc<Self>, actions: &[PickerAction]) {
+        let offered: Vec<_> = actions
+            .iter()
+            .filter(|action| action.citation_menu && action.enabled)
+            .collect();
+        let commands: Vec<_> = offered
+            .iter()
+            .map(|action| (action.id, action.label.clone(), action.checked))
+            .collect();
+        if *self.citation_commands.borrow() == commands {
+            return;
+        }
+        self.citation_commands.replace(commands);
+        self.citation_menu.remove_all();
+        let group = gio::SimpleActionGroup::new();
+        for action in &offered {
+            let name = format!("{:?}", action.id).to_lowercase();
+            let run = match action.checked {
+                Some(on) => gio::SimpleAction::new_stateful(&name, None, &on.to_variant()),
+                None => gio::SimpleAction::new(&name, None),
+            };
+            let id = action.id;
+            run.connect_activate(glib::clone!(
+                #[weak(rename_to = picker)]
+                self,
+                move |_, _| picker.run_command(id)
+            ));
+            group.add_action(&run);
+            let entry = gio::MenuItem::new(Some(&action.label), Some(&format!("citation.{name}")));
+            if let Some(accel) = action.keys.first().and_then(keys::accelerator) {
+                entry.set_attribute_value("accel", Some(&accel.to_variant()));
+            }
+            self.citation_menu.append_item(&entry);
+        }
+        self.citation_options.insert_action_group("citation", Some(&group));
+        self.citation_options.set_visible(!offered.is_empty());
+    }
+
+    pub(super) fn run_command(self: &Rc<Self>, command: PickerActionId) {
+        use PickerActionId::*;
+        match command {
+            CopyOnlineResult => self.enqueue(Input::CopyOnlineResult),
+            Peek => self.toggle_peek(),
+            // Opens or folds the citation, as clicking its shelf does.
+            CitationDetails => {
+                if self.details_button.is_visible() {
+                    self.citation_clicked();
+                }
+            }
+            // The same key folds the chooser away again, as its button does.
+            Format => {
+                if !self.format.dismiss() {
+                    self.format.popup();
+                }
+            }
+            WhyFormat | Settings => self.run_effect_command(command),
+            Practice => self.enqueue(Input::StartPractice),
+            ClearSearch => self.clear_search(),
+            Library | ChooseLibrary => self.open_chooser(false),
+            // Choosing the file again grants access through the document portal.
+            AllowFileAccess => self.open_file_chooser(self.library_file.borrow().as_deref()),
+            LocateLibrary => self.open_chooser(true),
+            SearchFromScreen => self.search_from_screen(),
+            OpenSource => self.open_source(self.library_file.borrow().as_deref()),
+            Reload => self.enqueue(Input::Reload),
+            LargerText => self.step_text_size(1),
+            SmallerText => self.step_text_size(-1),
+            ResetTextSize => self.save_text_size(TextSize::Default),
+            RowMenu => {
+                // A keyboard request follows any queued navigation. Commands
+                // must restore the same underlying reference before opening.
+                let target = if self.palette.borrow().is_some() {
+                    let target = self.row_menu_target.borrow().clone();
+                    self.enqueue(Input::Edit(PickerIntent::ClosePalette));
+                    target
+                } else {
+                    None
+                };
+                self.enqueue(Input::ShowRowMenu(target));
+            }
+            OpenIbisWindow => {
+                let _ = self.search.activate_action("app.ibis-window", None);
+            }
+            KeyboardHelp => {
+                let _ = self.search.activate_action("app.shortcuts", None);
+            }
+            AllowPaste => {
+                if let Some(window) = self.search.root().and_downcast::<gtk::Window>() {
+                    self.allow_paste(&window);
+                }
+            }
+            ShareReferences => {
+                self.share
+                    .replace(self.entries.borrow().iter().map(|entry| entry.row.id.clone()).collect());
+                let _ = self.search.activate_action("app.ibis-window", None);
+            }
+            DismissNotice => self.dismiss_notice(),
+            // The notice's own answer, such as Restart to Update, only while that notice shows.
+            RespondToNotice => {
+                if self
+                    .notice
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|notice| notice.command == Some(RespondToNotice))
+                {
+                    self.answer_notice();
+                }
+            }
+            CitedSinceOpening => {
+                let _ = self.search.activate_action("app.cited-since-opening", None);
+            }
+            // With nothing typed, the Ibis window's Paste to Add; otherwise the typed text is looked up.
+            AddReference => {
+                let text = self.search.text().trim().to_owned();
+                if text.is_empty() {
+                    let _ = self.search.activate_action("app.add-reference", None);
+                } else {
+                    self.enqueue(Input::Edit(PickerIntent::LookupText { text }));
+                }
+            }
+            Actions => self.toggle_commands(false),
+            FocusFooter => {
+                if !self.copy.is_mapped() || !self.copy.grab_focus() {
+                    self.commands.grab_focus();
+                }
+            }
+            ResetPosition => {
+                // A fresh native surface asks the compositor to apply its initial
+                // placement again. Keep the GTK tree, draft and delivery target.
+                if let Some(window) = self.search.root().and_downcast::<gtk::Window>() {
+                    window.set_visible(false);
+                    gtk::prelude::WidgetExt::unrealize(&window);
+                    window.present();
+                    self.search.grab_focus_without_selecting();
+                }
+            }
+            // The engine never offers desktop Word automation on Linux.
+            WordBibliography | WordRefresh | WordRestyle => self.set_status(&word("settings-word-missing")),
+            VerifyCitations => {
+                self.cancel_speech();
+                verification::show(&self.search, self.file.borrow().clone());
+            }
+            _ => {
+                let variant = self
+                    .row_actions
+                    .borrow()
+                    .iter()
+                    .find(|action| action.id == command)
+                    .and_then(|action| action.deliver);
+                match variant {
+                    Some(variant) => self.submit(None, variant),
+                    None => self.enqueue(Input::Command(command)),
+                }
+            }
+        }
+    }
+
+    /// Search for the lines Tesseract reads from the selected screen area.
+    fn search_from_screen(self: &Rc<Self>) {
+        if self.reading_screen.replace(true) {
+            return;
+        }
+        let Some(window) = self.search.root().and_downcast::<gtk::Window>() else {
+            self.reading_screen.set(false);
+            return;
+        };
+        let Some(app) = window.application() else {
+            self.reading_screen.set(false);
+            return;
+        };
+        glib::spawn_future_local(glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
+            async move {
+                let read = screen_text::read(&window, &app, catalogue::language().tag()).await;
+                picker.reading_screen.set(false);
+                window.present();
+                picker.search.grab_focus_without_selecting();
+                let problem = match read {
+                    Ok(lines) => {
+                        picker.enqueue(Input::Edit(PickerIntent::ScreenText { lines }));
+                        return;
+                    }
+                    Err(screen_text::Failure::Cancelled) => return,
+                    Err(screen_text::Failure::NoCapture) => "picker-native-screen-capture-unavailable",
+                    Err(screen_text::Failure::NoReader) => "picker-native-screen-reader-missing",
+                };
+                picker.set_status(&word(problem));
+            }
+        ));
+    }
+}

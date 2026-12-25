@@ -402,13 +402,24 @@ impl Client {
             });
         }
         let item_fields = item.as_object_mut().ok_or(WriteProblem::Invalid)?;
-        let mut extra = Vec::new();
+        // Under what Zotero has no field for: the original date, the court.
+        let mut extra: Vec<String> = item_fields
+            .get("extra")
+            .and_then(Value::as_str)
+            .map_or_else(Vec::new, |text| text.lines().map(str::to_owned).collect());
         for (source, name) in [("DOI", "DOI"), ("ISBN", "ISBN"), ("PMID", "PMID"), ("PMCID", "PMCID")] {
+            let stated = |line: &String| line.split_once(':').is_some_and(|(label, _)| label == name);
             if !template.contains_key(name)
+                && !extra.iter().any(stated)
                 && let Some(value) = fields.get(source).and_then(Value::as_str)
             {
                 extra.push(format!("{name}: {value}"));
             }
+        }
+        if !template.contains_key("originalDate")
+            && let Some(date) = item_fields.get("originalDate").and_then(Value::as_str)
+        {
+            extra.push(format!("original-date: {date}"));
         }
         // Zotero has a field for it since version 8. Before, Better BibTeX reads
         // it from Extra, and Zotero moves it from there when it is updated.
@@ -1869,6 +1880,10 @@ pub(super) mod tests {
                     assert_eq!(payload[0]["key"], item_key);
                     assert_eq!(payload[0]["version"], 0);
                     assert_eq!(payload[0]["title"], "Invented atlas");
+                    // What Zotero has no field for keeps its line, each once.
+                    let extra =
+                        "PMID: 123\njurisdiction: us\nDOI: 10.1234/atlas\nISBN: 9780000000002\noriginal-date: 1887";
+                    assert_eq!(payload[0]["extra"], extra);
                     assert_eq!(payload[0]["tags"], json!([{"tag":MARKER}]));
                     assert_eq!(payload[0]["collections"], json!(["ABCD2345"]));
                     (
@@ -1904,7 +1919,10 @@ pub(super) mod tests {
         });
         let library = Library::Group(42);
         let version = client.library_version(library).unwrap();
-        let fields = json!({"type":"book","title":"Invented atlas","author":[{"family":"Vale"}]});
+        let fields = json!({
+            "type":"book","title":"Invented atlas","author":[{"family":"Vale"}],"DOI":"10.1234/atlas",
+            "PMID":"123","ISBN":"9780000000002","jurisdiction":"us","original-date":{"date-parts":[[1887]]},
+        });
         let plan = client
             .prepare(library, version, fields.as_object().unwrap(), None, true, None)
             .unwrap();

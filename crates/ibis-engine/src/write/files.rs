@@ -6,8 +6,10 @@
 //! Files Zotero keeps are never named here: Zotero's own libraries are not
 //! `.bib` files Ibis writes.
 
-use super::{WriteError, WriteProblem};
+use super::store::new_id;
+use super::{Proposals, WriteError, WriteProblem};
 use ibis_core::contract::{Fingerprint, LibraryObject, Record};
+use ibis_os::atomic_file::{AtomicFile, rename_free, sync_directory};
 use ibis_sources::attachments::{file_tokens, relocated};
 use ibis_sources::bibtex_edit::BibFile;
 use ibis_sources::bibtex_tools as tools;
@@ -107,34 +109,184 @@ pub(super) fn differences(before: &str, after: &str) -> Vec<RenamedFile> {
     renamed
 }
 
-/// Make `renamed` in the folder of `bib`, all or none: a file that moved or
-/// a name now taken refuses the lot.
-pub(super) fn rename(bib: &Path, renamed: &[RenamedFile]) -> Result<Vec<(PathBuf, PathBuf)>, WriteError> {
-    let base = folder(bib).ok_or(WriteProblem::Changed)?;
-    let mut done = Vec::new();
-    for file in renamed {
-        let step = inside(&base, &file.from)
-            .zip(target(&base, &file.to))
-            .ok_or(WriteError::from(WriteProblem::Changed))
-            .and_then(|(from, to)| {
-                std::fs::rename(&from, &to).map_err(|_| WriteProblem::NotWritten)?;
-                Ok((from, to))
-            });
-        match step {
-            Ok(pair) => done.push(pair),
-            Err(error) => {
-                undo_renames(&done);
-                return Err(error);
-            }
-        }
-    }
-    Ok(done)
+/// A change that renames files, noted from before its first rename until the
+/// library names them so. One that a crash cut short is put right from this.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Unfinished {
+    /// Where the library really is, whatever a link leads to later.
+    bib: PathBuf,
+    files: Vec<(RenamedFile, Traits)>,
 }
 
-/// Put back renames already made, latest first.
-pub(super) fn undo_renames(done: &[(PathBuf, PathBuf)]) {
-    for (from, to) in done.iter().rev() {
-        let _ = std::fs::rename(to, from);
+/// What a rename leaves as it is, to know a file by.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Traits {
+    length: u64,
+    modified_ns: u64,
+}
+
+impl Traits {
+    fn of(path: &Path) -> std::io::Result<Self> {
+        let metadata = std::fs::symlink_metadata(path)?;
+        let modified = metadata.modified()?.duration_since(std::time::UNIX_EPOCH);
+        Ok(Self {
+            length: metadata.len(),
+            modified_ns: modified.map_or(0, |time| u64::try_from(time.as_nanos()).unwrap_or(u64::MAX)),
+        })
+    }
+}
+
+/// How a note's file name starts, beside the proposals.
+const UNFINISHED: &str = "renames-";
+
+/// Make `renamed` in the folder of `bib` and then `write` the library, all or
+/// nothing: a file that moved or a name now taken refuses the lot. The caller
+/// holds the store's writer lock.
+pub(super) fn rename_and<T>(
+    store: &Proposals,
+    bib: &Path,
+    renamed: Vec<RenamedFile>,
+    write: impl FnOnce() -> Result<T, WriteError>,
+) -> Result<T, WriteError> {
+    if renamed.is_empty() {
+        return write();
+    }
+    let base = folder(bib).ok_or(WriteProblem::Changed)?;
+    let known = |file: RenamedFile| {
+        let traits = Traits::of(&inside(&base, &file.from)?).ok()?;
+        Some((file, traits))
+    };
+    let mut change = Unfinished {
+        bib: base.join(bib.file_name().ok_or(WriteProblem::Invalid)?),
+        files: renamed
+            .into_iter()
+            .map(known)
+            .collect::<Option<_>>()
+            .ok_or(WriteProblem::Changed)?,
+    };
+    let bytes = serde_json::to_vec(&change).map_err(|_| WriteProblem::NotSaved)?;
+    let note = store.dir().join(format!("{UNFINISHED}{}.json", new_id(&bytes, 0)));
+    AtomicFile::new(&note, &bytes)
+        .and_then(AtomicFile::create)
+        .map_err(|_| WriteProblem::NotSaved)?;
+    let mut done = 0;
+    let moved = change.files.iter().try_for_each(|(file, traits)| {
+        let (from, to) = inside(&base, &file.from)
+            .zip(target(&base, &file.to))
+            .filter(|(from, _)| Traits::of(from).is_ok_and(|now| now == *traits))
+            .ok_or(WriteProblem::Changed)?;
+        rename_free(&from, &to).map_err(|error| match error.kind() {
+            std::io::ErrorKind::AlreadyExists => WriteProblem::Changed,
+            _ => WriteProblem::NotWritten,
+        })?;
+        done += 1;
+        Ok(())
+    });
+    let written = moved.map_err(|problem: WriteProblem| problem.into()).and_then(|()| {
+        for (file, _) in &change.files {
+            joined(&base, &file.to).iter().for_each(|to| sync_directory(to));
+        }
+        write()
+    });
+    if written.is_err() {
+        change.files.truncate(done);
+        let left = change.settle();
+        if !left.is_empty() {
+            if left.iter().all(|left| left.taken) {
+                let _ = std::fs::remove_file(&note);
+            }
+            return Err(WriteError::not_put_back(left.iter().map(|left| split(left.name).1)));
+        }
+    }
+    let _ = std::fs::remove_file(&note);
+    written
+}
+
+/// Put right every change a crash cut short.
+pub(super) fn settle_all(store: &Proposals) {
+    let notes = || {
+        let entries = std::fs::read_dir(store.dir()).into_iter().flatten().flatten();
+        entries.filter(|entry| {
+            let name = entry.file_name();
+            name.to_str()
+                .is_some_and(|name| name.starts_with(UNFINISHED) && name.ends_with(".json"))
+        })
+    };
+    // A change under way holds the lock, and its note is gone when it lets go.
+    if notes().next().is_some()
+        && let Ok(_lock) = store.lock()
+    {
+        notes().for_each(|note| settle(&note.path()));
+    }
+}
+
+/// Put right the change `note` tells of. It stays while that can't be done,
+/// and stops no other change. A file whose place someone filled stays put.
+fn settle(note: &Path) {
+    let Ok(bytes) = std::fs::read(note) else { return };
+    let change = serde_json::from_slice::<Unfinished>(&bytes);
+    if change.is_ok_and(|change| change.settle().iter().any(|left| !left.taken)) {
+        ibis_os::sync::log(format_args!("Ibis could not finish renaming attached files yet"));
+    } else {
+        let _ = std::fs::remove_file(note);
+    }
+}
+
+/// A file without the name the library has for it.
+struct Left<'a> {
+    name: &'a str,
+    /// Another file has that name.
+    taken: bool,
+}
+
+impl Unfinished {
+    /// Give each file the name the library has for it: its old one, or the
+    /// new one if the library names only that. Never in place of another file, nor a
+    /// file that is not the one noted. One the library no longer names is
+    /// left alone.
+    fn settle(&self) -> Vec<Left<'_>> {
+        let named: Option<BTreeSet<(String, String)>> = super::bib::read(&self.bib).ok().and_then(|text| {
+            let file = BibFile::read(&text).ok()?;
+            let values = tools::field_values(&file, "file");
+            let names = values.into_iter().flat_map(|(key, value)| {
+                let names = file_tokens(value).into_iter().filter_map(|token| token.relative);
+                names.map(|name| (key.to_owned(), name))
+            });
+            Some(names.collect())
+        });
+        let base = self.bib.parent().unwrap_or(&self.bib);
+        let files = self.files.iter().rev();
+        files
+            .filter_map(|(file, traits)| {
+                let Some(named) = &named else {
+                    let name = file.to.as_str();
+                    return Some(Left { name, taken: false });
+                };
+                // By this reference, or any where its key changed meanwhile.
+                let own = [&file.from, &file.to].map(|name| named.contains(&(file.key.clone(), name.clone())));
+                let any = [&file.from, &file.to].map(|name| named.iter().any(|(_, other)| other == name));
+                let (right, name) = match if own[0] == own[1] { any } else { own } {
+                    [true, false] => (&file.from, file.to.as_str()),
+                    [false, true] => (&file.to, file.from.as_str()),
+                    _ => return None,
+                };
+                let left = |taken| Some(Left { name, taken });
+                let ours = inside(base, name).filter(|path| Traits::of(path).is_ok_and(|found| found == *traits));
+                match (ours, target(base, right)) {
+                    (Some(ours), Some(right)) => match rename_free(&ours, &right) {
+                        Ok(()) => {
+                            sync_directory(&right);
+                            None
+                        }
+                        Err(error) => left(error.kind() == std::io::ErrorKind::AlreadyExists),
+                    },
+                    (ours, _) if inside(base, right).is_some() => ours.and_then(|_| left(true)),
+                    _ => left(false),
+                }
+            })
+            .collect()
     }
 }
 
