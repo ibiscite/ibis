@@ -1069,6 +1069,7 @@ picker-no-matches-for = No hay coincidencias para “{ $query }”
 picker-no-matches-in-library = No hay coincidencias en «{ $name }». Busca en línea o prueba con menos palabras.
 picker-clear-search = Borrar búsqueda
 picker-more = Más
+picker-use-style-order = Usar el orden del estilo
 picker-keep-my-order = Respetar mi orden
 # $app: the app's own name. The list holds this app's citations from this run of Ibis.
 picker-keep-open = Mantener la ventana abierta

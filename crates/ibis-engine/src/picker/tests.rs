@@ -1061,7 +1061,7 @@ fn typed_references_read_as_the_citation_that_will_be_delivered() {
             .iter()
             .all(|entry| !entry.added && entry.details.locator.is_some())
     );
-    assert_eq!(state.citation[0].note.as_deref(), Some("p. 12"));
+    assert_eq!(state.citation[1].note.as_deref(), Some("p. 12"));
     assert_eq!(
         state.reads_as.as_deref().map(crate::catalogue::unmarked).as_deref(),
         Some("Chapter 3 · then 1 more reference")
@@ -1167,10 +1167,10 @@ fn tab_adds_and_the_citation_keeps_its_own_order_with_undo() {
         "Return would also cite the highlighted reference"
     );
     let state = act(&mut picker, &engine, json!({"intent":"add"}));
-    let fen = state.citation[1].row.id.clone();
+    let fen = state.citation[0].row.id.clone();
     assert!(state.citation.iter().all(|entry| entry.added));
-    let state = act(&mut picker, &engine, json!({"intent":"reorder","item":fen,"step":-1}));
-    assert_eq!(state.citation[0].row.id, fen);
+    let state = act(&mut picker, &engine, json!({"intent":"reorder","item":fen,"step":1}));
+    assert_eq!(state.citation[1].row.id, fen);
     assert!(state.keep_order);
     let state = act(&mut picker, &engine, json!({"intent":"remove","item":vale}));
     assert_eq!(state.citation.len(), 1);
@@ -1323,12 +1323,12 @@ fn repeated_reference_occurrences_keep_their_pages_through_delivery() {
         })
     );
     let pair = add("rivera");
-    let rivera = pair.citation[1].edit_target.occurrence.unwrap();
-    // Editing the first row in the shelf does not select it in search.
+    let rivera = pair.citation[0].edit_target.occurrence.unwrap();
+    // Editing the second row in the shelf does not select it in search.
     let edited = act(
         &mut picker,
         &engine,
-        json!({"intent":"details","target":pair.citation[0].edit_target,
+        json!({"intent":"details","target":pair.citation[1].edit_target,
             "details":{"locator":{"term":"page","value":"12"}}}),
     );
     let page = edited
@@ -1337,7 +1337,7 @@ fn repeated_reference_occurrences_keep_their_pages_through_delivery() {
         .iter()
         .find(|a| a.id == PickerActionId::Page)
         .unwrap();
-    assert_eq!(page.edit_target.as_ref(), Some(&edited.citation[1].edit_target));
+    assert_eq!(page.edit_target.as_ref(), Some(&edited.citation[0].edit_target));
     act(&mut picker, &engine, json!({"intent":"keep-order","on":true}));
     let repeated = act(&mut picker, &engine, json!({"intent":"repeat","occurrence":original}));
     let later = repeated.citation[2].edit_target.occurrence.unwrap();
@@ -2170,11 +2170,11 @@ fn adding_from_recents_promotes_the_explicitly_highlighted_reference() {
     );
     let state = act(&mut picker, &engine, json!({"intent":"highlight","item":fen}));
     assert_eq!(state.citation.len(), 2, "Return includes the selected reference");
-    assert_eq!(state.screen.tokens[1].item, fen);
-    assert!(!state.screen.tokens[1].added);
+    assert_eq!(state.screen.tokens[0].item, fen);
+    assert!(!state.screen.tokens[0].added);
     let state = act(&mut picker, &engine, json!({"intent":"add"}));
     let cited: Vec<_> = state.citation.iter().map(|entry| entry.row.id.clone()).collect();
-    assert_eq!(cited, [vale, fen]);
+    assert_eq!(cited, [fen, vale]);
 }
 
 #[test]
@@ -2187,7 +2187,7 @@ fn editing_one_typed_reference_keeps_the_others() {
     let state = act(
         &mut picker,
         &engine,
-        json!({"intent":"details","target":typed.citation[1].edit_target,"details":{"locator":{"term":"chapter","value":"3"},
+        json!({"intent":"details","target":typed.citation[0].edit_target,"details":{"locator":{"term":"chapter","value":"3"},
             "prefix":null,"suffix":null,"form":null}}),
     );
     assert_eq!(state.query, "");
@@ -2196,8 +2196,8 @@ fn editing_one_typed_reference_keeps_the_others() {
         .iter()
         .map(|entry| (entry.row.id.clone(), entry.added))
         .collect();
-    assert_eq!(cited, [(vale, true), (fen, true)]);
-    assert_eq!(state.citation[0].note.as_deref(), Some("p. 12"));
+    assert_eq!(cited, [(fen, true), (vale, true)]);
+    assert_eq!(state.citation[1].note.as_deref(), Some("p. 12"));
 }
 
 #[test]
@@ -2221,7 +2221,7 @@ fn an_unmatched_reference_blocks_the_citation() {
 fn a_pasted_list_cites_every_key_in_order() {
     let (_dir, engine) = two_books();
     let (vale, fen) = ids(&engine);
-    let mut picker = session(&engine, "apa");
+    let mut picker = session(&engine, "ieee");
     let state = act(
         &mut picker,
         &engine,
@@ -5307,4 +5307,145 @@ fn a_bare_record_id_is_not_a_citation_key() {
     )
     .unwrap();
     assert_eq!(found.sections[0].rows[0].citation_key, None);
+}
+
+fn ordered_books() -> (tempfile::TempDir, Engine, PickerSession) {
+    let (dir, engine) = library(vec![
+        json!({"id":"v","type":"book","title":"Lanterns","author":[{"family":"Vale"}],"issued":{"date-parts":[[2024]]}}),
+        json!({"id":"f","type":"book","title":"Bridges","author":[{"family":"Fen"}],"issued":{"date-parts":[[2023]]}}),
+        json!({"id":"e","type":"book","title":"Rivers","author":[{"family":"Fen"}],"issued":{"date-parts":[[2020]]}}),
+    ]);
+    let mut picker = session(&engine, "apa");
+    for query in ["lanterns", "bridges"] {
+        act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        act(&mut picker, &engine, json!({"intent":"add"}));
+    }
+    (dir, engine, picker)
+}
+
+fn shown_titles(state: &PickerState) -> Vec<&str> {
+    state.citation.iter().map(|entry| entry.row.title.as_str()).collect()
+}
+
+#[test]
+fn shown_order_apa() {
+    let (_dir, e, mut p) = ordered_books();
+    assert_eq!(shown_titles(&p.state(&e)), ["Bridges", "Lanterns"]);
+}
+
+#[test]
+fn shown_order_three_and_same_author() {
+    let (_dir, e, mut p) = ordered_books();
+    act(&mut p, &e, json!({"intent":"type","query":"rivers"}));
+    assert_eq!(
+        shown_titles(&act(&mut p, &e, json!({"intent":"add"}))),
+        ["Rivers", "Bridges", "Lanterns"]
+    );
+}
+
+#[test]
+fn shown_order_numbered_and_late_preview() {
+    let (_dir, e, mut p) = ordered_books();
+    p.defer_preview(true);
+    let pending = act(&mut p, &e, json!({"intent":"use-format","id":"ieee"}));
+    assert!(pending.screen.preview_pending);
+    assert_eq!(shown_titles(&pending), ["Bridges", "Lanterns"]);
+    assert_eq!(shown_titles(&p.state(&e)), ["Lanterns", "Bridges"]);
+}
+
+#[test]
+fn shown_order_keep_and_undo() {
+    let (_dir, e, mut p) = ordered_books();
+    for (on, expected) in [(true, ["Lanterns", "Bridges"]), (false, ["Bridges", "Lanterns"])] {
+        assert_eq!(
+            shown_titles(&act(&mut p, &e, json!({"intent":"keep-order","on":on}))),
+            expected
+        );
+    }
+    assert_eq!(
+        shown_titles(&act(&mut p, &e, json!({"intent":"undo"}))),
+        ["Lanterns", "Bridges"]
+    );
+}
+
+#[test]
+fn shown_order_move_and_undo() {
+    let (_dir, e, mut p) = ordered_books();
+    let row = p.state(&e).citation[1].row.id.clone();
+    let moved = act(&mut p, &e, json!({"intent":"reorder","item":row,"step":-1}));
+    assert_eq!(shown_titles(&moved), ["Lanterns", "Bridges"]);
+    assert!(moved.keep_order);
+    let undone = act(&mut p, &e, json!({"intent":"undo"}));
+    assert!(!undone.keep_order);
+    assert_eq!(shown_titles(&undone), ["Bridges", "Lanterns"]);
+}
+
+#[test]
+fn shown_order_page() {
+    let (_dir, e, mut p) = ordered_books();
+    let target = p.state(&e).citation[1].edit_target.clone();
+    let edited = act(
+        &mut p,
+        &e,
+        json!({"intent":"details","target":target,"details":{"locator":{"term":"page","value":"17"}}}),
+    );
+    assert_eq!(
+        edited
+            .citation
+            .iter()
+            .find(|entry| entry.note.is_some())
+            .unwrap()
+            .row
+            .title,
+        "Lanterns"
+    );
+}
+
+#[test]
+fn shown_order_backspace() {
+    let (_dir, e, mut p) = ordered_books();
+    let target = p.state(&e).citation.last().unwrap().edit_target.clone();
+    assert_eq!(
+        shown_titles(&act(
+            &mut p,
+            &e,
+            json!({"intent":"remove","item":target.item,"occurrence":target.occurrence})
+        )),
+        ["Bridges"]
+    );
+    assert_eq!(
+        shown_titles(&act(&mut p, &e, json!({"intent":"undo"}))),
+        ["Bridges", "Lanterns"]
+    );
+}
+
+#[test]
+fn shown_order_pending_keeps_the_proposed_row() {
+    let (_dir, e, mut p) = ordered_books();
+    let proposed = act(&mut p, &e, json!({"intent":"type","query":"rivers"}));
+    assert!(!proposed.citation[0].added);
+    p.defer_preview(true);
+    let pending = act(&mut p, &e, json!({"intent":"use-format","id":"ieee"}));
+    assert!(pending.screen.preview_pending);
+    assert_eq!(shown_titles(&pending), shown_titles(&proposed));
+}
+
+#[test]
+fn details_tab_order_reaches_show_as_after_the_suffix() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::new().unwrap();
+    let opened = open_result(
+        &dir.path().join("settings.json"),
+        Destination::App { app: None, site: None },
+        None,
+        LibraryRead::Read(None),
+        Language::English,
+        |scope, opening| {
+            PickerSession::default().open(&engine, opening, scope.clone(), Vec::new(), Language::English, None)
+        },
+    );
+    assert_eq!(
+        serde_json::to_value(opened).unwrap()["details_tab_order"],
+        json!(["locator-kind", "locator-value", "prefix", "suffix", "show-as"])
+    );
 }

@@ -219,6 +219,11 @@ impl Picker {
             .visible(false)
             .build();
         citation_options.update_property(&[gtk::accessible::Property::Label(&options_label)]);
+        let order_status = gtk::Label::builder().visible(false).build();
+        let order_button = gtk::Button::builder().visible(false).css_classes(["flat"]).build();
+        order_button.set_action_name(Some("citation.keeporder"));
+        details_header.append(&order_status);
+        details_header.append(&order_button);
         details_header.append(&citation_options);
         details_page.append(&details_header);
         let result_stack = gtk::Stack::builder()
@@ -440,6 +445,8 @@ impl Picker {
             details_page,
             details_item: RefCell::default(),
             details_header,
+            order_status,
+            order_button,
             citation_options,
             citation_menu,
             citation_commands: RefCell::default(),
@@ -457,6 +464,7 @@ impl Picker {
             revision: Cell::new(0),
             text_size: Cell::new(TextSize::Default),
             entries: RefCell::default(),
+            details_tab_order: RefCell::default(),
             locators: RefCell::default(),
             forms: RefCell::default(),
             offered_forms: RefCell::default(),

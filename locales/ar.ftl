@@ -332,6 +332,7 @@ picker-no-matches = لا مراجع مطابقة
 picker-no-matches-for = لا تطابقات لـ «{ $query }»
 picker-no-matches-in-library = لا توجد نتائج مطابقة في «{ $name }». ابحث على الإنترنت أو جرّب كلمات أقل.
 picker-more = المزيد
+picker-use-style-order = استخدام ترتيب النمط
 picker-keep-my-order = حافظ على ترتيبي
 picker-keep-open = أبقِ النافذة مفتوحة
 picker-change-format = غيّر التنسيق…

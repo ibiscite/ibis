@@ -1458,6 +1458,7 @@ picker-no-matches-for = No matches for “{ $query }”
 picker-no-matches-in-library = Nothing in “{ $name }” matches. Look it up, or try fewer words.
 picker-clear-search = Clear Search
 picker-more = More
+picker-use-style-order = Use Style Order
 picker-keep-my-order = Keep My Order
 # $app: the app's own name. The list holds this app's citations from this run of Ibis.
 picker-keep-open = Keep Window Open

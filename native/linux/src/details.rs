@@ -2,7 +2,9 @@ use crate::layout_tokens::design;
 use crate::word;
 use adw::prelude::*;
 use gtk::glib;
-use ibis_core::contract::picker::{PickerEditTarget, PickerEntry, PickerForm, PickerIntent, PickerLocator};
+use ibis_core::contract::picker::{
+    PickerDetailControl, PickerEditTarget, PickerEntry, PickerForm, PickerIntent, PickerLocator,
+};
 use ibis_core::contract::{CitationForm, Locator};
 use std::rc::Rc;
 
@@ -201,6 +203,8 @@ pub fn editor(
     entry: &PickerEntry,
     locators: &[PickerLocator],
     forms: &[&PickerForm],
+    tab_order: &[PickerDetailControl],
+    close: impl Fn() + 'static,
     send: impl Fn(PickerIntent) + 'static,
     cite: impl Fn() + 'static,
 ) -> (gtk::Box, adw::EntryRow) {
@@ -259,6 +263,42 @@ pub fn editor(
     form.set_visible(names.len() > 1);
     rows.append(&form);
     fields.append(&rows);
+    let controls: Vec<&gtk::Widget> = tab_order
+        .iter()
+        .map(|control| match control {
+            PickerDetailControl::LocatorKind => kind.upcast_ref(),
+            PickerDetailControl::LocatorValue => locator.upcast_ref(),
+            PickerDetailControl::Prefix => before.upcast_ref(),
+            PickerDetailControl::Suffix => after.upcast_ref(),
+            PickerDetailControl::ShowAs => form.upcast_ref(),
+        })
+        .filter(|row: &&gtk::Widget| row.is_visible())
+        .collect();
+    let close = Rc::new(close);
+    for (index, row) in controls.iter().enumerate() {
+        let previous = index.checked_sub(1).map(|i| controls[i].downgrade());
+        let next = controls.get(index + 1).map(|widget| widget.downgrade());
+        let close = close.clone();
+        // Bubble after the field and its input method have had the key.
+        let keys = gtk::EventControllerKey::new();
+        keys.connect_key_pressed(move |_, key, _, modifiers| {
+            let modifiers = modifiers & gtk::accelerator_get_default_mod_mask();
+            let target = match key {
+                gtk::gdk::Key::Tab if modifiers.is_empty() => &next,
+                gtk::gdk::Key::Tab | gtk::gdk::Key::ISO_Left_Tab if modifiers == gtk::gdk::ModifierType::SHIFT_MASK => {
+                    &previous
+                }
+                _ => return glib::Propagation::Proceed,
+            };
+            if let Some(widget) = target.as_ref().and_then(|target| target.upgrade()) {
+                widget.grab_focus();
+            } else {
+                close();
+            }
+            glib::Propagation::Stop
+        });
+        row.add_controller(keys);
+    }
     let terms: Vec<_> = locators
         .iter()
         .map(|option| (option.term, option.name.clone()))
