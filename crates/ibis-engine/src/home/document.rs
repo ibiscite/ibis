@@ -720,7 +720,7 @@ fn additions(document: &Path, findings: &[Finding]) -> Option<(std::path::PathBu
     }
     // The person opened this document, so the file it names is theirs too,
     // wherever that is. The review shows its real place before any change.
-    let file = PathBuf::from(Chosen::file(&crate::own_bibliography(document)?).ok()?);
+    let file = PathBuf::from(Chosen::file(crate::own_bibliography(document).first()?).ok()?);
     let text = std::fs::read_to_string(&file).ok()?;
     let bib = ibis_sources::bibtex_edit::BibFile::read(&text).ok()?;
     let mut additions: Vec<CitedAs> = Vec::new();
