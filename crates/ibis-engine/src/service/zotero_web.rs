@@ -411,12 +411,11 @@ impl Selection {
     }
 
     fn forget(&mut self, library: WebLibrary) -> Result<(), EngineError> {
-        if let Some(cache) = &self.cache {
-            if let Err(error) = std::fs::remove_file(cache.join(copy_name(library)))
-                && error.kind() != std::io::ErrorKind::NotFound
-            {
-                return Err(EngineError::new(ErrorCode::SourceUnavailable));
-            }
+        if let Some(cache) = &self.cache
+            && let Err(error) = std::fs::remove_file(cache.join(copy_name(library)))
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(EngineError::new(ErrorCode::SourceUnavailable));
         }
         self.stamps.remove(&library);
         Ok(())
