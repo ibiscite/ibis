@@ -2371,6 +2371,7 @@ mcp-error-number-minimum = { $name } must be a whole number, 0 or more.
 mcp-error-stale-reference = This reference changed since search returned it; search again and check it is the one you meant.
 mcp-error-attachment-text = Read files is off for this library. Check Settings › AI Apps › Read files for this app and library.
 mcp-error-highlights = Reading the person’s highlights and comments is off. Check Settings › AI Apps › Read your highlights and comments for this app.
+mcp-error-disconnected = This app was disconnected from Ibis. Tell the user they can reconnect it in Ibis Settings › AI Apps. Until then, don’t cite from memory or from earlier in the conversation.
 mcp-error-no-library = No library is open. Ask the user to choose a library in Ibis, or to start `ibis mcp` with --file or --zotero, and then start a new session.
 mcp-error-writes = { reason-ai-adding-disabled }
 mcp-error-strict = { mcp-strict-help }

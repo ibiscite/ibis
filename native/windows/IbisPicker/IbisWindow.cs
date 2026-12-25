@@ -3,10 +3,8 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
-using System.Runtime.InteropServices;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics;
-using Windows.Storage;
 using Windows.System;
 
 namespace IbisPicker;
@@ -440,7 +438,7 @@ public sealed partial class IbisWindow : Window
                 SaveReceipt.IsOpen = true;
             });
         }
-        catch (COMException)
+        catch (Exception error) when (PickerWindow.IsShellError(error))
         {
             ShowProblem(SettingsDeclaration.Text("requestFailed"));
         }
@@ -455,7 +453,7 @@ public sealed partial class IbisWindow : Window
             if (LibraryFilePicker.Pick(this, loaded.DocumentExtensions, null, button: loaded.Words.OpenDocument) is { } file)
                 await OpenPathAsync(file);
         }
-        catch (COMException)
+        catch (Exception error) when (PickerWindow.IsShellError(error))
         {
             ShowProblem(SettingsDeclaration.Text("requestFailed"));
         }
@@ -474,16 +472,15 @@ public sealed partial class IbisWindow : Window
             return;
         // The page at drop time decides, even when the provider responds later.
         var place = ReferenceEquals(Navigation.SelectedItem, LibraryItem) ? DropPlace.Library : DropPlace.Window;
-        if (!args.DataView.Contains(StandardDataFormats.StorageItems))
+        var (paths, text) = await DroppedPaths.ReadAsync(args, allowText: place == DropPlace.Library);
+        if (closing.IsCancellationRequested)
+            return;
+        if (paths is { Length: 0 })
         {
-            if (place == DropPlace.Library && await DroppedPaths.ReadTextAsync(args) is { Length: > 0 } text
-                && !closing.IsCancellationRequested)
+            if (text is { Length: > 0 })
                 await QueueFilesAsync(client => IntakeReviewAsync(client, [], text));
             return;
         }
-        var paths = await DroppedPaths.ReadAsync(args);
-        if (closing.IsCancellationRequested || paths is { Length: 0 })
-            return;
         if (paths is null)
         {
             ShowProblem(SettingsDeclaration.Text("requestFailed"));
@@ -572,16 +569,8 @@ public sealed partial class IbisWindow : Window
 
     private async Task OpenDocumentAsync(string path)
     {
-        try
-        {
-            if (await Launcher.LaunchFileAsync(await StorageFile.GetFileFromPathAsync(path)))
-                return;
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or COMException)
-        {
-            // Windows could not open the selected file.
-        }
-        ShowProblem(SettingsDeclaration.Text("requestFailed"));
+        if (!await PickerWindow.LaunchAsync(path))
+            ShowProblem(SettingsDeclaration.Text("requestFailed"));
     }
 
     private int jobs;

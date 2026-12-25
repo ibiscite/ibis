@@ -1,9 +1,7 @@
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using System.Runtime.InteropServices;
 using Windows.ApplicationModel.DataTransfer;
-using Windows.Storage;
 
 namespace IbisPicker;
 
@@ -558,7 +556,7 @@ public sealed partial class PickerWindow
             preferencesChanged = true;
         Enqueue(async client =>
         {
-            string? problem = null;
+            string? problem = SettingsDeclaration.Text("requestFailed");
             try
             {
                 problem = await ApplySettingsChange(client, request);
@@ -633,14 +631,13 @@ public sealed partial class PickerWindow
                 var file = await client.SettingsFileAsync(new(), closing.Token);
                 if (origin.IsClosed)
                     return;
-                var item = await Windows.Storage.StorageFile.GetFileFromPathAsync(file.Path);
-                if (await Windows.System.Launcher.LaunchFileAsync(item))
+                if (await LaunchAsync(file.Path))
                 {
                     origin.ShowProblem(file.Note);
                     return;
                 }
             }
-            catch (Exception error) when (error is IOException or COMException or UnauthorizedAccessException)
+            catch (Exception error) when (IsEngineError(error))
             {
                 origin.ShowProblem(error is PickerRequestException refusal ? refusal.Error.Text : SettingsDeclaration.Text("settings-open-failed"));
                 return;
@@ -666,6 +663,9 @@ public sealed partial class PickerWindow
             ChooseLibraryFile(owner, origin);
     }
 
+    private bool ChoiceClosed(Window? owner, SettingsRows? origin) =>
+        closing.IsCancellationRequested || origin?.IsClosed == true || owner is IbisWindow && !ReferenceEquals(owner, ibisWindow);
+
     /// <summary>A new, empty .bib where the person says. The engine writes it and chooses it.</summary>
     private void StartLibraryFile(Window owner, SettingsRows? origin = null)
     {
@@ -673,6 +673,8 @@ public sealed partial class PickerWindow
             return;
         Enqueue(async client =>
         {
+            if (ChoiceClosed(owner, origin))
+                return;
             SettingsLibrarySources? offered;
             try
             {
@@ -680,10 +682,12 @@ public sealed partial class PickerWindow
             }
             catch (PickerRequestException refusal)
             {
-                TellLibraryProblem(owner, origin, refusal.Error.Text);
+                if (!ChoiceClosed(owner, origin))
+                    TellLibraryProblem(owner, origin, refusal.Error.Text);
                 return;
             }
-            if (offered?.Sources.FirstOrDefault(source => source.Id == SettingsLibrarySourceId.NewFile) is not { } start || !CanChooseLibraryFile)
+            if (ChoiceClosed(owner, origin) || !CanChooseLibraryFile ||
+                offered?.Sources.FirstOrDefault(source => source.Id == SettingsLibrarySourceId.NewFile) is not { } start)
                 return;
             QueueLibraryChoice(() => LibraryFilePicker.SaveNew(owner, "bib", start.Label, offered.NewFile, "BibTeX") is { } file
                 ? new SettingsChangeRequestStartFile(file) : null, origin, owner);
@@ -719,13 +723,13 @@ public sealed partial class PickerWindow
 
     private async void FilesDropped(object sender, DragEventArgs args)
     {
-        if (!CanDropFiles || !args.DataView.Contains(StandardDataFormats.StorageItems))
+        if (!CanDropFiles)
             return;
 
         args.Handled = true;
         // Escape takes the drop back, also when the picker is open again by the time an answer comes.
         long drop = showing;
-        var paths = await DroppedPaths.ReadAsync(args);
+        var (paths, _) = await DroppedPaths.ReadAsync(args);
         if (!CanDropFiles || showing != drop || paths is { Length: 0 })
             return;
         if (paths is null)
@@ -761,7 +765,7 @@ public sealed partial class PickerWindow
     private void QueueLibraryChoice(Func<SettingsChangeRequest?> choose, SettingsRows? origin = null, Window? owner = null)
     {
         // Settings, Welcome and the Ibis window keep the person where they are.
-        bool picker = origin is null && !(owner is not null && ReferenceEquals(owner, ibisWindow));
+        bool picker = origin is null && owner is not IbisWindow;
         CancelScreenSearch();
         choosingLibraryFile = true;
         UpdateSettingsRows();
@@ -773,10 +777,10 @@ public sealed partial class PickerWindow
             {
                 // Let the button invocation return before the shell starts its modal loop.
                 await Task.Yield();
-                if (closing.IsCancellationRequested || origin?.IsClosed == true)
+                if (ChoiceClosed(owner, origin))
                     return;
 
-                if (choose() is { } request && !closing.IsCancellationRequested && origin?.IsClosed != true)
+                if (choose() is { } request && !ChoiceClosed(owner, origin))
                 {
                     // What is typed from here on is a search in the chosen library.
                     if (picker && !formatOpen)
@@ -785,7 +789,7 @@ public sealed partial class PickerWindow
                     changed = true;
                 }
             }
-            catch (Exception error) when (error is COMException or UnauthorizedAccessException)
+            catch (Exception error) when (IsShellError(error))
             {
                 problem = SettingsDeclaration.Text("requestFailed");
             }
@@ -801,7 +805,7 @@ public sealed partial class PickerWindow
                         if (changed)
                             ShowLibraryUndo(origin, problem);
                     }
-                    else
+                    else if (!ChoiceClosed(owner, origin))
                     {
                         if (problem is not null)
                             TellLibraryProblem(owner ?? this, null, problem);

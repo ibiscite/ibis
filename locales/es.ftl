@@ -3219,6 +3219,7 @@ mcp-error-number-minimum = { $name } debe ser un entero mayor o igual a cero.
 mcp-error-stale-reference = La referencia cambió tras la búsqueda. Busca de nuevo y comprueba que sea la que querías.
 mcp-error-attachment-text = La lectura de archivos está desactivada para esta biblioteca. Revisa Ajustes › Aplicaciones de IA › Leer archivos para esta aplicación y biblioteca.
 mcp-error-highlights = La lectura de los resaltados y comentarios de la persona está desactivada. Revisa Ajustes › Aplicaciones de IA › Leer tus resaltados y comentarios para esta aplicación.
+mcp-error-disconnected = Esta app se desconectó de Ibis. Dile a la persona que puede volver a conectarla en Ajustes › Apps de IA de Ibis. Hasta entonces, no cites de memoria ni uses citas anteriores de la conversación.
 mcp-error-no-library = No hay bibliotecas abiertas. Pide al usuario que elija una en Ibis o inicie `ibis mcp` con --file o --zotero y luego abra una sesión nueva.
 mcp-error-writes = { reason-ai-adding-disabled }
 mcp-error-strict = { mcp-strict-help }

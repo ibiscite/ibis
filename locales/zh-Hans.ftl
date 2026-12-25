@@ -2942,6 +2942,7 @@ mcp-error-number-minimum = { $name } 必须是非负整数。
 mcp-error-stale-reference = 此文献在搜索后已更改。请重新搜索，确认是你要找的文献。
 mcp-error-attachment-text = 此文献库的文件读取权限已关闭。请在设置 › AI 应用中检查此应用对此文献库的读取文件权限。
 mcp-error-highlights = 读取用户的高亮和批注已关闭。请在“设置”›“AI 应用”›“读取你的高亮和批注”中检查此应用的权限。
+mcp-error-disconnected = 此应用已与 Ibis 断开连接。请告诉用户，可以在 Ibis 的“设置”›“AI 应用”中重新连接此应用。在重新连接之前，请勿凭记忆或根据之前的对话生成引文。
 mcp-error-no-library = 未打开文献库。请让用户在 Ibis 中选择文献库，或用 --file 或 --zotero 启动 `ibis mcp`，然后开始新会话。
 mcp-error-writes = { reason-ai-adding-disabled }
 mcp-error-strict = { mcp-strict-help }

@@ -3119,6 +3119,7 @@ mcp-error-number-minimum = { $name } は0以上の整数にしてください。
 mcp-error-stale-reference = 検索後に文献が変更されました。もう一度検索して目的の文献か確認してください。
 mcp-error-attachment-text = このライブラリのファイルの読み取りはオフです。設定 › AI アプリで、このアプリとライブラリのファイルの読み取りを確認してください。
 mcp-error-highlights = ユーザーのハイライトとコメントの読み取りはオフです。設定 › AI アプリ › 「ハイライトとコメントを読み取る」をこのアプリについて確認してください。
+mcp-error-disconnected = このアプリと Ibis の接続は解除されました。Ibis の「設定」›「AIアプリ」で再接続できることをユーザーに伝えてください。それまでは、記憶やこれまでの会話をもとに引用しないでください。
 mcp-error-no-library = ライブラリが開いていません。Ibisでライブラリを選ぶか、--fileまたは--zotero付きで`ibis mcp`を起動し、新しいセッションを開始するよう依頼してください。
 mcp-error-writes = { reason-ai-adding-disabled }
 mcp-error-strict = { mcp-strict-help }
