@@ -280,11 +280,13 @@ impl ProjectRead {
     }
 
     /// Every work of the file that `key` can stand for: its own entry's, and
-    /// that of the entry which names it in `ids`.
+    /// those of all entries which name it in `ids`.
     pub fn named(&self, key: &str) -> impl Iterator<Item = &Record> {
-        let read = self.read.as_deref();
-        let alias = read.and_then(|read| read.records.get(read.keys.alias_owner(key)?));
-        self.record(key).into_iter().chain(alias)
+        let aliases = self
+            .read
+            .iter()
+            .flat_map(|read| read.keys.alias_owners(key).filter_map(|owner| read.records.get(owner)));
+        self.record(key).into_iter().chain(aliases)
     }
 
     /// `library` is the record the key came from, when it has one.

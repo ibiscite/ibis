@@ -30,7 +30,7 @@ pub(crate) struct KeyScan {
     spellings: HashMap<String, BTreeSet<String>>,
     /// Keys named by a BibLaTeX `ids` field, which Biber also resolves.
     /// With the line and the key of the entry that names each.
-    aliases: HashMap<String, (usize, String)>,
+    aliases: HashMap<String, Vec<(usize, String)>>,
     /// Keys of entries inside `@comment`. Biber skips them; classic BibTeX
     /// ignores only the word `@comment` and reads what follows.
     commented: HashMap<String, usize>,
@@ -65,11 +65,15 @@ impl KeyScan {
             .map(|occurrence| occurrence.line)
     }
     pub fn alias_line(&self, key: &str) -> Option<usize> {
-        self.aliases.get(key).map(|(line, _)| *line)
+        self.aliases.get(key)?.first().map(|(line, _)| *line)
     }
-    /// The key of the entry that names `key` in its `ids`.
-    pub fn alias_owner(&self, key: &str) -> Option<&str> {
-        self.aliases.get(key).map(|(_, owner)| owner.as_str())
+    /// Every entry that names `key` in its `ids`, in file order.
+    pub fn alias_owners(&self, key: &str) -> impl Iterator<Item = &str> {
+        self.aliases
+            .get(key)
+            .into_iter()
+            .flatten()
+            .map(|(_, owner)| owner.as_str())
     }
     pub fn commented_line(&self, key: &str) -> Option<usize> {
         self.commented.get(key).copied()
@@ -232,7 +236,8 @@ fn record(scan: &mut KeyScan, entry: &RawEntry<'_>) {
                 for alias in keys_in(&value) {
                     scan.aliases
                         .entry(alias.to_owned())
-                        .or_insert_with(|| (entry.line, entry.key.clone()));
+                        .or_default()
+                        .push((entry.line, entry.key.clone()));
                 }
             }
             // An alias list that depends on a macro could name any key.
