@@ -253,7 +253,10 @@ keys-shortcut = الاختصار
 
 picker-native-settings-paste-access = إذن اللصق
 picker-native-settings-give-back = استعد الحافظة بعد اللصق
-picker-native-settings-give-back-description = بعد ثانية من اللصق، يعيد Ibis ما كنت قد نسخته، حين يسمح macOS لـ Ibis بقراءة الحافظة دون أن يسأل. لا تُعاد كلمات المرور، ولا ما يعدّه تطبيقٌ نسخًا خاصًا، ولا النص المنسوخ داخل Ibis. قد يحصل تطبيقٌ بطيء في قراءة اللصق على نسختك السابقة بدلًا منه.
+picker-native-settings-give-back-description = بعد ثانية من اللصق، يعيد Ibis ما كنت قد نسخته{ $platform ->
+        [macos] ، حين يسمح macOS لـ Ibis بقراءة الحافظة دون أن يسأل.
+       *[other] .
+    } لا تُعاد كلمات المرور، ولا ما يعدّه تطبيقٌ نسخًا خاصًا، ولا النص المنسوخ داخل Ibis. قد يحصل تطبيقٌ بطيء في قراءة اللصق على نسختك السابقة بدلًا منه.
 picker-native-settings-give-back-words = الحافظة استعادة سابق السجل مدير clipboard restore
 picker-native-settings-library-description = اختر المكتبة التي يبحث فيها Ibis.
 picker-native-edit-menu = تحرير
@@ -398,6 +401,12 @@ picker-matched-in =
         [citekey] تطابق في مفتاح الاستشهاد
         [year] تطابق في السنة
        *[other] تطابق في { $field }
+    }
+picker-matched-highlight =
+    { $found ->
+        [no-page] تطابق في تمييز
+        [one-page] تمييز، ص. { $pages }
+       *[pages] تمييز، ص. { $pages }
     }
 picker-recent-heading =
     { $state ->
@@ -2797,12 +2806,12 @@ libreoffice-addon-add-citation = أضف استشهادًا…
 libreoffice-addon-add-bibliography = أضف قائمة المراجع
 libreoffice-addon-refresh = حدّث الاستشهادات
 libreoffice-addon-restyle = غيّر نمط المستند…
-libreoffice-addon-locator = عدّل الاستشهاد…
+libreoffice-addon-change = عدّل الاستشهاد…
 libreoffice-addon-save-for-word = احفظ نسخة لـ Word…
 libreoffice-addon-step-insert = أضف استشهادًا
 libreoffice-addon-step-bibliography = أضف قائمة المراجع
 libreoffice-addon-step-refresh = حدّث الاستشهادات
-libreoffice-addon-step-locator = عدّل الاستشهاد
+libreoffice-addon-step-change = عدّل الاستشهاد
 libreoffice-addon-no-ibis = لم يُثبّت Ibis أو تعذّر على الإضافة العثور عليه. ثبّت Ibis من ibiscite.org ثم حاول مجددًا.
 libreoffice-addon-no-picker = تعذّر على Ibis فتح المنتقي. افتح Ibis ثم اضغط اختصاره.
 libreoffice-addon-failed = تعذّر على Ibis إكمال العملية. لم يتغيّر شيء.
@@ -3340,8 +3349,6 @@ mcp-error-busy = Ibis مشغول. أعد استدعاء الأداة بعد قل
 mcp-startup-failed = تعذّر فتح المكتبة عند بدء الجلسة. { $error } عالج المشكلة ثم ابدأ جلسة MCP جديدة.
 mcp-error-citation-format = يصدّر هذا التنسيق سجلات أو علامات Zotero. اختر تنسيق استشهاد.
 mcp-proposed-output = ينتظر الاقتراح المراجعة في منتقي Ibis.
-mcp-error-paused = وصول الذكاء الاصطناعي متوقف مؤقتًا. استأنفه في إعدادات Ibis.
-mcp-error-search-disabled = البحث والاستشهاد معطّلان لهذا المساعد.
 mcp-error-outputs-disabled = «اقتراح الإدراجات والتصديرات» معطّل لتطبيق الذكاء الاصطناعي هذا في إعدادات Ibis.
 mcp-error-keep-order = يجب أن تكون قيمة keep_order إما true أو false.
 mcp-error-quotation = يجب أن تكون قيمة quotation إما true أو false.

@@ -77,7 +77,7 @@ def welcome(pid, shots):
     control(guide, title="Try It", control_type="Button").iface_invoke.Invoke()
     practice = search(pid, "shannon", ".*Shannon.*1948.*")
     control(practice, auto_id="CopyCitation").iface_invoke.Invoke()
-    control(guide, title="Try Again", control_type="Button")
+    control(guide, title="Continue", control_type="Button")
     capture(guide, shots / "02-practice.png")
     control(guide, auto_id="Next").iface_invoke.Invoke()
     control(guide, title="Google Docs", control_type="CheckBox")

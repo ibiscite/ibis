@@ -202,7 +202,10 @@ app-window-picker = Selector de Ibis
 app-window-settings = Ajustes de Ibis
 picker-native-settings-paste-access = Permiso para pegar
 picker-native-settings-give-back = Restaurar el portapapeles después de pegar
-picker-native-settings-give-back-description = Un segundo después de pegar, Ibis restaura lo que habías copiado si macOS le permite leer el portapapeles sin preguntar. Se excluyen las contraseñas, el contenido que otras apps marcan como privado y el texto copiado en Ibis. Si una app tarda en leer el portapapeles, podría recibir el contenido anterior.
+picker-native-settings-give-back-description = Un segundo después de pegar, Ibis restaura lo que habías copiado{ $platform ->
+        [macos] {" "}si macOS le permite leer el portapapeles sin preguntar.
+       *[other] .
+    } Se excluyen las contraseñas, el contenido que otras apps marcan como privado y el texto copiado en Ibis. Si una app tarda en leer el portapapeles, podría recibir el contenido anterior.
 picker-native-settings-give-back-words = portapapeles restaurar contenido anterior historial gestor
 picker-native-settings-library-description = Elige en qué biblioteca busca Ibis.
 picker-native-edit-menu = Edición
@@ -1135,6 +1138,12 @@ picker-matched-in =
         [citekey] Coincidencia en la clave de cita
         [year] Coincidencia en el año
        *[other] Coincidencia en { $field }
+    }
+picker-matched-highlight =
+    { $found ->
+        [no-page] Coincidencia en un subrayado
+        [one-page] Subrayado, p. { $pages }
+       *[pages] Subrayado, pp. { $pages }
     }
 # The list's heading when it shows recent references; $state is cited or added.
 picker-recent-heading =
@@ -2768,12 +2777,12 @@ libreoffice-addon-add-citation = Añadir cita…
 libreoffice-addon-add-bibliography = Añadir bibliografía
 libreoffice-addon-refresh = Actualizar citas
 libreoffice-addon-restyle = Cambiar el estilo del documento…
-libreoffice-addon-locator = Editar cita…
+libreoffice-addon-change = Editar cita…
 libreoffice-addon-save-for-word = Guardar una copia para Word…
 libreoffice-addon-step-insert = Añadir cita
 libreoffice-addon-step-bibliography = Añadir bibliografía
 libreoffice-addon-step-refresh = Actualizar citas
-libreoffice-addon-step-locator = Editar cita
+libreoffice-addon-step-change = Editar cita
 libreoffice-addon-no-ibis = Ibis no está instalado o la extensión no lo encuentra. Instala Ibis desde ibiscite.org y vuelve a intentarlo.
 libreoffice-addon-no-picker = Ibis no pudo abrir el selector. Abre Ibis y pulsa su atajo de teclado.
 libreoffice-addon-failed = Ibis no pudo terminar. No se hizo ningún cambio.
@@ -3281,8 +3290,6 @@ mcp-error-busy = Ibis está ocupado. Repite la llamada a la herramienta en un mo
 mcp-startup-failed = No se pudo abrir la biblioteca al iniciar la sesión. { $error } Resuelve el problema e inicia una sesión MCP nueva.
 mcp-error-citation-format = Este formato exporta registros o marcadores de Zotero. Elige un formato de cita.
 mcp-proposed-output = La propuesta espera revisión en el selector de Ibis.
-mcp-error-paused = El acceso de IA está en pausa. Reanúdalo en los ajustes de Ibis.
-mcp-error-search-disabled = La búsqueda y las citas están desactivadas para este asistente.
 mcp-error-outputs-disabled = «Proponer inserciones y exportaciones» está desactivado para esta app de IA en los ajustes de Ibis.
 mcp-error-keep-order = keep_order debe ser true o false.
 mcp-error-quotation = quotation debe ser true o false.

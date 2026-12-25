@@ -17,6 +17,7 @@ mod announcements;
 pub mod assistant;
 pub(crate) mod commands;
 pub mod connection;
+pub(crate) mod correction;
 pub(crate) mod delivery;
 pub use delivery::disconnected_receipt;
 pub mod design;
@@ -296,6 +297,7 @@ fn open_result(
             history_document: None,
             paste_refusal: None,
             writer_ready: false,
+            corrects: false,
             presentation: PickerPresentation::default(),
         },
     );
@@ -418,6 +420,8 @@ pub struct PickerOpening {
     pub(crate) paste_refusal: Option<CopyReason>,
     /// Writer is in front and its Ibis add-on can insert without a paste.
     pub(crate) writer_ready: bool,
+    /// It opens on a citation of the document, which is never the ordinary draft.
+    pub(crate) corrects: bool,
     pub(crate) presentation: PickerPresentation,
     editor_form: Option<CitationForm>,
 }
@@ -575,6 +579,17 @@ fn kind(item_type: &str) -> PickerRowKind {
         "report" | "standard" => Report,
         _ => Other,
     }
+}
+
+/// A highlight's page label as a locator, unless it is no page to cite.
+fn page_locator(label: &str) -> Option<Locator> {
+    let fits = !label.trim().is_empty()
+        && label.len() <= ibis_core::locator::MAX_LOCATOR_LEN
+        && !label.chars().any(char::is_control);
+    fits.then(|| Locator {
+        term: LocatorTerm::Page,
+        value: label.to_owned(),
+    })
 }
 
 /// How many shortened first-author names a row offers, and how long each may be.
@@ -813,7 +828,7 @@ fn search_row(
     details: RowDetails,
 ) -> Option<PickerRow> {
     let mut row = row(&hit.item, language, details)?;
-    row.match_reasons = match_reasons(&hit.matched, hit.typo, hit.partial, language);
+    row.match_reasons = match_reasons(&hit.matched, hit.highlight.as_ref(), hit.typo, hit.partial, language);
     if let LibraryObject::Record(record) = &hit.item.object {
         let retracted = zotero.is_some_and(|zotero| zotero.retracted(&record.id));
         row.flag = flag(status, record, retracted, language).map(|(flag, _)| flag);
@@ -914,21 +929,23 @@ pub(crate) fn flag(
 
 pub(crate) fn search_display(
     item: &SnapshotObject,
-    matched: &[ibis_core::search::MatchField],
-    typo: bool,
-    partial: bool,
+    hit: &ibis_core::search::RecordHit<'_>,
     language: Language,
 ) -> Option<crate::service::SearchDisplay> {
     let row = row(item, language, RowDetails::default())?;
     Some(crate::service::SearchDisplay {
         title: row.title,
         byline: row.full_byline,
-        match_reasons: match_reasons(matched, typo, partial, language),
+        match_reasons: match_reasons(&hit.matched, hit.highlight.as_ref(), hit.typo, hit.partial, language),
     })
 }
 
+/// How many pages a row names before it stops.
+const PAGES_NAMED: usize = 4;
+
 fn match_reasons(
     matched: &[ibis_core::search::MatchField],
+    highlight: Option<&ibis_core::search::HighlightPages>,
     typo: bool,
     partial: bool,
     language: Language,
@@ -940,6 +957,26 @@ fn match_reasons(
         reasons.push(crate::catalogue::say(language, "picker-closest-match", &[]));
     } else if typo {
         reasons.push(crate::catalogue::say(language, "picker-spelling-match", &[]));
+    }
+    if let Some(highlight) = highlight {
+        let mut pages = highlight
+            .known
+            .iter()
+            .take(PAGES_NAMED)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(", ");
+        if highlight.known.len() > PAGES_NAMED {
+            pages.push('…');
+        }
+        let found = match highlight.known.len() {
+            0 => "no-page",
+            1 => "one-page",
+            _ => "pages",
+        };
+        let args = [("found", found), ("pages", &pages)];
+        reasons.push(crate::catalogue::say(language, "picker-matched-highlight", &args));
+        return reasons;
     }
     let visible = matched.iter().any(|field| matches!(field, Title | Author));
     let field = if matched.contains(&Attachment) {
@@ -1109,7 +1146,9 @@ pub(crate) fn search(
             !hit.matched.iter().any(|field| {
                 matches!(
                     field,
-                    ibis_core::search::MatchField::Note | ibis_core::search::MatchField::Attachment
+                    ibis_core::search::MatchField::Note
+                        | ibis_core::search::MatchField::Attachment
+                        | ibis_core::search::MatchField::Highlight
                 )
             }) && crate::service::decisive(
                 hit.score,
@@ -1199,6 +1238,7 @@ pub(crate) fn search(
     }
     let mut hint = None;
     let mut words = query.to_owned();
+    let mut pages: HashMap<ItemRef, Locator> = HashMap::new();
     let (sections, total, health) = if query.trim().is_empty() {
         let (snapshot, libraries) = engine.health()?;
         let (cited, added): (Vec<_>, Vec<_>) = recents::resolve_with_added(&snapshot, recent, 12)
@@ -1253,6 +1293,12 @@ pub(crate) fn search(
         } else {
             PickerSectionKind::Best
         };
+        if result.list.is_none() {
+            pages.extend(result.hits.iter().filter_map(|hit| {
+                let page = hit.highlight.as_ref()?.certain.as_deref()?;
+                Some((hit.item.object.id().clone(), page_locator(page)?))
+            }));
+        }
         let flags = engine.online_status();
         let zotero = engine.zotero_reading_now();
         let rows = result
@@ -1291,8 +1337,7 @@ pub(crate) fn search(
         status,
         segments,
         words,
-        // Search by highlight fills this in.
-        pages: HashMap::new(),
+        pages,
     })
 }
 

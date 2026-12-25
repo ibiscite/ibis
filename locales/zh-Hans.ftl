@@ -224,7 +224,10 @@ picker-native-panel = Ibis，引用选取器
 keys-shortcut = 快捷键
 picker-native-settings-paste-access = 粘贴权限
 picker-native-settings-give-back = 粘贴后恢复剪贴板
-picker-native-settings-give-back-description = 粘贴一秒后，如果 macOS 允许 Ibis 无需询问即可读取剪贴板，Ibis 会恢复你之前拷贝的内容。密码、应用标记为私密的拷贝以及在 Ibis 中拷贝的文本不会被恢复。读取粘贴内容较慢的应用可能会得到你之前拷贝的内容。
+picker-native-settings-give-back-description = 粘贴一秒后，{ $platform ->
+        [macos] 如果 macOS 允许 Ibis 无需询问即可读取剪贴板，
+       *[other] {""}
+    }Ibis 会恢复你之前拷贝的内容。密码、应用标记为私密的拷贝以及在 Ibis 中拷贝的文本不会被恢复。读取粘贴内容较慢的应用可能会得到你之前拷贝的内容。
 picker-native-settings-give-back-words = 剪贴板 恢复 之前 历史 管理器
 picker-native-settings-library-description = 选择 Ibis 搜索的文献库。
 picker-native-edit-menu = 编辑
@@ -346,6 +349,12 @@ picker-matched-in =
         [citekey] 在引用键中匹配
         [year] 在年份中匹配
        *[other] 在 { $field } 中匹配
+    }
+picker-matched-highlight =
+    { $found ->
+        [no-page] 在高亮中匹配
+        [one-page] 高亮，第 { $pages } 页
+       *[pages] 高亮，第 { $pages } 页
     }
 picker-recent-heading =
     { $state ->
@@ -2509,12 +2518,12 @@ libreoffice-addon-add-citation = 添加引用…
 libreoffice-addon-add-bibliography = 添加参考文献表
 libreoffice-addon-refresh = 刷新引用
 libreoffice-addon-restyle = 更改文稿样式…
-libreoffice-addon-locator = 编辑引用…
+libreoffice-addon-change = 编辑引用…
 libreoffice-addon-save-for-word = 为 Word 保存副本…
 libreoffice-addon-step-insert = 添加引用
 libreoffice-addon-step-bibliography = 添加参考文献表
 libreoffice-addon-step-refresh = 刷新引用
-libreoffice-addon-step-locator = 编辑引用
+libreoffice-addon-step-change = 编辑引用
 libreoffice-addon-no-ibis = Ibis 尚未安装，或此扩展找不到它。请从 ibiscite.org 安装 Ibis 后重试。
 libreoffice-addon-no-picker = 无法打开 Ibis 选取器。请打开 Ibis，然后按下快捷键。
 libreoffice-addon-failed = Ibis 未能完成操作。未做任何更改。
@@ -3002,8 +3011,6 @@ mcp-error-busy = Ibis 正忙。请稍后重试此工具调用。
 mcp-startup-failed = 会话开始时无法打开文献库。{ $error } 请解决问题，然后开始新的 MCP 会话。
 mcp-error-citation-format = 此格式导出记录或 Zotero 标记。请选择引用格式。
 mcp-proposed-output = 提案正在 Ibis 选取器中等待用户审阅。
-mcp-error-paused = AI 访问已暂停。请在 Ibis 设置中恢复。
-mcp-error-search-disabled = 此助手的“搜索和引用”已关闭。
 mcp-error-outputs-disabled = 在 Ibis 设置中，此 AI 应用的“提议插入和导出”已关闭。
 mcp-error-keep-order = keep_order 必须为 true 或 false。
 mcp-error-quotation = quotation 必须为 true 或 false。

@@ -11,7 +11,7 @@
 
 use ibis_core::contract::ClipboardContent;
 use ibis_core::destination::{AppPaste, CopyReason, System, lookup};
-use ibis_native::paste::windows::{self, Host};
+use ibis_native::paste::windows::{self, GiveBack, Host};
 use ibis_native::paste::{Captured, CopiedReason, CopyAttempt, Delivered, LastTarget, capture};
 use ibis_native::site::{self, CapturedWindow, Front};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -38,6 +38,8 @@ static CHOICE: Mutex<(u64, Result<Option<AppPaste>, CopyReason>)> = Mutex::new((
 static PENDING: Mutex<Option<Pending>> = Mutex::new(None);
 /// The clipboard's sequence when the person last pressed Return, for the next request.
 static PRESSED: Mutex<Option<u32>> = Mutex::new(None);
+/// What the person had copied before a paste, until it is theirs again.
+static BACK: GiveBack = GiveBack::new();
 
 struct Pending {
     request: u32,
@@ -264,6 +266,7 @@ pub extern "C" fn ibis_native_begin(generation: u64) -> u32 {
 /// Write a citation the engine granted for `request`, from `ibis_native_begin`.
 /// A granted paste with an attempt writes a transient citation and can leave
 /// a ticket for `ibis_native_paste`. Every write retires any earlier ticket.
+/// With `give_back`, what the clipboard held comes back after the paste.
 /// Returns the write's receipt, or 0 when the clipboard was not written.
 ///
 /// # Safety
@@ -277,6 +280,7 @@ pub unsafe extern "C" fn ibis_native_write(
     html: IbisUtf8,
     rtf: IbisUtf8,
     paste: bool,
+    give_back: bool,
 ) -> u32 {
     let pending = PENDING.lock().ok().and_then(|mut pending| {
         if pending.as_ref().is_some_and(|pending| pending.request == request) {
@@ -301,11 +305,21 @@ pub unsafe extern "C" fn ibis_native_write(
     let content = ClipboardContent { text, html, rtf };
     let attempt = attempt.filter(|_| paste);
     let transient = attempt.is_some();
-    TARGET
+    let (mut saved, mut written) = (None, None);
+    let receipt = TARGET
         .write_copy(attempt, || {
-            Ok(windows::write(owner, content, transient, pressed)?.map(i64::from))
+            written = windows::write(owner, content, transient, pressed, || {
+                if transient && give_back {
+                    saved = BACK.take();
+                }
+            })?;
+            Ok(written.map(i64::from))
         })
-        .unwrap_or(0)
+        .unwrap_or(0);
+    if let Some(written) = written {
+        BACK.wrote(receipt, written, saved);
+    }
+    receipt
 }
 
 /// The opening shortcut came while the picker is open: 1 when it stands behind
@@ -395,12 +409,15 @@ pub extern "C" fn ibis_native_paste(receipt: u32, peer_open: Option<IbisPeerOpen
         peer: peer_open.map(|open| (open, context)),
     };
     match windows::deliver_copy(&picker, || picker.delivery_active().then_some(true), ticket) {
-        Delivered::Pasted { .. } => match windows::keys_pending() {
-            (false, false) => IbisDelivery::Pasted,
-            (true, false) => IbisDelivery::PastedCtrlHeld,
-            (false, true) => IbisDelivery::PastedVHeld,
-            (true, true) => IbisDelivery::PastedCtrlAndVHeld,
-        },
+        Delivered::Pasted { .. } => {
+            BACK.landed(receipt, PICKER.load(Ordering::Acquire));
+            match windows::keys_pending() {
+                (false, false) => IbisDelivery::Pasted,
+                (true, false) => IbisDelivery::PastedCtrlHeld,
+                (false, true) => IbisDelivery::PastedVHeld,
+                (true, true) => IbisDelivery::PastedCtrlAndVHeld,
+            }
+        }
         Delivered::Copied {
             reason: CopiedReason::Decided(reason),
         } => reason.into(),
@@ -529,13 +546,22 @@ mod tests {
         // Without a picker window nothing is written, and the request is spent.
         PICKER.store(0, Ordering::Release);
         assert_eq!(
-            unsafe { ibis_native_write(request, text("(Vale, 2024)"), none(), none(), true) },
+            unsafe { ibis_native_write(request, text("(Vale, 2024)"), none(), none(), true, true) },
             0
         );
         assert!(PENDING.lock().unwrap().is_none());
         // A request that was never begun writes nothing.
         assert_eq!(
-            unsafe { ibis_native_write(request.wrapping_add(7), text("(Vale, 2024)"), none(), none(), true) },
+            unsafe {
+                ibis_native_write(
+                    request.wrapping_add(7),
+                    text("(Vale, 2024)"),
+                    none(),
+                    none(),
+                    true,
+                    true,
+                )
+            },
             0
         );
     }

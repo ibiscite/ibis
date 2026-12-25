@@ -55,16 +55,16 @@ mod shorthand;
 pub use bibfile::*;
 pub use clues::{ClueCandidate, CluesRequest, CluesResult};
 pub(crate) use document::OnlineDocument;
-pub(crate) use document::bibliography_heading;
 pub use document::{
-    CheckRequest, CheckResult, Checked as DocumentChecked, CitationPlace, ExportRequest, ExportResult, Field,
-    FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest, FieldsResult,
-    Finding, FormatIssue, FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult, KeptField,
-    KeptReason, ManuscriptKind, MissingHelp, MoveStep, PlacementRequest, PlacementResult, Problem as DocumentProblem,
-    Read as DocumentRead, ReferenceSetEdit, ReferenceSetRequest, ReferenceSetResult, ReviewRequest, SetOffer,
-    SpacedCitation, Which, WordInsertion, WordParagraph, WordPlacement, WordSelection, WordStep, citation_spaces,
-    missing_work, own_bibliography, plan_placement, plan_word_placement,
+    CheckRequest, CheckResult, Checked as DocumentChecked, CitationPlace, CorrectedCite, ExportRequest, ExportResult,
+    Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest,
+    FieldsResult, Finding, FormatIssue, FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult,
+    KeptField, KeptReason, ManuscriptKind, MissingHelp, MoveStep, PlacementRequest, PlacementResult,
+    Problem as DocumentProblem, Read as DocumentRead, ReferenceSetEdit, ReferenceSetRequest, ReferenceSetResult,
+    ReviewRequest, SetOffer, SpacedCitation, Which, WordInsertion, WordParagraph, WordPlacement, WordSelection,
+    WordStep, citation_spaces, missing_work, own_bibliography, plan_placement, plan_word_placement,
 };
+pub(crate) use document::{CitedInField, bibliography_heading};
 pub use ibis_sources::project::{Doubt, EntryRefusal, KeyCheck, ProjectProblem, ProjectRead};
 pub use project::{
     EntryResult, ProjectAssessment, ProjectAssessmentState, ProjectKey, ProjectMutation, ProjectResult,
@@ -194,6 +194,10 @@ pub struct SearchHit {
     /// The record's link was dead at the last recent link check.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dead_link: bool,
+    /// Where the highlights that matched are. For the picker alone.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub highlight: Option<ibis_core::search::HighlightPages>,
 }
 /// One reference with its title as every front end shows it.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -1071,12 +1075,13 @@ impl Engine {
                         title: plain_title(hit.item),
                         item: hit.item.clone(),
                         score: hit.score,
-                        display: request.display.and_then(|language| {
-                            crate::picker::search_display(hit.item, &hit.matched, hit.typo, hit.partial, language)
-                        }),
+                        display: request
+                            .display
+                            .and_then(|language| crate::picker::search_display(hit.item, &hit, language)),
                         matched: hit.matched,
                         typo: hit.typo,
                         partial: hit.partial,
+                        highlight: hit.highlight,
                     }
                 })
                 .collect(),

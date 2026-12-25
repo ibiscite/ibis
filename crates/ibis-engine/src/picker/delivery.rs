@@ -6,7 +6,7 @@ use crate::{Engine, settings};
 use ibis_core::contract::picker::{
     DeliveryAck, DeliveryAction, DeliveryEffect, DeliveryIntent, DeliveryPlan, DeliveryReceipt, DestinationSend,
     PasteUncertainty, PickerDeliverRequest, PickerDeliverResult, PickerDeliveryReceiptRequest, PickerEditorDelivery,
-    PickerFix, WordInsertion, WordRefusal,
+    PickerFix, PickerWordReference, WordInsertion, WordRefusal,
 };
 use ibis_core::contract::write::{WriteLookup, WriteResolution, WriteTarget};
 use ibis_core::contract::{ClipboardContent, EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, Language};
@@ -18,6 +18,8 @@ use std::io;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+/// Makes the document's citation of the references as a new one would hold them.
+type Corrects<'a> = &'a dyn Fn(Vec<PickerWordReference>) -> Option<crate::libreoffice::Corrected>;
 type Destination<'a> = Option<(&'a AppId, Option<&'a str>)>;
 
 /// The target and native proofs for this opening. Policy is checked again
@@ -34,6 +36,8 @@ pub(super) struct Context<'a> {
     pub refusal: Option<CopyReason>,
     /// The button said Word or Writer would get an editable citation.
     pub promised_editable: bool,
+    /// The document's own citation this changes. It goes there and nowhere else.
+    pub corrected: Option<Corrects<'a>>,
     /// When Return was pressed, if the engine saw it.
     pub entered: Option<Instant>,
     pub shares_references: bool,
@@ -62,6 +66,7 @@ impl Default for Context<'_> {
             target_label: None,
             refusal: None,
             promised_editable: false,
+            corrected: None,
             entered: None,
             shares_references: false,
             language: Language::English,
@@ -156,7 +161,11 @@ pub(super) fn writer_ready(app: Option<&AppId>, paste: Option<bool>) -> bool {
 }
 
 fn inserts_in_writer(app: &AppId, paste: Option<bool>) -> bool {
-    paste != Some(false) && app.system == crate::SYSTEM && citation_host(app) == Some(CitationHost::Writer)
+    paste != Some(false) && is_writer(app)
+}
+
+pub(super) fn is_writer(app: &AppId) -> bool {
+    app.system == crate::SYSTEM && citation_host(app) == Some(CitationHost::Writer)
 }
 
 /// Whether nothing but sending the paste keys is refused.
@@ -225,6 +234,12 @@ pub(super) fn copy_title(language: Language, shares_references: bool) -> String 
 
 pub(super) fn label_word_field(plan: &mut DeliveryPlan, language: Language) {
     let title = crate::catalogue::say(language, "picker-word-insert-editable", &[]);
+    plan.title = title.clone();
+    plan.short_title = title;
+}
+
+pub(super) fn label_correction(plan: &mut DeliveryPlan, language: Language) {
+    let title = crate::catalogue::say(language, "word-pane-update-citation", &[]);
     plan.title = title.clone();
     plan.short_title = title;
 }
@@ -616,6 +631,9 @@ impl<'a> Context<'a> {
         if matches!(intent, DeliveryIntent::Copy {} | DeliveryIntent::CopyBibliography {}) {
             return Write::Clipboard;
         }
+        if self.corrected.is_some() {
+            return Write::Writer;
+        }
         if self.editor.is_some() {
             return Write::Editor;
         }
@@ -788,18 +806,19 @@ pub(super) fn deliver(
                 ..
             }
         ) && only_keys_refused(reason)
-            && context
-                .destination
-                .is_some_and(|(app, _)| inserts_in_writer(app, saved.and_then(|settings| settings.portable.paste)));
+            && (context.corrected.is_some()
+                || context.destination.is_some_and(|(app, _)| {
+                    inserts_in_writer(app, saved.and_then(|settings| settings.portable.paste))
+                }));
         let action = if inserts { DeliveryAction::Paste } else { plan.action };
         let route = context.write_plan(action, request.intent, word_fields);
         let word = (bibliography.is_none() && matches!(route, Write::Word | Write::Pane { fields: true }))
             .then(|| checked.citation().word_citation())
             .flatten();
         // The button promised an editable citation. If a setting changed since, draw it again first.
-        let promised = context.promised_editable
-            && matches!(request.intent, DeliveryIntent::Return { .. })
-            && action == DeliveryAction::Paste;
+        // A corrected one goes into its document or nowhere.
+        let promised = matches!(request.intent, DeliveryIntent::Return { .. })
+            && (context.corrected.is_some() || context.promised_editable && action == DeliveryAction::Paste);
         if promised && word.is_none() && route != Write::Writer {
             return Err(SessionError::SnapshotChanged);
         }
@@ -841,7 +860,11 @@ pub(super) fn deliver(
             Write::Writer => checked.citation().word_citation().and_then(|citation| {
                 let whole = crate::Deadline::Delivery.duration();
                 let pressed = context.entered.or_else(|| context.until.checked_sub(whole));
-                crate::libreoffice::cite(&citation, pressed.unwrap_or(until), until)
+                let corrected = match context.corrected {
+                    Some(corrected) => Some(corrected(citation.references.clone())?),
+                    None => None,
+                };
+                crate::libreoffice::cite(&citation, corrected.as_ref(), pressed.unwrap_or(until), until)
             }),
             Write::Word | Write::Pane { .. } | Write::Clipboard | Write::Editor => None,
         });
@@ -877,7 +900,7 @@ pub(super) fn deliver(
             );
         }
         let give_back = plan.action == DeliveryAction::Paste
-            && context.system == System::Macos
+            && matches!(context.system, System::Macos | System::Windows)
             && saved.is_some_and(|settings| settings.portable.give_back_clipboard());
         if word.is_some() {
             label_word_field(&mut plan, context.language);
@@ -1196,7 +1219,7 @@ mod tests {
         ] {
             let grant = desktop_grant(system, id, "apa", None, None, return_to(DeliveryAction::Paste), None);
             assert_eq!(grant.text, "(Vale, 2024)");
-            assert_eq!(grant.give_back, system == System::Macos && expected_paste);
+            assert_eq!(grant.give_back, system != System::Linux && expected_paste);
             assert_eq!(grant.word.is_some(), id == "WINWORD.EXE", "{id}");
             assert_eq!(
                 grant.plan.action == DeliveryAction::Paste,
@@ -1257,9 +1280,11 @@ mod tests {
             } else {
                 DeliveryIntent::Copy {}
             };
-            let grant = desktop_grant(System::Macos, "com.apple.TextEdit", "apa", None, setting, intent, None);
-            assert_eq!(grant.plan.action == DeliveryAction::Paste, paste, "{setting:?}");
-            assert_eq!(grant.give_back, expected, "{setting:?}, paste {paste}");
+            for (system, id) in [(System::Macos, "com.apple.TextEdit"), (System::Windows, "notepad.exe")] {
+                let grant = desktop_grant(system, id, "apa", None, setting, intent, None);
+                assert_eq!(grant.plan.action == DeliveryAction::Paste, paste, "{setting:?}");
+                assert_eq!(grant.give_back, expected, "{setting:?}, paste {paste}");
+            }
         }
     }
 
@@ -1361,6 +1386,37 @@ mod tests {
         // Too little for Writer to answer, still enough for the shell.
         assert_eq!(left(8_801), (0, None));
         assert_eq!(left(9_999), (0, None));
+    }
+
+    #[test]
+    fn a_changed_citation_goes_into_its_document_or_nowhere() {
+        use serde_json::json;
+        let (dir, engine) = tests::two_books();
+        let settings_path = dir.path().join("settings.json");
+        std::fs::write(&settings_path, r#"{"paste":true}"#).unwrap();
+        for (serial, shown) in [DeliveryAction::Paste, DeliveryAction::Copy].into_iter().enumerate() {
+            let mut session = tests::session(&engine, "apa");
+            let typed = json!({"intent":"type","query":"lanterns"});
+            let preview = tests::act(&mut session, &engine, typed).screen.preview.unwrap();
+            let request = PickerDeliverRequest {
+                ticket: preview.ticket,
+                content_hash: preview.content_hash,
+                intent: return_to(shown),
+                refusal: None,
+                delivery: serial.to_string().repeat(32).try_into().unwrap(),
+            };
+            let context = Context {
+                // The document does not take it.
+                corrected: Some(&|_| None),
+                ..Context::default()
+            };
+            let failed = |_| -> io::Result<DeliveryAck> { panic!("it went somewhere else") };
+            let error = deliver(&engine, &settings_path, request, context, |_| true, failed).err();
+            assert!(matches!(
+                error,
+                Some(SessionError::Engine(error)) if error.reason == Some(ErrorReason::NotTaken)
+            ));
+        }
     }
 
     #[test]

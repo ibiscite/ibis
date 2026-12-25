@@ -1882,7 +1882,11 @@ library ids from `ibis libraries --json`, including the Zotero profile;
 it stays on this computer and is not part of a settings backup. The modern
 `tools/list` result is private and expires immediately so a fresh listing
 reflects the current choice. A call to a disabled attachment tool points to
-the permission in Ibis settings. The `ibis attachments`,
+the permission in Ibis settings, and `show` says how many files are attached
+and which setting opens them. While the person has paused Ibis for AI apps, the
+tools stay listed and each one answers that it is paused, as do the start
+instructions, so an app never takes Ibis for gone and cites from memory.
+The `ibis attachments`,
 `ibis read`, `ibis find` and `ibis quote` commands do not need this choice.
 
 Search is the door to the library. With it off, an app keeps only the tools

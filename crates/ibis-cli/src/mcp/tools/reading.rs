@@ -83,6 +83,17 @@ pub(super) fn offered(engine: &Engine, session: &Session) -> bool {
     })
 }
 
+/// Whether this app may read the files in `library` now.
+pub(super) fn allowed(engine: &Engine, session: &Session, library: &ibis_core::contract::LibraryId) -> bool {
+    session.access_path().is_some_and(|path| {
+        let app = session.settings_client.as_deref();
+        let loaded = ibis_engine::settings::load(path);
+        loaded
+            .cites()
+            .is_ok_and(|settings| engine.attachment_text_allowed(settings, app, library) == Ok(true))
+    })
+}
+
 /// Refused unless the person lets AI apps read `library`'s attachment text.
 fn permitted(
     engine: &Engine,

@@ -43,6 +43,7 @@ impl PickerSession {
             .filter(|row| row.id == request.item)
             .cloned()
             .ok_or(ErrorCode::BadInput)?;
+        self.early = None;
         let lang = self.language;
         let w = |id| crate::catalogue::say(lang, id, &[]);
         let origin = engine.snapshot().ok().and_then(|snapshot| {

@@ -10,6 +10,7 @@ use ibis_core::contract::picker::*;
 use ibis_core::contract::*;
 use ibis_core::destination::CopyReason;
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 
 use super::actions::ScreenInput;
@@ -100,6 +101,8 @@ pub struct PickerSession {
     opening: PickerOpening,
     /// An editor opening never replaces the ordinary draft, even after delivery.
     opened_for_editor: bool,
+    /// The citation of the open document this opening changes.
+    pub(super) correction: Option<super::correction::Correction>,
     /// The editor got this citation, or may have. It is never offered again.
     editor_has_it: bool,
     /// The citation that was waiting when an editor asked, for as long as Undo brings it back.
@@ -128,6 +131,9 @@ pub struct PickerSession {
     selected: Option<String>,
     /// The words that found the rows of the last search.
     searched: Option<String>,
+    /// What the last search still lacked of the words inside PDFs, until something
+    /// is done with its rows.
+    early: Option<bool>,
     /// The references in the search. Each keeps the row the person moved to while they
     /// type around its words, or go on to another. The last one is being typed.
     typed: Vec<Typed>,
@@ -212,7 +218,7 @@ pub struct PickerSession {
 impl PickerSession {
     pub(super) fn can_review_output(&self, kind: PickerOutputKind) -> bool {
         self.opening.ready()
-            && !self.is_editor()
+            && !self.asked_from_outside()
             && (kind == PickerOutputKind::Export || (self.added.is_empty() && self.query.trim().is_empty()))
     }
 
@@ -374,6 +380,10 @@ impl PickerSession {
     }
 
     fn resume_citation(&mut self, engine: &Engine, mut resume: PickerResume) {
+        if let Some(correcting) = resume.correcting.take() {
+            self.correct(engine, correcting);
+            return;
+        }
         self.resumed = resume.dismissed_for.and_then(|age| match age.as_secs() / 60 {
             0 => Some(crate::catalogue::say(self.language, "picker-native-resumed-now", &[])),
             minutes => catalogue::count_in(self.language, "picker-native-resumed-minutes", minutes as usize),
@@ -647,8 +657,14 @@ impl PickerSession {
         } else {
             return None;
         };
+        let correcting = self.take_correction();
         Some(PickerResume {
-            citation: self.draft(),
+            // One of the document's is never the ordinary draft.
+            citation: if correcting.is_none() {
+                self.draft()
+            } else {
+                PickerDraft::default()
+            },
             query: self.reference_query().to_owned(),
             query_offered: self.query_offered || dismissed_for.is_some(),
             highlight: self.moved_to().cloned(),
@@ -656,6 +672,7 @@ impl PickerSession {
             typed: self.typed.clone(),
             dismissed_for,
             destination: self.opening.target_app.clone(),
+            correcting,
         })
     }
 
@@ -686,8 +703,20 @@ impl PickerSession {
         !self.query.is_empty() || self.has_citation() || self.held.is_some() || moved_highlight()
     }
 
+    /// The references of the citation, by the number each keeps while it is on the shelf.
+    pub(super) fn occurrences(&self) -> impl Iterator<Item = u64> {
+        self.added.iter().map(|entry| entry.occurrence)
+    }
+
     pub(super) fn added(&self) -> impl Iterator<Item = (&PickerRow, &PickerDetails)> {
         self.added.iter().map(|entry| (&entry.row, &entry.details))
+    }
+
+    pub(super) fn kept_added(&self) -> impl Iterator<Item = super::draft::KeptItem> {
+        self.added.iter().map(|entry| {
+            let proposed = entry.proposed.is_some() && entry.proposed == entry.details.locator;
+            super::draft::KeptItem::new(&entry.row, &entry.details, proposed)
+        })
     }
 
     pub(super) fn missing(&self) -> &[Missing] {
@@ -711,7 +740,9 @@ impl PickerSession {
             items: self
                 .pending()
                 .into_iter()
-                .map(|entry| super::draft::KeptItem::new(&entry.row, &entry.details))
+                .map(|entry| {
+                    super::draft::KeptItem::new(&entry.row, &entry.details, self.proposed_in(&entry).is_some())
+                })
                 .collect(),
             keep_order: self.keep_order,
             held: self.format(),
@@ -720,7 +751,7 @@ impl PickerSession {
     }
 
     pub(super) fn reopen_last(&mut self, engine: &Engine, draft: PickerDraft) -> Result<PickerState, EngineError> {
-        if self.is_editor() || self.practice || !self.opening.ready() {
+        if self.asked_from_outside() || self.practice || !self.opening.ready() {
             return Err(ErrorCode::Usage.into());
         }
         let snapshot = engine.snapshot()?;
@@ -739,14 +770,21 @@ impl PickerSession {
     /// A saved citation comes back: only formats Ibis offers, and forms that format has.
     pub(super) fn restored(
         &mut self,
-        added: Vec<(PickerRow, PickerDetails)>,
+        added: Vec<(PickerRow, PickerDetails, bool)>,
         missing: Vec<Missing>,
         keep_order: bool,
         held: Option<String>,
     ) {
         self.missing = missing;
         self.held = held.filter(|id| outputs::find(id).is_some_and(|output| !output.zotero_items));
-        self.replace_added(added);
+        self.added.clear();
+        for (row, details, proposed) in added {
+            if proposed {
+                self.stage_proposed(row, details);
+            } else {
+                self.stage(row, details);
+            }
+        }
         self.retain_supported_forms();
         self.keep_order = keep_order;
         self.undo = None;
@@ -758,6 +796,7 @@ impl PickerSession {
     /// After a delivery or Start Over, there is no citation left to resume.
     pub fn delivered(&mut self) {
         self.editor_has_it = false;
+        self.correction = None;
         self.waiting = None;
         self.not_taken = None;
         self.held_return = None;
@@ -915,13 +954,13 @@ impl PickerSession {
     }
 
     pub(super) fn format_menu_scope(&self, revision: u64) -> Option<&PickerFormatScope> {
-        (self.revision == revision && self.opening.ready() && !self.is_editor())
+        (self.revision == revision && self.opening.ready() && !self.asked_from_outside())
             .then_some(self.scope.as_ref())
             .flatten()
     }
 
     pub(super) fn bibliography(&self) -> Option<&Bibliography> {
-        if self.is_editor() || self.palette_input().is_some() {
+        if self.asked_from_outside() || self.palette_input().is_some() {
             return None;
         }
         self.rendered.as_ref()?.result.as_ref().ok()?.bibliography.as_ref()
@@ -931,12 +970,17 @@ impl PickerSession {
         self.opening.editor_form.is_some()
     }
 
+    /// An editor asked for this citation, or it is one of a document.
+    pub(super) fn asked_from_outside(&self) -> bool {
+        self.is_editor() || self.corrects()
+    }
+
     pub(super) fn has_library(&self) -> bool {
         self.opening.ready()
     }
 
     pub(super) fn keeps_draft(&self) -> bool {
-        !self.opened_for_editor
+        !self.opened_for_editor && !self.opening.corrects
     }
 
     pub(super) fn editor_has_it(&mut self) {
@@ -1014,7 +1058,12 @@ impl PickerSession {
             return Ok(());
         };
         let again = self.selected.as_deref() == Some(words) && !self.query.is_empty();
-        if again || !self.opening.searchable() || self.practice || self.is_editor() || self.palette_input().is_some() {
+        if again
+            || !self.opening.searchable()
+            || self.practice
+            || self.asked_from_outside()
+            || self.palette_input().is_some()
+        {
             return Ok(());
         }
         self.selected = Some(words.to_owned());
@@ -1038,6 +1087,7 @@ impl PickerSession {
     }
 
     pub(super) fn observe_input(&mut self, intent: &PickerIntent) {
+        self.early = self.early.filter(|_| intent.is_passive());
         if !intent.is_passive()
             && !matches!(
                 intent,
@@ -1168,7 +1218,7 @@ impl PickerSession {
                 if self.palette_input().is_none() {
                     self.focused_occurrence = None;
                     self.online.reset();
-                    if self.choices.remember_search && self.opening.searchable() && !self.is_editor() {
+                    if self.choices.remember_search && self.opening.searchable() && !self.asked_from_outside() {
                         self.last_search.clone_from(&self.query);
                     }
                 } else if !was_palette {
@@ -1308,6 +1358,10 @@ impl PickerSession {
                     && let Some(entry) = self.added.iter().find(|entry| entry.occurrence == occurrence)
                 {
                     let row = entry.row.clone();
+                    if self.only_in_document(&row.id) {
+                        self.set_remark(crate::catalogue::say(self.language, "picker-only-in-document", &[]));
+                        return Ok(self.state(engine));
+                    }
                     let details = self.typed_details(&row.id);
                     self.save_undo();
                     self.stage(row, details);
@@ -1378,7 +1432,7 @@ impl PickerSession {
                 self.keep_order = on;
             }
             UseFormat { id } => {
-                if self.is_editor() {
+                if self.asked_from_outside() {
                     return Err(ErrorCode::Usage.into());
                 }
                 let known = id
@@ -1438,7 +1492,12 @@ impl PickerSession {
                     keep_order: self.keep_order,
                     restore_format: Some(self.held.clone()),
                 });
+                // The document still waits for its citation, in its own style.
+                let correction = self.correction.take().map(|correction| (correction, self.held.take()));
                 self.delivered();
+                if let Some((correction, held)) = correction {
+                    (self.correction, self.held) = (Some(correction), held);
+                }
                 if discarded.is_some() {
                     let text = crate::catalogue::say(self.language, "palette-started-over", &[]);
                     self.notices.set_removal(text, Instant::now());
@@ -1493,6 +1552,26 @@ impl PickerSession {
         self.state(engine)
     }
 
+    /// The search again, if it came before the words inside PDFs and they are there now.
+    /// Rows somebody already uses stay, and so does a screen they do not change.
+    pub(super) fn search_late(&mut self, engine: &Engine) -> Option<PickerState> {
+        let due = self.early.is_some()
+            && !self.practice
+            && self.palette_input().is_none()
+            && !self.online.has_lookup()
+            && self.early != engine.words_unread(self.wake.clone());
+        if !due {
+            return None;
+        }
+        let before: Vec<_> = self.rows().cloned().collect();
+        self.search(engine).ok()?;
+        if self.rows().eq(&before) {
+            return None;
+        }
+        self.suggestion_card = None;
+        Some(self.state(engine))
+    }
+
     fn search(&mut self, engine: &Engine) -> Result<(), EngineError> {
         if self.palette_input().is_some() {
             return Ok(());
@@ -1515,6 +1594,10 @@ impl PickerSession {
             document: self.opening.history_document.as_ref().map(|doc| doc.identity.as_str()),
             shelf: &shelf,
         };
+        // Asked first: words that arrive during the search are looked at again.
+        let early = (!self.query.trim().is_empty())
+            .then(|| engine.words_unread(self.wake.clone()))
+            .flatten();
         let mut found = search(
             engine,
             self.settled_query(),
@@ -1545,6 +1628,7 @@ impl PickerSession {
             self.highlight = None;
         }
         self.searched = Some(found.words.clone());
+        self.early = early;
         self.found = Some(found);
         self.move_hidden_highlight_to_shelf();
         let shelf_selected = self.highlight.is_none()
@@ -1933,7 +2017,7 @@ impl PickerSession {
     /// The citation as it stands: what was added, then each finished typed
     /// reference, then the highlighted one while a reference is being typed or
     /// the citation would otherwise be empty.
-    fn pending(&self) -> Vec<PickerEntry> {
+    pub(super) fn pending(&self) -> Vec<PickerEntry> {
         self.pending_decided().0
     }
 
@@ -2049,6 +2133,16 @@ impl PickerSession {
         format
     }
 
+    /// References the library does not have: one looked up online, and those the
+    /// document holds.
+    pub(super) fn outside(&self) -> Option<Arc<Snapshot>> {
+        let held = self.correction.as_ref().map(super::correction::Correction::outside);
+        match (self.online.lookup(), held) {
+            (Some(found), Some(held)) => held.merged(found, |_| true).ok().map(Arc::new),
+            (one, other) => one.or(other).cloned(),
+        }
+    }
+
     fn lookup_item(&self, item: &ItemRef) -> bool {
         self.online
             .lookup()
@@ -2079,6 +2173,10 @@ impl PickerSession {
             .and_then(outputs::find)
             .map(|output| output.forms.clone())
             .unwrap_or_default()
+            .into_iter()
+            // A citation in a document has only these.
+            .filter(|form| !self.corrects() || matches!(form, CitationForm::Normal | CitationForm::YearOnly))
+            .collect()
     }
 
     fn can_keep_order(&self) -> bool {
@@ -2168,7 +2266,7 @@ impl PickerSession {
         let output = outputs::find(&id)
             .filter(|output| !output.zotero_items)
             .ok_or(ErrorCode::BadInput)?;
-        if self.revision != revision || !self.opening.ready() || self.is_editor() || self.blocked() {
+        if self.revision != revision || !self.opening.ready() || self.asked_from_outside() || self.blocked() {
             return Ok(PickerFormatPreviewResult::default());
         }
         if let Some(preview) = self.format_previews.get(&id) {
@@ -2319,6 +2417,7 @@ impl PickerSession {
                         draft.form = form;
                     }
                     draft.output_locale.clone_from(&self.choices.citation_locale);
+                    let outside = self.outside();
                     let result = preview(
                         engine,
                         &mut self.entries,
@@ -2326,7 +2425,7 @@ impl PickerSession {
                         draft,
                         format,
                         language,
-                        self.online.lookup(),
+                        outside.as_ref(),
                     );
                     let result = result.map_err(|problem| match problem.cause {
                         PickerProblemKind::NoCitationKey => self.offer_keys(engine, &entries, problem),
@@ -2391,7 +2490,7 @@ impl PickerSession {
             )
         };
         let writer = self.opening.writer_ready
-            && self.choices.word_fields
+            && (self.choices.word_fields || self.corrects())
             && offers_delivery
             && !shares
             && !self.is_editor()
@@ -2429,7 +2528,9 @@ impl PickerSession {
             }
             super::delivery::label_word_field(&mut delivery_plan, language);
         }
-        if offers_delivery && entries.len() > 1 {
+        if self.corrects() {
+            super::delivery::label_correction(&mut delivery_plan, language);
+        } else if offers_delivery && entries.len() > 1 {
             super::delivery::label_several(&mut delivery_plan, entries.len(), language);
         }
         use ibis_core::destination::CopyReason;

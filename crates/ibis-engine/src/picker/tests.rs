@@ -4087,7 +4087,7 @@ fn zoteros_retraction_mark_flags_a_row_offline_and_crossref_wins() {
 fn a_term_that_also_names_the_type_is_explained_by_the_other_field() {
     use ibis_core::search::MatchField::{Container, ItemType};
     let english = Language::default();
-    let said = |matched: &[ibis_core::search::MatchField]| super::match_reasons(matched, false, false, english);
+    let said = |matched: &[ibis_core::search::MatchField]| super::match_reasons(matched, None, false, false, english);
     assert_eq!(said(&[ItemType, Container]), ["Matched in the journal or book"]);
     assert_eq!(said(&[ItemType]), ["Matched in the reference type"]);
 }
@@ -5287,4 +5287,64 @@ fn a_style_never_asks_for_a_citation_key() {
     let state = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
     assert_eq!(state.screen.preview.unwrap().text, "(Vale, 2024)");
     assert!(state.screen.notice.is_none_or(|notice| notice.status.is_none()));
+}
+
+/// Right after a start the words inside PDFs are still being read. The search
+/// runs again by itself, unless its rows are the same or already in use: a new
+/// screen would close an open Peek.
+#[test]
+fn a_search_before_the_words_in_pdfs_runs_again_with_them() {
+    for (query, used, again) in [
+        ("marbled gannets", false, true),
+        ("marbled gannets", true, false),
+        ("zirconium", false, false),
+    ] {
+        let home = crate::test_support::scratch().unwrap();
+        let engine = crate::service::sources::tests::invented_profiles(home.path(), 0)().unwrap();
+        let data = home.path().join("library");
+        let database = rusqlite::Connection::open(data.join("zotero.sqlite")).unwrap();
+        database
+            .execute_batch(
+                "INSERT INTO items VALUES(20,1,'PDFILE01',1,4,'2020-01-01 00:00:00','2020-01-01 00:00:00');
+             INSERT INTO itemAttachments VALUES(20,10,0,'application/pdf','storage:invented.pdf',NULL);
+             INSERT INTO fulltextItems VALUES(20,1,1,20,20,1,1);",
+            )
+            .unwrap();
+        drop(database);
+        let folder = data.join("storage/PDFILE01");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("invented.pdf"), b"%PDF-1.7\n").unwrap();
+        std::fs::write(folder.join(".zotero-ft-cache"), "Marbled gannets").unwrap();
+        let open = json!({"action":"open-zotero","profile":"Invented library"});
+        engine
+            .dispatch(crate::Method::Libraries, &open, &Cancellation::default())
+            .unwrap();
+        let mut session = session(&engine, "pandoc");
+        let (send, woken) = std::sync::mpsc::channel();
+        session.wake = Some(std::sync::Arc::new(move || send.send(()).unwrap()));
+        let typed = session
+            .act(&engine, PickerIntent::Type { query: query.into() })
+            .unwrap();
+        if used {
+            session.act(&engine, PickerIntent::Add).unwrap();
+        }
+        // A quick reader can have the words before the search; then nothing is late.
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let mut late = Vec::new();
+        while engine.words_unread(None).is_some() {
+            assert!(std::time::Instant::now() < end, "the words are never read");
+            late.extend(session.search_late(&engine));
+            std::thread::yield_now();
+        }
+        late.extend(session.search_late(&engine));
+        assert!(session.search_late(&engine).is_none(), "once is enough");
+        assert!(late.len() <= usize::from(again), "{query}");
+        if !late.is_empty() {
+            woken.recv_timeout(std::time::Duration::from_secs(60)).unwrap();
+        }
+        if !used {
+            let state = late.first().unwrap_or(&typed);
+            assert_eq!(state.screen.sections[0].rows.len(), 1, "{query}");
+        }
+    }
 }

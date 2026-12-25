@@ -200,7 +200,7 @@ impl PickerSession {
         use PickerSuggestionKind::*;
         if !self.opening.searchable()
             || self.practice
-            || self.is_editor()
+            || self.asked_from_outside()
             || self.word_pane()
             || !self.query.is_empty()
             || self.palette_input().is_some()
@@ -313,14 +313,7 @@ impl SuggestionCard {
         {
             return None;
         }
-        let locator = Locator {
-            term: LocatorTerm::Page,
-            value: highlight.page_label.filter(|label| {
-                !label.trim().is_empty()
-                    && label.len() <= ibis_core::locator::MAX_LOCATOR_LEN
-                    && !label.chars().any(char::is_control)
-            })?,
-        };
+        let locator = super::super::page_locator(&highlight.page_label?)?;
         let item = ItemRef {
             library,
             key: highlight.parent_key,

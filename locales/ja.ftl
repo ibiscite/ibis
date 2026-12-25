@@ -195,7 +195,10 @@ app-window-picker = Ibisピッカー
 app-window-settings = Ibisの設定
 picker-native-settings-paste-access = ペーストの許可
 picker-native-settings-give-back = ペースト後にクリップボードを復元
-picker-native-settings-give-back-description = macOSで確認を求めずにクリップボードを読み込める場合、Ibisはペーストの1秒後に元の内容を戻します。パスワード、アプリが非公開にした内容、Ibis内でコピーしたテキストは復元しません。読み込みに時間がかかるアプリでは、以前コピーした内容がペーストされることがあります。
+picker-native-settings-give-back-description = { $platform ->
+        [macos] macOSで確認を求めずにクリップボードを読み込める場合、
+       *[other] {""}
+    }Ibisはペーストの1秒後に元の内容を戻します。パスワード、アプリが非公開にした内容、Ibis内でコピーしたテキストは復元しません。読み込みに時間がかかるアプリでは、以前コピーした内容がペーストされることがあります。
 picker-native-settings-give-back-words = クリップボード 復元 履歴 管理
 picker-native-settings-library-description = Ibisで検索するライブラリを選択します。
 picker-native-edit-menu = 編集
@@ -1114,6 +1117,12 @@ picker-matched-in =
         [citekey] 引用キーで一致
         [year] 年で一致
        *[other] { $field }で一致
+    }
+picker-matched-highlight =
+    { $found ->
+        [no-page] ハイライトで一致
+        [one-page] ハイライト、{ $pages }ページ
+       *[pages] ハイライト、{ $pages }ページ
     }
 # The list's heading when it shows recent references; $state is cited or added.
 picker-recent-heading =
@@ -2686,12 +2695,12 @@ libreoffice-addon-add-citation = 引用を追加…
 libreoffice-addon-add-bibliography = 文献リストを追加
 libreoffice-addon-refresh = 引用を更新
 libreoffice-addon-restyle = 書類の引用スタイルを変更…
-libreoffice-addon-locator = 引用を編集…
+libreoffice-addon-change = 引用を編集…
 libreoffice-addon-save-for-word = Word用にコピーを保存…
 libreoffice-addon-step-insert = 引用を追加
 libreoffice-addon-step-bibliography = 文献リストを追加
 libreoffice-addon-step-refresh = 引用を更新
-libreoffice-addon-step-locator = 引用を編集
+libreoffice-addon-step-change = 引用を編集
 libreoffice-addon-no-ibis = Ibisが未インストールか、拡張機能がIbisを見つけられません。ibiscite.orgからIbisをインストールしてやり直してください。
 libreoffice-addon-no-picker = Ibisピッカーを開けませんでした。Ibisを開いてショートカットを押してください。
 libreoffice-addon-failed = Ibisが処理を完了できませんでした。変更はありません。
@@ -3179,8 +3188,6 @@ mcp-error-busy = Ibisは処理中です。少し待ってツールを再度呼�
 mcp-startup-failed = セッション開始時にライブラリを開けませんでした。{ $error } 問題を解決して新しいMCPセッションを開始してください。
 mcp-error-citation-format = この形式はレコードかZoteroマーカーを書き出します。引用形式を選んでください。
 mcp-proposed-output = 提案はIbisピッカーでユーザーの確認を待っています。
-mcp-error-paused = AIアクセスは一時停止中です。Ibisの設定で再開してください。
-mcp-error-search-disabled = このアシスタントの検索と引用はオフです。
 mcp-error-outputs-disabled = このAIアプリの「引用の挿入や書き出しを提案」はIbisの設定でオフになっています。
 mcp-error-keep-order = keep_orderにはtrueまたはfalseを指定してください。
 mcp-error-quotation = quotationにはtrueまたはfalseを指定してください。
