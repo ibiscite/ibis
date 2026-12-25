@@ -15,7 +15,7 @@ pub use crate::zotero_local::{DEFAULT_PORT, LocalZotero};
 use crate::zotero_local::{libraries, valid_key};
 use crate::{
     LoadedLibrary, SourceWarning, WarningCode,
-    zotero::{self, MappingError, MappingWarning, ZoteroCreator, ZoteroItem},
+    zotero::{self, MappingError, MappingWarning, ZoteroItem},
 };
 use ibis_core::contract::{
     CitationKeySource, Collection, ErrorReason, ItemRef, LibraryId, LibraryKind, LibraryObject, Snapshot, Tag,
@@ -734,36 +734,11 @@ impl ZoteroSource {
             }
             loaded.push(self.map_items(
                 library_id(&profile, library),
-                found.items.iter().map(|item| {
-                    let raw = &item.data;
-                    ZoteroItem {
-                        key: raw.key.clone(),
-                        item_type: raw.item_type.clone(),
-                        tags: raw.tags.clone(),
-                        collections: raw.collections.clone(),
-                        fields: raw
-                            .fields
-                            .iter()
-                            .map(|(name, value)| (name.clone(), value.clone()))
-                            .chain(std::iter::once(("dateAdded".into(), item.metadata.date_added.clone())))
-                            .collect(),
-                        creators: raw
-                            .creators
-                            .iter()
-                            .map(|creator| ZoteroCreator {
-                                creator_type: creator.creator_type.clone(),
-                                first_name: creator.first_name.clone(),
-                                last_name: creator.last_name.clone(),
-                                name: creator.name.clone(),
-                                field_mode: creator.field_mode,
-                            })
-                            .collect(),
-                        better_bibtex_keys: if self.better_bibtex {
-                            raw.better_bibtex_keys.clone()
-                        } else {
-                            Vec::new()
-                        },
+                found.items.iter().cloned().map(|mut item| {
+                    if !self.better_bibtex {
+                        item.better_bibtex_keys.clear();
                     }
+                    item
                 }),
                 &found.collections,
                 warnings,
@@ -1627,7 +1602,7 @@ fn text_error(error: fulltext::TextError) -> ZoteroError {
     }
 }
 
-fn needs_bbt(raw: &crate::zotero_local::live::ItemData) -> bool {
+fn needs_bbt(raw: &ZoteroItem) -> bool {
     raw.fields.get("citationKey").is_none_or(|key| key.trim().is_empty())
 }
 
@@ -1639,7 +1614,7 @@ struct LiveBbtState {
 }
 
 impl LiveBbtState {
-    fn item(&self, raw: &crate::zotero_local::live::ItemData) -> ZoteroItem {
+    fn item(&self, raw: &ZoteroItem) -> ZoteroItem {
         ZoteroItem {
             better_bibtex_keys: self
                 .scan
@@ -1649,7 +1624,7 @@ impl LiveBbtState {
                 .cloned()
                 .into_iter()
                 .collect(),
-            ..raw.into()
+            ..raw.clone()
         }
     }
 
@@ -2292,27 +2267,17 @@ mod tests {
     #[test]
     fn closed_reads_publish_better_bibtex_keys_and_say_when_they_are_unknown() {
         for (unknown, extra) in [(false, ""), (true, ""), (true, "Citation Key: Invented2026")] {
-            let item = closed::ClosedItem {
-                data: closed::RawItem {
-                    key: "SYNTH001".into(),
-                    item_type: "book".into(),
-                    fields: [
-                        ("title".into(), "Invented atlas".into()),
-                        ("extra".into(), extra.into()),
-                    ]
-                    .into(),
-                    better_bibtex_keys: vec!["Invented2026".into()],
-                    ..Default::default()
-                },
-                metadata: closed::SourceMetadata {
-                    item_id: 1,
-                    library_id: 1,
-                    version: 1,
-                    date_added: "2026-10-26 12:00:00".into(),
-                    date_modified: "2026-10-26 12:00:00".into(),
-                    stored_fields: Default::default(),
-                    stored_values: Default::default(),
-                },
+            let item = ZoteroItem {
+                key: "SYNTH001".into(),
+                item_type: "book".into(),
+                fields: [
+                    ("title".into(), "Invented atlas".into()),
+                    ("dateAdded".into(), "2026-10-26 12:00:00".into()),
+                    ("extra".into(), extra.into()),
+                ]
+                .into(),
+                better_bibtex_keys: vec!["Invented2026".into()],
+                ..Default::default()
             };
             let snapshot = closed::ClosedSnapshot {
                 schema_version: 131,
@@ -2757,23 +2722,16 @@ mod tests {
             group_id,
             name: String::new(),
             collections: Default::default(),
-            items: vec![closed::ClosedItem {
-                data: closed::RawItem {
-                    key: "SYNTH001".into(),
-                    item_type: "book".into(),
-                    fields: [("title".into(), title.into())].into(),
-                    better_bibtex_keys: vec![bbt.into()],
-                    ..Default::default()
-                },
-                metadata: closed::SourceMetadata {
-                    item_id: library_id,
-                    library_id,
-                    version: 1,
-                    date_added: "2026-10-26 12:00:00".into(),
-                    date_modified: "2026-10-26 12:00:00".into(),
-                    stored_fields: Default::default(),
-                    stored_values: Default::default(),
-                },
+            items: vec![ZoteroItem {
+                key: "SYNTH001".into(),
+                item_type: "book".into(),
+                fields: [
+                    ("title".into(), title.into()),
+                    ("dateAdded".into(), "2026-10-26 12:00:00".into()),
+                ]
+                .into(),
+                better_bibtex_keys: vec![bbt.into()],
+                ..Default::default()
             }],
         }
     }

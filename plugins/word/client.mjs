@@ -315,6 +315,14 @@ export function workKey({ reference, uri, csl }) {
   return csl ? JSON.stringify(csl) : null;
 }
 
+/** A citation's references as they are, with this place in the source for one of them. */
+export function located({ items }, index, locator) {
+  const { locator: value, label: term } = items[index];
+  return items.map((_, at) => ({ kept: at === index
+    ? { index: at, was: value ? { locator: { term, value } } : {}, now: locator ? { locator } : {} }
+    : { index: at, was: {}, now: {} } }));
+}
+
 function listCitations(fields) {
   return fields.filter(({ code }) => code.trimStart().replace(/^ADDIN /, "").startsWith("ZOTERO_ITEM CSL_CITATION "))
     .map((field) => {
@@ -330,9 +338,12 @@ function listCitations(fields) {
         csl: item?.itemData && typeof item.itemData === "object" && !Array.isArray(item.itemData) ? item.itemData : undefined,
         locator: ["string", "number"].includes(typeof item?.locator) ? item.locator : "",
         label: typeof item?.label === "string" ? item.label.trim().replaceAll(" ", "-") : "page",
+        prefix: typeof item?.prefix === "string" ? item.prefix : "",
+        suffix: typeof item?.suffix === "string" ? item.suffix : "",
+        suppressAuthor: item?.["suppress-author"] === true,
         missing: !item?.itemData || typeof item.itemData !== "object" || Array.isArray(item.itemData),
       }));
-      return { ...field, items, damaged };
+      return { ...field, items, damaged, unsorted: data?.properties?.unsorted === true };
     });
 }
 
@@ -455,38 +466,6 @@ function follow(answer, before, moved) {
   }) };
 }
 
-// Compose revisions against the engine's proposed writes, then check and
-// write the whole result once. A refused reference leaves every page as it was.
-async function revise(doc, snapshot, ibis, style, id, revisions) {
-  if (!revisions.length) return { written: 0, kept: [], changed: [] };
-  const app = doc.app ?? "word";
-  const edits = new Map();
-  let draft = snapshot;
-  let answer;
-  for (const revision of revisions) {
-    const { index, item } = revision;
-    // The pane names the locator whole; the command line gives a page.
-    const locator = "locator" in revision ? revision.locator : page(revision.page);
-    answer = await ask(ibis, request(app, draft, style, {
-      [id]: { revise: { index, item: item ? { by: "id", value: item } : null, locator } },
-    }));
-    const changed = new Map(answer.edits.map((edit) => [edit.id, edit]));
-    draft = {
-      prefs: answer.prefs,
-      fields: draft.fields.map((field) => {
-        const edit = changed.get(field.id);
-        if (!edit) return field;
-        const previous = edits.get(field.id);
-        const formatted = edit.code_only && previous ? previous : edit;
-        edits.set(field.id, { ...formatted, code: edit.code, expect: previous?.expect ?? edit.expect });
-        return { ...field, code: edit.code, text: edit.code_only ? field.text : editText(edit) };
-      }),
-    };
-  }
-  const writes = snapshot.fields.flatMap(({ id }) => edits.has(id) ? [edits.get(id)] : []);
-  return store(doc, snapshot, { ...answer, edits: writes, own: id });
-}
-
 /**
  * Run one command: `refresh`, `insert` (a citation at the selection, in a new
  * footnote for a note style), `bibliography` (at the selection) or `edit`
@@ -565,7 +544,11 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
     set = { [values.field]: { citation: cite(values) } };
     own = values.field;
   } else if (command === "revise") {
-    return revise(doc, snapshot, ibis, style, values.field, values.revisions ?? [values]);
+    const { damaged, unsorted } = values.original;
+    // Nothing of a damaged citation is left to keep, so its references are all new.
+    set = { [values.field]: damaged ? { citation: values.references.map((reference) => reference.cite) }
+      : { correct: { cites: values.references, unsorted } } };
+    own = values.field;
   } else if (command === "keep" || command === "restore") {
     set = { [values.field]: command };
     if (command === "restore") own = values.field;
@@ -640,7 +623,9 @@ function prefAttribute(element, name) {
 
 /** A document's rendering options. Absent preferences are off. */
 export function documentOptions({ prefs }) {
-  const body = prefs?.match(PREFS_ELEMENT)?.[2] ?? "";
+  // A new document abbreviates journals where its style does, as in Zotero.
+  if (!prefs) return { includeUrl: false, journalAbbreviations: true, delayUpdates: false };
+  const body = prefs.match(PREFS_ELEMENT)?.[2] ?? "";
   const values = new Map([...body.matchAll(PREF_ELEMENTS)].map(([element]) => [
     prefAttribute(element, "name"), prefAttribute(element, "value"),
   ]));

@@ -1002,11 +1002,11 @@ mod tests {
         // `$platform` chooses a variant in the message it refers to.
         assert_eq!(
             say(Language::English, "general-login-needs-approval", &args),
-            "macOS is waiting for your approval. Turn on \u{2068}Ibis\u{2069} in Settings > Apps > Startup."
+            "macOS is waiting for your approval. Turn on \u{2068}Ibis\u{2069} in Settings › Apps › Startup."
         );
         assert_eq!(
             text_in(Language::English, "general-login-needs-approval", None, &args).as_deref(),
-            Some("macOS is waiting for your approval. Turn on Ibis in Settings > Apps > Startup.")
+            Some("macOS is waiting for your approval. Turn on Ibis in Settings › Apps › Startup.")
         );
         assert_eq!(
             count_in(Language::English, "picker-result-count", 3)

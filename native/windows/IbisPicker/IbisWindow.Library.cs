@@ -55,7 +55,7 @@ public sealed partial class IbisWindow
             if (overview is not { RowsChanged: true })
                 return;
             while (busy) await Task.Delay((int)wait, closing.Token);
-            await RunAsync(current => ReadLibraryBrowseAsync(current));
+            await RunAsync(current => ReadLibraryBrowseAsync(current), reading: true);
         }
         catch (Exception error) when (PickerWindow.IsEngineError(error) || error is PickerRequestException)
         {

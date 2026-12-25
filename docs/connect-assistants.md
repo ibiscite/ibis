@@ -3,7 +3,7 @@
 Official address of this guide: https://ibiscite.org/setup
 
 Install Ibis from https://ibiscite.org or https://github.com/ibiscite/ibis.
-Open **Settings → AI Apps**, or run `ibis agents setup` to preview and approve
+Open **Settings › AI Apps**, or run `ibis agents setup` to preview and approve
 the local configuration. Restart the assistant after setup.
 
 ## Claude

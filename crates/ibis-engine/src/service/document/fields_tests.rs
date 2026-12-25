@@ -356,7 +356,6 @@ fn writer_renders_both_options_in_the_same_refresh() {
         panic!("Writer could not format the document");
     };
     assert!(bibliography(&on).contains("https://example.org/clouds"));
-    assert!(bibliography(&on).contains("J Imag Weather"));
     apply(&mut request, &on);
     let again = answer(&engine, &request);
     assert_eq!(again.prefs, on.prefs);
@@ -391,32 +390,42 @@ fn document_preferences_include_urls_of_paginated_articles() {
     assert_eq!(bibliography(&answer(&bare, &request)), bibliography(&off));
 }
 
+/// As Zotero prints them: only a style that abbreviates journals does, with
+/// MEDLINE's abbreviation when the document asks for it, else the item's own.
 #[test]
-fn document_preferences_use_item_journal_abbreviations() {
-    let (engine, _folder) = open(Some(JOURNALS));
-    let mut request = journal_document();
-    let off = answer(&engine, &request);
-    assert!(bibliography(&off).contains("Journal of Imaginary Weather"));
-    assert!(!bibliography(&off).contains("J Imag Weather"));
-
-    apply(&mut request, &off);
-    request.prefs = Some(off.prefs.replace(
-        r#"name="automaticJournalAbbreviations" value="false""#,
-        r#"name="automaticJournalAbbreviations" value="true""#,
-    ));
-    // A Zotero field can carry the abbreviation under its legacy CSL alias.
-    request.fields[0].code = request.fields[0]
-        .code
-        .replace("container-title-short", "journalAbbreviation");
-    let (bare, _bare_folder) = open(None);
-    let on = answer(&bare, &request);
-    assert_eq!(on.prefs, request.prefs.clone().unwrap());
-    assert!(bibliography(&on).contains("J Imag Weather"));
-    assert!(!bibliography(&on).contains("Journal of Imaginary Weather"));
-    assert!(bibliography(&on).contains("Imaginary Tides"));
-    apply(&mut request, &on);
-    request.prefs = Some(off.prefs.clone());
-    assert_eq!(bibliography(&answer(&bare, &request)), bibliography(&off));
+fn journals_are_abbreviated_only_by_a_style_that_does() {
+    let trial = "@article{vale, author = {Vale, Avery}, title = {Tides}, journal = {The New England Journal of Medicine}, SHORTyear = {2024}, volume = {3}, pages = {1--9}}\n";
+    let own = trial.replace("SHORT", "shortjournal = {NEJM}, ");
+    let none = trial.replace("SHORT", "");
+    let full = "New England Journal of Medicine";
+    for (library, style, medline, name) in [
+        (&own, "apa", true, full),
+        (&own, "apa", false, full),
+        (&own, "vancouver", true, "N Engl J Med"),
+        (&own, "vancouver", false, "NEJM"),
+        (&none, "vancouver", true, "N Engl J Med"),
+        (&none, "vancouver", false, full),
+    ] {
+        let (engine, _folder) = open(Some(library));
+        let mut request = journal_document();
+        request.style = Some(style.into());
+        request.fields[0].set = Some(FieldSet::Citation(vec![cite("vale", None)]));
+        let first = answer(&engine, &request);
+        let on = r#"name="automaticJournalAbbreviations" value="true""#;
+        assert!(first.prefs.contains(on), "a new document has them, as in Zotero");
+        apply(&mut request, &first);
+        request.prefs = Some(first.prefs.replace(on, &on.replace("true", &medline.to_string())));
+        let second = answer(&engine, &request);
+        apply(&mut request, &second);
+        let shown = &request.fields.iter().find(|field| field.id == "bib").unwrap().text;
+        assert!(shown.contains(name), "{style} {medline}: {shown}");
+        assert!(
+            [full, "N Engl J Med", "NEJM"]
+                .iter()
+                .all(|other| *other == name || !shown.contains(other)),
+            "{shown}"
+        );
+    }
 }
 
 #[test]
@@ -1135,6 +1144,21 @@ fn a_source_citation_follows_the_active_library_link_without_changing_its_identi
     assert!(named.contains("Revised Lanterns"), "{named}");
 }
 
+/// The first reference on this page, and the rest of the citation as it is.
+fn on_page(page: &str) -> FieldSet {
+    FieldSet::Correct {
+        cites: vec![CorrectedCite::Kept {
+            index: 0,
+            was: PickerDetails::default(),
+            now: PickerDetails {
+                locator: cite("draft", Some(page)).locator,
+                ..PickerDetails::default()
+            },
+        }],
+        unsorted: false,
+    }
+}
+
 #[test]
 fn word_docs_return_preserves_citation_identity_and_revised_locator() {
     let (engine, _folder) = open(None);
@@ -1145,14 +1169,7 @@ fn word_docs_return_preserves_citation_identity_and_revised_locator() {
         let docs = answer(&engine, &request);
         apply(&mut request, &docs);
         assert!(answer(&engine, &request).edits.is_empty());
-        request.fields[1].set = Some(FieldSet::Revise {
-            index: 0,
-            item: None,
-            locator: Some(Locator {
-                term: LocatorTerm::Page,
-                value: "41".into(),
-            }),
-        });
+        request.fields[1].set = Some(on_page("41"));
         let revised = answer(&engine, &request);
         apply(&mut request, &revised);
         request.app = FieldsApp::Word;
@@ -1300,11 +1317,7 @@ fn changing_a_locator_keeps_manual_words_until_explicit_restore() {
     let (engine, _folder) = open(None);
     let mut request = word_fixture("apa");
     request.fields[0].text = "By hand".into();
-    request.fields[0].set = Some(FieldSet::Revise {
-        index: 0,
-        item: None,
-        locator: cite("draft", Some("17")).locator,
-    });
+    request.fields[0].set = Some(on_page("17"));
     let changed = answer(&engine, &request);
     assert!(changed.edits[0].code_only);
     apply(&mut request, &changed);
@@ -1312,6 +1325,66 @@ fn changing_a_locator_keeps_manual_words_until_explicit_restore() {
     request.fields[0].set = Some(FieldSet::Restore);
     let restored = answer(&engine, &request);
     assert!(restored.edits[0].text.contains("17"));
+}
+
+#[test]
+fn a_citation_changes_as_a_whole_and_keeps_a_work_no_library_has() {
+    let (writer, _folder) = open(Some(LIBRARY));
+    let mut request: FieldsRequest = serde_json::from_value(json!({
+        "app":"word", "style":"apa",
+        "fields":[{"id":"one","set":{"citation":[cite("vale2024",Some("7")), cite("fen2023",None)]}}]
+    }))
+    .unwrap();
+    let first = answer(&writer, &request);
+    apply(&mut request, &first);
+    let was = code_json(&request.fields[0].code)["citationItems"].clone();
+
+    // The other library has Fen, and never had Vale.
+    let (engine, _folder) = open(Some(
+        &LIBRARY
+            .replace("vale2024", "gone2024")
+            .replace("Lanterns of the North", "Other"),
+    ));
+    let mut correct = |cites: Value| {
+        request.fields[0].set =
+            Some(serde_json::from_value(json!({"correct":{"cites":cites,"unsorted":false}})).unwrap());
+        engine.document_fields(&request, &Cancellation::default())
+    };
+    let items = |result: Result<FieldsResult, EngineError>| {
+        let Ok(FieldsResult::Refreshed(answer)) = result else {
+            panic!("refused")
+        };
+        let edit = &answer.edits[0];
+        (code_json(&edit.code)["citationItems"].clone(), edit.text.clone())
+    };
+    let page = json!({"locator":{"term":"page","value":"7"}});
+
+    // Words around one, and the other left alone, word for word.
+    let details =
+        json!({"locator":{"term":"chapter","value":"3"},"prefix":"see","suffix":"in short","form":"year-only"});
+    let (now, text) = items(correct(
+        json!([{"kept":{"index":0,"was":page,"now":details}},{"kept":{"index":1,"was":{},"now":{}}}]),
+    ));
+    assert_eq!((&now[0]["itemData"], &now[1]), (&was[0]["itemData"], &was[1]));
+    assert_eq!(
+        (&now[0]["prefix"], &now[0]["label"], &now[0]["suppress-author"]),
+        (&json!("see"), &json!("chapter"), &json!(true))
+    );
+    assert!(text.contains("see 2024") && text.contains("in short"), "{text}");
+
+    // Its page goes, the other one goes, and a work from this library comes in.
+    let fen = json!({"cite":{"item":{"by":"key","value":"fen2023"},"locator":{"term":"page","value":"2"}}});
+    let (now, _) = items(correct(json!([{"kept":{"index":0,"was":page,"now":{}}},fen])));
+    assert_eq!((now.as_array().unwrap().len(), now[0].get("locator")), (2, None));
+    assert_eq!(
+        (&now[0]["itemData"], &now[1]["locator"]),
+        (&was[0]["itemData"], &json!("2"))
+    );
+
+    // Nothing left, and a place that is not there.
+    for wrong in [json!([]), json!([{"kept":{"index":2,"was":{},"now":{}}}])] {
+        assert!(correct(wrong.clone()).is_err(), "{wrong}");
+    }
 }
 
 #[test]
@@ -1479,11 +1552,7 @@ fn damaged_citations_are_repaired_one_at_a_time_and_the_last_one_settles_the_doc
         FieldsRefusal::UnreadableField(named[0].clone())
     );
     // Repairing the second leaves the first, and everything else, alone.
-    request.fields[1].set = Some(FieldSet::Revise {
-        index: 0,
-        item: Some(cite("fen2023", None).item),
-        locator: None,
-    });
+    request.fields[1].set = Some(FieldSet::Citation(vec![cite("fen2023", None)]));
     let one = answer(&engine, &request);
     assert_eq!(one.damaged, named[..1]);
     assert_eq!(one.edits.iter().map(|edit| &edit.id).collect::<Vec<_>>(), [&named[1]]);
@@ -1515,6 +1584,24 @@ fn a_new_citation_is_no_repair_of_a_damaged_one() {
             "two works would both be [1]"
         );
     }
+}
+
+#[test]
+fn a_field_that_never_got_its_citation_stops_nothing() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request = numbered(&engine, &["vale2024", "fen2023"]);
+    let whole = answer(&engine, &request);
+    let mut left = field("left", 0, None);
+    left.code = " ADDIN ZOTERO_ITEM CSL_CITATION {} ".into();
+    left.text = "0/0/00 0:00:00 AM".into(); // What Word for Mac puts in it.
+    request.fields.insert(1, left);
+    assert_eq!(answer(&engine, &request).edits, whole.edits);
+    let mut new = field("new", 0, Some(FieldSet::Citation(vec![cite("fen2023", None)])));
+    new.code.clone_from(&request.fields[1].code);
+    request.fields.insert(2, new);
+    let cited = answer(&engine, &request);
+    assert!(cited.edits.iter().any(|edit| edit.id == "new"));
+    assert!(cited.edits.iter().all(|edit| edit.id != "left"));
 }
 
 #[test]
@@ -1579,7 +1666,7 @@ fn word_manual_text_survives_revision_until_explicit_restore() {
     request.fields[0].text = "As Quill observed".into();
     assert_eq!(request.fields[0].review().actions, [FieldSet::Keep, FieldSet::Restore]);
     for set in [
-        json!({"revise":{"index":0,"locator":{"term":"page","value":"32"}}}),
+        json!({"correct":{"cites":[{"kept":{"index":0,"was":{},"now":{"locator":{"term":"page","value":"32"}}}}]}}),
         json!("keep"),
         json!("restore"),
     ] {

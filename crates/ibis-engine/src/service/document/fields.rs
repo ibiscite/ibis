@@ -100,10 +100,9 @@ impl FieldsRequest {
     pub fn needs_library(&self) -> bool {
         self.current_library
             || self.fields.iter().any(|field| {
-                matches!(
-                    field.set,
-                    Some(FieldSet::Citation(_) | FieldSet::Revise { item: Some(_), .. })
-                )
+                matches!(field.set, Some(FieldSet::Citation(_)))
+                    || matches!(&field.set, Some(FieldSet::Correct { cites, .. })
+                    if cites.iter().any(|cite| matches!(cite, CorrectedCite::Cite(_))))
             })
     }
 }
@@ -149,12 +148,6 @@ pub enum FieldSet {
     /// Entry URI to replacement text. Empty text omits, null restores.
     /// An empty map requests the editable list without writing anything.
     EditBibliography(BTreeMap<String, Option<String>>),
-    /// Rewrite one reference in an existing citation. A null locator removes it.
-    Revise {
-        index: usize,
-        item: Option<ItemSelector>,
-        locator: Option<Locator>,
-    },
     /// Make an existing citation cite these. Each reference it has can be
     /// named once, and there must be one.
     Correct {
@@ -183,6 +176,8 @@ pub enum CorrectedCite {
         now: PickerDetails,
     },
     New(PickerWordReference),
+    /// A work from the library, added or in the place of another one.
+    Cite(FieldCite),
 }
 
 /// A document to look over: its preferences as stored, and its citations.
@@ -253,12 +248,11 @@ fn bibliography_kept(json: &Value, text: &str) -> Option<KeptReason> {
 impl Field {
     fn sets_locator(&self) -> bool {
         match &self.set {
-            Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_) | FieldSet::Revise { locator: Some(_), .. }) => {
-                true
-            }
+            Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_)) => true,
             Some(FieldSet::Correct { cites, .. }) => cites.iter().any(|cite| match cite {
                 CorrectedCite::Kept { was, now, .. } => now.locator.is_some() && now.locator != was.locator,
                 CorrectedCite::New(new) => new.locator.is_some(),
+                CorrectedCite::Cite(cite) => cite.locator.is_some(),
             }),
             _ => false,
         }
@@ -273,15 +267,18 @@ impl Field {
         self.code.contains(CITATION) && self.review().issues.contains(&"missing")
     }
 
+    /// A new citation's field that stayed when Ibis was stopped before it wrote
+    /// the citation. It cites nothing, whatever Word shows in it, and is left alone.
+    fn never_written(&self) -> bool {
+        self.set.is_none() && matches!(Read::parse(&self.code), Some(Read::Citation { json, .. }) if json.is_empty())
+    }
+
     /// Whether what is asked of this field gives it a reference again. A new
     /// citation's field has nothing in it yet to repair.
     fn repaired(&self) -> bool {
         let new = matches!(Read::parse(&self.code), Some(Read::Citation { json, .. })
             if json.is_empty());
-        !new && matches!(
-            self.set,
-            Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_) | FieldSet::Revise { item: Some(_), .. })
-        ) && self.damaged()
+        !new && matches!(self.set, Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_))) && self.damaged()
     }
 
     fn review(&self) -> FieldReview {
@@ -534,8 +531,11 @@ impl Engine {
         }
         let damaged = request.damaged_beside_a_repair();
         let mut request = Cow::Borrowed(request);
-        if !damaged.is_empty() {
-            request.to_mut().fields.retain(|field| !damaged.contains(&field.id));
+        if !damaged.is_empty() || request.fields.iter().any(Field::never_written) {
+            request
+                .to_mut()
+                .fields
+                .retain(|field| !damaged.contains(&field.id) && !field.never_written());
         }
         match refresh(self, &request, options, !damaged.is_empty(), cancel, moved)? {
             Ok(mut answer) => {
@@ -1254,41 +1254,13 @@ fn revise(
             // Only Restore clears the protection on a manual result.
             new
         }
-        FieldSet::Revise { index, item, locator } => {
-            let entry = json
-                .get_mut("citationItems")
-                .and_then(Value::as_array_mut)
-                .and_then(|items| items.get_mut(*index))
-                .and_then(Value::as_object_mut)
-                .ok_or(Ok(error(ErrorCode::BadInput)))?;
-            let mut new = Vec::new();
-            if let Some(item) = item {
-                new = new_items(
-                    engine,
-                    &[FieldCite {
-                        item: item.clone(),
-                        record: None,
-                        locator: None,
-                        prefix: String::new(),
-                        suffix: String::new(),
-                        suppress_author: false,
-                    }],
-                )?;
-                entry.remove("uri");
-                if let Some(replacement) = new.first().and_then(|new| new.item.as_object()) {
-                    entry.extend(replacement.clone());
-                }
-            }
-            set_locator(entry, locator.as_ref());
-            new
-        }
         FieldSet::Correct { cites, unsorted } => {
             let bad = || Ok(error(ErrorCode::BadInput));
             let own = json.get_mut("citationItems").and_then(Value::as_array_mut);
             let own = own.ok_or_else(bad)?;
             let (mut items, mut new, mut places) = (Vec::with_capacity(cites.len()), Vec::new(), HashSet::new());
             for cite in cites {
-                match cite {
+                let added = match cite {
                     CorrectedCite::Kept { index, was, now } => {
                         if !places.insert(*index) {
                             return Err(bad());
@@ -1296,14 +1268,13 @@ fn revise(
                         let mut item = own.get(*index).cloned().ok_or_else(bad)?;
                         correct(item.as_object_mut().ok_or_else(bad)?, was, now);
                         items.push(item);
+                        continue;
                     }
-                    CorrectedCite::New(cite) => {
-                        for cite in resolved_items(std::slice::from_ref(cite))? {
-                            items.push(cite.item.clone());
-                            new.push(cite);
-                        }
-                    }
-                }
+                    CorrectedCite::New(cite) => resolved_items(std::slice::from_ref(cite))?,
+                    CorrectedCite::Cite(cite) => new_items(engine, std::slice::from_ref(cite))?,
+                };
+                items.extend(added.iter().map(|new| new.item.clone()));
+                new.extend(added);
             }
             if items.is_empty() {
                 return Err(bad());

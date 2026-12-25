@@ -70,12 +70,7 @@ pub struct Row {
 /// detail row without a button, it shows the row's state word from the
 /// settings result, dimmed, with a chevron. A press opens the row's target
 /// page where the shell has it, and its detail otherwise.
-pub const LINK_ROWS: [RowId; 4] = [
-    RowId::AiPermission,
-    RowId::OnlinePermission,
-    RowId::EditorPermission,
-    RowId::BackupFolder,
-];
+pub const LINK_ROWS: [RowId; 2] = [RowId::AiPermission, RowId::BackupFolder];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]

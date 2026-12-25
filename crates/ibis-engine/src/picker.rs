@@ -753,22 +753,7 @@ pub(crate) fn row(item: &SnapshotObject, language: Language, details: RowDetails
             short
         }
     };
-    let citation_key = record
-        .citation_key()
-        .ok()
-        .flatten()
-        .map(str::to_owned)
-        // A CSL-JSON record's own id, without the snapshot's prefix.
-        .or_else(|| {
-            Some(
-                record
-                    .id
-                    .key
-                    .strip_prefix("record:")
-                    .unwrap_or(&record.id.key)
-                    .to_owned(),
-            )
-        });
+    let citation_key = record.citation_key().ok().flatten().map(str::to_owned);
     let metadata = [
         citation_key.clone().filter(|_| details.citekey),
         details.doi.then(|| csl_text(csl, "DOI")).flatten(),
@@ -796,7 +781,11 @@ pub(crate) fn row(item: &SnapshotObject, language: Language, details: RowDetails
     let title = summary
         .title
         .filter(|title| !title.trim().is_empty())
-        .or_else(|| citation_key.clone().filter(|key| !key.is_empty()))
+        .or_else(|| citation_key.clone())
+        .or_else(|| {
+            let key = record.id.key.strip_prefix("record:").unwrap_or(&record.id.key);
+            (!key.is_empty()).then(|| key.to_owned())
+        })
         .unwrap_or_else(|| crate::catalogue::say(language, "picker-native-untitled", &[]));
     Some(PickerRow {
         id: record.id.clone(),
@@ -855,13 +844,16 @@ pub(crate) fn flag(
         (Some(command), Some(url))
     };
     let doi = ibis_core::identifier::record_doi(record);
-    let update = doi
+    let updates = doi
         .as_deref()
         .zip(status)
         .and_then(|(doi, status)| crate::online::status::updates(status, doi))
-        .unwrap_or_default()
+        .unwrap_or_default();
+    let reinstated = updates.iter().any(|u| !u.is_notice && u.kind == Reinstated);
+    let update = updates
         .into_iter()
         .filter(|update| !update.is_notice && update.kind != Reinstated)
+        .filter(|update| !reinstated || !matches!(update.kind, Retracted | Withdrawn | PartiallyRetracted))
         .min_by_key(|update| {
             [Retracted, Withdrawn, PartiallyRetracted, Concern, Corrected]
                 .iter()

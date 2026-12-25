@@ -278,6 +278,10 @@ pub(crate) fn record_form(request: HomeRecordRequest) -> RecordForm {
     form(Words(request.language), request.draft)
 }
 
+fn applies(item_type: &str, types: &[&str]) -> bool {
+    types.is_empty() || types.contains(&item_type) || item_type == "document"
+}
+
 pub(super) fn form(words: Words, draft: Option<RecordDraft>) -> RecordForm {
     let word = |id: &str| words.get(id);
     let RecordDraft {
@@ -298,12 +302,12 @@ pub(super) fn form(words: Words, draft: Option<RecordDraft>) -> RecordForm {
         .collect();
     let fields = FIELDS
         .iter()
-        .map(|&(id, label, control, applies)| {
+        .map(|&(id, label, control, kinds)| {
             let value = values
                 .iter()
                 .find(|v| v.id == id)
                 .map_or_else(String::new, |v| v.value.clone());
-            let visible = applies.is_empty() || applies.contains(&item_type.as_str()) || item_type == "document";
+            let visible = applies(&item_type, kinds);
             RecordField {
                 id: id.into(),
                 label: word(label),
@@ -388,6 +392,12 @@ pub(super) fn checked(form: &mut RecordForm, words: Words) -> Option<(Csl, Optio
     let mut key = None;
     for f in &mut form.fields {
         let id = f.id.as_str();
+        if !FIELDS
+            .iter()
+            .any(|&(field, _, _, kinds)| field == id && applies(&form.item_type, kinds))
+        {
+            continue;
+        }
         let v = f.value.trim();
         if id == "title" && v.is_empty() {
             f.problem = Some(words.get("record-empty-title"));

@@ -29,7 +29,7 @@ final class PickerOpeningTests: XCTestCase {
     }
 
     func testUpdateRelaunchStaysQuietOnce() throws {
-        let defaults = TestDefaults()
+        let defaults = MemoryPreferences()
         let now = Date()
         UpdateRelaunch.mark(defaults: defaults, build: "1", now: now, granted: true)
         let afterUpdate = UpdateRelaunch.consume(defaults: defaults, build: "2", now: now, granted: true) != nil
@@ -39,7 +39,7 @@ final class PickerOpeningTests: XCTestCase {
     }
 
     func testUpdateRelaunchComparesTheAccessibilityGrant() throws {
-        let defaults = TestDefaults()
+        let defaults = MemoryPreferences()
         let now = Date()
         XCTAssertNil(UpdateRelaunch.lastGrantCheck(defaults: defaults))
 
@@ -66,7 +66,7 @@ final class PickerOpeningTests: XCTestCase {
     }
 
     func testFailedOrExpiredUpdateDoesNotHidePicker() throws {
-        let defaults = TestDefaults()
+        let defaults = MemoryPreferences()
         let now = Date()
         UpdateRelaunch.mark(defaults: defaults, build: "1", now: now, granted: true)
         XCTAssertNil(UpdateRelaunch.consume(defaults: defaults, build: "1", now: now, granted: true))

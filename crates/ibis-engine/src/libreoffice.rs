@@ -124,7 +124,7 @@ pub fn register_if_available() -> Result<(), (ErrorCode, &'static str)> {
 
 /// Take out only the Ibis extension installed for the current user.
 pub fn take_out() -> Result<(), (ErrorCode, &'static str)> {
-    if installed().is_none() {
+    if installed().is_none() || program().is_none() {
         return Ok(());
     }
     may_change_writer()?;

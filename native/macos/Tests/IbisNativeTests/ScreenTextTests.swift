@@ -36,7 +36,7 @@ final class ScreenTextTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: TestDefaults())
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
         panel.pinned = ("com.example.writer", "Writer", NSScreen.main)
         panel.summon()
         defer { panel.dismiss() }

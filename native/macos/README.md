@@ -103,7 +103,7 @@ Choose **Check Citations** in the picker or menu bar to check clipboard text.
 The picker shows each citation with its status. Fix the mismatches Ibis can
 resolve, add verified online matches, and choose **Copy Corrected Text**.
 
-**Settings › AI Apps › Added by AI** shows additions waiting for optional
+**Added by AI** in the Ibis window shows additions waiting for optional
 review. Keep or Remove items individually, or choose Keep All. Each addition
 is citable as soon as it’s saved. The menu bar shows the review count, and an
 addition receipt offers Undo.

@@ -236,21 +236,7 @@ pub(crate) fn read(
                 ],
             )
         }
-        Target::OnlineGrant {} => permission(
-            "settings-online-actions",
-            "settings-permission-online-line",
-            saved.preferences.online_actions,
-            "online_actions",
-            SettingsPageId::Libraries,
-        ),
         Target::OnlineServices {} => online_services(&saved),
-        Target::EditorGrant {} => permission(
-            "settings-editor-title",
-            "settings-permission-editor-line",
-            saved.editor_endpoint.on,
-            "editor_endpoint",
-            SettingsPageId::Editors,
-        ),
         Target::ClearHistory {} => Page::new(
             "settings-clear-history",
             vec![
@@ -379,27 +365,6 @@ fn online_services(saved: &SettingsResult) -> Page {
         rows,
     });
     page
-}
-
-fn permission(title: &str, help: &str, enabled: bool, key: &str, page: SettingsPageId) -> Page {
-    Page::new(
-        title,
-        vec![
-            Row::new(key, crate::catalogue::say(None, title, &[]))
-                .help(crate::catalogue::say(None, help, &[]))
-                .key(key)
-                .value(crate::catalogue::say(
-                    None,
-                    if enabled {
-                        "settings-permission-on"
-                    } else {
-                        "settings-permission-off"
-                    },
-                    &[],
-                ))
-                .button("settings-permission-review", Effect::Page { page }),
-        ],
-    )
 }
 
 fn install_page() -> Result<Page, EngineError> {
@@ -534,7 +499,7 @@ fn library(saved: &SettingsResult, better_bibtex: &BetterBibtex, allowed: impl F
         } else {
             adding
                 .help(crate::catalogue::say(None, "zotero-asks", &[]))
-                .button("settings-zotero-ask", change(Change::AskZotero {}))
+                .button("ai-add-zotero-authorize", change(Change::AskZotero {}))
         });
         rows.push(
             Row::new("profile", crate::catalogue::say(None, "settings-zotero-profile", &[]))

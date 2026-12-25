@@ -13,7 +13,7 @@ final class PermissionHelper {
     private let requestAccess: () -> Void
     private(set) var isShowing = false
 
-    init(defaults: PreferenceStore = UserDefaults.standard,
+    init(defaults: PreferenceStore = OwnPreferences.store,
          granted: @escaping () -> Bool = { ibis_native_paste_granted() },
          requestAccess: @escaping () -> Void = { ibis_native_request_paste_access() }) {
         self.defaults = defaults

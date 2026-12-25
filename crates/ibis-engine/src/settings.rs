@@ -449,7 +449,7 @@ macro_rules! portable {
             /// Custom picker keys per command and system; defaults stay unwritten.
             #[serde(skip_serializing_if = "BTreeMap::is_empty")]
             pub keys: BTreeMap<ibis_core::contract::picker::PickerActionId, Shortcuts>,
-            /// Optional provider to refresh. Removing it leaves the Ibis library intact.
+            /// The library to read, when one is chosen.
             #[serde(skip_serializing_if = "Option::is_none")]
             pub library: Option<LibrarySetting>,
             /// The default output: an id from the engine's `outputs` list, written

@@ -14,7 +14,8 @@ final class AppUpdates {
     }
 
     #if canImport(Sparkle)
-    private lazy var updater = NightlyUpdater.make(staged: StagedUpdate(canRestart: { [weak self] in
+    /// Sparkle writes to the preferences by itself, and a test profile shares them with the person's Ibis.
+    private lazy var updater = OwnPreferences.forTests ? nil : NightlyUpdater.make(staged: StagedUpdate(canRestart: { [weak self] in
         guard let (panel, store) = self?.picker() else { return false }
         return !panel.pickerIsOpen && store.canRestartForUpdate
     }, isIdle: { [weak self] in self?.isIdle() == true }))
@@ -75,7 +76,7 @@ final class StagedUpdate {
     /// `canRestart` says no citation is in progress; `isIdle` adds that nobody
     /// is working in Ibis at all.
     init(canRestart: @escaping () -> Bool, isIdle: @escaping () -> Bool,
-         defaults: PreferenceStore = UserDefaults.standard, interval: TimeInterval = 60) {
+         defaults: PreferenceStore = OwnPreferences.store, interval: TimeInterval = 60) {
         restartAllowed = canRestart
         self.isIdle = isIdle
         self.defaults = defaults
@@ -147,7 +148,7 @@ final class StagedUpdate {
         defaults.set(["domain": error.domain, "code": error.code, "date": now], forKey: Self.failureKey)
     }
 
-    static func lastFailure(defaults: PreferenceStore = UserDefaults.standard) -> Failure? {
+    static func lastFailure(defaults: PreferenceStore = OwnPreferences.store) -> Failure? {
         guard let record = defaults.dictionary(forKey: failureKey), let domain = record["domain"] as? String,
               let code = record["code"] as? Int, let date = record["date"] as? Date else { return nil }
         return Failure(domain: domain, code: code, date: date)

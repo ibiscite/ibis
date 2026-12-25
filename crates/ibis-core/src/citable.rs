@@ -483,12 +483,12 @@ fn points_to_device_with(value: &str, is_private_path: fn(&str) -> bool) -> bool
     let Some(value) = text::decode_for_privacy(value) else {
         return true;
     };
-    let path = |word: &str| {
+    let path = |word: &str, next: Option<&str>, continued| {
         let bytes = word.as_bytes();
-        (word.starts_with('/') || word.starts_with("~/")) && word.len() > 2
+        (word.starts_with('/') && !slashed(word, next, continued) || word.starts_with("~/")) && word.len() > 2
             || is_private_path(word)
             || word.starts_with("\\\\")
-            || (bytes.len() > 3 && bytes[0].is_ascii_alphabetic() && matches!(&bytes[1..3], b":\\" | b":/"))
+            || (bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && matches!(&bytes[1..3], b":\\" | b":/"))
             || word
                 .get(..6)
                 .is_some_and(|prefix| prefix.eq_ignore_ascii_case("file:/"))
@@ -511,37 +511,97 @@ fn points_to_device_with(value: &str, is_private_path: fn(&str) -> bool) -> bool
                     '\u{2010}'..='\u{2015}' | '\u{2e3a}' | '\u{2e3b}' | '\u{fe58}' | '\u{fe63}' | '\u{ff0d}'
                 ))
     };
-    let nested = |word: &str| {
-        path(word)
+    let nested = |word: &str, next: Option<&str>, continued| {
+        path(word, next, continued)
             && word.strip_prefix('/').is_none_or(|rest| {
                 let mut segments = rest.split('/').filter(|segment| !segment.is_empty());
                 segments
                     .next()
-                    .is_some_and(|first| first.len() > 1 && first.chars().any(char::is_alphabetic))
-                    && segments.next().is_some()
+                    .is_some_and(|first| first.chars().any(char::is_alphabetic))
+                    && (continued || segments.next().is_some() || word.ends_with('/') && next.is_some())
             })
     };
-    value.split_whitespace().any(|word| {
+    // A space can belong to a folder or file name, as in /r/My Papers/notes.
+    let mut following_path = false;
+    let mut following_word = None;
+    value.split_whitespace().rev().any(|word| {
+        let continued = following_path;
         let word = word.trim_matches(|c: char| "()[]{},.\"'".contains(c));
+        let next = following_word.replace(word);
+        if let Some((before, _)) = word.split_once('/') {
+            following_path = !before.is_empty() && !before.ends_with('<');
+        } else if document(word) {
+            following_path = true;
+        }
         let url = word.contains("://")
             || word.split_once(':').is_some_and(|(scheme, rest)| {
                 !rest.is_empty() && ["http", "https", "ftp"].iter().any(|s| scheme.eq_ignore_ascii_case(s))
             });
-        path(word)
+        path(word, next, continued)
             || word.char_indices().any(|(index, c)| {
                 let rest = &word[index + c.len_utf8()..];
+                // Escaped tags remain literal text in this projection.
+                // Reuse the markup grammar to distinguish them from paths
+                // in angle brackets; attributes are still checked below.
+                if c == '<' && crate::model::markup_tag(&word[index..]).is_some_and(|(_, tail)| tail.starts_with('>')) {
+                    return false;
+                }
                 // A scheme separator is not the beginning of a device path.
                 matches!(c, '=' | ':' | '\"' | '\'' | '(' | '[' | '{' | ',' | ';' | '<' | '>')
                     && !(c == ':' && rest.starts_with("//"))
-                    // Escaped tags remain literal text in this projection.
-                    // Reuse the markup grammar to distinguish them from paths
-                    // in angle brackets; attributes are still checked below.
-                    && !(c == '<'
-                        && crate::model::markup_tag(&word[index..]).is_some_and(|(_, tail)| tail.starts_with('>')))
-                    && path(rest)
-                    || !url && opens(word[..index].chars().next_back(), c) && nested(rest)
+                    && path(rest, next, continued)
+                    // The second sound in /ba/–/pa/ ends the pair.
+                    || !url
+                        && opens(word[..index].chars().next_back(), c)
+                        && nested(rest, next.filter(|_| !word[..index].ends_with('/')), continued)
             })
             || (url && PublicUrl::new(word.trim_matches(['<', '>'])).is_none())
+    })
+}
+
+/// Allow a lone folder, a Reddit name or a sound between slashes.
+fn slashed(word: &str, next: Option<&str>, continued: bool) -> bool {
+    let Some((first, rest)) = word.strip_prefix('/').and_then(|rest| rest.split_once('/')) else {
+        return false;
+    };
+    if first.is_empty() || continued {
+        return false;
+    }
+    if next.is_none() {
+        if rest.is_empty() {
+            return true;
+        }
+        if matches!(first, "r" | "u") && rest.starts_with(|c: char| c.is_ascii_alphanumeric()) {
+            return rest
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'));
+        }
+    }
+    let sound = |s: &str| !s.is_empty() && s.chars().count() <= 2 && s.chars().all(char::is_alphabetic);
+    if rest.is_empty() {
+        return (sound(first)
+            || first
+                .strip_prefix('-')
+                .is_some_and(|s| !s.is_empty() && s.chars().all(char::is_alphabetic)))
+            && next.is_some_and(|s| {
+                // Only a file name has a dot inside it.
+                s.starts_with('/') || !s.contains(['/', '\\', '.'])
+            });
+    }
+    sound(first)
+        && (matches!(rest, "-initial" | "-retraction")
+            || rest
+                .strip_prefix("-/")
+                .or_else(|| rest.strip_prefix("–/"))
+                .and_then(|s| s.strip_suffix('/'))
+                .is_some_and(sound))
+}
+
+fn document(word: &str) -> bool {
+    word.rsplit_once('.').is_some_and(|(_, suffix)| {
+        DOCUMENT_SUFFIXES
+            .iter()
+            .any(|document| document.eq_ignore_ascii_case(suffix))
     })
 }
 
@@ -812,6 +872,65 @@ mod tests {
     fn citable(fields: Value) -> Value {
         let Value::Object(fields) = fields else { unreachable!() };
         serde_json::to_value(CitableFields::new(fields)).unwrap()
+    }
+
+    #[test]
+    fn a_sound_between_slashes_is_no_device_path() {
+        for title in [
+            "The perception of /r/ and /l/ by listeners",
+            "Voicing of [/t/], \"/d/\" and /ph/-initial words",
+            "A /ba/-/da/ and a /ba/–/pa/ continuum",
+            "Learning /-ing/ and /s/-retraction, (/ʃ/, /θ/)",
+            "Writing every day on /r/WriteStreakEN",
+            "<span class=\"nocase\">Climate</span> in <span class=\"nocase\">Japan</span> and/or <i>Germany</i>",
+            "Sounds /r/ in <i>Germany</i>",
+            "The /ph/ sound in speech",
+            "English /r/ production by learners in U.S. schools",
+            "/u/invented",
+            "/home/",
+        ] {
+            assert_eq!(citable(json!({"title": title})), json!({"title": title}));
+        }
+        for title in [
+            "/Users/-draft/notes",
+            "/home/ secret",
+            "/home/“invented”/draft",
+            "/tmp/\"draft\"/notes/",
+            "see:/tmp/]draft/notes",
+            "/home/\u{301}draft/notes",
+            "/Volumes/–資料/notes",
+            "/r/My Papers/notes",
+            "/r/invented/",
+            "/u/-draft",
+            "/r/ secret.pdf",
+            "/r/ private notes.pdf",
+            "%2Fr%2F%20private%20notes%2Epdf",
+            "/r/ private notes.pdf and /u/ Jane draft.docx",
+            "/r/ My Papers/notes",
+            "see—/u/invented/notes",
+            "see—/r/ private/notes",
+            "see /r/name and /u/-secret/data",
+            "see /r/ and /tmp/!draft/notes",
+            "%2Fhome%2F%20private%2Fnotes",
+            "/mnt/c/Users/Invented",
+            r"C:\ Invented\notes",
+            r"\\server\share\notes",
+            "file:///home/-draft/notes",
+            "/Users/invented/secret.pdf",
+            "/Users/invented",
+            "/Volumes/Invented Drive/thesis",
+            "/Invented Drive/thesis",
+            "/r/invented/secret",
+            "/r/secret.pdf",
+            "/c/Users/invented",
+            "/u/.ssh",
+            "/tmp/-/secret.pdf",
+            "/secret.pdf",
+            "see /home/invented/",
+            "~/invented",
+        ] {
+            assert_eq!(citable(json!({"title": title})), json!({}), "{title}");
+        }
     }
 
     #[test]

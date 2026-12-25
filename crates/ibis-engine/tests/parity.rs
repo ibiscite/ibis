@@ -215,7 +215,6 @@ fn named_non_copy(path: &str, before: &str, text: &str) -> bool {
         _ => match path.strip_prefix("native/macos/Sources/IbisNative/") {
             Some("App/ReviewState.swift") => &[
                 r"\(count) results below the stationary search field",
-                "Check Library in Cited",
                 "Differentiate Without Colour is off",
                 "Each tide rewrote the edge of the harbour.",
                 "Field Notes",

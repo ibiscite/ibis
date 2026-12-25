@@ -103,9 +103,9 @@ pub(super) fn read(beside: Beside<'_>, snapshot: &Snapshot, words: Words) -> Lis
     }
     let proposals = Proposals::beside(beside.settings);
     let waiting = proposals.to_review(words.0);
-    let total = waiting.len();
+    let mut elsewhere = 0;
     let mut at: BTreeMap<(&LibraryId, &str), &ItemRef> = BTreeMap::new();
-    if total > 0 {
+    if !waiting.is_empty() {
         for record in snapshot.objects().iter().filter_map(|row| row.object.as_record()) {
             let library = &record.id.library;
             at.insert((library, &record.id.key), &record.id);
@@ -118,18 +118,20 @@ pub(super) fn read(beside: Beside<'_>, snapshot: &Snapshot, words: Words) -> Lis
     let mut added = Vec::new();
     let mut verified = Vec::new();
     for one in &waiting {
-        let review = HomeLibraryReview {
-            id: one.proposal.clone(),
-            detail: one.detail.clone(),
+        let Some(&item) = at.get(&(&one.library, one.key.as_str())) else {
+            elsewhere += 1;
+            continue;
         };
-        if let Some(&item) = at.get(&(&one.library, one.key.as_str()))
-            && to_review.insert(item.clone(), review).is_none()
-        {
+        // A key can be used again. Show only the newest addition.
+        if let std::collections::btree_map::Entry::Vacant(row) = to_review.entry(item.clone()) {
+            row.insert(HomeLibraryReview {
+                id: one.proposal.clone(),
+                detail: one.detail.clone(),
+            });
             added.push(item.clone());
             verified.extend(one.verified.then(|| one.proposal.clone()));
         }
     }
-    let elsewhere = total - to_review.len();
     let mut ai = list(
         HomeLibraryListId::AddedByAi {},
         words.get("home-added-by-ai"),

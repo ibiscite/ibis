@@ -1680,3 +1680,30 @@ fn a_change_saved_as_cancel_arrives_is_reported_as_saved() {
     assert_eq!(state.status, "Canceled.");
     assert!(state.result.is_none());
 }
+
+#[test]
+fn document_reading_list_uses_the_citation_language() {
+    let mut fixture = Fixture::new();
+    fs::write(
+        &fixture.settings,
+        r#"{"online_actions":false,"citation_locale":"de-DE"}"#,
+    )
+    .unwrap();
+    fs::write(
+        &fixture.library,
+        "@book{atlas,author={Vale, Ana},title={Invented Atlas}}",
+    )
+    .unwrap();
+    let path = fixture.path("draft.md");
+    fs::write(&path, "[@atlas]").unwrap();
+    fixture.report(HomeWork::CheckDocument { path: path.clone() });
+    let destination = fixture.path("list.md");
+    fixture.report(HomeWork::ExportDocument {
+        path,
+        format: HomeExportFormat::ReadingListMarkdown,
+        style: Some("apa".into()),
+        destination: destination.clone(),
+    });
+    let list = fs::read_to_string(destination).unwrap();
+    assert!(list.contains("o.\u{a0}J."), "{list}");
+}

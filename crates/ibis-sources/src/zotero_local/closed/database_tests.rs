@@ -20,13 +20,13 @@ fn closed_reference_tags_and_collections_keep_library_and_parent() {
     );
     let snapshot = read_fixture(source.path()).unwrap();
     let personal = &snapshot.libraries[0];
-    assert_eq!(personal.items[0].data.tags, ["atlas", "maps"]);
-    assert_eq!(personal.items[0].data.collections, ["COL00100"]);
+    assert_eq!(personal.items[0].tags, ["atlas", "maps"]);
+    assert_eq!(personal.items[0].collections, ["COL00100"]);
     assert_eq!(personal.collections.len(), 2);
     assert_eq!(personal.collections["COL00100"].name, "Renamed maps");
     assert_eq!(personal.collections["COL00100"].parent.as_deref(), Some("COL00000"));
     let group = &snapshot.libraries[1];
-    assert_eq!(group.items[0].data.collections, ["COL00100"]);
+    assert_eq!(group.items[0].collections, ["COL00100"]);
     assert_eq!(group.collections["COL00100"].name, "Group maps");
 }
 
@@ -97,13 +97,9 @@ fn oversized_fields_and_excessive_creators_leave_other_items_readable() {
         edit(dir.path(), sql);
         let snapshot = read_fixture(dir.path()).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(snapshot.libraries[0].items.len(), 1);
-        assert_eq!(snapshot.libraries[0].items[0].data.key, "NORMAL01");
+        assert_eq!(snapshot.libraries[0].items[0].key, "NORMAL01");
         assert_eq!(
-            snapshot.libraries[0].items[0]
-                .data
-                .fields
-                .get("title")
-                .map(String::as_str),
+            snapshot.libraries[0].items[0].fields.get("title").map(String::as_str),
             Some("An unaffected synthetic book")
         );
         assert!(
@@ -163,11 +159,7 @@ fn numeric_fields_use_zoteros_javascript_number_strings() {
         );
         let snapshot = read_fixture(dir.path()).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(
-            snapshot.libraries[0].items[0]
-                .data
-                .fields
-                .get("title")
-                .map(String::as_str),
+            snapshot.libraries[0].items[0].fields.get("title").map(String::as_str),
             Some(expected)
         );
     }
@@ -202,18 +194,10 @@ fn fifty_thousand_realistic_articles_fit_the_closed_reader() {
     let snapshot = read_fixture(dir.path()).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(snapshot.libraries[0].items.len(), 50000);
     let last = &snapshot.libraries[0].items[49999];
-    assert_eq!(last.data.key, "S0050000");
-    assert_eq!(last.data.fields.len(), 12);
-    assert_eq!(last.data.fields.get("abstractNote").map(String::len), Some(1700));
-    assert_eq!(last.data.creators.len(), 3);
-    assert_eq!(
-        last.metadata
-            .stored_fields
-            .keys()
-            .map(String::as_str)
-            .collect::<Vec<_>>(),
-        vec!["date"]
-    );
+    assert_eq!(last.key, "S0050000");
+    assert_eq!(last.fields.len(), 13);
+    assert_eq!(last.fields.get("abstractNote").map(String::len), Some(1700));
+    assert_eq!(last.creators.len(), 3);
 }
 
 #[test]

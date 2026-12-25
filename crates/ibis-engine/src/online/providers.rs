@@ -52,6 +52,26 @@ pub(crate) fn search_works(
 
 pub(super) fn person(name: &str) -> Value {
     let name = name.trim();
+    if matches!(
+        name.split_whitespace()
+            .next_back()
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .as_str(),
+        "organization"
+            | "organisation"
+            | "collaboration"
+            | "consortium"
+            | "institute"
+            | "university"
+            | "foundation"
+            | "association"
+            | "group"
+            | "team"
+    ) {
+        return json!({"literal":name});
+    }
+
     if let Some((family, given)) = name.split_once(',') {
         json!({"family":family.trim(), "given":given.trim()})
     } else if let Some((given, family)) = name.rsplit_once(' ') {
@@ -69,6 +89,17 @@ pub(super) fn person(name: &str) -> Value {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn group_authors_keep_their_full_names() {
+        for name in [
+            "Vale Health Organization",
+            "Lantern Collaboration",
+            "Dune Research Consortium",
+        ] {
+            assert_eq!(super::person(name), serde_json::json!({"literal":name}));
+        }
+    }
+
     #[test]
     fn an_initial_run_into_the_family_name_joins_the_given_names() {
         assert_eq!(

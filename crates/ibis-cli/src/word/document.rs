@@ -245,7 +245,7 @@ pub(crate) enum Problem {
     /// An interrupted mutation may still have reached Word.
     ChangeUnconfirmed,
     /// Word stopped answering while Ibis had turned Track Changes off.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", test))]
     TrackingOff,
     /// A change stopped with only a part of it in the document.
     Halfway,
@@ -270,8 +270,8 @@ impl Problem {
     pub(crate) fn insertion(&self) -> WordInsertion {
         let reason = match self {
             Self::ChangeUnconfirmed | Self::Halfway => return WordInsertion::Unconfirmed {},
-            #[cfg(target_os = "macos")]
-            Self::TrackingOff => return WordInsertion::Unconfirmed {},
+            #[cfg(any(target_os = "macos", test))]
+            Self::TrackingOff => return WordInsertion::TrackingOff {},
             #[cfg(target_os = "macos")]
             Self::Automation => WordRefusal::Automation,
             #[cfg(target_os = "macos")]
@@ -311,9 +311,9 @@ impl Problem {
 
     /// Whether Track Changes may still be off, which a person has to know.
     fn tracking_off(&self) -> bool {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", test))]
         return matches!(self, Self::TrackingOff);
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", test)))]
         false
     }
 
@@ -327,7 +327,7 @@ impl Problem {
             Self::Switched => "Another document came to the front; nothing more was changed.".to_owned(),
             Self::Changed => "The document changed while Ibis worked. Try again.".to_owned(),
             Self::ChangeUnconfirmed => "Word didn’t confirm the change. Check the document before retrying.".to_owned(),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", test))]
             Self::TrackingOff => "Word stopped answering. Check the document: the change can be incomplete, and Track Changes can be off now.".to_owned(),
             Self::Halfway => ibis_engine::catalogue::text("word-pane-action-halfway", None, &[])
                 .unwrap_or_else(|| Self::Changed.sentence()),
@@ -368,7 +368,12 @@ pub(crate) trait Document {
     /// returns its id. A bibliography with a heading gets its own paragraph
     /// under it, unless one the person wrote is just above.
     fn placeholder(&mut self, insert: Insertion) -> Result<String, Problem>;
-    /// Removes the placeholder `id`, only while it is still empty.
+    /// What the app itself put in the last placeholder, where it says so.
+    fn shown(&self) -> Option<&str> {
+        None
+    }
+    /// Removes the placeholder `id`, only while it is still empty, and the
+    /// space Ibis put before it.
     fn remove(&mut self, id: &str, code: &str) -> Result<(), Problem>;
     /// Writes each edit into a field that still has the code and text it was
     /// read with, then the preference pieces, when given: Undo does not bring
@@ -691,6 +696,11 @@ fn run_steps(
         {
             return Err(Problem::Changed);
         }
+        // Words typed into the new field meanwhile are the person's.
+        let typed = |field: &DocField| field.id == id && document.shown().is_some_and(|shown| field.text != shown);
+        if next.fields.iter().any(typed) {
+            return Err(Problem::Changed);
+        }
         let answer = ask(&next, Some((&id, set)), false)?;
         store(document, &next, &answer, Some(&id))
     })();
@@ -773,8 +783,8 @@ fn store(
     let changed = if prefs.is_some() || !edits.is_empty() {
         match document.write(prefs.as_deref(), &edits) {
             Err(problem) if problem.tracking_off() => return Err(problem),
-            Err(_) if inserted.is_some() => return Err(Problem::ChangeUnconfirmed),
             Err(problem) if problem.refused() => return Err(problem),
+            Err(_) if inserted.is_some() => return Err(Problem::ChangeUnconfirmed),
             Err(problem) => return Err(stopped(document, snapshot, problem)),
             Ok(changed) => changed,
         }

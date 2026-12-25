@@ -226,6 +226,22 @@ mod tests {
     }
 
     #[test]
+    fn the_second_alias_owner_can_name_another_work() {
+        let dir = crate::test_support::scratch().unwrap();
+        let path = dir.path().join("project.bib");
+        std::fs::write(
+            &path,
+            "@book{first,ids={old},title={Invented Lantern}}\n@book{second,ids={old},title={Imagined Bridge}}\n",
+        )
+        .unwrap();
+        let cited = cited("old", "Invented Lantern");
+        let read = keys(&path, None);
+        let clash = read.named("old").find(|other| another_work(other, &cited));
+        assert_eq!(clash, read.record("second"));
+        assert!(clash.is_some());
+    }
+
+    #[test]
     fn a_reference_removed_between_two_tries_is_added_again() {
         let dir = crate::test_support::scratch().unwrap();
         let path = dir.path().join("project.bib");

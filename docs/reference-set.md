@@ -152,7 +152,7 @@ against it from their own library (Zotero, a `.bib`, EndNote, CSL-JSON):
   and cite from it, so nobody needs the same manager.
 - Keys are the shared names. A key minted by one co-author's project travels
   in the set; Ibis never renames a key and never infers a rename from matching
-  titles or identifiers (ROADMAP › C).
+  titles or identifiers.
 - Two co-authors who changed the same record produce a JSON merge conflict
   inside one record, or, if both versions survive a merge, `twice-in-set`.
 

@@ -64,7 +64,7 @@ final class DiagnosticsTests: XCTestCase {
 
     @MainActor
     func testTheUpdaterFactsComeFromWhatTheUpdaterRecorded() throws {
-        let defaults = TestDefaults()
+        let defaults = MemoryPreferences()
         XCTAssertEqual(UpdateFacts.current(staged: false, defaults: defaults),
                        UpdateFacts(lastFailure: nil, lastGrantCheck: nil, staged: false))
 

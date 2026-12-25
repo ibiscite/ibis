@@ -46,7 +46,7 @@ NixOS 26.05 desktop module, which supplies the session and its portals. Set
 With Home Manager, put either package in `home.packages`.
 
 Update with `nix flake update ibis` and rebuild. Ibis never updates itself
-when Nix installed it: **Settings › Updates** says so.
+when Nix installed it: **Settings › General › Updates** says so.
 
 ## What the package adds
 
