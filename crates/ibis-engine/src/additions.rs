@@ -304,6 +304,13 @@ impl Additions {
             })
             .map_err(|_| ErrorCode::SourceUnavailable)?;
         owed.written = refused.is_none();
+        if owed.written {
+            // This citation may rest on the entry that Undo would take out again.
+            let mut state = self.0.state.recover_lock();
+            if state.undo.take_if(|undo| undo.file == owed.path).is_some() {
+                state.publish();
+            }
+        }
         refused.map_or(Ok(owed), Err)
     }
 
@@ -360,6 +367,12 @@ impl Additions {
             self.0.want(&path);
         }
         Ok(None)
+    }
+
+    /// Whether Undo still stands: nothing was cited from the file since.
+    pub fn offers(&self, token: &Fingerprint) -> bool {
+        let state = self.0.state.recover_lock();
+        state.undo.as_ref().is_some_and(|undo| undo.token == *token)
     }
 
     pub fn undone(&self, token: &Fingerprint) {
@@ -600,8 +613,17 @@ impl Shared {
                 });
                 true
             });
-            if let Some(undo) = settled.undo {
+            // Another citation from this file may rest on the same entry.
+            if let Some(undo) = settled
+                .undo
+                .filter(|_| rows.iter().all(|row| row.delivery == rows[0].delivery))
+            {
                 let mut state = self.state.recover_lock();
+                // Under this lock: a citation that is written down later takes the offer away again.
+                let waiting = |row: &Row| row.file == file && row.trouble.is_none();
+                if self.rows.recover_lock().iter().any(waiting) {
+                    return;
+                }
                 state.undo = Some(project::undo_notice(
                     path.to_path_buf(),
                     rows[0].project.clone(),
