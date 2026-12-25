@@ -37,10 +37,12 @@ pub(super) fn plan(bib: &Path, text: &str) -> (String, Vec<RenamedFile>) {
     };
     let records = records(bib, text);
     let values = once_each(tools::field_values(&file, "file"));
-    let mut uses: BTreeMap<String, usize> = BTreeMap::new();
-    for value in values.values() {
-        for relative in file_tokens(value).into_iter().filter_map(|token| token.relative) {
-            *uses.entry(relative).or_default() += 1;
+    // By the file itself: another reference can name it by its full path.
+    let mut uses: BTreeMap<PathBuf, usize> = BTreeMap::new();
+    for (_, value) in tools::field_values(&file, "file") {
+        let named = file_tokens(value).into_iter().filter_map(|token| token.path);
+        for found in named.filter_map(|path| found(&base, &path)) {
+            *uses.entry(found).or_default() += 1;
         }
     }
     let mut claimed: BTreeSet<String> = BTreeSet::new();
@@ -49,10 +51,10 @@ pub(super) fn plan(bib: &Path, text: &str) -> (String, Vec<RenamedFile>) {
         let Some(record) = records.get(*key) else { continue };
         for token in file_tokens(value) {
             let Some(relative) = token.relative else { continue };
-            if uses.get(&relative) != Some(&1) || value.matches(token.written.as_str()).count() != 1 {
+            let Some(from) = inside(&base, &relative) else { continue };
+            if uses.get(&from) != Some(&1) || value.matches(token.written.as_str()).count() != 1 {
                 continue;
             }
-            let Some(from) = inside(&base, &relative) else { continue };
             let name = crate::service::reference_file_name(record, &from);
             let (folder, current) = split(&relative);
             let Some(directory) = from.parent() else { continue };
@@ -180,6 +182,20 @@ pub(super) fn inside(base: &Path, relative: &str) -> Option<PathBuf> {
     let full = joined(base, relative)?;
     let metadata = std::fs::symlink_metadata(&full).ok()?;
     (metadata.is_file() && std::fs::canonicalize(&full).ok()? == full).then_some(full)
+}
+
+/// The file `path` leads to, itself in full or from `base`.
+fn found(base: &Path, path: &str) -> Option<PathBuf> {
+    let mut full = base.to_path_buf();
+    for part in Path::new(path).components() {
+        match part {
+            Component::CurDir => {}
+            // By name: `base` is a Windows path that takes no `..`.
+            Component::ParentDir => drop(full.pop()),
+            part => full.push(part),
+        }
+    }
+    std::fs::canonicalize(full).ok()
 }
 
 /// Where a file at `relative` under `base` may go: nothing there yet.

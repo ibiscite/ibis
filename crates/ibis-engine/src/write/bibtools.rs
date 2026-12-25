@@ -1250,6 +1250,24 @@ mod tests {
         ] {
             std::fs::write(dir.path().join(name), bytes).unwrap_or_else(|error| panic!("{error}"));
         }
+        // One reference names a shared file from the library's folder, the other in full.
+        let full = std::fs::read_to_string(&path).unwrap().replacen(
+            "file = {papers/shared.pdf}",
+            &format!(
+                "file = {{{}}}",
+                papers.join("shared.pdf").display().to_string().replace('\\', "/")
+            ),
+            1,
+        );
+        for (name, text) in [
+            ("full.bib", full),
+            ("dotted.bib", LINKED.replacen("{papers/shared", "{./papers/shared", 1)),
+        ] {
+            let path = path.with_file_name(name);
+            std::fs::write(&path, &text).unwrap();
+            let named: Vec<_> = files::plan(&path, &text).1.into_iter().map(|file| file.key).collect();
+            assert_eq!(named, ["lee2026"], "{name}");
+        }
         let engine = engine(dir.path());
         let cancel = Cancellation::default();
         let fix = |keys, apply| BibRequest::Fix {

@@ -310,14 +310,22 @@ mod tests {
     use serde_json::json;
     use std::sync::Mutex;
 
+    thread_local! {
+        /// The key of the item that never came.
+        static LOST: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+    }
+
     /// Items by key: the title, the version, and whether it is in the bin.
     type Items = Arc<Mutex<Vec<(String, String, u64, bool)>>>;
 
     /// A Zotero that keeps what it is sent and refuses the title `refused`.
+    /// Its first answer about a title with “Lost” or “Late” breaks off; the
+    /// late one was kept all the same.
     fn zotero(refused: &'static str) -> (Items, Destination) {
         let items = Items::default();
         let kept = items.clone();
         let mut version = 3;
+        let mut broke = HashSet::new();
         let route = zotero::tests::serve(move |line, sent| {
             let mut items = kept.lock().unwrap();
             let key = line.split("/items/").nth(1).map(|key| key[..8].to_owned());
@@ -328,14 +336,27 @@ mod tests {
             if line.contains("items/new") {
                 return (200, version, json!({"itemType":"book","title":"","creators":[]}));
             }
+            if line.starts_with("POST") && line.ends_with("/collections") {
+                version += 1;
+                return (200, version, json!({"successful":{"0":{"key":"ABCD2345"}}}));
+            }
             if line.starts_with("POST") {
                 let title = sent[0]["title"].as_str().unwrap();
                 if title == refused {
                     return (412, version, Value::Null);
                 }
-                version += 1;
                 let key = sent[0]["key"].as_str().unwrap();
+                assert!(items.iter().all(|item| item.0 != key), "a key is one item");
+                let breaks = (title.contains("Lost") || title.contains("Late")) && broke.insert(title.to_owned());
+                if breaks && title.contains("Lost") {
+                    LOST.set(key.to_owned());
+                    return (500, version, Value::Null);
+                }
+                version += 1;
                 items.push((key.to_owned(), title.to_owned(), version, false));
+                if breaks {
+                    return (500, version, Value::Null);
+                }
                 return (200, version, json!({"successful":{"0":{"key":key}}}));
             }
             let Some(item) = at.map(|at| &mut items[at]) else {
@@ -411,6 +432,78 @@ mod tests {
             panic!("Zotero undoes each")
         };
         assert_eq!(left.len(), 1);
+    }
+
+    #[test]
+    fn an_addition_that_broke_off_is_tried_again_under_its_key_and_never_made_twice() {
+        let dir = crate::test_support::scratch().unwrap();
+        let settings = dir.path().join("settings.json");
+        let (items, destination) = zotero("");
+        let engine = Engine::new().unwrap();
+        let cancel = Cancellation::default();
+        let add = |title: &str, apart| {
+            let mut works = works(&[title]);
+            works[0].apart = apart;
+            engine
+                .add_works(&settings, &destination, |_| Ok(works), &cancel)
+                .map_err(|error| error.kind())
+        };
+        for apart in [false, true] {
+            let title = format!("Invented Lost {apart}");
+            assert_eq!(add(&title, apart).err(), Some(WriteProblem::ZoteroWrite));
+            assert!(!there(&items).contains(&title));
+            let batch = add(&title, apart).unwrap();
+            assert_eq!(items.lock().unwrap().last().unwrap().0, LOST.take());
+            engine.undo_works(&settings, batch.undo, &cancel).unwrap();
+            assert!(!there(&items).contains(&title));
+        }
+
+        // One that came all the same is there: Ibis says so and adds nothing.
+        assert_eq!(add("Invented Late", false).err(), Some(WriteProblem::ZoteroWrite));
+        items.lock().unwrap().last_mut().unwrap().2 += 40;
+        for _ in 0..2 {
+            assert_eq!(add("Invented Late", false).err(), Some(WriteProblem::AlreadyInLibrary));
+        }
+        assert_eq!(there(&items), ["Invented Late"]);
+        // Someone who wants another copy gets it, and so does one who threw it away.
+        add("Invented Late", true).unwrap();
+        assert_eq!(there(&items).len(), 2);
+        items.lock().unwrap().iter_mut().for_each(|item| item.3 = true);
+        add("Invented Late", false).unwrap();
+        assert_eq!(there(&items), ["Invented Late"]);
+    }
+
+    #[test]
+    fn an_apps_request_that_broke_off_waits_again_and_keeps_its_key() {
+        use ibis_core::contract::system_actions::AiAdditionDecision::Add;
+        let dir = crate::test_support::scratch().unwrap();
+        let settings = dir.path().join("settings.json");
+        let (items, destination) = zotero("");
+        let engine = Engine::new().unwrap();
+        let cancel = Cancellation::default();
+        let store = Proposals::beside(&settings);
+        drop(store.lock().unwrap());
+        for (title, waits) in [("Invented Lost", true), ("Invented Late", false)] {
+            let mut asked = Proposal::by_person(destination.clone(), works(&[title]).remove(0).fields);
+            asked.source = Some(crate::write::Source {
+                app: "codex".into(),
+                name: "Codex".into(),
+            });
+            let id = store.create(asked, vec![]).unwrap().id;
+            let add = || engine.review_ai_addition(&settings, Add { id: id.clone() }, &cancel);
+            assert_eq!(add().unwrap_err().kind(), WriteProblem::ZoteroWrite);
+            store
+                .recover(store.list().unwrap(), &settings, &engine.zotero_root())
+                .unwrap();
+            let status = if waits { Status::Pending } else { Status::Applied };
+            assert_eq!(store.get(&id).unwrap().status, status);
+            assert_eq!(add().is_ok(), waits);
+            assert_eq!(store.get(&id).unwrap().status, Status::Applied);
+            assert_eq!(items.lock().unwrap().iter().filter(|item| item.1 == title).count(), 1);
+            if waits {
+                assert_eq!(items.lock().unwrap().last().unwrap().0, LOST.take());
+            }
+        }
     }
 
     #[test]

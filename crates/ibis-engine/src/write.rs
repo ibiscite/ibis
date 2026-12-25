@@ -279,6 +279,12 @@ impl Proposal {
         })
     }
 
+    /// Whether a try to send it to Zotero broke off, so nobody knows if it came.
+    /// Its receipt then holds the key it was sent under.
+    fn broke_off(&self) -> bool {
+        matches!(self.status, Status::Pending | Status::Writing) && matches!(self.receipt, Some(Receipt::Zotero { .. }))
+    }
+
     /// Nothing was written. A request from an AI app waits again, so a passing
     /// failure or a crash costs the person only another press of Add.
     fn unwritten(&mut self) {
@@ -598,14 +604,17 @@ impl Engine {
         let _lock = store.lock()?;
         permit_commit(settings_path, &proposal, |_| Ok(()))?;
         let working = store.recover(store.list()?, settings_path, &self.zotero_root())?;
-        let identity = (!apart).then(|| Identity::new(&proposal.fields));
-        if let Some(same) = identity.as_ref().and_then(|identity| {
-            working.iter().find(|other| {
-                matches!(other.status, Status::Pending | Status::Writing)
-                    && other.target.same_library(&proposal.target)
-                    && identity.matches(&Identity::new(&other.fields))
-            })
-        }) {
+        let identity = Identity::new(&proposal.fields);
+        let same = |other: &&Proposal| {
+            matches!(other.status, Status::Pending | Status::Writing)
+                && other.target.same_library(&proposal.target)
+                && identity.matches(&Identity::new(&other.fields))
+        };
+        let tried = working
+            .iter()
+            .find(|other| other.status == Status::Writing && other.broke_off() && same(other))
+            .cloned();
+        if let Some(same) = working.iter().find(same).filter(|_| !apart && tried.is_none()) {
             if same.status == Status::Pending && proposal.source.is_some() && same.source == proposal.source {
                 return Ok(AddOutcome::Added {
                     proposal: Box::new(same.clone()),
@@ -615,7 +624,8 @@ impl Engine {
             }
             return Err(WriteProblem::AlreadyInLibrary.into());
         }
-        let plan = match self.plan_add(settings_path, &proposal, identity.as_ref(), pdf, cancel)? {
+        let identity = (!apart).then_some(&identity);
+        let plan = match self.plan_add(settings_path, &proposal, identity, pdf, cancel)? {
             Planned::Existing(record) => return Ok(AddOutcome::Existing(record)),
             Planned::New(plan) => *plan,
         };
@@ -625,8 +635,26 @@ impl Engine {
                 return Ok(AddOutcome::Preview(Box::new(preview)));
             }
         }
+        let receipt = match plan.untaken(tried.as_ref().and_then(|tried| tried.receipt.clone())) {
+            Err(error) if apart && error.kind == WriteProblem::AlreadyInLibrary => None,
+            receipt => receipt?,
+        };
         let record = plan.record(&proposal.target);
-        let mut proposal = store.create(proposal, working)?;
+        let mut proposal = match tried.filter(|_| receipt.is_some()) {
+            Some(tried) => {
+                let proposal = Proposal {
+                    id: tried.id,
+                    created_ms: tried.created_ms,
+                    receipt,
+                    ..proposal
+                };
+                if proposal.source.is_some() {
+                    store.save(&proposal)?;
+                }
+                proposal
+            }
+            None => store.create(proposal, working)?,
+        };
         let attachment_saved = if proposal.source.is_none() {
             self.commit_add(settings_path, &store, &mut proposal, plan, cancel)?
         } else {
@@ -778,9 +806,10 @@ impl Engine {
         } else {
             Status::Kept
         };
+        let again = proposal.broke_off();
         let receipt = match &plan {
             Plan::Bibtex { receipt, .. } => receipt.clone(),
-            Plan::Zotero { client, plan } => plan.receipt(client)?,
+            Plan::Zotero { client, plan } => plan.receipt(client, proposal.receipt.take())?,
         };
         proposal.status = Status::Writing;
         proposal.receipt = Some(receipt);
@@ -821,8 +850,9 @@ impl Engine {
             Ok(None) => {}
             Err(error) => {
                 // A dropped Zotero response can follow a successful write.
-                // Recovery checks the exact object key before settling it.
-                if error.kind != WriteProblem::ZoteroWrite {
+                // Recovery checks the exact object key before settling it, and
+                // an earlier try can still arrive whatever this one ran into.
+                if error.kind != WriteProblem::ZoteroWrite && !again {
                     proposal.unwritten();
                     store.save(proposal)?;
                 }
@@ -969,6 +999,14 @@ impl Plan {
             (Plan::Bibtex { .. }, Destination::Zotero { .. }) => {
                 unreachable!("a BibTeX plan is only made for a BibTeX destination")
             }
+        }
+    }
+
+    /// What a broken-off try kept for this addition: [`zotero::Plan::untaken`].
+    fn untaken(&self, tried: Option<Receipt>) -> Result<Option<Receipt>, WriteError> {
+        match (self, tried) {
+            (Plan::Zotero { client, plan }, Some(tried)) => plan.untaken(client, tried),
+            _ => Ok(None),
         }
     }
 

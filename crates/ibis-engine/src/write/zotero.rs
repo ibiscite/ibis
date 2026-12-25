@@ -103,15 +103,36 @@ impl Plan {
         serde_json::to_string_pretty(&self.item).unwrap_or_default()
     }
 
-    pub(super) fn receipt(&self, client: &Client) -> Result<Receipt, WriteError> {
+    /// The keys this addition takes: those `tried` kept for it, or free ones.
+    pub(super) fn receipt(&self, client: &Client, tried: Option<Receipt>) -> Result<Receipt, WriteError> {
         let steps = if self.marked && self.collection.is_none() { 2 } else { 1 };
         let version = self.version.checked_add(steps).ok_or(WriteProblem::ZoteroWrite)?;
+        let (key, attachment) = match tried {
+            Some(Receipt::Zotero { key, attachment, .. }) => (Some(key), attachment),
+            _ => (None, None),
+        };
+        let free = |key: Option<String>| key.map_or_else(|| client.free_key(self.library), Ok);
         Ok(Receipt::Zotero {
-            key: client.free_key(self.library)?,
+            key: free(key)?,
             version,
-            attachment: self.pdf.as_ref().map(|_| client.free_key(self.library)).transpose()?,
+            attachment: self.pdf.as_ref().map(|_| free(attachment)).transpose()?,
             attachment_version: None,
         })
+    }
+
+    /// `tried`, if its item never reached Zotero. Its key is used again: Zotero
+    /// makes one item of a key, even when the first try arrives after all.
+    /// None when the item came and is in the bin by now.
+    pub(super) fn untaken(&self, client: &Client, tried: Receipt) -> Result<Option<Receipt>, WriteError> {
+        let Receipt::Zotero { key, .. } = &tried else {
+            return Ok(None);
+        };
+        match client.item_version(self.library, key) {
+            Ok(None) => Ok(Some(tried)),
+            Ok(Some(_)) => Err(WriteProblem::AlreadyInLibrary.into()),
+            Err(error) if error.kind == WriteProblem::Changed => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 }
 
@@ -1882,7 +1903,7 @@ pub(super) mod tests {
             .unwrap();
         // Only the route and receipt go in the review journal. The
         // reusable key belongs to the native store and authenticated client.
-        let receipt = plan.receipt(&client).unwrap();
+        let receipt = plan.receipt(&client, None).unwrap();
         let journal = serde_json::to_string(&(&client.route, &receipt)).unwrap();
         assert!(!journal.contains(&client.key));
         let Receipt::Zotero {
@@ -2060,7 +2081,7 @@ pub(super) mod tests {
             key,
             attachment: Some(attachment),
             ..
-        } = plan.receipt(&client).unwrap()
+        } = plan.receipt(&client, None).unwrap()
         else {
             panic!("the receipt names the attachment")
         };
