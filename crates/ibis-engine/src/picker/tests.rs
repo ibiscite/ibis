@@ -1722,7 +1722,7 @@ fn rendered_peek_uses_the_row_without_editing_the_citation() {
         Ok::<_, EngineError>(result)
     };
     assert_eq!(
-        picker.peek_location(state.revision, &item).unwrap().0.as_deref(),
+        picker.peek_location(state.revision, &item).unwrap().printed.as_deref(),
         Some("12")
     );
     let peek = show(&mut picker, state.revision).unwrap();

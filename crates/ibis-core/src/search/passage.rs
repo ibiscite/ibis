@@ -1,0 +1,304 @@
+//! Where in a PDF the words of a search are. A search knows only that a
+//! reference's PDF holds its words. This finds them again in the text of one
+//! page, by the same rules: folded letters, each word from its start.
+
+use std::ops::Range;
+
+use super::{
+    MatchField, Query, SearchContent, SnapshotIndex, TextAccess, best_in, is_optional_mark, normalize, occurrences,
+    query::ParsedQuery,
+};
+use crate::contract::ItemRef;
+use unicode_normalization::char::is_combining_mark;
+
+/// The words of a search that only the text of a reference's PDF has.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Passage {
+    /// Every word as typed, also those the title or another field has.
+    typed: Vec<String>,
+    /// What the page must have. A quoted phrase is one entry of several words.
+    wanted: Vec<Vec<String>>,
+}
+
+/// How well a page holds the words, best last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PassageFit {
+    /// All on the page, but apart.
+    Apart,
+    /// Next to each other, without the words that another field has.
+    Together,
+    /// Exactly as typed.
+    Typed,
+}
+
+/// Where one page has the words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PassagePlace {
+    pub fit: PassageFit,
+    /// How many words the place covers. Fewer is closer together.
+    pub spread: usize,
+    /// The found words, as characters of the page's text, in reading order.
+    pub found: Vec<Range<usize>>,
+}
+
+impl PassagePlace {
+    /// Whether this place answers the search better than `other` does.
+    pub fn beats(&self, other: &Self) -> bool {
+        self.fit > other.fit || self.fit == other.fit && self.fit == PassageFit::Apart && self.spread < other.spread
+    }
+}
+
+impl SnapshotIndex {
+    /// The words of `search` to look for in the PDF of `item`, when only its
+    /// PDF explains why the search found it.
+    pub fn passage(
+        &self,
+        search: &str,
+        item: &ItemRef,
+        content: &SearchContent,
+        stop: &dyn Fn() -> bool,
+    ) -> Option<Passage> {
+        let parsed = ParsedQuery::parse(search, stop)?;
+        let query = Query::compile(&parsed, TextAccess::default(), stop)?;
+        let n = self.entries.binary_search_by(|entry| entry.identity().cmp(item)).ok()?;
+        let (_, document) = content.documents().find(|(id, _)| *id == item)?;
+        let text = document.text(MatchField::Attachment);
+        let mut wanted = Vec::new();
+        for term in &query.terms {
+            if best_in(term, &self.texts, n, true, stop)? != 0 {
+                continue;
+            }
+            // The same test that made the reference a result.
+            let held = term.fields & MatchField::Attachment.bit() != 0
+                && term.chars.len() > 1
+                && occurrences(&term.finder, text.as_bytes()).any(|at| at == 0 || text.as_bytes()[at - 1] == b' ');
+            if !held {
+                return None;
+            }
+            wanted.push(term.text.as_str());
+        }
+        let split = |text: &str| text.split(' ').map(String::from).collect::<Vec<_>>();
+        let mut typed = Vec::new();
+        let mut ordered = Vec::new();
+        for term in parsed.words.iter().filter(|term| !term.negated) {
+            let text = normalize(&term.text);
+            if text.is_empty() {
+                continue;
+            }
+            typed.extend(split(&text));
+            let pieces = if term.phrase {
+                vec![text.as_str()]
+            } else {
+                text.split(' ').collect()
+            };
+            for piece in pieces {
+                let piece = wanted.contains(&piece).then(|| split(piece));
+                ordered.extend(piece.filter(|piece| !ordered.contains(piece)));
+            }
+        }
+        (!ordered.is_empty()).then_some(Passage { typed, wanted: ordered })
+    }
+}
+
+/// One word of a page, folded as the search folds it.
+struct Word {
+    text: String,
+    at: Range<usize>,
+    /// This word and the next, which a line break divided.
+    joined: Option<String>,
+}
+
+impl Passage {
+    /// The best place for the words on a page with this text.
+    pub fn place(&self, text: &str) -> Option<PassagePlace> {
+        let words = words(text);
+        let phrase = |phrase: &[String], fit| {
+            (phrase.len() > 1)
+                .then(|| (0..words.len()).find_map(|from| run(&words, from, phrase)))
+                .flatten()
+                .map(|run| PassagePlace {
+                    fit,
+                    spread: run.len(),
+                    found: vec![words[run.start].at.start..words[run.end - 1].at.end],
+                })
+        };
+        let together: Vec<String> = self.wanted.concat();
+        phrase(&self.typed, PassageFit::Typed)
+            .or_else(|| phrase(&together, PassageFit::Together))
+            .or_else(|| self.apart(&words))
+    }
+
+    /// The smallest stretch of the page that holds every wanted entry.
+    fn apart(&self, words: &[Word]) -> Option<PassagePlace> {
+        let mut last: Vec<Option<Range<usize>>> = vec![None; self.wanted.len()];
+        let mut best: Option<(usize, Vec<Range<usize>>)> = None;
+        for from in 0..words.len() {
+            let mut moved = false;
+            for (entry, last) in self.wanted.iter().zip(&mut last) {
+                if let Some(run) = run(words, from, entry) {
+                    *last = Some(run);
+                    moved = true;
+                }
+            }
+            if !moved {
+                continue;
+            }
+            let Some(runs) = last.iter().cloned().collect::<Option<Vec<_>>>() else {
+                continue;
+            };
+            let start = runs.iter().map(|run| run.start).min()?;
+            let end = runs.iter().map(|run| run.end).max()?;
+            if best.as_ref().is_none_or(|(spread, _)| end - start < *spread) {
+                best = Some((end - start, runs));
+            }
+        }
+        let (spread, mut runs) = best?;
+        runs.sort_by_key(|run| run.start);
+        Some(PassagePlace {
+            // One word or one quoted phrase is where it is, not near something.
+            fit: if self.wanted.len() == 1 {
+                PassageFit::Together
+            } else {
+                PassageFit::Apart
+            },
+            spread,
+            found: runs
+                .into_iter()
+                .map(|run| words[run.start].at.start..words[run.end - 1].at.end)
+                .collect(),
+        })
+    }
+}
+
+/// The words from `from` on that begin with `phrase`, word by word.
+fn run(words: &[Word], from: usize, phrase: &[String]) -> Option<Range<usize>> {
+    let mut at = from;
+    for wanted in phrase {
+        let word = words.get(at)?;
+        at += if word.text.starts_with(wanted.as_str()) {
+            1
+        } else if word.joined.as_ref()?.starts_with(wanted.as_str()) {
+            2
+        } else {
+            return None;
+        };
+    }
+    Some(from..at)
+}
+
+/// PDFium writes U+0002 or U+FFFE for a hyphen that only divides a line.
+fn divides(c: char) -> bool {
+    matches!(c, '\u{2}' | '\u{AD}' | '\u{FFFE}')
+}
+
+fn words(text: &str) -> Vec<Word> {
+    let mut words: Vec<Word> = Vec::new();
+    let mut current = String::new();
+    // What stands between the last word and this one.
+    let mut gap = String::new();
+    let mut start = 0;
+    let end = text.chars().count();
+    for (index, c) in text.chars().chain([' ']).enumerate() {
+        if c.is_alphanumeric() || is_combining_mark(c) || is_optional_mark(c) || c == '\u{0640}' {
+            if current.is_empty() {
+                start = index;
+            }
+            current.push(c);
+            continue;
+        }
+        if !current.is_empty() {
+            let folded = normalize(&current);
+            current.clear();
+            let mut first = true;
+            for word in folded.split(' ').filter(|word| !word.is_empty()) {
+                let hyphen = gap.trim_matches(char::is_whitespace);
+                let broken = !hyphen.is_empty()
+                    && (hyphen.chars().all(divides)
+                        || matches!(hyphen, "-" | "\u{2010}") && gap.contains(['\n', '\r']) && gap.starts_with(hyphen));
+                if first
+                    && broken
+                    && let Some(last) = words.last_mut()
+                {
+                    last.joined = Some(format!("{}{word}", last.text));
+                }
+                first = false;
+                words.push(Word {
+                    text: word.to_owned(),
+                    at: start..index.min(end),
+                    joined: None,
+                });
+            }
+            gap.clear();
+        }
+        gap.push(c);
+    }
+    words
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn passage(typed: &str, wanted: &[&str]) -> Passage {
+        let split = |text: &str| text.split(' ').map(String::from).collect::<Vec<_>>();
+        Passage {
+            typed: split(typed),
+            wanted: wanted.iter().map(|text| split(text)).collect(),
+        }
+    }
+
+    fn shown(text: &str, place: &PassagePlace) -> Vec<String> {
+        let piece = |at: &Range<usize>| text.chars().skip(at.start).take(at.len()).collect();
+        place.found.iter().map(piece).collect()
+    }
+
+    #[test]
+    fn words_are_found_across_lines_hyphens_ligatures_and_accents() {
+        let shallow = passage("shallow ridges", &["shallow", "ridges"]);
+        for text in [
+            "Long. Shallow\nridges form",
+            "Long. Shal-\nlow ridges form",
+            "Long. Shal\u{2}\r\nlow ridges form",
+            "Long. Shal\u{AD}low  “ridges” form",
+            "Long. SHÁLLOW — ridges form",
+        ] {
+            let place = shallow.place(text).unwrap();
+            assert_eq!(place.fit, PassageFit::Typed, "{text}");
+            let found = shown(text, &place).remove(0);
+            assert!(
+                found.to_lowercase().starts_with("sh") && found.contains("ridges"),
+                "{found}"
+            );
+        }
+        // A real hyphen inside a line joins nothing.
+        assert_eq!(shallow.place("shal-low ridges"), None);
+        let flow = passage("flow", &["flow"]);
+        let text = "The outﬂow and the ﬂow.";
+        assert_eq!(shown(text, &flow.place(text).unwrap()), ["ﬂow"]);
+    }
+
+    #[test]
+    fn the_words_as_typed_beat_words_apart_and_the_closest_words_win() {
+        let shallow = passage("shallow ridges", &["shallow", "ridges"]);
+        let typed = shallow.place("ridges, then shallow ridges").unwrap();
+        let near = shallow.place("shallow a b c d ridges x shallow old ridges").unwrap();
+        let far = shallow.place("ridges a b c d e shallow").unwrap();
+        assert_eq!((near.fit, near.spread), (PassageFit::Apart, 3));
+        assert_eq!(near.found.len(), 2);
+        assert!(typed.beats(&near) && near.beats(&far) && !far.beats(&near));
+        // Two pages that have the words as typed answer equally well.
+        assert!(!typed.beats(&typed.clone()));
+        assert_eq!(shallow.place("only shallow water"), None);
+        assert_eq!(shallow.place(""), None);
+    }
+
+    #[test]
+    fn a_word_the_title_has_need_not_be_on_the_page() {
+        let vale = passage("vale shallow ridges", &["shallow", "ridges"]);
+        assert_eq!(vale.place("shallow ridges").unwrap().fit, PassageFit::Together);
+        assert_eq!(vale.place("Vale: shallow ridges").unwrap().fit, PassageFit::Typed);
+        let quoted = passage("shallow ridges", &["shallow ridges"]);
+        assert_eq!(quoted.place("shallow old ridges"), None);
+        assert_eq!(quoted.place("a shallow ridges").unwrap().found, [2..16]);
+    }
+}

@@ -5583,11 +5583,12 @@ impl Picker {
                 true
             }
             PickerEffect::QuickLook { uris } => quick_look::show(self.search.upcast_ref(), uris),
-            PickerEffect::Preview { item, printed } => {
+            PickerEffect::Preview { item, printed, words } => {
                 self.open_preview(
                     &item,
                     preview_window::Location {
                         printed,
+                        words,
                         ..Default::default()
                     },
                 );

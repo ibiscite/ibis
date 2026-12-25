@@ -954,6 +954,9 @@ enum PickerWord {
     case previewPageText
     case previewPageThumbnail
     case previewPages
+    case previewPassageMissing
+    case previewPassagePartly
+    case previewPassageUnplaced
     case previewPreviousMatch
     case previewPreviousPage
     case previewPrint
@@ -1994,6 +1997,9 @@ enum PickerWords {
             .previewPageText: "نص الصفحة",
             .previewPageThumbnail: "صورة مصغّرة للصفحة",
             .previewPages: "الصفحات",
+            .previewPassageMissing: "لم يعثر Ibis على الصفحة التي فيها كلماتك. تحقق من الصفحة قبل الاستشهاد بها.",
+            .previewPassagePartly: "هذا الملف طويل، لذلك لم يفحص Ibis كل صفحاته. قد ترد كلماتك في صفحة أخرى أيضًا.",
+            .previewPassageUnplaced: "لم يعثر Ibis على الصفحة التي فيها كلماتك. أدخل الصفحة التي تريد الاستشهاد بها.",
             .previewPreviousMatch: "النتيجة السابقة",
             .previewPreviousPage: "الصفحة السابقة",
             .previewPrint: "طباعة…",
@@ -2966,6 +2972,9 @@ enum PickerWords {
             .previewPageText: "Page Text",
             .previewPageThumbnail: "Page thumbnail",
             .previewPages: "Pages",
+            .previewPassageMissing: "Ibis couldn’t find the page with your words. Check the page before you cite it.",
+            .previewPassagePartly: "This PDF is long, so Ibis didn’t check every page. Your words may be on another page too.",
+            .previewPassageUnplaced: "Ibis couldn’t find the page with your words. Enter the page you want to cite.",
             .previewPreviousMatch: "Previous Match",
             .previewPreviousPage: "Previous Page",
             .previewPrint: "Print…",
@@ -3938,6 +3947,9 @@ enum PickerWords {
             .previewPageText: "Texto de la página",
             .previewPageThumbnail: "Miniatura de página",
             .previewPages: "Páginas",
+            .previewPassageMissing: "Ibis no encontró la página con tus palabras. Comprueba la página antes de citarla.",
+            .previewPassagePartly: "Este PDF es largo y Ibis no revisó todas las páginas. Tus palabras también pueden estar en otra página.",
+            .previewPassageUnplaced: "Ibis no encontró la página con tus palabras. Escribe la página que quieres citar.",
             .previewPreviousMatch: "Coincidencia anterior",
             .previewPreviousPage: "Página anterior",
             .previewPrint: "Imprimir…",
@@ -4910,6 +4922,9 @@ enum PickerWords {
             .previewPageText: "ページのテキスト",
             .previewPageThumbnail: "ページのサムネイル",
             .previewPages: "ページ",
+            .previewPassageMissing: "入力した語句のあるページが見つかりませんでした。引用する前にページを確認してください。",
+            .previewPassagePartly: "この PDF は長いため、すべてのページを確認していません。語句は別のページにもある可能性があります。",
+            .previewPassageUnplaced: "入力した語句のあるページが見つかりませんでした。引用するページを入力してください。",
             .previewPreviousMatch: "前の検索結果",
             .previewPreviousPage: "前のページ",
             .previewPrint: "印刷…",
@@ -5882,6 +5897,9 @@ enum PickerWords {
             .previewPageText: "页面文本",
             .previewPageThumbnail: "页面缩略图",
             .previewPages: "页面",
+            .previewPassageMissing: "Ibis 找不到包含这些词的页面。引用前请核对页面。",
+            .previewPassagePartly: "此 PDF 较长，Ibis 未检查所有页面。这些词也可能出现在其他页面。",
+            .previewPassageUnplaced: "Ibis 找不到包含这些词的页面。请输入要引用的页码。",
             .previewPreviousMatch: "上一个匹配项",
             .previewPreviousPage: "上一页",
             .previewPrint: "打印…",

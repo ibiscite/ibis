@@ -550,6 +550,7 @@ impl PickerSession {
             OpenPreview => PickerEffect::Preview {
                 item: item.clone(),
                 printed: page.map(|page| page.to_string()),
+                words: self.words_for(item),
             },
             OpenPdf | OpenAtPage => {
                 let (uri, page) = super::palette::pdf_link(
