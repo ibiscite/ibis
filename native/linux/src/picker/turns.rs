@@ -1169,6 +1169,9 @@ impl Picker {
                     }
                     // The engine's own notice says so and offers to try again.
                     if engine::reason(&error) == Some(ErrorReason::NotTaken) {
+                        if !picker.search.is_mapped() {
+                            notify("delivery", &error.to_string());
+                        }
                         if picker.presentation.get() == presentation {
                             picker.pending.borrow_mut().push_front(Input::Recover(String::new()));
                         }

@@ -422,6 +422,9 @@ fn edit(
             // The app puts what happened, unread, in the picker's receipt.
             result if with_app => {
                 let (insertion, code) = match result {
+                    Ok(Outcome::Written {
+                        warning: Some(message), ..
+                    }) => (WordInsertion::WrittenWithWarning { message }, ExitCode::Ok),
                     Ok(Outcome::Written { edited, held, .. }) => {
                         let edited = edited + held;
                         (WordInsertion::Written { edited }, ExitCode::Ok)

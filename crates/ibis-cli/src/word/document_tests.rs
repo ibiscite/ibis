@@ -353,6 +353,7 @@ fn a_citation_joins_a_document_that_keeps_them_in_its_own_style() {
             kept: 0,
             edited: 0,
             held: 0,
+            warning: None,
             unresolved: None,
             outdated: false,
             tracked: false,
@@ -447,6 +448,7 @@ fn a_bibliography_lists_what_the_document_cites() {
             kept: 0,
             edited: 0,
             held: 0,
+            warning: None,
             unresolved: None,
             outdated: false,
             tracked: false,
@@ -597,6 +599,28 @@ fn a_restyle_that_word_stops_halfway_says_how_to_go_back() {
     }
     assert!(changes > 4, "two moves, the preferences and the fields: {changes}");
     assert!(Problem::Halfway.sentence().contains("Choose Undo"));
+}
+
+#[test]
+fn refusal_names_the_damaged_citation_without_changing_the_paper() {
+    let engine = engine();
+    let mut paper = cited(&engine);
+    paper.fields[0].0.truncate(24);
+    let before = paper.fields.clone();
+    let problem = run(
+        &mut paper,
+        Command::Insert(cite("vale2024")),
+        Some("apa"),
+        false,
+        &mut ask(&engine),
+    )
+    .unwrap_err();
+    assert_eq!(paper.fields, before);
+    assert!(
+        serde_json::to_string(&problem.insertion())
+            .unwrap()
+            .contains(&before[0].1)
+    );
 }
 
 #[test]

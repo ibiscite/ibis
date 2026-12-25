@@ -209,6 +209,7 @@ impl Drafts {
 /// citation is available to an engine recovering from the file.
 #[derive(Default)]
 pub struct PickerResume {
+    pub(super) not_taken: Option<ibis_core::contract::picker::PickerStatus>,
     pub(super) citation: PickerDraft,
     pub(super) query: String,
     /// The next key replaces the search: nobody typed it in this opening.
@@ -226,6 +227,7 @@ impl PickerResume {
     /// What the search shows while the library is still being read. The rest waits for it.
     pub(super) fn while_loading(&self) -> Self {
         Self {
+            not_taken: self.not_taken.clone(),
             query: self.query.clone(),
             typed: self.typed.clone(),
             ..Self::default()

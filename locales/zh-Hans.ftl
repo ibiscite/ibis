@@ -425,7 +425,6 @@ picker-delivery-uncertain =
        *[partial-input] Ibis 未能完成发送粘贴。{ picker-delivery-check }
     }
 picker-delivery-sent-copy-failed = 已在应用中插入引用。Ibis 未能拷贝引用。
-picker-delivery-app-unconfirmed = 已发送引用。{ picker-delivery-check }
 picker-delivery-app-unconfirmed-copy-failed = 已发送引用。请检查文稿。Ibis 未能拷贝引用。
 picker-delivery-app-unconfirmed-generic = 已发送引用。重试前请检查文稿。
 picker-delivery-app-confirmed-generic = 已在应用中插入引用。
@@ -440,6 +439,10 @@ picker-delivery-waiting = 正在等待 { $app }…
 picker-word-insert-editable = 插入可编辑引用
 picker-word-inserted = 已在 Word 中插入可编辑的引用。
 picker-word-insert-failed = 未插入。Word 无法添加此引用。引用仍在选取器中。
+picker-damaged-kept = 无法读取第 { $position } 条引文“{ $text }”，已保留原文，请在刷新前检查。
+picker-insert-unknown = Ibis 无法确认是否已插入，请在重试前检查文稿。
+picker-writer-damaged = Ibis 无法读取第 { $position } 条引文“{ $text }”，请在 Writer 中修复后重试。
+picker-damaged-citation = Ibis 无法读取第 { $position } 条引文“{ $text }”，请在 Word 窗格中用“替换”修复后重试。
 picker-word-refused =
     { $reason ->
         [automation] 未插入。macOS 尚未允许 Ibis 控制 Word。请在“隐私与安全性”›“自动化”中，打开 Ibis 下的 Microsoft Word。
@@ -2624,9 +2627,6 @@ picker-native-repeat-reference = 再次引用此文献
 picker-reference-already-added = 当前引文已包含此文献。选择“{ picker-native-repeat-reference }”可再次添加。
 picker-native-paste-reference-bibtex = 粘贴所引文献的 BibTeX
 picker-native-copy-reference-bibtex = 拷贝所引文献的 BibTeX
-picker-delivery-sent-to-app = { $named ->
-    [yes] 已在 { $app } 中引用。
-   *[no] 已在应用中引用。
 }
 picker-suggestion-zotero-selection = { $count ->
    *[other] 已在 Zotero 中选择 { $count } 条参考文献
