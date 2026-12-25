@@ -1198,7 +1198,7 @@ class LibraryPage:
 
     def counted(self, number):
         # Only several references have a count. One is the row that is chosen.
-        wait(lambda: self.shown(str(number)) if number > 1 else not self.shown(say("home-local-cancel")) and
+        wait(lambda: self.shown(str(number)) if number > 1 else not self.shown(say("home-cancel")) and
              len([row for row in self.rows().values() if row.getState().contains(pyatspi.STATE_SELECTED)]) == 1,
              f"the commands were not for {number} references")
 
