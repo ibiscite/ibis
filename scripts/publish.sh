@@ -85,8 +85,8 @@ if [ "$CHANNEL" != nightly ]; then exit; fi
 # Only now does nothing point at the older Nightlies, apart from a package
 # this run did not build: its feed still names the Nightly that holds it.
 named=$(for path in nightly/appcast-arm64.xml nightly/windows-x64.json nightly/linux-x64.json; do
-  live "$path" | grep -o 'nightly-[0-9]\{14\}' || true
-done | sort -u)
+  live "$path" | grep -o 'nightly-[0-9]\{14\}' || exit 1
+done | sort -u) || exit 0
 gh release list --limit 100 --json tagName \
   --jq '.[].tagName | select(test("^nightly(-[0-9]{14})?$"))' |
   while read -r old; do
