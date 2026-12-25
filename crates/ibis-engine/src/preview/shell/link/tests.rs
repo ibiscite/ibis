@@ -273,6 +273,45 @@ fn identifier_precedes_title_and_search_can_choose_another_row() {
 }
 
 #[test]
+fn a_broken_neighbor_does_not_block_an_explicit_page() {
+    let f = Fixture::new("@book{a,title={Invented Tides},author={Vale, Ada},year={2026}}\n@book{broken,title={Open");
+    let mut view = f.view();
+    f.begin(&mut view);
+    f.confirm(&mut view);
+    view.labels = Some(vec![]);
+    let mut copy = Act::new(1, Action::CopyWithCitation);
+    copy.selection = Some(9);
+    assert!(matches!(
+        view.act(copy.clone(), &mut f.context()).unwrap(),
+        Reply::Effect {
+            value: Effect::Page { .. },
+            ..
+        }
+    ));
+    copy.pages = Some(PreviewPageField {
+        text: "11".into(),
+        filled: Some(String::new()),
+    });
+    let reply = view.act(copy, &mut f.context()).unwrap();
+    let Reply::Effect {
+        value: Effect::Copy {
+            text,
+            notice: Some(notice),
+            ..
+        },
+        ..
+    } = reply
+    else {
+        panic!()
+    };
+    assert!(
+        text.contains("East wind") && text.contains("11") && text.contains("Vale"),
+        "{text}"
+    );
+    assert_eq!(notice, word("preview-unverified", &[]));
+}
+
+#[test]
 fn one_title_match_keeps_place_selection_and_printed_citation() {
     let bib = "@book{a,title={Invented Tides},author={Vale, Ada},year={2026}}";
     let f = Fixture::new(bib);
@@ -659,20 +698,21 @@ fn an_answer_sends_every_page_whose_number_it_changed() {
         relabeled.into_iter().map(|p| (p.page, p.label)).collect::<Vec<_>>()
     };
     for page in 1..=3 {
-        assert_eq!(view.serve(page, 9).unwrap().label, None);
+        assert_eq!(view.serve(page, view.info.as_ref().unwrap().pages).unwrap().label, None);
     }
     let number = |page, label: &str| (page, Some(label.to_owned()));
-    assert_eq!(changed(&mut view), [number(1, "51"), number(2, "52"), number(3, "53")]);
+    assert_eq!(changed(&mut view), [number(2, "52")]);
     // The same answer changes nothing, and nothing is sent twice.
     assert_eq!(changed(&mut view), []);
     // A PDF that numbers some of its pages is not counted, so a page shows
     // no number exactly when its field is empty.
     view.labels = Some(vec![Some("i".into()), None, None]);
     view.renumbered = true;
-    assert_eq!(changed(&mut view), [number(1, "i"), (3, None)]);
+    assert_eq!(changed(&mut view), [number(1, "i")]);
     assert_eq!(view.range(3, 3), None);
-    // Once a page is cited, every other page can continue from it.
+    // Only confirmed numbers can continue a citation.
     view.labels = Some(vec![]);
+    view.remember(1, Some("51".into()), &mut f.context());
     let made = Made {
         start: Some(1),
         learned: None,
@@ -680,10 +720,7 @@ fn an_answer_sends_every_page_whose_number_it_changed() {
     view.cited(made, &mut f.context());
     changed(&mut view);
     let through = |view: &View| [1, 2, 3].map(|page| view.served[&page].through.clone());
-    assert_eq!(
-        through(&view),
-        [None, Some("51–52".to_owned()), Some("51–53".to_owned())]
-    );
+    assert_eq!(through(&view), [None, Some("51–52".to_owned()), None]);
 }
 
 #[test]

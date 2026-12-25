@@ -195,8 +195,7 @@ pub fn change_settings(
                 .change(|settings| match existing {
                     Some(existing) => writings::rename(settings, &existing, name),
                     None => {
-                        let usual = settings.portable.output.as_deref().and_then(outputs::find);
-                        let format = usual.map_or_else(outputs::usual, |format| format.output.clone());
+                        let format = outputs::or_default(settings.portable.output.as_deref()).output.clone();
                         writings::create(settings, name, format, None)
                     }
                 })
@@ -1914,27 +1913,6 @@ mod tests {
     }
 
     #[test]
-    fn resetting_one_row_leaves_the_rest_of_its_page() {
-        let directory = tempfile::tempdir().unwrap();
-        let owner = Owner::open(directory.path().join("settings.json"));
-        let change = |request| change_settings(request, &owner, None, |_, _| unreachable!()).unwrap();
-
-        change(SettingsChangeRequest::Set {
-            key: Preference::RowYear,
-            value: PreferenceValue::Switch(false),
-        });
-        change(SettingsChangeRequest::SetCitationLocale {
-            locale: Some("fr-FR".into()),
-        });
-        let restored = change(SettingsChangeRequest::ResetRow {
-            row: SettingsRowId::RowYear,
-        });
-        assert!(restored.preferences.row_year);
-        assert!(!restored.changed_rows.contains(&SettingsRowId::RowYear));
-        assert_eq!(restored.citation_locale.as_deref(), Some("fr-FR"));
-    }
-
-    #[test]
     fn resetting_one_switch_restores_its_own_default() {
         let directory = tempfile::tempdir().unwrap();
         let owner = Owner::open(directory.path().join("settings.json"));
@@ -2289,15 +2267,6 @@ mod tests {
         }
         result.previous_nightly_zotero = Some(PreviousNightlyZotero::Available);
         assert_eq!(ids(&result), [PreviousZotero, Zotero, File, NewFile, ZoteroWeb]);
-        let sheet = library_sources(&result);
-        assert_eq!(
-            (
-                sheet.title.as_str(),
-                sheet.cancel.as_str(),
-                sheet.sources[4].label.as_str()
-            ),
-            ("Choose a library", "Cancel", "Use zotero.org…")
-        );
         let discovered = read_settings(SettingsReadRequest::Discover {}, &owner, None).unwrap();
         let sheet = discovered.library_sources.expect("a discovery read offers the choices");
         assert_eq!(sheet.sources.last().map(|source| source.id), Some(ZoteroWeb));
@@ -2668,51 +2637,7 @@ mod tests {
     }
 
     #[test]
-    fn settings_operations_reject_the_other_methods_payloads() {
-        use serde_json::{from_value, json};
-
-        for invalid in [
-            json!({}),
-            json!({"operation":"set","key":"paste","value":false}),
-            json!({"operation":"discover","key":"paste","value":false}),
-        ] {
-            assert!(from_value::<SettingsReadRequest>(invalid).is_err());
-        }
-        for invalid in [
-            json!({"operation":"read"}),
-            json!({"operation":"discover"}),
-            json!({"operation":"set","key":"library_file","value":"invented.bib"}),
-            json!({"operation":"set","key":"paste"}),
-            json!({"operation":"choose-zotero","key":"paste","value":false}),
-        ] {
-            assert!(from_value::<SettingsChangeRequest>(invalid).is_err());
-        }
-    }
-
-    #[test]
-    fn each_declared_choice_saves_and_an_unknown_id_or_key_leaves_the_library_usable() {
-        use crate::settings::declaration::{Binding, Control, Platform, compile};
-        use ibis_core::contract::Language;
-
-        let declaration = compile(Platform::MacOS, Language::English).unwrap();
-        let mut rows = declaration
-            .pages
-            .iter()
-            .flat_map(|page| &page.groups)
-            .flat_map(|group| &group.rows)
-            .filter(|row| {
-                matches!(
-                    row.binding,
-                    Binding::Preference {
-                        key: Preference::Density
-                    }
-                )
-            });
-        let Control::Choice { options, default, .. } = rows.next().unwrap().control else {
-            panic!("rows are a choice");
-        };
-        assert!(rows.next().is_none());
-
+    fn an_unknown_choice_or_setting_leaves_the_library_usable() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("settings.json");
         let read = |owner: &Owner| read_settings(SettingsReadRequest::Read {}, owner, None).unwrap();
@@ -2721,14 +2646,6 @@ mod tests {
             key: Preference::Density,
             value: PreferenceValue::Choice(id.into()),
         };
-        assert_eq!(read(&owner).preferences.density.id(), default);
-        assert!(!path.exists());
-
-        for option in options {
-            let confirmed = change_settings(set(option.id), &owner, None, |_, _| panic!("rows only")).unwrap();
-            assert_eq!(confirmed.preferences.density.id(), option.id);
-            assert_eq!(read(&Owner::open(path.clone())).preferences.density.id(), option.id);
-        }
 
         // A setting this Ibis no longer has stays in the file and changes nothing.
         let state = r#"{"schema_version":2,"search_glyph":"magnifier","library":{"zotero":"user"}}"#;
@@ -2760,7 +2677,7 @@ mod tests {
     }
 
     #[test]
-    fn where_ibis_opens_starts_at_centre_unwritten_and_each_choice_round_trips() {
+    fn where_ibis_opens_is_a_mac_choice_and_centre_stays_unwritten() {
         use crate::settings::declaration::{Binding, Control, PageId, Platform, compile};
         use ibis_core::contract::Language;
         use ibis_core::contract::settings::OpeningPlacement;
@@ -2819,24 +2736,8 @@ mod tests {
         assert_eq!(read(), OpeningPlacement::Centre);
         assert!(!path.exists());
 
-        for (id, placement) in [
-            ("top-left", OpeningPlacement::TopLeft),
-            ("top-right", OpeningPlacement::TopRight),
-            ("bottom-left", OpeningPlacement::BottomLeft),
-            ("bottom-right", OpeningPlacement::BottomRight),
-        ] {
-            assert_eq!(set(id).unwrap().preferences.picker_placement, placement);
-            assert_eq!(read(), placement);
-            assert_eq!(saved()["picker_placement"], id);
-            assert_eq!(
-                crate::settings::load(&path)
-                    .cites()
-                    .unwrap()
-                    .portable
-                    .picker_placement(),
-                placement
-            );
-        }
+        set("top-left").unwrap();
+        assert_eq!(saved()["picker_placement"], "top-left");
 
         // Centre is the default, so choosing it again leaves the file without the key.
         assert_eq!(

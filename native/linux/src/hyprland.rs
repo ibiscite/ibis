@@ -53,8 +53,14 @@ pub fn binding() -> &'static str {
 
 fn bind_line(launcher: &str) -> String {
     let program = match launcher {
-        "ibis-nightly" => "ibis-nightly",
-        _ => "ibis-gtk",
+        "ibis-nightly" => "ibis-nightly".to_owned(),
+        // Installed for one person, its folder may not be one the desktop looks in.
+        path if path.starts_with('/') && !path.contains(char::is_control) => {
+            // Quoted for the shell that starts it, and then for the settings file.
+            let quoted = format!("'{}'", path.replace('\'', r"'\''"));
+            quoted.replace('\\', r"\\").replace('"', r#"\""#)
+        }
+        _ => "ibis-gtk".to_owned(),
     };
     format!(r#"hl.bind("SUPER + I", hl.dsp.exec_cmd("{program}"))"#)
 }
@@ -173,6 +179,10 @@ mod tests {
         assert_eq!(line, r#"hl.bind("SUPER + I", hl.dsp.exec_cmd("ibis-gtk"))"#);
         assert_eq!(bind_line("ibis-nightly"), line.replace("ibis-gtk", "ibis-nightly"));
         assert_eq!(bind_line("unexpected\ncommand"), line);
+        assert_eq!(
+            bind_line(r#"/home/o'k "a"/ibis"#),
+            line.replace("ibis-gtk", r#"'/home/o'\\''k \"a\"/ibis'"#)
+        );
         let hint = crate::word_with("shortcuts-hyprland", &[("binding", &line)]);
         assert_eq!(hint.lines().last(), Some(line.as_str()));
     }

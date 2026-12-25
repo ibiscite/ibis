@@ -142,13 +142,28 @@ pub(super) fn add_lookup<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
             ));
         }
     }
-    let destination = chosen(args, "bib")?.map_or_else(
+    let bib = chosen(args, "bib")?;
+    let destination = bib.as_ref().map_or_else(
         || json!({"kind":"zotero", "library":args.get_one::<String>("library")}),
         |path| json!({"kind":"bibtex", "path":path}),
     );
     let mut params = json!({"record":record, "destination":destination,
     "pdf":chosen(args, "pdf")?, "confirm":args.get_one::<String>("confirm")});
-    let mut result = dispatch(engine, method, &params, cancel)?;
+    let add = |params: &Value| {
+        dispatch(engine, method, params, cancel).map_err(|error| {
+            use ibis_engine::write::WriteProblem;
+            if matches!(
+                error.refusal,
+                Some(WriteProblem::Unreadable | WriteProblem::LibraryKind)
+            ) && let Some(path) = &bib
+                && let Some(reason) = human::path_reason(path)
+            {
+                return Failure::explained(error, human::unopened(path, &reason));
+            }
+            Failure::from(error)
+        })
+    };
+    let mut result = add(&params)?;
     let json = matches.get_flag("json");
     if let Response::Engine(Reply::Added(ibis_engine::online::Added::Preview { preview })) = &result.data {
         let asked = !json && !args.get_flag("yes") && mode.stdin_terminal() && mode.stderr_terminal();
@@ -164,7 +179,7 @@ pub(super) fn add_lookup<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
             };
         if yes {
             params["confirm"] = json!(preview.changes.confirm);
-            result = dispatch(engine, method, &params, cancel)?;
+            result = add(&params)?;
         } else if asked {
             result.text = Some(cli("cli-bib-not-written", &[]));
         }

@@ -894,12 +894,7 @@ fn finding_kind(problem: DocumentProblem) -> HomeFindingKind {
     }
 }
 
-pub(super) fn style(saved: &settings::Settings) -> String {
-    match &outputs::or_default(saved.portable.output.as_deref()).output {
-        OutputSpec::Csl { style } => style.clone(),
-        _ => outputs::DEFAULT_STYLE.into(),
-    }
-}
+pub(super) use outputs::document_style as style;
 
 impl Words {
     pub(crate) fn document_refusal(self, refusal: Refusal) -> String {

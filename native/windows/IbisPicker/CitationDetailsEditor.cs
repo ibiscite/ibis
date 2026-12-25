@@ -11,6 +11,8 @@ internal sealed class CitationDetailsEditor
     private readonly ComboBox locatorKind = new() { DisplayMemberPath = nameof(PickerLocator.Name) };
     private readonly TextBox locatorValue = new() { MinWidth = 110 };
     private readonly ComboBox form = new() { DisplayMemberPath = nameof(PickerForm.Name), Visibility = Visibility.Collapsed };
+    private readonly TextBox before;
+    private readonly TextBox after;
     private readonly Action<PickerDetails> changed;
     private PickerDetails details;
     private bool showingForms;
@@ -38,8 +40,8 @@ internal sealed class CitationDetailsEditor
         locator.Children.Add(locatorValue);
         Content.Children.Add(locator);
 
-        var before = TextField("before", "beforeExample", details.Prefix);
-        var after = TextField("after", "afterExample", details.Suffix);
+        before = TextField("before", "beforeExample", details.Prefix);
+        after = TextField("after", "afterExample", details.Suffix);
         Content.Children.Add(before);
         Content.Children.Add(after);
         form.Header = SettingsDeclaration.Text("showAs");
@@ -59,6 +61,25 @@ internal sealed class CitationDetailsEditor
             if (!showingForms && form.SelectedItem is PickerForm choice)
                 Update(details with { Form = choice.Form == CitationForm.Normal ? null : choice.Form });
         };
+    }
+
+    internal bool Tab(Control origin, PickerDetailControl[] order, bool backwards, Func<bool> close)
+    {
+        Control Field(PickerDetailControl field) => field switch
+        {
+            PickerDetailControl.LocatorKind => locatorKind,
+            PickerDetailControl.LocatorValue => locatorValue,
+            PickerDetailControl.Prefix => before,
+            PickerDetailControl.Suffix => after,
+            PickerDetailControl.ShowAs => form,
+            _ => throw new ArgumentOutOfRangeException(nameof(field)),
+        };
+        var fields = order.Select(Field).Where(field => field.Visibility == Visibility.Visible).ToArray();
+        int current = Array.IndexOf(fields, origin);
+        if (current < 0 || origin is ComboBox { IsDropDownOpen: true })
+            return false;
+        int next = current + (backwards ? -1 : 1);
+        return next < 0 || next >= fields.Length ? close() : fields[next].Focus(FocusState.Keyboard);
     }
 
     internal void FocusLocator() => locatorValue.Focus(FocusState.Programmatic);

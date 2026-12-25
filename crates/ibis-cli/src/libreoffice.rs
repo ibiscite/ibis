@@ -170,9 +170,9 @@ fn change(
                 Edit::InsertResolved(citation.references)
             }
         }
-        // A new document takes APA, as Word's does; one with a style keeps it.
+        // Existing documents keep their own style.
         "bibliography" => {
-            style = Some("apa".to_owned());
+            style = Some(crate::word::document_default());
             Edit::Bibliography
         }
         "change" => return writer.hand_over(),
@@ -243,12 +243,18 @@ struct Selection {
     language: usize,
     include_url: bool,
     journal_abbreviations: bool,
+    delay_updates: bool,
 }
 
 /// A document can name a style or language outside the list.
 fn selected(choices: &mut Vec<(String, String)>, current: &str) -> usize {
     choices.iter().position(|(_, id)| id == current).unwrap_or_else(|| {
-        choices.push((current.to_owned(), current.to_owned()));
+        let label = if ibis_engine::outputs::is_custom_style(current) {
+            ibis_engine::catalogue::text("picker-missing-style", None, &[]).unwrap_or_default()
+        } else {
+            current.to_owned()
+        };
+        choices.push((label, current.to_owned()));
         choices.len() - 1
     })
 }
@@ -276,7 +282,7 @@ impl<R: BufRead, W: Write> Writer<'_, R, W> {
                 journal_abbreviations: true,
                 ..DocumentOptions::default()
             };
-            (String::new(), None, options)
+            (crate::word::document_default(), None, options)
         });
         let shown = Selection {
             style: if style.is_empty() {
@@ -287,6 +293,7 @@ impl<R: BufRead, W: Write> Writer<'_, R, W> {
             language: selected(&mut languages, locale.as_deref().unwrap_or_default()),
             include_url: options.include_url,
             journal_abbreviations: options.journal_abbreviations,
+            delay_updates: options.delay_updates,
         };
         let answer = self.ask(json!({
             "action":"dialog", "selected":shown,
@@ -302,6 +309,7 @@ impl<R: BufRead, W: Write> Writer<'_, R, W> {
         let options = DocumentOptions {
             include_url: chosen.include_url,
             journal_abbreviations: chosen.journal_abbreviations,
+            delay_updates: chosen.delay_updates,
         };
         // Wait until Apply to turn fields pasted from Word into Writer marks.
         let pasted = snapshot
@@ -458,6 +466,8 @@ fn sentence(problem: &Problem) -> String {
         {
             reason.clone()
         }
+        Problem::MissingStyle(style) if ibis_engine::outputs::is_custom_style(style) => "refusal-unknown-style".into(),
+        Problem::MissingStyle(style) => format!("refusal-unknown-style:{style}"),
         Problem::NoDocument => "open-first".to_owned(),
         Problem::Changed | Problem::Switched => "field-changed".into(),
         Problem::Refused(reason) => format!("refusal-{reason}"),

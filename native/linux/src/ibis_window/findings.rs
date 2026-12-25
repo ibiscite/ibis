@@ -66,6 +66,7 @@ impl Home {
             page.append(&label(note));
         }
         let mut active = None;
+        let mut review_next = None;
         if let Some(tools) = &report.tools {
             let controls = buttons();
             let plan = &tools.review;
@@ -97,7 +98,7 @@ impl Home {
                         home.evidence.set(Some(0));
                         home.render();
                     });
-                    controls.append(&start);
+                    review_next = Some(start);
                 }
                 ReviewKind::Bibliography => {
                     let copy = self.copy_bibliography(&primary.label, HomeSection::ThisDocument);
@@ -114,7 +115,9 @@ impl Home {
                 }
                 ReviewKind::Finding => {}
             }
-            page.append(&controls);
+            if review_next.is_none() {
+                page.append(&controls);
+            }
         }
         for action in &report.actions {
             page.append(&self.home_action(action, None));
@@ -141,6 +144,7 @@ impl Home {
             let group = adw::PreferencesGroup::new();
             if report.tools.is_some() || output {
                 group.set_title(&words.needs_attention);
+                group.set_header_suffix(review_next.as_ref());
             }
             for (index, finding) in report.findings.iter().enumerate() {
                 if active.is_some_and(|selected| selected != index) {

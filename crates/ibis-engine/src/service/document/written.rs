@@ -53,8 +53,8 @@ impl Engine {
         locale: Option<&str>,
         cancel: &Cancellation,
     ) -> Result<Written, EngineError> {
-        let resolved = ibis_csl::ResolvedOutput::new(style, locale).map_err(formatter_error)?;
-        let notes = ibis_csl::Formatter::style_writes_notes(style).map_err(formatter_error)?;
+        let resolved = crate::settings::custom_styles::resolve(style, locale).map_err(formatter_error)?;
+        let notes = resolved.writes_notes();
         let citations = &scanned.manuscript.citations;
         // Each citation's items, when every reference it cites resolves.
         let mut candidates: Vec<Option<Vec<(CitationItem, &str)>>> = Vec::with_capacity(citations.len());

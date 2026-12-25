@@ -389,10 +389,10 @@ fn a_citation_joins_a_document_that_keeps_them_in_its_own_style() {
         Outcome::Written {
             written: 1,
             kept: 0,
-            warnings: Vec::new(),
             style_back: None,
             edited: 0,
             held: 0,
+            stale: None,
             unresolved: None,
             outdated: false,
             tracked: false,
@@ -485,10 +485,10 @@ fn a_bibliography_lists_what_the_document_cites() {
         Outcome::Written {
             written: 0,
             kept: 0,
-            warnings: Vec::new(),
             style_back: None,
             edited: 0,
             held: 0,
+            stale: None,
             unresolved: None,
             outdated: false,
             tracked: false,
@@ -929,10 +929,7 @@ fn starting_paper(engine: &Engine, app: FieldsApp, style: &str, keys: &[usize], 
     store(&mut paper, &snapshot, &answer, None).unwrap();
     paper.written.clear();
     paper.writer_suffix = (app == FieldsApp::Libreoffice).then_some("RNDdeadbeef");
-    // Windows marks the place with unique text. The Mac leaves it empty.
-    if cfg!(windows) && app == FieldsApp::Word {
-        paper.placeholder_text = Some("0123456789abcdef0123456789abcdef");
-    }
+    paper.placeholder_text = (app == FieldsApp::Word).then_some("0/0/00 0:00:00 AM");
     paper
 }
 

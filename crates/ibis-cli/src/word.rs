@@ -423,10 +423,10 @@ fn edit(
             result if with_app => {
                 let (insertion, code) = match result {
                     Ok(Outcome::Written {
-                        edited, held, warnings, ..
+                        edited, held, stale, ..
                     }) => {
                         let edited = edited + held;
-                        (WordInsertion::Written { edited, warnings }, ExitCode::Ok)
+                        (WordInsertion::Written { edited, stale }, ExitCode::Ok)
                     }
                     Err(problem) => (problem.insertion(), ExitCode::Findings),
                 };
@@ -448,12 +448,12 @@ fn edit(
             Outcome::Written {
                 written,
                 kept,
-                warnings,
                 style_back,
                 held,
                 unresolved,
                 outdated,
                 tracked,
+                stale,
                 ..
             } => {
                 let done = match name {
@@ -470,6 +470,9 @@ fn edit(
                     } else if let Some(unresolved) = unresolved {
                         writeln!(output, "{unresolved}")?;
                     }
+                    if let Some(stale) = stale {
+                        writeln!(output, "{stale}")?;
+                    }
                     if restyle && tracked {
                         writeln!(output, "Track Changes doesn't show this.")?;
                     }
@@ -479,7 +482,6 @@ fn edit(
                             "Left {held} field(s) as they were: a tracked change inside waits to be accepted or rejected."
                         )?;
                     }
-                    for warning in warnings { writeln!(output, "{warning}")?; }
                     let kept = kept - held;
                     if kept > 0 {
                         writeln!(output, "Left {kept} field(s) as they were: edited by hand.")?;
@@ -601,6 +603,15 @@ fn current_library() -> Option<Engine> {
         Err(_) => eprintln!("ibis: the linked library did not answer in time"),
     }
     None
+}
+
+pub(crate) fn document_default() -> String {
+    settings_file()
+        .and_then(|path| {
+            let loaded = ibis_engine::settings::load(&path);
+            Some(ibis_engine::outputs::document_style(loaded.cites().ok()?))
+        })
+        .unwrap_or_else(|| ibis_engine::outputs::DEFAULT_STYLE.to_owned())
 }
 
 fn settings_file() -> Option<PathBuf> {
@@ -1093,7 +1104,17 @@ fn pane_call(libraries: &Libraries<'_>, call: &Value) -> Result<Value, Refusal> 
         }
         // What the pane reads: never a method that writes files or settings.
         Some(name) if ibis_engine::Method::parse(name).is_ok_and(ibis_engine::Method::word_pane) => {
-            libraries.call(call)?
+            let mut data = libraries.call(call)?;
+            if name == "styles" {
+                data["installed"] = json!(
+                    ibis_engine::outputs::installed_styles()
+                        .into_iter()
+                        .map(|style| json!({"id":style.id, "title":style.name}))
+                        .collect::<Vec<_>>()
+                );
+                data["defaultStyle"] = json!(document_default());
+            }
+            data
         }
         // The pane's picker session: the same turns as the desktop pickers.
         Some("picker") => libraries

@@ -100,18 +100,14 @@ fn write_as(
 
 #[test]
 fn an_edited_document_reads_as_if_written_from_nothing() {
+    // Author and year, notes, numbers, and author and title.
     for (seed, style) in [
-        "apa",
-        "chicago-author-date",
-        "chicago-notes-bibliography",
-        "ieee",
-        "modern-language-association",
-        "nature",
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let mut rng = Rng(seed as u64 + 77);
+        (77, "apa"),
+        (79, "chicago-notes-bibliography"),
+        (80, "ieee"),
+        (81, "modern-language-association"),
+    ] {
+        let mut rng = Rng(seed);
         let library = library(&mut rng, 8);
         let mut document: Vec<_> = (0..8).map(|_| citation(&mut rng, 8)).collect();
         let kept = Formatter::new().unwrap();

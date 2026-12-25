@@ -10,7 +10,7 @@ app-settings-error-invalid = ملف الإعدادات غير صالح. افتح
     .settings = ملف settings.json غير صالح، لذا يستخدم Ibis آخر إعدادات سليمة لديك.
 
 -proposal-ask-again = اطلب من التطبيق الذي أنشأه أن يقترح التغيير مجددًا.
-reason-unknown-style = لا يوجد نمط بهذا الاسم.
+reason-unknown-style = النمط الذي اخترته مفقود. أضف ملف .csl الخاص به في الإعدادات › الاستشهاد أو اختر نمطًا آخر.
 reason-unknown-output = لا يوجد ناتج بهذا المعرّف.
 reason-unknown-locale = لغة الاستشهاد هذه غير متاحة.
 reason-duplicate-key = تعطي المكتبة مفتاح الاستشهاد هذا لأكثر من مدخل، لذا يتخطاها Ibis كلها. أعطِ كل مدخل مفتاحه الخاص.
@@ -270,7 +270,6 @@ picker-native-login-item-remove = أزل عنصر تسجيل الدخول
 picker-native-window-menu = نافذة
 picker-native-close-window = أغلق النافذة
 picker-native-help-menu = مساعدة
-picker-native-paste-step-return = عد إلى مستندك وافتح Ibis مرة أخرى. اضغط Return للمحاولة مجددًا.
 picker-native-shortcut-needs-modifier =
     { $platform ->
         [windows] أضف Ctrl أو Alt. لا يكفي Shift وحده.
@@ -283,7 +282,6 @@ picker-key-origin = { $key } · { $sources }
 picker-checked-documents = الاستشهادات بهذا المرجع في المستندات المفحوصة
 picker-order-kept = يُحافَظ على ترتيبك
 picker-open-zotero = افتح Zotero
-picker-search-placeholder = ابحث في المراجع…
 picker-apply = طبّق
 picker-tip-page = في المرة القادمة، اضغط { $key } لتعديل الصفحة.
 picker-tip-add = في المرة القادمة، اضغط { $key } لإضافة مرجع.
@@ -305,7 +303,6 @@ picker-format-remembered = محفوظ لـ { $app }.
 picker-format-suggested = مقترح لـ { $app }.
 picker-format-held = يُطبَّق { $format } على هذا اللصق فقط.
 picker-pick-heading-default = التنسيق الافتراضي
-picker-pick-heading-this-paste = هذا اللصق فقط
 picker-citation-details = تفاصيل الاستشهاد
 picker-details = التفاصيل
 picker-dismiss = تجاهل
@@ -332,6 +329,7 @@ picker-no-matches = لا مراجع مطابقة
 picker-no-matches-for = لا تطابقات لـ «{ $query }»
 picker-no-matches-in-library = لا توجد نتائج مطابقة في «{ $name }». ابحث على الإنترنت أو جرّب كلمات أقل.
 picker-more = المزيد
+picker-use-style-order = استخدام ترتيب النمط
 picker-keep-my-order = حافظ على ترتيبي
 picker-keep-open = أبقِ النافذة مفتوحة
 picker-change-format = غيّر التنسيق…
@@ -389,6 +387,7 @@ picker-find-source-unnamed = ابحث…
 picker-open-library = افتح المكتبة
 picker-matched-in =
     { $field ->
+        [author] تطابق في أسماء المؤلفين
         [doi] تطابق في DOI
         [keyword] تطابق في الكلمات المفتاحية
         [container] تطابق في المجلة أو الكتاب
@@ -506,7 +505,7 @@ picker-word-refused =
         [another-work] لم يُدرج. { word-pane-refusal-another-work }
         [citation] لم يُدرج. لا يستطيع نمط الاستشهاد في المستند تنسيق هذا الاستشهاد.
         [locator] لم يُدرج. لا يستطيع نمط الاستشهاد في المستند عرض الصفحة أو القسم الذي أدخلته.
-        [style] لم يُدرج. لا يستطيع Ibis استخدام نمط الاستشهاد في هذا المستند. اختر نمطًا آخر للمستند.
+        [style] لم يُدرج. أضف ملف .csl في «الإعدادات» › «الاستشهاد» أو اختر نمطًا آخر.
         [too-large] لم يُدرج. { word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
@@ -575,8 +574,7 @@ picker-keys-search = البحث
 picker-keys-deliver = التسليم
 picker-format-pin = ثبّت التنسيق
 picker-format-unpin = ألغِ تثبيت التنسيق
-picker-format-remember-app = تذكّره لهذا التطبيق
-picker-format-menu-remembered = محفوظ لهذا التطبيق: { $format }
+picker-format-remember-app = اجعله الافتراضي لهذا التطبيق
 picker-format-options = خيارات التنسيق
 picker-format-back-to-references = عُد إلى المراجع
 # Native macOS picker and menu bar.
@@ -595,6 +593,7 @@ picker-native-start-over = ابدأ من جديد
 picker-native-resumed-now = من حيث توقفت، قبل لحظات
 picker-native-format = التنسيق
 picker-native-cite-highlight = استشهد بهذه الصفحة
+picker-missing-style = النمط مفقود
 picker-native-format-value = التنسيق، { $format }
 picker-native-search-hint = ابحث بأي شيء في مكتبتك.
 picker-type-for-actions = اكتب > للأوامر
@@ -777,8 +776,6 @@ picker-native-read-more =
 picker-native-engine-disconnected = توقف محرك Ibis. حاول مجددًا.
 picker-native-engine-invalid = أرسل محرك Ibis استجابة غير صالحة.
 picker-native-editor-delivery-unconfirmed = تعذّر على Ibis التأكّد من وصول الاستشهاد إلى المحرّر.
-picker-native-engine-peer = تعذّر على Ibis التحقق من محركه المحلي.
-picker-native-engine-newer = نسخة أحدث من Ibis قيد التشغيل. أنهِ هذه النسخة وافتح الأحدث.
 picker-native-engine-launch = تعذّر على Ibis تشغيل محركه المحلي.
 picker-native-engine-busy = يجري تسليم آخر من Ibis.
 picker-native-engine-changed = تغيّر الاستشهاد. راجعه قبل إعادة المحاولة.
@@ -835,7 +832,6 @@ picker-peek-numbered = يوفّر المستند رقم الاستشهاد في 
 picker-peek-unavailable = تعذّر تجهيز المعاينة.
 picker-native-paste-short = الصق
 picker-native-linux-paste-destination = التطبيق السابق
-picker-native-remember-format = تذكّره لـ { $app }
 picker-native-format-project = المشروع: { $name }
 picker-native-use-usual = استخدم { $format } مجددًا
 picker-native-forget-format = انسَ التنسيق لـ { $app }
@@ -902,7 +898,6 @@ settings-about = حول Ibis
 settings-list-search = بحث
 settings-search = ابحث في الإعدادات
 settings-no-results = لا إعدادات تطابق ‘{ $query }’
-about-version = الإصدار { $version }
 general-login-place =
     { $platform ->
         [macos] إعدادات النظام › عام › عناصر تسجيل الدخول
@@ -1110,7 +1105,6 @@ settings-default-format-line = اضبط النمط المعتاد للاستشه
 settings-format-default = التنسيق المقترح
 settings-app-formats = تنسيقات التطبيقات
 settings-app-formats-line = أدِر التنسيقات التي تذكّرتها لتطبيقات ومواقع بعينها.
-settings-app-formats-empty = لم تُحفظ تنسيقات لأي تطبيق أو موقع بعد.
 settings-citation-locale = لغة الاستشهاد
 settings-citation-locale-line = استخدم هذه اللغة للمصطلحات والتواريخ وعلامات الترقيم في الاستشهادات المنسّقة.
 settings-citation-style-default = استخدم لغة النمط
@@ -1160,11 +1154,9 @@ settings-permission-ai-needed = لا تطبيقات ذكاء اصطناعي مت
 settings-permission-online-line = يسمح لعمليات بحث مختارة بإرسال معرّف أو عبارة بحثك.
 settings-permission-online = راجع الإعدادات عبر الإنترنت
 settings-permission-editor-line = يتيح للمحررات المحلية طلب استشهاد عبر Ibis.
-settings-permission-editor-unavailable = مفعّل · المستمع غير متاح
 settings-permission-on = مسموح
 settings-permission-off = معطّل
 settings-reset-page = أعد ضبط هذه الصفحة
-settings-reset-page-line = استعد القيم الافتراضية لإعدادات هذه الصفحة.
 settings-page-reset-done = أُعيد ضبط الصفحة.
 settings-reset-row = أعد إلى الافتراضي
 settings-library-switched = بُدّلت المكتبة.
@@ -1192,7 +1184,6 @@ settings-about-open-source = تراخيص المصادر المفتوحة
 settings-about-open-source-line = تصفّح الحزم المضمّنة في هذا الإصدار وتراخيصها.
 settings-view-licences = اعرض تراخيص المصادر المفتوحة
 settings-licences-search = ابحث في التراخيص
-settings-licences-empty = لا تراخيص مطابقة.
 settings-about-links-line = اعثر على معلومات المشروع وأبلغ عن مشكلة.
 settings-about-links-button = اعرض الروابط
 settings-about-changelog = سجل التغييرات
@@ -1205,7 +1196,6 @@ settings-about-development = قيد التطوير
 settings-about-version-line = الإصدار { $version } · { $channel }
 settings-about-build = البنية { $build }
 settings-about-commit = الإيداع { $commit }
-settings-practice-done = اكتمل التمرين
 # Settings window pages and visual choices.
 settings-results = نتائج البحث
 settings-read-failed = تعذّر على Ibis قراءة إعداداتك؛ أعد فتح الإعدادات لتحاول مجددًا.
@@ -1391,9 +1381,6 @@ settings-reset-page-confirm = أتعيد ضبط هذه الصفحة إلى قي�
 settings-licence-no-text = لم يُرفق نص ترخيص مع هذه الحزمة.
 settings-licence-see-notices = انظر إشعارات الترخيص المرفقة.
 settings-tool-installed = ثُبّتت أداة سطر الأوامر.
-settings-install-cli-failed = تعذّر على Ibis إنشاء الرابط. اختر مجلدًا قابلًا للكتابة لا يحتوي على أمر ibis.
-settings-app-remembered-format = { $value }، محفوظ لهذا التطبيق أو الموقع.
-settings-permission-screen-open = افتح إعدادات تسجيل الشاشة
 settings-library-path = المسار
 settings-library-details = تفاصيل المكتبة
 settings-remembered = التطبيقات والمواقع المحفوظة
@@ -1406,8 +1393,6 @@ settings-detail-refresh = حدّث
 settings-about-links = الروابط
 settings-about-copy-version = انسخ الإصدار
 settings-doi-field = DOI
-settings-doi-lookup = ابحث
-settings-doi-enable = اسمح بالبحث عبر الإنترنت في الإعدادات للاستشهاد بالـ DOI.
 settings-library-include = أدرجها في بحث المنتقي
 settings-library-include-line = ابحث في هذه المكتبة المحفوظة عند فتح Ibis.
 
@@ -1465,10 +1450,6 @@ onboarding-title = مرحبًا بك في Ibis
 onboarding-progress = الخطوة { $value } من { $count }
 onboarding-back = رجوع
 onboarding-next = متابعة
-onboarding-try-shortcut = اضغط { $value } في أي تطبيق.
-onboarding-card-title = اضغط { $value } لفتح Ibis
-onboarding-card-line = تُغلق هذه البطاقة حين يُفتح Ibis.
-onboarding-card-taken = يستخدم تطبيق آخر { $value }.
 onboarding-card-change = غيّر الاختصار
 onboarding-card-close = أغلق
 look-text-size-line = حجم الكلمات في المنتقي وفي الإعدادات.
@@ -1495,7 +1476,6 @@ about-website = الموقع الإلكتروني
 about-source = الشيفرة المصدرية
 about-problem = أبلغ عن مشكلة
 about-licences = التراخيص
-about-free = برمجيات حرة بموجب AGPL 3.0
 
 ## The Word pane and Obsidian
 
@@ -1618,7 +1598,7 @@ word-pane-action-clues-changed = تغيّر المستند. ابحث عن الع
 word-pane-action-field-missing = لم يحتفظ Word بالحقل الجديد.
 word-pane-action-clues-not-formatted = تعذّر على Ibis تنسيق جميع العناصر النائبة المحددة.
 word-pane-refusal-no-style = اختر نمط استشهاد لهذا المستند.
-word-pane-refusal-unknown-style = لا يتعرّف Ibis على نمط الاستشهاد هذا.
+word-pane-refusal-unknown-style = نمط الاستشهاد غير متاح. أضف ملف .csl في «الإعدادات» › «الاستشهاد» أو اختر نمطًا آخر.
 word-pane-refusal-unreadable-prefs = تعذّر على Ibis قراءة تفضيلات الاستشهاد في هذا المستند.
 word-pane-refusal-unreadable-field = تعذّر على Ibis قراءة استشهاد. تحقّق من وجود مرجع مفقود وجرّب «بدّل».
 word-pane-refusal-second-bibliography = يحتوي هذا المستند على قائمة مراجع. حدّثها لتحديث مدخلاتها.
@@ -2144,35 +2124,20 @@ locator-short-timestamp = عند
 locator-short-title-locator = عنوان
 locator-short-version = إصدار
 locator-short-act = فصل
-reader-cite = استشهد بهذه الصفحة
 reader-page-in-view = الصفحة المعروضة
 reader-thumbnails = الصفحات
-reader-pages = صفحات ملف PDF
 reader-region = صفحات { $title }
 # The PDF reader beside the picker. $index and $count are numbers.
 reader-page-of = صفحة PDF { $index } من { $count }
 reader-page-unavailable = صفحة PDF { $index } غير متاحة.
-reader-find = ابحث في PDF
-reader-find-tip = ابحث في PDF (⌘F)
-reader-quick-look = نظرة سريعة
 reader-printed-page = الصفحة المطبوعة
-reader-printed = مطبوع
 reader-printed-tip = أدخل الرقم المطبوع على الصفحة
-reader-quote = انسخ مع الاستشهاد
-reader-quote-tip = انسخ التحديد مع استشهاده
-reader-quote-needs = حدّد نصًا في صفحة عليها رقم مطبوع
-reader-quote-copied = نُسخ الاقتباس مع الاستشهاد.
-reader-quote-failed = تعذّر نسخ الاقتباس.
 reader-no-matches = لا تطابقات
-reader-match = { $index } من { $count }
 reader-previous-match = التطابق السابق
 reader-next-match = التطابق التالي
 reader-close-find = أغلق البحث
-reader-close-find-tip = أغلق البحث (Esc)
-reader-page-thumbnails = مصغّرات الصفحات
 reader-recently-cited = استُشهد به مؤخرًا في
 reader-open-in-zotero = افتح في Zotero
-reader-open-in-zotero-tip = افتح هذه الصفحة في Zotero
 verify-command = تحقّق من الاستشهادات
 verify-unsupported-file = اختر ملف مخطوطة مدعومًا.
 verify-in-library = موجود في المكتبة
@@ -2582,7 +2547,6 @@ source-warning-work-limit = المكتبة أكبر من أن تُقرأ كام�
 source-warning-invalid-attachment = رابط مرفق غير صالح.
 source-warning-pdfs-not-kept = في هذا المجلد ملفات PDF لم يحفظها Ibis بعد.
 choice-use-zotero = استخدم Zotero
-choice-zotero-help = مكتبتك في Zotero، مفتوحًا كان أو مغلقًا
 choice-library-file = اختر ملف مكتبة…
 bib-change-apply = { $count ->
         [zero] لا تغييرات للتطبيق
@@ -3726,14 +3690,12 @@ cli-export-bib-written = { $count ->
 }
 
 preview-window = معاينة
-preview-open = افتح المعاينة
-open-preview = افتح المعاينة
-preview-open-window = افتح المعاينة
+preview-open = افتح PDF
 preview-passage-missing = لم يعثر Ibis على الصفحة التي فيها كلماتك. تحقق من الصفحة قبل الاستشهاد بها.
 preview-passage-partly = هذا الملف طويل، لذلك لم يفحص Ibis كل صفحاته. قد ترد كلماتك في صفحة أخرى أيضًا.
 preview-passage-several = ترد كلماتك في عدة صفحات ({ $count }). تأكد من أن هذه هي الصفحة التي تريدها.
 preview-passage-unplaced = لم يعثر Ibis على الصفحة التي فيها كلماتك. أدخل الصفحة التي تريد الاستشهاد بها.
-preview-recent = افتح المعاينة…
+preview-recent = افتح PDF…
 preview-contents = جدول المحتويات
 preview-pages = الصفحات
 preview-sidebar = إظهار الشريط الجانبي أو إخفاؤه
@@ -3747,6 +3709,7 @@ preview-previous-page = الصفحة السابقة
 preview-next-page = الصفحة التالية
 preview-find-count = { $index } من { $count }
 preview-match-count = { $index } من { $count }
+preview-find-incomplete = البحث غير مكتمل
 preview-no-matches = لا توجد نتائج
 preview-no-text = هذه الصفحة صورة بلا نص
 preview-page-text = نص الصفحة
@@ -3945,7 +3908,6 @@ search-unread-line = لم يبحث Ibis في { $reasons }.
 search-no-matches-reading = لا نتائج حتى الآن. { $coverage }
 search-no-matches-partial = لا نتائج في المحتوى الذي شمله البحث. { $coverage }
 
-citation-outdated-edit = احتفظ الاقتباس «{ $shown }» بكلماتك لكنه لم يعد محدّثًا. استعده في لوحة Ibis أو صحّحه بنفسك.
 home-check-bib-case-duplicate = تختلف مفاتيح المراجع في حالة الأحرف فقط ({ $key } و{ $current })
 home-check-bib-not-closed = يوجد في السطر { $line } من قائمة المراجع مدخل غير مغلق
 cli-check-bib-case-duplicate = تختلف مفاتيح المراجع في حالة الأحرف فقط ({ $key } و{ $current })

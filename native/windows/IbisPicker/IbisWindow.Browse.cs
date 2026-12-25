@@ -431,7 +431,7 @@ public sealed partial class IbisWindow
             styles.Items.Add(entry);
         }
         Command("LibraryAttachPdf", w.AttachPdf, Symbol.Attach, () => AttachPdfAsync(single!, w)).IsEnabled = single is { CanAttach: true };
-        Command("LibraryShare", w.Share, Symbol.Share, () => ShareLibrary(ids)).IsEnabled = ids.Length > 0;
+        Command("LibraryShare", w.Share, Symbol.Share, () => ShareLibrary(ids)).IsEnabled = ids.Length > 0 || libraryEntries.Count > 0;
         Menu("LibraryExport", w.Export, exports).IsEnabled = ids.Length > 0;
         Command("LibraryBibliography", loaded.Words.CopyBibliography, Symbol.List, () => CopyBibliographyAsync(ids)).IsEnabled = ids.Length > 0;
         Menu("LibraryStyle", loaded.Words.CitationStyle, styles);
@@ -496,7 +496,9 @@ public sealed partial class IbisWindow
 
     private Task ShareLibrary(ItemRef[] items)
     {
-        SharePack(new HomePackSourceSelection(items), null, model!.Words.ChosenReferences, libraryStyle);
+        if (items.Length == 0) items = libraryEntries.Select(entry => entry.Row.Item).ToArray();
+        if (items.Length > 0)
+            SharePack(new HomePackSourceSelection(items), null, $"{model!.Words.ChosenReferences} ({items.Length})", libraryStyle);
         return Task.CompletedTask;
     }
 

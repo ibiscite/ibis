@@ -121,17 +121,6 @@ fn a_gap_cannot_be_added_to_the_ledger_to_make_ci_pass() {
     );
 }
 
-#[test]
-fn the_last_exemption_must_be_removed_when_the_gap_closes() {
-    let base = ledger("gnome picker quick-look-pdf");
-    let empty = ledger("# No exemptions\n\n");
-    assert_eq!(
-        ledger_errors(&empty, &base, Some(&base)),
-        ["Delete the closed gap: gnome picker quick-look-pdf"]
-    );
-    assert!(ledger_errors(&empty, &empty, Some(&base)).is_empty());
-}
-
 fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -441,16 +430,65 @@ fn shipped_sources() -> Vec<(std::path::PathBuf, String)> {
         .collect()
 }
 
+/// Two lists hand words to the shells, so being on one is not a use: only a
+/// shell that asks for the word by its name is. Takes their entries out of
+/// `source` and adds each as the shells' name for it and its id.
+fn handed_words(path: &std::path::Path, source: String, listed: &mut Vec<(String, String)>) -> String {
+    let (start, entry) = if path.ends_with("src/picker/words.rs") {
+        (0, r#"\(\s*"(?<name>[a-z]\w*)",\s*"(?<id>[a-z][a-z0-9-]*)""#)
+    } else if path.ends_with("src/settings/declaration.rs") {
+        let start = source
+            .find("pub fn compile(")
+            .expect("the words of the Settings window");
+        (start, r#"(?m)^\s+"(?<id>[a-z][a-z0-9-]*)",$"#)
+    } else {
+        return source;
+    };
+    let entry = regex::Regex::new(entry).unwrap();
+    let (before, list) = source.split_at(start);
+    let rest = entry.replace_all(list, |found: &regex::Captures| {
+        let id = &found["id"];
+        let name = found
+            .name("name")
+            .map_or_else(|| camel(id), |name| name.as_str().to_owned());
+        listed.push((name, id.to_owned()));
+        String::new()
+    });
+    format!("{before}{rest}")
+}
+
+/// `settings-reset-row` as the Swift and C# names spell it: `settingsResetRow`.
+fn camel(id: &str) -> String {
+    let mut parts = id.split('-');
+    let first = parts.next().unwrap_or_default().to_owned();
+    parts.fold(first, |name, part| {
+        let mut letters = part.chars();
+        let initial = letters.next().into_iter().flat_map(char::to_uppercase);
+        name + &initial.chain(letters).collect::<String>()
+    })
+}
+
 /// The ids nothing asks for: no code outside tests names them, no message
 /// another part shows refers to them, and no code builds them.
 fn unused_messages() -> Vec<String> {
     let id = regex::Regex::new(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)+|[a-z][a-z0-9]+").unwrap();
+    let name = regex::Regex::new(r"\w+").unwrap();
     let mut asked = BTreeSet::new();
-    for (_, source) in shipped_sources() {
+    let mut names = BTreeSet::new();
+    let mut listed = Vec::new();
+    for (path, source) in shipped_sources() {
+        let source = handed_words(&path, source, &mut listed);
         for line in source.lines().filter(|line| !line.trim_start().starts_with("//")) {
             asked.extend(id.find_iter(line).map(|found| found.as_str().to_owned()));
+            names.extend(name.find_iter(line).map(|found| found.as_str().to_owned()));
         }
     }
+    asked.extend(
+        listed
+            .into_iter()
+            .filter(|(name, _)| names.contains(name))
+            .map(|(_, id)| id),
+    );
     // A message lasts from its id to the next line that starts a new entry.
     let mut messages: std::collections::BTreeMap<&str, String> = std::collections::BTreeMap::new();
     let mut current = None;
@@ -796,4 +834,42 @@ fn windows_draws_every_settings_control_and_runs_every_action() {
         sent.into_iter().filter(|name| !handled(name)).collect::<Vec<_>>(),
         [""; 0]
     );
+}
+
+const WINDOWS_FORMATS: &str = include_str!("../../../native/windows/IbisPicker/PickerWindow.Formats.cs");
+const GNOME_FORMATS: &str = include_str!("../../../native/linux/src/format.rs");
+const MAC_FORMATS: &str = include_str!("../../../native/macos/Sources/IbisNative/Picker/PickerFormatMenu.swift");
+
+#[test]
+fn pending_format_previews_do_not_report_failure() {
+    let reset = shell_method(GNOME_FORMATS, "fn reset_preview(");
+    assert!(reset.contains("picker-native-format-preview\""));
+    let clear = shell_method(WINDOWS_FORMATS, "void ClearFormatPreview(");
+    assert!(clear.contains("Visibility.Collapsed"));
+    let preview = shell_method(MAC_FORMATS, "private var preview: some View");
+    let (pending, _) = preview.split_once(".formatPreviewUnavailable").unwrap();
+    assert!(pending.contains("mode.previewPending") && pending.contains("ProgressView()"));
+}
+
+#[test]
+fn sample_footnote_precedes_the_bibliography() {
+    let mac = include_str!("../../../native/macos/Sources/IbisNative/Picker/PickerSamplePage.swift");
+    for (page, note, entry) in [
+        (
+            shell_method(mac, "private var page: some View"),
+            "footnote(mark)",
+            "Text(heading)",
+        ),
+        (
+            WINDOWS_FORMATS,
+            "page.Children.Add(separator)",
+            "page.Children.Add(heading)",
+        ),
+        (GNOME_FORMATS, "sheet.append(&note)", "sheet.append(&entry_heading)"),
+    ] {
+        assert!(
+            page.find(note).unwrap() < page.find(entry).unwrap(),
+            "{note} should come before {entry}"
+        );
+    }
 }

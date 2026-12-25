@@ -419,6 +419,10 @@ pub struct FieldsAnswer {
     pub kept: Vec<KeptField>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style_back: Option<String>,
+    /// Names the citations worded by hand that Ibis would write another way by
+    /// now, such as one whose number moved, and what it would write.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stale: Option<String>,
     /// Names the references the library did not match, which keep the details
     /// the document carries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -473,9 +477,6 @@ pub struct FieldIndent {
 pub struct KeptField {
     pub id: String,
     pub reason: KeptReason,
-    /// The style now writes something different from the last automatic text.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub warning: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub correction: Option<FieldSet>,
 }
@@ -632,12 +633,14 @@ fn refresh(
         (None, Some(style)) => (Prefs::fresh(style, request.app, &random_id(8)), None),
         (None, None) => return Ok(Err(FieldsRefusal::NoStyle)),
     };
+    let restyled = style.is_some();
     let locale = request.locale.as_deref();
     let Some(prefs) = Prefs::read(&xml, request.app, Some(Change { style, locale, options })) else {
         return Ok(Err(FieldsRefusal::UnreadablePrefs));
     };
     let lost = request.app == FieldsApp::Word && request.fields.is_empty() && prefs.from_writer;
-    let resolved = match ibis_csl::ResolvedOutput::new(&prefs.written.style, prefs.written.locale.as_deref()) {
+    let resolved = match crate::settings::custom_styles::resolve(&prefs.written.style, prefs.written.locale.as_deref())
+    {
         Ok(resolved) => resolved.with_document_options(prefs.options),
         // What happened to the citations matters more than their style.
         Err(ibis_csl::FormatError::UnsupportedStyle | ibis_csl::FormatError::InvalidLocale) if lost => {
@@ -648,12 +651,14 @@ fn refresh(
             }));
         }
         Err(ibis_csl::FormatError::UnsupportedStyle | ibis_csl::FormatError::InvalidLocale) => {
-            return Ok(Err(FieldsRefusal::UnknownStyle(prefs.written.style)));
+            return Ok(Err(FieldsRefusal::UnknownStyle(
+                prefs.title.unwrap_or(prefs.written.style),
+            )));
         }
         Err(failure) => return Err(formatter_error(failure)),
     };
-    let notes = ibis_csl::Formatter::style_writes_notes(&prefs.written.style).map_err(formatter_error)?;
-    let raised = ibis_csl::Formatter::style_raises_numbers(&prefs.written.style).map_err(formatter_error)?;
+    let notes = resolved.writes_notes();
+    let raised = resolved.raises_numbers();
 
     let mut ids = HashSet::new();
     let mut citation_ids = HashSet::new();
@@ -1009,9 +1014,10 @@ fn refresh(
 
     // During an insertion or revision, leave the other fields untouched.
     // An explicit refresh has no set operations and settles the whole document.
-    let delayed = (waits || prefs.delay_updates) && count != 0;
+    let delayed = (waits || prefs.options.delay_updates) && count != 0;
     let mut edits = Vec::new();
     let mut kept = Vec::new();
+    let mut stale = Vec::new();
     let mut entries = Vec::new();
     for (((field, read), cited), note) in request.fields.iter().zip(reads).zip(cited).zip(numbers) {
         cancel.check()?;
@@ -1025,7 +1031,6 @@ fn refresh(
         let keep = |reason| KeptField {
             id: field.id.clone(),
             reason,
-            warning: None,
             correction: None,
         };
         let convert = request.app.needs_conversion(&field.code);
@@ -1058,13 +1063,13 @@ fn refresh(
                 if defer || kept_as.is_some() {
                     if let Some(reason) = kept_as {
                         let mut entry = keep(reason);
-                        if reason == KeptReason::Edited && old_plain.is_some_and(|was| was != plain) {
+                        // Held back, every citation waits, not only this one.
+                        if !defer
+                            && reason == KeptReason::Edited
+                            && old_plain.is_some_and(|written| written != plain && written != field.text)
+                        {
                             entry.correction = affix_correction(field).map(|(set, _)| set);
-                            entry.warning = Some(crate::catalogue::say(
-                                None,
-                                "citation-outdated-edit",
-                                &[("shown", &field.text)],
-                            ));
+                            stale.push((field.text.as_str(), plain));
                         }
                         kept.push(entry);
                     }
@@ -1228,9 +1233,18 @@ fn refresh(
                         code,
                         paragraphs,
                         text,
-                        indent: hanging_indent.then_some(FieldIndent {
-                            left_points: 36,
-                            first_line_points: -36,
+                        // A list that hung in its last style stands straight in
+                        // one that doesn't. Otherwise its look is the person's.
+                        indent: (hanging_indent || restyled).then_some(if hanging_indent {
+                            FieldIndent {
+                                left_points: 36,
+                                first_line_points: -36,
+                            }
+                        } else {
+                            FieldIndent {
+                                left_points: 0,
+                                first_line_points: 0,
+                            }
                         }),
                         code_only: false,
                     });
@@ -1248,8 +1262,9 @@ fn refresh(
         if previous == prefs.written.style {
             return None;
         }
-        let title = ibis_csl::style_title(&previous).ok()?;
-        Some(crate::catalogue::say(None, "document-style-back", &[("style", title)]))
+        let title = crate::settings::custom_styles::document_info(&previous).map(|(name, _)| name)
+            .or_else(|| ibis_csl::style_title(&previous).ok().map(str::to_owned))?;
+        Some(crate::catalogue::say(None, "document-style-back", &[("style", &title)]))
     });
     Ok(Ok(FieldsAnswer {
         style_back,
@@ -1266,12 +1281,46 @@ fn refresh(
         steps,
         edits,
         kept,
+        stale: stale_edits(&stale),
         unresolved: unmatched(unresolved.into_values().collect()),
         unprinted,
         damaged: Vec::new(),
         outdated: false,
         entries,
     }))
+}
+
+/// Shows the first few citations worded by hand beside what they would be now,
+/// and counts the rest.
+fn stale_edits(stale: &[(&str, String)]) -> Option<String> {
+    const NAMED: usize = 3;
+    let clip = |text: &str| {
+        const LONGEST: usize = 60;
+        let text = text.trim();
+        match text.char_indices().nth(LONGEST) {
+            Some((end, _)) => format!("{}…", text[..end].trim_end()),
+            None => text.to_owned(),
+        }
+    };
+    let (named, rest) = stale.split_at(stale.len().min(NAMED));
+    let citations: Vec<_> = named
+        .iter()
+        .map(|(text, now)| {
+            crate::catalogue::say(
+                None,
+                "document-stale-edit",
+                &[("text", &clip(text)), ("now", &clip(now))],
+            )
+        })
+        .collect();
+    if citations.is_empty() {
+        return None;
+    }
+    crate::catalogue::counted(
+        "document-stale-edits",
+        &[("citations", &citations.join("; "))],
+        &[("more", rest.len())],
+    )
 }
 
 /// Names the first few of the references no library matched, and counts the rest.

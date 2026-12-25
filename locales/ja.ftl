@@ -25,7 +25,7 @@ error-cancelled = リクエストはキャンセルされました。
 
 ## Why, when the code alone cannot say.
 
-reason-unknown-style = その名前のスタイルはありません。
+reason-unknown-style = 選択したスタイルが見つかりません。「設定」›「引用」で.cslファイルを追加するか、別のスタイルを選択してください。
 reason-unknown-output = その IDの出力形式はありません。
 reason-unknown-locale = その言語での引用には対応していません。
 reason-duplicate-key = 同じ引用キーを持つ項目がライブラリに複数あるため、Ibisはすべてスキップします。項目ごとに異なるキーを付けてください。
@@ -217,7 +217,6 @@ picker-native-login-item-remove = ログイン項目を削除
 picker-native-window-menu = ウインドウ
 picker-native-close-window = ウインドウを閉じる
 picker-native-help-menu = ヘルプ
-picker-native-paste-step-return = 書類に戻ってIbisを開き直してください。Returnキーを押すと再試行できます。
 picker-native-shortcut-needs-modifier =
     { $platform ->
         [windows] Ctrl キーか Alt キーを含めてください。Shift キーだけでは使えません。
@@ -598,7 +597,6 @@ settings-default-format-line = 書類の引用と文献リストに使う通常�
 settings-format-default = おすすめの形式
 settings-app-formats = アプリごとの形式
 settings-app-formats-line = アプリやサイトごとに記憶した形式を管理します。
-settings-app-formats-empty = アプリやサイトごとの形式はまだ保存されていません。
 settings-citation-locale = 引用の言語
 settings-citation-locale-line = 書式付き引用の用語、日付、句読点にこの言語を使います。
 settings-citation-style-default = スタイルの言語を使用
@@ -648,11 +646,9 @@ settings-permission-ai-needed = 接続済みのAIアプリなし
 settings-permission-online-line = 指定したオンライン照会で、識別子や検索語を送信できるようにします。
 settings-permission-online = オンライン設定を確認
 settings-permission-editor-line = このコンピュータのエディタからIbisに引用をリクエストできるようにします。
-settings-permission-editor-unavailable = 有効 · リクエストを受信できません
 settings-permission-on = 許可済み
 settings-permission-off = オフ
 settings-reset-page = このページをリセット
-settings-reset-page-line = このページの設定をデフォルトに戻します。
 settings-page-reset-done = このページの設定をリセットしました。
 settings-reset-row = デフォルトに戻す
 settings-library-switched = ライブラリが切り替えられました。
@@ -680,7 +676,6 @@ settings-about-open-source = オープンソースライセンス
 settings-about-open-source-line = このビルドに含まれるパッケージとそのライセンスを確認できます。
 settings-view-licences = オープンソースライセンスを表示
 settings-licences-search = ライセンスを検索
-settings-licences-empty = 一致するライセンスはありません。
 settings-about-links-line = プロジェクト情報を確認したり、問題を報告したりできます。
 settings-about-links-button = リンクを表示
 settings-about-changelog = 変更ログ
@@ -692,7 +687,6 @@ settings-about-development = 開発版
 settings-about-version-line = バージョン{ $version }・{ $channel }
 settings-about-build = ビルド{ $build }
 settings-about-commit = コミット{ $commit }
-settings-practice-done = 練習完了
 
 general-login-label =
     { $platform ->
@@ -770,7 +764,6 @@ shortcuts-action-text-size = テキストを大きくまたは小さくする
 
 about-copy-version = バージョンをコピー
 about-version-copied = バージョンをコピーしました。
-about-version = バージョン { $version }
 about-mission = 1つのショートカットで、どのアプリからでもライブラリの参考文献を引用できます。
 about-fact-thoth = 古代エジプトでは、トキは書記の神トートを表していました。
 about-fact-scarlet = ショウジョウトキの鮮やかな赤色は、餌のエビやカニに由来します。
@@ -782,7 +775,6 @@ about-website = ウェブサイト
 about-source = ソースコード
 about-problem = 問題を報告する
 about-licences = ライセンス
-about-free = AGPL 3.0で提供されるフリーソフトウェア
 
 # Settings window pages and visual choices.
 settings-list-search = 検索
@@ -868,41 +860,25 @@ settings-copied-text-words = 通知 コピー クリップボード 確認
 undo-removed = { $reference }を削除しました。
 
 choice-use-zotero = Zoteroを使用
-choice-zotero-help = Zoteroを開いていても、閉じていてもライブラリを利用できます
 choice-library-file = ライブラリファイルを選択…
 keys-shortcut = ショートカット
 
 ## The picker, setup, menus, notices and receipts.
 
-reader-cite = このページを引用
 reader-page-in-view = 表示中のページ
 reader-thumbnails = ページ
-reader-pages = PDFのページ
 reader-region = { $title }のページ
 # The PDF reader beside the picker. $index and $count are numbers.
 reader-page-of = PDF { $index }／{ $count }ページ
 reader-page-unavailable = PDFの{ $index }ページ目を表示できません。
-reader-find = PDF内を検索
-reader-find-tip = PDF内を検索（⌘F）
-reader-quick-look = クイックルック
 reader-printed-page = 印刷ページ番号
-reader-printed = 印刷ページ
 reader-printed-tip = ページに印刷されている番号を入力
-reader-quote = 引用付きでコピー
-reader-quote-tip = 選択したテキストを出典付きでコピー
-reader-quote-needs = ページ番号が印刷されたページでテキストを選択
-reader-quote-copied = 引用文を出典付きでコピーしました。
-reader-quote-failed = 引用文をコピーできませんでした。
 reader-no-matches = 一致はありません
-reader-match = { $index }／{ $count }件
 reader-previous-match = 前の一致箇所
 reader-next-match = 次の一致箇所
 reader-close-find = 検索を閉じる
-reader-close-find-tip = 検索を閉じる（Esc）
-reader-page-thumbnails = ページのサムネール
 reader-recently-cited = 最近の引用先
 reader-open-in-zotero = Zoteroで開く
-reader-open-in-zotero-tip = このページをZoteroで開く
 peek-type = 種類
 key-source-bibtex = BibTeXファイル
 key-source-csl-json = CSL-JSONファイル
@@ -983,10 +959,6 @@ onboarding-title = Ibisへようこそ
 onboarding-progress = ステップ { $value }／{ $count }
 onboarding-back = 戻る
 onboarding-next = 続ける
-onboarding-try-shortcut = 任意のアプリで { $value } を押してください。
-onboarding-card-title = { $value } で Ibis を開く
-onboarding-card-line = このカードはIbisが開くと閉じます。
-onboarding-card-taken = 別のアプリが{ $value }を使用しています。
 onboarding-card-change = ショートカットを変更
 onboarding-card-close = 閉じる
 # The Demo window: the real picker over sample references, pasting into a pretend document.
@@ -1005,7 +977,6 @@ session-copy = 文献リストをコピー
 writing-cancel = キャンセル
 picker-open-zotero = Zoteroを開く
 picker-search-label = 参考文献を検索
-picker-search-placeholder = 参考文献を検索…
 picker-apply = 適用
 # $word: a word that finds the person’s own cited reference, never a sample one.
 picker-tip-page = 次回は { $key } でページを編集できます。
@@ -1030,7 +1001,6 @@ picker-format-remembered = { $app } 用に記憶しました。
 picker-format-suggested = { $app }におすすめの形式です。
 picker-format-held = { $format } は今回のペーストにだけ適用されます。
 picker-pick-heading-default = デフォルトの形式
-picker-pick-heading-this-paste = 今回のペーストのみ
 picker-citation-details = 引用の詳細
 picker-details = 詳細
 picker-undo = 取り消す
@@ -1061,6 +1031,7 @@ picker-no-matches-for = 「{ $query }」に一致する結果はありません�
 picker-no-matches-in-library = 「{ $name }」に一致する結果がありません。オンラインで調べるか、検索語を減らしてください。
 picker-clear-search = 検索内容を消去
 picker-more = その他
+picker-use-style-order = スタイルの順序を使う
 picker-keep-my-order = 指定した順序を保持
 # $app: the app's own name. The list holds this app's citations from this run of Ibis.
 picker-keep-open = ウインドウを開いたままにする
@@ -1109,6 +1080,7 @@ picker-find-source-unnamed = 場所を探す…
 picker-open-library = ライブラリを開く
 picker-matched-in =
     { $field ->
+        [author] 著者名で一致
         [doi] DOIで一致
         [keyword] キーワードで一致
         [container] 掲載誌または書籍で一致
@@ -1268,7 +1240,7 @@ picker-word-refused =
         [another-work] 挿入されませんでした。{ word-pane-refusal-another-work }
         [citation] 挿入されませんでした。書類の引用スタイルでは、この引用の書式を設定できません。
         [locator] 挿入されませんでした。書類の引用スタイルでは、入力したページや節を表示できません。
-        [style] 挿入されませんでした。Ibisはこの書類の引用スタイルを使用できません。書類に別のスタイルを選択してください。
+        [style] 挿入されませんでした。 「設定」›「引用」で.cslファイルを追加するか、別のスタイルを選択してください。
         [too-large] 挿入されませんでした。{ word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
@@ -1631,8 +1603,7 @@ palette-search-formats = 形式を検索
 palette-no-formats = 該当する形式はありません。
 picker-format-pin = 形式をピンで固定
 picker-format-unpin = 形式の固定を解除
-picker-format-remember-app = このアプリ用に記憶
-picker-format-menu-remembered = このアプリ用に記憶した形式：{ $format }
+picker-format-remember-app = このアプリのデフォルトに設定
 picker-format-options = 形式のオプション
 picker-format-back-to-references = 参考文献に戻る
 palette-words-choose-source = ライブラリ ファイル bib Zotero 開く 切り替え 変更
@@ -1847,6 +1818,7 @@ picker-native-resumed-minutes =
     }
 picker-native-format = 形式
 picker-native-cite-highlight = このページを引用
+picker-missing-style = スタイルが見つかりません
 picker-native-format-value = 形式：{ $format }
 picker-native-search-hint = 著者名やタイトルなど、ライブラリ内の情報で検索できます。
 picker-type-for-actions = 「>」を入力してコマンドを検索
@@ -2019,8 +1991,6 @@ picker-native-read-more =
 picker-native-engine-disconnected = Ibisエンジンが停止しました。もう一度お試しください。
 picker-native-engine-invalid = Ibisエンジンは無効な応答を送信しました。
 picker-native-editor-delivery-unconfirmed = Ibisはエディターに引用が届いたことを確認できませんでした。
-picker-native-engine-peer = このコンピュータのIbisエンジンを確認できませんでした。
-picker-native-engine-newer = 新しいバージョンのIbisが起動しています。このIbisを終了し、新しいバージョンを開いてください。
 picker-native-engine-launch = このコンピュータのIbisエンジンを起動できませんでした。
 picker-native-engine-busy = Ibisは別の引用を出力中です。
 picker-native-engine-changed = 引用が変更されました。内容を確認してから、もう一度お試しください。
@@ -2073,7 +2043,6 @@ picker-peek-unavailable = プレビューを準備できませんでした。
 picker-native-paste-short = ペースト
 picker-native-linux-paste-destination = 元のアプリ
 
-picker-native-remember-format = { $app } 用に記憶
 picker-native-format-project = プロジェクト：{ $name }
 picker-native-use-usual = { $format } に戻す
 picker-native-forget-format = { $app }用に記憶した形式を解除
@@ -2175,9 +2144,6 @@ settings-reset-page-confirm = このページの設定をデフォルトに戻�
 settings-licence-no-text = このパッケージにはライセンスの本文が付属していません。
 settings-licence-see-notices = パッケージに付属のライセンス通知を確認してください。
 settings-tool-installed = コマンドラインツールをインストールしました。
-settings-install-cli-failed = リンクを作成できませんでした。書き込み可能で、ibis コマンドがまだ存在しないフォルダを選択してください。
-settings-app-remembered-format = { $value } · このアプリまたはサイト用に記憶済み
-settings-permission-screen-open = 「画面収録とシステムオーディオ録音」設定を開く
 settings-library-path = パス
 settings-library-details = ライブラリの詳細情報
 settings-remembered = 設定を記憶したアプリとサイト
@@ -2190,8 +2156,6 @@ settings-detail-refresh = 更新
 settings-about-links = リンク
 settings-about-copy-version = バージョンをコピー
 settings-doi-field = DOI
-settings-doi-lookup = 照会
-settings-doi-enable = DOIで引用するには、「設定」でオンライン照会を許可してください。
 ai-apps-reveal-config = 設定ファイルを表示
 ai-apps-search-and-cite = 検索と引用
 ai-add-setting = 参考文献を追加
@@ -2554,7 +2518,7 @@ word-pane-action-clues-changed = 文書が変更されました。仮の引用�
 word-pane-action-field-missing = Wordに新しいフィールドが保持されませんでした。
 word-pane-action-clues-not-formatted = Ibisで選択した仮の引用すべての書式を設定できませんでした。
 word-pane-refusal-no-style = この書類の引用スタイルを選択してください。
-word-pane-refusal-unknown-style = Ibisはこの引用スタイルを認識できません。
+word-pane-refusal-unknown-style = 引用スタイルを使用できません。「設定」›「引用」で.cslファイルを追加するか、別のスタイルを選択してください。
 word-pane-refusal-unreadable-prefs = この書類の引用設定を読み込めませんでした。
 word-pane-refusal-unreadable-field = Ibisは引用を読み込めませんでした。不足している参考文献がないか確認し、「置き換え」を試してください。
 word-pane-refusal-second-bibliography = この書類にはすでに文献リストがあります。更新すると項目が最新になります。
@@ -3540,14 +3504,12 @@ cli-export-bib-written = { $count ->
 }
 
 preview-window = プレビュー
-preview-open = プレビューを開く
-open-preview = プレビューを開く
-preview-open-window = プレビューを開く
+preview-open = PDFを開く
 preview-passage-missing = 入力した語句のあるページが見つかりませんでした。引用する前にページを確認してください。
 preview-passage-partly = この PDF は長いため、すべてのページを確認していません。語句は別のページにもある可能性があります。
 preview-passage-several = 入力した語句は複数のページ（{ $count }）にあります。このページでよいか確認してください。
 preview-passage-unplaced = 入力した語句のあるページが見つかりませんでした。引用するページを入力してください。
-preview-recent = プレビューを開く…
+preview-recent = PDFを開く…
 preview-contents = 目次
 preview-pages = ページ
 preview-sidebar = サイドバーを表示／非表示
@@ -3561,6 +3523,7 @@ preview-previous-page = 前のページ
 preview-next-page = 次のページ
 preview-find-count = 全{ $count }件中{ $index }件目
 preview-match-count = 全{ $count }件中{ $index }件目
+preview-find-incomplete = 検索が完了しませんでした
 preview-no-matches = 一致する結果はありません
 preview-no-text = このページはテキストのない画像です
 preview-page-text = ページのテキスト
@@ -3754,7 +3717,6 @@ search-unread-line = 検索対象外のファイルは { $reasons } です。
 search-no-matches-reading = まだ一致する結果はありません。 { $coverage }
 search-no-matches-partial = 検索した範囲に一致する結果はありません。 { $coverage }
 
-citation-outdated-edit = 「{ $shown }」には編集した文言が残っていますが、引用が古くなっています。Ibis ウィンドウで復元するか、ご自身で修正してください。
 home-check-bib-case-duplicate = 文献目録に大文字と小文字だけが異なるキーがあります（{ $key } と { $current }）
 home-check-bib-not-closed = 文献目録の { $line } 行目の項目が閉じられていません
 cli-check-bib-case-duplicate = 文献目録に大文字と小文字だけが異なるキーがあります（{ $key } と { $current }）

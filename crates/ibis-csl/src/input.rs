@@ -1043,12 +1043,14 @@ mod tests {
     }
 }
 
-/// Rendering preferences stored with an editable document's CSL style.
+/// Preferences stored with an editable document's CSL style.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DocumentOptions {
     pub include_url: bool,
     /// MEDLINE's journal abbreviations, in a style that prints abbreviated ones.
     pub journal_abbreviations: bool,
+    /// A new or changed citation leaves the others until the person refreshes.
+    pub delay_updates: bool,
 }
 
 impl DocumentOptions {
@@ -1106,6 +1108,18 @@ impl ResolvedOutput {
 
     pub fn forms(&self) -> Vec<CitationForm> {
         forms(&self.style)
+    }
+
+    pub fn writes_notes(&self) -> bool {
+        self.style.traits.note
+    }
+
+    pub fn raises_numbers(&self) -> bool {
+        self.style.traits.raised
+    }
+
+    pub fn hangs_entries(&self) -> bool {
+        self.style.traits.hanging_indent
     }
 
     pub fn writes_entries(&self) -> bool {

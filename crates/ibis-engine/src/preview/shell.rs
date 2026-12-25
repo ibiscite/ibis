@@ -213,7 +213,6 @@ fn words() -> Vec<PreviewCatalogueWord> {
     const WORDS: &[&str] = &[
         "preview-window",
         "preview-open",
-        "preview-open-window",
         "preview-recent",
         "preview-contents",
         "preview-pages",
@@ -227,6 +226,7 @@ fn words() -> Vec<PreviewCatalogueWord> {
         "preview-previous-page",
         "preview-next-page",
         "preview-find-count",
+        "preview-find-incomplete",
         "preview-match-count",
         "preview-no-matches",
         "preview-no-text",
@@ -955,7 +955,7 @@ impl Shell {
                             .ok()
                             .and_then(|p| view.serve(p.page, info.pages).ok()),
                         anchor,
-                        peek_open_label: peek.map(|_| word("preview-open-window", &[])),
+                        peek_open_label: peek.map(|_| word("preview-open", &[])),
                         zotero,
                         choose,
                         passage: sought.and_then(passage_notice),
@@ -1187,17 +1187,21 @@ impl View {
         self.leases.remove(&id).is_some()
     }
 
-    /// The number printed on `page`: from the PDF, else as a person read it,
-    /// else counted from a page a person read. What a page shows is what citing it writes.
+    /// Only numbers printed here or supplied for this exact page can enter a citation.
     fn label(&self, page: u32) -> Option<String> {
         let own = self.own_label(page);
         let listed = match &self.labels {
             Some(labels) => labels.get((page - 1) as usize).cloned().flatten(),
             None => own.and_then(citable_label),
         };
-        listed.or_else(|| self.confirmed.get(&page).cloned()).or_else(|| {
+        listed.or_else(|| self.confirmed.get(&page).cloned())
+    }
+
+    /// An offset can help navigate, but skipped or unnumbered leaves make it unsafe to cite.
+    fn navigation_label(&self, page: u32) -> Option<String> {
+        self.label(page).or_else(|| {
             // Counting would guess in a PDF that numbers its own pages.
-            if own.is_some() || self.labels.as_ref().is_some_and(|labels| !labels.is_empty()) {
+            if self.own_label(page).is_some() || self.labels.as_ref().is_some_and(|labels| !labels.is_empty()) {
                 return None;
             }
             self.offset
@@ -1223,7 +1227,10 @@ impl View {
         let wanted = printed.to_lowercase();
         // What the pages show, and the numbers a person gave or that count from them.
         let mut pages: BTreeSet<u32> = pages_shown(self.shown.as_deref().unwrap_or_default(), printed).collect();
-        pages.extend((1..=count).filter(|page| self.label(*page).is_some_and(|label| label.to_lowercase() == wanted)));
+        pages.extend((1..=count).filter(|page| {
+            self.navigation_label(*page)
+                .is_some_and(|label| label.to_lowercase() == wanted)
+        }));
         let mut pages: Vec<u32> = pages.into_iter().collect();
         let message = match pages[..] {
             [page] => return PreviewGoTo::Page { page },
@@ -1303,6 +1310,7 @@ impl View {
             width: info.width,
             height: info.height,
             rotation: info.rotation,
+            short: label.clone().unwrap_or_else(|| word("preview-pdf-page", &args[..1])),
             label,
             through: self
                 .cited_from
@@ -1471,6 +1479,7 @@ impl View {
                     text: selection.ok_or(ErrorCode::BadInput)?.text.clone(),
                     html: None,
                     rtf: None,
+                    notice: None,
                 }));
             }
             Action::Open | Action::Share => {
@@ -1559,6 +1568,17 @@ impl View {
             return ready(refused("reader-printed-tip"));
         }
         self.authorize(cx.engine)?;
+        let notice = typed
+            .as_ref()
+            .and_then(Option::as_ref)
+            .filter(|pages| {
+                pages.term == LocatorTerm::Page && (selection.is_some() || self.unplaced.is_some() || quotes)
+            })
+            .filter(|pages| {
+                self.unplaced.as_ref().is_some_and(|p| p.page == page)
+                    || self.range(first, last).as_ref() != Some(&pages.value)
+            })
+            .map(|_| word("preview-unverified", &[]));
         let made = Made {
             start: (!quotes).then_some(start),
             learned,
@@ -1570,10 +1590,11 @@ impl View {
         {
             picker.stage_preview(cx.engine, &item, locator)?;
             self.cited(made, cx);
-            return ready(effect(Effect::Added {}));
+            return ready(effect(Effect::Added { notice }));
         }
         let request = CitationRequest {
-            strict: true,
+            // Library-wide warnings do not decide whether this reference rendered.
+            strict: false,
             form: CitationForm::Normal,
             keep_order: false,
             output: cx.output.clone().unwrap_or_else(crate::outputs::usual),
@@ -1591,10 +1612,10 @@ impl View {
             return Ok(link::Turn::Work(self.task(
                 info,
                 cx.settings,
-                link::Operation::Cite(Box::new(request), quote, binding, made),
+                link::Operation::Cite(Box::new(request), quote, binding, made, notice),
             )));
         }
-        let reply = copy_citation(engine, &request, quote, &Cancellation::default())?;
+        let reply = copy_citation(engine, &request, quote, notice, &Cancellation::default())?;
         self.cited(made, cx);
         Ok(link::Turn::Ready(reply))
     }
@@ -1604,16 +1625,31 @@ fn copy_citation(
     engine: &Engine,
     request: &CitationRequest,
     quote: Option<String>,
+    notice: Option<String>,
     cancel: &Cancellation,
 ) -> Result<Reply, EngineError> {
+    use ibis_core::contract::{CitationError, ItemOutcome, LossField};
     let cite = engine.cite(request, cancel)?;
+    if let [ItemOutcome::Refused { error, .. }] = cite.outcomes.as_slice() {
+        return Err(EngineError::citation(*error));
+    }
+    cite.copy_content(1).ok_or(ErrorCode::BadInput)?;
+    if cite.losses.iter().any(|loss| loss.field == LossField::Locator) {
+        return Err(EngineError::citation(CitationError::UnsupportedOutput));
+    }
     if let Some(quote) = quote {
         let text = format!("{quote} {}", cite.text);
         let html = cite.html.map(|citation| format!("{} {citation}", escape_html(&quote)));
         let rtf = cite.rtf.and_then(|citation| quote_rtf(&quote, &citation));
-        return Ok(effect(Effect::Copy { text, html, rtf }));
+        return Ok(effect(Effect::Copy {
+            text,
+            html,
+            rtf,
+            notice,
+        }));
     }
     Ok(effect(Effect::Copy {
+        notice,
         text: cite.text,
         html: cite.html,
         rtf: cite.rtf,
@@ -1680,14 +1716,23 @@ fn escape_html(text: &str) -> String {
         .replace('\n', "<br>")
 }
 
+/// Where to open a page to read these words: an inch above them, in thousandths
+/// of a point, so the lines before them are in view.
+fn before(page: u32, words: &[PreviewRect]) -> PreviewPlace {
+    PreviewPlace {
+        page,
+        y: words.first().map_or(0, |line| line.top.saturating_sub(72_000).max(0)),
+    }
+}
+
 pub(super) fn quote_hit(page: u32, text: &PageText, quote: &str) -> Option<PreviewHit> {
     let words = PageWords::new(&text.text);
     let query = PageWords::query(quote);
     let hit = words.matches(&query).next()?;
     let rects = text_rects(text, hit.chars.start, hit.chars.end);
-    let y = rects.first()?.top;
+    rects.first()?;
     Some(PreviewHit {
-        place: PreviewPlace { page, y },
+        place: before(page, &rects),
         rects,
         snippet: hit.quote,
     })
@@ -1702,10 +1747,7 @@ pub(super) fn passage_hit(page: u32, text: &PageText, place: &PassagePlace) -> P
         .collect();
     let snippet = |range: &std::ops::Range<usize>| PageWords::selection(&text.text, range.clone());
     PreviewHit {
-        place: PreviewPlace {
-            page,
-            y: rects.first().map_or(0, |rect| rect.top),
-        },
+        place: before(page, &rects),
         rects,
         snippet: place.found.iter().map(snippet).collect::<Vec<String>>().join(" … "),
     }
@@ -1769,10 +1811,7 @@ fn find_page(query: &str, page: u32, words: &PageText, hits: &mut Vec<PreviewHit
             }
             let rects = text_rects(words, hit.chars.start, hit.chars.end);
             hits.push(PreviewHit {
-                place: PreviewPlace {
-                    page,
-                    y: rects.first().map_or(0, |r| r.top),
-                },
+                place: before(page, &rects),
                 rects,
                 snippet: hit.quote,
             });
@@ -1966,6 +2005,30 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn peek_page_keeps_the_explanation_out_of_the_label() {
+        let info = PageInfo {
+            page: 3,
+            width: 600,
+            height: 800,
+            rotation: 0,
+            label: None,
+        };
+        let reply = View::default().page(&info, 9);
+        assert_eq!(reply.short, "PDF page 3");
+        assert_ne!(reply.indicator, "PDF page 3");
+
+        let mut view = View::default();
+        view.confirmed.insert(3, "iv".into());
+        assert_eq!(view.page(&info, 9).short, "iv");
+    }
+
+    #[test]
+    fn open_pdf_names_the_file_type() {
+        assert_eq!(word("preview-open", &[]), "Open PDF");
+        assert_eq!(word("preview-recent", &[]), "Open PDF…");
+    }
+
+    #[test]
     fn reader_handle_key_tracks_the_authorized_snapshot() {
         let root = crate::test_support::scratch().unwrap();
         let file = root.path().join("atlas.pdf");
@@ -2095,7 +2158,7 @@ mod tests {
         let mut hits = Vec::new();
         find_page("page 17", 2, &text, &mut hits);
         assert_eq!(hits.len(), 1);
-        assert_eq!(hits[0].place, PreviewPlace { page: 2, y: rect.top });
+        assert_eq!(hits[0].place, PreviewPlace { page: 2, y: 0 });
         assert_eq!(hits[0].rects, [rect]);
     }
 
@@ -2527,9 +2590,9 @@ mod tests {
     fn handoff_keeps_visible_coordinates_and_refuses_a_replayed_or_modified_hit() {
         let rect = PreviewRect {
             left: 700_000,
-            top: 35_000,
+            top: 135_000,
             right: 719_000,
-            bottom: 44_000,
+            bottom: 144_000,
         };
         let text = PageText {
             text: "éΩ".into(),
@@ -2540,7 +2603,8 @@ mod tests {
         };
         let hit = quote_hit(5, &text, "Ω").unwrap();
         assert_eq!(hit.rects, [rect]);
-        assert_eq!(hit.place, PreviewPlace { page: 5, y: rect.top });
+        // An inch above the word, so the lines before it are in view.
+        assert_eq!(hit.place, PreviewPlace { page: 5, y: 63_000 });
         let item = ItemRef {
             library: LibraryId::digest(b"invented"),
             key: "A".into(),

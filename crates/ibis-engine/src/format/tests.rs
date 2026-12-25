@@ -64,9 +64,12 @@ fn an_apps_own_format_beats_yours_whatever_its_kind() {
         said(&settings, Some(&obsidian)),
         ("modern-language-association".into(), FormatFrom::App)
     );
-    // An id this Ibis does not list reads as no choice.
+    // An unavailable app choice must not silently give way to another format.
     settings.remember_app_output(&obsidian, "invented-output".into());
-    assert_eq!(said(&settings, Some(&obsidian)), ("typst".into(), FormatFrom::Yours));
+    assert_eq!(
+        said(&settings, Some(&obsidian)),
+        ("invented-output".into(), FormatFrom::App)
+    );
 }
 
 #[test]
@@ -117,9 +120,8 @@ fn projects_are_offered_once_an_app_has_a_second_format_or_one_exists() {
     let mut settings = Settings::default();
     assert!(!offers_projects(&settings, Some(&word), None) && !offers_projects(&settings, None, None));
     // A second one, chosen in Word, beside your usual APA.
-    // An id this Ibis does not list is no format, as `choose` reads it.
     settings.remember_app_output(&word, "invented-output".into());
-    assert!(!offers_projects(&settings, Some(&word), None));
+    assert!(offers_projects(&settings, Some(&word), None));
     settings.remember_app_output(&word, "modern-language-association".into());
     assert!(offers_projects(&settings, Some(&word), None));
     assert!(!offers_projects(&settings, Some(&app(Macos, "md.obsidian")), None));

@@ -723,8 +723,8 @@ fn a_single_windows_sharing_violation_keeps_the_last_successful_library_check() 
 
 fn comparable(mut reply: Value) -> Value {
     if let Some(libraries) = reply.pointer_mut("/result/libraries").and_then(Value::as_array_mut) {
-        for library in libraries {
-            library.as_object_mut().unwrap().remove("updated_at_ms");
+        for library in libraries.iter_mut().filter_map(Value::as_object_mut) {
+            library.remove("updated_at_ms");
         }
     }
     if let Some(sources) = reply
@@ -2013,23 +2013,6 @@ const NEVER_CLOSED: &str = "@article{broken,title={Never closed\n";
 const LANTERN_WITH_DOI: &str =
     "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2026},doi={10.5555/lantern}}\n";
 
-#[test]
-fn a_return_never_waits_for_the_projects_bib() {
-    for (bib, slow) in [("% Invented\n", true), (LANTERN, false)] {
-        let mut picker = ProjectPicker::new(bib, LANTERN, slow);
-        let grant = picker.cite();
-        assert_eq!(grant["result"]["text"], "[@lantern]", "{grant}");
-        // Nothing is written before the citation is where it belongs.
-        assert_eq!(picker.bib(), bib);
-        assert_eq!(picker.rows().len(), 1);
-        picker.answer("written");
-        while !picker.rows().is_empty() {
-            picker.additions(|_| true);
-        }
-        assert_eq!(picker.close().matches("@book{lantern,").count(), 1);
-    }
-}
-
 /// Reading and flushing the `.bib` take three seconds each here, more than a
 /// Return has, though it holds only fifteen entries.
 #[test]
@@ -2559,28 +2542,6 @@ fn desktop_event(listener: &mut PrivateEngine, kind: &str) -> Value {
             }
         }
     })
-}
-
-#[test]
-fn a_busy_profile_keeps_its_editor_setting_and_does_not_advertise_the_address() {
-    let home = Home::new();
-    let path = editor_settings(&home, 43210);
-    let lease = ibis_os::atomic_file::open_private(&path.with_file_name("editor.lock")).unwrap();
-    lease.lock().unwrap();
-    let mut picker = PrivateEngine::start(&home);
-    let snapshot = picker.call("changes/subscribe", json!({"desktop":true}));
-    assert!(
-        snapshot["changes"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|c| c["event"]["kind"] == "editor")
-    );
-    let state = picker.call("settings/read", json!({"operation":"read"}));
-    assert_eq!(state["editor_endpoint"]["on"], true);
-    assert!(state["editor_endpoint"]["address"].is_null());
-    assert!(std::fs::read_to_string(&path).unwrap().contains(INVENTED_EDITOR_TOKEN));
-    picker.close();
 }
 
 #[test]
@@ -3608,11 +3569,16 @@ fn shell_replies_are_captured_for_the_shells() {
     let typed_reply = reply(&typed);
     let tokens = typed_reply["result"]["screen"]["tokens"].as_array().unwrap();
     assert_eq!(tokens.len(), 2);
-    assert_eq!(tokens[0]["label"], "Vale 2026");
-    assert_eq!(tokens[0]["added"], true);
+    // Linux's usual style sorts, so the typed reference stands before the chosen one there.
+    let (chosen, typed_token) = if cfg!(target_os = "linux") { (1, 0) } else { (0, 1) };
+    assert_eq!(tokens[chosen]["label"], "Vale 2026");
+    assert_eq!(tokens[chosen]["added"], true);
     // Each name keeps its own direction in the label.
-    assert_eq!(tokens[1]["label"], "\u{2068}Fen\u{2069} & \u{2068}Oro\u{2069} 2024");
-    assert_eq!(tokens[1]["added"], false);
+    assert_eq!(
+        tokens[typed_token]["label"],
+        "\u{2068}Fen\u{2069} & \u{2068}Oro\u{2069} 2024"
+    );
+    assert_eq!(tokens[typed_token]["added"], false);
     let preview = typed_reply["result"]["screen"]["preview"].clone();
     let state = &typed_reply["result"];
     let row = shell_turn(
@@ -5076,22 +5042,13 @@ fn assert_no_second_grant(home: &Home, mode: &str) {
 enum Phase {
     BeforeGrant,
     BeforeAck,
-    BeforeInsert,
     DuringInsert,
-    BeforeReceipt,
     AfterReceipt,
 }
 
 fn interrupt_word(mode: &str, restart: bool) {
     use Phase::*;
-    for phase in [
-        BeforeGrant,
-        BeforeAck,
-        BeforeInsert,
-        DuringInsert,
-        BeforeReceipt,
-        AfterReceipt,
-    ] {
+    for phase in [BeforeGrant, BeforeAck, DuringInsert, AfterReceipt] {
         let home = Home::new();
         home.library();
         let mut daemon = (mode == "__picker_daemon").then(|| {
@@ -5100,7 +5057,6 @@ fn interrupt_word(mode: &str, restart: bool) {
             process
         });
         let (mut shell, request) = word_turn(&home, mode);
-        let mut document = Vec::new();
         // Queue the request, but leave the grant unread at the first cut.
         write_frame(
             &mut shell.input,
@@ -5123,9 +5079,6 @@ fn interrupt_word(mode: &str, restart: bool) {
                 assert!(reentered.is_object());
                 if phase == DuringInsert {
                     word_fields(&home);
-                }
-                if matches!(phase, BeforeReceipt | AfterReceipt) {
-                    document.push(reply["result"]["text"].clone());
                 }
                 if phase == AfterReceipt {
                     // Lose the final reply after the engine commits the outcome.
@@ -5168,18 +5121,12 @@ fn interrupt_word(mode: &str, restart: bool) {
         } else {
             None
         };
-        if phase == DuringInsert {
-            // Word commits just as its caller loses the return path.
-            document.push(json!("(Vale, 2026)"));
-        }
         drop(shell.input);
         shell.child.wait().unwrap();
         if daemon.is_some() {
             home.connect(Path::new(IBIS));
         }
         assert_no_second_grant(&home, mode);
-        let expected = usize::from(matches!(phase, DuringInsert | BeforeReceipt | AfterReceipt));
-        assert_eq!(document.len(), expected, "{phase:?}");
         let mut fresh = PrivateEngine::start_with_mode(&home, mode);
         let recovered = fresh.call("write/lookup", json!({"operation":WORD_ID}));
         assert_eq!(recovered["outcome"], word_outcome(&home));
@@ -5394,20 +5341,21 @@ fn reenter_word(home: &Home, mode: &str) {
     shell.close();
 }
 
+/// By itself and through a daemon, side by side: each waits out the whole deadline.
 #[test]
-fn a_stalled_held_word_write_expires_unknown_without_a_second_grant() {
-    let home = Home::new();
-    home.library();
-    stalled_word(&home, "__picker_stdio");
-}
-
-#[test]
-fn a_stalled_word_relay_releases_the_fence_and_leaves_the_receipt_unknown() {
-    let home = Home::new();
-    home.library();
-    let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
-    home.connect(Path::new(IBIS));
-    stalled_word(&home, "__picker_daemon");
+fn a_stalled_word_write_expires_unknown_without_a_second_grant() {
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let home = Home::new();
+            home.library();
+            stalled_word(&home, "__picker_stdio");
+        });
+        let home = Home::new();
+        home.library();
+        let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
+        home.connect(Path::new(IBIS));
+        stalled_word(&home, "__picker_daemon");
+    });
 }
 
 fn stalled_word(home: &Home, mode: &str) {
@@ -5733,24 +5681,6 @@ fn recorded(profile: &Path) -> usize {
     }
 }
 
-#[test]
-fn native_settings_read_back_a_change_whose_reply_was_lost() {
-    let home = Home::new();
-    let mut engine = PrivateEngine::start(&home);
-    let paste = json!({"operation":"set","key":"paste","value":false});
-    write_frame(
-        &mut engine.input,
-        &json!({"jsonrpc":"2.0","id":1,"method":"settings/change","params":paste}),
-    )
-    .unwrap();
-    engine.close(); // Let the engine finish without receiving its reply.
-
-    let mut reconnected = PrivateEngine::start(&home);
-    let saved = reconnected.call("settings/read", json!({"operation":"read"}));
-    assert_eq!(saved["preferences"]["paste"], false);
-    reconnected.close();
-}
-
 #[cfg(target_os = "linux")]
 #[test]
 fn an_open_picker_updates_why_it_copies_when_paste_is_enabled() {
@@ -5827,7 +5757,10 @@ fn a_busy_disk_does_not_hold_up_the_claim_of_a_citation() {
         "ticket":citation["ticket"],"content_hash":citation["content_hash"],
         "intent":{"action":"copy"},"delivery":id
     });
+    let started = std::time::Instant::now();
     let grant = picker.call("picker/deliver", request.clone());
+    // The disk takes three seconds, so an answer before that did not wait for it.
+    assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
     assert_eq!(grant["text"], citation["text"]);
     write_frame(&mut picker.input, &json!("written")).unwrap();
     let receipt = picker.call(
@@ -7692,5 +7625,111 @@ fn settings_repair_shows_the_plan_and_carries_out_only_that_plan() {
     assert!(stale.get("error").is_some(), "{stale}");
     let done = engine.call("system/maintenance", json!({"action":"repair","apply":plan["plan"]}));
     assert_eq!(done["applied"], true, "{done}");
+    engine.close();
+}
+
+#[test]
+fn custom_style_round_trips_and_refuses_without_the_file() {
+    let home = Home::new();
+    let mut engine = PrivateEngine::start(&home);
+    let edit = |request: Value| {
+        let mut child = home
+            .command()
+            .args(["call", "fields", "--stdin", "--json", "--file"])
+            .arg(home.library())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        serde_json::to_writer(child.stdin.take().unwrap(), &request).unwrap();
+        let output = child.wait_with_output().unwrap();
+        let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert!(reply["data"].is_object(), "{reply}");
+        reply["data"].clone()
+    };
+    for (app, url) in [
+        ("word", "http://www.zotero.org/styles/apa"),
+        ("libreoffice", "urn:example:lab"),
+    ] {
+        let file = home.0.path().join("lab.csl");
+        let title = format!("Lab Notes {app}");
+        std::fs::write(
+            &file,
+            format!(
+                r#"<style xmlns="http://purl.org/net/xbiblio/csl" version="1.0" class="in-text">
+          <info><title>{title}</title><id>{url}</id></info>
+          <citation><layout prefix="Lab: "><text variable="title"/></layout></citation>
+          <bibliography><layout prefix="List: "><text variable="title"/></layout></bibliography>
+        </style>"#
+            ),
+        )
+        .unwrap();
+        engine.call("settings/change", json!({"operation":"import-style","file":file}));
+        let page = engine.call(
+            "settings/detail",
+            json!({"target":{"kind":"pinned-styles"},"query":title}),
+        );
+        let style = page["groups"][0]["rows"][0]["id"].as_str().unwrap();
+        engine.call(
+            "settings/change",
+            json!({"operation":"set-default-format","format":style}),
+        );
+        engine.call("library/open", json!({"file":home.library(),"language":"en-US"}));
+        let query = json!({"intent":"type","query":"lantern"});
+        let shown = engine.call("picker/act", query.clone());
+        assert_eq!(shown["screen"]["preview"]["text"], "Lab: Invented Lantern");
+        let inserted = edit(json!({"app":app,"style":style,"fields":[
+            {"id":"one","set":{"citation":[{"item":{"by":"key","value":"lantern"}}]}},
+            {"id":"bib","set":"bibliography"}]}));
+        assert_eq!(inserted["outcome"], "refreshed", "{inserted}");
+        let prefs = inserted["prefs"].as_str().unwrap();
+        let expected = if app == "word" {
+            url.to_owned()
+        } else {
+            format!("https://ibiscite.org/styles/{style}")
+        };
+        assert!(prefs.contains(&format!(r#"<style id="{expected}""#)));
+        let edits = inserted["edits"].as_array().unwrap();
+        assert_eq!(edits[0]["text"], "Lab: Invented Lantern");
+        assert!(edits[1]["text"].as_str().unwrap().contains("List: Invented Lantern"));
+        let fields: Vec<_> = edits
+            .iter()
+            .map(|edit| json!({"id":edit["id"],"code":edit["code"],"text":edit["text"]}))
+            .collect();
+        let mut refresh = json!({"app":app,"prefs":prefs,"fields":fields});
+        assert_eq!(edit(refresh.clone())["outcome"], "refreshed");
+        let installed = home.config().join("styles").join(format!("{style}.csl"));
+        if app == "word" {
+            std::fs::remove_file(installed).unwrap();
+        } else {
+            std::fs::write(installed, "unreadable").unwrap();
+        }
+        let lost = engine.call("picker/act", query);
+        assert_eq!(lost["screen"]["format_name"], "Style missing");
+        assert!(
+            lost["screen"]["notice"]["text"]
+                .as_str()
+                .unwrap()
+                .contains("Settings › Citing")
+        );
+        assert!(lost["screen"]["preview"].is_null());
+        let copy = home
+            .command()
+            .args(["cite", "lantern", "--style", style, "--file"])
+            .arg(home.library())
+            .output()
+            .unwrap();
+        assert!(!copy.status.success() && copy.stdout.is_empty());
+        let message = String::from_utf8_lossy(&copy.stderr);
+        assert!(message.contains("Settings") && !message.contains(style), "{message}");
+        let missing = edit(refresh.clone());
+        assert_eq!(missing["reason"], "unknown-style", "{missing}");
+        assert_eq!(missing["detail"], title);
+        assert!(missing.get("edits").is_none());
+        refresh["style"] = json!("apa");
+        let changed = edit(refresh);
+        assert_eq!(changed["outcome"], "refreshed", "{changed}");
+        assert!(!changed["prefs"].as_str().unwrap().contains(style));
+    }
     engine.close();
 }

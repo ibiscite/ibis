@@ -312,6 +312,12 @@ public sealed partial class IbisWindow : Window
             args.Handled = true;
             PasteIntake();
         }
+        if (args.Key == VirtualKey.F && PickerKeys.IsDown(VirtualKey.Control)
+            && ReferenceEquals(Navigation.SelectedItem, LibraryItem))
+        {
+            args.Handled = true;
+            LibrarySearch.Focus(FocusState.Keyboard);
+        }
         if (args.Key == VirtualKey.Escape && inlinePreview is not null && !busy)
         {
             ClearPreview();
@@ -350,14 +356,16 @@ public sealed partial class IbisWindow : Window
         return false;
     }
 
-    private Task OpenReferenceAsync(ItemRef item) => RunAsync(async client =>
+    private Task OpenReferenceAsync(ItemRef item) => RunAsync(client => OpenReferenceAsync(client, item));
+
+    private async Task OpenReferenceAsync(PickerEngine client, ItemRef item)
     {
         switch (await JobAsync(client, new HomeWorkOpenReference(item)))
         {
             case HomeResultRead reading: OpenReferencePreview?.Invoke(reading.Item, null); break;
             case HomeResultOpen reference: await OpenLinkAsync(reference.Uri); break;
         }
-    });
+    }
 
     private void AddExports(IList<MenuFlyoutItemBase> menu, HomeExport[] choices, ItemRef[]? items)
     {

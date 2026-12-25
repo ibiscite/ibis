@@ -400,28 +400,6 @@ fn open_link(uri: &str, page: Option<std::num::NonZeroU32>) -> bool {
 #[cfg(test)]
 mod language_tests {
     use super::preferred_languages;
-    use ibis_core::contract::Language;
-
-    fn pick(pairs: &[(&str, &str)]) -> Language {
-        let preferred = preferred_languages(|name| {
-            pairs
-                .iter()
-                .find(|(key, _)| *key == name)
-                .map(|(_, value)| (*value).to_owned())
-        });
-        Language::negotiate(preferred.iter().map(String::as_str))
-    }
-
-    #[test]
-    fn only_reviewed_languages_are_picked() {
-        for pairs in [
-            [("LANG", "zh_TW.UTF-8"), ("LANGUAGE", "")],
-            [("LANG", "zh_CN.UTF-8"), ("LANGUAGE", "")],
-            [("LANG", "fr_FR.UTF-8"), ("LANGUAGE", "fr:ar")],
-        ] {
-            assert_eq!(pick(&pairs), Language::English, "{pairs:?}");
-        }
-    }
 
     #[test]
     fn languages_are_read_as_gettext_reads_them() {

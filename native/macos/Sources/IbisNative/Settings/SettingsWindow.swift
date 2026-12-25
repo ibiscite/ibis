@@ -19,14 +19,15 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
          chooseLibrary: @escaping (NSWindow) -> Void = { _ in },
          aiAdditions: AiAdditions? = nil,
          updates: UpdateStatus? = nil,
+         updateFacts: @escaping () -> UpdateFacts? = { nil },
          openFile: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
          applied: @escaping (SettingsResult) -> Void) {
         let libraries = libraries ?? LibrarySources()
         self.shortcuts = shortcuts
         self.loginItem = loginItem
         let model = SettingsModel(engine: engine, libraries: libraries, pasteAccess: pasteAccess,
-                                  updates: updates, openFile: openFile) { [weak shortcuts] saved in
-            shortcuts?.restore(saved.shortcut, firstRun: saved.firstRun)
+                                  updates: updates, updateFacts: updateFacts, openFile: openFile) { [weak shortcuts] saved in
+            shortcuts?.restore(saved.shortcut, firstRun: saved.firstRun, keys: saved.keys)
             applied(saved)
         }
         self.model = model
@@ -215,6 +216,8 @@ final class SettingsModel: ObservableObject {
         }
     }
     private var readWhenIdle = false
+    private var readingSettings = false
+    private var pendingEmail: String?
     private var askedZotero = false
     @Published var details: [SettingsDetailTarget] = []
     @Published private(set) var detailRevision = 0
@@ -258,15 +261,18 @@ final class SettingsModel: ObservableObject {
     private let applied: (SettingsResult) -> Void
     /// The updater, in builds that have one.
     let updates: UpdateStatus?
+    private let updateFacts: () -> UpdateFacts?
     var capabilities: SettingsCapabilities { SettingsCapabilities(updates: updates != nil) }
 
     init(engine: EngineClient, libraries: LibrarySources? = nil,
          pasteAccess: @escaping () -> Bool = { ibis_native_paste_granted() },
          updates: UpdateStatus? = nil,
+         updateFacts: @escaping () -> UpdateFacts? = { nil },
          openFile: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
          applied: @escaping (SettingsResult) -> Void) {
         self.engine = engine
         self.updates = updates
+        self.updateFacts = updateFacts
         self.openFile = openFile
         self.libraries = libraries ?? LibrarySources()
         self.pasteAccess = pasteAccess
@@ -297,6 +303,10 @@ final class SettingsModel: ObservableObject {
     }
 
     func choose(_ pane: SettingsPane) {
+        if pane != self.pane {
+            notice = nil
+            if saved != nil { problem = nil }
+        }
         self.pane = pane
         if pane == .libraries { discoverLibrary() }
         revealed = nil
@@ -327,7 +337,7 @@ final class SettingsModel: ObservableObject {
 
     func read(notifying: Bool = true) {
         guard !choosingFile else { return }
-        send(notifying: notifying) { [engine] in try await engine.readSettings() }
+        send(reading: true, notifying: notifying) { [engine] in try await engine.readSettings() }
     }
 
     func refreshPasteAccess() {
@@ -374,6 +384,7 @@ final class SettingsModel: ObservableObject {
     func changeAssistant(_ request: SettingsAiChangeRequest) {
         guard !busy else { return }
         busy = true
+        notice = nil
         problem = nil
         Task {
             defer {
@@ -394,6 +405,7 @@ final class SettingsModel: ObservableObject {
     func maintain(_ action: MaintenanceAction, apply plan: Fingerprint? = nil) {
         guard !busy else { return }
         busy = true
+        notice = nil
         problem = nil
         Task {
             defer { busy = false }
@@ -424,6 +436,8 @@ final class SettingsModel: ObservableObject {
     func backup(_ file: URL, importing: Bool) {
         guard !busy else { return }
         busy = true
+        notice = nil
+        problem = nil
         Task {
             defer { busy = false }
             do {
@@ -492,11 +506,19 @@ final class SettingsModel: ObservableObject {
         }
     }
 
+    func diagnosticsFacts(shortcutRegistered: Bool) -> ShellFacts {
+        Diagnostics.facts(shortcutRegistered: shortcutRegistered, updates: updateFacts())
+    }
+
     func copyDiagnostics(shortcutRegistered: Bool) {
-        let facts = Diagnostics.facts(shortcutRegistered: shortcutRegistered, updates: nil)
+        let page = pane
+        notice = nil
+        if saved != nil { problem = nil }
+        let facts = diagnosticsFacts(shortcutRegistered: shortcutRegistered)
         Task {
-            Diagnostics.copy(await engine.diagnostics(facts))
-            notice = PickerWords.text(.diagnosticsCopied)
+            let copied = Diagnostics.copy(await engine.diagnostics(facts))
+            guard pane == page else { return }
+            notice = PickerWords.text(copied ? .diagnosticsCopied : .requestFailed)
         }
     }
 
@@ -518,6 +540,10 @@ final class SettingsModel: ObservableObject {
     }
 
     func setUnpaywallEmail(_ email: String) {
+        if readingSettings {
+            pendingEmail = email
+            return
+        }
         let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines)
         send { [engine] in try await engine.setUnpaywallEmail(trimmed.isEmpty ? nil : trimmed) }
     }
@@ -631,16 +657,33 @@ final class SettingsModel: ObservableObject {
     }
 
     private func send(confirming matches: (@Sendable (SettingsResult) -> Bool)? = nil,
-                      notifying: Bool = true,
+                      reading: Bool = false, notifying: Bool = true,
                       afterSaving: (() -> Void)? = nil,
                       request: @escaping () async throws -> SettingsResult) {
         guard !busy else { return }
+        readingSettings = reading
         busy = true
+        notice = nil
         problem = nil
         let revision = savedElsewhere
         Task {
-            defer { busy = false }
-            var reply = try? await request()
+            defer {
+                readingSettings = false
+                busy = false
+                if let email = pendingEmail {
+                    pendingEmail = nil
+                    setUnpaywallEmail(email)
+                }
+            }
+            var reply: SettingsResult?
+            do {
+                reply = try await request()
+            } catch let error as EngineClient.Rejected where !reading {
+                problem = error.data.text
+                return
+            } catch {
+                reply = nil
+            }
             if (matches != nil && reply == nil) || revision != savedElsewhere {
                 // Resolve a lost reply, or refresh after a library choice or picker save meanwhile.
                 let latestRevision = savedElsewhere
@@ -657,10 +700,9 @@ final class SettingsModel: ObservableObject {
                 if confirmed { afterSaving?() }
                 else { problem = PickerWords.text(.settingsSaveFailed) }
             } else {
-                if revision == savedElsewhere { saved = nil }
+                if reading && revision == savedElsewhere { saved = nil }
                 if saved == nil { file = try? await engine.settingsFile() }
-                let wording: PickerWord = matches != nil && saved != nil ? .settingsSaveFailed : .settingsReadFailed
-                problem = PickerWords.text(wording)
+                problem = PickerWords.text(reading ? .settingsReadFailed : .settingsSaveFailed)
             }
         }
     }

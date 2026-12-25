@@ -825,8 +825,8 @@ test("one revision keeps the added words when the old citation number changes", 
   await run("insert", { style: "ieee", key: "fen2023" }, doc, ibis);
   word.main[0].result.insertText("[1 (see also)]", "Replace");
   word.caret = 0;
-  const { kept: [stale] } = await run("insert", { key: "vale2024" }, doc, ibis);
-  assert.match(stale.warning, /see also/);
+  const { kept: [stale], stale: message } = await run("insert", { key: "vale2024" }, doc, ibis);
+  assert.match(message, /see also/);
   assert.equal(stale.original.text, "[1 (see also)]");
   const revise = () => run("revise", {
     field: stale.id, original: stale.original, references: stale.correction.correct.cites,
@@ -1733,11 +1733,17 @@ test("a kept citation moved into a note keeps the person's italics", async () =>
   assert.deepEqual(looks(word.main.find((item) => item.code).result), [["see ", false], ["Lanterns & <Co>", true]]);
 });
 
-test("Copy Cited Works says which work it leaves out", async () => {
-  const word = new Word();
-  const letters = join(folder, "letters.bib");
-  await writeFile(letters, "@misc{moss1911, author = {Moss, Ida}, howpublished = {Letter to R. Fen}, year = {1911}}\n");
-  await run("insert", { style: "apa", key: "moss1911" }, document(word.context), (params) => fields(executable, ["--file", letters], params));
-  const listed = await citations(document(word.context));
-  assert.deepEqual(citedRecords(listed).map(({ id }) => id), ["moss1911"]);
+test("an installed style keeps its local identity until Zotero changes the style", async () => {
+  const local = "custom-0123456789abcdef0123456789abcdef";
+  const url = "http://www.zotero.org/styles/apa";
+  const prefs = `<style id="${url}" ibisSource="${url}" ibisStyle="${local}"/>`;
+  assert.equal(documentStyle({ prefs }), local);
+  assert.equal(documentStyle({ prefs: prefs.replace("/apa", "/ieee") }), "ieee");
+  const doc = {
+    read: async () => ({ prefs, fields: [] }),
+    apply: () => assert.fail("missing styles leave the paper untouched"),
+  };
+  await assert.rejects(run("refresh", {}, doc, async () => ({
+    outcome: "refused", reason: "unknown-style", detail: "My Lab Notes",
+  })), { values: { reason: "unknown-style", style: "My Lab Notes" } });
 });

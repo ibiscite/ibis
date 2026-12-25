@@ -358,6 +358,7 @@ pub(crate) enum Problem {
     Halfway,
     /// The engine refused, with its reason.
     Refused(String),
+    MissingStyle(String),
     /// The engine could not be asked.
     Engine,
     /// The selection is not in the main text.
@@ -390,6 +391,7 @@ impl Problem {
             Self::NoDocument => WordRefusal::NoDocument,
             Self::Switched => WordRefusal::NotInFront,
             Self::Changed => WordRefusal::Changed,
+            Self::MissingStyle(_) => WordRefusal::Style,
             Self::Refused(reason) => match reason.as_str() {
                 "zotero-confirmation" => WordRefusal::Zotero,
                 "unreadable-prefs" | "unreadable-field" | "same-id" => WordRefusal::Unreadable,
@@ -438,6 +440,10 @@ impl Problem {
             Self::TrackingOff => "Word stopped answering. Check the document: the change can be incomplete, and Track Changes can be off now.".to_owned(),
             Self::Halfway => ibis_engine::catalogue::text("word-pane-action-halfway", None, &[])
                 .unwrap_or_else(|| Self::Changed.sentence()),
+            Self::MissingStyle(style) => {
+                let message = Self::Refused("unknown-style".into()).sentence();
+                if ibis_engine::outputs::is_custom_style(style) { message } else { format!("{style} — {message}") }
+            }
             Self::Refused(reason) if reason == "citations-lost" => {
                 ibis_engine::catalogue::text("word-pane-citations-lost", None, &[]).unwrap_or_else(|| reason.clone())
             }
@@ -523,8 +529,6 @@ pub(crate) enum Outcome {
     Written {
         written: usize,
         kept: usize,
-        #[serde(skip_serializing_if = "Vec::is_empty")]
-        warnings: Vec<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         style_back: Option<String>,
         /// Those of `kept` whose text the person changed.
@@ -533,6 +537,9 @@ pub(crate) enum Outcome {
         /// Those of `kept` whose text holds more than Ibis can write again.
         #[serde(skip_serializing_if = "is_zero")]
         held: usize,
+        /// Names the edited ones that are out of date by now.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        stale: Option<String>,
         /// Names the references the current library does not have.
         #[serde(skip_serializing_if = "Option::is_none")]
         unresolved: Option<String>,
@@ -550,11 +557,10 @@ impl Outcome {
     pub(crate) fn nothing() -> Self {
         Self::Written {
             written: 0,
-            kept: 0,
-            warnings: Vec::new(),
-            style_back: None,
+            kept: 0, style_back: None,
             edited: 0,
             held: 0,
+            stale: None,
             unresolved: None,
             outdated: false,
             tracked: false,
@@ -570,6 +576,7 @@ fn is_zero(count: &usize) -> bool {
 fn answered(result: FieldsResult) -> Result<FieldsAnswer, Problem> {
     match result {
         FieldsResult::Refreshed(answer) => Ok(*answer),
+        FieldsResult::Refused(ibis_engine::FieldsRefusal::UnknownStyle(style)) => Err(Problem::MissingStyle(style)),
         FieldsResult::Refused(refusal) => Err(Problem::Refused(
             serde_json::to_value(&refusal)
                 .ok()
@@ -861,11 +868,10 @@ pub(crate) fn carry(document: &mut dyn Document, app: FieldsApp) -> Result<Outco
     }
     Ok(Outcome::Written {
         written: edits.len(),
-        kept: 0,
-        warnings: Vec::new(),
-        style_back: None,
+        kept: 0, style_back: None,
         edited: 0,
         held: 0,
+        stale: None,
         unresolved: None,
         outdated: false,
         tracked: snapshot.tracked,
@@ -906,20 +912,14 @@ fn store(
             Ok(()) => {}
         }
     }
-    let kept = |reason| {
-        answer
-            .kept
-            .iter()
-            .filter(|field| field.reason == reason && field.warning.is_none())
-            .count()
-    };
+    let kept = |reason| answer.kept.iter().filter(|field| field.reason == reason).count();
     Ok(Outcome::Written {
         written: edits.len(),
-        kept: answer.kept.iter().filter(|field| field.warning.is_none()).count(),
+        kept: answer.kept.len(),
         style_back: answer.style_back.clone(),
-        warnings: answer.kept.iter().filter_map(|field| field.warning.clone()).collect(),
         edited: kept(KeptReason::Edited),
         held: kept(KeptReason::Held),
+        stale: answer.stale.clone(),
         unresolved: answer.unresolved.clone(),
         outdated: answer.outdated,
         tracked: snapshot.tracked,

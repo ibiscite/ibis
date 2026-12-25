@@ -35,8 +35,8 @@ use ibis_core::contract::home::{HomeLibraryListId, HomeSection};
 use ibis_core::contract::picker::{
     DeliveryAction, DeliveryEffect, DeliveryId, DeliveryVariant, NoticeFeedback, NoticePrompt, PasteUncertainty,
     PickerAction, PickerActionId, PickerAdditionReview, PickerAnnouncement, PickerChangeFormatRequest, PickerDelivery,
-    PickerDeliveryReceiptRequest, PickerDragRequest, PickerEditTarget, PickerEffect, PickerEmptyKind,
-    PickerEnterAction, PickerEntry, PickerEscapeStep, PickerForm, PickerFormsRequest, PickerIntent,
+    PickerDeliveryReceiptRequest, PickerDetailControl, PickerDragRequest, PickerEditTarget, PickerEffect,
+    PickerEmptyKind, PickerEnterAction, PickerEntry, PickerEscapeStep, PickerForm, PickerFormsRequest, PickerIntent,
     PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerOpenResult, PickerPalette, PickerPeek,
     PickerPeekRequest, PickerPracticeRequest, PickerResultAnnouncement, PickerRowMenu, PickerSection,
     PickerSectionKind, PickerShelf, PickerState, PickerStayRule, PickerSuggestionKind, TrayLibraryCommand,
@@ -202,6 +202,8 @@ pub(crate) struct Picker {
     /// The reference whose editor is open.
     details_item: RefCell<Option<ItemRef>>,
     details_header: gtk::Box,
+    order_status: gtk::Label,
+    order_button: gtk::Button,
     /// The citation's own commands, as the engine lists them.
     citation_options: gtk::MenuButton,
     citation_menu: gio::Menu,
@@ -226,6 +228,7 @@ pub(crate) struct Picker {
     /// The saved text size, which the size keys step from.
     text_size: Cell<TextSize>,
     entries: RefCell<Vec<PickerEntry>>,
+    details_tab_order: RefCell<Vec<PickerDetailControl>>,
     locators: RefCell<Vec<PickerLocator>>,
     forms: RefCell<Vec<PickerForm>>,
     offered_forms: RefCell<Vec<ibis_core::contract::CitationForm>>,
@@ -243,7 +246,7 @@ pub(crate) struct Picker {
     /// Try Sample References, the empty list's primary action.
     sample_button: gtk::Button,
     empty_others: [gtk::Button; 2],
-    empty_other_actions: [Cell<Option<PickerActionId>>; 2],
+    empty_other_actions: [RefCell<Option<PickerAction>>; 2],
     empty_icon: gtk::Image,
     empty_card: gtk::Box,
     empty_actions: adw::WrapBox,
@@ -294,6 +297,7 @@ pub(crate) struct Picker {
     choose_library: gtk::Button,
     /// The picker's frame, held to the preset's width.
     frame: Cell<Option<(i32, i32)>>,
+    automatic_size: Cell<(i32, i32)>,
     /// A delivery's receipt, in the action row beside Copy for a few seconds.
     receipt: Receipt,
     shortcut_status: gtk::Label,
@@ -688,6 +692,37 @@ mod tests {
 
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
+    fn large_results_fit_four_whole_rows() {
+        adw::init().unwrap();
+        let app = adw::Application::builder()
+            .flags(gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.register(gio::Cancellable::NONE).unwrap();
+        let PickerWindow { window, picker } = Picker::new_window(&app, None);
+        picker.fit_frame();
+        for _ in 0..10 {
+            let (row, _) = reference_row(&invented_row("2026"), None, None, false);
+            row.set_height_request(109);
+            picker.results.append(&row);
+        }
+        window.present();
+        let until = Instant::now() + Duration::from_secs(2);
+        let view = picker.results.ancestor(gtk::ScrolledWindow::static_type()).unwrap();
+        // GTK includes the row margins in its request. Check the actual edges.
+        let fits = || {
+            let row = picker.results.row_at_index(3).unwrap();
+            row.compute_bounds(&view)
+                .is_some_and(|r| r.height() > 0. && r.y() + r.height() == view.height() as f32)
+        };
+        while !fits() && Instant::now() < until {
+            glib::MainContext::default().iteration(false);
+        }
+        assert!(fits(), "viewport {}", view.height());
+        window.destroy();
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
     fn a_message_comes_and_goes_without_moving_the_search_or_the_citation() {
         adw::init().unwrap();
         let app = adw::Application::builder()
@@ -809,6 +844,8 @@ mod tests {
             &entry,
             &[],
             &forms.iter().collect::<Vec<_>>(),
+            &[],
+            || {},
             move |intent| sent.borrow_mut().push(intent),
             || {},
         );
@@ -844,7 +881,8 @@ mod tests {
     #[ignore = "requires a disposable GTK display"]
     fn row_keeps_the_literal_date_in_its_byline_and_tooltip() {
         let date = "The first week of spring in the year the imaginary city opened its lantern gardens";
-        let reference = invented_row(date);
+        let mut reference = invented_row(date);
+        reference.title = "A very long title about the lantern gardens ".repeat(5);
         let (row, trailing) = reference_row(&reference, None, None, false);
         assert!(trailing.first_child().is_none());
         let content = row.child().unwrap().first_child().unwrap();
@@ -856,8 +894,12 @@ mod tests {
             .next_sibling()
             .and_downcast::<gtk::Label>()
             .unwrap();
+        let title = byline.prev_sibling().and_downcast::<gtk::Label>().unwrap();
+        assert_eq!(title.lines(), 2);
+        assert_eq!(title.ellipsize(), gtk::pango::EllipsizeMode::End);
+        assert!(row.tooltip_text().unwrap().contains(&reference.title));
         let height = |width| byline.measure(gtk::Orientation::Vertical, width).1;
-        assert!(height(160) > height(680));
+        assert_eq!(height(160), height(680));
         assert_eq!(byline.text(), format!("Imani Vale · {date}"));
         assert!(row.tooltip_text().is_some_and(|text| text.contains(date)));
         assert!(gtk::test_accessible_has_property(&row, gtk::AccessibleProperty::Label));

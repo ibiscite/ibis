@@ -14,7 +14,7 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
          tryPractice: @escaping () -> Void,
          applied: @escaping (SettingsResult) -> Void) {
         let model = SettingsModel(engine: engine, libraries: libraries, updates: updates) { [weak shortcuts] saved in
-            shortcuts?.restore(saved.shortcut, firstRun: saved.firstRun)
+            shortcuts?.restore(saved.shortcut, firstRun: saved.firstRun, keys: saved.keys)
             applied(saved)
         }
         self.model = model
