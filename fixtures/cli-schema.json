@@ -31292,6 +31292,19 @@
                   "new"
                 ],
                 "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "A work from the library, added or in the place of another one.",
+                "properties": {
+                  "cite": {
+                    "$ref": "#/$defs/FieldCite"
+                  }
+                },
+                "required": [
+                  "cite"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -31447,50 +31460,6 @@
                 },
                 "required": [
                   "edit-bibliography"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "description": "Rewrite one reference in an existing citation. A null locator removes it.",
-                "properties": {
-                  "revise": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "index": {
-                        "format": "uint",
-                        "minimum": 0,
-                        "type": "integer"
-                      },
-                      "item": {
-                        "anyOf": [
-                          {
-                            "$ref": "#/$defs/ItemSelector"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "locator": {
-                        "anyOf": [
-                          {
-                            "$ref": "#/$defs/Locator"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      }
-                    },
-                    "required": [
-                      "index"
-                    ],
-                    "type": "object"
-                  }
-                },
-                "required": [
-                  "revise"
                 ],
                 "type": "object"
               },

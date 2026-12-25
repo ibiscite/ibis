@@ -85,6 +85,11 @@ async function lookup(params) {
 const placement = (request) => engine.call("placement", request);
 const document = (context, plan = placement) => wordDocument(context, plan);
 
+// One reference of a citation that is being changed, as the pane sends it.
+const paged = (value) => ({ locator: { term: "page", value } });
+const keeps = (index, page) => ({ kept: { index, was: {}, now: paged(page) } });
+const swapped = (item, page) => ({ cite: { item: { by: "id", value: item }, ...paged(page) } });
+
 // Word's object model, as far as office.mjs uses it. The main text is a list
 // of fields and note references; the selection is a place in that list.
 class Result {
@@ -549,7 +554,7 @@ test("the pane edits the field at the caret and leaves its rich result to Word u
   }
   delete field.result.compareLocationWith;
   const embeddedOnly = (params) => fields(executable, [], params);
-  await run("revise", { field: original.id, original, index: 0, page: "41" }, doc, embeddedOnly);
+  await run("revise", { field: original.id, original, references: [keeps(0, "41")] }, doc, embeddedOnly);
   assert.match(word.texts()[0], /41/);
   word.main[0].result.insertText("Edited by hand", "Replace");
   const [edited] = await citations(doc);
@@ -578,7 +583,9 @@ test("the pane edits the field at the caret and leaves its rich result to Word u
   assert.equal(missing.items[0].missing, true);
   const { clues } = await lookup({ clues: ["Fen invented hills"] });
   const replacement = clues[0].references[0].candidates[0].item;
-  await run("revise", { field: missing.id, original: missing, index: 0, item: replacement, page: "2" }, doc, ibis);
+  await run("revise", {
+    field: missing.id, original: missing, references: [swapped(replacement, "2")],
+  }, doc, ibis);
   assert.match(word.texts()[0], /Fen.*2/);
 });
 
@@ -592,15 +599,15 @@ test("Update Citation applies every edited page together and leaves them alone w
   const before = await doc.read();
   const replacement = found.matches[0].references[1].candidates[0].item;
   await assert.rejects(run("revise", {
-    field: original.id, original, revisions: [
-      { index: 0, page: "3" },
-      { index: 1, item: { ...replacement, key: "record:missing" }, page: "8" },
+    field: original.id, original, references: [
+      keeps(0, "3"),
+      swapped({ ...replacement, key: "record:missing" }, "8"),
     ],
   }, doc, ibis), /Ibis refused/);
   assert.deepEqual(await doc.read(), before);
 
   await run("revise", {
-    field: original.id, original, revisions: [{ index: 0, page: "3" }, { index: 1, page: "8" }],
+    field: original.id, original, references: [keeps(0, "3"), keeps(1, "8")],
   }, doc, ibis);
   const [saved] = await citations(doc);
   assert.deepEqual(saved.items.map(({ locator }) => locator), ["3", "8"]);
@@ -1110,7 +1117,7 @@ test("under Track Changes, what the person decides about a citation or the bibli
   const first = async (word) => (await document(word.context).read()).fields[0];
   const page = async (word) => {
     const original = await first(word);
-    await run("revise", { field: original.id, original, index: 0, page: "41" }, document(word.context), ibis);
+    await run("revise", { field: original.id, original, references: [keeps(0, "41")] }, document(word.context), ibis);
   };
   const restore = async (word) => {
     const original = await first(word);
