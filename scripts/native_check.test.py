@@ -32,6 +32,9 @@ class NativeCheck(unittest.TestCase):
         with self.assertRaises(AssertionError) as failure:
             check.matches(app, None)
         self.assertNotIn(app.cited.return_value, str(failure.exception))
+        app.cited.return_value = "(Taylor, 2026)"
+        with self.assertRaisesRegex(AssertionError, r"cited \(Taylor, 2026\), not \(Vale, 2020\)"):
+            check.matches(app, None)
 
     def test_parallel_children(self):
         keys = "HOME USERPROFILE IBIS_CONFIG_DIR APPDATA LOCALAPPDATA XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_RUNTIME_DIR TMPDIR TEMP TMP".split()
