@@ -648,7 +648,17 @@ on run argv
       else if op is "insert-text" then
         type text selection text arg1
       else if op is "insert-field" then
-        return my insertField(d, arg1, arg2)
+        set placed to my insertField(d, arg1, arg2)
+        if arg2 is "1" then
+          -- Word leaves the cursor before the number, and writing goes on behind it.
+          try
+            set AppleScript's text item delimiters to "."
+            set j to (text 2 thru -1 of (text item 1 of placed)) as integer
+            set q to end of content of note reference of footnote j of d
+            select (create range d start q end q)
+          end try
+        end if
+        return placed
       end if
     end repeat
     error number -1728
@@ -671,9 +681,6 @@ on insertField(d, code, inNote)
       make new field at text object of newNote with properties {field type:field print date}
       set j to entry_index of newNote
       set content of field code of field 1 of text object of footnote j of d to code
-      -- Word leaves the cursor before the number, and writing goes on behind it.
-      set q to end of content of note reference of footnote j of d
-      select (create range d start q end q)
       return "n" & j & ".1"
     end if
     set p to selection start of selection
@@ -802,6 +809,8 @@ on moveToNote(d, n, gapText, said)
     set j to (text 2 thru -1 of (text item 1 of placed)) as integer
     my showAs(result range of field 1 of text object of footnote j of d, result range of field n of d, shown)
     if inserted then set track revisions of d to false
+    -- Where it is now: words typed before it meanwhile have moved it.
+    set p to (start of content of field code of field n of d) - 1
     delete field n of d
     if gapText is not "" then
       -- Word has no content for a range kept in a variable once the note is made.
@@ -890,7 +899,7 @@ on run argv
   end tell
 end run"#;
 
-    // Formatting moves the selection into the field; the caret goes back to
+    // Formatting moves the selection into the field; the caret goes to
     // just after the citation in the text, after its note reference for a
     // note, as Zotero leaves it. The field's own end mark follows its result:
     // words typed before that mark would become part of the citation.
@@ -900,13 +909,25 @@ end run"#;
                 let note = id[1..].split_once('.').map_or("", |(note, _)| note);
                 let story = if kind == 'n' { "footnote" } else { "endnote" };
                 format!(
-                    "\n      set q to end of content of note reference of {story} {note} of d\n      select (create range d start q end q)\n    end if"
+                    "\n      set q to end of content of note reference of {story} {note} of d\n      select (create range d start q end q)"
                 )
             }
             _ => format!(
-                "\n      set q to (end of content of result range of {field}) + 1\n      select (create range d start q end q)\n    end if"
+                "\n      set q to (end of content of result range of {field}) + 1\n      select (create range d start q end q)"
             ),
         }
+    }
+
+    /// Formatting the citations and the bibliography after a new citation takes
+    /// the selection with it, so at the end the caret goes back behind the new one.
+    fn caret_behind_new<'a>(mut edits: impl Iterator<Item = (&'a str, &'a str)>) -> Result<String, Problem> {
+        let Some((new, _)) = edits.find(|(_, expect)| expect.trim_end().ends_with(" {}")) else {
+            return Ok(String::new());
+        };
+        let caret = caret_after(new, &field_ref(new).ok_or(Problem::Word(None))?);
+        Ok(format!(
+            "  tell application \"Microsoft Word\"\n    try{caret}\n    end try\n  end tell\n"
+        ))
     }
 
     fn edit_handler(index: usize, edit: &Edit) -> Result<String, Problem> {
@@ -977,6 +998,7 @@ on writeField{index}(d, args)
       end if
     end repeat
     if spans is not "" then{caret}
+    end if
   end tell
   return "written"
 end writeField{index}"#
@@ -1191,6 +1213,9 @@ on applyFields(d, argv)
             source.push_str(APPLY);
             source.push('\n');
             source.push_str(&calls);
+            source.push_str(&caret_behind_new(
+                edits.iter().map(|edit| (edit.id.as_str(), edit.expect.as_str())),
+            )?);
             source.push_str(
                 r#"
   set AppleScript's text item delimiters to ASCII character 31
@@ -1300,6 +1325,16 @@ end run"#,
             "{caret}"
         );
         assert!(caret.contains("select (create range d start q end q)"), "{caret}");
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn a_reformatted_bibliography_does_not_keep_the_cursor_from_a_new_citation() {
+        let new = ("b2", super::super::document::PLACEHOLDER);
+        let bibliography = ("b9", r#" ADDIN ZOTERO_BIBL {"custom":[]} CSL_BIBLIOGRAPHY "#);
+        let caret = caret_behind_new([bibliography, new].into_iter()).ok().unwrap();
+        assert!(caret.contains(&caret_after("b2", &field_ref("b2").unwrap())), "{caret}");
+        assert_eq!(caret_behind_new([bibliography].into_iter()).ok().unwrap(), "");
     }
 
     #[cfg(test)]
