@@ -59,6 +59,8 @@ text, loses work or stops a person goes before every line here.
 - Move the Windows app to Windows App SDK 2, because Microsoft stopped updating 1.8, and leave
   Microsoft's AI parts out of the download.
 - Use each app once with a screen reader, at large text, and with the keyboard alone.
+- Update one Nightly to the next through Ibis on a Mac, and paste a citation before and
+  after without allowing Ibis again ([how](docs/code-signing.md#qualification-before-claiming-permission-survival)).
 - Pass the [release test](docs/release-test.md) on one Nightly for all three systems.
 
 ## Questions for the maintainer
