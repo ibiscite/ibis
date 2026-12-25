@@ -1,5 +1,5 @@
 use crate::output::Formatted;
-use crate::{FormatError, Limits, input::Prepared, runtime::Session};
+use crate::{FormatError, input::Prepared, runtime::Session};
 use ibis_core::contract::CitationResult;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -147,28 +147,25 @@ struct Shared {
 pub(crate) struct Service {
     shared: Arc<Shared>,
     thread: Option<JoinHandle<()>>,
-    limits: Limits,
 }
 impl Service {
-    pub(crate) fn new(limits: Limits) -> Result<Self, FormatError> {
+    pub(crate) fn new() -> Result<Self, FormatError> {
         let mut service = Self {
             shared: Arc::default(),
             thread: None,
-            limits,
         };
         service.start_worker()?;
         Ok(service)
     }
     fn start_worker(&mut self) -> Result<(), FormatError> {
         let shared = self.shared.clone();
-        let limits = self.limits.clone();
         self.thread = Some(
             thread::Builder::new()
                 .name("ibis-csl".into())
                 .stack_size(crate::WORKER_STACK_BYTES)
                 .spawn(move || {
                     // A panic must also release queued callers and refuse new work.
-                    let _ = std::panic::catch_unwind(|| worker(&shared, &limits));
+                    let _ = std::panic::catch_unwind(|| worker(&shared));
                     let mut state = shared.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
                     let error = if shared.stopping.swap(true, Ordering::AcqRel) {
                         FormatError::Cancelled
@@ -186,9 +183,6 @@ impl Service {
                 .map_err(|_| FormatError::Runtime)?,
         );
         Ok(())
-    }
-    pub(crate) fn limits(&self) -> &Limits {
-        &self.limits
     }
     pub(crate) fn submit(&self, prepared: Prepared) -> Result<FormatTask, FormatError> {
         let mut state = self.shared.state.lock().map_err(|_| FormatError::Runtime)?;
@@ -209,7 +203,7 @@ impl Service {
         if self.shared.stopping.load(Ordering::Acquire) {
             return Err(FormatError::Runtime);
         }
-        if state.outstanding >= self.limits.queue {
+        if state.outstanding >= crate::MAX_OUTSTANDING {
             return Err(FormatError::Busy);
         }
         let cancellation = CancellationToken {
@@ -271,7 +265,7 @@ impl Control {
         }
     }
 }
-fn worker(shared: &Shared, limits: &Limits) {
+fn worker(shared: &Shared) {
     let mut session = None;
     loop {
         let job = {
@@ -297,7 +291,7 @@ fn worker(shared: &Shared, limits: &Limits) {
             cancel: job.cancellation.cancelled.clone(),
             stopping: shared.stopping.clone(),
             progress: job.progress.clone(),
-            patience: limits.timeout,
+            patience: crate::TIMEOUT,
         };
         // Waiting behind another document is not standing still.
         control.progress.moved(0, 0);
@@ -313,7 +307,7 @@ fn worker(shared: &Shared, limits: &Limits) {
                     let _ = entered.send(());
                     let _ = release.recv_timeout(TEST_GATE_LIMIT);
                 }
-                Session::format(&mut session, &job.prepared, limits, &control)
+                Session::format(&mut session, &job.prepared, &control)
             }
         };
         if result.is_err() {
@@ -361,7 +355,7 @@ mod tests {
     }
     #[test]
     fn running_request_cancels_and_restarts_then_next_request_succeeds() {
-        let service = Service::new(Limits::default()).unwrap();
+        let service = Service::new().unwrap();
         service.submit(prepared(1, false)).unwrap().wait().unwrap();
         let (running, release) = hold_next_format(&service);
         let mut task = service.submit(prepared(1, true)).unwrap();
@@ -397,7 +391,7 @@ mod tests {
             prepared.kind = RenderKind::Document;
             prepared
         };
-        let service = Service::new(Limits::default()).unwrap();
+        let service = Service::new().unwrap();
         let (running, release) = hold_next_format(&service);
         let active = service.submit(document()).unwrap();
         running.recv_timeout(TEST_GATE_LIMIT).unwrap();

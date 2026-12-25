@@ -373,8 +373,7 @@ fn look(
     cancel: &Cancellation,
 ) -> Result<Vec<Looked>, Failure> {
     let file = |path: &PathBuf, chosen_in| Looked {
-        library: health::inspect_file(health::InspectionPolicy::ReadOnly, path, cancel)
-            .map_err(|reason| (LibraryKind::File, "failed", reason)),
+        library: health::inspect_file(path, cancel).map_err(|reason| (LibraryKind::File, "failed", reason)),
         chosen_in,
     };
     let zotero = |chosen_in| Looked {

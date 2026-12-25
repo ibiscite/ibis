@@ -24,7 +24,6 @@ mod snapshot;
 use content::Mark;
 pub use content::{HighlightPages, SearchContent, TextAccess};
 pub use passage::{Passage, PassageFit, PassagePlace, PassageSearch};
-pub use query::without_filters;
 use query::{ParsedQuery, Sort, TextTerm, Years};
 use snapshot::Entry;
 pub use snapshot::{PastedList, RecordHit, SearchScope, SnapshotIndex};
@@ -1829,24 +1828,6 @@ fn is_optional_mark(c: char) -> bool {
         | '\u{180F}'
         | '\u{FE00}'..='\u{FE0F}'
         | '\u{E0100}'..='\u{E01EF}')
-}
-
-#[cfg(test)]
-mod filter_tests {
-    use super::without_filters;
-
-    #[test]
-    fn a_search_without_its_filters_keeps_every_plain_word_in_order() {
-        assert_eq!(without_filters("smith #sleep 2020").as_deref(), Some("smith 2020"));
-        assert_eq!(
-            without_filters("y:2019-2022 memory a:garcia").as_deref(),
-            Some("memory")
-        );
-        assert_eq!(
-            without_filters("t:\"cell signaling\" review").as_deref(),
-            Some("review")
-        );
-    }
 }
 
 #[cfg(test)]

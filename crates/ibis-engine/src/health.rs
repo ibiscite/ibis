@@ -23,10 +23,6 @@ pub struct SourceHealth {
 pub enum HealthStatus {
     Ok,
     Findings,
-    /// A status from a newer engine: it needs review.
-    #[serde(other)]
-    #[schemars(skip)]
-    Unknown,
 }
 /// A problem with one library a result consulted. Codes only: no source text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -45,10 +41,6 @@ pub enum SourceFinding {
     },
     /// Entries were skipped or read with problems; `ibis libraries` lists them.
     SourceWarnings { library: LibraryId, count: usize },
-    /// A finding from a newer engine: it needs review.
-    #[serde(other)]
-    #[schemars(skip)]
-    Unknown,
 }
 impl SourceHealth {
     /// The findings of `libraries`, the ones a result consulted.
@@ -121,12 +113,6 @@ pub struct Checked<T> {
     pub source_health: SourceHealth,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum InspectionPolicy {
-    ReadOnly,
-    Setup,
-}
-
 /// Stable verdicts, without client wording or a second library state model.
 pub fn classify(info: &LibraryInfo) -> (&'static str, &'static str) {
     match (info.refresh_error, info.warnings_total) {
@@ -136,16 +122,6 @@ pub fn classify(info: &LibraryInfo) -> (&'static str, &'static str) {
     }
 }
 
-/// Whether a failed read leaves the references already read in use. Opening
-/// something that is no library, or is too large, replaces them; reading the
-/// same library again keeps them through any failure but a cancelled read.
-pub fn retains(error: &EngineError, refresh: bool) -> bool {
-    match error.code {
-        ErrorCode::Cancelled => false,
-        ErrorCode::BadInput | ErrorCode::ResourceLimit => refresh,
-        _ => true,
-    }
-}
 impl Engine {
     /// A coherent observation, using the published snapshot and source metadata.
     pub fn health(&self) -> Result<(Arc<Snapshot>, Vec<LibraryInfo>), EngineError> {
@@ -179,10 +155,7 @@ pub fn inspect_config(path: PathBuf, cancel: &Cancellation) -> Option<settings::
 
 /// No discovery, Zotero, writes, watches, or mutation of a host engine. Fixed
 /// diagnostic codes retain metadata distinctions that EngineError cannot carry.
-pub fn inspect_file(policy: InspectionPolicy, path: &Path, cancel: &Cancellation) -> Result<LibraryInfo, &'static str> {
-    if policy != InspectionPolicy::ReadOnly {
-        return Err("bad-input");
-    }
+pub fn inspect_file(path: &Path, cancel: &Cancellation) -> Result<LibraryInfo, &'static str> {
     inspect_identity(cancel).map_err(|e| {
         if e.code == ErrorCode::Cancelled {
             "cancelled"

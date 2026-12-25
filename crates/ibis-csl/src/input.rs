@@ -1,4 +1,4 @@
-use crate::{FormatError, Limits, catalog};
+use crate::{FormatError, catalog};
 use ibis_core::citable::{CitableFields, FieldProjection};
 use ibis_core::citation::{self, ItemSupport};
 use ibis_core::contract::*;
@@ -163,15 +163,6 @@ pub(crate) struct Prepared {
     pub kind: RenderKind,
 }
 
-/// Whether the requested style and locale exist, before any item is looked at.
-pub(crate) fn check_output(output: &OutputSpec, locale: Option<&str>) -> Result<(), FormatError> {
-    let OutputSpec::Csl { style } = output else {
-        return Err(FormatError::UnsupportedStyle);
-    };
-    catalog::resolve(style)?;
-    locale.map(catalog::locale_tag).transpose().map(|_| ())
-}
-
 /// Whether `style` refuses one reference in `form`, in a citation of `items`
 /// references that is written as bibliography entries when `bibliography`.
 fn refuses_form(
@@ -244,11 +235,7 @@ pub(crate) fn style_hangs_entries(id: &str) -> Result<bool, FormatError> {
     Ok(catalog::resolve(id)?.traits.hanging_indent)
 }
 
-pub(crate) fn prepare(
-    snapshot: &Snapshot,
-    request: &CitationRequest,
-    limits: &Limits,
-) -> Result<Prepared, FormatError> {
+pub(crate) fn prepare(snapshot: &Snapshot, request: &CitationRequest) -> Result<Prepared, FormatError> {
     let OutputSpec::Csl { style } = &request.output else {
         return Err(FormatError::UnsupportedStyle);
     };
@@ -256,7 +243,6 @@ pub(crate) fn prepare(
     prepare_resolved(
         snapshot,
         request,
-        limits,
         &resolved,
         CitableFields::new,
         CitationRepresentations::Clipboard,
@@ -286,20 +272,11 @@ pub(crate) fn warm(style: &str, locale: Option<&str>) -> Result<Prepared, Format
 pub(crate) fn prepare_resolved(
     snapshot: &Snapshot,
     request: &CitationRequest,
-    limits: &Limits,
     resolved: &ResolvedOutput,
     project_fields: FieldProjection,
     representations: CitationRepresentations,
 ) -> Result<Prepared, FormatError> {
-    prepare_with(
-        snapshot,
-        request,
-        limits,
-        resolved,
-        project_fields,
-        representations,
-        None,
-    )
+    prepare_with(snapshot, request, resolved, project_fields, representations, None)
 }
 
 /// A document's citations as one sequence, `clusters` in document order.
@@ -308,7 +285,6 @@ pub(crate) fn prepare_resolved(
 pub(crate) fn prepare_document(
     snapshot: &Snapshot,
     request: &CitationRequest,
-    limits: &Limits,
     resolved: &ResolvedOutput,
     clusters: &[crate::Cluster],
 ) -> Result<Prepared, FormatError> {
@@ -326,7 +302,6 @@ pub(crate) fn prepare_document(
     prepare_with(
         snapshot,
         request,
-        limits,
         resolved,
         CitableFields::new,
         CitationRepresentations::Clipboard,
@@ -337,7 +312,6 @@ pub(crate) fn prepare_document(
 fn prepare_with(
     snapshot: &Snapshot,
     request: &CitationRequest,
-    limits: &Limits,
     resolved: &ResolvedOutput,
     project_fields: FieldProjection,
     representations: CitationRepresentations,
@@ -346,7 +320,7 @@ fn prepare_with(
     let style = &*resolved.style;
     let traits = style.traits;
     let locale = resolved.locale.clone();
-    bounded_json(request, limits.input_bytes)?;
+    bounded_json(request, crate::MAX_INPUT_BYTES)?;
     if request
         .input_language
         .as_deref()
@@ -429,7 +403,7 @@ fn prepare_with(
     } else if traits.note && !bibliography {
         notices.extend([Notice::NeedsDocumentContext, Notice::FullFirstNote]);
     }
-    let mut remaining = limits.input_bytes;
+    let mut remaining = crate::MAX_INPUT_BYTES;
     for (index, pick) in request.items.iter().enumerate() {
         let form = pick.form.unwrap_or(request.form);
         let record = match checked[index] {
@@ -601,8 +575,6 @@ fn prepare_with(
                         .collect::<String>()
                 );
             }
-            // Rich affixes belong to the 0.4 builder. Omitting them is explicit,
-            // never citeproc markup that could reinterpret literal input.
             // citeproc-js would read affix text as markup and curl its quotes, so
             // it sees inert placeholders and the bridge writes each affix in
             // every output format afterwards, with citeproc's own escaping.
@@ -644,7 +616,8 @@ fn prepare_with(
     if let Some(clusters) = clusters {
         body["clusters"] = json!(clusters);
     }
-    let json = String::from_utf8(bounded_json(&body, limits.input_bytes)?).map_err(|_| FormatError::InvalidRequest)?;
+    let json =
+        String::from_utf8(bounded_json(&body, crate::MAX_INPUT_BYTES)?).map_err(|_| FormatError::InvalidRequest)?;
     // Each placeholder (in its cite and in the affix list) must be the only
     // place its sentinel occurs, or the bridge could write an affix into a
     // record's own text.

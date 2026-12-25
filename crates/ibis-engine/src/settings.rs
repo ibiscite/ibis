@@ -814,54 +814,18 @@ pub struct Loaded {
     followed: bool,
 }
 
-macro_rules! interface_preferences {
-    ($($variant:ident $field:ident: $type:ident $control:tt $row:tt,)*) => {
-        /// Interface preferences can be recovered without granting citation choices.
-        #[derive(Debug, Clone, Default)]
-        pub struct Interface {
-            pub shortcut: Option<String>,
-            pub update_checks: Option<bool>,
-            pub output: Option<String>,
-            pub key_output: Option<String>,
-            $(pub $field: Option<<$type as native::Saved>::As>,)*
-        }
-        impl From<&Settings> for Interface {
-            fn from(settings: &Settings) -> Self {
-                let portable = &settings.portable;
-                Self {
-                    shortcut: portable.shortcut.here().map(str::to_owned),
-                    update_checks: settings.device.update_checks,
-                    output: crate::format::documents(settings).id,
-                    key_output: portable.key_output.clone(),
-                    $($field: portable.$field.clone(),)*
-                }
-            }
-        }
-
-        impl Interface {
-            $(resolved!($field: $type);)*
-        }
-    };
-}
-ibis_core::preference_table!(interface_preferences, interface);
-
 impl Loaded {
     /// Only a primary read may supply settings to citation and native effects.
     pub fn cites(&self) -> Result<&Settings, &SettingsError> {
         self.problem.as_ref().map_or(Ok(&self.settings), Err)
     }
 
-    /// Recovery supplies presentation only; it cannot be passed to format selection.
-    /// ```compile_fail
-    /// let loaded = ibis_engine::settings::load(std::path::Path::new("settings.json"));
-    /// ibis_engine::format::choose(&loaded.interface().unwrap(), None);
-    /// ```
-    pub fn interface(&self) -> Result<Interface, &SettingsError> {
-        if self.from_backup {
-            Ok((&self.settings).into())
-        } else {
-            self.cites().map(Interface::from)
+    /// A backup may supply the interface language even when citation settings are unavailable.
+    pub fn interface_language(&self) -> Option<String> {
+        if !self.from_backup && self.problem.is_some() {
+            return None;
         }
+        self.settings.portable.interface_language.clone()
     }
 }
 

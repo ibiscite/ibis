@@ -84,28 +84,16 @@ pub enum Escaping {
     Latex,
     Context,
     Typst,
-    BareKeys,
-    Json,
-    Bibtex,
-    Ris,
-    /// Ibis's CSV template, RFC 4180 quoting.
-    Csv,
-    /// CITATION.cff: every value is written as a JSON string (a YAML scalar).
-    Cff,
-    DoiLinks,
+    Default,
     /// Org mode has no escape character: text that Org would read as markup is
     /// not carried, with a typed loss.
     Org,
     Myst,
     MultiMarkdown,
     AsciiDoc,
-    Html,
     Liquid,
     /// A wiki page link: keys that would break the link are refused.
     WikiLink,
-    CaywJson,
-    /// Zotero's scannable markers: `syntax::scannable` checks their text itself.
-    Scannable,
 }
 
 /// This table drives validation and field losses, rather than merely describing
@@ -447,7 +435,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 25] = [
         suffix: Unsupported,
         rich_text: Unsupported,
         author_suppression: Unsupported,
-        escaping: Escaping::Html,
+        escaping: Escaping::Default,
     },
     SyntaxCapabilities {
         id: "jekyll-scholar",
@@ -501,7 +489,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 25] = [
         suffix: Native,
         rich_text: Flattened,
         author_suppression: Native,
-        escaping: Escaping::CaywJson,
+        escaping: Escaping::Default,
     },
     SyntaxCapabilities {
         id: "keys",
@@ -519,7 +507,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 25] = [
         suffix: Unsupported,
         rich_text: Unsupported,
         author_suppression: Unsupported,
-        escaping: Escaping::BareKeys,
+        escaping: Escaping::Default,
     },
     SyntaxCapabilities {
         id: "csl-json",
@@ -537,7 +525,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 25] = [
         suffix: Unsupported,
         rich_text: Unsupported,
         author_suppression: Unsupported,
-        escaping: Escaping::Json,
+        escaping: Escaping::Default,
     },
     SyntaxCapabilities {
         id: "bibtex",
@@ -555,7 +543,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 25] = [
         suffix: Unsupported,
         rich_text: Unsupported,
         author_suppression: Unsupported,
-        escaping: Escaping::Bibtex,
+        escaping: Escaping::Default,
     },
     SyntaxCapabilities {
         id: "ris",
@@ -573,7 +561,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 25] = [
         suffix: Unsupported,
         rich_text: Unsupported,
         author_suppression: Unsupported,
-        escaping: Escaping::Ris,
+        escaping: Escaping::Default,
     },
     SyntaxCapabilities {
         id: "csv",
@@ -591,7 +579,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 25] = [
         suffix: Unsupported,
         rich_text: Unsupported,
         author_suppression: Unsupported,
-        escaping: Escaping::Csv,
+        escaping: Escaping::Default,
     },
     SyntaxCapabilities {
         id: "citation-cff",
@@ -609,7 +597,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 25] = [
         suffix: Unsupported,
         rich_text: Unsupported,
         author_suppression: Unsupported,
-        escaping: Escaping::Cff,
+        escaping: Escaping::Default,
     },
     SyntaxCapabilities {
         id: "doi-links",
@@ -627,7 +615,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 25] = [
         suffix: Unsupported,
         rich_text: Unsupported,
         author_suppression: Unsupported,
-        escaping: Escaping::DoiLinks,
+        escaping: Escaping::Default,
     },
     // Markers for Zotero's RTF and ODF Scan; tests cover the markers, not what
     // either scan makes of them. They name Zotero items, so `syntax::scannable`
@@ -648,7 +636,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 25] = [
         suffix: Native,
         rich_text: Native,
         author_suppression: Native,
-        escaping: Escaping::Scannable,
+        escaping: Escaping::Default,
     },
 ];
 

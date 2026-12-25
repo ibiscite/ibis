@@ -28,8 +28,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     write_licences()
 }
 
-/// A module's filename is its stable ID. Test managers participate in the
-/// same inventory but are never linked into the application.
+/// A module's filename is its stable ID.
 fn integrations() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo::rerun-if-changed=src/integrations");
     let mut ids = HashSet::new();
@@ -50,11 +49,10 @@ fn integrations() -> Result<(), Box<dyn std::error::Error>> {
             if path.extension().is_none_or(|ext| ext != "rs") {
                 continue;
             }
-            let stem = path
+            let id = path
                 .file_stem()
                 .and_then(|name| name.to_str())
                 .ok_or("invalid module name")?;
-            let id = stem.strip_suffix(".test").unwrap_or(stem);
             if !id.starts_with(|c: char| c.is_ascii_lowercase())
                 || !id
                     .bytes()
@@ -63,18 +61,17 @@ fn integrations() -> Result<(), Box<dyn std::error::Error>> {
             {
                 return Err(format!("invalid or duplicate integration ID {id:?}").into());
             }
-            modules.insert(id.to_owned(), (stem != id, path));
+            modules.insert(id.to_owned(), path);
         }
         let mut code = String::new();
         let mut entries = String::new();
-        for (id, (test, path)) in modules {
-            let cfg = if test { "#[cfg(test)] " } else { "" };
+        for (id, path) in modules {
             let name = format!("{}_{}", prefix, id.replace('-', "_"));
             let path = path.to_str().ok_or("invalid module path")?;
             code.push_str(&format!(
-                "{cfg}mod {name} {{ const ID: &str = {id:?}; include!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/\", {path:?})); }}\n"
+                "mod {name} {{ const ID: &str = {id:?}; include!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/\", {path:?})); }}\n"
             ));
-            entries.push_str(&format!("{cfg}&{name}::{item},\n"));
+            entries.push_str(&format!("&{name}::{item},\n"));
         }
         code.push_str(&format!(
             "static {}: &[&{interface}] = &[{entries}];\n",

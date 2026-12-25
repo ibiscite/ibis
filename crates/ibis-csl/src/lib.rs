@@ -55,7 +55,7 @@ mod service;
 
 pub use catalog::{Curated, LocaleEntry, Release, StyleEntry, StylePage, curated, files, locales, style_title, styles};
 use ibis_core::citable::FieldProjection;
-use ibis_core::contract::{CitationForm, CitationRequest, CitationResult, OutputSpec, Snapshot};
+use ibis_core::contract::{CitationForm, CitationRequest, CitationResult, Snapshot};
 pub use input::CitationRepresentations;
 pub use service::{CancellationToken, FormatTask};
 use std::sync::Arc;
@@ -101,31 +101,15 @@ pub enum FormatError {
 pub(crate) const WORKER_STACK_BYTES: usize = 8 * 1024 * 1024;
 const MAX_JS_STACK_BYTES: usize = WORKER_STACK_BYTES / 4;
 
-/// Bounds are independent of library size. Zero never means unlimited.
-#[derive(Debug, Clone)]
-struct Limits {
-    pub memory_bytes: usize,
-    pub stack_bytes: usize,
-    pub input_bytes: usize,
-    pub output_bytes: usize,
-    /// Maximum outstanding requests, including the running request.
-    pub queue: usize,
-    /// The longest a job may stand still: each citation a document has written starts it anew.
-    pub timeout: Duration,
-}
-impl Default for Limits {
-    fn default() -> Self {
-        Self {
-            // Chicago notes with 3,000 citations take about 200 MB the first time.
-            memory_bytes: 512 * 1024 * 1024,
-            stack_bytes: MAX_JS_STACK_BYTES,
-            input_bytes: 4 * 1024 * 1024,
-            output_bytes: 4 * 1024 * 1024,
-            queue: 8,
-            timeout: Duration::from_secs(30),
-        }
-    }
-}
+/// Bounds are independent of library size. Chicago notes with 3,000 citations use about 200 MB on the first run.
+const MAX_MEMORY_BYTES: usize = 512 * 1024 * 1024;
+const MAX_INPUT_BYTES: usize = 4 * 1024 * 1024;
+const MAX_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
+/// Includes the running request.
+const MAX_OUTSTANDING: usize = 8;
+/// Each citation written in a document restarts the timeout.
+const TIMEOUT: Duration = Duration::from_secs(30);
+
 /// The styles checked most closely, each against a pinned Zotero result. All
 /// the others come from the bundle: see [`styles`]. No runtime downloads.
 pub const STYLES: [(&str, &str); 5] = [
@@ -182,18 +166,12 @@ pub use output::DocumentAnswer;
 impl Formatter {
     pub fn new() -> Result<Self, FormatError> {
         Ok(Self {
-            service: Arc::new(service::Service::new(Limits::default())?),
+            service: Arc::new(service::Service::new()?),
         })
     }
     /// Requests share one bounded FIFO worker.
     pub fn format(&self, snapshot: &Snapshot, request: &CitationRequest) -> Result<CitationResult, FormatError> {
-        self.service
-            .submit(input::prepare(snapshot, request, self.service.limits())?)?
-            .wait()
-    }
-    /// Refuse an unknown style or locale before formatting starts.
-    pub fn check_output(output: &OutputSpec, locale: Option<&str>) -> Result<(), FormatError> {
-        input::check_output(output, locale)
+        self.service.submit(input::prepare(snapshot, request)?)?.wait()
     }
     /// Format an engine request with validated output and locale, projecting the
     /// bibliographic metadata before it reaches the processor.
@@ -208,15 +186,13 @@ impl Formatter {
         self.service.submit(input::prepare_resolved(
             &snapshot,
             &request,
-            self.service.limits(),
             output,
             project_fields,
             representations,
         )?)
     }
     pub fn submit(&self, snapshot: Arc<Snapshot>, request: CitationRequest) -> Result<FormatTask, FormatError> {
-        self.service
-            .submit(input::prepare(&snapshot, &request, self.service.limits())?)
+        self.service.submit(input::prepare(&snapshot, &request)?)
     }
     /// One document's citations as one sequence, with its reference list:
     /// `clusters` in document order, every item of `request` in exactly one.
@@ -228,7 +204,7 @@ impl Formatter {
         output: &ResolvedOutput,
         clusters: &[Cluster],
     ) -> Result<FormatTask, FormatError> {
-        let prepared = input::prepare_document(snapshot, request, self.service.limits(), output, clusters)?;
+        let prepared = input::prepare_document(snapshot, request, output, clusters)?;
         self.service.submit(prepared)
     }
     /// Whether the style `id` writes its citations as notes.

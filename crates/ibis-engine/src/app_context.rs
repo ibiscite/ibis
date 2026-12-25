@@ -1,5 +1,4 @@
 //! How settings name an app, and the outputs a citation can take.
-pub mod output;
 use ibis_core::destination::{AppId, System};
 
 /// The key settings remember an app under.

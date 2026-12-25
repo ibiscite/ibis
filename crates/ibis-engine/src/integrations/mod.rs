@@ -114,7 +114,6 @@ mod tests {
         let exports = [
             ("endnote", "Documents/My EndNote Library.xml"),
             ("endnote", "Documents/EndNote/Maps.XML"),
-            ("invented", "Invented.bib"),
             ("jabref", "Documents/JabRef/Invented.BIB"),
             ("mendeley", "Downloads/My Collection.bib"),
             ("mendeley", "Mendeley Desktop/library.bib"),

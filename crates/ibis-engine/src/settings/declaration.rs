@@ -171,9 +171,6 @@ pub enum Binding {
     Action {
         key: Action,
     },
-    OpenLink {
-        url: &'static str,
-    },
     /// The control carries its own operation (detail, library, integration or field).
     Control,
     /// Open the declared detail with a summary of its current state.
@@ -258,7 +255,6 @@ pub enum StatusEffect {
 #[schemars(rename = "SettingsButtonCommand")]
 pub enum Action {
     ReloadLibrary,
-    OpenPage,
     OpenLanguageSettings,
     CopyDiagnostics,
     OpenSettingsFile,
@@ -2314,70 +2310,39 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         }
     }
     for id in [
-        onboarding.title,
         "shortcuts-configure",
         "settings-matching",
         "settings-clear-query",
         "onboarding-card-close",
-        "settings-doi-field",
-        "settings-doi-lookup",
-        "settings-doi-enable",
         "settings-import-button",
         "settings-export-button",
-        "settings-licence-no-text",
         "settings-copy-key",
         "settings-pause-ai",
         "settings-resume-ai",
         "app-tray-help",
-        "settings-pause-paste",
-        "app-tray-help",
-        "settings-resume-paste",
-        "settings-tool-installed",
-        "settings-app-remembered-format",
-        "settings-install-cli-failed",
         "settings-reset-page-confirm",
         "settings-cancel",
         // The title of the question a Google Docs sidebar asks, while its row rests.
         "settings-google-docs",
         "picker-word-done",
         "picker-word-not-done",
-        "settings-permission-screen-open",
-        "settings-library-path",
-        "settings-library-details",
         "settings-detail-refresh",
         "settings-tool-path-installed",
         "settings-custom-style-load",
         "settings-project-choose-bibliography",
         "import-preflight-choose",
-        "onboarding-try-shortcut",
         "settings-open-failed",
-        "settings-reset-page-line",
         "settings-page-reset-done",
         "settings-reset-row",
-        "settings-copy-key",
-        "settings-about-creator",
-        "settings-licences-search",
-        "settings-licences-empty",
-        "settings-citation-style-default",
-        "settings-format-default",
-        "settings-app-formats-empty",
-        "settings-zotero-profile-default",
-        "settings-import-confirm",
-        "settings-import-confirm-line",
-        "settings-permission-editor-unavailable",
         "settings-found-title",
         "settings-use-found",
-        "settings-welcome-library-line",
         "about-fact-thoth",
         "about-fact-scarlet",
         "about-fact-bill",
         "about-fact-flight",
         "about-fact-label",
-        "picker-search-placeholder",
         "onboarding-progress",
         "onboarding-back",
-        "onboarding-next",
-        "settings-practice-done",
     ] {
         add(id)?;
     }
@@ -2491,13 +2456,13 @@ mod tests {
             .chain(welcome.writing.iter().flat_map(|place| &place.setup))
         {
             assert_eq!(
-                matches!(row.binding, Binding::Action { .. } | Binding::OpenLink { .. }),
+                matches!(row.binding, Binding::Action { .. }),
                 matches!(row.control, Control::Action { .. }),
                 "{platform:?} {:?}",
                 row.id
             );
             if let Binding::Action { key } = row.binding {
-                assert_eq!(matches!(key, Action::OpenPage), row.target.is_some());
+                assert!(row.target.is_none());
                 if matches!(key, Action::OpenLanguageSettings) {
                     assert!(matches!(platform, Platform::MacOS));
                 }
@@ -2781,7 +2746,6 @@ mod tests {
                 .filter_map(|row| match row.binding {
                     Binding::Preference { key } => Some(key.file_key()),
                     Binding::Native { .. }
-                    | Binding::OpenLink { .. }
                     | Binding::Action { .. }
                     | Binding::PickerKey { .. }
                     | Binding::Control

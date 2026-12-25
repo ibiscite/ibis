@@ -1,6 +1,6 @@
 use super::declaration::{self, Binding, Native, Platform};
 use super::{Device, LibrarySetting, Owner, Portable, Settings, SettingsError, ZoteroLibrary, unless_default};
-use crate::{Cancellation, discovery, health::InspectionPolicy};
+use crate::Cancellation;
 use crate::{catalogue, format, integrations, outputs};
 use ibis_core::contract::OutputSpec;
 use ibis_core::contract::integration::{SourceControl, SourceInfo};
@@ -60,7 +60,7 @@ pub fn read_settings(
         }
         let found = found_libraries(&result.libraries, integrations::discover());
         result.found_libraries = (!found.is_empty()).then_some(found);
-        match discovery::find_zotero(InspectionPolicy::Setup, true, &Cancellation::default()) {
+        match integrations::find_zotero(true, &Cancellation::default()) {
             Ok(presence) => result.zotero_presence = Some(presence),
             // A slow local API does not remove an independent saved choice.
             Err(error) if error.code == ErrorCode::SourceUnavailable => (),
@@ -239,15 +239,11 @@ pub fn change_settings(
             // A value the row does not offer is refused before anything is written.
             if key == Preference::OnlineActions {
                 let on = bool::read(&value).ok_or(ErrorCode::BadInput)?;
-                return change(owner, opened, |portable| {
-                    portable.set_online_actions(on);
-                    Ok(())
-                });
+                return change(owner, opened, |portable| portable.set_online_actions(on));
             }
             set_preference(&mut Portable::default(), key, &value).ok_or(ErrorCode::BadInput)?;
             return change(owner, opened, |portable| {
                 let _ = set_preference(portable, key, &value);
-                Ok(())
             });
         }
         SettingsChangeRequest::SetAiSearch { app, enabled } => {
@@ -328,7 +324,6 @@ pub fn change_settings(
                 } else {
                     services.remove(&service);
                 }
-                Ok(())
             });
         }
         SettingsChangeRequest::SetUnpaywallEmail { email } => {
@@ -336,10 +331,7 @@ pub fn change_settings(
                 None | Some("") => None,
                 Some(email) => Some(unpaywall_email(email).ok_or(ErrorCode::BadInput)?),
             };
-            return change(owner, opened, |portable| {
-                portable.unpaywall_email = email;
-                Ok(())
-            });
+            return change(owner, opened, |portable| portable.unpaywall_email = email);
         }
         SettingsChangeRequest::SetAiQueryLog { enabled } => {
             let (saved, ()) = owner
@@ -401,10 +393,7 @@ pub fn change_settings(
         SettingsChangeRequest::ResetPage { page } => return reset_page(owner, opened, page),
         SettingsChangeRequest::ResetRow { row } => return reset_one(owner, opened, row),
         SettingsChangeRequest::ResetPickerKeys {} => {
-            return change(owner, opened, |portable| {
-                reset_picker_keys(portable);
-                Ok(())
-            });
+            return change(owner, opened, reset_picker_keys);
         }
         SettingsChangeRequest::SetDefaultFormat { format } => {
             if let Some(id) = format.as_deref() {
@@ -412,10 +401,7 @@ pub fn change_settings(
                     .filter(|entry| document_format(entry))
                     .ok_or(ErrorCode::BadInput)?;
             }
-            return change(owner, opened, |portable| {
-                portable.output = format;
-                Ok(())
-            });
+            return change(owner, opened, |portable| portable.output = format);
         }
         SettingsChangeRequest::SetDefaultKeyFormat { format } => {
             if let Some(id) = format.as_deref() {
@@ -423,10 +409,7 @@ pub fn change_settings(
                     .filter(|entry| key_format(entry))
                     .ok_or(ErrorCode::BadInput)?;
             }
-            return change(owner, opened, |portable| {
-                portable.key_output = format;
-                Ok(())
-            });
+            return change(owner, opened, |portable| portable.key_output = format);
         }
         SettingsChangeRequest::ChooseWritingPlaces { places } => {
             let format = places.iter().find_map(|place| declaration::key_format(*place));
@@ -436,7 +419,6 @@ pub fn change_settings(
                     // Someone who cites by key sees each row's key, unless they chose otherwise.
                     portable.row_citekey.get_or_insert(true);
                 }
-                Ok(())
             });
         }
         SettingsChangeRequest::UseRecommended { on, login } => return use_recommended(owner, opened, on, login),
@@ -446,10 +428,7 @@ pub fn change_settings(
             {
                 return Err(ErrorCode::BadInput.into());
             }
-            return change(owner, opened, |portable| {
-                portable.citation_locale = locale;
-                Ok(())
-            });
+            return change(owner, opened, |portable| portable.citation_locale = locale);
         }
         SettingsChangeRequest::SetAppFormat { app, format } => {
             let (saved, _) = owner
@@ -715,10 +694,7 @@ pub fn change_settings(
             return Ok(reply);
         }
         SettingsChangeRequest::SetShortcut { binding } => {
-            return change(owner, opened, |portable| {
-                portable.shortcut.set_here(binding);
-                Ok(())
-            });
+            return change(owner, opened, |portable| portable.shortcut.set_here(binding));
         }
         SettingsChangeRequest::ChooseFile { file } => {
             let path = PathBuf::from(file);
@@ -829,7 +805,6 @@ fn use_recommended(
                 switch(portable, *key, false);
             }
         }
-        Ok(())
     })?;
     if on {
         *remembered = Some(super::owner::Recommended { turned_on, login });
@@ -843,10 +818,13 @@ fn use_recommended(
 fn change(
     owner: &Owner,
     opened: Option<&Opened>,
-    change: impl FnOnce(&mut Portable) -> Result<(), SettingsError>,
+    change: impl FnOnce(&mut Portable),
 ) -> Result<SettingsResult, EngineError> {
     let (saved, ()) = owner
-        .change(|settings| change(&mut settings.portable))
+        .change(|settings| {
+            change(&mut settings.portable);
+            Ok::<_, SettingsError>(())
+        })
         .map_err(EngineError::from)?;
     if !saved.portable.learn_search() {
         crate::recents::clear_disabled(owner.path()).map_err(|_| ErrorCode::SourceUnavailable)?;
@@ -966,7 +944,7 @@ pub(super) fn key_format(entry: &outputs::OutputInfo) -> bool {
 }
 
 fn zotero_profiles() -> Result<Vec<String>, EngineError> {
-    discovery::zotero_profile_choices(&Cancellation::default())
+    integrations::zotero_profile_choices(&Cancellation::default())
 }
 
 pub(super) fn format_option(entry: &outputs::OutputInfo) -> SettingsCatalogueOption {
@@ -1565,11 +1543,7 @@ pub fn set_key(owner: &Owner, key: &str, value: serde_json::Value) -> Result<(),
             "online_services" => {
                 let services: std::collections::BTreeSet<OnlineService> =
                     serde_json::from_value(value).map_err(|_| ErrorCode::BadInput)?;
-                return change(owner, None, |portable| {
-                    *portable.edit_online_services() = services;
-                    Ok(())
-                })
-                .map(drop);
+                return change(owner, None, |portable| *portable.edit_online_services() = services).map(drop);
             }
             "pinned_styles" => {
                 let pins: Vec<String> = serde_json::from_value(value).map_err(|_| ErrorCode::BadInput)?;
@@ -1581,11 +1555,7 @@ pub fn set_key(owner: &Owner, key: &str, value: serde_json::Value) -> Result<(),
                 {
                     return Err(ErrorCode::BadInput.into());
                 }
-                return change(owner, None, |portable| {
-                    portable.pinned_styles = pins;
-                    Ok(())
-                })
-                .map(drop);
+                return change(owner, None, |portable| portable.pinned_styles = pins).map(drop);
             }
             "app_outputs" => {
                 let apps: Vec<super::AppOutput> = serde_json::from_value(value).map_err(|_| ErrorCode::BadInput)?;
@@ -1620,8 +1590,7 @@ pub fn set_key(owner: &Owner, key: &str, value: serde_json::Value) -> Result<(),
                     return Err(ErrorCode::BadInput.into());
                 }
                 return change(owner, None, |portable| {
-                    portable.library = Some(LibrarySetting::Zotero(selection));
-                    Ok(())
+                    portable.library = Some(LibrarySetting::Zotero(selection))
                 })
                 .map(drop);
             }
@@ -1873,19 +1842,22 @@ mod tests {
     }
 
     #[test]
-    fn settings_offers_discovered_exports_including_a_test_module_and_hides_chosen_paths() {
+    fn settings_offers_discovered_exports_and_hides_chosen_paths() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("My Collection.bib");
         std::fs::write(&path, include_str!("../../../../fixtures/bibtex/mendeley.bib")).unwrap();
-        std::fs::write(folder.path().join("Invented.bib"), "@book{new,title={Invented}}").unwrap();
+        std::fs::write(folder.path().join("JabRef.bib"), "@book{new,title={Invented}}").unwrap();
         let chosen = library_row(&LibrarySetting::Bibtex(path), None);
         let files = integrations::discover_in(folder.path());
         let all = found_libraries(&[], files.clone());
         assert!(all.iter().any(|row| row.found_in == "Mendeley"));
         let offered = found_libraries(&[chosen], files);
         assert_eq!(offered.len(), 1);
-        assert_eq!(offered[0].name, "Invented.bib");
-        assert_eq!(offered[0].found_in, catalogue::say(None, "demo-example", &[]));
+        assert_eq!(offered[0].name, "JabRef.bib");
+        assert_eq!(
+            offered[0].found_in,
+            catalogue::say(None, "settings-manager-jabref", &[])
+        );
     }
 
     #[test]

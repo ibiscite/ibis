@@ -82,8 +82,7 @@ impl AppId {
 }
 
 /// What kind of citation an app wants.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutputClass {
     /// Word processors and mail: the formatted citation in the default style.
     Formatted,
@@ -92,8 +91,7 @@ pub enum OutputClass {
 }
 
 /// How safe it is to type into an app for the user.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PasteSafety {
     Normal,
     /// A paste runs as typed input in a shell.
@@ -133,15 +131,13 @@ pub struct Target {
 }
 
 /// What the user and the system allow.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PastePermission {
     /// The "paste into the app" switch (on by default).
     pub enabled: bool,
     /// The system lets Ibis send the paste keystroke (macOS PostEvent).
     pub granted: bool,
     /// Explicit app approval or refusal. A format choice never supplies this.
-    #[serde(default)]
     pub app: Option<AppPaste>,
 }
 
@@ -381,17 +377,14 @@ pub struct WritingName {
 }
 
 /// The format a citation for one app uses, and why.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FormatChoice {
     /// The output written.
     pub output: OutputSpec,
     /// Its id in the engine's `outputs` list, when it is listed there.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
     pub from: FormatFrom,
     pub kind: FormatKind,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub writing: Option<WritingName>,
 }
 

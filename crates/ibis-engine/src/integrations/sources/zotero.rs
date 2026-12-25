@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     LibraryInfo, ZoteroGroup,
-    health::{InspectionPolicy, bounded},
+    health::bounded,
     service::sources::info,
 };
 use ibis_core::contract::{EngineError, ErrorCode, ErrorDetail, diagnostics::ZoteroRead, settings::ZoteroPresence};
@@ -143,13 +143,9 @@ pub(crate) fn zotero_error(failure: ZoteroError) -> EngineError {
 }
 
 pub fn find_zotero(
-    policy: InspectionPolicy,
     include_closed: bool,
     cancel: &Cancellation,
 ) -> Result<ZoteroPresence, EngineError> {
-    if policy != InspectionPolicy::Setup {
-        return Err(ErrorCode::BadInput.into());
-    }
     let result = bounded(cancel, move |token| {
         let presence = api::presence(&mut zotero_source::LocalZotero::default());
         token.check()?;
@@ -168,7 +164,7 @@ pub fn find_zotero(
 /// Profile names a setup screen can offer: none while Zotero answers for the
 /// profile it opened.
 pub fn zotero_profile_choices(cancel: &Cancellation) -> Result<Vec<String>, EngineError> {
-    if find_zotero(InspectionPolicy::Setup, false, cancel)? == ZoteroPresence::Available {
+    if find_zotero(false, cancel)? == ZoteroPresence::Available {
         return Ok(Vec::new());
     }
     let names = bounded(cancel, move |_| zotero_source::profiles());

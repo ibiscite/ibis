@@ -204,18 +204,6 @@ pub fn choose_with(settings: &Settings, app: Option<&AppId>, yours: Option<&Outp
     }
 }
 
-/// Projects stay out of the way until they can help: someone who saved a
-/// format of its own for this app, other than the usual one, may write more
-/// than one kind of document there. A saved project is always offered.
-/// `site` is the website in front in `app`.
-pub fn offers_projects(settings: &Settings, app: Option<&AppId>, site: Option<&AppId>) -> bool {
-    !settings.device.writings.is_empty()
-        || remembered_for(settings, app, site)
-            .and_then(|id| settings.app_output(id))
-            .and_then(outputs::find)
-            .is_some_and(|saved| usual_at(settings, app, site).id.as_deref() != Some(saved.id.as_str()))
-}
-
 pub(crate) fn kind_of(output: &OutputSpec) -> FormatKind {
     if matches!(output, OutputSpec::Key { .. }) {
         FormatKind::Keys

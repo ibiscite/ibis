@@ -334,17 +334,6 @@ impl EngineError {
     }
 }
 
-impl Problem {
-    pub fn recover_with(mut self, recovery: Recovery) -> Self {
-        self.info.recovery = recovery;
-        self
-    }
-    pub fn on(mut self, surface: CitationSurface) -> Self {
-        self.info.message.context = Some(surface);
-        self
-    }
-}
-
 impl From<EngineError> for Problem {
     fn from(error: EngineError) -> Self {
         if let Some(citation) = error.citation_error {
