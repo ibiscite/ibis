@@ -306,7 +306,7 @@ public sealed partial class PickerWindow
                 OpenIbisWindow();
                 break;
             case PickerActionId.CitedSinceOpening:
-                OpenIbisWindow(citedSinceOpening: true);
+                OpenIbisWindow(new HomeLibraryListIdCitedSinceOpening());
                 break;
             case PickerActionId.KeyboardHelp:
                 // Every key, where each can also be changed, as Help's Keyboard Shortcuts.
@@ -401,8 +401,17 @@ public sealed partial class PickerWindow
             return false;
         var origin = FocusManager.GetFocusedElement(Layout.XamlRoot) as Control;
         bool inSearch = Search.FocusState != FocusState.Unfocused;
-        if (screen is null && ((savedSettings?.Keys.FirstOrDefault(key => key.Command == PickerActionId.Settings) is { } settingsKey)
-            ? PickerKeys.Has(settingsKey.Keys, pressed) : pressed == "Control+,"))
+        // Before the first answer there is no screen to ask. A key pressed right after the picker opens must not be lost:
+        // the words typed after it would land in the search.
+        bool Early(PickerActionId id, string key) => screen is null &&
+            (savedSettings?.Keys.FirstOrDefault(row => row.Command == id) is { } saved ? PickerKeys.Has(saved.Keys, pressed) : pressed == key);
+        if (Search.IsEnabled && Early(PickerActionId.Actions, "Control+K"))
+        {
+            if (!args.KeyStatus.WasKeyDown)
+                OpenCommands();
+            return true;
+        }
+        if (Early(PickerActionId.Settings, "Control+,"))
         {
             if (!args.KeyStatus.WasKeyDown)
                 OpenSettings(origin ?? ActionsButton);

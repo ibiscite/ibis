@@ -896,7 +896,10 @@ public sealed partial class PickerWindow : Window
         }
         // The tray's recent citations follow the delivery, as on the Mac and GNOME.
         if (delivered is not null && delivered.Effect is not DeliveryEffectWriteFailed && !closing.IsCancellationRequested)
+        {
             Enqueue(ReadSetupSettings);
+            ibisWindow?.CitedChanged();
+        }
         if (!IsCurrent(source, input))
             return;
         if (delivered is null)

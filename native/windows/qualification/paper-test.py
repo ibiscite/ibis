@@ -273,7 +273,11 @@ class WordApp:
             self.ask("$word.Activate(); $d.Activate()")
             if self.driver.foreground() != self.window:
                 self.driver.bring_forward(self.window)
-            until(lambda: self.driver.foreground() == self.window, "Word did not come to the front", 8)
+            try:
+                until(lambda: self.driver.foreground() == self.window, "Word did not come to the front", 8)
+            except AssertionError as error:
+                front = self.driver.foreground()
+                raise AssertionError(f"{error}: {self.driver.title(front)!r} ({self.driver.kind(front)}) is there") from None
         self.ask("$d.ActiveWindow.SetFocus()")
 
     def back(self):
@@ -569,7 +573,13 @@ def zotero(environment, program):
         assert len(added) == len(TITLES), f"Zotero took in {len(added)} of {len(TITLES)}"
         yield
     finally:
-        subprocess.run(["taskkill", "/pid", str(process.pid), "/t", "/f"], capture_output=True, **QUIET)
+        # What was started is only a launcher. Zotero itself is known by the test's own profile, so the person's is never ended.
+        ours = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter \"Name='zotero.exe'\" | "
+                               "Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:IBIS_PAPER_PROFILE) } | ForEach-Object { $_.ProcessId }"],
+                              env=dict(os.environ, IBIS_PAPER_PROFILE=str(profiles)), capture_output=True, text=True, **QUIET).stdout.split()
+        for pid in ours:
+            subprocess.run(["taskkill", "/pid", pid, "/t", "/f"], capture_output=True, **QUIET)
+        until(lambda: process.poll() is not None, "Zotero did not close", 20)
 
 
 def main():
