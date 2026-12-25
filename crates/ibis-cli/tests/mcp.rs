@@ -308,9 +308,8 @@ fn withheld_fields_are_named_without_disclosing_the_value() {
         (&shown, &shown["structuredContent"]),
     ] {
         let serialized = answer.to_string();
-        // The check numbers in a reply can hold the letters "ada".
         for fragment in ["private", "/ada", "/home"] {
-            assert!(!serialized.contains(fragment), "{fragment}: {serialized}");
+            assert!(!serialized.contains(fragment));
         }
         assert_eq!(record["losses"][0]["field"], "title");
         assert_eq!(record["losses"][0]["reason"], "unsupported");
