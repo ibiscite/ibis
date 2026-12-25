@@ -152,7 +152,7 @@ cd "$common/.." || exit 1
 main=$(pwd -P)
 
 say() { $quiet || echo "$@"; }
-kb() { du -sk "$1" 2>/dev/null | awk '{s += $1} END {print s + 0}'; }
+kb() { du -sk "$@" 2>/dev/null | awk '{s += $1} END {print s + 0}'; }
 gone() { $dry || rm -rf "$@" 2>/dev/null; }
 
 # One sweep at a time; a lock left by a crashed run expires after an hour.

@@ -204,11 +204,31 @@ class Packages(unittest.TestCase):
         target = "aarch64-apple-darwin"
         packages = ["Ibis-macOS-Apple-silicon.dmg", "Ibis-macOS-Apple-silicon.app.tar.gz", "ibis-macOS-Apple-silicon.tar.gz"]
         names = packages + [f"SHA256SUMS-{target}.txt"]
-        self.assertEqual(verify.expected_packages(target, names), packages)
+        self.assertEqual(verify.expected_packages(target, names, VERSION), packages)
         with self.assertRaisesRegex(verify.Failure, "missing packages: Ibis-macOS-Apple-silicon.dmg"):
-            verify.expected_packages(target, names[1:])
+            verify.expected_packages(target, names[1:], VERSION)
         with self.assertRaisesRegex(verify.Failure, "unexpected files: extra.zip"):
-            verify.expected_packages(target, names + ["extra.zip"])
+            verify.expected_packages(target, names + ["extra.zip"], VERSION)
+
+    def test_stable_mac_bundle_is_checked_with_the_archives(self):
+        target = "aarch64-apple-darwin"
+        name = "ibis-mcp-macOS.mcpb"
+        names = ["Ibis-macOS-Apple-silicon.dmg", "Ibis-macOS-Apple-silicon.app.tar.gz",
+                 "ibis-macOS-Apple-silicon.tar.gz", f"SHA256SUMS-{target}.txt", name]
+        self.assertIn(name, verify.expected_packages(target, names, "1.2.3"))
+        opts = options(version="1.2.3", build="1.2.3")
+        binary = b"\xcf\xfa\xed\xfe" + struct.pack("<I", 0x0100000C) + field(opts.build)
+        path = self.dir / name
+        for version in (opts.version, "1.2.2"):
+            manifest = {"version": version, "server": {"entry_point": "ibis"}}
+            with zipfile.ZipFile(path, "w") as archive:
+                for file, data in {**NOTICES, **renderer("libpdfium.dylib", binary), "ibis": binary,
+                                   "manifest.json": json.dumps(manifest)}.items():
+                    archive.writestr(file, data)
+            if version == opts.version:
+                self.check(path, target, opts)
+            else:
+                self.assertFails(path, "manifest", target, opts)
 
     def test_checksums_must_list_exactly_the_packages(self):
         dist = self.dir / "dist"
@@ -278,7 +298,7 @@ class Packages(unittest.TestCase):
         made = package(official, IBIS_BUNDLE_VERSION="20261211120000", IBIS_RELEASE_RUN="1")
         self.assertEqual(made.returncode, 0, made.stderr)
         dist = self.dir / "dist"
-        packages = verify.expected_packages(target, [p.name for p in dist.iterdir()])
+        packages = verify.expected_packages(target, [p.name for p in dist.iterdir()], VERSION)
         verify.check_sums(dist, target, packages)
         with tarfile.open(dist / "ibis-macOS-Apple-silicon.tar.gz") as output:
             self.assertEqual(output.extractfile("libpdfium.dylib").read(), b"invented library")
