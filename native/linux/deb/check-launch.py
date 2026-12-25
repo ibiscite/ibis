@@ -106,9 +106,12 @@ def choose_library(desktop, frame, press, button_id, path):
     check.wait(lambda: any(node.getState().contains(pyatspi.STATE_EDITABLE)
                            and node.getState().contains(pyatspi.STATE_FOCUSED) for node in check.walk(dialog)),
                "the library location field did not receive focus")
-    check.type_text(str(path))
 
     def typed():
+        # The dialog completes names while they are typed, which can leave some of an older one behind.
+        check.key("ctrl+a")
+        check.type_text(str(path))
+        time.sleep(0.3)
         for node in check.walk(dialog):
             state = node.getState()
             if state.contains(pyatspi.STATE_EDITABLE) and state.contains(pyatspi.STATE_FOCUSED):
@@ -118,7 +121,7 @@ def choose_library(desktop, frame, press, button_id, path):
                     return False
         return False
 
-    # Click Open only once the whole path is in the field; a slow desktop may still be typing.
+    # Click Open only once the whole path is in the field.
     check.wait(typed, "the library path did not reach the location field")
     check.click(dialog, "Open")  # The stock GTK file chooser button.
     check.wait(lambda: not windows_named(title), "the library dialog did not close")
