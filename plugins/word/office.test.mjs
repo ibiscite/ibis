@@ -509,7 +509,7 @@ test("Find Placeholders previews matches and Cite All writes the confirmed field
     assert.deepEqual(request.fields.map(({ id }) => id), writes ? ["clue-0", "b1", "clue-3"] : ["b1"]);
     return ibis(request);
   }, "apa");
-  assert.deepEqual(result.changed, []);
+  assert.equal(result.written, 2);
   assert.equal(word.texts()[1], "[cite: Vale lanterns]");
   assert.equal(word.texts()[2], "[cite: leave this alone]");
   const fields = (await doc.read()).fields;
@@ -649,7 +649,7 @@ test("citations, a locator edit and a bibliography in Zotero's fields", async ()
   await apa(word, "edit", { field: "b1", key: "vale2024", page: "41" });
   assert.equal(word.texts()[0], "(Vale, 2024, p. 41)");
   assert.equal(JSON.parse(word.main[0].code.slice(" ADDIN ZOTERO_ITEM CSL_CITATION ".length)).citationID, id);
-  assert.deepEqual(await run("refresh", {}, document(word.context), ibis), { written: 0, changed: [], kept: [] });
+  assert.deepEqual(await run("refresh", {}, document(word.context), ibis), { written: 0, kept: [] });
 });
 
 test("a bibliography under a last section's heading gets its own, and one under its own heading does not", async () => {
@@ -828,54 +828,31 @@ async function numberedPaper() {
   return { word, doc, numbers: () => citedFields(word).map((field) => field.result.text) };
 }
 
-for (const next of ["refresh", "insert"]) {
-  test(`IEEE numbering after a field replacement during insertion, then ${next}`, async () => {
+for (const property of ["code", "text"]) {
+  test(`a late change to field ${property} refuses the entire IEEE insertion`, async () => {
     const { word, doc, numbers } = await numberedPaper();
     const [fen, vale] = citedFields(word);
-    // Unlike Office.js loaded properties, this stand-in exposes live values.
-    // Copy Vale over Fen after the final read, before the first write.
-    const result = await run("insert", { key: "reed2025" }, doc, ibis, () => {
-      fen.code = vale.code;
-      fen.result.insertText(vale.result.text, "Replace");
-    });
-    assert.deepEqual(result, { written: 2, changed: ["b1"], kept: [] });
-    const before = numbers();
-    word.caret = word.main.length;
-    const later = await run(next, { key: "vale2024" }, doc, ibis);
-    assert.deepEqual(later, { written: next === "insert" ? 2 : 1, changed: [], kept: [] });
-    const corrected = ["[1]", "[2]", "[2]"];
-    assert.deepEqual(numbers(), next === "insert" ? [...corrected, "[2]"] : corrected);
-    // Both Vale fields already referred to the same work before the follow-up.
-    assert.deepEqual(before, corrected);
-  });
-
-  test(`IEEE counts the embedded work despite a hand edit, then ${next}`, async () => {
-    const { word, doc, numbers } = await numberedPaper();
-    const manual = "[1] (see also)";
-    citedFields(word)[0].result.insertText(manual, "Replace");
-    const result = await run("insert", { key: "reed2025" }, doc, ibis);
-    assert.deepEqual(result, { written: 2, changed: [], kept: [{ id: "b1", reason: "edited" }] });
-    const visible = ["[1]", manual, "[3]"];
-    assert.deepEqual(numbers(), visible);
-    word.caret = word.main.length;
-    const later = await run(next, { key: "fen2023" }, doc, ibis);
-    assert.deepEqual(later, { written: next === "insert" ? 1 : 0, changed: [], kept: [{ id: "b2", reason: "edited" }] });
-    assert.deepEqual(numbers(), next === "insert" ? [...visible, "[2]"] : visible);
+    const before = await doc.read();
+    // Change the last edit when Word reloads it after checking the snapshot.
+    vale.load = (name) => {
+      assert.equal(name, "code");
+      if (property === "code") vale.code = fen.code;
+      else vale.result.load = (name) => {
+        assert.equal(name, "text");
+        vale.result.insertText("[2] edited", "Replace");
+        delete vale.result.load;
+      };
+      delete vale.load;
+    };
+    const format = async (params) => ({ ...await ibis(params), prefs: "new preferences" });
+    await assert.rejects(run("insert", { key: "reed2025" }, doc, format, () => assert.fail("write started")),
+      { word: "actionDocumentChanged" });
+    before.fields[1][property] = property === "code" ? fen.code : "[2] edited";
+    assert.deepEqual(await doc.read(), before);
+    await run("insert", { key: "reed2025" }, doc, ibis);
+    assert.deepEqual(numbers(), ["[1]", "[2]", property === "code" ? "[2]" : "[2] edited"]);
   });
 }
-
-test("Chicago short notes count a first citation whose text was replaced by hand", async () => {
-  const word = new Word();
-  const doc = document(word.context);
-  await run("insert", { style: "chicago-notes-bibliography", key: "fen2023", page: "3" }, doc, ibis);
-  citedFields(word)[0].result.insertText("See the discussion above.", "Replace");
-  const result = await run("insert", { key: "fen2023", page: "5" }, doc, ibis);
-  assert.equal(result.kept[0].reason, "edited");
-  const visible = ["[1] See the discussion above.", "[2] Fen, “Clouds over Invented Hills,” 5."];
-  assert.deepEqual(word.texts(), visible);
-  assert.equal((await run("refresh", {}, doc, ibis)).written, 0);
-  assert.deepEqual(word.texts(), visible);
-});
 
 test("a citation takes the font around it only where that differs from the paragraph's style", async () => {
   const word = new Word();

@@ -1267,10 +1267,6 @@ picker-word-refused =
         [too-large] 挿入されませんでした。{ word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
-picker-word-inserted-changed =
-    { picker-word-inserted }{ $count ->
-       *[other] ほかの{ $count }件の引用は、テキストが変更されたため更新されませんでした。
-    }
 picker-word-inserted-edited =
     { picker-word-inserted }{ $count ->
        *[other] ほかの{ $count }件の引用は、編集したテキストのままです。
@@ -2533,7 +2529,6 @@ word-pane-no-clues = 仮の引用が見つかりませんでした。
 word-pane-invalid-clue-empty-reference = 仮の引用の各部分に、参考文献を指定してください。
 word-pane-invalid-clue-too-long = この仮の引用は長すぎます。
 word-pane-invalid-clue-too-many-references = この仮の引用には参考文献が多すぎます。
-word-pane-changed = Word内の引用が変更されました。一覧を更新して、もう一度お試しください。
 word-pane-unavailable = Ibisから応答がありません。Ibisを開いて、もう一度お試しください。
 word-pane-nothing-added = 何も追加されていません。Ibisの処理が時間内に終わりませんでした。長い文書で起こることがあります。もう一度お試しください。
 word-pane-no-library = Ibisでライブラリを選んでから、もう一度お試しください。
