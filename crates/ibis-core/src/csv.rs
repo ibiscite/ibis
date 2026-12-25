@@ -63,6 +63,18 @@ pub fn record(fields: &CitableFields) -> Option<String> {
     (!cells[0].trim().is_empty() && !cells[1].trim().is_empty()).then(|| row(&cells))
 }
 
+// Escape a real apostrophe before a formula marker as well, so reading
+// removes exactly the one the writer added.
+fn needs_guard(text: &str) -> bool {
+    text.trim_start_matches('\'')
+        .trim_start_matches(['\r', '\n'])
+        .starts_with(['=', '+', '-', '@'])
+}
+
+pub fn unguard(text: &str) -> &str {
+    text.strip_prefix('\'').filter(|rest| needs_guard(rest)).unwrap_or(text)
+}
+
 /// A cell, quoted when it holds a separator, quote or line break. A leading
 /// formula character is kept as text by a spreadsheet only behind a quote.
 fn cell_text(text: &str) -> String {
@@ -76,7 +88,7 @@ fn cell_text(text: &str) -> String {
             }
         })
         .collect();
-    let formula = flat.trim_start_matches(['\r', '\n']).starts_with(['=', '+', '-', '@']);
+    let formula = needs_guard(&flat);
     if formula || flat.contains([',', ';', '"', '\r', '\n']) {
         let prefix = if formula { "'" } else { "" };
         format!("\"{prefix}{}\"", flat.replace('"', "\"\""))
@@ -87,13 +99,21 @@ fn cell_text(text: &str) -> String {
 
 fn person(name: &ExportName) -> String {
     if let Some(literal) = &name.literal {
-        return literal.clone();
+        // Quote a literal inside the list so its commas never introduce given names.
+        return if literal.contains([',', ';', '"']) {
+            serde_json::to_string(literal)
+                .unwrap_or_default()
+                .replace(';', r"\u003b")
+        } else {
+            literal.clone()
+        };
     }
-    let family = [name.non_dropping.as_deref(), name.family.as_deref()]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" ");
+    let family = name.family.as_deref().unwrap_or_default();
+    let family = match name.non_dropping.as_deref() {
+        Some(prefix) if prefix.ends_with(['\'', '’', '-', ' ']) => format!("{prefix}{family}"),
+        Some(prefix) => format!("{prefix} {family}"),
+        None => family.to_owned(),
+    };
     let given = [name.given.as_deref(), name.dropping.as_deref()]
         .into_iter()
         .flatten()
@@ -107,26 +127,37 @@ fn person(name: &ExportName) -> String {
 }
 
 fn date(value: &Value) -> String {
-    if let Some([parts]) = value.get("date-parts").and_then(Value::as_array).map(Vec::as_slice)
-        && let Some(parts) = parts.as_array()
-    {
-        return parts
+    let prefix = if value["circa"] == true { "~" } else { "" };
+    let text = if let Some(dates) = value["date-parts"].as_array() {
+        dates
             .iter()
-            .filter_map(Value::as_i64)
-            .enumerate()
-            .map(|(index, part)| {
-                if index == 0 {
-                    format!("{part:04}")
-                } else {
-                    format!("{part:02}")
-                }
-            })
+            .filter_map(Value::as_array)
+            .map(|parts| endpoint(parts))
             .collect::<Vec<_>>()
-            .join("-");
+            .join("/")
+    } else {
+        value["literal"]
+            .as_str()
+            .or_else(|| value["raw"].as_str())
+            .unwrap_or_default()
+            .to_owned()
+    };
+    format!("{prefix}{text}")
+}
+
+fn endpoint(parts: &[Value]) -> String {
+    parts
+        .iter()
+        .filter_map(Value::as_i64)
+        .enumerate()
+        .map(|(i, n)| if i == 0 { format!("{n:04}") } else { format!("{n:02}") })
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
+#[test]
+fn formulas_stay_text() {
+    for formula in ["=1+1", "+2", "-2", "@reef"] {
+        assert_eq!(row(&[formula]), format!("\"'{formula}\"\r\n"));
     }
-    value
-        .get("literal")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_owned()
 }

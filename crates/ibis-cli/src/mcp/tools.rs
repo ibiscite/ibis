@@ -17,6 +17,7 @@ use ibis_engine::health::{Checked, SourceFinding, SourceHealth};
 use ibis_engine::online::CheckScope;
 use ibis_engine::outputs;
 use ibis_engine::request::{RecordsRequest, SearchRequest, ShowRequest};
+use ibis_engine::settings::{self, agent_access};
 use ibis_engine::{Cancellation, Engine, Method, Needs, Network, Row, methods};
 use serde_json::{Map, Value, json};
 use std::borrow::Cow;
@@ -228,7 +229,7 @@ fn entry(tool: &Tool, online: bool, searches: bool) -> Value {
         "title": tool.title,
         "description": ibis_engine::catalogue::text(tool.description, None, &[]).unwrap_or_else(|| tool.description.into()),
         "inputSchema": input,
-        "outputSchema": output_schema((tool.output)()),
+        "outputSchema": output_schema(tool),
         "annotations": annotations,
         // Claude Code keeps every whole answer in the conversation rather than in a file.
         "_meta": {"anthropic/maxResultSizeChars": match tool.name {
@@ -261,7 +262,11 @@ fn outline(schema: Value) -> Value {
 }
 
 /// Clients can validate either a successful answer or the required recovery data.
-fn output_schema(mut success: Value) -> Value {
+fn output_schema(tool: &Tool) -> Value {
+    let mut success = (tool.output)();
+    if !matches!(tool.name, "search" | "cite") {
+        success["properties"]["guidance"] = json!({"type":"string"});
+    }
     // The shared contract describes the closed recovery vocabulary. Keep the
     // tool catalogue small enough to fit in each agent conversation: what a
     // field means for the agent is said in each answer's text, not here.
@@ -391,20 +396,27 @@ fn tools() -> impl Iterator<Item = &'static Tool> {
         .filter(|tool| !matches!(tool.answer, Answer::Action(method, _) if !method.offered()))
 }
 
-// Lazy so a call checks only its own grant and listing reads each grant once.
-// No decision survives this request. The selected library and any one-use
-// attachment grant are checked separately, just before reading.
-fn permissions<'a>(
+fn permissions(engine: &Engine, session: &Session, cancel: &Cancellation, tool: &Tool) -> Result<bool, Refusal> {
+    let loaded = session.access_path().map(settings::load);
+    let saved = loaded.as_ref().and_then(|s| s.cites().ok());
+    grants(engine, session, cancel, saved)(tool)
+}
+
+// Only discovery previews the grants after Resume. Calls and their final
+// permission check each read the live settings.
+fn grants<'a>(
     engine: &'a Engine,
     session: &'a Session,
     cancel: &'a Cancellation,
+    saved: Option<&'a settings::Settings>,
 ) -> impl Fn(&Tool) -> Result<bool, Refusal> + 'a {
     use std::cell::LazyCell;
-    let search = LazyCell::new(move || session.search_enabled());
-    let reading = LazyCell::new(move || reading::offered(engine, session));
-    let highlights = LazyCell::new(move || session.can_read_highlights());
-    let adding = LazyCell::new(move || session.can_add());
-    let output = LazyCell::new(move || session.can_propose_output());
+    let app = session.settings_client.as_deref();
+    let search = session.search_in(saved);
+    let reading = LazyCell::new(move || saved.is_some_and(|s| reading::offered(engine, s, app)));
+    let highlights = saved.is_some_and(|s| agent_access::highlights_enabled(s, app));
+    let adding = saved.is_some_and(|s| agent_access::adding_enabled(s, app.unwrap_or(agent_access::MANUAL)));
+    let output = app.is_some_and(|id| saved.is_some_and(|s| agent_access::outputs_enabled(s, id)));
     let online = LazyCell::new(move || engine.check_online_actions(cancel));
     move |tool| {
         let access = match tool.answer {
@@ -433,22 +445,22 @@ fn permissions<'a>(
                     if let Some(service) = online::service(method) {
                         engine.check_online_service(service, cancel)?;
                     }
-                    if online::reads_only_libraries(method) && !*search {
+                    if online::reads_only_libraries(method) && !search {
                         return Err(Refusal::bad(ToolProblem::SearchDisabled, &[]));
                     }
                 }
             }
             AgentAccess::IndexStatus => {}
-            _ if !*search => return Err(Refusal::bad(ToolProblem::SearchDisabled, &[])),
+            _ if !search => return Err(Refusal::bad(ToolProblem::SearchDisabled, &[])),
             AgentAccess::Attachments | AgentAccess::Highlights if !*reading => {
                 return Err(Refusal::bad(ToolProblem::AttachmentText, &[]));
             }
-            AgentAccess::Highlights if !*highlights => return Err(Refusal::bad(ToolProblem::Highlights, &[])),
+            AgentAccess::Highlights if !highlights => return Err(Refusal::bad(ToolProblem::Highlights, &[])),
             AgentAccess::Search | AgentAccess::Attachments | AgentAccess::Highlights => {}
         }
         match tool.answer {
-            Answer::ProposesOutput(_) => Ok(*output),
-            Answer::Adds(_) if !*adding => {
+            Answer::ProposesOutput(_) => Ok(output),
+            Answer::Adds(_) if !adding => {
                 Err(ibis_engine::write::WriteError::from(ibis_engine::write::WriteProblem::AddingDisabled).into())
             }
             _ => Ok(true),
@@ -457,9 +469,10 @@ fn permissions<'a>(
 }
 
 pub(super) fn offered_list(engine: &Engine, session: &Session, cancel: &Cancellation) -> Value {
-    let allowed = permissions(engine, session, cancel);
+    let saved = session.discovery_settings();
+    let searches = session.search_in(saved.as_ref());
+    let allowed = grants(engine, session, cancel, saved.as_ref());
     let online = engine.online_actions_enabled();
-    let searches = session.search_enabled();
     Value::Array(
         tools()
             .filter(|tool| allowed(tool).unwrap_or(false))
@@ -477,7 +490,7 @@ pub(super) fn resolve_tool(
     let Some(tool) = tools().find(|tool| Some(tool.name) == name) else {
         return Ok(None);
     };
-    Ok(permissions(engine, session, cancel)(tool)?.then_some(tool))
+    Ok(permissions(engine, session, cancel, tool)?.then_some(tool))
 }
 
 /// A page image or file moved out of the structured answer into its own
@@ -586,7 +599,7 @@ fn still_allowed(
     if searched && !session.search_enabled() {
         return Err(Refusal::bad(ToolProblem::SearchDisabled, &[]));
     }
-    match permissions(engine, session, cancel)(tool) {
+    match permissions(engine, session, cancel, tool) {
         // Reading a PDF asks about that PDF again itself, and uses up a
         // permission given once.
         Err(refusal) if refusal.problem.code != "invalid-attachment-text" => Err(refusal),
@@ -663,7 +676,7 @@ fn answer(
             return Err(Refusal::bad(ToolProblem::NoLibrary, &[]));
         }
     }
-    let data = match tool.answer {
+    let mut data = match tool.answer {
         Answer::Action(method, None) => {
             let id = method.action().ok_or(EngineError::new(ErrorCode::Usage))?;
             let params = if let Some(target) = online::target(method, fields)? {
@@ -687,10 +700,7 @@ fn answer(
                 data["provenance"] = json!(PROVENANCE);
                 let health: SourceHealth = serde_json::from_value(data["source_health"].clone())
                     .map_err(|_| EngineError::new(ErrorCode::Internal))?;
-                return noted(data, engine, &health, &About::Libraries).map(|data| {
-                    let text = super::summary::text(tool.name, &data);
-                    (data, text)
-                });
+                data = noted(data, engine, &health, &About::Libraries)?;
             }
             data
         }
@@ -703,7 +713,7 @@ fn answer(
     if !saved(tool, &data) {
         cancel.check()?;
     }
-    let text = super::summary::text(tool.name, &data);
+    let text = super::summary::text(tool.name, &mut data);
     Ok((data, text))
 }
 
@@ -1632,9 +1642,7 @@ fn citation_item(engine: &Engine, item: &Value, cancel: &Cancellation) -> Result
         return Err(Refusal::bad(ToolProblem::QuotationLocator, &[]));
     }
     Ok(CitationItem {
-        item: selected.object.id().clone(),
         expected_cite: Some(selected.fingerprints.cite),
-        form: None,
         locator,
         prefix: text("prefix")?,
         suffix: text("suffix")?,
@@ -1644,8 +1652,7 @@ fn citation_item(engine: &Engine, item: &Value, cancel: &Cancellation) -> Result
                 .as_bool()
                 .ok_or_else(|| Refusal::bad(ToolProblem::OmitAuthor, &[]))?,
         },
-        annotation: None,
-        expected_annotation_cite: None,
+        ..CitationItem::new(selected.object.id().clone())
     })
 }
 
@@ -1852,7 +1859,7 @@ fn a_reading_permission_used_up_by_its_answer_does_not_withhold_it() {
     let engine = Engine::new().unwrap();
     let find = tools().find(|tool| tool.name == "attachment_file").unwrap();
     // No library lets it read, as after the one time it was allowed.
-    assert!(permissions(&engine, &session, &Cancellation::default())(find).is_err());
+    assert!(permissions(&engine, &session, &Cancellation::default(), find).is_err());
     assert!(still_allowed(&engine, &session, find, true, &Cancellation::default()).is_ok());
     // Every other permission is asked for again: here online checks are off.
     let online = tools().find(|tool| tool.name == "lookup").unwrap();

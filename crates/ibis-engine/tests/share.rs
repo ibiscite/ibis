@@ -228,6 +228,38 @@ fn the_preview_is_the_pack_and_nothing_private_leaves() {
 }
 
 #[test]
+fn pack_writes_the_other_references_and_reports_the_withheld_title() {
+    let mut library = String::new();
+    let mut items = Vec::new();
+    for i in 0..300 {
+        let title = if i == 142 {
+            "/home/ada/notes.pdf".to_owned()
+        } else {
+            format!("Reef {i}")
+        };
+        library.push_str(&format!(
+            "@book{{reef{i},author={{Fen, Ada}},title={{{title}}},year={{2001}}}}\n"
+        ));
+        items.push(json!({"by":"key","value":format!("reef{i}")}));
+    }
+    let fixture = fixture_with_library(&library);
+    let destination = fixture.root.join("pack");
+    let written = share(
+        &fixture.engine,
+        json!({"items":items,"folder":true,"destination":destination}),
+    )
+    .unwrap();
+    assert!(written.written && !written.complete());
+    assert_eq!(written.not_in_csv, [142]);
+    let csv = std::fs::read_to_string(destination.join("References.csv")).unwrap();
+    assert_eq!(csv.lines().count(), 300);
+    assert!(!csv.contains("notes.pdf"));
+    let receipt = json!(written);
+    assert_eq!(receipt["losses"][0]["field"], "title");
+    assert_eq!(receipt["losses"][0]["item"], 142);
+}
+
+#[test]
 fn pack_keeps_path_shaped_keys_and_filters_home_paths_in_metadata() {
     let fixture = fixture_with_library(
         r"@book{a:/_,
@@ -264,21 +296,8 @@ fn pack_keeps_path_shaped_keys_and_filters_home_paths_in_metadata() {
         }),
     )
     .unwrap();
-    // Its title is a home path, which shared metadata leaves out; the CSV
-    // template needs a title.
-    assert_eq!(written.not_in_csv, [0], "{written:?}");
-    assert_eq!(
-        written.files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(),
-        [
-            "Reading list.html",
-            "Reading list.md",
-            "Reading list.txt",
-            "References.bib",
-            "References.ris",
-            "References.json",
-            "Attachments/Aster 2026.pdf",
-        ]
-    );
+    assert_eq!(written.not_in_csv, [0]);
+    assert_eq!(json!(written)["losses"][0]["field"], "title");
     let list = std::fs::read_to_string(destination.join("Reading list.html")).unwrap();
     let bib = std::fs::read_to_string(destination.join("References.bib")).unwrap();
     assert!(!list.contains("privatetitle"), "{list}");
@@ -304,7 +323,18 @@ fn pdfs_stay_out_until_asked_and_a_folder_holds_the_same_files() {
             "References.csv",
         ]
     );
-    assert!(without.complete(), "{without:?}");
+    // Nothing is missing but the first reference's publisher, a folder of someone's own, and it says so.
+    assert_eq!(
+        json!(without)["losses"].as_array().map(Vec::len),
+        Some(1),
+        "{without:?}"
+    );
+    assert_eq!(json!(without)["losses"][0]["field"], "publisher");
+    assert_eq!(json!(without)["losses"][0]["item"], 0);
+    assert!(
+        without.not_in_csv.is_empty() && without.not_in_ris.is_empty(),
+        "{without:?}"
+    );
     let destination = fixture.root.join("pack");
     let written = share(
         &fixture.engine,

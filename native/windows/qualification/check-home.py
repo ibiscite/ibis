@@ -447,6 +447,8 @@ def journey(app, env, step):
             press(picker, check.CTRL, 0x4B)
             driver.text("add reference")
             wait(process, lambda: read(picker, reviewQuery="add reference").get("reviewQuery"), "a clean command search")
+            # Search takes the words before the commands are there, and a second press until then is not for closing.
+            wait(process, lambda: read(picker, action="ReadAddPalette").get("chosen"), "the commands")
             # Closed, they give the search back. Add Reference would look it up, so it goes first.
             press(picker, check.CTRL, 0x4B)
             wait(process, lambda: read(picker, reviewQuery="lamp").get("reviewQuery"), "the old search again")
@@ -595,7 +597,10 @@ def journey(app, env, step):
                 def library_again(self):
                     if self.open in driver.windows():
                         press(self.open, check.ESCAPE)
-                        wait(process, lambda: self.open not in driver.windows(), "picker to hide")
+                        if not check.native_check.until(lambda: self.open not in driver.windows()):
+                            left = {key: value for key, value in read(self.open).items()
+                                    if key in ("focus", "other", "query", "libraryReady")}
+                            raise AssertionError(f"Escape left the picker open: {left}")
                     show_window(driver, process, "Ibis")
 
                 def leave_library(self):

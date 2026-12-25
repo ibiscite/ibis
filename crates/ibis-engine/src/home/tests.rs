@@ -446,6 +446,7 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
 #[test]
 fn excluded_files_hold_the_staged_pack_until_this_review_is_acknowledged() {
     let mut fixture = Fixture::new();
+    fs::write(&fixture.library, LIBRARY.replace("Vale, Ada", "/home/ada/secret.pdf")).unwrap();
     let path = fixture.path("notes.md");
     fs::write(&path, "Read [@lantern2026] and [@missing].").unwrap();
     let job = fixture.run(HomeWork::Share {
@@ -455,7 +456,14 @@ fn excluded_files_hold_the_staged_pack_until_this_review_is_acknowledged() {
     let Some(HomeResult::Pack { pack }) = job.result else {
         panic!("{}", job.status)
     };
-    assert!(!pack.exclusions.is_empty());
+    assert!(
+        pack.exclusions
+            .iter()
+            .any(|line| line.contains("name") && line.contains("An Invented Lantern")),
+        "{:?}",
+        pack.exclusions
+    );
+    assert!(!pack.exclusions.iter().any(|line| line.contains("secret")));
     assert_eq!(pack.acknowledge, Some(job.id));
     assert!(pack.handoff.is_none());
     let accept = HomeWork::AcknowledgePack { revision: job.id };

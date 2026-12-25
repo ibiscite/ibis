@@ -175,20 +175,7 @@ impl Work {
             .cite(
                 &CitationRequest {
                     strict: false,
-                    items: items
-                        .into_iter()
-                        .map(|item| CitationItem {
-                            item,
-                            expected_cite: None,
-                            form: None,
-                            locator: None,
-                            prefix: Vec::new(),
-                            suffix: Vec::new(),
-                            suppress_author: false,
-                            annotation: None,
-                            expected_annotation_cite: None,
-                        })
-                        .collect(),
+                    items: items.into_iter().map(CitationItem::new).collect(),
                     form,
                     keep_order: true,
                     output,
@@ -249,6 +236,13 @@ impl Work {
         let mut exclusions = Vec::new();
         for key in review.unresolved {
             exclusions.push(self.words.with("home-pack-unresolved", &[("key", &key)]));
+        }
+        for (field, title) in review.withheld {
+            let what = self.words.get(&crate::catalogue::id("loss", field));
+            exclusions.push(
+                self.words
+                    .with("pack-withheld", &[("what", &what), ("reference", &title)]),
+            );
         }
         for (file, title) in review.omitted {
             exclusions.push(
