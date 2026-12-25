@@ -4207,6 +4207,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case type(query: String)
     case openPalette(target: PickerEditTarget?)
     case closePalette
+    case completeScope(index: UInt64, shown: UInt64)
     case removeFilter(query: String, start: UInt64)
     case sort(sort: PickerSort)
     case selected(text: String)
@@ -4261,6 +4262,8 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case intent = "intent"
         case query = "query"
         case target = "target"
+        case index = "index"
+        case shown = "shown"
         case start = "start"
         case sort = "sort"
         case text = "text"
@@ -4268,7 +4271,6 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case lines = "lines"
         case titles = "titles"
         case item = "item"
-        case shown = "shown"
         case step = "step"
         case clicked = "clicked"
         case copy = "copy"
@@ -4307,6 +4309,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "type": self = .type(query: try container.decode(String.self, forKey: .query))
         case "open-palette": self = .openPalette(target: try container.decodeIfPresent(PickerEditTarget.self, forKey: .target))
         case "close-palette": self = .closePalette
+        case "complete-scope": self = .completeScope(index: try container.decode(UInt64.self, forKey: .index), shown: try container.decode(UInt64.self, forKey: .shown))
         case "remove-filter": self = .removeFilter(query: try container.decode(String.self, forKey: .query), start: try container.decode(UInt64.self, forKey: .start))
         case "sort": self = .sort(sort: try container.decode(PickerSort.self, forKey: .sort))
         case "selected": self = .selected(text: try container.decode(String.self, forKey: .text))
@@ -4371,6 +4374,10 @@ enum PickerIntent: Codable, Hashable, Sendable {
             try container.encodeIfPresent(target, forKey: .target)
         case .closePalette:
             try container.encode("close-palette", forKey: .intent)
+        case let .completeScope(index, shown):
+            try container.encode("complete-scope", forKey: .intent)
+            try container.encode(index, forKey: .index)
+            try container.encode(shown, forKey: .shown)
         case let .removeFilter(query, start):
             try container.encode("remove-filter", forKey: .intent)
             try container.encode(query, forKey: .query)

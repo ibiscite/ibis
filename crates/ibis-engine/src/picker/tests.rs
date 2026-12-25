@@ -3908,6 +3908,64 @@ fn browsing_commands_groups_them_by_job_and_typing_ranks_one_list() {
 }
 
 #[test]
+fn every_native_picker_completes_scopes_from_the_screen_it_showed() {
+    use ibis_core::contract::{Collection, Tag};
+    let item = |key: &str| ItemRef {
+        library: LibraryId::new("invented").unwrap(),
+        key: key.into(),
+    };
+    let snapshot = Snapshot::new(vec![
+        LibraryObject::Collection(Collection {
+            id: item("collection:ROOT0001"),
+            parent: None,
+            name: "Field Work".into(),
+            items: vec![],
+        }),
+        LibraryObject::Collection(Collection {
+            id: item("collection:LEAF0001"),
+            parent: Some(item("collection:ROOT0001")),
+            name: "東京".into(),
+            items: vec![],
+        }),
+        LibraryObject::Tag(Tag {
+            id: item("tag:night"),
+            name: "Night Shift".into(),
+            items: vec![],
+        }),
+    ])
+    .unwrap();
+    let engine = Engine::from_snapshot(std::sync::Arc::new(snapshot)).without_file_watches();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("北.csljson");
+    std::fs::write(&file, r#"[{"id":"vale","type":"book","title":"Lantern"}]"#).unwrap();
+    let second = engine.open_file_id(&file, &Cancellation::default()).unwrap();
+    let mut picker = session(&engine, "apa");
+    for (query, label, completed, count) in [
+        ("vale #ni", "Night Shift", r#"vale #"Night Shift" "#.to_owned(), 1),
+        ("in:東", "東京", r#"in:"invented/LEAF0001" "#.to_owned(), 1),
+        ("lib:", "北.csljson", format!(r#"lib:"{}" "#, second.as_str()), 2),
+    ] {
+        let state = act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        assert!(state.screen.filters.is_empty() && state.screen.empty.is_none() && state.reads_as.is_none());
+        let choices = state.screen.scope_suggestions.unwrap();
+        assert_eq!(choices.len(), count);
+        let index = choices.iter().position(|choice| choice.label == label).unwrap();
+        let take = json!({"intent":"complete-scope","shown":state.revision,"index":index});
+        let done = act(&mut picker, &engine, take.clone());
+        assert_eq!(done.query, completed);
+        assert!(done.query_set && done.screen.scope_suggestions.is_none());
+        assert!(!act(&mut picker, &engine, take).query_set);
+    }
+    act(
+        &mut picker,
+        &engine,
+        json!({"intent":"presentation","presentation":{"word_pane":true}}),
+    );
+    let pane = act(&mut picker, &engine, json!({"intent":"type","query":"#ni"}));
+    assert!(pane.screen.scope_suggestions.is_none());
+}
+
+#[test]
 fn filter_chips_remove_the_exact_token_and_sort_keeps_the_citation_choice() {
     let (_dir, engine) = library(vec![
         json!({"id":"new","type":"book","title":"Invented Lantern New","author":[{"family":"Vale","given":"Mira"}],

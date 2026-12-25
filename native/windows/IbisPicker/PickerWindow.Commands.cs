@@ -442,6 +442,8 @@ public sealed partial class PickerWindow
                 OpenSettings(origin ?? ActionsButton);
             return true;
         }
+        if (mode == PickerMode.Results && ScopeKey(pressed, inSearch ? Search : origin, args.KeyStatus.WasKeyDown))
+            return true;
         // Return and Space still press a focused button.
         if (pressed is "Return" or "Space" && origin is ButtonBase)
             return false;
@@ -552,6 +554,61 @@ public sealed partial class PickerWindow
         Search.SelectAll();
         searchSelectionIsSeeded = true;
         SubmitAct(add);
+    }
+
+    private void ShowScopes(PickerScopeSuggestion[]? choices, ulong shown)
+    {
+        var focused = Scopes.Children.OfType<Button>().FirstOrDefault(b => b.FocusState != FocusState.Unfocused);
+        Scopes.Children.Clear();
+        Scopes.Visibility = choices is { Length: > 0 } ? Visibility.Visible : Visibility.Collapsed;
+        Scopes.Margin = ReadsAs.Margin;
+        foreach (var choice in choices ?? [])
+        {
+            var button = new Button
+            {
+                Content = new TextBlock { Text = choice.Label, TextTrimming = TextTrimming.CharacterEllipsis },
+                Style = (Style)Application.Current.Resources["SubtleButtonStyle"],
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Tag = new PickerIntentCompleteScope((ulong)Scopes.Children.Count, shown)
+            };
+            AutomationProperties.SetName(button, choice.Label);
+            button.Click += (_, _) => TakeScope(button);
+            Scopes.Children.Add(button);
+            if (focused != null && AutomationProperties.GetName(focused) == choice.Label)
+                button.Focus(FocusState.Keyboard);
+        }
+    }
+
+    private void TakeScope(Button button)
+    {
+        if (composing || Search.Text != inputQuery || button.Tag is not PickerIntentCompleteScope take)
+            return;
+        Search.Focus(FocusState.Programmatic);
+        SubmitAct(take);
+    }
+
+    /// <summary>Tab goes from the search to the first suggestion. Arrows and Return are the list's only while
+    /// it has the keyboard, so in the search they still move through and cite the results.</summary>
+    private bool ScopeKey(string pressed, Control? origin, bool repeat)
+    {
+        int count = Scopes.Children.Count;
+        if (count == 0 || origin is null || composing || Search.Text != inputQuery)
+            return false;
+        int index = Scopes.Children.IndexOf(origin);
+        if (index < 0 && (origin != Search || pressed != "Tab"))
+            return false;
+        if (pressed is "Return" or "Space")
+        {
+            if (!repeat)
+                TakeScope((Button)Scopes.Children[index]);
+            return true;
+        }
+        if (pressed is not ("Down" or "Up") && index >= 0)
+            return false;
+        int next = Math.Clamp(pressed == "Up" ? index - 1 : index + 1, 0, count - 1);
+        ((Button)Scopes.Children[next]).Focus(FocusState.Keyboard);
+        return true;
     }
 
     private void EscapePicker()

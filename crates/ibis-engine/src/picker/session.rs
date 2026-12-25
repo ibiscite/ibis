@@ -1135,7 +1135,13 @@ impl PickerSession {
         use PickerIntent::*;
         matches!(
             intent,
-            Type { .. } | ScreenText { .. } | ClearSearch | StartOver | Move { .. } | Highlight { .. }
+            Type { .. }
+                | CompleteScope { .. }
+                | ScreenText { .. }
+                | ClearSearch
+                | StartOver
+                | Move { .. }
+                | Highlight { .. }
         )
     }
 
@@ -1277,6 +1283,11 @@ impl PickerSession {
                 self.close_palette(engine)?;
             }
             ClosePalette => {}
+            CompleteScope { shown, index } => {
+                if let Some(query) = self.scope_query(shown, index) {
+                    return self.act(engine, Type { query });
+                }
+            }
             RemoveFilter { query, start } if query == self.query && self.palette_input().is_none() => {
                 let end = picker_filter_tokens(&self.query)
                     .find(|(offset, _)| *offset == start)
@@ -2974,7 +2985,7 @@ impl PickerSession {
                     && (several || !matches!(section.kind, PickerSectionKind::Best | PickerSectionKind::Closest)));
         }
         if palette.is_none() && screen.search_prompt.is_some() {
-            if cfg!(target_os = "macos") && self.opening.ready() && !self.practice {
+            if !self.word_pane() && self.opening.ready() && !self.practice {
                 screen.scope_suggestions = engine.picker_scopes(&self.query);
             }
             screen.empty_search_hint = (search_empty && self.added.is_empty() && self.choices.commands_in_search)
@@ -2983,12 +2994,17 @@ impl PickerSession {
                 .then(|| catalogue::count_in(language, "picker-chosen-count", self.added.len()).unwrap_or_default());
             screen.repeat_reference = (!self.added.is_empty() && self.can_repeat(format.as_deref()))
                 .then(|| crate::catalogue::say(language, "picker-native-repeat-reference", &[]));
-            screen.filters = picker_filter_tokens(&self.query)
-                .map(|(start, token)| PickerFilter {
-                    start,
-                    label: token.to_owned(),
-                })
-                .collect();
+            if screen.scope_suggestions.is_some() {
+                screen.empty = None;
+                reads_as = None;
+            } else {
+                screen.filters = picker_filter_tokens(&self.query)
+                    .map(|(start, token)| PickerFilter {
+                        start,
+                        label: token.to_owned(),
+                    })
+                    .collect();
+            }
             screen.sort = self.sort;
             screen.sort_options = screen
                 .actions

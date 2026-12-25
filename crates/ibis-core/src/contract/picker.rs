@@ -1421,6 +1421,10 @@ pub enum PickerIntent {
         target: Option<PickerEditTarget>,
     },
     ClosePalette,
+    CompleteScope {
+        shown: u64,
+        index: usize,
+    },
     RemoveFilter {
         query: String,
         start: usize,

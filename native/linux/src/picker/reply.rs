@@ -82,6 +82,41 @@ impl Picker {
         );
     }
 
+    pub(super) fn show_scopes(self: &Rc<Self>, choices: &[PickerScopeSuggestion]) {
+        let focused = self
+            .scopes
+            .focus_child()
+            .and_downcast::<gtk::Button>()
+            .and_then(|b| b.label());
+        while let Some(child) = self.scopes.first_child() {
+            self.scopes.remove(&child);
+        }
+        let shown = self.revision.get();
+        for (index, choice) in choices.iter().enumerate() {
+            let button = gtk::Button::with_label(&choice.label);
+            button.add_css_class("flat");
+            if let Some(label) = button.child().and_downcast::<gtk::Label>() {
+                label.set_xalign(0.0);
+                label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            }
+            button.connect_clicked(glib::clone!(
+                #[weak(rename_to = picker)]
+                self,
+                move |_| {
+                    if !picker.composing.get() {
+                        picker.search.grab_focus_without_selecting();
+                        picker.enqueue(Input::Edit(PickerIntent::CompleteScope { shown, index }));
+                    }
+                }
+            ));
+            self.scopes.append(&button);
+            if focused.as_deref() == Some(choice.label.as_str()) {
+                button.grab_focus();
+            }
+        }
+        self.scopes.set_visible(!choices.is_empty());
+    }
+
     pub(super) fn present_reply(
         self: &Rc<Self>,
         mut state: PickerState,
@@ -110,6 +145,7 @@ impl Picker {
         }
         self.search_prompt.replace(state.screen.search_prompt.clone());
         self.revision.set(state.revision);
+        self.show_scopes(state.screen.scope_suggestions.as_deref().unwrap_or_default());
         self.show_citation_menu(&state.screen.actions);
         self.row_actions.replace(state.screen.actions.clone());
         self.row_menu_target.replace(state.screen.row_menu_target.take());
@@ -456,6 +492,8 @@ impl Picker {
         let in_format = self.format.is_open();
         let in_details = self.details_open.borrow().is_some();
         let practice = self.practice.get();
+        self.scopes
+            .set_visible(!in_format && !in_details && self.scopes.first_child().is_some());
         self.footer.set_visible(!in_format && self.footer_shown.get());
         self.format.footer.set_visible(in_format);
         self.format.button.set_visible(!in_details && !practice);

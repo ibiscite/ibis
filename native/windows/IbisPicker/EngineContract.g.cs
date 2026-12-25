@@ -4210,6 +4210,7 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentType), "type")]
 [JsonDerivedType(typeof(PickerIntentOpenPalette), "open-palette")]
 [JsonDerivedType(typeof(PickerIntentClosePalette), "close-palette")]
+[JsonDerivedType(typeof(PickerIntentCompleteScope), "complete-scope")]
 [JsonDerivedType(typeof(PickerIntentRemoveFilter), "remove-filter")]
 [JsonDerivedType(typeof(PickerIntentSort), "sort")]
 [JsonDerivedType(typeof(PickerIntentSelected), "selected")]
@@ -4265,6 +4266,9 @@ public sealed partial record PickerIntentType(
 public sealed partial record PickerIntentOpenPalette(
     [property: JsonPropertyName("target")] PickerEditTarget? Target = null) : PickerIntent;
 public sealed partial record PickerIntentClosePalette : PickerIntent;
+public sealed partial record PickerIntentCompleteScope(
+    [property: JsonPropertyName("index"), JsonRequired] ulong Index,
+    [property: JsonPropertyName("shown"), JsonRequired] ulong Shown) : PickerIntent;
 public sealed partial record PickerIntentRemoveFilter(
     [property: JsonPropertyName("query"), JsonRequired] string Query,
     [property: JsonPropertyName("start"), JsonRequired] ulong Start) : PickerIntent;
