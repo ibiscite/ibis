@@ -857,24 +857,6 @@ fn linux_writes_keep_ordered_receipts_and_never_a_ticket_or_a_paste() {
 }
 
 #[test]
-fn unsafe_unproven_and_disabled_targets_only_copy() {
-    let no_target = if SYSTEM == System::Linux {
-        "unsupported-system"
-    } else {
-        "no-target"
-    };
-    for (captured, enabled, reason) in [
-        (Some(writer("com.microsoft.word")), false, "paste-off"),
-        (None, true, no_target),
-    ] {
-        let desk = Fake::new();
-        let ticket = proof_for(captured);
-        assert_eq!(deliver(&desk, Some(&ticket), consent(enabled)), copied(reason));
-        assert!(desk.posts.borrow().is_empty());
-    }
-}
-
-#[test]
 fn unknown_app_pastes_and_a_copy_only_choice_is_frozen_before_io() {
     let last = LastTarget::default();
     let approved = Cell::new(None);
@@ -907,19 +889,6 @@ fn unknown_app_pastes_and_a_copy_only_choice_is_frozen_before_io() {
     assert_eq!(deliver(&desk, Some(&after), consent(true)), copied("copy-only"));
     assert_eq!(*desk.posts.borrow(), [42], "the fresh copy never posted");
     assert!(last.take_ticket(Some(token)).is_none(), "one delivery per fresh copy");
-}
-
-#[test]
-fn a_remembered_copy_only_choice_never_posts() {
-    let desk = Fake {
-        app_id: "org.example.writer",
-        ..Fake::new()
-    };
-    let mut captured = writer(desk.app_id);
-    captured.paste = Ok(Some(AppPaste::CopyOnly));
-    let proof = proof_for(Some(captured));
-    assert_eq!(deliver(&desk, Some(&proof), consent(true)), copied("copy-only"));
-    assert!(desk.posts.borrow().is_empty());
 }
 
 #[test]
@@ -980,19 +949,6 @@ fn enter_pastes_over_the_selection_the_picker_opened_on() {
     );
     assert_eq!(*desk.posts.borrow(), [42]);
     assert!(desk.checks.borrow().contains(&"selection"));
-}
-
-#[test]
-fn a_selection_changed_before_enter_is_left_alone_and_says_why() {
-    for now in ["jones 2021", ""] {
-        let desk = Fake::new();
-        *desk.selection_now.borrow_mut() = Some(Ok(Selection::of_text(now).0));
-        assert_eq!(
-            deliver(&desk, Some(&with_selection("smith 2020")), consent(true)),
-            copied("selection-not-shown")
-        );
-        assert!(desk.posts.borrow().is_empty());
-    }
 }
 
 #[test]

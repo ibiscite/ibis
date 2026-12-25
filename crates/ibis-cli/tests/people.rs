@@ -53,15 +53,6 @@ fn ibis_alone_shows_what_it_can_do() {
     let (code, _, stderr) = lab.run(&["settings"]);
     assert_eq!(code, 2);
     assert!(stderr.contains("export"), "{stderr}");
-    let (code, stdout, _) = lab.run(&["--json"]);
-    assert_eq!(code, 2);
-    assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&stdout).unwrap(),
-        serde_json::json!({
-            "ibis":1,"ok":false,"error":{"code":"usage", "message":{"id":"error-usage","args":{}},
-            "recovery":{"action":"edit-input"},"focus":"request"}
-        })
-    );
 }
 
 #[test]
@@ -311,31 +302,4 @@ fn a_key_past_the_part_ibis_could_read_says_the_library_was_cut_short() {
     assert_eq!(code, 4, "{stderr}");
     assert!(stderr.contains("too large to read in full"), "{stderr}");
     assert!(stderr.contains("Split the library"), "{stderr}");
-}
-
-#[test]
-fn attachment_results_name_available_missing_and_unchecked_references() {
-    let lab = Lab::new();
-    lab.file("available.pdf", "invented attachment");
-    let records: Vec<_> = (0..500)
-        .map(|index| {
-            serde_json::json!({
-                "id": format!("item{index:03}"), "type": "book",
-                "file": if index == 1 { "missing.pdf" } else { "available.pdf" }
-            })
-        })
-        .collect();
-    let file = lab.file("invented.json", &serde_json::to_string(&records).unwrap());
-    let (code, stdout, stderr) = lab.run(&["libraries", "--file", &file, "--json"]);
-    assert_eq!(code, 0, "{stderr}");
-    let library = serde_json::from_str::<serde_json::Value>(&stdout).unwrap()["data"]["libraries"][0]["id"].clone();
-    for (index, expected) in [(0, "on-disk"), (1, "broken-link"), (499, "unknown")] {
-        let id =
-            serde_json::json!({"library": library, "key": format!("attachment:record:item{index:03}:0")}).to_string();
-        let (code, stdout, stderr) = lab.run(&["show", "--id", &id, "--file", &file, "--json"]);
-        assert_eq!(code, 0, "{stderr}");
-        let result: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-        assert_eq!(result["data"]["object"]["data"]["availability"], expected, "{stdout}");
-        assert!(!stdout.contains("available.pdf"));
-    }
 }

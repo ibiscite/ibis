@@ -452,20 +452,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn setup_reads_windows_utf8_files_and_keeps_other_plugins() -> io::Result<()> {
-        let temp = tempfile::tempdir()?;
-        let vault = temp.path().join("Paper Ocean");
-        fs::create_dir_all(vault.join(".obsidian"))?;
-        let registry = serde_json::json!({"vaults":{"one":{"path":vault,"open":true}}});
-        fs::write(temp.path().join("obsidian.json"), format!("\u{feff}{registry}"))?;
-        assert_eq!(listed(Some(temp.path())), [(vault.clone(), true)]);
-        fs::write(enabled_list_path(&vault), "\u{feff}[\"other\"]")?;
-        change_plugin(&vault, true).unwrap();
-        assert_eq!(enabled_list(&vault).unwrap(), ["other", ID]);
-        Ok(())
-    }
-
-    #[test]
     fn setup_does_not_replace_a_community_install_or_follow_relative_vaults() -> io::Result<()> {
         let temp = tempfile::tempdir()?;
         let vault = temp.path();

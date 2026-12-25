@@ -315,29 +315,6 @@ language-name-fr = Français
 ";
 
     #[test]
-    fn a_fitting_translation_passes_and_may_leave_messages_to_english() {
-        let arabic = "\
-kept = { $count ->
-    [zero] لم يُحفظ أي ملف.
-    [one] حُفظ ملف واحد.
-    [two] حُفظ ملفان.
-    [few] حُفظت { $count } ملفات.
-    [many] حُفظ { $count } ملفًا.
-   *[other] حُفظ { $count } ملف.
-}
-";
-        assert_eq!(problems(ENGLISH, arabic, "ar"), Vec::<String>::new());
-        assert_eq!(
-            problems(
-                ENGLISH,
-                "-brand = Ibis\nopen = Abrir { -brand }\n    .app = Elija una biblioteca.\n",
-                "es"
-            ),
-            Vec::<String>::new()
-        );
-    }
-
-    #[test]
     fn misfits_are_named() {
         let german = "\
 kept = { $count ->

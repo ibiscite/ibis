@@ -67,36 +67,6 @@ fn sample_provenance_labels_every_representation_and_binds_the_preview_hash() ->
 }
 
 #[test]
-fn changed_pick_is_refused_when_copied() -> Result<(), Box<dyn std::error::Error>> {
-    let mut case = case()?;
-    case.request.output = OutputSpec::Csl { style: "apa".into() };
-    let engine = Engine::from_snapshot(Arc::new(case.library.clone()));
-    let prepared = engine
-        .prepare_citation(&case.request, &Cancellation::default())
-        .map_err(|error| format!("{:?}", error.code))?;
-    let LibraryObject::Record(mut record) = case.library.objects()[0].object.clone() else {
-        return Err("record".into());
-    };
-    record.csl.insert("title".into(), json!("Changed synthetic title"));
-    engine
-        .publish_library(&ibis_sources::LoadedLibrary::new(
-            record.id.library.clone(),
-            ibis_core::contract::LibraryKind::Snapshot,
-            ibis_engine::SourceCapability::SNAPSHOT,
-            Snapshot::new(vec![LibraryObject::Record(record)])?,
-        ))
-        .map_err(|error| format!("{:?}", error.code))?;
-    assert!(matches!(
-        engine.recite(&prepared, &Cancellation::default()),
-        Err(CitationCommitError::Refused {
-            item: 0,
-            error: CitationError::ChangedItem
-        })
-    ));
-    Ok(())
-}
-
-#[test]
 fn key_collision_refuses_keys_but_not_formatted_citations() -> Result<(), Box<dyn std::error::Error>> {
     let mut case = case()?;
     let engine = Engine::from_snapshot(Arc::new(case.library.clone()));

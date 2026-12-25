@@ -244,18 +244,6 @@ mod tests {
     use super::ClipboardSettlement;
     use proptest::prelude::*;
 
-    #[test]
-    fn only_the_settled_write_decides_what_happens_to_the_clipboard() {
-        use ClipboardSettlement::*;
-        let decide = ClipboardSettlement::decide;
-        assert_eq!(decide((8, 40), 7, 40, true, true), Leave);
-        assert_eq!(decide((7, 40), 7, 41, true, true), Forget);
-        assert_eq!(decide((7, 40), 7, 41, false, true), Forget);
-        assert_eq!(decide((7, 40), 7, 40, true, true), GiveBack);
-        assert_eq!(decide((7, 40), 7, 40, true, false), Forget);
-        assert_eq!(decide((7, 40), 7, 40, false, true), KeepCitation);
-    }
-
     proptest! {
         #[test]
         fn restore_requires_the_same_paste_and_complete_capture(

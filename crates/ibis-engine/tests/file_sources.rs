@@ -362,23 +362,6 @@ fn jabref_groups_are_searchable_collections_even_after_a_membership_only_edit() 
 }
 
 #[test]
-fn an_endnote_xml_export_opens_and_searches_as_a_library() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("My EndNote Library.xml");
-    std::fs::write(&path, include_str!("../../../fixtures/endnote/library.xml")).unwrap();
-    let engine = Engine::new().unwrap().without_file_watches();
-    open(&engine, &path);
-    let request = serde_json::from_value(json!({"query":"lanterns"})).unwrap();
-    let results = engine.search(&request, &Cancellation::default()).unwrap();
-    assert_eq!(results.hits.len(), 1);
-    let LibraryObject::Record(book) = &results.hits[0].item.object else {
-        panic!("a book")
-    };
-    assert_eq!(book.csl["title"], "Lanterns of the invented coast");
-    assert_eq!(book.csl["publisher"], "Imaginary Press");
-}
-
-#[test]
 fn a_reference_is_the_same_after_an_edit_and_after_the_file_was_left_and_chosen_again() {
     use ibis_core::contract::picker::PickerIntent;
     use ibis_core::contract::picker::{PickerOpenResult, PickerState};

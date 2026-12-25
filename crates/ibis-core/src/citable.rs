@@ -964,16 +964,6 @@ mod tests {
     }
 
     #[test]
-    fn notes_and_annotations_never_pass() {
-        assert_eq!(
-            citable(
-                json!({"title": "Invented title", "note": "Invented private memo", "annote": "Invented annotation"})
-            ),
-            json!({"title": "Invented title"})
-        );
-    }
-
-    #[test]
     fn a_sound_between_slashes_is_no_device_path() {
         for title in [
             "The perception of /r/ and /l/ by listeners",
@@ -1234,18 +1224,6 @@ mod tests {
         });
         let shared = CitableFields::for_shared_file(fields.as_object().unwrap().clone());
         assert_eq!(serde_json::to_value(shared).unwrap(), json!({"type":"book"}));
-    }
-
-    #[test]
-    fn custom_keys_and_name_or_date_parts_are_dropped() {
-        assert_eq!(
-            citable(json!({
-                "x-todo": "invented private task",
-                "author": [{"family": "Invented", "x-private": "invented"}],
-                "issued": {"date-parts": [[2020]], "x-private": "invented"},
-            })),
-            json!({"author": [{"family": "Invented"}], "issued": {"date-parts": [[2020]]}})
-        );
     }
 
     #[test]

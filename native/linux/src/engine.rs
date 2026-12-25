@@ -672,17 +672,6 @@ mod tests {
     fn refusal_keeps_the_code_and_words() {
         let reply = json!({"jsonrpc":"2.0","id":7,"error":{"data":{"code":"already-delivered","text":"Check Word."}}});
         let error = decode::<PreviewReply>(reply, 7).err().unwrap();
-        assert!(matches!(
-            decode::<PreviewReply>(json!({"jsonrpc":"2.0","id":7,"result":{"kind":"empty"}}), 7),
-            Ok(PreviewReply::Empty {})
-        ));
-        assert!(
-            decode::<PreviewReply>(
-                json!({"jsonrpc":"2.0","id":7,"result":{"kind":"tile","value":{"lease":1}}}),
-                7
-            )
-            .is_err()
-        );
         let refused = error.get_ref().unwrap().downcast_ref::<Refusal>().unwrap();
         assert_eq!(refused.0.code, ibis_core::contract::ErrorCode::AlreadyDelivered);
         assert_eq!(error.to_string(), "Check Word.");

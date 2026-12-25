@@ -84,14 +84,6 @@ pub fn month(loaded: &LoadedLibrary, key: &str) -> Option<i64> {
     date(loaded, key, "issued").and_then(|(_, month, _)| month)
 }
 
-pub fn date_parts(loaded: &LoadedLibrary, key: &str, field: &str) -> Value {
-    csl(loaded, key)
-        .get(field)
-        .and_then(|date| date.get("date-parts"))
-        .cloned()
-        .unwrap_or(Value::Null)
-}
-
 pub fn warned_at(loaded: &LoadedLibrary, code: WarningCode, line: usize) -> usize {
     loaded
         .warnings

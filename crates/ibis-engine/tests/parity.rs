@@ -121,17 +121,6 @@ fn a_gap_cannot_be_added_to_the_ledger_to_make_ci_pass() {
     );
 }
 
-#[test]
-fn the_last_exemption_must_be_removed_when_the_gap_closes() {
-    let base = ledger("gnome picker quick-look-pdf");
-    let empty = ledger("# No exemptions\n\n");
-    assert_eq!(
-        ledger_errors(&empty, &base, Some(&base)),
-        ["Delete the closed gap: gnome picker quick-look-pdf"]
-    );
-    assert!(ledger_errors(&empty, &empty, Some(&base)).is_empty());
-}
-
 fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;

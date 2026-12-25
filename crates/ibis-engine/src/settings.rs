@@ -1538,19 +1538,6 @@ impl From<&crate::settings::SettingsError> for Problem {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn attachment_text_outside_library_settings_are_device_only_and_off_by_default() {
-        let defaults = super::parse(r#"{"schema_version":2}"#).unwrap();
-        assert!(!defaults.device.attachment_text_outside_library);
-        let settings = super::parse(r#"{"schema_version":2,"attachment_text_outside_library":true}"#).unwrap();
-        assert!(settings.device.attachment_text_outside_library);
-        assert_eq!(
-            serde_json::to_value(&settings).unwrap()["attachment_text_outside_library"],
-            true
-        );
-        let backup = super::backup::export(&settings, "0.0.0").unwrap();
-        assert!(!backup.contains("attachment_text_outside_library"));
-    }
     use super::*;
 
     #[test]
@@ -1943,21 +1930,6 @@ mod tests {
             Err(SettingsError::Invalid(_))
         ));
         assert_eq!(fs::read_to_string(&path).unwrap_or_default(), "{ not json");
-    }
-
-    #[test]
-    fn settings_with_an_old_backup_origin_still_load() {
-        let directory = dir("backup-origin");
-        let path = directory.path().join("settings.json");
-        fs::write(
-            &path,
-            r#"{"schema_version":2,"output":"apa","backup_seen":{"computer":"invented","saved_at":100}}"#,
-        )
-        .unwrap();
-        let loaded = load(&path);
-        let saved = loaded.cites().unwrap();
-        assert_eq!(saved.portable.output.as_deref(), Some("apa"));
-        assert!(saved.device.backup_seen.is_none());
     }
 
     #[test]

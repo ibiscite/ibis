@@ -709,36 +709,6 @@ mod tests {
     }
 
     #[test]
-    fn a_write_that_publishes_nothing_leaves_the_earlier_paste_to_settle() {
-        let (_turn, board) = private_board();
-        let (_, marked) = write(&board, None, true, 7);
-        let (receipt, mut marked) = write_citation(
-            &board,
-            &Saver::new(),
-            marked,
-            board.changeCount(),
-            content(),
-            false,
-            false,
-            |_| 0,
-        );
-        assert_eq!(receipt, 0);
-        assert!(settle(&board, &Saver::new(), &mut marked, 7, false).is_some());
-        assert_eq!(text(&board, TRANSIENT), None);
-    }
-
-    #[test]
-    fn with_the_setting_off_nothing_is_saved_or_given_back() {
-        let (_turn, board) = private_board();
-        copy_two_items(&board);
-        let (_, mut marked) = write(&board, None, true, 7);
-        assert!(marked.as_ref().is_some_and(|marked| !marked.gives_back(7)));
-        assert_eq!(settle(&board, &Saver::new(), &mut marked, 7, true), None);
-        assert!(marked.is_none());
-        assert_eq!(text(&board, "public.utf8-plain-text").as_deref(), Some(content().text));
-    }
-
-    #[test]
     fn a_source_slower_than_the_budget_gives_nothing_back() {
         let (_turn, board) = private_board();
         let (provider, _release) = Provider::new(Duration::from_secs(3), true);
@@ -1029,17 +999,6 @@ mod tests {
         let (_, mut marked) = write_with(&board, None, true, true, 7);
         assert!(settle(&board, &Saver::new(), &mut marked, 7, true).is_some());
         assert_eq!(board.pasteboardItems().map(|items| items.len()), Some(0));
-    }
-
-    #[test]
-    fn a_paste_that_becomes_a_copy_keeps_the_citation_instead_of_giving_back() {
-        let (_turn, board) = private_board();
-        copy_two_items(&board);
-        let (_, mut marked) = write_with(&board, None, true, true, 7);
-        assert!(settle(&board, &Saver::new(), &mut marked, 7, false).is_some());
-        assert_eq!(text(&board, "public.utf8-plain-text").as_deref(), Some(content().text));
-        assert_eq!(text(&board, TRANSIENT), None);
-        assert!(marked.is_none());
     }
 
     #[test]

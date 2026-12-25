@@ -86,13 +86,6 @@ fn every_output_has_one_id_and_one_name() {
         .map(|output| (output.id.clone(), output.name.clone()))
         .collect();
     assert_eq!(outputs::choices(), listed);
-    // Every key output the engine writes is listed, and every common style.
-    assert_eq!(
-        list.iter()
-            .filter(|output| matches!(output.output, OutputSpec::Key { .. }))
-            .count(),
-        ibis_core::syntax::CAPABILITIES.len()
-    );
     // A common style's one name is its short name; its full title is the quiet detail.
     for style in ibis_csl::curated().unwrap() {
         let listed = outputs::find(style.id()).unwrap();

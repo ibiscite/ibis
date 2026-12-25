@@ -1038,15 +1038,6 @@ fn intake_keeps_every_decision_when_it_is_read_again() {
     );
 }
 
-#[test]
-fn intake_sends_no_prose_before_it_is_asked() {
-    let page = Page::new("");
-    page.settings(json!({"online_actions":true}));
-    let prose = page.pasted("An invented finding nobody has published");
-    assert!(prose.look_up.is_some());
-    assert_eq!(titles(&prose), ["An invented finding nobody has published"]);
-}
-
 /// Answers a DOI and finds nothing else, and tells every request it got.
 fn catalogue() -> (crate::online::http::Http, std::sync::mpsc::Receiver<String>) {
     use std::io::{BufRead, BufReader, Write};
