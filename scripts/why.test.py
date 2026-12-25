@@ -26,6 +26,13 @@ class Why(unittest.TestCase):
     note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 error: test run failed"""), [(PICKER, "94", "stopped::an_undo: assertion `left == right` failed left: 1 right: 2")])
 
+    def test_a_list_that_follows_is_said_too(self):
+        self.assertEqual(self.broke(f"""\
+    thread 'parity::words' (12) panicked at {PICKER}:5:5:
+    Nothing shows these messages:
+    home-gone
+    note: run with `RUST_BACKTRACE=1`"""), [(PICKER, "5", "parity::words: Nothing shows these messages: home-gone")])
+
     def test_a_plugin_run_by_a_rust_test_gives_its_own_reason(self):
         self.assertEqual(self.broke(f"""\
     thread 'plugins::writer' (12) panicked at {PICKER}:122:5:

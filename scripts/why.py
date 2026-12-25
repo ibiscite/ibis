@@ -8,6 +8,7 @@ request, so nobody has to open the log: scripts/why.py is how CI starts every
 long check. Everything the command prints still goes to the log.
 """
 
+import itertools
 import os
 import re
 import shutil
@@ -50,6 +51,8 @@ def faults(lines):
         if part["says"] == "":
             sides = [text for text in after[1:3] if text.startswith(("left: ", "right: "))]
             part["says"] = " ".join(after[:1] + sides)
+            if part["says"].endswith((":", "[", "{")):  # A list follows.
+                part["says"] = " ".join([part["says"], *itertools.takewhile(lambda text: text and not text.startswith("note: "), after[1:])])
             if part["says"].startswith("TAP "):  # A plugin's own test run tells its reason further down.
                 inner = re.search(r"^error: (?:\|-)?(.+?)^(?:code|name|stack): ", "\n".join(map(str.strip, lines[at:at + 80])), re.M | re.S)
                 part["says"] = " ".join(inner[1].split()) if inner else "its own test run failed"
