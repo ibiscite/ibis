@@ -583,7 +583,7 @@ impl Picker {
         if summoning && !picker.search_queued() && picker.search.text() != opened.state.query {
             if new_connection {
                 picker.search_changed();
-            } else {
+            } else if opened.state.query_set {
                 picker.apply_reply_query(&opened.state.query, opened.state.query_selected);
             }
         }
@@ -639,17 +639,6 @@ impl Picker {
         let resolving_enter = matches!(turn, Turn::Edit(PickerIntent::Enter { .. }));
         let picking = matches!(&turn, Turn::Search(_) | Turn::Move(..) | Turn::Highlight(_))
             || matches!(&turn, Turn::Edit(intent) if !intent.is_passive());
-        let sets_query = matches!(turn, Turn::Edit(_))
-            && !matches!(
-                turn,
-                Turn::Edit(
-                    PickerIntent::RefreshNotice {}
-                        | PickerIntent::NoticeInteraction { .. }
-                        | PickerIntent::SetKeepOpen { .. }
-                        | PickerIntent::ToggleKeepOpen {}
-                        | PickerIntent::ToggleLargerPicker {}
-                )
-            );
         let discovering = matches!(turn, Turn::Discover);
         let reading_settings = discovering || matches!(turn, Turn::ReadSettings | Turn::ResyncChanges);
         let copying_recent = matches!(turn, Turn::CopyRecent(..));
@@ -671,7 +660,6 @@ impl Picker {
             Turn::Deliver(_, id, _) => Some((id.clone(), stream.session.clone())),
             _ => None,
         };
-        let adding_practice = matches!(turn, Turn::Practice(PickerPracticeRequest::Add));
         let changing_preference = matches!(
             turn,
             Turn::SetPreference(..)
@@ -984,7 +972,7 @@ impl Picker {
                         state.effect = None;
                     }
                     picker.take_delivery(&mut state);
-                    if sets_query && current {
+                    if state.query_set && current {
                         picker.apply_reply_query(&state.query, state.query_selected);
                     }
                     picker.present_reply(*state, stream, rows_started.filter(|_| current));
@@ -1006,7 +994,7 @@ impl Picker {
                         picker.next();
                         return;
                     }
-                    if adding_practice && picker.search_revision.get() == submitted_revision {
+                    if result.state.query_set && picker.search_revision.get() == submitted_revision {
                         picker.apply_reply_query(&result.state.query, false);
                     }
                     if picker.search.text() == result.state.query {

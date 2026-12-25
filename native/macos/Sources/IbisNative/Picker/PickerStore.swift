@@ -224,7 +224,7 @@ final class PickerStore: ObservableObject {
     private var pendingDismissals = 0
     private var pendingLookup: PickerIntent?
     private var hiddenDraft = HiddenDraft.empty
-    private var outbox: [(intent: PickerIntent, searchStarted: ContinuousClock.Instant?)] = []
+    private var outbox: [(intent: PickerIntent, typed: UInt64, searchStarted: ContinuousClock.Instant?)] = []
     private var pump: Task<Void, Never>?
     private var inFlight: PickerIntent?
     /// Return while the picker opens, or in the practice.
@@ -232,6 +232,7 @@ final class PickerStore: ObservableObject {
     /// Counts what the person does. A press carries the count, and the delivery
     /// that answers it runs only while nothing has happened since.
     private var inputs: UInt64 = 0
+    private var lastTyped: UInt64 = 0
     private var answered: PickerDelivery?
     private var pressStarted: ContinuousClock.Instant?
     /// Each reference's details as last sent, until that intent's own reply
@@ -314,7 +315,7 @@ final class PickerStore: ObservableObject {
     var rows: [PickerRow] { sections.flatMap(\.rows) }
     var highlight: ItemRef? { state?.highlight }
     private var queuedHighlight: ItemRef? {
-        for case let (.highlight(item), _) in outbox.reversed() { return item }
+        for case let (.highlight(item), _, _) in outbox.reversed() { return item }
         if case let .highlight(item)? = inFlight { return item }
         return nil
     }
@@ -733,8 +734,10 @@ final class PickerStore: ObservableObject {
                 savedSize = opened.textSize
                 previewPanel = opened.previewPanel
                 isOpening = false
-                query = presented.query
-                searchSelectionIsSeeded = presented.querySelected == true
+                if opened.state.querySet, typed == nil {
+                    query = opened.state.query
+                    searchSelectionIsSeeded = opened.state.querySelected
+                }
                 announce(opened.state)
                 apply(presented)
                 let updated = presentation()
@@ -750,7 +753,7 @@ final class PickerStore: ObservableObject {
                     // In the order they happened: what was selected, then what was typed.
                     if let selection { selectionIsComing = true; send(.selected(text: selection)) }
                     else if let clue { send(clue) }
-                    if let typed { searchInput(typed) }
+                    if let typed { send(.type(query: typed)) }
                     if let pending, pending.query == query {
                         // Pressed before anything showed, so it delivers only what the engine is sure of.
                         send(.enter(clicked: nil, copy: pending.copy, page: nil, press: inputs, runAction: pending.runAction, seen: nil,
@@ -1222,11 +1225,12 @@ final class PickerStore: ObservableObject {
             pendingReturn = nil
         }
         if case let .details(details, _, _) = intent, let target = intent.detailsTarget { sentDetails[target] = details }
+        if case .type = intent { lastTyped = inputs }
         let searchStarted: ContinuousClock.Instant? = if case .type = intent { Diagnostics.timingStart() } else { nil }
         if let last = outbox.last, intent.replacesAdjacent(last.intent) {
-            outbox[outbox.count - 1] = (intent, searchStarted)
+            outbox[outbox.count - 1] = (intent, lastTyped, searchStarted)
         } else {
-            outbox.append((intent, searchStarted))
+            outbox.append((intent, lastTyped, searchStarted))
         }
         guard pump == nil else { return }
         pump = Task { [weak self] in await self?.drain() }
@@ -1235,7 +1239,7 @@ final class PickerStore: ObservableObject {
     private func drain() async {
         var paletteEffect: (effect: PickerEffect, query: String, highlight: ItemRef?)?
         while !Task.isCancelled, !outbox.isEmpty {
-            let (intent, searchStarted) = outbox.removeFirst()
+            let (intent, typed, searchStarted) = outbox.removeFirst()
             // A second Return does nothing after the first ran a command, and must not cancel it.
             if !intent.isPassive, intent.press == nil { paletteEffect = nil }
             if let press = intent.press,
@@ -1255,9 +1259,8 @@ final class PickerStore: ObservableObject {
                 guard !Task.isCancelled else { return }
                 // Undo took a library switch back. What was typed since then is a search in that library.
                 if case .reopenLibrary? = next.effect, opening != nil {
-                    let typed = state?.query != query
                     useSavedLibrary()
-                    editedDuringOpen = typed
+                    editedDuringOpen = typed != lastTyped
                     return
                 }
                 if let press = intent.press, press != inputs { continue }
@@ -1273,7 +1276,7 @@ final class PickerStore: ObservableObject {
                 if opening != nil, !isOpening {
                     let currentQuery = state?.query == query
                     if next.revision >= (state?.revision ?? 0) || practicing {
-                        apply(next, after: intent)
+                        apply(next, after: intent, typed: typed)
                         if next.query == query {
                             Diagnostics.timing("input-to-rows", since: searchStarted,
                                                word: opening?.app?.lowercased() == "com.microsoft.word")
@@ -1349,25 +1352,12 @@ final class PickerStore: ObservableObject {
         apply(next)
     }
 
-    private func apply(_ next: PickerState, after intent: PickerIntent? = nil) {
+    private func apply(_ next: PickerState, after intent: PickerIntent? = nil, typed: UInt64? = nil) {
         let previous = state
-        if case .screenText? = intent, query == previous?.query,
-           !next.status.contains(where: { $0.cause == .noScreenText }) {
+        if next.querySet, typed == lastTyped, !composingText {
             query = next.query
-            copiedScreenshot = screenTextFromClipboard
-        }
-        if query == previous?.query, next.query != query {
-            switch intent {
-            case .selected?, .add?, .openPalette?, .closePalette?, .clearSearch?, .removeFilter?, .reopenLast?, .lookupPdf?, .lookupText?,
-                 // The answer about a cited reference can be a search for it.
-                 .noticeFeedback(.answered, _, .projectReference)?,
-                 // A command that closes Commands restores its search, and a reference list replaces it.
-                 .enter? where previous?.palette != nil && next.palette == nil,
-                 .enter(_, _, _, _, _, _, _, .referenceList)?:
-                query = next.query
-                searchSelectionIsSeeded = next.querySelected == true
-            default: break
-            }
+            searchSelectionIsSeeded = next.querySelected == true
+            if case .screenText? = intent { copiedScreenshot = screenTextFromClipboard }
         }
         if case .selected? = intent, selectionIsComing { selectionShown(next.querySelected == true && query == next.query) }
         if let editingTarget, editingTarget.occurrence == nil, promotedEditingOccurrence == nil {

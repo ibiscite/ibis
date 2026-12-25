@@ -5069,6 +5069,7 @@ public sealed partial record PickerState(
     [property: JsonPropertyName("keep_order"), JsonRequired] bool KeepOrder,
     [property: JsonPropertyName("query"), JsonRequired] string Query,
     [property: JsonPropertyName("query_selected"), JsonRequired] bool QuerySelected,
+    [property: JsonPropertyName("query_set"), JsonRequired] bool QuerySet,
     [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
     [property: JsonPropertyName("screen"), JsonRequired] PickerScreen Screen,
     [property: JsonPropertyName("status"), JsonRequired] PickerStatus[] Status,
