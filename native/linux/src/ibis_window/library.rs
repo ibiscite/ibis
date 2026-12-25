@@ -1033,7 +1033,13 @@ impl Home {
         let w = self.library.widgets.get_or_init(|| self.library_widgets());
         let overview = self.overview.borrow();
         let message = self.messages.borrow()[slot(HomeSection::Library)].clone();
-        let shown = message.or_else(|| overview.as_ref()?.problem.clone());
+        // An empty page says the problem itself.
+        let said = |text: &String| {
+            let view = self.library.view.borrow();
+            view.as_ref()
+                .is_some_and(|view| view.rows.is_empty() && view.matches == *text)
+        };
+        let shown = message.or_else(|| overview.as_ref()?.problem.clone().filter(|text| !said(text)));
         if let Some(text) = &shown {
             w.banner.set_title(text);
         }
