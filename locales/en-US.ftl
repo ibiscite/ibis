@@ -101,6 +101,7 @@ reason-unpaywall-email-missing = Unpaywall needs your email address. Add it in S
 reason-online-service = The online service couldn’t answer. Try again later.
 reason-online-offline = Ibis couldn’t reach the internet. Check your connection, then try again.
 reason-online-limited = The online service asked Ibis to slow down. Wait a minute, then try again.
+reason-online-doi-registry = Ibis doesn’t support this DOI registry. Try searching by title.
 reason-online-not-found = Ibis couldn’t find a reference for that lookup.
 reason-online-input = Enter a public URL, supported identifier or legal citation, title, search phrase, or one BibTeX, RIS, or CSL-JSON reference.
 reason-online-path = This looks like the path of a file, and Ibis never sends one online. If it is a title, write it without slashes or backslashes.
@@ -636,7 +637,7 @@ settings-online-service-arxiv-line = Sends an arXiv ID to arXiv to look it up.
 settings-online-service-open-library = Open Library
 settings-online-service-open-library-line = Sends an ISBN to Open Library to look it up.
 settings-online-service-openalex = OpenAlex
-settings-online-service-openalex-line = Sends your search terms to OpenAlex. A related-work lookup sends the DOI you specify.
+settings-online-service-openalex-line = Sends search terms to OpenAlex. Also sends the DOI for related works or when Ibis doesn’t support its registry.
 settings-online-service-wikidata = Wikidata
 settings-online-service-wikidata-line = Sends a QID to Wikidata to look up that item and any linked author or publication names.
 settings-online-service-clinical-trials = ClinicalTrials.gov
@@ -1698,6 +1699,7 @@ picker-word-inserted-edited =
         [one] 1 other citation keeps the text you gave it.
        *[other] { $count } other citations keep the text you gave them.
     }
+picker-word-tracking-off = Word stopped responding. Track Changes may still be off. Check Track Changes and the citation before trying again.
 picker-word-field-unconfirmed = Word didn’t confirm the insert. Check whether the citation is in the document before retrying.
 library-entries-to-check =
     { $count ->

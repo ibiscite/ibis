@@ -491,7 +491,7 @@ fn a_reference_cited_twice_keeps_what_the_document_has_of_each() {
     let cites = picker.answer_to();
     let places = cites.iter().map(|cite| match cite {
         Kept { index, .. } => Some(*index),
-        crate::CorrectedCite::New(_) => None,
+        _ => None,
     });
     assert_eq!(places.collect::<Vec<_>>(), [Some(1), Some(0), None]);
 }

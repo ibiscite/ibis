@@ -1955,6 +1955,12 @@ impl ProjectPicker {
         serde_json::from_value(saved["entries"].take()).unwrap()
     }
 
+    /// The file holds everything cited. Undo is only offered for a last, single citation.
+    fn all_added(&self) {
+        let done = || self.rows().is_empty().then_some(()).ok_or("still waiting");
+        wait_for("what was cited to reach the bibliography", READINESS_TIMEOUT, done).unwrap();
+    }
+
     /// The first news of additions that `done` accepts.
     fn additions(&mut self, done: impl Fn(&Value) -> bool) -> Value {
         loop {
@@ -2041,7 +2047,7 @@ fn a_citation_arrives_in_time_while_a_small_bib_is_slow_to_save() {
         assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
         assert_eq!(picker.bib(), entries);
     }
-    picker.additions(|news| news["undo"].is_object());
+    picker.all_added();
     assert_eq!(picker.close().matches("@book{").count(), 16);
 }
 
@@ -2062,7 +2068,7 @@ fn a_citation_arrives_in_time_while_the_list_of_additions_is_slow_to_save() {
         // The next one meets the list while it is being saved.
         std::thread::sleep(Duration::from_millis(700));
     }
-    picker.additions(|news| news["undo"].is_object());
+    picker.all_added();
     assert_eq!(picker.close().matches("@book{lantern,").count(), 1);
 }
 
@@ -2183,7 +2189,7 @@ fn a_later_citation_adds_what_an_earlier_one_could_not() {
     std::fs::write(&picker.bib, "% Repaired\n").unwrap();
     assert!(picker.cite()["result"].is_object());
     picker.answer("written");
-    picker.additions(|news| news["undo"].is_object() && news["open"] == json!([]));
+    picker.all_added();
     assert_eq!(picker.close().matches("@book{lantern,").count(), 1);
 }
 
@@ -2402,6 +2408,23 @@ fn undo_takes_back_only_what_its_own_project_added() {
     );
 }
 
+/// Two projects, or two documents, can rest on one entry: Undo for the first
+/// citation would take it from the second.
+#[test]
+fn citing_again_from_the_same_file_ends_the_undo_of_the_reference_it_added() {
+    let mut picker = ProjectPicker::new("% Invented\n", LANTERN, false);
+    assert!(picker.cite()["result"].is_object());
+    picker.answer("written");
+    let undo = picker.additions(|news| news["undo"].is_object())["undo"].clone();
+    assert!(picker.cite()["result"].is_object());
+    picker.answer("written");
+    picker.additions(|news| news["undo"].is_null());
+    let request = json!({"append":undo,"language":"en-US"});
+    let undone = picker.engine.call(shell_action(ActionId::ProjectUndo), request);
+    assert_eq!(undone["undone"], false, "{undone}");
+    assert_eq!(picker.close().matches("@book{lantern,").count(), 1);
+}
+
 /// A Return does not even ask whether a project's file is there.
 #[test]
 fn a_citation_does_not_wait_for_another_projects_share() {
@@ -2416,7 +2439,7 @@ fn a_citation_does_not_wait_for_another_projects_share() {
         assert_eq!(grant["result"]["text"], "[@lantern]", "{grant}");
         picker.answer("written");
     }
-    picker.additions(|news| news["undo"].is_object());
+    picker.all_added();
     assert_eq!(picker.close().matches("@book{lantern,").count(), 1);
 }
 
@@ -4643,7 +4666,8 @@ fn a_pane_holds_one_picker_session_by_its_own_id() {
         let library = &changed["event"]["opening"]["libraries"][0];
         assert_eq!(library["condition"], "ready", "{library}");
     }
-    shells.release_idle();
+    // However long the person writes, the open pane keeps its citation.
+    shells.release_idle(std::time::Duration::ZERO);
     let typed = call(2, "picker/act", json!({"intent":"type","query":"lantern"}));
     assert_eq!(typed["result"]["screen"]["preview_pending"], true, "{typed}");
     let cited = changes.recv().expect("pane disconnected before its citation");
@@ -4696,6 +4720,16 @@ fn a_pane_holds_one_picker_session_by_its_own_id() {
         true
     );
     assert!(!profile.join("picker-draft.json").exists());
+    // A pane that closed lets its session go, and only its own.
+    drop(other_changes);
+    shells.release_idle(std::time::Duration::ZERO);
+    assert!(shells.follow(&json!({"session":other})).is_err());
+    call(6, "picker/act", json!({"intent":"clear-search"}));
+    assert!(
+        shells
+            .call(&json!({"session":other,"frame":{"jsonrpc":"2.0","id":7,"method":"picker/act","params":{"intent":"clear-search"}}}))
+            .is_none()
+    );
     shells.revoke();
     assert!(changes.recv().is_err(), "unexpected additional pane change");
     assert!(shells.follow(&json!({"session":session,"sequence":1})).is_err());

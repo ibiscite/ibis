@@ -1190,6 +1190,21 @@ fn a_document_finds_its_reference_in_whichever_engine_opened_the_library() {
     }
 }
 
+/// The first reference on this page, and the rest of the citation as it is.
+fn on_page(page: &str) -> FieldSet {
+    FieldSet::Correct {
+        cites: vec![CorrectedCite::Kept {
+            index: 0,
+            was: PickerDetails::default(),
+            now: PickerDetails {
+                locator: cite("draft", Some(page)).locator,
+                ..PickerDetails::default()
+            },
+        }],
+        unsorted: false,
+    }
+}
+
 #[test]
 fn word_docs_return_preserves_citation_identity_and_revised_locator() {
     let (engine, _folder) = open(None);
@@ -1200,14 +1215,7 @@ fn word_docs_return_preserves_citation_identity_and_revised_locator() {
         let docs = answer(&engine, &request);
         apply(&mut request, &docs);
         assert!(answer(&engine, &request).edits.is_empty());
-        request.fields[1].set = Some(FieldSet::Revise {
-            index: 0,
-            item: None,
-            locator: Some(Locator {
-                term: LocatorTerm::Page,
-                value: "41".into(),
-            }),
-        });
+        request.fields[1].set = Some(on_page("41"));
         let revised = answer(&engine, &request);
         apply(&mut request, &revised);
         request.app = FieldsApp::Word;
@@ -1355,11 +1363,7 @@ fn changing_a_locator_keeps_manual_words_until_explicit_restore() {
     let (engine, _folder) = open(None);
     let mut request = word_fixture("apa");
     request.fields[0].text = "By hand".into();
-    request.fields[0].set = Some(FieldSet::Revise {
-        index: 0,
-        item: None,
-        locator: cite("draft", Some("17")).locator,
-    });
+    request.fields[0].set = Some(on_page("17"));
     let changed = answer(&engine, &request);
     assert!(changed.edits[0].code_only);
     apply(&mut request, &changed);
@@ -1367,6 +1371,66 @@ fn changing_a_locator_keeps_manual_words_until_explicit_restore() {
     request.fields[0].set = Some(FieldSet::Restore);
     let restored = answer(&engine, &request);
     assert!(restored.edits[0].text.contains("17"));
+}
+
+#[test]
+fn a_citation_changes_as_a_whole_and_keeps_a_work_no_library_has() {
+    let (writer, _folder) = open(Some(LIBRARY));
+    let mut request: FieldsRequest = serde_json::from_value(json!({
+        "app":"word", "style":"apa",
+        "fields":[{"id":"one","set":{"citation":[cite("vale2024",Some("7")), cite("fen2023",None)]}}]
+    }))
+    .unwrap();
+    let first = answer(&writer, &request);
+    apply(&mut request, &first);
+    let was = code_json(&request.fields[0].code)["citationItems"].clone();
+
+    // The other library has Fen, and never had Vale.
+    let (engine, _folder) = open(Some(
+        &LIBRARY
+            .replace("vale2024", "gone2024")
+            .replace("Lanterns of the North", "Other"),
+    ));
+    let mut correct = |cites: Value| {
+        request.fields[0].set =
+            Some(serde_json::from_value(json!({"correct":{"cites":cites,"unsorted":false}})).unwrap());
+        engine.document_fields(&request, &Cancellation::default())
+    };
+    let items = |result: Result<FieldsResult, EngineError>| {
+        let Ok(FieldsResult::Refreshed(answer)) = result else {
+            panic!("refused")
+        };
+        let edit = &answer.edits[0];
+        (code_json(&edit.code)["citationItems"].clone(), edit.text.clone())
+    };
+    let page = json!({"locator":{"term":"page","value":"7"}});
+
+    // Words around one, and the other left alone, word for word.
+    let details =
+        json!({"locator":{"term":"chapter","value":"3"},"prefix":"see","suffix":"in short","form":"year-only"});
+    let (now, text) = items(correct(
+        json!([{"kept":{"index":0,"was":page,"now":details}},{"kept":{"index":1,"was":{},"now":{}}}]),
+    ));
+    assert_eq!((&now[0]["itemData"], &now[1]), (&was[0]["itemData"], &was[1]));
+    assert_eq!(
+        (&now[0]["prefix"], &now[0]["label"], &now[0]["suppress-author"]),
+        (&json!("see"), &json!("chapter"), &json!(true))
+    );
+    assert!(text.contains("see 2024") && text.contains("in short"), "{text}");
+
+    // Its page goes, the other one goes, and a work from this library comes in.
+    let fen = json!({"cite":{"item":{"by":"key","value":"fen2023"},"locator":{"term":"page","value":"2"}}});
+    let (now, _) = items(correct(json!([{"kept":{"index":0,"was":page,"now":{}}},fen])));
+    assert_eq!((now.as_array().unwrap().len(), now[0].get("locator")), (2, None));
+    assert_eq!(
+        (&now[0]["itemData"], &now[1]["locator"]),
+        (&was[0]["itemData"], &json!("2"))
+    );
+
+    // Nothing left, and a place that is not there.
+    for wrong in [json!([]), json!([{"kept":{"index":2,"was":{},"now":{}}}])] {
+        assert!(correct(wrong.clone()).is_err(), "{wrong}");
+    }
 }
 
 #[test]
@@ -1534,11 +1598,7 @@ fn damaged_citations_are_repaired_one_at_a_time_and_the_last_one_settles_the_doc
         FieldsRefusal::UnreadableField(named[0].clone())
     );
     // Repairing the second leaves the first, and everything else, alone.
-    request.fields[1].set = Some(FieldSet::Revise {
-        index: 0,
-        item: Some(cite("fen2023", None).item),
-        locator: None,
-    });
+    request.fields[1].set = Some(FieldSet::Citation(vec![cite("fen2023", None)]));
     let one = answer(&engine, &request);
     assert_eq!(one.damaged, named[..1]);
     assert_eq!(one.edits.iter().map(|edit| &edit.id).collect::<Vec<_>>(), [&named[1]]);
@@ -1652,7 +1712,7 @@ fn word_manual_text_survives_revision_until_explicit_restore() {
     request.fields[0].text = "As Quill observed".into();
     assert_eq!(request.fields[0].review().actions, [FieldSet::Keep, FieldSet::Restore]);
     for set in [
-        json!({"revise":{"index":0,"locator":{"term":"page","value":"32"}}}),
+        json!({"correct":{"cites":[{"kept":{"index":0,"was":{},"now":{"locator":{"term":"page","value":"32"}}}}]}}),
         json!("keep"),
         json!("restore"),
     ] {

@@ -45,7 +45,7 @@ fn cran_authors(text: &str) -> Vec<Value> {
         let names: Vec<&str> = if roles.is_some() {
             vec![names.trim().trim_start_matches([',', ' ']).trim_start_matches("and ")]
         } else {
-            names.split([',', '&']).collect()
+            names.split(" and ").flat_map(|part| part.split([',', '&'])).collect()
         };
         if wrote {
             people.extend(names.into_iter().filter_map(person));
@@ -182,6 +182,16 @@ fn project(json: &Value, name: &str) -> Result<Value, EngineError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cran_and_separates_authors_without_roles() {
+        assert_eq!(
+            json!(cran_authors("Mira Aster, Tomas Vale and Ada Fen")),
+            json!([
+                {"family":"Aster","given":"Mira"}, {"family":"Vale","given":"Tomas"}, {"family":"Fen","given":"Ada"}
+            ])
+        );
+    }
 
     #[test]
     fn reads_cran() {

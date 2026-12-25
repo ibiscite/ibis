@@ -50,6 +50,7 @@ impl Fixture {
         self.engine
             .export_document(
                 &ExportRequest {
+                    output_locale: None,
                     document: document.to_owned(),
                     output: OutputSpec::Key {
                         syntax: syntax.into(),
@@ -303,6 +304,7 @@ fn an_exported_set_locks_the_cited_records() {
         .engine
         .export_document(
             &ExportRequest {
+                output_locale: None,
                 document: draft.clone(),
                 output: csl_json_output(),
                 destination: Some(set.clone()),
@@ -391,6 +393,7 @@ fn export_writes_records_and_formatted_entries_and_refuses_key_citations() {
         .engine
         .export_document(
             &ExportRequest {
+                output_locale: None,
                 document: draft.clone(),
                 output: OutputSpec::Csl { style: "apa".into() },
                 destination: None,
@@ -409,6 +412,7 @@ fn export_writes_records_and_formatted_entries_and_refuses_key_citations() {
         .engine
         .export_document(
             &ExportRequest {
+                output_locale: None,
                 document: draft,
                 output: OutputSpec::Preset { name: "pandoc".into() },
                 destination: None,
@@ -457,6 +461,7 @@ fn an_export_keeps_alias_selections_and_reports_duplicate_output_keys() {
             .engine
             .export_document(
                 &ExportRequest {
+                    output_locale: None,
                     document: draft,
                     output: csl_json_output(),
                     destination: Some(destination.clone()),
@@ -506,6 +511,7 @@ fn export_creates_only_a_new_file_with_records() {
     };
     let source = draft.with_file_name("refs.bib");
     let request = ExportRequest {
+        output_locale: None,
         document: draft.clone(),
         output,
         destination: Some(source.clone()),

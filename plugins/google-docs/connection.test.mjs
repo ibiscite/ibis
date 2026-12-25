@@ -20,7 +20,7 @@ test("a paired sidebar searches an isolated library and delivers a real field th
   // The Word-only preference must not turn Google Docs fields into plain text.
   writeFileSync(join(profile, "settings.json"), JSON.stringify({ schema_version: 2, library: { bibtex: bib }, word_fields: false }));
   const origin = "https://invented-ibis-" + crypto.randomUUID().slice(0, 8) + ".googleusercontent.com";
-  const env = { ...process.env, IBIS_CONFIG_DIR: root, IBIS_TEST_PROFILE: "1", LOCALAPPDATA: root, XDG_RUNTIME_DIR: root };
+  const env = { ...process.env, IBIS_CONFIG_DIR: root, IBIS_TEST_PROFILE: "1", USERPROFILE: root, LOCALAPPDATA: root, XDG_RUNTIME_DIR: root };
   const ibis = process.env.IBIS || "ibis";
   // Own the test daemon so its locks are released before removing the
   // temporary profile on Windows, without waiting for the idle timeout.

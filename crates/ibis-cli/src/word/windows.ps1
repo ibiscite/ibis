@@ -274,7 +274,13 @@ function Remove-Placeholder($doc, $request) {
       ($note.Range.Text -replace '^[\s\x02]+|[\s\x02]+$') -ceq $request.placeholderText) {
     $note.Delete()
   } else {
+    $start = $entry.field.Code.Start - 1
     $entry.field.Delete()
+    $space = [string]$request.space
+    if (!$note -and $space -and $start -ge $space.Length) {
+      $gap = $doc.Range($start - $space.Length, $start)
+      if ($gap.Text -ceq $space) { $null = $gap.Delete() }
+    }
   }
 }
 

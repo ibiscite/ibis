@@ -1372,8 +1372,10 @@ fn reference(text: &str) -> Option<Evidence<'_>> {
             continue;
         }
         let word = title[..at].split_whitespace().next_back().unwrap_or("");
-        let abbreviation =
-            mark == "." && (word.contains('.') || matches!(word, "Dr" | "Mr" | "Mrs" | "Prof" | "St" | "vs" | "etc"));
+        let abbreviation = mark == "."
+            && (word.contains('.')
+                || matches!(word, "Dr" | "Mr" | "Mrs" | "Prof" | "St" | "v" | "vs" | "etc")
+                || title[end..].trim_start().starts_with('§'));
         if boundary.is_none() && (!abbreviation || end == title.len()) {
             boundary = Some(end);
         } else if title_variants.len() < 8 {
