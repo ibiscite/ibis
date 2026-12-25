@@ -169,6 +169,8 @@ pub(super) fn search<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
             cli("cli-search-narrow", &[("count", &limit.to_string())])
         });
     }
-    result.source_findings = left_out;
+    // What nobody finds may be in an entry that was left out.
+    let nothing = matches!(&result.data, Response::Engine(Reply::Search(search)) if search.hits.is_empty());
+    result.source_findings = left_out && nothing;
     Ok(Step::Done(Box::new(Execution::Noted(result, notes))))
 }

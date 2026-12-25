@@ -3890,7 +3890,8 @@ public sealed partial record PickerEffectOpen(
     [property: JsonPropertyName("page")] ulong? Page = null) : PickerEffect;
 public sealed partial record PickerEffectPreview(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
-    [property: JsonPropertyName("printed")] string? Printed = null) : PickerEffect;
+    [property: JsonPropertyName("printed")] string? Printed = null,
+    [property: JsonPropertyName("words")] string? Words = null) : PickerEffect;
 public sealed partial record PickerEffectQuickLook(
     [property: JsonPropertyName("uris"), JsonRequired] string[] Uris) : PickerEffect;
 public sealed partial record PickerEffectReveal(
@@ -5342,6 +5343,7 @@ public sealed partial record PreviewWireDocument(
     [property: JsonPropertyName("choose")] PreviewWirePageChoices? Choose = null,
     [property: JsonPropertyName("first")] PreviewWirePageReply? First = null,
     [property: JsonPropertyName("link_label")] string? LinkLabel = null,
+    [property: JsonPropertyName("passage")] string? Passage = null,
     [property: JsonPropertyName("peek_open_label")] string? PeekOpenLabel = null,
     [property: JsonPropertyName("reference")] ItemRef? Reference = null,
     [property: JsonPropertyName("year")] string? Year = null);
@@ -5471,7 +5473,8 @@ public sealed partial record PreviewWireOpenRequest(
     [property: JsonPropertyName("handoff")] PreviewWireAnchor? Handoff = null,
     [property: JsonPropertyName("library_file")] string? LibraryFile = null,
     [property: JsonPropertyName("peek")] ulong? Peek = null,
-    [property: JsonPropertyName("printed")] string? Printed = null);
+    [property: JsonPropertyName("printed")] string? Printed = null,
+    [property: JsonPropertyName("words")] string? Words = null);
 
 public sealed partial record PreviewWireOutline(
     [property: JsonPropertyName("entries"), JsonRequired] PdfRenderBookmark[] Entries,

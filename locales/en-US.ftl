@@ -2432,6 +2432,14 @@ cli-search-words-needed = give some words to search for: an author, title words,
 cli-search-words-too-long = the search words are too long; use fewer.
 cli-id-not-found = no open library holds the reference that --id names.
 cli-attachment-not-found = no open library holds that attachment, or its reference changed; run ibis attachments again for a new id.
+cli-add-what = say what to add, such as a DOI, or send a CSL-JSON record on stdin. See: ibis add --help
+cli-add-undo = To undo: ibis undo { $addition }
+cli-add-group = only group libraries are open, and their members would see it. Name one with --library: { $ids }
+cli-undo-ask = Remove “{ $title }” from { $name }? [y/N]
+cli-undo-say-yes = this would remove “{ $title }” from { $name }. Add --yes to remove it.
+cli-undo-kept = Nothing was removed.
+cli-no-attachment = '{ $key }' has no attachments.
+cli-several-attachments = '{ $key }' has several attachments. List them and use the id of one: ibis attachments { $key }{ $libraries }
 cli-find-in-words = give the words to find, up to 200 characters.
 cli-records-too-large = the records on stdin are more than 1 MiB; send fewer at a time.
 cli-bibliography-needs-style = --bibliography needs a style: give --style, or a --format that is a style.
@@ -3395,6 +3403,7 @@ mcp-proposed-output = The proposal is waiting in the Ibis picker for the person 
 cli-settings-key-unknown = Ibis has no setting called { $key }; use the key shown in the setting’s help, such as row_year.
 cli-settings-value-invalid = { $key } can’t be set to { $value }; use a value that setting offers, such as true, false or null.
 mcp-error-paused = AI access is paused. Resume it in Ibis Settings.
+mcp-error-saved-then-off = Ibis saved what you asked for, but this AI app was switched off in Ibis meanwhile. Don’t ask again.
 mcp-error-search-disabled = Search and cite is off for this assistant.
 mcp-error-outputs-disabled = “Propose inserts and exports” is off for this AI app in Ibis Settings.
 settings-library-include = Include in picker search
@@ -3421,6 +3430,17 @@ bib-change-outside = Text outside the entries changes.
 bib-change-none = No changes.
 cli-engine-stopped = Ibis’s background engine stopped before it answered, so this command may or may not have finished. Check its result, then run it again.
 cli-bib-clean = No problems found.
+cli-bib-finding = { $code ->
+    [not-utf8] has characters that aren’t UTF-8 text
+    [malformed] can’t be read: a comma, brace or quote is missing or left over
+    [duplicate-key] has a key that another entry also has
+    [duplicate-doi] has the same DOI as { $with }
+    [duplicate-title] has the same title and year as { $with }
+    [missing-field] has no { $field }
+    [unprotected-capitals] { $field } has capitals a style may change; put braces around { $with }
+    [key-pattern] has a key unlike most in the file; like them it would be { $with }
+   *[other] { $code }
+}
 cli-bib-needs = bib { $action } needs { $option }. See: ibis bib --help
 cli-bib-pattern-invalid = --find isn’t a regular expression Ibis can use. Escape characters such as ( [ . with a backslash to match them as written.
 cli-bib-preview = Nothing was written. Run again with --yes to write this change.
@@ -3849,6 +3869,10 @@ preview-window = Preview
 preview-open = Open Preview
 open-preview = Open Preview
 preview-open-window = Open Preview
+preview-passage-missing = Ibis couldn’t find the page with your words. Check the page before you cite it.
+preview-passage-partly = This PDF is long, so Ibis didn’t check every page. Your words may be on another page too.
+preview-passage-several = Your words are on several pages ({ $count }). Check that this is the one you want.
+preview-passage-unplaced = Ibis couldn’t find the page with your words. Enter the page you want to cite.
 preview-recent = Open Preview…
 preview-contents = Contents
 preview-pages = Pages

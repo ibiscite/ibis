@@ -43,7 +43,15 @@ pub(super) fn archive_link<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure>
 
 pub(super) fn declare_add_lookup(subcommand: Command) -> Command {
     subcommand
-        .after_help("Read one CSL-JSON record from stdin.")
+        .after_help(
+            "Without a REFERENCE, one CSL-JSON record comes from stdin.\n\n\
+         Examples:\n  ibis add 10.1234/lanterns --bib refs.bib\n  ibis add 10.1234/lanterns --to-zotero --yes",
+        )
+        .arg(
+            Arg::new("reference")
+                .value_name("REFERENCE")
+                .help("What to look up and add: a DOI or another reference `ibis lookup` takes"),
+        )
         .group(
             clap::ArgGroup::new("lookup-destination")
                 .args(["bib", "to-zotero"])
@@ -83,25 +91,144 @@ pub(super) fn declare_add_lookup(subcommand: Command) -> Command {
                 .value_name("TOKEN")
                 .help("Save the exact addition from an earlier preview"),
         )
+        .arg(
+            Arg::new("yes")
+                .long("yes")
+                .action(ArgAction::SetTrue)
+                .conflicts_with("confirm")
+                .help("Save the addition without asking"),
+        )
 }
 
 pub(super) fn add_lookup<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
-    let Run { args, input, .. } = run;
+    let Run {
+        engine,
+        matches,
+        args,
+        input,
+        mode,
+        cancel,
+        method,
+        ..
+    } = run;
+    let record = match args.get_one::<String>("reference") {
+        None if mode.stdin_terminal() => return Err(Failure::new(ErrorCode::Usage, cli("cli-add-what", &[]))),
+        None if input.fill_buf().is_ok_and(<[u8]>::is_empty) => {
+            return Err(Failure::new(ErrorCode::Usage, cli("cli-add-what", &[])));
+        }
+        None => stdin_json(input)?,
+        Some(reference) => {
+            let found = dispatch(engine, Method::Lookup, &json!({"identifier": reference}), cancel)?;
+            let Response::Engine(Reply::Lookup(found)) = found.data else {
+                return Err(EngineError::new(ErrorCode::Internal).into());
+            };
+            found.record
+        }
+    };
+    if args.get_flag("to-zotero") && !args.contains_id("library") {
+        let open = engine.libraries().map_err(Failure::from)?.libraries;
+        let groups: Vec<_> = open
+            .iter()
+            .filter(|info| info.zotero.is_some() || info.zotero_web.is_some())
+            .collect();
+        if !groups.is_empty() && !groups.iter().any(|info| info.is_own_zotero()) {
+            let ids = groups
+                .iter()
+                .map(|info| human::field(info.id.as_str()))
+                .collect::<Vec<_>>();
+            return Err(Failure::new(
+                ErrorCode::Usage,
+                cli("cli-add-group", &[("ids", &ids.join(", "))]),
+            ));
+        }
+    }
     let destination = chosen(args, "bib")?.map_or_else(
         || json!({"kind":"zotero", "library":args.get_one::<String>("library")}),
         |path| json!({"kind":"bibtex", "path":path}),
     );
-    Ok(Step::Ask(
-        json!({"record":stdin_json(input)?, "destination":destination,
-    "pdf":chosen(args, "pdf")?, "confirm":args.get_one::<String>("confirm")}),
-    ))
+    let mut params = json!({"record":record, "destination":destination,
+    "pdf":chosen(args, "pdf")?, "confirm":args.get_one::<String>("confirm")});
+    let mut result = dispatch(engine, method, &params, cancel)?;
+    let json = matches.get_flag("json");
+    if let Response::Engine(Reply::Added(ibis_engine::online::Added::Preview { preview })) = &result.data {
+        let asked = !json && !args.get_flag("yes") && mode.stdin_terminal() && mode.stderr_terminal();
+        let yes = args.get_flag("yes")
+            || asked && {
+                // Beside the question, so it is seen when the answer goes to a file.
+                eprintln!("{}", terminal_display(&preview.contents));
+                if let Some(pdf) = &preview.attachment {
+                    eprintln!("PDF: {}", human::field(pdf));
+                }
+                let name = human::field(&preview.changes.file);
+                agreed(input, &cli("cli-bib-ask", &[("name", &name)]))
+            };
+        if yes {
+            params["confirm"] = json!(preview.changes.confirm);
+            result = dispatch(engine, method, &params, cancel)?;
+        } else if asked {
+            result.text = Some(cli("cli-bib-not-written", &[]));
+        }
+    }
+    if let (
+        Some(text),
+        Response::Engine(Reply::Added(
+            ibis_engine::online::Added::Bibtex { undo, .. } | ibis_engine::online::Added::Zotero { undo, .. },
+        )),
+    ) = (&mut result.text, &result.data)
+    {
+        text.push('\n');
+        text.push_str(&cli("cli-add-undo", &[("addition", undo.addition())]));
+    }
+    Ok(Step::Done(Box::new(Execution::Result(result, None))))
 }
 
 pub(super) fn declare_undo_lookup(subcommand: Command) -> Command {
-    subcommand.after_help("Read the undo receipt from stdin.")
+    subcommand
+        .arg(
+            Arg::new("addition")
+                .value_name("ADDITION")
+                .required(true)
+                .help("The addition to undo, as ibis add printed it"),
+        )
+        .arg(
+            Arg::new("yes")
+                .long("yes")
+                .action(ArgAction::SetTrue)
+                .help("Remove the addition without asking"),
+        )
+}
+
+/// Asks on the terminal, and takes only a clear yes.
+fn agreed(input: &mut impl BufRead, question: &str) -> bool {
+    eprint!("{question} ");
+    let _ = std::io::Write::flush(&mut std::io::stderr());
+    let mut answer = String::new();
+    input.read_line(&mut answer).is_ok() && matches!(answer.trim(), "y" | "Y" | "yes")
 }
 
 pub(super) fn undo_lookup<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
-    let Run { input, .. } = run;
-    Ok(Step::Ask(json!({"undo":stdin_json(input)?})))
+    let Run {
+        args,
+        input,
+        mode,
+        matches,
+        ..
+    } = run;
+    let addition = args.get_one::<String>("addition").map_or("", String::as_str);
+    if !args.get_flag("yes") {
+        let (_, settings) = crate::settings_backup::settings_file()?;
+        let added = ibis_engine::write::Proposals::beside(&settings).get(addition)?;
+        let (title, name) = (human::field(added.title()), human::field(&added.target.place()));
+        let what = [("title", title.as_str()), ("name", name.as_str())];
+        if matches.get_flag("json") || !mode.stdin_terminal() || !mode.stderr_terminal() {
+            return Err(Failure::new(ErrorCode::Usage, cli("cli-undo-say-yes", &what)));
+        }
+        if !agreed(input, &cli("cli-undo-ask", &what)) {
+            eprintln!("{}", cli("cli-undo-kept", &[]));
+            return Ok(Step::Done(Box::new(Execution::Stdio(
+                ibis_core::contract::ExitCode::Ok,
+            ))));
+        }
+    }
+    Ok(Step::Ask(json!({"undo": {"addition": addition}})))
 }

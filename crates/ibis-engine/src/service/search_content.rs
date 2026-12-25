@@ -1,7 +1,7 @@
 //! Index notes, highlights and available attachment bodies off the search thread. The cache belongs
 //! to the exact published snapshot and holds no paths or document text on disk.
 use super::*;
-use ibis_core::search::SearchContent;
+use ibis_core::search::{Passage, SearchContent};
 use ibis_sources::reading::{Body, TextState, text_of};
 use ibis_sources::zotero_source::{LocalZotero, ZoteroReading};
 use std::{
@@ -33,6 +33,13 @@ pub(super) struct Indexing {
 }
 
 impl Engine {
+    /// The words of `search` that only the PDF of `item` has, to find them in it.
+    pub(crate) fn passage(&self, search: &str, item: &ItemRef) -> Option<Passage> {
+        let state = self.state().ok()?;
+        let content = self.search_content(&state)?;
+        state.index.passage(search, item, &content, &|| false)
+    }
+
     pub(super) fn search_content(&self, state: &Arc<State>) -> Option<Arc<SearchContent>> {
         let has_source = state.libraries.values().any(|info| {
             info.zotero.is_some() || self.pdf.is_some() && info.capabilities.contains(&SourceCapability::AttachmentText)

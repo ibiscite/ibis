@@ -182,6 +182,79 @@ fn a_damaged_entry_says_why_it_was_skipped_and_which_field_to_fix() {
     );
 }
 
+/// A script that cites from a real, messy library must not take every citation
+/// for a failure, and a person must not read the same note under each one.
+#[test]
+fn a_broken_entry_elsewhere_leaves_a_good_answer_good() {
+    let lab = Lab::new();
+    let messy = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/shared-sources/messy.bib");
+    let file = messy.to_str().unwrap();
+    for good in [
+        ["search", "springs"],
+        ["show", "messy-pasted"],
+        ["cite", "messy-pasted"],
+    ] {
+        let (code, stdout, stderr) = lab.run(&[good[0], good[1], "--file", file]);
+        assert_eq!((code, stderr.as_str()), (0, ""), "{good:?} {stdout}");
+    }
+    let (code, _, stderr) = lab.run(&["search", "zeppelin", "--file", file]);
+    assert_eq!(code, 0);
+    assert!(stderr.contains("see: ibis libraries"), "{stderr}");
+    let (code, _, stderr) = lab.run(&["cite", "messy-fieldtwice", "--file", file]);
+    assert_eq!(code, 1, "its own entry is the broken one");
+    assert!(stderr.contains("messy-fieldtwice"), "{stderr}");
+    let (code, stdout, _) = lab.run(&["bib", "check", file]);
+    assert_eq!(code, 1);
+    for said in [
+        "\tmessy-samekey\thas a key that another entry also has",
+        "\tmessy-onedoi\thas the same DOI as messy-onedoi-again",
+        "\tmessy-titleonly\thas no year or date",
+    ] {
+        assert!(stdout.contains(said), "{stdout}");
+    }
+    assert!(
+        !stdout.contains("unlike most"),
+        "no pattern holds for most keys: {stdout}"
+    );
+}
+
+#[test]
+fn a_reference_is_added_in_one_step_and_taken_back_in_another() {
+    let lab = Lab::new();
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("refs.bib");
+    let original =
+        "@book{vale2024lanterns,\n  title = {Invented Lanterns},\n  author = {Vale, Ada},\n  year = {2024},\n}\n";
+    std::fs::write(&path, original).unwrap();
+    let bib = path.to_str().unwrap();
+    let atlas = "@book{x, title={Brass Atlas}, author={Fen, Rui}, year={2022}}";
+    let (code, stdout, stderr) = lab.run(&["add", atlas, "--bib", bib]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stdout.contains("title = {Brass Atlas}"), "{stdout}");
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        original,
+        "a preview writes nothing"
+    );
+    let (code, stdout, stderr) = lab.run(&["add", atlas, "--bib", bib, "--yes"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(std::fs::read_to_string(&path).unwrap().contains("Brass Atlas"));
+    let addition = stdout.trim().rsplit_once("ibis undo ").unwrap().1.to_owned();
+    let (code, _, stderr) = lab.run(&["undo", &addition]);
+    assert_eq!(code, 2, "nobody was there to ask");
+    assert!(stderr.contains("Brass Atlas"), "it says what it would remove: {stderr}");
+    assert!(std::fs::read_to_string(&path).unwrap().contains("Brass Atlas"));
+    let (code, _, stderr) = lab.run(&["undo", &addition, "--yes"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+    let (code, _, stderr) = lab.run(&["undo"]);
+    assert_eq!(code, 2);
+    assert!(stderr.contains("ADDITION"), "{stderr}");
+    let (code, _, stderr) = lab.run(&["add", "--bib", bib]);
+    assert_eq!(code, 2);
+    assert!(stderr.contains("such as a DOI"), "{stderr}");
+}
+
 #[test]
 fn damaged_library_diagnostics_do_not_echo_unknown_field_names() {
     let lab = Lab::new();

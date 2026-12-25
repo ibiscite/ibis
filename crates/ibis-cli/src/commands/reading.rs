@@ -37,7 +37,7 @@ pub(super) fn entry<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
 
 pub(super) fn declare_outline(subcommand: Command) -> Command {
     subcommand
-        .after_help("Example:\n  ibis attachments vale2024lanterns\n  ibis read ATTACHMENT --pages 3-5")
+        .after_help("Example:\n  ibis attachments vale2024lanterns\n  ibis read vale2024lanterns --pages 3-5")
         .args(reference_args())
 }
 
@@ -97,7 +97,7 @@ pub(super) fn declare_read(method: Method, subcommand: Command) -> Command {
         .about("Print up to five pages of an attachment's text")
         .after_help(
             "Pages are the file's own pages, and only when Ibis could check where they begin.\n\n\
-         Examples:\n  ibis read ATTACHMENT --pages 3-5\n  ibis read ATTACHMENT --offset 32768",
+         Examples:\n  ibis read vale2024lanterns --pages 3-5\n  ibis read vale2024lanterns --offset 32768",
         )
         .arg(attachment_arg())
         .arg(
@@ -108,6 +108,48 @@ pub(super) fn declare_read(method: Method, subcommand: Command) -> Command {
                 .help("The pages to read, like 3 or 3-5; at most five are read at once"),
         )
         .arg(flag("offset", "N"))
+}
+
+/// The attachment named on the command line: its id, or the citation key of a
+/// reference with one attachment to read.
+fn attachment(
+    engine: &Backend<'_>,
+    matches: &ArgMatches,
+    args: &ArgMatches,
+    cancel: &Cancellation,
+) -> Result<String, Failure> {
+    let named = args.get_one::<String>("attachment").cloned().unwrap_or_default();
+    if named.starts_with("att:") {
+        return Ok(named);
+    }
+    let listed = dispatch(
+        engine,
+        Method::Outline,
+        &json!({"item":{"by":"key","value":named}}),
+        cancel,
+    )
+    .map_err(|error| key_failure(engine, matches, &named, error, libraries_open(engine)))?;
+    let Response::Engine(Reply::Outline(listed)) = listed.data else {
+        return Err(EngineError::new(ErrorCode::Internal).into());
+    };
+    let all = listed.value.attachments;
+    let mut readable = all
+        .iter()
+        .filter(|attachment| attachment.text == ibis_engine::TextAvailability::Available);
+    match (readable.next(), readable.next(), all.as_slice()) {
+        (Some(one), None, _) | (None, _, [one]) => Ok(one.id.clone()),
+        (None, _, []) => Err(Failure::new(
+            ErrorCode::NotFound,
+            cli("cli-no-attachment", &[("key", &human::field(&named))]),
+        )),
+        _ => Err(Failure::new(
+            ErrorCode::BadInput,
+            cli(
+                "cli-several-attachments",
+                &[("key", &human::field(&named)), ("libraries", &library_options(matches))],
+            ),
+        )),
+    }
 }
 
 pub(super) fn read<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
@@ -121,7 +163,7 @@ pub(super) fn read<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         method,
         ..
     } = run;
-    let attachment = args.get_one::<String>("attachment").cloned().unwrap_or_default();
+    let attachment = attachment(engine, matches, args, cancel)?;
     let params = if method == Method::Read {
         let pages = args.get_one::<(u32, u32)>("pages");
         json!({
@@ -147,7 +189,7 @@ pub(super) fn read<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
 pub(super) fn declare_find_in(subcommand: Command) -> Command {
     subcommand
         .about("Find short passages of an attachment that hold some words")
-        .after_help("Example:\n  ibis find ATTACHMENT \"brass lantern\"")
+        .after_help("Example:\n  ibis find vale2024lanterns \"brass lantern\"")
         .arg(attachment_arg())
         .arg(
             Arg::new("query")
@@ -161,7 +203,7 @@ pub(super) fn declare_quote(method: Method, subcommand: Command) -> Command {
     let flag = flags(method);
     subcommand
         .about("Find and quote words from a PDF with their page citation")
-        .after_help("Example:\n  ibis quote ATTACHMENT \"brass lantern\" --page 417")
+        .after_help("Example:\n  ibis quote vale2024lanterns \"brass lantern\" --page 417")
         .arg(attachment_arg())
         .arg(
             Arg::new("quote")
@@ -175,9 +217,15 @@ pub(super) fn declare_quote(method: Method, subcommand: Command) -> Command {
 }
 
 pub(super) fn quote<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
-    let Run { args, .. } = run;
+    let Run {
+        engine,
+        matches,
+        args,
+        cancel,
+        ..
+    } = run;
     Ok(Step::Ask(json!({
-        "attachment": args.get_one::<String>("attachment"),
+        "attachment": attachment(engine, matches, args, cancel)?,
         "quote": args.get_one::<String>("quote"),
         "pdf_page": args.get_one::<u32>("pdf-page"),
         "page": args.get_one::<String>("page"),
@@ -189,7 +237,7 @@ pub(super) fn declare_page_image(method: Method, subcommand: Command) -> Command
     let flag = flags(method);
     subcommand
         .after_help(
-            "Draws pages wherever Ibis can: on Linux that takes Poppler.\n\nExample:\n  ibis page-image ATTACHMENT 3 --width 1200 --json",
+            "Draws pages wherever Ibis can: on Linux that takes Poppler.\n\nExample:\n  ibis page-image vale2024lanterns 3 --width 1200 --json",
         )
         .arg(attachment_arg())
         .arg(
@@ -203,9 +251,15 @@ pub(super) fn declare_page_image(method: Method, subcommand: Command) -> Command
 }
 
 pub(super) fn page_image<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
-    let Run { args, .. } = run;
+    let Run {
+        engine,
+        matches,
+        args,
+        cancel,
+        ..
+    } = run;
     Ok(Step::Ask(json!({
-        "attachment": args.get_one::<String>("attachment"),
+        "attachment": attachment(engine, matches, args, cancel)?,
         "pdf_page": args.get_one::<u32>("pdf-page"),
         "width": args.get_one::<u32>("width"),
     })))

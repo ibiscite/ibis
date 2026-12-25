@@ -360,8 +360,12 @@ impl DispatchResult<health::Checked<CitationResult>> {
             value: result,
             source_health,
         } = result;
-        let source_findings = !source_health.is_ok();
-        let receipt_findings = result.receipt.as_ref().is_some_and(receipt::source_findings);
+        // A cited reference with a field that could not be read never passes as clean.
+        let unread = result
+            .warnings
+            .iter()
+            .any(|warning| warning.code == CitationWarningCode::SourceField);
+        let stale = source_health.is_stale() || result.receipt.as_ref().is_some_and(receipt::stale);
         let text = result
             .copy_content(expected_items)
             .map(|content| content.text.to_owned())
@@ -390,24 +394,19 @@ impl DispatchResult<health::Checked<CitationResult>> {
                     && result.content_matches_hash())
                 .then(|| result.text.clone())
             });
-        let exit_code = if result.is_complete()
-            && result.losses.is_empty()
-            && text.is_some()
-            && !source_findings
-            && !receipt_findings
-        {
+        let exit_code = if result.is_complete() && result.losses.is_empty() && text.is_some() && !unread && !stale {
             ExitCode::Ok
         } else {
             ExitCode::Findings
         };
         Self {
+            source_findings: stale || (exit_code != ExitCode::Ok && !source_health.is_ok()),
             data: health::Checked {
                 value: result,
                 source_health,
             },
             exit_code,
             text,
-            source_findings,
         }
         .bounded()
     }

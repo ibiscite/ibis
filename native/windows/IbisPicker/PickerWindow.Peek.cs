@@ -283,6 +283,12 @@ public sealed partial class PickerWindow
             }
             if (rendered.Note is { } note)
                 AddText(note, "CaptionTextBlockStyle");
+            if (rendered.History is { Length: > 0 } places)
+            {
+                AddText(SettingsDeclaration.Text("reader-recently-cited"), "CaptionTextBlockStyle").Opacity = SecondaryOpacity;
+                foreach (var place in places)
+                    AddText(place, "BodyTextBlockStyle");
+            }
         }
 
         uint? physical = peekPage?.Page;
@@ -303,6 +309,8 @@ public sealed partial class PickerWindow
             stack.Children.Add(new TextBlock { Text = info.Indicator, FlowDirection = FlowDirection.LeftToRight });
             if (anchor?.Quote is { Length: > 0 } quote)
                 AddText(quote, "CaptionTextBlockStyle");
+            if (peekDocument?.Passage is { } passage)
+                AddText(passage, "CaptionTextBlockStyle");
         }
         var actions = new Grid { ColumnSpacing = DesignTokens.GapRelated, RowSpacing = DesignTokens.GapRelated };
         actions.ColumnDefinitions.Add(new ColumnDefinition());

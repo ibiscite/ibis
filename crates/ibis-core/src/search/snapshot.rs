@@ -164,8 +164,8 @@ fn dates(record: &Record, year: Option<i32>) -> String {
 
 pub struct SnapshotIndex {
     snapshot: Arc<Snapshot>,
-    entries: Vec<Entry>,
-    texts: Texts,
+    pub(super) entries: Vec<Entry>,
+    pub(super) texts: Texts,
     exact_keys: Vec<(Box<str>, usize)>,
     scans: Mutex<Vec<Arc<TermMatches>>>,
 }
