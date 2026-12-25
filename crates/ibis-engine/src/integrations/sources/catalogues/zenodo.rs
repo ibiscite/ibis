@@ -42,8 +42,7 @@ fn read(http: &Http, name: &str) -> Result<Value, EngineError> {
     // The number that stands for every version leads to the newest one, which
     // has a DOI of its own. The registry holds the record of the DOI asked for.
     if response.status().is_redirection() {
-        let doi = format!("10.5281/zenodo.{name}");
-        return lookup_crossref::doi_record(http, &doi, &crate::Cancellation::default());
+        return lookup_crossref::doi_record(http, &format!("10.5281/zenodo.{name}"));
     }
     project(&metadata_response(response)?, name)
 }

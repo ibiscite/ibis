@@ -385,11 +385,11 @@ impl http::Http {
             let arxiv = arxiv_from_doi(&id.value).unwrap_or(id.value);
             return or_next(lookup_arxiv::record(self, &arxiv), || {
                 cancel.check()?;
-                lookup_crossref::doi_record(self, &arxiv_doi(&arxiv), cancel)
+                lookup_crossref::doi_record(self, &arxiv_doi(&arxiv))
             });
         }
         match id.kind.as_str() {
-            "doi" => lookup_crossref::doi_record(self, &id.value, cancel),
+            "doi" => lookup_crossref::doi_record(self, &id.value),
             "isbn" => or_next(lookup_open_library::record(self, &id.value), || {
                 cancel.check()?;
                 lookup_crossref::isbn_record(self, &id.value)

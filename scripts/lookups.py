@@ -8,7 +8,7 @@ A wrong answer fails. So does "the service couldn't answer" when a plain
 request to the same service is answered. A service that is down, or asks to slow down, only warns.
 Only public identifiers of well-known works are sent.
 """
-import itertools, json, os, subprocess, sys, tempfile, time, urllib.request
+import itertools, json, os, subprocess, sys, tempfile, time, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 
@@ -35,6 +35,7 @@ ASKED = [
     ("10.5281/zenodo.3509134", "pandas", "https://zenodo.org/api/records/3509134"),
     ("https://www.gutenberg.org/ebooks/1342", "Pride and Prejudice", "https://www.gutenberg.org/ebooks/1342"),
 ]
+AGENT = "Ibis (https://ibiscite.org)"
 UNANSWERED = {"online-service", "online-offline", "timed-out"}
 
 
@@ -52,7 +53,7 @@ def look_up(ibis, asked):
 
 
 def answers(address):
-    request = urllib.request.Request(address, headers={"User-Agent": "Ibis (https://ibiscite.org)"})
+    request = urllib.request.Request(address, headers={"User-Agent": AGENT})
     try:
         with urllib.request.urlopen(request, timeout=15):
             return True
@@ -62,16 +63,38 @@ def answers(address):
 
 def outcome(ibis, asked, expected, address):
     title, problem = look_up(ibis, asked)
-    if problem in UNANSWERED and answers(address):
-        time.sleep(10)
+    for _ in range(3):  # A service that comes and goes is not a fault of Ibis.
+        if problem not in UNANSWERED:
+            break
+        if not answers(address):
+            return "not checked: the service is down"
+        time.sleep(5)
         title, problem = look_up(ibis, asked)
-    elif problem in UNANSWERED:
-        return "not checked: the service is down"
     if problem == "online-limited":
         return "not checked: the service asks to slow down"
     if problem:
         return f"FAILED: {problem}"
     return "ok" if expected.casefold() in title.casefold() else f"FAILED: got “{title}”"
+
+
+def zotero_org():
+    """Before Ibis files references in a zotero.org collection it asks for exactly those, by key, without their PDFs and
+    notes. The library is the public one in zotero.org's own examples."""
+    library = "https://api.zotero.org/users/475425/items/top?format=keys&"
+
+    def keys(asked):
+        request = urllib.request.Request(library + asked, headers={"User-Agent": AGENT, "Zotero-API-Version": "3"})
+        with urllib.request.urlopen(request, timeout=15) as answer:
+            return sorted(answer.read().decode().split())
+
+    try:
+        some = keys("limit=2")
+        found = keys(f"itemKey={','.join(some)}&limit=50")
+    except urllib.error.HTTPError as error:
+        return f"FAILED: {error}" if error.code < 500 and error.code != 429 else "not checked: the service is down"
+    except OSError:
+        return "not checked: the service is down"
+    return "ok" if len(some) == 2 and found == some else f"FAILED: asked for {some}, got {found}"
 
 
 def main():
@@ -81,11 +104,13 @@ def main():
         services.setdefault(urlsplit(row[2]).hostname, []).append(row)
     # Every service at once, but one question at a time to each.
     with ThreadPoolExecutor() as at_once:
+        web = at_once.submit(zotero_org)
         said = list(at_once.map(lambda rows: [(row[0], outcome(ibis, *row)) for row in rows], services.values()))
+        said.append([("zotero.org: two references by key", web.result())])
     for asked, result in itertools.chain(*said):
         print(f"{asked[:60]:60} {result}")
     if failed := sum(result.startswith("FAILED") for _, result in itertools.chain(*said)):
-        raise SystemExit(f"{failed} of {len(ASKED)} lookups failed.")
+        raise SystemExit(f"{failed} lookups failed.")
 
 
 if __name__ == "__main__":
