@@ -198,6 +198,7 @@ impl Engine {
             });
             let mut proposal = Proposal::by_person(destination.clone(), work.fields);
             proposal.preferred_key = key;
+            let identity = Identity::new(&proposal.fields);
             let mut pdfs = work.pdfs.into_iter();
             let pdf = pdfs.next();
             match self.add_unread(settings, proposal, work.apart, Review::None, pdf, cancel) {
@@ -218,7 +219,11 @@ impl Engine {
                 }
                 // Someone added it to Zotero since the review.
                 Ok(AddOutcome::Existing(_)) => {}
-                Err(error) if error.kind() == WriteProblem::AlreadyInLibrary => {}
+                // Or an earlier try brought it. An app's request that waits stops this.
+                Err(error)
+                    if error.kind() == WriteProblem::AlreadyInLibrary
+                        && !work.apart
+                        && self.holds_by_now(destination.library(), &identity) => {}
                 Ok(AddOutcome::Preview(_)) => {
                     batch.stopped = Some(WriteProblem::Invalid.into());
                     break;
@@ -235,6 +240,18 @@ impl Engine {
         batch.undo = BatchUndo::Each(ids);
         let _ = self.reload_libraries(Some(destination.library()), &Cancellation::default());
         Ok(batch)
+    }
+
+    /// Whether the library has the work once it is read again.
+    fn holds_by_now(&self, library: &LibraryId, identity: &Identity) -> bool {
+        let _ = self.reload_libraries(Some(library), &Cancellation::default());
+        self.snapshot().is_ok_and(|snapshot| {
+            let rows = snapshot
+                .objects()
+                .iter()
+                .filter(|row| row.object.id().library == *library);
+            super::existing(rows, identity, &Cancellation::default()).is_ok_and(|found| found.is_some())
+        })
     }
 
     /// Take a batch back. What someone changed since stays, and is what the
@@ -482,6 +499,14 @@ mod tests {
             }
         }
         assert_eq!(there(&items), ["Invented Late too", "Invented Late"]);
+        items.lock().unwrap().retain(|item| item.1 == "Invented Late");
+
+        // So does the next try for a separate copy, once.
+        assert_eq!(add("Invented Late copy", true).err(), Some(WriteProblem::ZoteroWrite));
+        assert_eq!(
+            add("Invented Late copy", true).err(),
+            Some(WriteProblem::AlreadyInLibrary)
+        );
         items.lock().unwrap().retain(|item| item.1 == "Invented Late");
         // Someone who wants another copy gets it, and so does one who threw it away.
         add("Invented Late", true).unwrap();

@@ -612,10 +612,10 @@ impl Engine {
         let same = |other: &&Proposal| {
             other.target.same_library(&proposal.target) && identity.matches(&Identity::new(&other.fields))
         };
-        let added = |other: &&Proposal| matches!(other.status, Status::Kept | Status::Applied);
-        // It came after all, which only this check found out.
+        // It came after all, which only this check found out. So this is the
+        // next try, which a separate copy gets no second time either.
         let mut settled = working.iter().filter(|other| unsure.contains(&other.id));
-        if settled.any(|other| added(&other) && same(&other)) {
+        if settled.any(|other| matches!(other.status, Status::Kept | Status::Applied) && same(&other)) {
             return Err(WriteProblem::AlreadyInLibrary.into());
         }
         // Only a person's own try goes on from theirs: an AI app's request
@@ -647,8 +647,10 @@ impl Engine {
             Planned::New(plan) => *plan,
         };
         if !apart {
-            // The library here may not show yet what Ibis just added.
-            for other in working.iter().filter(added).filter(same) {
+            // The library here may not show yet what Ibis just added, or what
+            // came only after the person said no to it.
+            let decided = |other: &&Proposal| matches!(other.status, Status::Kept | Status::Applied | Status::Rejected);
+            for other in working.iter().filter(decided).filter(same) {
                 plan.refuse_again(other.receipt.as_ref())?;
             }
         }

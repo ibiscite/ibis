@@ -1264,12 +1264,14 @@ mod tests {
             format!("{first}{written}{last}")
         };
         let bibdesk = "bdsk-file-1 = {YnBsaXN0MDDRAQJccmVsYXRpdmVQYXRoXxARcGFwZXJzL3NoYXJlZC5wZGYICxgAAAAAAAABAQAAAAAAAAADAAAAAAAAAAAAAAAAAAAALA==}";
+        let many = format!("file = {{{}papers/shared.pdf}}", "none.pdf;".repeat(256));
         let parts = "file = \"papers/\" # \"shared.pdf\"";
         for (name, text, renamed) in [
             ("full.bib", full, 1),
             ("dotted.bib", second("file = {./papers/shared.pdf}"), 1),
             ("bibdesk.bib", second(bibdesk), 1),
-            // Which file it names can't be told, so none is renamed.
+            // Which files it names can't all be told, so none is renamed.
+            ("many.bib", second(&many), 0),
             ("parts.bib", second(parts), 0),
         ] {
             let path = path.with_file_name(name);

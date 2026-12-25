@@ -485,7 +485,7 @@ pub fn attached_paths(file: &BibFile<'_>) -> Option<Vec<String>> {
         }
         for (name, written) in entry.fields() {
             if name == "file" {
-                let tokens = crate::attachments::file_tokens(inner(written)?);
+                let tokens = crate::attachments::all_file_tokens(inner(written)?)?;
                 paths.extend(tokens.into_iter().filter_map(|token| token.path));
             } else if name.starts_with("bdsk-file-") {
                 paths.push(crate::bibdesk::relative_path(inner(written)?)?);
