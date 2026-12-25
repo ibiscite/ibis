@@ -32,6 +32,7 @@ pub struct PreviewOpenRequest {
     pub handoff: Option<PreviewAnchor>,
     pub printed: Option<String>,
     /// The search that found the reference, to open at its words when only the PDF has them.
+    /// The printed page is then one cited before, kept if it has the words.
     pub words: Option<String>,
     pub library_file: Option<String>,
 }

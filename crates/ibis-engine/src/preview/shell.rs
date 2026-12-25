@@ -610,7 +610,7 @@ impl Shell {
             (None, None) => (open.printed, None, open.words, None),
         };
         let passage = match (&item, words) {
-            (Some(ItemSelector::Id(id)), Some(words)) if printed.is_none() => cx.engine.passage(&words, id),
+            (Some(ItemSelector::Id(id)), Some(words)) => cx.engine.passage(&words, id),
             _ => None,
         };
         let known = match &item {
@@ -871,7 +871,7 @@ impl Shell {
                 if let Some(labels) = info.shown.clone() {
                     view.show(labels);
                 }
-                let (named, choose) = match requested.filter(|_| info.at.is_none()) {
+                let (named, choose) = match requested.filter(|_| info.at.is_none() && info.hit.is_none()) {
                     Some(printed) => match view.go_to(&printed, info.pages) {
                         PreviewGoTo::Page { page } => (Some(page), None),
                         PreviewGoTo::Choose { value } => (None, Some(value)),

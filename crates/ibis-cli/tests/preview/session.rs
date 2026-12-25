@@ -190,7 +190,11 @@ fn a_pdf_opens_at_the_words_a_search_found_in_it() {
         })
         .collect();
     let pages: Vec<&str> = pages.iter().map(String::as_str).collect();
-    std::fs::write(root.path().join("coast.pdf"), invented_pdf(&pages, None)).unwrap();
+    std::fs::write(
+        root.path().join("coast.pdf"),
+        invented_pdf(&pages, Some(&[(0, Some("D"), "", 101)])),
+    )
+    .unwrap();
     let bib = root.path().join("coast.bib");
     std::fs::write(
         &bib,
@@ -244,7 +248,12 @@ fn a_pdf_opens_at_the_words_a_search_found_in_it() {
     let opened = open("ridges", None);
     assert_eq!(opened.sought.unwrap().pages, 400);
     assert_eq!(opened.hit.as_ref().unwrap().place.page, 1);
-    // A page the person named comes before the words.
-    let opened = open("shallow ridges", Some("2"));
-    assert_eq!((opened.sought, opened.hit.is_none()), (None, true));
+    // The page already cited stays when it has the words, and only then.
+    let opened = open("ridges", Some("105"));
+    assert_eq!(opened.sought, Some(Sought { pages: 1, whole: true }));
+    assert_eq!(opened.hit.as_ref().unwrap().place.page, 5);
+    let opened = open("vale shallow ridges", Some("105"));
+    assert_eq!(opened.hit.as_ref().unwrap().place.page, 310);
+    let opened = open("harbor", Some("105"));
+    assert_eq!((opened.at, opened.sought.unwrap().pages), (Some(5), 0));
 }
