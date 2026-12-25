@@ -404,13 +404,20 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 
 | Option | Does |
 | --- | --- |
+| `REFERENCE` | What to look up and add: a DOI or another reference `ibis lookup` takes |
 | `--bib FILE` | Add the record to this BibTeX file |
 | `--to-zotero` | Add the record to Zotero, My Library unless --library names another |
 | `--library ID` | The Zotero library to add to, by its id in `ibis libraries` |
 | `--pdf FILE` | Attach this local PDF to the Zotero record |
 | `--confirm TOKEN` | Save the exact addition from an earlier preview |
+| `--yes` | Save the addition without asking |
 
 **`ibis undo`**: Undo an unchanged addition to BibTeX or Zotero
+
+| Option | Does |
+| --- | --- |
+| `ADDITION` | The addition to undo, as ibis add printed it |
+| `--yes` | Remove the addition without asking |
 
 **`ibis project`**: Check keys, append missing references or undo an append in one project's own `.bib`
 
@@ -570,7 +577,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 
 | Option | Does |
 | --- | --- |
-| `ATTACHMENT` | The attachment's id, as ibis attachments prints it |
+| `ATTACHMENT` | The reference's citation key, or an attachment's id from ibis attachments when it has several |
 | `--pages RANGE` | The pages to read, like 3 or 3-5; at most five are read at once |
 | `--offset N` | Where to start within the first page, or within the text when pages are not known: a byte offset a `next` gave. |
 
@@ -578,7 +585,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 
 | Option | Does |
 | --- | --- |
-| `ATTACHMENT` | The attachment's id, as ibis attachments prints it |
+| `ATTACHMENT` | The reference's citation key, or an attachment's id from ibis attachments when it has several |
 | `WORDS` | The words to find, ignoring case; quote several words |
 
 **`ibis index`**: Queue the local PDFs of a reference for background text indexing
@@ -594,7 +601,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 
 | Option | Does |
 | --- | --- |
-| `ATTACHMENT` | The attachment's id, as ibis attachments prints it |
+| `ATTACHMENT` | The reference's citation key, or an attachment's id from ibis attachments when it has several |
 | `WORDS` | The exact words to quote |
 | `--pdf-page N` | The physical PDF page, from 1, to choose a match when it occurs more than once. |
 | `--page LABEL` | A printed page supplied by the reader when the PDF's label is unknown. |
@@ -613,7 +620,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 
 | Option | Does |
 | --- | --- |
-| `ATTACHMENT` | The attachment's id, as ibis attachments prints it |
+| `ATTACHMENT` | The reference's citation key, or an attachment's id from ibis attachments when it has several |
 | `PAGE` | The file's own page number, from 1 |
 | `--width PIXELS` | The image's width in pixels, brought within 200 to 1600. Omitted, 800. |
 
@@ -983,8 +990,11 @@ a panic produces an internal error envelope if stdout is still empty.
 <!-- /gen:errors -->
 
 Exit 0 is success and exit 1 is findings: the command ran and found something to
-act on (`check`, `check --online`, `bib check`, `project`, `agents status` when an
-app is stale, a write that left some references out). Every other code is a failure.
+act on, or a library could not be read again, so the answer may be out of date. A
+broken entry elsewhere in the library leaves exit 0; `source_health` still counts it.
+Findings come from `check`, `check --online`, `bib check`, `project`, `libraries`,
+`agents status` when an app is stale, and a write that left some references out.
+Every other code is a failure.
 
 [Release notes](https://github.com/ibiscite/ibis/releases) call out contract changes;
 `ibis schema` describes the version you have.
@@ -1191,20 +1201,27 @@ device. For example, `Invented Water Act, 12 U.S.C. § 345 (2019)` or
 `Invented Harbors Bill, H.R. 42, 118th Cong. (2023)`. APA, Chicago and OSCOLA
 include the bill number.
 
-Send the lookup's `data.record` to `add` and review what would be
-saved. Repeat the request with the preview's confirmation token to save it.
+`add` takes what `lookup` takes, shows what would be saved and asks. `--yes`
+saves without asking. A script can also send a CSL-JSON record on stdin, such as
+a lookup's `data.record`, and repeat the request with the preview's
+confirmation token to save exactly that.
 If the destination already contains the reference, Ibis returns the
 existing record. Use `--to-zotero --pdf FILE` to include a dropped PDF, and
-`--library ID` to choose a Zotero group over My Library. Open Zotero and use
-**Authorize Zotero Additions…** in Ibis Settings to allow writes. Save the
-addition's JSON to undo it while it is unchanged: undo moves a Zotero item
-and its PDF to Trash.
+`--library ID` to choose a Zotero group: without it, only My Library is used. Open Zotero and use
+**Authorize Zotero Additions…** in Ibis Settings to allow writes. `add` prints
+the command that undoes it while the addition is unchanged. `undo` says what it
+removes and asks first, unless you add `--yes`. It moves a Zotero item and its
+PDF to Trash.
 
 ```sh
+ibis add 10.1234/lanterns --bib references.bib
+ibis undo ADDITION
+
+# in a script
 ibis lookup DOI --json | jq '.data.record' > reference.json
 ibis add --bib references.bib < reference.json
 ibis add --bib references.bib --confirm TOKEN --json < reference.json > addition.json
-jq '.data.undo' addition.json | ibis undo
+ibis undo --yes "$(jq -r '.data.undo.addition' addition.json)"
 ```
 
 ### Software
@@ -1463,9 +1480,9 @@ byte.
 
 ```sh
 ibis attachments vale2024lanterns --zotero
-ibis read ATTACHMENT --pages 3-5 --zotero
-ibis find ATTACHMENT "brass lantern" --zotero
-ibis quote ATTACHMENT "brass lantern" --zotero
+ibis read vale2024lanterns --pages 3-5 --zotero
+ibis find vale2024lanterns "brass lantern" --zotero
+ibis quote vale2024lanterns "brass lantern" --zotero
 ```
 
 `attachments` lists a reference's attachments: an id for each, its title and

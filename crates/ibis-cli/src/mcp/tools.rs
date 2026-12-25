@@ -529,9 +529,12 @@ pub(super) fn call(
         let answered = answer(&engine, session, tool, arguments, cancel);
         // An online check can take minutes. Switched off meanwhile, its answer
         // stays here, and so does a refusal, which can tell what a library lacks.
-        // What was added is saved already, so the app hears of it.
-        if !matches!(tool.answer, Answer::Adds(_)) {
-            still_allowed(&engine, session, tool, searches, cancel)?;
+        if let Err(refusal) = still_allowed(&engine, session, tool, searches, cancel) {
+            // What is saved already is said, and only that, so the app does not ask again.
+            return Err(match &answered {
+                Ok((data, _)) if saved(tool, data) => Refusal::bad(ToolProblem::SavedThenOff, &[]),
+                _ => refusal,
+            });
         }
         let (mut data, text) = answered?;
         let media = media(&mut data);
@@ -555,6 +558,16 @@ pub(super) fn call(
     match answered {
         Ok(result) => result,
         Err(refusal) => tool_error(refusal),
+    }
+}
+
+/// Whether a call that succeeded left something behind: a request in Ibis, or
+/// PDFs waiting to be read.
+fn saved(tool: &Tool, data: &Value) -> bool {
+    match tool.answer {
+        Answer::Adds(_) | Answer::ProposesOutput(_) => true,
+        Answer::Action(Method::IndexPdfs, _) => data["queued"] != 0,
+        _ => false,
     }
 }
 
@@ -687,7 +700,7 @@ fn answer(
         | Answer::Adds(answer)
         | Answer::Lists(answer) => answer(engine, session, fields, cancel)?,
     };
-    if !matches!(tool.answer, Answer::Adds(_)) {
+    if !saved(tool, &data) {
         cancel.check()?;
     }
     let text = super::summary::text(tool.name, &data);
@@ -1760,6 +1773,9 @@ fn an_answer_stays_here_when_the_app_was_switched_off_meanwhile() {
         .with_formats(settings.clone())
         .with_settings_client(Some("codex"));
     let engine = Engine::new().unwrap();
+    let library = folder.path().join("refs.bib");
+    std::fs::write(&library, "@book{lamp, title={Invented Lamp}, year={2024}}").unwrap();
+    engine.open_file_id(&library, &Cancellation::default()).unwrap();
     let ask = |answer| {
         std::fs::write(&settings, r#"{"schema_version":2}"#).unwrap();
         let tool = Tool {
@@ -1788,14 +1804,27 @@ fn an_answer_stays_here_when_the_app_was_switched_off_meanwhile() {
     };
     let held = ask(Answer::Lists(refused));
     assert_eq!(held["structuredContent"]["error"]["code"], "invalid-search-disabled");
-    // So does a proposal, when only proposing was switched off.
-    let export = tools().find(|tool| tool.name == "propose_export").unwrap();
-    let still = || still_allowed(&engine, &session, export, true, &Cancellation::default());
-    std::fs::write(&settings, r#"{"schema_version":2}"#).unwrap();
-    assert!(still().is_ok());
-    let denied = r#"{"schema_version":2,"ai_grants":{"codex":{"outputs_denied":true}}}"#;
-    std::fs::write(&settings, denied).unwrap();
-    assert_eq!(still().unwrap_err().problem.code, "invalid-outputs-disabled");
+    // What the call saved is there, so the app hears that much and no more.
+    for saved in [Answer::Adds(switched_off), Answer::ProposesOutput(switched_off)] {
+        let heard = ask(saved);
+        assert_eq!(
+            heard["structuredContent"]["error"]["code"], "invalid-saved-then-off",
+            "{heard}"
+        );
+        assert!(!heard.to_string().contains("Invented Lamp"));
+    }
+    // A refused request saved nothing.
+    for nothing in [Answer::Adds(refused), Answer::ProposesOutput(refused)] {
+        let held = ask(nothing);
+        assert_ne!(
+            held["structuredContent"]["error"]["code"], "invalid-saved-then-off",
+            "{held}"
+        );
+        assert_eq!(held["isError"], true);
+    }
+    let index = tools().find(|tool| tool.name == "index_pdfs").unwrap();
+    assert!(saved(index, &json!({"queued": 2})));
+    assert!(!saved(index, &json!({"queued": 0})));
 }
 
 #[test]

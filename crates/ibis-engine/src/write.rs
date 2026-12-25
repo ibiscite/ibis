@@ -125,7 +125,7 @@ impl Destination {
 
     /// What a review shows the person: for a `.bib` the real file that is
     /// written, since two can share a name and a link can carry any.
-    fn place(&self) -> String {
+    pub fn place(&self) -> String {
         match self {
             Self::Bibtex { file, project } => {
                 let place = place(&file.resolved);
@@ -456,17 +456,28 @@ fn clean_label(text: &str) -> String {
         .join(" ")
 }
 
+/// Whether this is the person's own Zotero library, here or online, not a group.
+fn is_own(here: Option<&ZoteroLibrary>, web: Option<&ibis_core::zotero::WebLibrary>) -> bool {
+    here == Some(&ZoteroLibrary::User) || matches!(web, Some(ibis_core::zotero::WebLibrary::User(_)))
+}
+
+impl crate::LibraryInfo {
+    /// Whether this is the person's own Zotero library, here or online, not a group.
+    pub fn is_own_zotero(&self) -> bool {
+        is_own(self.zotero.as_ref(), self.zotero_web.as_ref())
+    }
+}
+
 /// The person's own Zotero library, or the one there is. Several groups give none:
 /// what goes into one is seen by its members, so nothing picks it for the person.
 fn own_or_only(
     libraries: impl Iterator<Item = (LibraryId, Option<ZoteroLibrary>, Option<ibis_core::zotero::WebLibrary>)>,
 ) -> Option<LibraryId> {
-    use ibis_core::zotero::WebLibrary;
     let mut zotero: Vec<_> = libraries
         .filter(|(_, here, web)| here.is_some() || web.is_some())
         .collect();
     if zotero.len() > 1 {
-        zotero.retain(|(_, here, web)| *here == Some(ZoteroLibrary::User) || matches!(web, Some(WebLibrary::User(_))));
+        zotero.retain(|(_, here, web)| is_own(here.as_ref(), web.as_ref()));
     }
     zotero
         .into_iter()
@@ -918,6 +929,18 @@ impl Engine {
     fn zotero_library(&self) -> Option<LibraryId> {
         let libraries = self.libraries().ok()?.libraries.into_iter();
         own_or_only(libraries.map(|info| (info.id, info.zotero, info.zotero_web)))
+    }
+
+    /// The person's own Zotero library, for an addition that names no library.
+    /// A group is seen by its members, so it is never taken for it.
+    pub(crate) fn own_zotero(&self) -> Result<LibraryId, WriteError> {
+        let libraries = self.libraries().map_err(|_| WriteProblem::NoTarget)?.libraries;
+        libraries
+            .into_iter()
+            .filter(crate::LibraryInfo::is_own_zotero)
+            .min_by_key(|info| info.zotero.is_none())
+            .map(|info| info.id)
+            .ok_or(WriteProblem::NoTarget.into())
     }
 
     /// The library new references go to when the person names none.
