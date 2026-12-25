@@ -399,6 +399,10 @@ pub(super) fn checked(form: &mut RecordForm, words: Words) -> Option<(Csl, Optio
             continue;
         }
         let v = f.value.trim();
+        if id == "title" && crate::online::lookup_input::identifier_title(v) {
+            f.problem = Some(words.get("picker-flag-needs-title"));
+            continue;
+        }
         if id == "title" && v.is_empty() {
             f.problem = Some(words.get("record-empty-title"));
             continue;
