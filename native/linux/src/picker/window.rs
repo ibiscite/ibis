@@ -89,6 +89,8 @@ impl Picker {
             .wrap(true)
             .wrap_mode(pango::WrapMode::WordChar)
             .build();
+        let scopes = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_TIGHT);
+        scopes.set_visible(false);
         let hint = gtk::Label::builder().wrap(true).xalign(0.0).visible(false).build();
         let copy = gtk::Button::builder()
             .label(word("picker-native-copy-citation"))
@@ -190,6 +192,7 @@ impl Picker {
         };
         for band in [
             scrolled.upcast_ref::<gtk::Widget>(),
+            scopes.upcast_ref(),
             hint.upcast_ref(),
             delivery.upcast_ref(),
         ] {
@@ -280,6 +283,7 @@ impl Picker {
         use ibis_engine::picker::layout::{PICKER_FOOTER, PickerFooterBand};
         let shelf_home = gtk::Box::new(gtk::Orientation::Vertical, 0);
         shelf_home.append(&details_button);
+        content.append(&scopes);
         content.append(&suggestion.row);
         content.append(&divider(suggestion.row.upcast_ref()));
         content.append(&hint);
@@ -499,6 +503,7 @@ impl Picker {
             status,
             empty_title,
             empty_detail,
+            scopes,
             hint,
             commands,
             footer: delivery,
@@ -871,6 +876,9 @@ impl Picker {
             #[weak(rename_to = picker)]
             self,
             move |_| {
+                if !picker.format.is_open() {
+                    picker.show_scopes(&[]);
+                }
                 if !picker.applying_query.get() {
                     picker.search_changed();
                 }
@@ -1087,6 +1095,9 @@ impl Picker {
                 // Holding Alt alone, as the Mac holds Command, shows which Alt+number delivers each row.
                 // Any other key, such as the number itself, ends the wait.
                 picker.hold_numbers(modifiers.is_empty() && matches!(key, gdk::Key::Alt_L | gdk::Key::Alt_R));
+                if modifiers.is_empty() && picker.scope_key(key) {
+                    return glib::Propagation::Stop;
+                }
                 if picker.adds(key, modifiers) {
                     picker.held_key.set(Some(code));
                     picker.add_found();

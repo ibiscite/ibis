@@ -38,8 +38,9 @@ use ibis_core::contract::picker::{
     PickerDeliveryReceiptRequest, PickerDetailControl, PickerDragRequest, PickerEditTarget, PickerEffect,
     PickerEmptyKind, PickerEnterAction, PickerEntry, PickerEscapeStep, PickerForm, PickerFormsRequest, PickerIntent,
     PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerOpenResult, PickerPalette, PickerPeek,
-    PickerPeekRequest, PickerPracticeRequest, PickerResultAnnouncement, PickerRowMenu, PickerSection,
-    PickerSectionKind, PickerShelf, PickerState, PickerStayRule, PickerSuggestionKind, TrayLibraryCommand,
+    PickerPeekRequest, PickerPracticeRequest, PickerResultAnnouncement, PickerRowMenu, PickerScopeSuggestion,
+    PickerSection, PickerSectionKind, PickerShelf, PickerState, PickerStayRule, PickerSuggestionKind,
+    TrayLibraryCommand,
 };
 use ibis_core::contract::settings::{
     Accent, Appearance, Density, PickerSize, Preference, PreferenceValue, SearchIcon, SettingsResult, TextSize,
@@ -286,6 +287,7 @@ pub(crate) struct Picker {
     notice_focused: Cell<bool>,
     empty_title: gtk::Label,
     empty_detail: gtk::Label,
+    scopes: gtk::Box,
     hint: gtk::Label,
     commands: gtk::Button,
     footer: adw::WrapBox,
@@ -571,6 +573,7 @@ impl Picker {
         for button in &self.empty_others {
             button.set_visible(false);
         }
+        self.show_scopes(&[]);
         self.hint.set_text("");
         self.hint.set_visible(false);
         self.submit_keys.borrow_mut().clear();
@@ -767,7 +770,24 @@ mod tests {
             .build();
         app.register(gio::Cancellable::NONE).unwrap();
         let PickerWindow { window, picker } = Picker::new_window(&app, None);
+        picker.revision.set(17);
+        let scopes: Vec<PickerScopeSuggestion> =
+            serde_json::from_str(r#"[{"label":"東京","query":"in:東京 "}]"#).unwrap();
+        picker.show_scopes(&scopes);
+        let choice = picker.scopes.first_child().and_downcast::<gtk::Button>().unwrap();
+        assert_eq!(choice.label().as_deref(), Some("東京"));
+        picker.composing.set(true);
+        assert!(!picker.scope_key(gdk::Key::Tab));
+        picker.composing.set(false);
+        assert!(!picker.scope_key(gdk::Key::Return) && !picker.scope_key(gdk::Key::Down));
+        assert!(picker.scope_key(gdk::Key::Tab));
+        choice.emit_clicked();
+        assert!(matches!(
+            picker.pending.borrow().back(),
+            Some(Input::Edit(PickerIntent::CompleteScope { shown: 17, index: 0 }))
+        ));
         picker.search.set_text("lantern gardens");
+        assert!(!picker.scope_key(gdk::Key::Tab));
         assert!(!picker.search.text().is_empty());
 
         picker.run_command(PickerActionId::ClearSearch);

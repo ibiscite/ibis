@@ -490,6 +490,7 @@ public sealed partial class PickerWindow : Window
         if (Search.Text == inputQuery)
             return;
 
+        ShowScopes(null, 0);
         CloseDetails();
         inputQuery = Search.Text;
         ShowSearchTools();
@@ -1038,6 +1039,7 @@ public sealed partial class PickerWindow : Window
                 ShowFormat(state);
                 ShowCitation(state);
                 UpdatePeek();
+                ShowScopes(state.Screen.ScopeSuggestions, state.Revision);
                 ReadsAs.Text = state.ReadsAs ?? "";
                 ReadsAs.Visibility = ReadsAs.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
                 var deliver = state.Screen.Action(PickerActionId.Deliver);
@@ -1361,6 +1363,7 @@ public sealed partial class PickerWindow : Window
         CancelResultAnnouncement();
         ClearResults();
         ShowCitation(null);
+        ShowScopes(null, 0);
         ReadsAs.Text = "";
         ReadsAs.Visibility = Visibility.Collapsed;
     }
