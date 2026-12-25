@@ -11,17 +11,15 @@ self-signed identity. This is not Developer ID or notarization and does not
 remove Gatekeeper warnings. The source supports both configured signing and
 ad-hoc signing; it does not establish which repository secrets are set.
 
-Preview's `sign-macos` job verifies source-bound package provenance before
-importing the identity into a temporary keychain. It signs with the pinned
-certificate, verifies signatures/designated requirements, removes the
-keychain; the sbom job attests the signed packages. It installs no dependencies and
-does not execute the app while holding the identity.
+In the Release workflow, `sign-mac` checks the package checksums and runs
+`scripts/macos-sign.sh`: it imports the identity into a temporary keychain,
+signs with the pinned certificate, verifies the signature and its requirement
+and removes the keychain. It installs no dependencies and starts the app only
+after that.
 
-Without `MACOS_SIGNING_LEAF`, the job is disabled and packages stay ad-hoc
-signed. With the pin, missing signing secrets fail the job. Stable and Nightly
-use distinct bundle IDs even when they share the certificate. The certificate
-is not a boundary between channels; [Sparkle signing](releasing.md)
-are separate.
+Without the pin or its secrets, packages stay ad-hoc signed and no Sparkle feed
+is published. Stable and Nightly use the same bundle ID and certificate; the
+update feed keeps them apart. [Sparkle signing](releasing.md) is separate.
 
 ## Roles and review
 
@@ -68,16 +66,13 @@ The workflow reads these settings:
 | `MACOS_SIGNING_P12`, `MACOS_SIGNING_P12_PASSWORD` | Secrets in the `macos-signing` environment. |
 | `MACOS_SIGNING_LEAF` | Repository variable: lowercase 40-digit fingerprint. Set last to enable signing. |
 
-That environment is for `main` and `v*` tags. Preserve existing reviewers and
-protections when configuring it. Removing the pin disables signing. Stable
-publishing still uses its separate `updates` approval.
+Preserve existing reviewers and protections when configuring the environment.
+Removing the pin disables signing.
 
 ## Qualification before claiming permission survival
 
 `bash scripts/macos-sign.sh requirement APP IDENTIFIER LEAF` verifies an app's
-signature, pin and requirement. Preview retains package checksums and
-source/provenance proofs, including signing provenance when configured.
-These checks do not prove permissions survive an update.
+signature, pin and requirement. These checks do not prove permissions survive an update.
 
 That claim requires two signed builds in the same installed channel: grant
 permission on N, update through Ibis to N+1, relaunch and paste into an invented

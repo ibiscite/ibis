@@ -660,18 +660,7 @@ pub fn absolute_filename(path: &OsStr) -> io::Result<String> {
 /// since it started (Reference List), as the Mac and Windows pickers do.
 fn app_run() -> &'static str {
     static RUN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    RUN.get_or_init(|| {
-        use std::hash::BuildHasher;
-        let state = std::collections::hash_map::RandomState::new();
-        let started = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |since| since.as_nanos());
-        format!(
-            "{:016x}{:016x}",
-            state.hash_one(std::process::id()),
-            state.hash_one(started)
-        )
-    })
+    RUN.get_or_init(|| gtk::glib::uuid_string_random().replace('-', ""))
 }
 #[cfg(test)]
 mod tests {

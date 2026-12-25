@@ -441,16 +441,65 @@ fn shipped_sources() -> Vec<(std::path::PathBuf, String)> {
         .collect()
 }
 
+/// Two lists hand words to the shells, so being on one is not a use: only a
+/// shell that asks for the word by its name is. Takes their entries out of
+/// `source` and adds each as the shells' name for it and its id.
+fn handed_words(path: &std::path::Path, source: String, listed: &mut Vec<(String, String)>) -> String {
+    let (start, entry) = if path.ends_with("src/picker/words.rs") {
+        (0, r#"\(\s*"(?<name>[a-z]\w*)",\s*"(?<id>[a-z][a-z0-9-]*)""#)
+    } else if path.ends_with("src/settings/declaration.rs") {
+        let start = source
+            .find("pub fn compile(")
+            .expect("the words of the Settings window");
+        (start, r#"(?m)^\s+"(?<id>[a-z][a-z0-9-]*)",$"#)
+    } else {
+        return source;
+    };
+    let entry = regex::Regex::new(entry).unwrap();
+    let (before, list) = source.split_at(start);
+    let rest = entry.replace_all(list, |found: &regex::Captures| {
+        let id = &found["id"];
+        let name = found
+            .name("name")
+            .map_or_else(|| camel(id), |name| name.as_str().to_owned());
+        listed.push((name, id.to_owned()));
+        String::new()
+    });
+    format!("{before}{rest}")
+}
+
+/// `settings-reset-row` as the Swift and C# names spell it: `settingsResetRow`.
+fn camel(id: &str) -> String {
+    let mut parts = id.split('-');
+    let first = parts.next().unwrap_or_default().to_owned();
+    parts.fold(first, |name, part| {
+        let mut letters = part.chars();
+        let initial = letters.next().into_iter().flat_map(char::to_uppercase);
+        name + &initial.chain(letters).collect::<String>()
+    })
+}
+
 /// The ids nothing asks for: no code outside tests names them, no message
 /// another part shows refers to them, and no code builds them.
 fn unused_messages() -> Vec<String> {
     let id = regex::Regex::new(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)+|[a-z][a-z0-9]+").unwrap();
+    let name = regex::Regex::new(r"\w+").unwrap();
     let mut asked = BTreeSet::new();
-    for (_, source) in shipped_sources() {
+    let mut names = BTreeSet::new();
+    let mut listed = Vec::new();
+    for (path, source) in shipped_sources() {
+        let source = handed_words(&path, source, &mut listed);
         for line in source.lines().filter(|line| !line.trim_start().starts_with("//")) {
             asked.extend(id.find_iter(line).map(|found| found.as_str().to_owned()));
+            names.extend(name.find_iter(line).map(|found| found.as_str().to_owned()));
         }
     }
+    asked.extend(
+        listed
+            .into_iter()
+            .filter(|(name, _)| names.contains(name))
+            .map(|(_, id)| id),
+    );
     // A message lasts from its id to the next line that starts a new entry.
     let mut messages: std::collections::BTreeMap<&str, String> = std::collections::BTreeMap::new();
     let mut current = None;

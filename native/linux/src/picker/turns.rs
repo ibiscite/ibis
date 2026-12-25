@@ -2,17 +2,10 @@
 
 use super::*;
 
-/// The notice fixes this picker runs itself.
 /// What the engine cannot see about this app and system: versions, never library data.
 fn shell_facts(shortcut_registered: bool) -> ShellFacts {
     use ibis_core::contract::diagnostics::{ShellSystem, Token};
-    let os = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
-    let field = |name: &str| {
-        os.lines()
-            .find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
-            .map(|value| value.trim_matches('"').to_owned())
-    };
-    let os_version = [field("ID"), field("VERSION_ID")]
+    let os_version = [glib::os_info("ID"), glib::os_info("VERSION_ID")]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()
