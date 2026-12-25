@@ -593,9 +593,48 @@ fn relinked(entry: &Entry<'_>, new_key: impl Fn(&str) -> Option<String>) -> Opti
     })
 }
 
-/// Whether a key (in any letter case) appears as a whole token inside a
-/// `@comment` block, as JabRef and BibDesk groups list their members.
-pub fn comment_mentions(file: &BibFile<'_>) -> impl Fn(&str) -> bool {
+// Resolve nonliteral links at the point where they occur. If a definition
+// is missing or expansion exceeds the reader's limits, any key could be used.
+fn indirect_keys(file: &BibFile<'_>) -> Option<BTreeSet<String>> {
+    let mut keys = BTreeSet::new();
+    if !file.entries().iter().any(|entry| {
+        entry
+            .fields()
+            .any(|(name, value)| LINKS.contains(&name) && inner(value).is_none())
+    }) {
+        return Some(keys);
+    }
+    let mut macros = Vec::new();
+    let mut links = Vec::new();
+    for block in split_blocks(file.text()).0 {
+        match block.kind.as_str() {
+            "comment" | "preamble" => continue,
+            "string" => macros.push(parse_string(&block)?),
+            _ => {
+                for field in field_spans(block.body)?.1 {
+                    if LINKS.contains(&field.name.as_str()) && inner(&block.body[field.value]).is_none() {
+                        links.push((macros.len(), field.name, field.parts));
+                    }
+                }
+            }
+        }
+    }
+    let budget = super::Budget::for_input(file.text().len());
+    let resolver = super::resolve::Resolver::new(macros, &[], &budget);
+    for (epoch, name, parts) in links {
+        let mut problems = Vec::new();
+        let value = resolver.expand(&name, &parts, epoch, &mut problems, true);
+        if budget.exhausted() || !problems.is_empty() {
+            return None;
+        }
+        keys.extend(value.split(',').map(|key| key.trim().to_lowercase()));
+    }
+    Some(keys)
+}
+
+/// Keys named by groups or indirect links must stay reserved during a rename.
+pub fn protected_keys(file: &BibFile<'_>) -> impl Fn(&str) -> bool {
+    let indirect = indirect_keys(file);
     fn is_key_char(c: char) -> bool {
         c.is_alphanumeric() || "-_:./".contains(c)
     }
@@ -613,6 +652,9 @@ pub fn comment_mentions(file: &BibFile<'_>) -> impl Fn(&str) -> bool {
         .collect();
     move |key: &str| {
         let needle = key.to_lowercase();
+        if indirect.as_ref().is_none_or(|keys| keys.contains(&needle)) {
+            return true;
+        }
         if needle.is_empty() {
             return false;
         }
@@ -629,10 +671,10 @@ pub fn comment_mentions(file: &BibFile<'_>) -> impl Fn(&str) -> bool {
 }
 
 /// Keys renamed, with every field naming them, such as `crossref`. A key that
-/// a `@comment` block names, as a group lists its members, is not renamed:
-/// the group would lose it. Returns the text and the keys left as they were.
+/// a group or indirect reference names stays put. Returns the text and the
+/// keys left as they were.
 pub fn rekey(file: &BibFile<'_>, renames: &[(String, String)]) -> (String, Vec<String>) {
-    let named = comment_mentions(file);
+    let named = protected_keys(file);
     let (kept, renames): (Vec<_>, Vec<_>) = renames.iter().partition(|(old, to)| named(old) || named(to));
     let new_key = |old: &str| {
         let mut matches = file
@@ -1068,6 +1110,30 @@ mod tests {
         assert_eq!(rekeyed, text.replace("two", "new2024"));
         let (extracted, _) = extract(&read(text), &["both".into()]);
         assert!(extracted.contains("@book{two,"), "{extracted}");
+    }
+
+    #[test]
+    fn renaming_preserves_keys_named_by_indirect_links() {
+        for field in LINKS {
+            for value in ["parent", r#""o" # "ld""#] {
+                let text = format!(
+                    r#"@string{{parent = "old"}}
+@book{{old,title={{First}}}}
+@book{{other,title={{Second}}}}
+@inbook{{child,{field} = {value}}}"#
+                );
+                let (after, kept) = rekey(
+                    &read(&text),
+                    &[("old".into(), "new".into()), ("other".into(), "second".into())],
+                );
+                assert_eq!(kept, ["old"]);
+                assert_eq!(after, text.replace("other,", "second,"));
+            }
+        }
+        let text = "@book{old,title={First}}\n@inbook{child,crossref=unknown}";
+        let (after, kept) = rekey(&read(text), &[("old".into(), "new".into())]);
+        assert_eq!(after, text);
+        assert_eq!(kept, ["old"]);
     }
 
     #[test]

@@ -65,7 +65,9 @@ pub fn propose(
     kind: PickerOutputKind,
     mut items: Vec<ItemRef>,
 ) -> Result<Fingerprint, EngineError> {
-    if items.is_empty() || items.len() > MAX_ITEMS || !permitted(path, app) {
+    let loaded = load(path);
+    let saved = loaded.cites().map_err(|_| EngineError::new(ErrorCode::BadInput))?;
+    if items.is_empty() || items.len() > MAX_ITEMS || !agent_access::outputs_enabled(saved, app) {
         return Err(ErrorCode::BadInput.into());
     }
     let snapshot = engine.snapshot()?;
@@ -84,7 +86,10 @@ pub fn propose(
     let _lock = writer_lock(&file).map_err(|error| error.code())?;
     let mut pending = read(&file)?;
     if pending.len() >= MAX_PENDING {
-        pending.retain(|proposal| proposal.items.iter().all(|item| snapshot.get(item).is_some()));
+        pending.retain(|proposal| {
+            agent_access::outputs_enabled(saved, &proposal.app)
+                && proposal.items.iter().all(|item| snapshot.get(item).is_some())
+        });
     }
     if !pending.iter().any(|proposal| proposal.id == id) {
         if pending.len() >= MAX_PENDING {
@@ -145,6 +150,52 @@ pub(super) fn decide<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_full_queue_keeps_every_visible_proposal() {
+        let home = crate::test_support::TestHome::new().unwrap();
+        let path = home.path().join("settings.json");
+        let library = home.path().join("invented.bib");
+        std::fs::write(&library, "@book{one,title={Invented Tides}}").unwrap();
+        let engine = Engine::new().unwrap();
+        engine
+            .open_file(&library, &crate::service::formatting::Cancellation::default())
+            .unwrap();
+        let item = engine.snapshot().unwrap().objects()[0].object.id().clone();
+        let mut pending: Vec<_> = (0..MAX_PENDING)
+            .map(|i| Pending {
+                id: Fingerprint::of_bytes(&i.to_le_bytes()),
+                app: "codex".into(),
+                kind: PickerOutputKind::Export,
+                items: vec![item.clone()],
+            })
+            .collect();
+        pending[0].app = "cursor".into();
+        pending[1].items[0].key = "removed".into();
+        save(&file(&path), &pending).unwrap();
+        agent_access::restore_grants(
+            &path,
+            "cursor",
+            Some(agent_access::AppGrants {
+                outputs_denied: true,
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+        let first = next(&engine, &path).unwrap();
+        let added = propose(&engine, &path, "codex", PickerOutputKind::Export, vec![item]).unwrap();
+        let after = read(&file(&path)).unwrap();
+        assert_eq!(after.len(), MAX_PENDING - 1);
+        assert!(
+            after
+                .iter()
+                .take(MAX_PENDING - 2)
+                .zip(&pending[2..])
+                .all(|(a, b)| a.id == b.id)
+        );
+        assert_eq!(after.last().unwrap().id, added);
+        assert_eq!(next(&engine, &path).unwrap().id, first.id);
+    }
 
     #[test]
     fn a_decision_never_covers_details_that_changed_after_the_notice() {

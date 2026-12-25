@@ -440,14 +440,14 @@ type Renames = (Vec<(String, String)>, Vec<String>);
 /// because a `@comment` block lists them.
 fn renames(path: &Path, file: &BibFile<'_>, style: KeyStyle) -> Result<Renames, EngineError> {
     let records: BTreeMap<String, CitableFields> = records(path)?.into_iter().collect();
-    let in_comment = tools::comment_mentions(file);
+    let protected = tools::protected_keys(file);
     let mut taken: BTreeSet<String> = BTreeSet::new();
     let mut kept = Vec::new();
     let mut pending = Vec::new();
     for entry in file.entries() {
         match records.get(&entry.key) {
             Some(fields) if KeyStyle::applies(fields) && !style.matches(fields, &entry.key) => {
-                if in_comment(&entry.key) {
+                if protected(&entry.key) {
                     taken.insert(entry.key.to_lowercase());
                     kept.push(entry.key.clone());
                 } else {
@@ -462,7 +462,7 @@ fn renames(path: &Path, file: &BibFile<'_>, style: KeyStyle) -> Result<Renames, 
     let mut renames = Vec::new();
     for (key, fields) in pending {
         let new = style.key(fields, |candidate| {
-            taken.contains(&candidate.to_lowercase()) || in_comment(candidate)
+            taken.contains(&candidate.to_lowercase()) || protected(candidate)
         });
         taken.insert(new.to_lowercase());
         if new != key {

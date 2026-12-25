@@ -35,17 +35,15 @@ impl AtomicFile {
     /// existing file stages privately and keeps the target's permissions.
     pub fn shared(path: &Path) -> io::Result<Self> {
         permissions(path)?;
-        let (temporary, file) = create_numbered_with(path, "", false)?;
+        let ordinary = probe(path, false)?;
+        let (temporary, file) = numbered(path, ".ibis-export", create_private)?;
         let temporary = Temporary {
             path: temporary,
             placed: false,
         };
-        let ordinary = Some(file.metadata()?.permissions());
-        #[cfg(unix)]
-        file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
         Ok(Self {
             file,
-            ordinary,
+            ordinary: Some(ordinary),
             temporary,
             path: path.to_path_buf(),
         })
@@ -89,13 +87,19 @@ impl AtomicFile {
         self.place()
     }
 
-    fn place(mut self) -> io::Result<()> {
-        let mode = permissions(&self.path)?.or(self.ordinary);
+    fn place(self) -> io::Result<()> {
+        self.place_with(File::set_permissions)
+    }
+
+    fn place_with(mut self, set: impl FnOnce(&File, Permissions) -> io::Result<()>) -> io::Result<()> {
+        if let Some(existing) = permissions(&self.path)? {
+            set(&self.file, existing)?;
+        } else if let Some(mode) = self.ordinary {
+            ordinary_mode(set(&self.file, mode))?;
+        }
+        drop(self.file);
         fs::rename(&self.temporary.path, &self.path)?;
         self.temporary.placed = true;
-        if let Some(mode) = mode {
-            self.file.set_permissions(mode)?;
-        }
         Ok(())
     }
 
@@ -138,11 +142,15 @@ impl StoredFile {
             mut temporary,
             path,
         } = self.0;
+        if let Some(mode) = ordinary {
+            ordinary_mode(file.set_permissions(mode))?;
+        }
+        drop(file);
         let (from, to) = (temporary.path.as_path(), path.as_path());
         match rename(from, to) {
             Ok(()) => temporary.placed = true,
             Err(error) if !unsupported(&error) => return Err(error),
-            // Unlink the staged name before restoring the ordinary mode.
+            // The temporary name drops after the link succeeds.
             Err(_) => match link(from, to) {
                 Ok(()) => {}
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Err(error),
@@ -156,13 +164,6 @@ impl StoredFile {
                     temporary.placed = true;
                 }
             },
-        }
-        if !temporary.placed {
-            fs::remove_file(from)?;
-            temporary.placed = true;
-        }
-        if let Some(mode) = ordinary {
-            file.set_permissions(mode)?;
         }
         sync_directory(&path);
         Ok(())
@@ -180,28 +181,17 @@ pub struct StagedDir {
 
 impl StagedDir {
     pub fn new(destination: &Path) -> io::Result<Self> {
-        destination.file_name().ok_or(io::ErrorKind::InvalidInput)?;
-        for number in 1..=1000 {
-            let staged = destination.with_file_name(format!(".ibis-stage-{number}"));
-            if staged == destination {
-                continue;
-            }
-            match fs::create_dir(&staged) {
-                Ok(()) => {
-                    let ordinary = fs::metadata(&staged)?.permissions();
-                    crate::paths::private_folder(&staged)?;
-                    return Ok(Self {
-                        ordinary,
-                        staged,
-                        destination: destination.to_path_buf(),
-                        placed: false,
-                    });
-                }
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(error) => return Err(error),
-            }
-        }
-        Err(io::ErrorKind::AlreadyExists.into())
+        let ordinary = probe(destination, true)?;
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        let (staged, ()) = numbered(destination, ".ibis-stage", |path| builder.create(path))?;
+        Ok(Self {
+            ordinary,
+            staged,
+            destination: destination.to_owned(),
+            placed: false,
+        })
     }
 
     pub fn path(&self) -> &Path {
@@ -210,14 +200,9 @@ impl StagedDir {
 
     /// Publish the staged directory without replacing an existing entry.
     pub fn create(mut self) -> io::Result<()> {
-        #[cfg(unix)]
-        let directory = File::open(&self.staged)?;
+        ordinary_mode(fs::set_permissions(&self.staged, self.ordinary.clone()))?;
         rename_free(&self.staged, &self.destination)?;
         self.placed = true;
-        #[cfg(unix)]
-        directory.set_permissions(self.ordinary.clone())?;
-        #[cfg(not(unix))]
-        fs::set_permissions(&self.destination, self.ordinary.clone())?;
         sync_directory(&self.destination);
         Ok(())
     }
@@ -357,33 +342,53 @@ fn private_options() -> fs::OpenOptions {
 
 /// Exclusively create `path{suffix}-N`, trying 1 through 1000 in order.
 pub fn create_numbered(path: &Path, suffix: &str) -> io::Result<(PathBuf, File)> {
-    create_numbered_with(path, suffix, true)
+    let mut name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?.to_owned();
+    name.push(suffix);
+    numbered(path, name, create_private)
 }
 
-fn create_numbered_with(path: &Path, suffix: &str, private: bool) -> io::Result<(PathBuf, File)> {
-    let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+fn numbered<T>(
+    destination: &Path,
+    prefix: impl AsRef<std::ffi::OsStr>,
+    create: impl Fn(&Path) -> io::Result<T>,
+) -> io::Result<(PathBuf, T)> {
+    destination.file_name().ok_or(io::ErrorKind::InvalidInput)?;
     for number in 1..=1000 {
-        let mut name = if private {
-            name.to_os_string()
-        } else {
-            ".ibis-export".into()
-        };
-        name.push(format!("{suffix}-{number}"));
-        if name == path.file_name().unwrap() {
+        let mut name = prefix.as_ref().to_owned();
+        name.push(format!("-{number}"));
+        let path = destination.with_file_name(name);
+        if path == destination {
             continue;
         }
-        let path = path.with_file_name(name);
-        let created = if private {
-            create_private(&path)
-        } else {
-            create_shared(&path)
-        };
-        match created {
+        match create(&path) {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-            file => return Ok((path, file?)),
+            result => return Ok((path, result?)),
         }
     }
     Err(io::ErrorKind::AlreadyExists.into())
+}
+
+// Only this empty sibling ever opens with ordinary permissions.
+fn probe(destination: &Path, directory: bool) -> io::Result<Permissions> {
+    if directory {
+        let (path, ()) = numbered(destination, ".ibis-mode", |path| fs::create_dir(path))?;
+        let metadata = fs::metadata(&path);
+        fs::remove_dir(path)?;
+        Ok(metadata?.permissions())
+    } else {
+        let (path, file) = numbered(destination, ".ibis-mode", create_shared)?;
+        let metadata = file.metadata();
+        drop(file);
+        fs::remove_file(path)?;
+        Ok(metadata?.permissions())
+    }
+}
+
+fn ordinary_mode(result: io::Result<()>) -> io::Result<()> {
+    match result {
+        Err(e) if matches!(e.kind(), io::ErrorKind::PermissionDenied | io::ErrorKind::Unsupported) => Ok(()),
+        other => other,
+    }
 }
 
 /// Tests name a file in `IBIS_TEST_SLOW_DISK`; flushing it, or reading it as a
@@ -489,6 +494,31 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn only_new_exports_tolerate_missing_permission_support() -> io::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir()?;
+        for kind in [io::ErrorKind::PermissionDenied, io::ErrorKind::Unsupported] {
+            let path = dir.path().join(format!("{kind:?}"));
+            let refuse = |_: &File, _: Permissions| Err(io::Error::from(kind));
+            AtomicFile::export(&path, b"first")?.place_with(refuse)?;
+            let pending = AtomicFile::export(&path, b"second")?;
+            assert_eq!(pending.place_with(refuse).unwrap_err().kind(), kind);
+            assert_eq!(fs::read(&path)?, b"first");
+            assert_eq!(fs::metadata(path)?.permissions().mode() & 0o777, 0o600);
+        }
+        let path = dir.path().join("absent");
+        assert!(
+            AtomicFile::export(&path, b"never")?
+                .place_with(|_, _| Err(io::ErrorKind::Other.into()))
+                .is_err()
+        );
+        assert!(!path.exists());
+        assert_eq!(dir.path().read_dir()?.count(), 2);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn shared_writes_follow_the_umask_keep_replaced_permissions_and_keep_private_writes_private() -> io::Result<()> {
         use std::os::unix::fs::PermissionsExt;
 
@@ -506,6 +536,7 @@ mod tests {
 
         let shared = directory.path().join("shared.txt");
         let mut staged = AtomicFile::shared(&shared)?;
+        assert_eq!(directory.path().read_dir()?.count(), 4); // No mode probe remains.
         assert_eq!(mode(staged.staged_path())?, 0o600);
         staged.file_mut().write_all(b"shared")?;
         let stored = staged.stored()?;
@@ -530,6 +561,7 @@ mod tests {
 
         let folder = directory.path().join("shared-dir");
         let dir = StagedDir::new(&folder)?;
+        assert_eq!(mode(dir.path())?, 0o700);
         fs::write(dir.path().join("inside.txt"), b"inside")?;
         assert_eq!(mode(dir.path())?, 0o700);
         dir.create()?;
