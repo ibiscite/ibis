@@ -626,7 +626,6 @@ def main():
                     run.app.first_opening()
                     run.app.open()
                     run.whole(args.draft)
-                    run.finish()
                 except BaseException as error:
                     print("stopped:", type(error).__name__, error, flush=True)
                     if run.app:
@@ -639,6 +638,7 @@ def main():
                     if run.app:
                         run.app.close()
                         run.app.ask.close()
+    run.finish()
 
 
 if __name__ == "__main__":

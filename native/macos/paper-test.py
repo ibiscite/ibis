@@ -849,7 +849,6 @@ def main():
             app.quit()
             if args.app == "latex":
                 app.finish(run)
-            run.finish()
         except (Exception, SystemExit):
             if desk.hands.app:
                 desk.picture("stopped")
@@ -868,6 +867,7 @@ def main():
                     app.abandon()
             finally:
                 desk.close()
+    run.finish()
 
 
 if __name__ == "__main__":

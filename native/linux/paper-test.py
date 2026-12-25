@@ -604,7 +604,6 @@ def main():
             run.whole(args.draft)
             if args.app == "latex":
                 run.app.finish(run)
-            run.finish()
         except Exception:
             desk.picture("stopped")
             print("the picker says", desk.said())
@@ -614,6 +613,7 @@ def main():
     finally:
         desk.close()
         manager.terminate()
+    run.finish()
 
 
 if __name__ == "__main__":

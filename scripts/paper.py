@@ -667,8 +667,12 @@ class Run:
         self.revising()
 
     def finish(self):
-        """After the last check: a whole paper with nothing wrong counts as a try in the real app."""
-        if self.steps[0]["step"] == "first draft" and not self.held and not self.lost and not any(step["faults"] for step in self.steps):
+        """Once all is closed: anything wrong fails the test, and a whole paper with nothing wrong counts as a try in the real app."""
+        wrong = [step["step"] for step in self.steps if step["faults"]]
+        wrong += [f"held back: {held['cite']}" for held in self.held] + [f"clipboard not given back: {cite}" for cite in self.lost]
+        if wrong:
+            raise SystemExit("\n    ".join(["The paper test failed:", *wrong]))
+        if self.steps[0]["step"] == "first draft":
             tried.passed(self.app.tried)
 
 
