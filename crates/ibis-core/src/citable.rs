@@ -485,7 +485,7 @@ fn points_to_device_with(value: &str, is_private_path: fn(&str) -> bool) -> bool
     };
     let path = |word: &str| {
         let bytes = word.as_bytes();
-        (word.starts_with('/') || word.starts_with("~/")) && word.len() > 2
+        (word.starts_with('/') && !slashed(word) || word.starts_with("~/")) && word.len() > 2
             || is_private_path(word)
             || word.starts_with("\\\\")
             || (bytes.len() > 3 && bytes[0].is_ascii_alphabetic() && matches!(&bytes[1..3], b":\\" | b":/"))
@@ -543,6 +543,24 @@ fn points_to_device_with(value: &str, is_private_path: fn(&str) -> bool) -> bool
             })
             || (url && PublicUrl::new(word.trim_matches(['<', '>'])).is_none())
     })
+}
+
+/// Whether `word` opens with a sound or word part between slashes (`/r/`,
+/// `/ph/-initial`, `/ba/–/da/`) or names a subreddit (`/r/linguistics`). A path
+/// goes on with a name after its first folder.
+fn slashed(word: &str) -> bool {
+    let Some((first, rest)) = word.strip_prefix('/').and_then(|rest| rest.split_once('/')) else {
+        return false;
+    };
+    let named = |c: char| c.is_alphanumeric() || "/._~%$@+#([{".contains(c);
+    let document = word.rsplit_once('.').is_some_and(|(_, suffix)| {
+        DOCUMENT_SUFFIXES
+            .iter()
+            .any(|document| document.eq_ignore_ascii_case(suffix))
+    });
+    !first.is_empty()
+        && !document
+        && (!rest.starts_with(named) || matches!(first, "r" | "u") && !rest.trim_end_matches('/').contains(['/', '.']))
 }
 
 const DOCUMENT_SUFFIXES: &[&str] = &[
@@ -822,6 +840,35 @@ mod tests {
             ),
             json!({"title": "Invented title"})
         );
+    }
+
+    #[test]
+    fn a_sound_between_slashes_is_no_device_path() {
+        for title in [
+            "The perception of /r/ and /l/ by listeners",
+            "Voicing of [/t/], \"/d/\" and /ph/-initial words",
+            "A /ba/-/da/ and a /ba/–/pa/ continuum",
+            "Learning /-ing/ and /s/-retraction, (/ʃ/, /θ/)",
+            "Writing every day on /r/WriteStreakEN",
+        ] {
+            assert_eq!(citable(json!({"title": title})), json!({"title": title}));
+        }
+        for title in [
+            "/Users/invented/secret.pdf",
+            "/Users/invented",
+            "/Volumes/Invented Drive/thesis",
+            "/Invented Drive/thesis",
+            "/r/invented/secret",
+            "/r/secret.pdf",
+            "/c/Users/invented",
+            "/u/.ssh",
+            "/tmp/-/secret.pdf",
+            "/secret.pdf",
+            "see /home/invented/",
+            "~/invented",
+        ] {
+            assert_eq!(citable(json!({"title": title})), json!({}), "{title}");
+        }
     }
 
     #[test]
