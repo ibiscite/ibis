@@ -207,22 +207,22 @@ fn zotero_10_returns_neutral_fields_groups_and_ordered_creators() {
     let personal = &snapshot.libraries[0];
     assert_eq!(personal.items.len(), 1);
     let item = &personal.items[0];
-    assert_eq!(item.data.key, "SYNTH001");
-    assert_eq!(item.data.item_type, "book");
-    assert_eq!(item.data.fields.get("date").map(String::as_str), Some("Spring 2020"));
+    assert_eq!(item.key, "SYNTH001");
+    assert_eq!(item.item_type, "book");
+    assert_eq!(item.fields.get("date").map(String::as_str), Some("Spring 2020"));
     assert_eq!(
-        item.data.fields.get("accessDate").map(String::as_str),
+        item.fields.get("accessDate").map(String::as_str),
         Some("2020-02-03 04:05:06")
     );
     assert_eq!(
-        item.metadata.stored_fields.get("date").map(String::as_str),
-        Some("2020-00-00 Spring 2020")
+        item.fields.get("dateAdded").map(String::as_str),
+        Some("2020-01-01 00:00:00")
     );
-    assert_eq!(item.data.creators.len(), 2);
-    assert_eq!(item.data.creators[0].creator_type, "author");
-    assert_eq!(item.data.creators[0].last_name, "Example");
-    assert_eq!(item.data.creators[1].name, "Synthetic Institute");
-    assert_eq!(item.data.creators[1].field_mode, 1);
+    assert_eq!(item.creators.len(), 2);
+    assert_eq!(item.creators[0].creator_type, "author");
+    assert_eq!(item.creators[0].last_name, "Example");
+    assert_eq!(item.creators[1].name, "Synthetic Institute");
+    assert_eq!(item.creators[1].field_mode, 1);
     assert_eq!(snapshot.libraries[1].group_id, Some(4321));
     assert_eq!(snapshot.libraries[1].name, "Invented Reading Group");
     assert_eq!(snapshot.libraries[1].items.len(), 1);
@@ -265,10 +265,7 @@ fn newer_compatible_schema_reads_with_one_source_warning_and_leaves_source_untou
     edit(dir.path(), "UPDATE version SET version=132");
     let before = std::fs::read(dir.path().join("zotero.sqlite")).unwrap_or_else(|_| panic!("synthetic source bytes"));
     let snapshot = read_fixture(dir.path()).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(
-        snapshot.libraries[0].items[0].data.fields["title"],
-        "The Synthetic Atlas"
-    );
+    assert_eq!(snapshot.libraries[0].items[0].fields["title"], "The Synthetic Atlas");
     assert_eq!(snapshot.warnings, vec![ClosedWarning::NewerThanTested]);
     assert_eq!(
         std::fs::read(dir.path().join("zotero.sqlite")).unwrap_or_else(|_| panic!("synthetic source bytes")),
