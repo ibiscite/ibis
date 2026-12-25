@@ -262,6 +262,7 @@ fn two_pickers_saving_at_once_keep_the_citations_of_both_libraries() {
         item: record.id.clone(),
         work: ConfirmedWork::read(record),
         details: PickerDetails::default(),
+        page_proposed: false,
     };
     let directory = tempfile::tempdir().unwrap();
     let libraries = ["harbour.bib", "river.bib"].map(|name| LibrarySetting::Bibtex(name.into()));

@@ -318,30 +318,12 @@ fn edit(
     use ibis_engine::{FieldCite, request::ItemSelector};
     let mut style = action.get_one::<String>("style").cloned();
     let with_app = name == "insert" && action.get_flag("with-app");
-    let target = with_app.then(|| action.get_one::<PathBuf>("document")).flatten();
-    #[cfg(target_os = "macos")]
-    let mut word = desktop::Word::front(
-        target.map(PathBuf::as_path),
-        with_app
-            .then(|| action.get_one::<String>("window-title").map(String::as_str))
-            .flatten(),
-    );
     let command = match name {
         "insert" if with_app => {
             let mut text = String::new();
-            // The app starts this when the picker opens, and says what to cite
-            // on Return: Word is read in between.
-            #[cfg(target_os = "macos")]
-            let read = std::thread::scope(|scope| {
-                if let Ok(word) = &mut word {
-                    let ahead = std::thread::Builder::new().spawn_scoped(scope, || word.read_ahead());
-                    drop(ahead);
-                }
-                input.read_to_string(&mut text)
-            });
-            #[cfg(windows)]
-            let read = input.read_to_string(&mut text);
-            read.map_err(|_| EngineError::new(ErrorCode::Usage))?;
+            input
+                .read_to_string(&mut text)
+                .map_err(|_| EngineError::new(ErrorCode::Usage))?;
             let citation: ibis_core::contract::picker::PickerWordCitation =
                 serde_json::from_str(&text).map_err(|_| EngineError::new(ErrorCode::Usage))?;
             style = Some(citation.style);
@@ -405,6 +387,16 @@ fn edit(
             .fields(request, &mut |_, _| ())
             .map_err(|_| document::Problem::Engine)
     };
+    let target = with_app.then(|| action.get_one::<PathBuf>("document")).flatten();
+    #[cfg(target_os = "macos")]
+    let word = desktop::Word::front(
+        target.map(PathBuf::as_path),
+        if with_app {
+            action.get_one::<String>("window-title").map(String::as_str)
+        } else {
+            None
+        },
+    );
     #[cfg(windows)]
     let word = if target.is_none() {
         let handle = with_app

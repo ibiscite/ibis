@@ -92,7 +92,10 @@ For a running Zotero, enable Settings › Advanced › Allow other applications
 on this computer to communicate with Zotero to get current references.
 
 Papers you read lately in Zotero's reader come first
-among equally good matches, fading over a month. `ibis highlights` and the
+among equally good matches, fading over a month. Words you marked or
+commented in Zotero's reader find the paper too, below matches in its title
+or authors, and the citation gets the highlight's page when only one fits.
+`ibis highlights` and the
 AI apps' `highlights` tool list what you highlighted and noted in Zotero's
 reader, each passage with a citation at its page, loaded only when asked. An
 AI app gets them only after you turn that on for it in Settings.

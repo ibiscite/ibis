@@ -1,6 +1,7 @@
 import AppKit
 import Darwin
 import Foundation
+import Synchronization
 
 /// The app owns the pane server, which stops when its standard input closes.
 @MainActor
@@ -66,24 +67,55 @@ final class WordPane {
     }
 
     /// The picker passes the captured Word destination to the native helper.
-    /// One that already reads the document only waits for the citation.
     nonisolated static func insert(_ citation: PickerWordCitation, binary: URL, configuration: URL?,
                                    destination: AccessibilityWindow.WordDestination.Binding,
                                    until deadline: ContinuousClock.Instant) -> WordInsertion {
-        guard ContinuousClock.now < deadline, let input = try? JSONEncoder().encode(citation),
-              let running = destination.reader?.take() ?? WordReader.launch(binary, configuration, destination)
-        else { return .refused(reason: .failed) }
-        let (process, request, answer) = (running.process, running.request, running.answer)
-        let left = ContinuousClock.now.duration(to: deadline).components
-        let milliseconds = Int(left.seconds * 1000 + left.attoseconds / 1_000_000_000_000_000)
-        let stop = Self.stopAfterBudget(process, milliseconds: max(0, milliseconds))
-        try? request.fileHandleForWriting.write(contentsOf: input)
-        try? request.fileHandleForWriting.close()
-        let output = answer.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        stop.cancel()
+        guard ContinuousClock.now < deadline, let input = try? JSONEncoder().encode(citation) else { return .refused(reason: .failed) }
+        // Two helpers must never write in Word at once.
+        guard unfinished.withLock({ $0?.isRunning != true }) else { return .refused(reason: .changed) }
+        let process = Process()
+        let request = Pipe()
+        let answer = Pipe()
+        process.executableURL = binary
+        process.arguments = ["word", "insert", "--with-app"]
+            + (destination.path.map { ["--document", $0] } ?? [])
+            + (destination.title.map { ["--window-title", $0] } ?? [])
+        if let configuration {
+            var environment = ProcessInfo.processInfo.environment
+            environment["IBIS_CONFIG_DIR"] = configuration.path
+            process.environment = environment
+        }
+        process.standardInput = request
+        process.standardOutput = answer
+        process.standardError = FileHandle.nullDevice
+        guard fcntl(request.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1) == 0,
+              (try? process.run()) != nil else { return .refused(reason: .failed) }
+        // At the deadline Ibis stops waiting but lets the helper finish: ended in
+        // the middle, it would leave half a change and Track Changes off.
+        let finished = DispatchSemaphore(value: 0)
+        let said = Said()
+        DispatchQueue.global(qos: .userInitiated).async {
+            try? request.fileHandleForWriting.write(contentsOf: input)
+            try? request.fileHandleForWriting.close()
+            said.output = answer.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            finished.signal()
+        }
+        let left = ContinuousClock.now.duration(to: deadline) / .seconds(1)
+        guard finished.wait(timeout: .now() + max(0, left)) == .success else {
+            unfinished.withLock { $0 = process }
+            return .unconfirmed
+        }
         guard process.terminationReason == .exit else { return .unconfirmed }
-        return insertion(output)
+        return insertion(said.output)
+    }
+
+    /// The helper Ibis stopped waiting for, which can still be writing.
+    private nonisolated static let unfinished = Mutex<Process?>(nil)
+
+    /// Written before the semaphore says so, and read after.
+    private final class Said: @unchecked Sendable {
+        var output = Data()
     }
 
     /// What the helper answered. Without an answer Word may or may not have written it.
@@ -178,14 +210,6 @@ final class WordPane {
         }
     }
 
-    private nonisolated static func stopAfterBudget(_ process: Process, milliseconds: Int) -> DispatchWorkItem {
-        let stop = DispatchWorkItem {
-            if process.isRunning { Darwin.kill(process.processIdentifier, SIGKILL) }
-        }
-        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(milliseconds), execute: stop)
-        return stop
-    }
-
     /// Runs the bundled command off the main thread and answers on it.
     private func run(_ arguments: [String], answer: @escaping @MainActor (Outcome) -> Void) {
         guard let binary else { return }
@@ -200,9 +224,8 @@ final class WordPane {
             process.standardError = errors
             var result = Outcome(status: -1, output: Data(), errors: Data())
             if (try? process.run()) != nil {
-                let milliseconds = publicDeadlines["fields"] ?? PickerDeliveryReceiptMethod.deadlineMs
-                let stop = Self.stopAfterBudget(process, milliseconds: milliseconds)
-                defer { stop.cancel() }
+                // It ends by itself: each script it runs in Word has a limit. Ended
+                // from here, it would leave half a change and Track Changes off.
                 let written = output.fileHandleForReading.readDataToEndOfFile()
                 let said = errors.fileHandleForReading.readDataToEndOfFile()
                 process.waitUntilExit()
@@ -211,73 +234,5 @@ final class WordPane {
             let finished = result
             Task { @MainActor in answer(finished) }
         }
-    }
-}
-
-/// The helper that cites in Word, started when the picker opens so that it has
-/// read the document by Return. It writes only what it is sent then: without a
-/// citation it ends, and Word was only read.
-final class WordReader: @unchecked Sendable {
-    struct Running {
-        let process: Process
-        let request = Pipe()
-        let answer = Pipe()
-    }
-
-    private let queue = DispatchQueue(label: "com.ibiscite.word-reader", qos: .userInitiated)
-    private var running: Running?
-    private var ended = false
-
-    /// Starts only where macOS already lets Ibis control Word, so opening the
-    /// picker never asks.
-    func start(_ binary: URL, _ configuration: URL?, _ destination: AccessibilityWindow.WordDestination.Binding, word: pid_t) {
-        queue.async { [weak self] in
-            guard let self, !self.ended, self.running == nil, Self.mayControl(word) else { return }
-            self.running = Self.launch(binary, configuration, destination)
-        }
-    }
-
-    /// The waiting helper, once.
-    func take() -> Running? {
-        queue.sync {
-            ended = true
-            defer { running = nil }
-            return running?.process.isRunning == true ? running : nil
-        }
-    }
-
-    func stop() {
-        queue.async { [self] in
-            ended = true
-            running?.process.terminate()
-            running = nil
-        }
-    }
-
-    deinit { running?.process.terminate() }
-
-    static func launch(_ binary: URL, _ configuration: URL?, _ destination: AccessibilityWindow.WordDestination.Binding) -> Running? {
-        let running = Running(process: Process())
-        running.process.executableURL = binary
-        running.process.arguments = ["word", "insert", "--with-app"]
-            + (destination.path.map { ["--document", $0] } ?? [])
-            + (destination.title.map { ["--window-title", $0] } ?? [])
-        if let configuration {
-            var environment = ProcessInfo.processInfo.environment
-            environment["IBIS_CONFIG_DIR"] = configuration.path
-            running.process.environment = environment
-        }
-        running.process.standardInput = running.request
-        running.process.standardOutput = running.answer
-        running.process.standardError = FileHandle.nullDevice
-        guard fcntl(running.request.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1) == 0,
-              (try? running.process.run()) != nil else { return nil }
-        return running
-    }
-
-    private static func mayControl(_ word: pid_t) -> Bool {
-        let target = NSAppleEventDescriptor(processIdentifier: word)
-        guard let address = target.aeDesc else { return false }
-        return AEDeterminePermissionToAutomateTarget(address, typeWildCard, typeWildCard, false) == noErr
     }
 }

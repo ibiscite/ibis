@@ -716,11 +716,6 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    /// Reads the Word document while the person chooses, so Return waits less.
-    @MainActor func readAhead(_ destination: AccessibilityWindow.WordDestination) {
-        if insertWord == nil { destination.readAhead(binary, configuration) }
-    }
-
     /// A nonzero write receipt is reported to the daemon even when paste is
     /// refused. The shell holds the daemon's grant through copy and paste.
     ///
@@ -780,7 +775,8 @@ final class EngineClient: @unchecked Sendable {
                             insertion = front == app?.lowercased() ? insert(citation, self.lastOpening?.file) : .refused(reason: .notInFront)
                         } else if let destination = DispatchQueue.main.sync(execute: wordDestination) {
                             insertion = WordPane.insert(citation, binary: self.binary, configuration: self.configuration,
-                                                        destination: destination, until: deadline)
+                                                        destination: destination,
+                                                        until: deadline - .seconds(5)) // Left for the receipt.
                         } else {
                             insertion = .refused(reason: .notInFront)
                         }

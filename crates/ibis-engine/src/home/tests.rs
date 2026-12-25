@@ -317,6 +317,7 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
                         &serde_json::from_str(r#"{"title":"An Invented Lantern"}"#).unwrap(),
                     ),
                     details: Default::default(),
+                    page_proposed: false,
                 }],
                 ..Default::default()
             },

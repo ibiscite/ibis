@@ -322,18 +322,19 @@ fn a_running_zoteros_highlights_load_on_request_with_a_citation_at_their_page() 
         "annotationText":"Invented brass lantern.","annotationComment":"Key claim","annotationPageLabel":"12",
         "annotationColor":"#ffd400","annotationSortIndex":"00001|000100|00100"
     }));
-    // Search never asks Zotero for highlights.
+    // Ibis reads them all once in the background. Search never asks for them itself.
+    let asked = || {
+        let asked = server.requests.lock().unwrap();
+        let asked = asked.iter().filter(|line| line.contains("itemType=annotation"));
+        asked
+            .filter(|line| !line.contains("/users/0/items?"))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
     engine
         .dispatch(Method::Search, &json!({"query":"lantern"}), &cancel)
         .unwrap();
-    assert!(
-        !server
-            .requests
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|line| line.contains("itemType=annotation"))
-    );
+    assert!(asked().is_empty());
     let listed = engine
         .dispatch(
             Method::Highlights,
@@ -357,14 +358,7 @@ fn a_running_zoteros_highlights_load_on_request_with_a_citation_at_their_page() 
         "zotero://open-pdf/library/items/PDFA0001?annotation=ANNO0001"
     );
     // Only the linked page's attachment was asked; a link holds no highlights.
-    let asked: Vec<_> = server
-        .requests
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|line| line.contains("itemType=annotation"))
-        .cloned()
-        .collect();
+    let asked = asked();
     assert!(
         asked.len() == 1 && asked[0].contains("/items/PDFA0001/children?"),
         "{asked:?}"
@@ -629,6 +623,85 @@ mod picker {
             // The group has the same item key as the personal library.
             let opened = open_zotero(picker);
             assert!(await_highlight(picker, opened).suggestion.is_none());
+        });
+    }
+
+    #[test]
+    fn words_marked_in_zotero_find_the_paper_and_cite_their_page() {
+        const EXCERPT: &str = "An invented brass lantern guides the crossing.";
+        let shared = Shared::new();
+        // The first answer is cut short: the next opening asks again.
+        *shared.server.highlight.lock().unwrap() = Some(json!({"key":"ANNO0001", "itemType":"annotation"}));
+        let whole = Some(json!({
+            "key":"ANNO0001", "version":1, "itemType":"annotation", "annotationType":"highlight",
+            "parentItem":"PDFA0001", "annotationPageLabel":"xxiv", "annotationText":EXCERPT, "annotationComment":"Key claim",
+            "annotationSortIndex":"00049|000100|00100", "dateModified":"2026-01-02T03:04:00Z",
+        }));
+        shared.connect(|picker| {
+            let page = |state: &PickerState| {
+                let entry = state.citation.first()?;
+                Some(entry.details.locator.as_ref()?.value.clone())
+            };
+            assert!(picker.open(false).0);
+            let started = Instant::now();
+            let read = || {
+                shared
+                    .server
+                    .requests
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|line| line.contains("annotation"))
+            };
+            while !read() {
+                assert!(started.elapsed() < Duration::from_secs(5), "highlights were never read");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            *shared.server.highlight.lock().unwrap() = whole;
+            picker.act(PickerIntent::Dismiss);
+            assert!(picker.open(false).0);
+            // The highlights are read beside the picker.
+            while picker.search("brass crossing").is_empty() {
+                assert!(
+                    started.elapsed() < Duration::from_secs(5),
+                    "highlights never became searchable"
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let asked = || {
+                let asked = shared.server.requests.lock().unwrap();
+                asked.iter().filter(|line| line.contains("annotation")).count()
+            };
+            let before = asked();
+            let mut typed = |query: &str| picker.act(PickerIntent::Type { query: query.into() });
+            let found = typed("lantern claim");
+            let row = &found.screen.sections[0].rows[0];
+            assert_eq!(row.title, "Invented atlas");
+            // The marks keep a page's direction apart from the words around it.
+            assert_eq!(row.match_reasons, ["Highlight, p. \u{2068}xxiv\u{2069}"]);
+            assert_eq!(page(&found).as_deref(), Some("xxiv"));
+            assert!(found.screen.preview.as_ref().unwrap().text.contains("xxiv"));
+            assert_eq!(page(&typed("lantern claim, p. 40")).as_deref(), Some("40"));
+            // Found by its title, it has no page.
+            assert_eq!(page(&typed("invented atlas")), None);
+            assert_eq!(asked(), before, "typing asked Zotero");
+
+            let found = typed("lantern claim");
+            let press = PickerIntent::Type {
+                query: "lantern claim".into(),
+            };
+            assert!(picker.deliver(&found));
+            picker.act(press);
+            let added = picker.act(PickerIntent::Add);
+            assert_eq!(page(&added).as_deref(), Some("xxiv"));
+            picker.act(PickerIntent::Dismiss);
+            for file in std::fs::read_dir(shared.directory.path()).unwrap().flatten() {
+                if let Ok(text) = std::fs::read_to_string(file.path()) {
+                    assert!(!text.contains(EXCERPT), "{:?}", file.file_name());
+                }
+            }
+            let report = picker.call(ShellMethod::Diagnostics, json!({}));
+            assert!(!report.to_string().contains(EXCERPT));
         });
     }
 

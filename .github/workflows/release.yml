@@ -171,7 +171,8 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y libgtk-4-dev libadwaita-1-dev dpkg-dev fakeroot desktop-file-utils \
-            libgtk-3-bin dbus-daemon xvfb xauth openbox xdotool xclip x11-utils at-spi2-core python3-pyatspi imagemagick
+            libgtk-3-bin dbus-daemon xvfb xauth openbox xdotool xclip x11-utils at-spi2-core python3-pyatspi imagemagick \
+            poppler-utils
           chmod +x notices/tools/cargo-about
           echo "$PWD/notices/tools" >> "$GITHUB_PATH"
       - name: Build and check packages

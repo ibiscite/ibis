@@ -11,9 +11,6 @@ text, loses work or stops a person goes before every line here.
 
 ## 1. Make every later change smaller
 
-- **Split the picker's connection** (`crates/ibis-engine/src/picker/connection.rs`) into
-  opening, reading the library, acting, delivering, and what was cited before. Its tests
-  move along from `picker/tests.rs`. Only move code, while no other branch touches the file.
 - **Run every core test on Windows for each merge.** First all pass on a Windows
   computer, then in `ci.yml`.
 - **Write a change to a .bib down before it starts**, attached PDFs included, and let the
@@ -36,8 +33,6 @@ text, loses work or stops a person goes before every line here.
   adds it and goes back to the search, on all three.
 - **Draw PDF pages with the same part on all three.** Try a scan, a rotated page and a long
   PDF.
-- **Find words in Zotero highlights.** Return cites the highlight's page only when that is
-  certain.
 - **Suggest collections and tags while typing** on Windows and Linux too. The core already
   sends them.
 - **Say when a PDF was searched only in part**, and find words in scans
