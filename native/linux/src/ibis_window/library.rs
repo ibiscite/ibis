@@ -23,6 +23,8 @@ pub(super) struct Browser {
     pub chosen: RefCell<std::collections::BTreeSet<ItemRef>>,
     /// Select All is on its way. A newer click on the list wins over it.
     choosing_all: Cell<bool>,
+    select_after_read: RefCell<Option<HomeLibraryQuery>>,
+    page_after_read: RefCell<Option<gtk::Adjustment>>,
     updating: Cell<bool>,
     pub pane: Cell<Option<Pane>>,
     pub stale: Cell<bool>,
@@ -34,6 +36,7 @@ pub(super) struct Browser {
     pub waiting: Cell<bool>,
     pub reading: Cell<bool>,
     pub pending: RefCell<Vec<String>>,
+    pub saves: RefCell<std::collections::VecDeque<(adw::Dialog, gtk::Label, HomeLibraryChange)>>,
     pub saving: RefCell<Option<(adw::Dialog, gtk::Label)>>,
     updating_search: Cell<bool>,
 }
@@ -83,7 +86,6 @@ struct Widgets {
     cite: gtk::Button,
     more: gtk::MenuButton,
     cancel: gtk::Button,
-    pane: adw::ToolbarView,
     pane_title: adw::WindowTitle,
     pane_page: gtk::Box,
     /// The details now in the pane, so that reading them again changes nothing.
@@ -91,6 +93,20 @@ struct Widgets {
 }
 
 impl Browser {
+    pub(super) fn clear_requests(&self) {
+        self.select_after_read.take();
+        self.page_after_read.take();
+        self.choosing_all.set(false);
+    }
+
+    fn take_select_all(&self) -> bool {
+        self.select_after_read.take().is_some_and(|query| query == *self.query.borrow())
+    }
+
+    fn still_at_bottom(&self) -> bool {
+        self.page_after_read.take().is_some_and(|a| a.value() + a.page_size() >= a.upper())
+    }
+
     pub(super) fn share_ids(&self) -> Vec<ItemRef> {
         if !self.chosen.borrow().is_empty() {
             return self.ids();
@@ -148,6 +164,7 @@ impl Home {
         self.messages.borrow_mut()[index] = None;
         self.library.pane.set(None);
         self.library.chosen.borrow_mut().clear();
+        self.library.clear_requests();
         self.library.view.take();
         let mut query = self.library.query.borrow_mut();
         let list = query
@@ -215,9 +232,7 @@ impl Home {
     pub(super) fn save_from(self: &Rc<Self>, dialog: adw::Dialog, error: gtk::Label, change: HomeLibraryChange) {
         dialog.set_can_close(false);
         if self.busy.get() {
-            self.next.replace(Some(Box::new(move |home| {
-                home.save_from(dialog.clone(), error.clone(), change.clone())
-            })));
+            self.library.saves.borrow_mut().push_back((dialog, error, change));
             return;
         }
         self.library.saving.replace(Some((dialog, error)));
@@ -226,6 +241,18 @@ impl Home {
 
     pub(super) fn read_library(self: &Rc<Self>) {
         self.load_library(false, false, false)
+    }
+
+    pub(super) fn resume_list(self: &Rc<Self>) {
+        if self.section.get() != HomeSection::Library {
+            self.library.clear_requests();
+        } else if self.library.take_select_all() {
+            self.load_library(false, true, false);
+        } else if self.library.stale.get() || self.overview_stale.get() {
+            self.read_library();
+        } else if self.library.still_at_bottom() {
+            self.more_rows();
+        }
     }
 
     /// The next page, as the end of the list is on screen. Not when the list itself is to be read again.
@@ -261,12 +288,9 @@ impl Home {
         // The window's first answer asks for the library itself.
         if self.model.borrow().is_none() || self.busy.replace(true) {
             if all {
-                self.next
-                    .replace(Some(Box::new(|home| home.load_library(false, true, false))));
+                self.library.select_after_read.replace(Some(self.library.query.borrow().clone()));
             } else if !more {
                 self.library.stale.set(true);
-            } else if self.next.borrow().is_none() {
-                self.next.replace(Some(Box::new(Self::more_rows)));
             }
             return;
         }
@@ -295,11 +319,15 @@ impl Home {
         let home = self.clone();
         let source = self.library_file.borrow().clone();
         let asked = source.clone();
+        let generation = self.generation.get();
         let check = again
             || self.overview_stale.replace(false)
             || self.overview.borrow().is_none()
             || (!more && !all && self.library.view.borrow().as_ref().is_some_and(|v| v.query == query));
         glib::spawn_future_local(async move {
+            if generation != home.generation.get() {
+                return;
+            }
             let result = home
                 .call(move |stream| {
                     let overview = check.then(|| stream.home_overview(source, again)).transpose()?;
@@ -319,6 +347,9 @@ impl Home {
                     Ok((Some(view), overview, additions))
                 })
                 .await;
+            if generation != home.generation.get() {
+                return;
+            }
             home.library.reading.set(false);
             let destination = HomeSection::Library;
             if let Ok((_, Some(overview), _)) = &result
@@ -439,6 +470,7 @@ impl Home {
                 && !h.library.updating.get()
                 && let Some(view) = h.library.view.borrow().as_ref()
             {
+                h.library.select_after_read.take();
                 h.library.choosing_all.set(false);
                 let mut chosen = h.library.chosen.borrow_mut();
                 for i in start..start + n {
@@ -481,11 +513,15 @@ impl Home {
             .hscrollbar_policy(gtk::PolicyType::Never)
             .build();
         let weak = Rc::downgrade(self);
-        scroller.connect_edge_reached(move |_, edge| {
+        scroller.connect_edge_reached(move |scroller, edge| {
             if edge == gtk::PositionType::Bottom
                 && let Some(h) = weak.upgrade()
             {
-                h.more_rows();
+                if h.busy.get() {
+                    h.library.page_after_read.replace(Some(scroller.vadjustment()));
+                } else {
+                    h.more_rows();
+                }
             }
         });
         let empty = adw::StatusPage::builder()
@@ -616,7 +652,6 @@ impl Home {
             cite,
             more,
             cancel,
-            pane,
             pane_title,
             pane_page,
             drawn: RefCell::default(),
@@ -783,7 +818,9 @@ impl Home {
             if key == gdk::Key::Escape
                 && modifiers.is_empty()
                 && let Some(home) = weak.upgrade()
-                && (home.library.choosing_all.get() || !home.library.chosen.borrow().is_empty())
+                && (home.library.choosing_all.get()
+                    || home.library.select_after_read.borrow().is_some()
+                    || !home.library.chosen.borrow().is_empty())
             {
                 home.choose_nothing();
                 return glib::Propagation::Stop;
@@ -809,6 +846,7 @@ impl Home {
     }
 
     fn choose_nothing(self: &Rc<Self>) {
+        self.library.select_after_read.take();
         self.library.choosing_all.set(false);
         self.library.chosen.borrow_mut().clear();
         if let Some(w) = self.library.widgets.get() {
@@ -1035,7 +1073,13 @@ impl Home {
         let w = self.library.widgets.get_or_init(|| self.library_widgets());
         let overview = self.overview.borrow();
         let message = self.messages.borrow()[slot(HomeSection::Library)].clone();
-        let shown = message.or_else(|| overview.as_ref()?.problem.clone());
+        // An empty page says the problem itself.
+        let said = |text: &String| {
+            let view = self.library.view.borrow();
+            view.as_ref()
+                .is_some_and(|view| view.rows.is_empty() && view.matches == *text)
+        };
+        let shown = message.or_else(|| overview.as_ref()?.problem.clone().filter(|text| !said(text)));
         if let Some(text) = &shown {
             w.banner.set_title(text);
         }
@@ -1418,7 +1462,7 @@ impl Home {
         let (state, model) = (self.library.view.borrow(), self.model.borrow());
         let (Some(view), Some(model), Some(pane)) = (state.as_ref(), model.as_ref(), pane) else {
             // Opened again, it never shows the reference from last time first.
-            w.pane.set_sensitive(false);
+            w.pane_page.set_sensitive(false);
             w.drawn.take();
             return;
         };
@@ -1436,12 +1480,12 @@ impl Home {
             (Pane::Details, Some(row)) => serde_json::to_string(row).ok(),
             // The last reference's details stay until the next one's are here.
             (Pane::Details, None) if self.busy.get() && w.drawn.borrow().is_some() => {
-                w.pane.set_sensitive(false);
+                w.pane_page.set_sensitive(false);
                 return;
             }
             _ => None,
         };
-        w.pane.set_sensitive(true);
+        w.pane_page.set_sensitive(true);
         if drawn.is_some() && *w.drawn.borrow() == drawn {
             return;
         }
@@ -1683,6 +1727,7 @@ impl Home {
             if *query == original {
                 return;
             }
+            self.library.clear_requests();
             query.offset = 0;
             query.selected = None;
             self.library.chosen.borrow_mut().clear();
@@ -1834,4 +1879,32 @@ pub(crate) fn reference_rows(wrap: bool) -> gtk::SignalListItemFactory {
         }
     });
     factory
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn select_all_only_follows_the_same_query() {
+        let library = Browser::default();
+        library.select_after_read.replace(Some(library.query.borrow().clone()));
+        assert!(library.take_select_all());
+        library.select_after_read.replace(Some(library.query.borrow().clone()));
+        library.query.borrow_mut().query = "DNA".into();
+        assert!(!library.take_select_all());
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn paging_stops_if_the_reader_scrolled_back() {
+        let library = Browser::default();
+        let scroll = gtk::Adjustment::new(90.0, 0.0, 100.0, 1.0, 10.0, 10.0);
+        library.page_after_read.replace(Some(scroll.clone()));
+        assert!(library.still_at_bottom());
+        assert!(!library.still_at_bottom());
+        library.page_after_read.replace(Some(scroll.clone()));
+        scroll.set_value(50.0);
+        assert!(!library.still_at_bottom());
+    }
 }

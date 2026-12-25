@@ -447,7 +447,8 @@ final class HomeWindowTests: XCTestCase {
         try await eventually { store.libraryFilters.query == "fen" && editor.undoManager?.canUndo == true }
         let undo = try keyEvent("z", key: UInt16(kVK_ANSI_Z), flags: .command, to: window)
         XCTAssertFalse(window.performKeyEquivalent(with: undo))
-        XCTAssertTrue(NSApp.sendAction(Selector(("undo:")), to: nil, from: nil))
+        // From the field up, as the Edit menu does. NSApp finds no field while another app is in front.
+        XCTAssertTrue(editor.tryToPerform(Selector(("undo:")), with: nil))
         XCTAssertEqual(editor.string, "")
         editor.insertText("fen", replacementRange: editor.selectedRange())
         let escape = try keyEvent("\u{1b}", key: UInt16(kVK_Escape), flags: [], to: window)

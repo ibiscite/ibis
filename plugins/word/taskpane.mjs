@@ -697,6 +697,8 @@ export function mountPane(page, office, word, host, platform) {
       },
       // The highlight Return cites only when the rows on screen answer what is typed.
       seen: () => (state && state.query === (input.value ?? "") ? state.highlight : null),
+      // Everything typed or pressed so far is answered and shown.
+      settle: () => session.open(),
     };
   }
 
@@ -1010,7 +1012,7 @@ export function mountPane(page, office, word, host, platform) {
     shown: showCitation,
     card: { show: lead.show, end: lead.end, button: citeSuggestion },
   });
-  const addHighlighted = () => stageReference(library, chosenDetails(), clearDetails);
+  const addHighlighted = (clicked) => stageReference(library, chosenDetails(), clearDetails, clicked, words.alreadyAdded);
   function addToCitation() {
     void perform(addButton, () => {
       const card = lead.take();
@@ -1040,7 +1042,9 @@ export function mountPane(page, office, word, host, platform) {
   // says the write ended. Text before it, such as a quotation, goes in first.
   async function insertCitation(before, clicked = null) {
     if (chosenDetails()) {
-      await addHighlighted();
+      // Return ahead of the answer: the rows come up to choose from, as for any guess nobody saw.
+      if (!clicked && !library.seen()) return void await library.settle();
+      if (!await addHighlighted(clicked)) return;
       // The clicked row is in the citation now, with its details.
       clicked = null;
     }

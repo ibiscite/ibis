@@ -671,25 +671,9 @@ public sealed partial class PickerWindow
     /// <summary>The library file in the app that opens it, or Zotero for a Zotero library, as the Mac opens them.</summary>
     private async void OpenSource(string? file)
     {
-        if (file is not null)
-        {
-            HidePopup(returnFocus: false);
-            try
-            {
-                var target = await Windows.Storage.StorageFile.GetFileFromPathAsync(file);
-                if (await Launcher.LaunchFileAsync(target))
-                    return;
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
-            {
-            }
-            notificationArea?.Notify(SettingsDeclaration.Text("requestFailed"));
-            return;
-        }
         HidePopup(returnFocus: false);
-        // Zotero registers its own scheme on Windows; selecting the library brings its window forward.
-        if (!await Launcher.LaunchUriAsync(new Uri("zotero://select/library")))
-            notificationArea?.Notify(SettingsDeclaration.Text("requestFailed"));
+        if (!await LaunchAsync(file ?? "zotero://select/library"))
+            ReportRequestFailure();
     }
 
     private bool RemoveLastReference(KeyRoutedEventArgs args)
@@ -853,7 +837,7 @@ public sealed partial class PickerWindow
             if (LibraryFilePicker.Pick(this, ["zip"], null, save: true, button: label) is { } file)
                 SubmitAct(new PickerIntentAssistantOutput(PickerOutputDecision.Review, output.Id, file));
         }
-        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+        catch (Exception error) when (IsShellError(error))
         {
             SetStatus(SettingsDeclaration.Text("requestFailed"));
         }
@@ -903,8 +887,7 @@ public sealed partial class PickerWindow
                 return true;
             return await Launcher.LaunchFileAsync(await Windows.Storage.StorageFile.GetFileFromPathAsync(target.LocalPath));
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException
-            or System.Runtime.InteropServices.COMException)
+        catch (Exception error) when (IsShellError(error) || error is UriFormatException)
         {
             return false;
         }

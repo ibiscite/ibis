@@ -50,6 +50,7 @@ public sealed partial class SettingsWindow : Window
             if (args.WindowActivationState != WindowActivationState.Deactivated)
                 FocusLayoutWhenNothingIs();
         };
+        AppWindow.Closing += (_, args) => args.Cancel = !Rows.CanClose();
         Closed += (_, _) => Rows.Close();
     }
 
@@ -459,7 +460,7 @@ public sealed partial class SettingsWindow : Window
             args.Handled = true;
             if (Navigation.DisplayMode != NavigationViewDisplayMode.Expanded && Navigation.IsPaneOpen)
                 Navigation.IsPaneOpen = false;
-            else
+            else if (Rows.CanClose())
                 Close();
         }
     }

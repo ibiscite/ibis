@@ -430,7 +430,11 @@ public sealed partial class PreviewWindow : Window
         if (recovery is not null)
         {
             action = new Button { Content = recovery.Label };
-            action.Click += async (_, _) => await PickerWindow.LaunchAsync(recovery.Uri);
+            action.Click += async (_, _) =>
+            {
+                if (!await PickerWindow.LaunchAsync(recovery.Uri))
+                    SetNotice(Word("requestFailed"));
+            };
         }
         Button? again = null;
         if (retry)

@@ -261,7 +261,7 @@ impl Home {
             };
             glib::spawn_future_local(async move {
                 if !matches!(
-                    gio::spawn_blocking(move || save_pack(&source, &destination)).await,
+                    gio::spawn_blocking(move || save_pack(&source, &destination, folder)).await,
                     Ok(Ok(()))
                 ) {
                     pack_error(&error);
@@ -313,13 +313,13 @@ fn dismissed(error: &glib::Error) -> bool {
     error.matches(gtk::DialogError::Dismissed) || error.matches(gio::IOErrorEnum::Cancelled)
 }
 
-/// Over a file only: the file dialog has asked whether to replace it.
-fn save_pack(source: &gio::File, destination: &gio::File) -> Result<(), glib::Error> {
-    let cancel = gio::Cancellable::NONE;
-    if source.query_file_type(gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS, cancel) == gio::FileType::Directory {
-        return copy_pack(source, destination);
+/// Only Save File asks permission to replace. A folder picker only chooses a parent.
+fn save_pack(source: &gio::File, destination: &gio::File, folder: bool) -> Result<(), glib::Error> {
+    if folder {
+        copy_pack(source, destination)
+    } else {
+        source.copy(destination, gio::FileCopyFlags::OVERWRITE, gio::Cancellable::NONE, None)
     }
-    source.copy(destination, gio::FileCopyFlags::OVERWRITE, cancel, None)
 }
 
 fn copy_pack(source: &gio::File, destination: &gio::File) -> Result<(), glib::Error> {
@@ -349,9 +349,9 @@ mod tests {
         let saved = folder.join("saved");
         let source = gio::File::for_path(&staged);
         let destination = gio::File::for_path(&saved);
-        save_pack(&source, &destination).unwrap();
+        save_pack(&source, &destination, true).unwrap();
         std::fs::write(staged.join("reading-list.txt"), b"New pack").unwrap();
-        assert!(save_pack(&source, &destination).is_err());
+        assert!(save_pack(&source, &destination, true).is_err());
         assert_eq!(
             std::fs::read(saved.join("reading-list.txt")).unwrap(),
             b"Invented reference"
@@ -360,11 +360,13 @@ mod tests {
         // A single file replaces the one the person agreed to replace.
         let list = folder.join("list.txt");
         std::fs::write(&list, b"Old list").unwrap();
-        save_pack(
-            &gio::File::for_path(staged.join("reading-list.txt")),
-            &gio::File::for_path(&list),
-        )
-        .unwrap();
+        let file = gio::File::for_path(staged.join("reading-list.txt"));
+        let target = gio::File::for_path(&list);
+        // The staged folder could have become a file while the chooser was open.
+        assert!(save_pack(&file, &target, true).is_err());
+        assert_eq!(std::fs::read(&list).unwrap(), b"Old list");
+        assert!(save_pack(&file, &destination, false).is_err());
+        save_pack(&file, &target, false).unwrap();
         assert_eq!(std::fs::read(&list).unwrap(), b"New pack");
         std::fs::remove_dir_all(folder).unwrap();
     }

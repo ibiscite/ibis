@@ -14,6 +14,7 @@ public sealed partial class PickerWindow
 
     private void ConfigureRows()
     {
+        Results.Choose = ChooseResult;
         TrackFlyout(rowMenu);
         CitationPreviewButton.CanDrag = true;
         CitationPreviewButton.DragStarting += (_, args) => StartCitationDrag(args, null);
@@ -99,8 +100,7 @@ public sealed partial class PickerWindow
             args.Handled = true;
             if (container.Content is not PickerResult { Toggles: true } result || !Search.IsEnabled)
                 return;
-            // Let ResultSelected highlight the pointer's row before reading its menu.
-            Results.SelectedItem = result;
+            ChooseResult(result);
             ShowTargetRowMenu(result.Row.Id);
         };
     }

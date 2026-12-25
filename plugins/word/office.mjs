@@ -991,7 +991,9 @@ export function textDocument(office, { rows = false, nowhere, unsaved, around = 
   async function type(text, beginWrite = () => {}) {
     const at = await around();
     beginWrite();
-    await put(`${at.keep}${spaceAfter(at.before) ? " " : ""}${text}`, office.CoercionType.Text);
+    const joined = `${at.keep}${spaceAfter(at.before) ? " " : ""}${text}`;
+    // As text, Excel would split one cell at its line breaks and tabs.
+    await (at.single ? put([[joined]], office.CoercionType.Matrix) : put(joined, office.CoercionType.Text));
     await at.settle?.(text);
   }
   return {
