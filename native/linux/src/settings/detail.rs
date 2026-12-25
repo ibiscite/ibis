@@ -54,6 +54,8 @@ pub(super) struct Content {
     status: glib::WeakRef<gtk::Label>,
     revision: Cell<u64>,
     busy: Cell<bool>,
+    /// Zotero asks the person in its own window, so its answer is read once they are back here.
+    asked: Cell<bool>,
 }
 
 impl Content {
@@ -83,7 +85,19 @@ impl Content {
             status: status.downgrade(),
             revision: Cell::new(0),
             busy: Cell::new(false),
+            asked: Cell::new(false),
         });
+        if let Some(window) = content.host.window.upgrade() {
+            let asking = Rc::downgrade(&content);
+            window.connect_is_active_notify(move |window| {
+                if window.is_active()
+                    && let Some(content) = asking.upgrade()
+                    && content.asked.get()
+                {
+                    content.read(None);
+                }
+            });
+        }
         let changed = content.clone();
         search.connect_search_changed(move |_| changed.read(None));
         container.connect_map(move |_| content.read(None));
@@ -384,9 +398,12 @@ impl Content {
             Effect::Change {
                 request,
                 return_to_parent,
-            } => self.write(return_to_parent, true, move |stream| {
-                stream.request_settings_change(&request).map(|result| result.notice)
-            }),
+            } => {
+                self.asked.set(matches!(request, Change::AskZotero {}));
+                self.write(return_to_parent, true, move |stream| {
+                    stream.request_settings_change(&request).map(|result| result.notice)
+                });
+            }
         }
     }
 
