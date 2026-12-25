@@ -3449,14 +3449,120 @@ fn queued_toggles_read_the_current_state_when_applied() {
 }
 
 #[test]
+fn copy_entry_keeps_the_numbered_style_shown_in_the_picker() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "nature");
+    for intent in [
+        json!({"intent":"type","query":"vale2024"}),
+        json!({"intent":"use-format","id":"ieee"}),
+    ] {
+        let state = act(&mut picker, &engine, intent);
+        let preview = state.screen.preview.unwrap();
+        let copied = picker
+            .act(
+                &engine,
+                PickerIntent::RowAction {
+                    item: state.highlight.unwrap(),
+                    action: PickerRowAction::CopyEntry,
+                },
+            )
+            .unwrap();
+        let Some(PickerEffect::CopyCitation { content }) = copied.effect else {
+            panic!("no entry copied");
+        };
+        assert_eq!(content.text, preview.text);
+        assert_eq!(content.html, preview.html);
+        assert_eq!(content.rtf, preview.rtf);
+    }
+}
+
+#[test]
+fn copy_entry_distinguishes_chicago_notes_with_and_without_a_bibliography() {
+    let (_dir, engine) = two_books();
+    for style in ["chicago-notes", "chicago-notes-bibliography"] {
+        let mut picker = session(&engine, style);
+        let state = act(&mut picker, &engine, json!({"intent":"type","query":"vale2024"}));
+        let entry = state.screen.preview.unwrap().entry;
+        let copied = picker
+            .act(
+                &engine,
+                PickerIntent::RowAction {
+                    item: state.highlight.unwrap(),
+                    action: PickerRowAction::CopyEntry,
+                },
+            )
+            .unwrap();
+        if style == "chicago-notes" {
+            assert!(entry.is_none());
+            assert!(copied.effect.is_none());
+            assert!(copied.screen.notice.is_some());
+        } else {
+            let Some(PickerEffect::CopyCitation { content }) = copied.effect else {
+                panic!("no entry copied");
+            };
+            assert_eq!(content.text, entry.unwrap().text);
+        }
+    }
+}
+
+#[test]
+fn return_bibliography_keeps_the_apps_numbered_style_for_both_references() {
+    let (dir, engine) = two_books();
+    let word = AppId {
+        system: System::Macos,
+        id: "com.microsoft.Word".into(),
+    };
+    let mut saved = settings::Settings::default();
+    saved.remember_app_output(&word, "nature".into());
+    let scope = format_scope::for_destination(&saved, Some(&word), None);
+    assert_eq!(scope.from, FormatFrom::App);
+    let mut picker = PickerSession::default();
+    picker.open(&engine, ready_library(), scope, Vec::new(), Language::English, None);
+    let state = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"type","query":"fen2023, vale2024"}),
+    );
+    let preview = state.screen.preview.unwrap();
+    assert!(preview.text.contains("Fen") && preview.text.contains("Vale"));
+    deliver(
+        &engine,
+        &dir.path().join("settings.json"),
+        PickerDeliverRequest {
+            ticket: preview.ticket,
+            content_hash: preview.content_hash,
+            intent: DeliveryIntent::ReturnBibliography {
+                shown: DeliveryAction::Copy,
+                shown_reason: None,
+            },
+            refusal: None,
+            delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
+        },
+        Context {
+            bibliography: picker.bibliography(),
+            ..Context::default()
+        },
+        |_| true,
+        |grant| {
+            assert_eq!(grant.text, preview.text);
+            assert_eq!(grant.html, preview.html);
+            assert_eq!(grant.rtf, preview.rtf);
+            assert!(grant.word.is_none());
+            Ok(DeliveryAck::Written)
+        },
+    )
+    .unwrap();
+}
+
+#[test]
 fn bibliography_delivery_palette_requires_a_supported_shell_and_preview_entry() {
     let (_dir, engine) = two_books();
-    for (format, has_entry) in [("apa", true), ("pandoc", false)] {
+    for (format, has_entry) in [("apa", true), ("nature", true), ("pandoc", false)] {
         let mut picker = session(&engine, format);
         let selected = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
         assert_eq!(
             selected.screen.preview.as_ref().unwrap().entry.is_some(),
-            has_entry,
+            has_entry && format != "nature",
             "{format}"
         );
         let enabled = |state: &PickerState| {
@@ -3483,7 +3589,7 @@ fn bibliography_delivery_palette_requires_a_supported_shell_and_preview_entry() 
                 run.deliver.unwrap().intent,
                 DeliveryIntent::ReturnBibliography { .. }
             ));
-            assert!(run.screen.preview.unwrap().entry.is_some());
+            assert_eq!(run.screen.preview.unwrap().entry.is_some(), format != "nature");
         }
     }
 }
@@ -3943,6 +4049,18 @@ fn reference_actions_copy_each_export_format_and_open_the_doi() {
         run(PickerRowAction::OpenLink),
         "https://doi.org/10.5555/invented.1%3F%23"
     );
+    let no_entry = picker
+        .act(
+            &engine,
+            PickerIntent::RowAction {
+                item: menu.items[0].clone(),
+                action: PickerRowAction::CopyEntry,
+            },
+        )
+        .unwrap();
+    assert!(no_entry.effect.is_none());
+    assert!(no_entry.screen.notice.is_some());
+    act(&mut picker, &engine, json!({"intent":"use-format","id":"nature"}));
     // The reference keeps its italics, unless settings ask for plain text.
     for plain in [false, true] {
         picker.set_choices(

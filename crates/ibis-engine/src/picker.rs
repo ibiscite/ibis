@@ -1456,17 +1456,25 @@ fn preview(
     let clipboard = prepared
         .as_ref()
         .and_then(|citation| citation.result().copy_content(entries.len()));
-    let bibliography = bibliography(
-        engine,
-        rendered,
-        entries.iter().map(|entry| &entry.row),
-        format,
-        keep_order,
-        output_locale.as_deref(),
-        language,
-        lookup,
-    )
-    .filter(|entry| entry.content.text != result.text);
+    // Numbered styles already rendered the entries as the primary output.
+    // Keep them for delivery without drawing the same preview twice.
+    let bibliography = if let Some(citation) = prepared.as_ref()
+        && citation.result().notices.contains(&Notice::ReferenceEntry)
+    {
+        Bibliography::from_result(citation.result(), entries.len(), language)
+    } else {
+        bibliography(
+            engine,
+            rendered,
+            entries.iter().map(|entry| &entry.row),
+            format,
+            keep_order,
+            output_locale.as_deref(),
+            language,
+            lookup,
+        )
+    };
+    let entry = bibliography.as_ref().filter(|entry| entry.content.text != result.text);
     Ok(RenderedPreview {
         shown: PickerPreviewResult {
             ticket: result.ticket,
@@ -1475,7 +1483,7 @@ fn preview(
             html: clipboard.and_then(|content| content.html).map(str::to_owned),
             rtf: clipboard.and_then(|content| content.rtf).map(str::to_owned),
             display: result.display,
-            entry: bibliography.as_ref().map(|entry| entry.content.clone()),
+            entry: entry.map(|entry| entry.content.clone()),
             warnings: result
                 .warnings
                 .into_iter()
@@ -1533,7 +1541,7 @@ fn render_bibliography<'a>(
     lookup: Option<&Arc<Snapshot>>,
 ) -> Option<Bibliography> {
     let output = outputs::find(format)?;
-    if !matches!(output.output, OutputSpec::Csl { .. }) || output.entries {
+    if !matches!(output.output, OutputSpec::Csl { .. }) {
         return None;
     }
     let defaults = PickerDetails::default();
@@ -1542,22 +1550,27 @@ fn render_bibliography<'a>(
     draft.output_locale = output_locale.map(str::to_owned);
     let count = draft.items.len();
     let request = crate::citations::draft_request(draft).ok()?;
-    let result = engine
+    let prepared = engine
         .prepare_picker_citation(&request, lookup, &Cancellation::default())
-        .ok()?
-        .into_result();
-    result.copy_content(count)?;
-    Some(Bibliography {
-        content: PickerPeekText {
-            label: crate::catalogue::say(language, "picker-peek-entry", &[]),
-            text: result.text,
-            display: result.display,
-            html: None,
-            rtf: None,
-        },
-        html: result.html,
-        rtf: result.rtf,
-    })
+        .ok()?;
+    Bibliography::from_result(prepared.result(), count, language)
+}
+
+impl Bibliography {
+    fn from_result(result: &CitationResult, count: usize, language: Language) -> Option<Self> {
+        let content = result.copy_content(count)?;
+        Some(Self {
+            content: PickerPeekText {
+                label: crate::catalogue::say(language, "picker-peek-entry", &[]),
+                text: content.text.to_owned(),
+                display: result.display.clone(),
+                html: None,
+                rtf: None,
+            },
+            html: content.html.map(str::to_owned),
+            rtf: content.rtf.map(str::to_owned),
+        })
+    }
 }
 
 pub fn forms(engine: &Engine, request: PickerFormsRequest, cancel: Cancellation) -> Result<FormDetails, SessionError> {

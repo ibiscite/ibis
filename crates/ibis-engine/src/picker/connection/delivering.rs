@@ -276,7 +276,7 @@ impl<'a> Connection<'a> {
                             .bibliography()
                             .filter(|entry| {
                                 let text = &entry.content.text;
-                                !text.is_empty() && text.len() <= 64 * 1024 && text != &citation.text
+                                !text.is_empty() && text.len() <= 64 * 1024
                             })
                             .map(|entry| SystemCitation {
                                 text: entry.content.text.clone(),
