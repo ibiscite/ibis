@@ -1103,6 +1103,18 @@ impl ResolvedOutput {
         forms(&self.style)
     }
 
+    pub fn writes_notes(&self) -> bool {
+        self.style.traits.note
+    }
+
+    pub fn raises_numbers(&self) -> bool {
+        self.style.traits.raised
+    }
+
+    pub fn hangs_entries(&self) -> bool {
+        self.style.traits.hanging_indent
+    }
+
     pub fn writes_entries(&self) -> bool {
         self.style.traits.numeric
     }

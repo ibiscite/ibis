@@ -5138,3 +5138,23 @@ fn a_bare_record_id_is_not_a_citation_key() {
     .unwrap();
     assert_eq!(found.sections[0].rows[0].citation_key, None);
 }
+
+#[test]
+fn unavailable_style_stays_visible_and_cannot_be_copied() {
+    let (_dir, engine) = two_books();
+    for id in ["custom-0123456789abcdef0123456789abcdef", "future-style"] {
+        let mut saved = crate::settings::Settings::default();
+        saved.portable.output = Some(id.into());
+        let scope = super::format_scope::for_destination(&saved, None, None);
+        assert_eq!(scope.format.as_deref(), Some(id));
+        let mut picker = PickerSession::default();
+        picker.open(&engine, ready_library(), scope, Vec::new(), Language::English, None);
+        let state = typed(&mut picker, &engine, "vale");
+        assert!(
+            state.screen.format_name.contains("Settings"),
+            "{}",
+            state.screen.format_name
+        );
+        assert!(state.screen.preview.is_none());
+    }
+}

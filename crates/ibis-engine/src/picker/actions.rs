@@ -81,8 +81,12 @@ impl ScreenInput<'_> {
         };
         let format_name = self
             .format
-            .and_then(outputs::find)
-            .map(|format| super::output_name(&format, lang))
+            .map(|id| {
+                outputs::find(id).map_or_else(
+                    || crate::catalogue::say(lang, "picker-missing-style", &[("style", id)]),
+                    |format| super::output_name(&format, lang),
+                )
+            })
             .unwrap_or_else(|| w("citations-unlisted"));
         let format_accessibility_label =
             crate::catalogue::say(lang, "picker-native-format-value", &[("format", &format_name)]);

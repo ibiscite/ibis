@@ -453,7 +453,7 @@ macro_rules! portable {
             #[serde(skip_serializing_if = "Option::is_none")]
             pub library: Option<LibrarySetting>,
             /// The default output: an id from the engine's `outputs` list, written
-            /// once chosen. An id this Ibis does not list means the engine's default;
+            /// once chosen. An unavailable style stays selected until replaced;
             /// anything but text reads as no choice, so the rest of the file is kept.
             #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "text_or_none")]
             pub output: Option<String>,

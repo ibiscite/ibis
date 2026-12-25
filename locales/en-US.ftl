@@ -37,7 +37,7 @@ error-cancelled = The request was canceled.
 
 ## Why, when the code alone cannot say.
 
-reason-unknown-style = No style has that name.
+reason-unknown-style = This style is unavailable. Add the .csl file in Settings → Citing or choose another style.
     .cli = List the styles with: ibis styles
     .agent = The styles tool lists them.
 reason-unknown-output = No output has that id.
@@ -1683,7 +1683,7 @@ picker-word-refused =
         [another-work] Not inserted. { word-pane-refusal-another-work }
         [citation] Not inserted. The document’s citation style can’t format this citation.
         [locator] Not inserted. The document’s citation style can’t show the page or section you entered.
-        [style] Not inserted. Ibis can’t use this document’s citation style. Choose another style for the document.
+        [style] Not inserted. Add the document’s .csl file in Settings → Citing or choose another citation style.
         [too-large] Not inserted. { word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
@@ -2878,6 +2878,7 @@ picker-suggestion-zotero-selection =
         [one] 1 reference selected in Zotero
        *[other] { $count } references selected in Zotero
     }
+picker-missing-style = Style unavailable ({ $style }). Add the .csl file in Settings → Citing or choose another style.
 picker-native-format-value = Format, { $format }
 picker-native-search-hint = Search by anything in your library.
 picker-type-for-actions = Type > for commands
@@ -3811,7 +3812,7 @@ word-pane-action-unknown-command = Unknown command: { $command }
 word-pane-action-unknown-field = No such field: { $id }
 word-pane-action-document-switched = Another document came to the front, so Ibis stopped making changes.
 word-pane-refusal-no-style = Choose a citation style for this document.
-word-pane-refusal-unknown-style = Ibis doesn’t recognize this citation style.
+word-pane-refusal-unknown-style = This citation style is unavailable. Add the .csl file in Settings → Citing or choose another style.
 word-pane-refusal-unreadable-prefs = Ibis couldn’t read the citation preferences in this document.
 word-pane-refusal-unreadable-field = Ibis couldn’t read a citation. Check for a missing reference and try Swap.
 word-pane-refusal-second-bibliography = This document already has a bibliography. Refresh it to update the entries.

@@ -776,7 +776,7 @@ impl PickerSession {
         held: Option<String>,
     ) {
         self.missing = missing;
-        self.held = held.filter(|id| outputs::find(id).is_some_and(|output| !output.zotero_items));
+        self.held = held.filter(|id| !outputs::or_default(Some(id)).zotero_items);
         self.added.clear();
         for (row, details, proposed) in added {
             if proposed {
@@ -1435,9 +1435,9 @@ impl PickerSession {
                 if self.asked_from_outside() {
                     return Err(ErrorCode::Usage.into());
                 }
-                let known = id
-                    .as_ref()
-                    .is_none_or(|id| outputs::find(id).is_some_and(|output| !output.zotero_items));
+                let known = id.as_ref().is_none_or(|id| {
+                    outputs::find(id).map_or_else(|| self.word_pane() && !id.is_empty(), |output| !output.zotero_items)
+                });
                 if !known {
                     return Err(ErrorCode::BadInput.into());
                 }
@@ -2274,7 +2274,7 @@ impl PickerSession {
         }
         let entries = self.pending();
         let note = matches!(&output.output, OutputSpec::Csl { style }
-            if ibis_csl::Formatter::style_writes_notes(style).unwrap_or(false));
+            if crate::settings::custom_styles::resolve(style, None).map(|style| style.writes_notes()).unwrap_or(false));
         let show = |text, display| PickerPeekText {
             label: crate::catalogue::say(
                 self.language,
@@ -2393,6 +2393,7 @@ impl PickerSession {
             Some(format) if !entries.is_empty() && !self.blocked() => {
                 let unchanged = self.rendered.as_ref().is_some_and(|cached| {
                     cached.format == *format
+                        && outputs::find(format).is_some()
                         && cached.keep_order == keep_order
                         && cached.entries.len() == entries.len()
                         && cached.entries.iter().zip(&entries).all(|(before, after)| {
@@ -3019,7 +3020,11 @@ fn format_sample(output: &OutputSpec, note: bool, entry: bool, language: Languag
         note_mark: note.then(|| "1".to_owned()),
         heading,
         hanging_indent: entry
-            && style.is_some_and(|style| ibis_csl::Formatter::style_hangs_entries(style).unwrap_or(false)),
+            && style.is_some_and(|style| {
+                crate::settings::custom_styles::resolve(style, None)
+                    .map(|style| style.hangs_entries())
+                    .unwrap_or(false)
+            }),
     }
 }
 

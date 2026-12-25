@@ -170,9 +170,9 @@ fn change(
                 Edit::InsertResolved(citation.references)
             }
         }
-        // A new document takes APA, as Word's does; one with a style keeps it.
+        // Existing documents keep their own style.
         "bibliography" => {
-            style = Some("apa".to_owned());
+            style = Some(crate::word::document_default());
             Edit::Bibliography
         }
         "change" => return writer.hand_over(),
@@ -276,7 +276,7 @@ impl<R: BufRead, W: Write> Writer<'_, R, W> {
                 journal_abbreviations: true,
                 ..DocumentOptions::default()
             };
-            (String::new(), None, options)
+            (crate::word::document_default(), None, options)
         });
         let shown = Selection {
             style: if style.is_empty() {
@@ -458,6 +458,7 @@ fn sentence(problem: &Problem) -> String {
         {
             reason.clone()
         }
+        Problem::MissingStyle(style) => format!("refusal-unknown-style:{style}"),
         Problem::NoDocument => "open-first".to_owned(),
         Problem::Changed | Problem::Switched => "field-changed".into(),
         Problem::Refused(reason) => format!("refusal-{reason}"),

@@ -10,7 +10,7 @@ app-settings-error-invalid = ملف الإعدادات غير صالح. افتح
     .settings = ملف settings.json غير صالح، لذا يستخدم Ibis آخر إعدادات سليمة لديك.
 
 -proposal-ask-again = اطلب من التطبيق الذي أنشأه أن يقترح التغيير مجددًا.
-reason-unknown-style = لا يوجد نمط بهذا الاسم.
+reason-unknown-style = نمط الاستشهاد غير متاح. أضف ملف .csl في «الإعدادات» ← «الاستشهاد» أو اختر نمطًا آخر.
 reason-unknown-output = لا يوجد ناتج بهذا المعرّف.
 reason-unknown-locale = لغة الاستشهاد هذه غير متاحة.
 reason-duplicate-key = تعطي المكتبة مفتاح الاستشهاد هذا لأكثر من مدخل، لذا يتخطاها Ibis كلها. أعطِ كل مدخل مفتاحه الخاص.
@@ -506,7 +506,7 @@ picker-word-refused =
         [another-work] لم يُدرج. { word-pane-refusal-another-work }
         [citation] لم يُدرج. لا يستطيع نمط الاستشهاد في المستند تنسيق هذا الاستشهاد.
         [locator] لم يُدرج. لا يستطيع نمط الاستشهاد في المستند عرض الصفحة أو القسم الذي أدخلته.
-        [style] لم يُدرج. لا يستطيع Ibis استخدام نمط الاستشهاد في هذا المستند. اختر نمطًا آخر للمستند.
+        [style] لم يُدرج. أضف ملف .csl في «الإعدادات» ← «الاستشهاد» أو اختر نمطًا آخر.
         [too-large] لم يُدرج. { word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
@@ -595,6 +595,7 @@ picker-native-start-over = ابدأ من جديد
 picker-native-resumed-now = من حيث توقفت، قبل لحظات
 picker-native-format = التنسيق
 picker-native-cite-highlight = استشهد بهذه الصفحة
+picker-missing-style = نمط الاستشهاد غير متاح ({ $style }). أضف ملف .csl في «الإعدادات» ← «الاستشهاد» أو اختر نمطًا آخر.
 picker-native-format-value = التنسيق، { $format }
 picker-native-search-hint = ابحث بأي شيء في مكتبتك.
 picker-type-for-actions = اكتب > للأوامر
@@ -1619,7 +1620,7 @@ word-pane-action-clues-changed = تغيّر المستند. ابحث عن الع
 word-pane-action-field-missing = لم يحتفظ Word بالحقل الجديد.
 word-pane-action-clues-not-formatted = تعذّر على Ibis تنسيق جميع العناصر النائبة المحددة.
 word-pane-refusal-no-style = اختر نمط استشهاد لهذا المستند.
-word-pane-refusal-unknown-style = لا يتعرّف Ibis على نمط الاستشهاد هذا.
+word-pane-refusal-unknown-style = نمط الاستشهاد غير متاح. أضف ملف .csl في «الإعدادات» ← «الاستشهاد» أو اختر نمطًا آخر.
 word-pane-refusal-unreadable-prefs = تعذّر على Ibis قراءة تفضيلات الاستشهاد في هذا المستند.
 word-pane-refusal-unreadable-field = تعذّر على Ibis قراءة استشهاد. تحقّق من وجود مرجع مفقود وجرّب «بدّل».
 word-pane-refusal-second-bibliography = يحتوي هذا المستند على قائمة مراجع. حدّثها لتحديث مدخلاتها.

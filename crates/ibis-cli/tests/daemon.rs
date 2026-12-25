@@ -7694,3 +7694,102 @@ fn settings_repair_shows_the_plan_and_carries_out_only_that_plan() {
     assert_eq!(done["applied"], true, "{done}");
     engine.close();
 }
+
+#[test]
+fn custom_style_round_trips_and_refuses_without_the_file() {
+    let home = Home::new();
+    let mut engine = PrivateEngine::start(&home);
+    let edit = |request: Value| {
+        let mut child = home
+            .command()
+            .args(["call", "fields", "--stdin", "--json", "--file"])
+            .arg(home.library())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        serde_json::to_writer(child.stdin.take().unwrap(), &request).unwrap();
+        let output = child.wait_with_output().unwrap();
+        let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert!(reply["data"].is_object(), "{reply}");
+        reply["data"].clone()
+    };
+    for (app, url) in [
+        ("word", "http://www.zotero.org/styles/apa"),
+        ("libreoffice", "urn:example:lab"),
+    ] {
+        let file = home.0.path().join("lab.csl");
+        let title = format!("Lab Notes {app}");
+        std::fs::write(
+            &file,
+            format!(
+                r#"<style xmlns="http://purl.org/net/xbiblio/csl" version="1.0" class="in-text">
+          <info><title>{title}</title><id>{url}</id></info>
+          <citation><layout prefix="Lab: "><text variable="title"/></layout></citation>
+          <bibliography><layout prefix="List: "><text variable="title"/></layout></bibliography>
+        </style>"#
+            ),
+        )
+        .unwrap();
+        engine.call("settings/change", json!({"operation":"import-style","file":file}));
+        let page = engine.call(
+            "settings/detail",
+            json!({"target":{"kind":"pinned-styles"},"query":title}),
+        );
+        let style = page["groups"][0]["rows"][0]["id"].as_str().unwrap();
+        engine.call(
+            "settings/change",
+            json!({"operation":"set-default-format","format":style}),
+        );
+        engine.call("library/open", json!({"file":home.library(),"language":"en-US"}));
+        let query = json!({"intent":"type","query":"lantern"});
+        let shown = engine.call("picker/act", query.clone());
+        assert_eq!(shown["screen"]["preview"]["text"], "Lab: Invented Lantern");
+        let inserted = edit(json!({"app":app,"style":style,"fields":[
+            {"id":"one","set":{"citation":[{"item":{"by":"key","value":"lantern"}}]}},
+            {"id":"bib","set":"bibliography"}]}));
+        assert_eq!(inserted["outcome"], "refreshed", "{inserted}");
+        let prefs = inserted["prefs"].as_str().unwrap();
+        let expected = if app == "word" {
+            url.to_owned()
+        } else {
+            format!("https://ibiscite.org/styles/{style}")
+        };
+        assert!(prefs.contains(&format!(r#"<style id="{expected}""#)));
+        let edits = inserted["edits"].as_array().unwrap();
+        assert_eq!(edits[0]["text"], "Lab: Invented Lantern");
+        assert!(edits[1]["text"].as_str().unwrap().contains("List: Invented Lantern"));
+        let fields: Vec<_> = edits
+            .iter()
+            .map(|edit| json!({"id":edit["id"],"code":edit["code"],"text":edit["text"]}))
+            .collect();
+        let mut refresh = json!({"app":app,"prefs":prefs,"fields":fields});
+        assert_eq!(edit(refresh.clone())["outcome"], "refreshed");
+        let installed = home.config().join("styles").join(format!("{style}.csl"));
+        if app == "word" {
+            std::fs::remove_file(installed).unwrap();
+        } else {
+            std::fs::write(installed, "unreadable").unwrap();
+        }
+        let lost = engine.call("picker/act", query);
+        assert!(lost["screen"]["format_name"].as_str().unwrap().contains("Settings"));
+        assert!(lost["screen"]["preview"].is_null());
+        let copy = home
+            .command()
+            .args(["cite", "lantern", "--style", style, "--file"])
+            .arg(home.library())
+            .output()
+            .unwrap();
+        assert!(!copy.status.success() && copy.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&copy.stderr).contains("Settings"));
+        let missing = edit(refresh.clone());
+        assert_eq!(missing["reason"], "unknown-style", "{missing}");
+        assert_eq!(missing["detail"], title);
+        assert!(missing.get("edits").is_none());
+        refresh["style"] = json!("apa");
+        let changed = edit(refresh);
+        assert_eq!(changed["outcome"], "refreshed", "{changed}");
+        assert!(!changed["prefs"].as_str().unwrap().contains(style));
+    }
+    engine.close();
+}

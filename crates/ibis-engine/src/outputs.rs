@@ -269,7 +269,12 @@ pub fn offered() -> impl Iterator<Item = Cow<'static, OutputInfo>> {
     outputs()
         .iter()
         .map(Cow::Borrowed)
-        .chain(crate::settings::custom_styles::list().into_iter().map(Cow::Owned))
+        .chain(installed_styles().into_iter().map(Cow::Owned))
+}
+
+/// The installed styles for the document style menu.
+pub fn installed_styles() -> Vec<OutputInfo> {
+    crate::settings::custom_styles::list()
 }
 
 /// The list as the `outputs` method returns it.
@@ -312,16 +317,35 @@ pub(crate) fn search_styles(query: &str) -> impl Iterator<Item = ibis_csl::Style
         .flat_map(|page| page.styles)
 }
 
-/// The output a stored id names, or the default when it names none: an id
-/// from another version of Ibis, or typed by hand, fails closed.
+/// Only an absent preference asks for the default. Keep an unavailable
+/// choice out of the catalogue, but carry its id to the formatter so the
+/// request is refused instead of silently changing the citation.
 pub fn or_default(id: Option<&str>) -> Cow<'static, OutputInfo> {
-    id.and_then(find)
-        .or_else(|| find(DEFAULT_STYLE))
-        // The key outputs come first, so the first is the fallback if the style were ever missing.
-        .unwrap_or_else(|| Cow::Borrowed(&outputs()[0]))
+    let id = id.unwrap_or(DEFAULT_STYLE);
+    find(id).unwrap_or_else(|| {
+        Cow::Owned(OutputInfo {
+            id: id.into(),
+            name: id.into(),
+            description: None,
+            example: None,
+            output: OutputSpec::Csl { style: id.into() },
+            forms: Vec::new(),
+            exports_records: false,
+            entries: false,
+            zotero_items: false,
+        })
+    })
 }
 
-/// The entry that writes `output`, so a front end can say its name.
+/// A key syntax or template is not a document style. An unavailable
+/// document style still names the one the person chose.
+pub fn document_style(saved: &crate::settings::Settings) -> String {
+    match &or_default(saved.portable.output.as_deref()).output {
+        OutputSpec::Csl { style } => style.clone(),
+        _ => DEFAULT_STYLE.into(),
+    }
+}
+
 /// What Ibis cites in until the person chooses something.
 pub(crate) fn usual() -> OutputSpec {
     OutputSpec::Csl {
@@ -329,6 +353,7 @@ pub(crate) fn usual() -> OutputSpec {
     }
 }
 
+/// The entry that writes `output`, so a front end can say its name.
 pub fn named(output: &OutputSpec) -> Option<Cow<'static, OutputInfo>> {
     let output = resolve(output).ok()?;
     if let OutputSpec::Csl { style } = &output {

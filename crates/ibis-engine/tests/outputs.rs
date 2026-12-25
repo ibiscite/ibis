@@ -190,8 +190,7 @@ fn an_unknown_id_is_refused_and_a_stored_one_fails_closed() {
             Err(EngineError::because(ErrorCode::BadInput, ErrorReason::UnknownOutput)),
             "{name:?}"
         );
-        // A settings file naming an id this Ibis does not have uses the default.
-        assert_eq!(outputs::or_default(Some(name)).id, outputs::DEFAULT_STYLE);
+        assert_eq!(outputs::or_default(Some(name)).id, name);
     }
     assert_eq!(outputs::or_default(None).id, outputs::DEFAULT_STYLE);
     assert_eq!(outputs::or_default(Some("typst")).id, "typst");

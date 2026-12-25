@@ -597,6 +597,15 @@ fn current_library() -> Option<Engine> {
     None
 }
 
+pub(crate) fn document_default() -> String {
+    settings_file()
+        .and_then(|path| {
+            let loaded = ibis_engine::settings::load(&path);
+            Some(ibis_engine::outputs::document_style(loaded.cites().ok()?))
+        })
+        .unwrap_or_else(|| ibis_engine::outputs::DEFAULT_STYLE.to_owned())
+}
+
 fn settings_file() -> Option<PathBuf> {
     let root = ibis_engine::identity::config_dir()?;
     Some(root.join(ibis_engine::settings::PROFILE).join("settings.json"))
@@ -1087,7 +1096,17 @@ fn pane_call(libraries: &Libraries<'_>, call: &Value) -> Result<Value, Refusal> 
         }
         // What the pane reads: never a method that writes files or settings.
         Some(name) if ibis_engine::Method::parse(name).is_ok_and(ibis_engine::Method::word_pane) => {
-            libraries.call(call)?
+            let mut data = libraries.call(call)?;
+            if name == "styles" {
+                data["installed"] = json!(
+                    ibis_engine::outputs::installed_styles()
+                        .into_iter()
+                        .map(|style| json!({"id":style.id, "title":style.name}))
+                        .collect::<Vec<_>>()
+                );
+                data["defaultStyle"] = json!(document_default());
+            }
+            data
         }
         // The pane's picker session: the same turns as the desktop pickers.
         Some("picker") => libraries
