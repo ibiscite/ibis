@@ -224,6 +224,13 @@ pub struct SearchDisplay {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PastedList {
     pub missing: Vec<String>,
+    /// Hits that are one more copy of the paper an earlier hit stands for.
+    /// Cite the earlier one alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub repeated: Vec<ItemRef>,
+    /// Whether the text names one thing only, however many references have it.
+    #[serde(skip)]
+    pub(crate) alone: bool,
     /// Public resolver addresses for unmatched identifiers.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub public_links: Vec<String>,
@@ -935,6 +942,8 @@ impl Engine {
                     total,
                     Some(PastedList {
                         missing: list.missing,
+                        repeated: list.repeated.into_iter().cloned().collect(),
+                        alone: list.alone,
                         public_links: list.public_links,
                     }),
                 )
