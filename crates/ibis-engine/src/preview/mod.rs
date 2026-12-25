@@ -330,8 +330,15 @@ impl Shared {
             };
             shell::quote_hit(n, &text, quote)
         });
-        // A page the person named is where they want to be.
-        let found = passage.filter(|_| printed.is_none()).map(|passage| {
+        let found = passage.map(|passage| {
+            // The page already cited is the one, if it has the words.
+            let on = at.and_then(|n| match renderer.call(Request::Text(n), &stopped).ok()?.reply {
+                Reply::Text(text) => Some(shell::passage_hit(n, &text, &passage.place(&text.text)?)),
+                _ => None,
+            });
+            if on.is_some() {
+                return (Sought { pages: 1, whole: true }, on);
+            }
             let until = deadline.min(Instant::now() + PASSAGE_TIME);
             seek(renderer, passage, &stopped, until)
         });

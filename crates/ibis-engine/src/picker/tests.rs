@@ -1695,6 +1695,17 @@ fn drag_reads_one_visible_work_or_the_whole_shelf_without_consuming_its_ticket()
 }
 
 #[test]
+fn a_search_after_citing_a_page_looks_past_that_page() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    act(&mut picker, &engine, json!({"intent":"type","query":"vale 12"}));
+    act(&mut picker, &engine, json!({"intent":"add"}));
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"vale"}));
+    let at = picker.peek_location(state.revision, &state.highlight.unwrap()).unwrap();
+    assert_eq!((at.printed.as_deref(), at.words.as_deref()), (Some("12"), Some("vale")));
+}
+
+#[test]
 fn rendered_peek_uses_the_row_without_editing_the_citation() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "apa");
@@ -1721,10 +1732,8 @@ fn rendered_peek_uses_the_row_without_editing_the_citation() {
         assert_eq!((at, shown), (revision, item.clone()));
         Ok::<_, EngineError>(result)
     };
-    assert_eq!(
-        picker.peek_location(state.revision, &item).unwrap().printed.as_deref(),
-        Some("12")
-    );
+    let at = picker.peek_location(state.revision, &item).unwrap();
+    assert_eq!((at.printed.as_deref(), at.words), (Some("12"), None));
     let peek = show(&mut picker, state.revision).unwrap();
     assert!(!picker.peek(&engine, request(state.revision)).unwrap().pending);
     assert_eq!(peek.citation.unwrap().text, "(Vale, 2024)");
