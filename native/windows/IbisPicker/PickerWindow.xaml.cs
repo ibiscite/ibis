@@ -699,8 +699,15 @@ public sealed partial class PickerWindow : Window
                 break;
             case PickerEffectSaveCopy save:
                 // The dialog asks before replacing a file; the engine then copies.
-                if (LibraryFilePicker.SaveCopy(this, save.Name) is { } destination)
-                    SubmitAct(new PickerIntentSavePdfCopy(destination, save.Item));
+                try
+                {
+                    if (LibraryFilePicker.SaveCopy(this, save.Name) is { } destination)
+                        SubmitAct(new PickerIntentSavePdfCopy(destination, save.Item));
+                }
+                catch (Exception error) when (IsShellError(error))
+                {
+                    SetStatus(SettingsDeclaration.Text("requestFailed"));
+                }
                 break;
         }
     }
@@ -1095,6 +1102,17 @@ public sealed partial class PickerWindow : Window
             SetStatus(words);
     }
 
+    internal void ReportRequestFailure()
+    {
+        if (closing.IsCancellationRequested)
+            return;
+        string message = SettingsDeclaration.Text("requestFailed");
+        if (!AppWindow.IsVisible && notificationArea?.Notify(message) == true)
+            return;
+        ReopenPinnedPicker();
+        SetStatus(message);
+    }
+
     private void SetStatus(string message)
     {
         if (Status.Text == message)
@@ -1362,8 +1380,11 @@ public sealed partial class PickerWindow : Window
 
     /// <summary>What the engine or Windows can refuse at any time: said on screen, never the end of Ibis.</summary>
     internal static bool IsEngineError(Exception error) =>
-        error is IOException or Win32Exception or JsonException or OperationCanceledException or ObjectDisposedException
-            or System.Runtime.InteropServices.COMException;
+        error is IOException or UnauthorizedAccessException or Win32Exception or JsonException or OperationCanceledException
+            or ObjectDisposedException or COMException;
+
+    internal static bool IsShellError(Exception error) =>
+        IsEngineError(error) || error is InvalidCastException or InvalidOperationException or ArgumentException or NotSupportedException;
 
     private void ResetPickerState()
     {

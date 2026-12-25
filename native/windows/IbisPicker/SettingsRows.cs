@@ -52,6 +52,10 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     private SettingsLibrarySourceId? fileAfterMenu;
     private bool closed;
     private int pendingPreferences;
+    private TextBox? emailField;
+    private string shownEmail = "";
+    private bool savingEmail;
+    private bool closeAfterEmail;
     private PickerActionId? recording;
     private PickerActionId? pendingKey;
     // General and Shortcuts both show the opening shortcut; each page has its own controls.
@@ -66,7 +70,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
     private static string Text(string id) => SettingsDeclaration.Text(id);
 
-    /// <summary>Repair, Remove or Reset is asking, so Escape answers it rather than closing the window.</summary>
+    /// <summary>A Settings dialog is pending, so Escape answers it rather than closing the window.</summary>
     internal bool DialogOpen { get; private set; }
     internal bool LibraryMenuOpen => libraryChoices.IsOpen;
     /// <summary>A shortcut recorder is listening, so Escape cancels it rather than closing the window.</summary>
@@ -216,7 +220,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             },
             onIntegration: integration => focus = integration.App switch
             {
-                WritingApp.Obsidian => ObsidianVaults.Card(card, window, label, helpLine),
+                WritingApp.Obsidian => ObsidianVaults.Card(card, window, label, helpLine, RunDialog),
                 WritingApp.Word => IntegrationCards.Card(card, window, label, helpLine, new IntegrationActionWordStatus()),
                 WritingApp.LibreOffice => IntegrationCards.Card(card, window, label, helpLine, new IntegrationActionLibreOfficeStatus()),
                 WritingApp.GoogleDocs => IntegrationCards.Card(card, window, label, helpLine, new IntegrationActionGoogleDocsStatus()),
@@ -237,28 +241,19 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                     MinWidth = 180,
                 };
                 AutomationProperties.SetName(email, label);
-                void Save()
-                {
-                    if (!editable || closed || !email.IsEnabled || email.Text == (saved?.UnpaywallEmail ?? ""))
-                        return;
-                    pendingPreferences++;
-                    email.IsEnabled = false;
-                    ShowProblem(null);
-                    submit(this, new SettingsChangeRequestSetUnpaywallEmail(email.Text));
-                }
+                emailField = email;
                 email.KeyDown += (_, args) =>
                 {
-                    // Escape closes the window, before the field loses the keyboard.
-                    if (args.Key is not (Windows.System.VirtualKey.Enter or Windows.System.VirtualKey.Escape))
+                    if (args.Key != Windows.System.VirtualKey.Enter)
                         return;
-                    args.Handled = args.Key == Windows.System.VirtualKey.Enter;
-                    Save();
+                    args.Handled = true;
+                    SaveEmail();
                 };
-                email.LostFocus += (_, _) => Save();
+                email.LostFocus += (_, _) => SaveEmail();
                 preferences.Add(new PreferenceRow(row.EnabledWhen, email, _ =>
                 {
-                    if (email.FocusState == FocusState.Unfocused)
-                        email.Text = saved?.UnpaywallEmail ?? "";
+                    if (email.FocusState == FocusState.Unfocused && email.Text == shownEmail)
+                        email.Text = shownEmail = saved?.UnpaywallEmail ?? "";
                 }));
                 card.Content = focus = email;
             },
@@ -335,13 +330,45 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     }
 
 
+    internal bool CanClose()
+    {
+        if (!savingEmail && (emailField is null || emailField.Text == shownEmail))
+            return true;
+        // Nothing can be saved now, and the window must not stay for ever.
+        if (!savingEmail && (!editable || emailField?.IsEnabled != true))
+            return true;
+        closeAfterEmail = true;
+        SaveEmail();
+        return false;
+    }
+
+    private void SaveEmail()
+    {
+        if (savingEmail || closed || !editable || emailField is not { IsEnabled: true } email || email.Text == shownEmail)
+            return;
+        savingEmail = true;
+        pendingPreferences++;
+        email.IsEnabled = false;
+        ShowProblem(null);
+        submit(this, new SettingsChangeRequestSetUnpaywallEmail(email.Text));
+    }
+
     private async void RunDialog(Func<Task> show)
     {
-        if (DialogOpen || closed)
+        if (closed)
             return;
+        if (DialogOpen)
+        {
+            ShowProblem(Text("requestFailed"));
+            return;
+        }
         ShowProblem(null);
         DialogOpen = true;
         try { await show(); }
+        catch (Exception error) when (PickerWindow.IsShellError(error))
+        {
+            ShowProblem(Text("requestFailed"));
+        }
         finally { DialogOpen = false; }
     }
 
@@ -917,6 +944,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         if (!connected)
         {
             pendingPreferences = 0;
+            savingEmail = closeAfterEmail = false;
             pendingKey = null;
             openingPending = false;
             clearingHistory = false;
@@ -984,11 +1012,19 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             // Windows holds Open at Login, so the engine's answer about it goes there.
             if (request is SettingsChangeRequestUseRecommended && problem is null && saved?.RecommendedLogin is { } login)
                 _ = WindowsLoginItem.UpdateAsync(login);
-            if (!closed)
+            bool close = false;
+            if (request is SettingsChangeRequestSetUnpaywallEmail)
             {
-                UpdatePreferences();
+                close = closeAfterEmail && problem is null;
+                savingEmail = closeAfterEmail = false;
+                if (!closed && problem is null && emailField is { } email)
+                    email.Text = shownEmail = saved?.UnpaywallEmail ?? "";
             }
+            if (!closed)
+                UpdatePreferences();
             ShowProblem(problem);
+            if (!closed && close)
+                window.Close();
         }
         else if (request is SettingsChangeRequestSetKey)
         {
@@ -1098,7 +1134,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                     row.Show(state.Preferences);
                 bool condition = true;
                 row.EnabledWhen?.Match(onOn: on => condition = saved is { } state && Flag(state.Preferences, on.Key));
-                row.Control.IsEnabled = editable && condition;
+                row.Control.IsEnabled = editable && condition && !(savingEmail && row.Control == emailField);
             }
             showRecommended?.Invoke();
         }

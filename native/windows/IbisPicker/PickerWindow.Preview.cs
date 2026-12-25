@@ -111,10 +111,7 @@ public sealed partial class PickerWindow
         }
         catch (Exception error) when (IsEngineError(error))
         {
-            if (AppWindow.IsVisible)
-                SetStatus(SettingsDeclaration.Text("requestFailed"));
-            else
-                notificationArea?.Notify(SettingsDeclaration.Text("requestFailed"));
+            ReportRequestFailure();
         }
     }
 
@@ -170,9 +167,9 @@ public sealed partial class PickerWindow
             if (LibraryFilePicker.Pick(this, ["pdf"], null, button: SettingsDeclaration.Text("preview-open")) is { } file)
                 OpenPreviewWindow(WinPreviewTarget.Argument(file));
         }
-        catch (System.Runtime.InteropServices.COMException)
+        catch (Exception error) when (IsShellError(error))
         {
-            notificationArea?.Notify(SettingsDeclaration.Text("requestFailed"));
+            ReportRequestFailure();
         }
     }
 

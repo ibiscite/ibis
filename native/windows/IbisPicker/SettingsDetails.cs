@@ -1,7 +1,5 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Text.Json;
 using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -94,7 +92,7 @@ public sealed partial class SettingsWindow
                         rows.Children.Add(DetailRow(row, Perform));
                 }
             }
-            catch (Exception error) when (IsDetailError(error))
+            catch (Exception error) when (PickerWindow.IsShellError(error))
             {
                 if (view.IsLoaded && turn == revision)
                     problem.Text = DetailError(error);
@@ -121,7 +119,8 @@ public sealed partial class SettingsWindow
                         Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{reveal.Path}\""));
                         return;
                     case SettingsDetailActionOpenLink open:
-                        await Launcher.LaunchUriAsync(new Uri(open.Url));
+                        if (!await PickerWindow.LaunchAsync(open.Url))
+                            problem.Text = Text("requestFailed");
                         return;
                     case SettingsDetailActionRefresh: await Load(); return;
                     case SettingsDetailActionChange { Request: SettingsChangeRequestClearHistory history }:
@@ -209,7 +208,7 @@ public sealed partial class SettingsWindow
                         break;
                 }
             }
-            catch (Exception error) when (IsDetailError(error))
+            catch (Exception error) when (PickerWindow.IsShellError(error))
             {
                 await Load(notice: DetailError(error));
             }
@@ -401,8 +400,6 @@ public sealed partial class SettingsWindow
 
     private static PickerEngine DetailEngine() => new(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
         interfaceLanguage: SettingsDeclaration.Language);
-    private static bool IsDetailError(Exception error) =>
-        error is IOException or Win32Exception or OperationCanceledException or JsonException or COMException or UnauthorizedAccessException;
     private static string DetailError(Exception error) =>
         error is PickerRequestException refusal ? refusal.Error.Text : Text("requestFailed");
 }
