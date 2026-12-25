@@ -174,8 +174,8 @@ impl Welcome {
                 .valign(gtk::Align::Center)
                 .action_name("app.welcome-shortcut")
                 .build();
+            // Not the row's own widget: that would give the button the row's name, Open Ibis.
             row.add_suffix(&configure);
-            row.set_activatable_widget(Some(&configure));
             row
         };
         settings.add(&shortcut);
