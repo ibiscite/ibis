@@ -143,12 +143,19 @@ class Survey:
         # and with those the ones where only a part is a tracked change.
         self.more = set()
         self.held = set()
-        # The marks that go on over a note or picture right after their text.
-        self.grown = set()
+        # The marks that go on over a note or picture, and how much text is before it.
+        self.grown = {}
         # The marks and bibliographies a comment starts or ends in.
         self.commented = set()
-        changes, inside, in_field = {}, {}, 0
+        changes, inside, sizes, in_field = {}, {}, {}, 0
+
+        def grow():
+            for name in inside:
+                self.grown.setdefault(name, sizes[name])
+
         for paragraph in every_paragraph(document):
+            for name in inside:
+                sizes[name] += 1
             section = paragraph.TextSection
             listed = section.Name if section and section.Name.startswith(BIBLIOGRAPHY) else None
             # The paragraph's own text, with a gap for what is more than that.
@@ -158,11 +165,11 @@ class Survey:
             for portion in iterate(paragraph):
                 kind = portion.TextPortionType
                 if kind not in self.KNOWN and not (kind == "Bookmark" and portion.Bookmark.Name.startswith("_")):
-                    self.grown.update(inside)
+                    grow()
                     if listed:
                         self.more.add(listed)
                 elif kind == "Text" and portion.String:
-                    self.more.update(self.grown.intersection(inside))
+                    self.more.update(self.grown.keys() & inside)
                 if portion.String or kind == "TextFieldStart":
                     comment = ended = None
                 if kind == "TextFieldStart":
@@ -181,9 +188,9 @@ class Survey:
                 elif kind == "ReferenceMark":
                     name = portion.ReferenceMark.Name
                     if not name.startswith(CITATION):
-                        self.grown.update(inside)
+                        grow()
                     elif portion.IsStart:
-                        inside[name] = set()
+                        inside[name], sizes[name] = set(), 0
                         if comment:
                             self.commented.add(name)
                     elif (parts := inside.pop(name, None)) is not None:
@@ -201,8 +208,9 @@ class Survey:
                     if listed:
                         self.commented.add(listed)
                 elif text := portion.String:
-                    for parts in inside.values():
+                    for name, parts in inside.items():
                         parts.add(frozenset(changes))
+                        sizes[name] += length(text)
                     if listed and changes:
                         self.held.add(listed)
                     own_text = kind == "Text" and not (inside or in_field or "Delete" in changes.values())
@@ -505,6 +513,7 @@ class Writer:
         self.lending = ""
         self.left = []  # The codes of those that stay text in that file.
         self.survey = None  # What only `apply` changes.
+        self.made_note = False  # Whether the last citation got a new note, which typing leaves.
         self.properties = document.getDocumentProperties().getUserDefinedProperties()
         self.snapshot = None
         if live:
@@ -724,6 +733,7 @@ class Writer:
                 raise WriterError("selection")
             cursor = self.under_heading(self.body.createTextCursorByRange(cursor), heading)
         elif footnote and not fixed and len(way) == 1:
+            self.made_note = True
             note = self.document.createInstance(TEXT + "Footnote")
             text.insertTextContent(cursor, note, False)
             cursor = note.createTextCursor()
@@ -749,11 +759,11 @@ class Writer:
     def span(self, field, anchor):
         """A citation's own text, without what its mark grew over."""
         end = own(field["code"], anchor.String)
-        if end is None:
-            if field["code"] not in self.survey.grown:
-                return anchor
-            end = len(anchor.String)
-        return part(anchor.getText(), anchor.getStart(), 0, length(anchor.String[:end]))
+        if end is not None:
+            size = length(anchor.String[:end])
+        elif field["code"] in self.survey.more or not (size := self.survey.grown.get(field["code"])):
+            return anchor
+        return part(anchor.getText(), anchor.getStart(), 0, size)
 
     def trim(self, field, obj):
         """The field's mark, on its own text only."""
@@ -950,11 +960,14 @@ class Writer:
                     text.dispose()
             return
 
-    # Puts the window's cursor just after a field, as typing continues there.
+    # Puts the window's cursor just after a field, or after the note made for it, as typing continues there.
     def after(self, id):
         for field, obj in self.fields():
             if field["id"] == id:
-                self.document.getCurrentController().getViewCursor().gotoRange(obj.getAnchor().getEnd(), False)
+                place = obj.getAnchor()
+                if self.made_note:
+                    place = place.getText().getAnchor()
+                self.document.getCurrentController().getViewCursor().gotoRange(place.getEnd(), False)
                 return
 
     def apply(self, prefs, edits):

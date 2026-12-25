@@ -1136,6 +1136,34 @@ class WriterLiveTest(unittest.TestCase):
         path = self.folder / "noted.docx"
         self.assertEqual(ZipFile(path).read("word/document.xml").count(b"<w:footnoteReference"), 2)
 
+    def test_a_note_with_a_long_number_keeps_the_mark_to_its_citation(self):
+        """Its number is one place in the text, however many digits it shows."""
+        self.document.FootnoteSettings.StartAt = 99
+        self.type("Claim.")
+        self.cite(VALE)
+        note = self.document.createInstance("com.sun.star.text.Footnote")
+        self.body.insertTextContent(self.within(self.mark(), 5), note, False)
+        self.type(" Next words.")
+        self.view().gotoRange(self.body.getEnd(), False)
+        self.cite(FEN)
+        self.assertEqual(self.restyle("MLA"), [self.words["kept-held"]])
+        self.assertEqual(self.mark().getString(), "(Vale100, 2024)")
+        self.assertEqual(self.shown(), "Claim. (Vale100, 2024) Next words. (Fen)")
+
+    def test_typing_goes_on_in_the_sentence_after_a_note(self):
+        self.type("Claim.")
+        self.cite(VALE, style="chicago-notes")
+        self.dispatch(".uno:InsertText", Text=" Next claim.")
+        self.assertEqual(self.document.getFootnotes().getCount(), 1)
+        self.assertNotIn("Next", self.document.getFootnotes().getByIndex(0).getString())
+        self.assertTrue(self.body.getString().endswith(" Next claim."))
+        # In a note the person made, typing goes on there.
+        note = self.document.getFootnotes().getByIndex(0)
+        self.view().gotoRange(note.getEnd(), False)
+        self.cite(FEN)
+        self.dispatch(".uno:InsertText", Text=" See also")
+        self.assertTrue(note.getString().endswith(" See also"))
+
     def test_two_raised_numbers_stay_apart(self):
         self.type("Results")
         self.cite(VALE, style="nature")
