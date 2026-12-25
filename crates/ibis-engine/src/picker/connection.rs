@@ -272,7 +272,7 @@ impl<'a> Connection<'a> {
         }
         for include_pdf in [false, true] {
             if let Some((revision, item, mut peek)) = self.session.take_peek(include_pdf) {
-                self.show_peek_history(&item, &mut peek, true);
+                self.show_peek_history(&item, &mut peek);
                 events.push((
                     revision,
                     Event::Peek {
@@ -605,10 +605,9 @@ impl<'a> Connection<'a> {
             }
             ShellMethod::Peek => answer::<shell_methods::Peek>(params, |request| {
                 let item = request.item.clone();
-                let include_history = request.include_pdf == Some(true);
                 let mut reply = self.session.peek(&self.engine, request)?;
                 if !reply.pending {
-                    self.show_peek_history(&item, &mut reply, include_history);
+                    self.show_peek_history(&item, &mut reply);
                 }
                 Ok(reply)
             }),

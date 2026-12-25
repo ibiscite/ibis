@@ -13,8 +13,8 @@ Rules:
 - **Snapshots are the expected result.** `crates/ibis-sources/tests/fixtures.rs` loads each file and compares against `crates/ibis-sources/tests/snapshots/`. Review snapshot changes like code.
 
 After reviewing an intentional engine contract change, regenerate the schemas
-(`cli-schema.json`, `engine-contract.schema.json`, `mcp-tools.json`) with every
-other derived file; CI runs `--check`:
+(`engine-contract.schema.json`, `mcp-tools.json`) with every other derived file;
+CI runs `--check`. `ibis schema` prints the command line's own:
 
 ```sh
 node scripts/gen.mjs
