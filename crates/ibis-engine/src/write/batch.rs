@@ -357,8 +357,8 @@ mod tests {
             if line.contains("itemTypeCreatorTypes") {
                 return (200, version, json!([{"creatorType":"author"}]));
             }
-            if line.contains("items/new") {
-                return (200, version, json!({"itemType":"book","title":"","creators":[]}));
+            if line.contains("itemTypeFields") {
+                return (200, version, json!([{"field":"title"}]));
             }
             if line.starts_with("POST") && line.ends_with("/collections") {
                 version += 1;
