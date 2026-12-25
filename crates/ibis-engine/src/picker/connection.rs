@@ -1354,7 +1354,9 @@ impl<'a> Connection<'a> {
                     return self.read_settings(ibis_core::contract::settings::SettingsReadRequest::Read {});
                 }
                 if let SettingsChangeRequest::AskZotero {} = &request {
-                    self.engine.ask_zotero()?;
+                    // The Settings window opens no library of its own.
+                    current_library((self.services.engine)()?, &self.settings, &Cancellation::default())?
+                        .ask_zotero()?;
                     return self.read_settings(ibis_core::contract::settings::SettingsReadRequest::Read {});
                 }
                 if let SettingsChangeRequest::SyncZoteroWeb {} = &request {
@@ -3415,6 +3417,38 @@ mod tests {
     use crate::{preview::PreviewTarget, request::ItemSelector};
     use ibis_core::contract::preview::PreviewReply;
     use serde_json::json;
+
+    #[test]
+    fn the_settings_window_asks_zotero_without_a_library_of_its_own() {
+        let server = crate::service::sources::zotero_fixture::Server::new();
+        crate::write::serve_zotero(|line, _| {
+            assert_eq!(line, "GET /api/", "Settings only asks which Zotero this is");
+            (200, 1, json!(null))
+        });
+        crate::write::allow_in_zotero(false);
+        let home = crate::test_support::TestHome::new().unwrap();
+        let settings = home.path().join("settings.json");
+        std::fs::write(&settings, r#"{"library":{"zotero":"user"}}"#).unwrap();
+        let owner = Arc::new(Owner::open(settings.clone()));
+        let services = Services {
+            engine: &|| Ok(Engine::with_zotero_port(server.port)?.without_file_watches()),
+            settings: &|_| owner.clone(),
+            histories: &Histories::default(),
+            problems: &Problems::default(),
+            checks: &Checks::default(),
+            wake_changes: Arc::new(|| {}),
+            library_changed: Arc::new(|_| {}),
+        };
+        let mut window = Connection::new(services, Access::Private { paste: false }, settings).unwrap();
+        let answer = window.answer(
+            ShellMethod::SettingsChange,
+            &json!({"operation":"ask-zotero"}),
+            Instant::now(),
+            |_| unreachable!(),
+        );
+        assert!(matches!(answer, Ok(Turned::Reply(Ok(_)))));
+        assert!(crate::write::allow_in_zotero(true), "Zotero was asked");
+    }
 
     #[test]
     fn open_pdf_uses_the_explicit_picker_publication_without_a_reader_file_argument() {

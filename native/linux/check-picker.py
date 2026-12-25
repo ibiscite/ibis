@@ -20,7 +20,7 @@ from gi.repository import GLib
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from native_check import Try, library, say, until
+from native_check import Try, library, say, say_one, until
 
 
 def plain(name):
@@ -646,10 +646,12 @@ def tab_until(node, label):
 
 
 def click(root, label, *, item=False):
-    """`item` is one in an open menu, whose button can have the same name."""
+    """`item` is one in an open menu. Another button in the window can have the same name."""
+    items = (pyatspi.ROLE_MENU_ITEM, pyatspi.ROLE_CHECK_MENU_ITEM, pyatspi.ROLE_RADIO_MENU_ITEM)
+
     def action():
         for node in walk(root):
-            if (plain(node.name) == label and not (item and node.getRole() == pyatspi.ROLE_TOGGLE_BUTTON)
+            if (plain(node.name) == label and (not item or node.getRole() in items)
                     and node.getState().contains(pyatspi.STATE_SHOWING)
                     and node.getState().contains(pyatspi.STATE_SENSITIVE)):
                 try:
@@ -1067,20 +1069,14 @@ class LibraryPage:
         return row
 
     def press(self, name):
+        if name == say("home-attach-pdf"):
+            key("Return")  # The chosen reference's details have its commands.
         click(self.window, name)
 
     def menu(self, button, *entries):
         click(self.window, button)
         for name in entries:
             click(self.window, name, item=True)
-
-    def act(self, *entries):
-        # The chosen references have their own More menu, below the list's.
-        more = wait(lambda: len(found := self.shown(say("picker-more"), pyatspi.ROLE_TOGGLE_BUTTON)) == 2 and found[1],
-                    "nothing was chosen")
-        assert more.queryAction().doAction(0)
-        for name in entries:
-            click(self.window, name)
 
     def save(self, button=None):
         if button:
@@ -1109,6 +1105,8 @@ class LibraryPage:
         wait(lambda: field.queryText().getText(0, -1) == text, f"{name} did not take the typed text")
 
     def pick(self, file, title=say("home-local-import")):
+        if title == say("home-attach-pdf"):
+            title = title.rstrip("…")  # Its button has the same words.
         dialog = wait(lambda: output("xdotool", "search", "--onlyvisible", "--name", f"^{title}$"),
                       "the file dialog did not open")
         output("xdotool", "windowactivate", "--sync", dialog)
@@ -1164,8 +1162,10 @@ class LibraryPage:
             raise AssertionError(f"the list did not show {' '.join((title, *details))}, but {shown}, with {searched} in Search") from None
 
     def gone(self, title):
-        wait(lambda: (rows := self.rows()) and not any(row.startswith(f"{title}\n") for row in rows),
-             f"the list was empty or still showed {title}")
+        # A list with no rows has loaded once its page says that nothing matches.
+        wait(lambda: ((rows := self.rows()) or self.shown(say("home-local-no-matches")))
+             and not any(row.startswith(f"{title}\n") for row in rows),
+             f"the list had not loaded or still showed {title}")
 
     def choose(self, *titles):
         for title in titles:
@@ -1197,10 +1197,13 @@ class LibraryPage:
             os.kill(engine, signal.SIGCONT)
 
     def counted(self, number):
-        wait(lambda: self.shown(str(number)), f"the commands were not for {number} references")
+        # Only several references have a count. One is the row that is chosen.
+        wait(lambda: self.shown(str(number)) if number > 1 else not self.shown(say("home-cancel")) and
+             len([row for row in self.rows().values() if row.getState().contains(pyatspi.STATE_SELECTED)]) == 1,
+             f"the commands were not for {number} references")
 
     def undo(self, button):
-        self.press(button)
+        self.tool(button)
 
     def said(self, message):
         wait(lambda: self.shown(message), f"the Library did not say {message}")
@@ -1224,6 +1227,7 @@ class LibraryPage:
 
     def page_text(self, title, words):
         self.choose(title)
+        key("Return")
         self.press(say("home-open-reference"))
         frame = wait(self.reader, "the Reader did not show the PDF")
         output("xdotool", "windowactivate", "--sync", output("xdotool", "search", "--onlyvisible", "--name", f"^{frame.name}$"))
@@ -1245,7 +1249,7 @@ class LibraryPage:
         wait(lambda: not self.reader(), "the Reader did not close")
 
     def tool(self, name):
-        self.press(name)
+        self.menu(say("picker-native-main-menu"), name)
 
     def to_library(self):
         self.reopen()
