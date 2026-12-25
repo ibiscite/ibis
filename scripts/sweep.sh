@@ -356,6 +356,9 @@ done < <(git worktree list --porcelain)
 tmp=${TMPDIR:-/tmp}
 while IFS= read -r scratch; do
   in_use "$scratch" && continue
+  # A checkout is never scratch: the worktrees above decide about it. Xcode keeps packages' checkouts.
+  [[ $scratch == "${tmp%/}"/* ]] && [ -n "$(find "$scratch" -name .git -print -quit 2>/dev/null)" ] &&
+    { say "keep $scratch: a checkout"; continue; }
   [ -n "$(find "$scratch" -mmin -1440 -print -quit 2>/dev/null)" ] && continue
   size=$(kb "$scratch")
   say "clear $scratch (scratch)"
