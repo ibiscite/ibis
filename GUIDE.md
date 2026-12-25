@@ -35,9 +35,9 @@ Release notes come from the titles.
 - The paper test writes one invented paper of 30 citations in the real apps and compares every
   citation after each step: `native/linux/paper-test.py BUILD OUT --app writer|latex --source bib|zotero`,
   started like `check-picker.py`,
-  and `native/windows/qualification/paper-test.py APP OUT --source bib|zotero` in Word with its pane.
-  The steps and the comparing are in `scripts/paper.py`, so the
-  Mac or Windows needs only its own `Run.app`: the hands that type, click and save.
+  `native/windows/qualification/paper-test.py APP OUT --source bib|zotero` in Word with its pane,
+  and `python3 native/macos/paper-test.py APP OUT --app word|latex`, which types once nobody has touched the Mac for a while.
+  The steps and the comparing are in `scripts/paper.py`.
 - Website: `node website/build.mjs`.
 
 ## Add or change a feature

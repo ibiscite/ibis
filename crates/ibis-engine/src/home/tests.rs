@@ -788,8 +788,8 @@ fn a_citation_copied_in_the_library_window_counts_as_cited() {
     );
 }
 
-/// Two keys for one paper print it twice, so the check names them. A chapter
-/// that shares its book's DOI and another edition are works of their own.
+/// Two keys for one paper print it twice, so the check names them. Another
+/// edition is a work of its own.
 #[test]
 fn check_library_names_a_paper_kept_under_two_keys() {
     let mut fixture = Fixture::new();
