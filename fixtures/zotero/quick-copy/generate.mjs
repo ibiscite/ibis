@@ -22,7 +22,7 @@ for (const { out, sha256 } of manifest.files) {
   if (createHash("sha256").update(bytes).digest("hex") !== sha256) throw new Error(`Pinned oracle digest changed: ${out}`);
 }
 const { window } = new JSDOM("");
-const { default: CSL } = await import(path.join(root, "crates/ibis-csl/vendor/citeproc.mjs"));
+const { default: CSL } = await import("../../../crates/ibis-csl/vendor/citeproc.mjs");
 
 // The styles and locale Ibis bundles, byte for byte (crates/ibis-csl/vendor).
 const bundle = await readFile(path.join(root, "crates/ibis-csl/vendor/csl-bundle.bin"));
