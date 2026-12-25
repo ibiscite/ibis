@@ -261,9 +261,9 @@
                               HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                     <StackPanel x:Name="CitationDetailsContent" Spacing="{StaticResource GapTight}" />
                 </ScrollViewer>
-                <!-- The format chooser, inline over the results and the citation: the list, then the preview page. -->
+                <!-- The format list and its preview replace the results above the notice. -->
                 <InfoBar x:Name="FormatError" Margin="{StaticResource GapSectionHorizontalInset}" Severity="Warning" />
-                <Grid x:Name="FormatArea" Grid.RowSpan="2" Padding="{StaticResource PickerFormatsInset}" Visibility="Collapsed" />
+                <Grid x:Name="FormatArea" Padding="{StaticResource PickerFormatsInset}" Visibility="Collapsed" />
                 <Border x:Name="PreviewStrip" Padding="{StaticResource PickerPreviewInset}" Visibility="Collapsed">
                     <Grid x:Name="PreviewLine" VerticalAlignment="Center">
                         <Grid.RowDefinitions>

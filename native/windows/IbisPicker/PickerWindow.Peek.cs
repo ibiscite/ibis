@@ -259,8 +259,6 @@ public sealed partial class PickerWindow
         peekPopup.VerticalOffset = Math.Min(0, below - height);
     }
 
-    private const double SecondaryOpacity = 0.72;
-
     private Border PeekPanel(PickerRow row, PickerPeek? rendered)
     {
         var stack = new StackPanel { Spacing = DesignTokens.GapRelated };
@@ -273,7 +271,7 @@ public sealed partial class PickerWindow
             {
                 if (part is not null)
                 {
-                    AddText(part.Label, "CaptionTextBlockStyle").Opacity = SecondaryOpacity;
+                    AddText(part.Label, "SecondaryCaptionTextBlockStyle");
                     // The citation and entry as the format writes them: italics, small caps and all.
                     var text = AddText("", "BodyTextBlockStyle");
                     ShowDisplay(text, part.Display, part.Text, singleLine: false);
@@ -285,7 +283,7 @@ public sealed partial class PickerWindow
                 AddText(note, "CaptionTextBlockStyle");
             if (rendered.History is { Length: > 0 } places)
             {
-                AddText(SettingsDeclaration.Text("reader-recently-cited"), "CaptionTextBlockStyle").Opacity = SecondaryOpacity;
+                AddText(SettingsDeclaration.Text("reader-recently-cited"), "SecondaryCaptionTextBlockStyle");
                 foreach (var place in places)
                     AddText(place, "BodyTextBlockStyle");
             }
@@ -401,8 +399,7 @@ public sealed partial class PickerWindow
         stack.Children.Add(new TextBlock
         {
             Text = row.KindLabel,
-            Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-            Opacity = SecondaryOpacity,
+            Style = (Style)Application.Current.Resources["SecondaryCaptionTextBlockStyle"],
         });
         stack.Children.Add(new TextBlock
         {
@@ -417,7 +414,7 @@ public sealed partial class PickerWindow
             var source = new TextBlock
             {
                 TextWrapping = TextWrapping.WrapWholeWords,
-                Opacity = SecondaryOpacity,
+                Style = (Style)Application.Current.Resources["SecondaryBodyTextBlockStyle"],
             };
             if (row.Journal is { } journal)
                 source.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = journal, FontStyle = FontStyle.Italic });
@@ -431,7 +428,7 @@ public sealed partial class PickerWindow
                 Text = key,
                 FontFamily = new FontFamily("Cascadia Mono, Consolas"),
                 IsTextSelectionEnabled = true,
-                Opacity = SecondaryOpacity,
+                Style = (Style)Application.Current.Resources["SecondaryBodyTextBlockStyle"],
             });
 
     }
