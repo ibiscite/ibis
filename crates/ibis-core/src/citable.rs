@@ -521,15 +521,17 @@ fn points_to_device_with(value: &str, is_private_path: fn(&str) -> bool) -> bool
                     && (continued || segments.next().is_some() || word.ends_with('/') && next.is_some())
             })
     };
-    // A space can belong to a folder name, as in /r/My Papers/notes.
-    let mut following_slash = false;
+    // A space can belong to a folder or file name, as in /r/My Papers/notes.
+    let mut following_path = false;
     let mut following_word = None;
     value.split_whitespace().rev().any(|word| {
-        let continued = following_slash;
+        let continued = following_path;
         let word = word.trim_matches(|c: char| "()[]{},.\"'".contains(c));
         let next = following_word.replace(word);
         if let Some((before, _)) = word.split_once('/') {
-            following_slash = !before.is_empty();
+            following_path = !before.is_empty() && !before.ends_with('<');
+        } else if document(word) {
+            following_path = true;
         }
         let url = word.contains("://")
             || word.split_once(':').is_some_and(|(scheme, rest)| {
@@ -538,14 +540,15 @@ fn points_to_device_with(value: &str, is_private_path: fn(&str) -> bool) -> bool
         path(word, next, continued)
             || word.char_indices().any(|(index, c)| {
                 let rest = &word[index + c.len_utf8()..];
+                // Escaped tags remain literal text in this projection.
+                // Reuse the markup grammar to distinguish them from paths
+                // in angle brackets; attributes are still checked below.
+                if c == '<' && crate::model::markup_tag(&word[index..]).is_some_and(|(_, tail)| tail.starts_with('>')) {
+                    return false;
+                }
                 // A scheme separator is not the beginning of a device path.
                 matches!(c, '=' | ':' | '\"' | '\'' | '(' | '[' | '{' | ',' | ';' | '<' | '>')
                     && !(c == ':' && rest.starts_with("//"))
-                    // Escaped tags remain literal text in this projection.
-                    // Reuse the markup grammar to distinguish them from paths
-                    // in angle brackets; attributes are still checked below.
-                    && !(c == '<'
-                        && crate::model::markup_tag(&word[index..]).is_some_and(|(_, tail)| tail.starts_with('>')))
                     && path(rest, next, continued)
                     // The second sound in /ba/–/pa/ ends the pair.
                     || !url
@@ -592,6 +595,14 @@ fn slashed(word: &str, next: Option<&str>, continued: bool) -> bool {
                 .or_else(|| rest.strip_prefix("–/"))
                 .and_then(|s| s.strip_suffix('/'))
                 .is_some_and(sound))
+}
+
+fn document(word: &str) -> bool {
+    word.rsplit_once('.').is_some_and(|(_, suffix)| {
+        DOCUMENT_SUFFIXES
+            .iter()
+            .any(|document| document.eq_ignore_ascii_case(suffix))
+    })
 }
 
 const DOCUMENT_SUFFIXES: &[&str] = &[
@@ -881,8 +892,10 @@ mod tests {
             "A /ba/-/da/ and a /ba/–/pa/ continuum",
             "Learning /-ing/ and /s/-retraction, (/ʃ/, /θ/)",
             "Writing every day on /r/WriteStreakEN",
+            "<span class=\"nocase\">Climate</span> in <span class=\"nocase\">Japan</span> and/or <i>Germany</i>",
+            "Sounds /r/ in <i>Germany</i>",
             "The /ph/ sound in speech",
-            "English /r/ production by learners",
+            "English /r/ production by learners in U.S. schools",
             "/u/invented",
             "/home/",
         ] {
@@ -900,6 +913,9 @@ mod tests {
             "/r/invented/",
             "/u/-draft",
             "/r/ secret.pdf",
+            "/r/ private notes.pdf",
+            "%2Fr%2F%20private%20notes%2Epdf",
+            "/r/ private notes.pdf and /u/ Jane draft.docx",
             "/r/ My Papers/notes",
             "see—/u/invented/notes",
             "see—/r/ private/notes",
