@@ -22,7 +22,6 @@ enum PickerWord {
     case aiRemove
     case aiReviewNext
     case aiReviewPrevious
-    case allowPaste
     case allowScreenRecording
     case app
     case appearance
@@ -31,26 +30,20 @@ enum PickerWord {
     case best
     case bibliographyCopied
     case bibliographySaved
-    case busy
     case cancel
-    case changeFormat
     case changed
     case checkDocument
     case checkForUpdates
     case choose
-    case chooseLibraryFile
     case chosenReferences
     case cite
     case cited
     case citedHere
-    case clear
     case closeWindow
     case closest
-    case comfortable
     case commandPalette
     case commandPaletteHelp
     case commands
-    case compact
     case copied
     case copiedScreenshot
     case copyCitation
@@ -61,7 +54,6 @@ enum PickerWord {
     case copyKey
     case copyVersion
     case currentFormat
-    case dark
     case deliveryAppConfirmedGeneric
     case deliveryAppUnconfirmedCopyFailed
     case deliveryAppUnconfirmedGeneric
@@ -74,7 +66,6 @@ enum PickerWord {
     case deliverySentCopyFailed
     case deliveryVHeld
     case deliveryWriteFailed
-    case density
     case details
     case detailsAdd
     case diagnosticsCopied
@@ -95,19 +86,15 @@ enum PickerWord {
     case formatBackToReferences
     case formatDefault
     case formatForget
-    case formatHeld
     case formatLabel
     case formatLibraryUsual
     case formatOptions
     case formatPreviewUnavailable
     case helpMenu
     case invalidFrame
-    case keepOrder
     case lastAiRequest
     case library
-    case light
     case locatorType
-    case loginItem
     case loginItemNeedsApproval
     case loginItemRefused
     case loginItemRemove
@@ -127,12 +114,10 @@ enum PickerWord {
     case openIbisWindow
     case openLibrary
     case openReference
-    case openSource
     case openSystemSettings
     case orderKept
     case orderStyle
     case ownLibrary
-    case packNumbered
     case page
     case panel
     case paste
@@ -165,7 +150,6 @@ enum PickerWord {
     case resetConfirm
     case resetConfirmButton
     case resetConfirmLine
-    case resetPosition
     case restartIbis
     case returnKey
     case reviewAdditions
@@ -187,7 +171,6 @@ enum PickerWord {
     case settingsSearch
     case settingsSearchResults
     case settingsWindow
-    case shortcut
     case shortcutAltGr
     case shortcutCardChange
     case shortcutCardClose
@@ -205,14 +188,12 @@ enum PickerWord {
     case spotlightExplanation
     case spotlightLibrary
     case spotlightNamedLibrary
-    case startOver
     case startupChangeFailed
     case startupDisabledByPolicy
     case startupDisabledByUser
     case startupEnabledByPolicy
     case startupReadFailed
     case suggestClipboard
-    case system
     case timedOut
     case token
     case tryAgain
@@ -953,10 +934,6 @@ enum PickerWords {
         return length == 0 ? template : String(decoding: bytes.prefix(length), as: UTF8.self)
     }
 
-    static func text(_ key: PickerWord, _ value: String, _ second: String) -> String {
-        text(key, value).replacingOccurrences(of: "{IBIS_VALUE_2}", with: second)
-    }
-
     private static let words: [Language: [PickerWord: String]] = [
         .ar: [
             .about: "حول Ibis",
@@ -978,7 +955,6 @@ enum PickerWords {
             .aiRemove: "أزل",
             .aiReviewNext: "التالي",
             .aiReviewPrevious: "السابق",
-            .allowPaste: "اسمح باللصق…",
             .allowScreenRecording: "افتح إعدادات تسجيل الشاشة",
             .app: "Ibis",
             .appearance: "المظهر",
@@ -987,26 +963,20 @@ enum PickerWords {
             .best: "أفضل التطابقات",
             .bibliographyCopied: "نُسخت قائمة المراجع.",
             .bibliographySaved: "حُفظت قائمة المراجع.",
-            .busy: "يجري تسليم آخر من Ibis.",
             .cancel: "إلغاء",
-            .changeFormat: "غيّر التنسيق…",
             .changed: "تغيّر الاستشهاد. راجعه قبل إعادة المحاولة.",
             .checkDocument: "تحقّق من \u{2068}{IBIS_VALUE}\u{2069}…",
             .checkForUpdates: "ابحث عن تحديثات…",
             .choose: "اختر مكتبة…",
-            .chooseLibraryFile: "اختر ملف مكتبة…",
             .chosenReferences: "المراجع المختارة",
             .cite: "استشهد…",
             .cited: "في الاستشهاد",
             .citedHere: "استُشهد به هنا مؤخرًا",
-            .clear: "امسح البحث",
             .closeWindow: "أغلق النافذة",
             .closest: "أقرب التطابقات",
-            .comfortable: "مريحة",
             .commandPalette: "لوحة أوامر PowerToys",
             .commandPaletteHelp: "اختر المكتبات التي يمكن للوحة الأوامر البحث فيها على هذا الكمبيوتر. تعرض النتائج العناوين والمؤلفين والسنوات.",
             .commands: "الأوامر",
-            .compact: "مضغوطة",
             .copied: "نُسخ",
             .copiedScreenshot: "من لقطة الشاشة التي نسختها.",
             .copyCitation: "انسخ الاستشهاد",
@@ -1017,7 +987,6 @@ enum PickerWords {
             .copyKey: "انسخ مفتاح الاستشهاد",
             .copyVersion: "انسخ الإصدار",
             .currentFormat: "التنسيق الحالي",
-            .dark: "داكن",
             .deliveryAppConfirmedGeneric: "أُدرج الاستشهاد في التطبيق.",
             .deliveryAppUnconfirmedCopyFailed: "أُرسل الاستشهاد. تحقّق من مستندك. تعذّر على Ibis نسخ الاستشهاد.",
             .deliveryAppUnconfirmedGeneric: "أُرسل الاستشهاد. تحقّق من مستندك قبل إعادة المحاولة.",
@@ -1030,7 +999,6 @@ enum PickerWords {
             .deliverySentCopyFailed: "أُدرج الاستشهاد في التطبيق. تعذّر على Ibis نسخ الاستشهاد.",
             .deliveryVHeld: "أرسل Ibis اللصق. اضغط V وحرّره، ثم احذف حرف v الذي يكتبه.",
             .deliveryWriteFailed: "لم تقبل الحافظة الاستشهاد. حاول مجددًا.",
-            .density: "كثافة الصفوف",
             .details: "تفاصيل الاستشهاد",
             .detailsAdd: "أضف مرجعًا",
             .diagnosticsCopied: "نُسخت التشخيصات. لا تحوي عناوين ولا مفاتيح ولا مسارات ملفات.",
@@ -1051,19 +1019,15 @@ enum PickerWords {
             .formatBackToReferences: "عُد إلى المراجع",
             .formatDefault: "التنسيق الافتراضي",
             .formatForget: "انسَ التنسيق لـ \u{2068}{IBIS_VALUE}\u{2069}",
-            .formatHeld: "يُطبَّق \u{2068}{IBIS_VALUE}\u{2069} على هذا اللصق فقط.",
             .formatLabel: "تنسيق الاستشهاد",
             .formatLibraryUsual: "استخدم \u{2068}{IBIS_VALUE}\u{2069} مجددًا",
             .formatOptions: "خيارات التنسيق",
             .formatPreviewUnavailable: "لا تتوفر معاينة",
             .helpMenu: "مساعدة",
             .invalidFrame: "أرسل محرك Ibis استجابة غير صالحة.",
-            .keepOrder: "حافظ على ترتيبي",
             .lastAiRequest: "آخر طلب للذكاء الاصطناعي \u{2068}{IBIS_VALUE}\u{2069}",
             .library: "المكتبة",
-            .light: "فاتح",
             .locatorType: "نوع المحدِّد",
-            .loginItem: "افتح عند تسجيل الدخول",
             .loginItemNeedsApproval: "ينتظر macOS موافقتك. فعّل \u{2068}{IBIS_VALUE}\u{2069} في إعدادات النظام › عام › عناصر تسجيل الدخول.",
             .loginItemRefused: "لم يسمح النظام لـ \u{2068}{IBIS_VALUE}\u{2069} بتغيير هذا. يمكنك تغييره في إعدادات النظام › عام › عناصر تسجيل الدخول.",
             .loginItemRemove: "أزل عنصر تسجيل الدخول",
@@ -1083,12 +1047,10 @@ enum PickerWords {
             .openIbisWindow: "افتح نافذة Ibis",
             .openLibrary: "افتح المكتبة",
             .openReference: "افتح المرجع",
-            .openSource: "افتح المصدر",
             .openSystemSettings: "افتح إعدادات النظام",
             .orderKept: "يُحافَظ على ترتيبك",
             .orderStyle: "الترتيب حسب النمط",
             .ownLibrary: "استخدم مكتبتك",
-            .packNumbered: "مرقّم",
             .page: "صفحة",
             .panel: "\u{200f}Ibis، منتقي الاستشهادات",
             .paste: "الصق في \u{2068}{IBIS_VALUE}\u{2069}",
@@ -1121,7 +1083,6 @@ enum PickerWords {
             .resetConfirm: "أتعيد ضبط كل الإعدادات؟",
             .resetConfirmButton: "أعد الضبط",
             .resetConfirmLine: "ستعود تفضيلاتك إلى قيمها الافتراضية. يمكنك التراجع عن إعادة الضبط خلال ثماني ثوانٍ.",
-            .resetPosition: "أعد ضبط موضع المنتقي",
             .restartIbis: "أعد تشغيل Ibis",
             .returnKey: "Return",
             .reviewAdditions: "راجع…",
@@ -1143,7 +1104,6 @@ enum PickerWords {
             .settingsSearch: "ابحث في الإعدادات",
             .settingsSearchResults: "نتائج البحث",
             .settingsWindow: "إعدادات Ibis",
-            .shortcut: "الاختصار",
             .shortcutAltGr: "يُستخدم Ctrl+Alt مع مفتاح كتابة لـ AltGr في Windows. جرّب اختصارًا آخر.",
             .shortcutCardChange: "غيّر الاختصار",
             .shortcutCardClose: "أغلق",
@@ -1161,14 +1121,12 @@ enum PickerWords {
             .spotlightExplanation: "يمكن لـ Spotlight العثور على هذه العناوين خارج Ibis على هذا الـ Mac.",
             .spotlightLibrary: "اعرض المراجع في Spotlight",
             .spotlightNamedLibrary: "اعرض \u{2068}{IBIS_VALUE}\u{2069} في Spotlight",
-            .startOver: "ابدأ من جديد",
             .startupChangeFailed: "لم يغيّر Windows ما إذا كان Ibis يبدأ عند تسجيل الدخول.",
             .startupDisabledByPolicy: "تمنع سياسة Windows بدء Ibis عند تسجيل الدخول.",
             .startupDisabledByUser: "\u{200f}Ibis معطّل في Windows. فعّله في الإعدادات › التطبيقات › بدء التشغيل.",
             .startupEnabledByPolicy: "تُبقي سياسة Windows برنامج Ibis مفعّلًا عند تسجيل الدخول.",
             .startupReadFailed: "تعذّر على Ibis قراءة إعداد بدء التشغيل في Windows.",
             .suggestClipboard: "البحث عن مرجع من الحافظة",
-            .system: "النظام",
             .timedOut: "لم يردّ Ibis في الوقت المحدد.",
             .token: "الاستشهاد: \u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "حاول مجددًا",
@@ -1866,7 +1824,6 @@ enum PickerWords {
             .aiRemove: "Remove",
             .aiReviewNext: "Next",
             .aiReviewPrevious: "Previous",
-            .allowPaste: "Allow Paste…",
             .allowScreenRecording: "Open Screen Recording Settings",
             .app: "Ibis",
             .appearance: "Appearance",
@@ -1875,26 +1832,20 @@ enum PickerWords {
             .best: "Best matches",
             .bibliographyCopied: "Bibliography copied.",
             .bibliographySaved: "Bibliography saved.",
-            .busy: "Another Ibis delivery is in progress.",
             .cancel: "Cancel",
-            .changeFormat: "Change Format…",
             .changed: "The citation changed. Review it before trying again.",
             .checkDocument: "Check \u{2068}{IBIS_VALUE}\u{2069}…",
             .checkForUpdates: "Check for Updates…",
             .choose: "Choose Library…",
-            .chooseLibraryFile: "Choose a Library File…",
             .chosenReferences: "Chosen references",
             .cite: "Cite…",
             .cited: "In citation",
             .citedHere: "Cited here recently",
-            .clear: "Clear Search",
             .closeWindow: "Close Window",
             .closest: "Closest matches",
-            .comfortable: "Comfortable",
             .commandPalette: "PowerToys Command Palette",
             .commandPaletteHelp: "Choose which libraries Command Palette can search on this PC. Results show titles, authors and years.",
             .commands: "Commands",
-            .compact: "Compact",
             .copied: "Copied",
             .copiedScreenshot: "From your copied screenshot.",
             .copyCitation: "Copy Citation",
@@ -1905,7 +1856,6 @@ enum PickerWords {
             .copyKey: "Copy Citation Key",
             .copyVersion: "Copy Version",
             .currentFormat: "Current format",
-            .dark: "Dark",
             .deliveryAppConfirmedGeneric: "Cited in the app.",
             .deliveryAppUnconfirmedCopyFailed: "Citation sent. Check your document. Ibis couldn’t copy the citation.",
             .deliveryAppUnconfirmedGeneric: "Citation sent. Check your document before trying again.",
@@ -1918,7 +1868,6 @@ enum PickerWords {
             .deliverySentCopyFailed: "Cited in the app. Ibis couldn’t copy the citation.",
             .deliveryVHeld: "Ibis sent paste. Press and release V, then delete the v it types.",
             .deliveryWriteFailed: "The clipboard didn’t accept the citation. Try again.",
-            .density: "Row density",
             .details: "Citation Details",
             .detailsAdd: "Add Reference",
             .diagnosticsCopied: "Diagnostics copied. They hold no titles, keys or file paths.",
@@ -1939,19 +1888,15 @@ enum PickerWords {
             .formatBackToReferences: "Back to References",
             .formatDefault: "Default format",
             .formatForget: "Forget format for \u{2068}{IBIS_VALUE}\u{2069}",
-            .formatHeld: "\u{2068}{IBIS_VALUE}\u{2069} applies to this paste only.",
             .formatLabel: "Citation format",
             .formatLibraryUsual: "Use \u{2068}{IBIS_VALUE}\u{2069} again",
             .formatOptions: "Format Options",
             .formatPreviewUnavailable: "No preview available",
             .helpMenu: "Help",
             .invalidFrame: "The Ibis engine sent an invalid response.",
-            .keepOrder: "Keep My Order",
             .lastAiRequest: "Last AI request \u{2068}{IBIS_VALUE}\u{2069}",
             .library: "Library",
-            .light: "Light",
             .locatorType: "Locator type",
-            .loginItem: "Open at login",
             .loginItemNeedsApproval: "macOS is waiting for your approval. Turn on \u{2068}{IBIS_VALUE}\u{2069} in System Settings › General › Login Items.",
             .loginItemRefused: "The system didn’t let \u{2068}{IBIS_VALUE}\u{2069} change this. You can change it in System Settings › General › Login Items.",
             .loginItemRemove: "Remove Login Item",
@@ -1971,12 +1916,10 @@ enum PickerWords {
             .openIbisWindow: "Open Ibis Window",
             .openLibrary: "Open Library",
             .openReference: "Open Reference",
-            .openSource: "Open Source",
             .openSystemSettings: "Open System Settings",
             .orderKept: "Keeping your order",
             .orderStyle: "Sorted by style",
             .ownLibrary: "Use Your Own Library",
-            .packNumbered: "Numbered",
             .page: "Page",
             .panel: "Ibis, citation picker",
             .paste: "Paste into \u{2068}{IBIS_VALUE}\u{2069}",
@@ -2009,7 +1952,6 @@ enum PickerWords {
             .resetConfirm: "Reset all settings?",
             .resetConfirmButton: "Reset",
             .resetConfirmLine: "Your preferences will return to their defaults. You can undo the reset for eight seconds.",
-            .resetPosition: "Reset Picker Position",
             .restartIbis: "Restart Ibis",
             .returnKey: "Return",
             .reviewAdditions: "Review…",
@@ -2031,7 +1973,6 @@ enum PickerWords {
             .settingsSearch: "Search Settings",
             .settingsSearchResults: "Search results",
             .settingsWindow: "Ibis Settings",
-            .shortcut: "Shortcut",
             .shortcutAltGr: "Ctrl+Alt with a typing key is used for AltGr on Windows. Try another shortcut.",
             .shortcutCardChange: "Change Shortcut",
             .shortcutCardClose: "Close",
@@ -2049,14 +1990,12 @@ enum PickerWords {
             .spotlightExplanation: "Spotlight can find these titles outside Ibis on this Mac.",
             .spotlightLibrary: "Show references in Spotlight",
             .spotlightNamedLibrary: "Show \u{2068}{IBIS_VALUE}\u{2069} in Spotlight",
-            .startOver: "Start Over",
             .startupChangeFailed: "Windows didn’t change whether Ibis starts when you sign in.",
             .startupDisabledByPolicy: "Windows policy prevents Ibis from starting when you sign in.",
             .startupDisabledByUser: "Ibis is turned off in Windows. Turn it on in Settings › Apps › Startup.",
             .startupEnabledByPolicy: "Windows policy keeps Ibis on at sign-in.",
             .startupReadFailed: "Ibis couldn’t read the Windows startup setting.",
             .suggestClipboard: "Find a reference from the clipboard",
-            .system: "System",
             .timedOut: "Ibis didn’t answer in time.",
             .token: "Citation: \u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "Try Again",
@@ -2754,7 +2693,6 @@ enum PickerWords {
             .aiRemove: "Quitar",
             .aiReviewNext: "Siguiente",
             .aiReviewPrevious: "Anterior",
-            .allowPaste: "Permitir el pegado…",
             .allowScreenRecording: "Abrir ajustes de grabación de pantalla",
             .app: "Ibis",
             .appearance: "Aspecto",
@@ -2763,26 +2701,20 @@ enum PickerWords {
             .best: "Mejores coincidencias",
             .bibliographyCopied: "Bibliografía copiada.",
             .bibliographySaved: "Bibliografía guardada.",
-            .busy: "Ibis ya está pegando o copiando otra cita.",
             .cancel: "Cancelar",
-            .changeFormat: "Cambiar formato…",
             .changed: "La cita ha cambiado. Revísala antes de volver a intentarlo.",
             .checkDocument: "Comprobar \u{2068}{IBIS_VALUE}\u{2069}…",
             .checkForUpdates: "Buscar actualizaciones…",
             .choose: "Elegir biblioteca…",
-            .chooseLibraryFile: "Elegir archivo de biblioteca…",
             .chosenReferences: "Referencias elegidas",
             .cite: "Citar…",
             .cited: "En la cita",
             .citedHere: "Citadas aquí recientemente",
-            .clear: "Borrar búsqueda",
             .closeWindow: "Cerrar ventana",
             .closest: "Coincidencias más cercanas",
-            .comfortable: "Cómodo",
             .commandPalette: "Paleta de comandos de PowerToys",
             .commandPaletteHelp: "Elige en qué bibliotecas puede buscar la Paleta de comandos en este equipo. Los resultados muestran títulos, autores y años.",
             .commands: "Comandos",
-            .compact: "Compacto",
             .copied: "Copiado",
             .copiedScreenshot: "De la captura de pantalla que has copiado.",
             .copyCitation: "Copiar cita",
@@ -2793,7 +2725,6 @@ enum PickerWords {
             .copyKey: "Copiar clave de cita",
             .copyVersion: "Copiar versión",
             .currentFormat: "Formato actual",
-            .dark: "Oscuro",
             .deliveryAppConfirmedGeneric: "Cita insertada en la aplicación.",
             .deliveryAppUnconfirmedCopyFailed: "Cita enviada. Revisa el documento. Ibis no pudo copiar la cita.",
             .deliveryAppUnconfirmedGeneric: "Cita enviada. Revisa el documento antes de volver a intentarlo.",
@@ -2806,7 +2737,6 @@ enum PickerWords {
             .deliverySentCopyFailed: "Cita insertada en la aplicación. Ibis no pudo copiarla.",
             .deliveryVHeld: "Ibis ha enviado el comando Pegar. Pulsa y suelta V y borra la «v» que aparezca.",
             .deliveryWriteFailed: "El portapapeles no aceptó la cita. Inténtalo de nuevo.",
-            .density: "Densidad de las filas",
             .details: "Detalles de la cita",
             .detailsAdd: "Añadir referencia",
             .diagnosticsCopied: "Se ha copiado el diagnóstico. No contiene títulos, claves ni rutas de archivos.",
@@ -2827,19 +2757,15 @@ enum PickerWords {
             .formatBackToReferences: "Volver a las referencias",
             .formatDefault: "Formato por omisión",
             .formatForget: "Borrar el formato guardado para \u{2068}{IBIS_VALUE}\u{2069}",
-            .formatHeld: "Se usará \u{2068}{IBIS_VALUE}\u{2069} solo esta vez.",
             .formatLabel: "Formato de cita",
             .formatLibraryUsual: "Volver a usar \u{2068}{IBIS_VALUE}\u{2069}",
             .formatOptions: "Opciones de formato",
             .formatPreviewUnavailable: "No hay vista previa disponible",
             .helpMenu: "Ayuda",
             .invalidFrame: "El motor de Ibis ha enviado una respuesta no válida.",
-            .keepOrder: "Respetar mi orden",
             .lastAiRequest: "Última solicitud de IA: \u{2068}{IBIS_VALUE}\u{2069}",
             .library: "Biblioteca",
-            .light: "Claro",
             .locatorType: "Tipo de localizador",
-            .loginItem: "Abrir al iniciar sesión",
             .loginItemNeedsApproval: "macOS está esperando tu aprobación. Activa \u{2068}{IBIS_VALUE}\u{2069} en Ajustes del Sistema › General › Ítems de inicio y extensiones.",
             .loginItemRefused: "El sistema no permitió que \u{2068}{IBIS_VALUE}\u{2069} cambiara esto. Puedes cambiarlo en Ajustes del Sistema › General › Ítems de inicio y extensiones.",
             .loginItemRemove: "Eliminar ítem de inicio",
@@ -2859,12 +2785,10 @@ enum PickerWords {
             .openIbisWindow: "Abrir la ventana de Ibis",
             .openLibrary: "Abrir biblioteca",
             .openReference: "Abrir referencia",
-            .openSource: "Abrir la fuente",
             .openSystemSettings: "Abrir Ajustes del Sistema",
             .orderKept: "Se conserva tu orden",
             .orderStyle: "En el orden del estilo",
             .ownLibrary: "Usar tu propia biblioteca",
-            .packNumbered: "Numerado",
             .page: "Página",
             .panel: "Ibis, selector de citas",
             .paste: "Pegar en \u{2068}{IBIS_VALUE}\u{2069}",
@@ -2897,7 +2821,6 @@ enum PickerWords {
             .resetConfirm: "¿Restablecer todos los ajustes?",
             .resetConfirmButton: "Restablecer",
             .resetConfirmLine: "Se restaurarán los valores por omisión. Puedes deshacer el cambio durante ocho segundos.",
-            .resetPosition: "Restablecer posición del selector",
             .restartIbis: "Reiniciar Ibis",
             .returnKey: "Retorno",
             .reviewAdditions: "Revisar…",
@@ -2919,7 +2842,6 @@ enum PickerWords {
             .settingsSearch: "Buscar en Ajustes",
             .settingsSearchResults: "Resultados de búsqueda",
             .settingsWindow: "Ajustes de Ibis",
-            .shortcut: "Atajo",
             .shortcutAltGr: "Windows interpreta Ctrl+Alt junto con una tecla de escritura como AltGr. Prueba con otro atajo.",
             .shortcutCardChange: "Cambiar atajo",
             .shortcutCardClose: "Cerrar",
@@ -2937,14 +2859,12 @@ enum PickerWords {
             .spotlightExplanation: "Spotlight puede encontrar estos títulos en este Mac fuera de Ibis.",
             .spotlightLibrary: "Mostrar referencias en Spotlight",
             .spotlightNamedLibrary: "Mostrar \u{2068}{IBIS_VALUE}\u{2069} en Spotlight",
-            .startOver: "Empezar de nuevo",
             .startupChangeFailed: "Windows no ha cambiado el ajuste que determina si Ibis se abre al iniciar sesión.",
             .startupDisabledByPolicy: "Una directiva de Windows impide que Ibis se abra al iniciar sesión.",
             .startupDisabledByUser: "Ibis está desactivado en Windows. Actívalo en Configuración › Aplicaciones › Inicio.",
             .startupEnabledByPolicy: "Una directiva de Windows mantiene Ibis activado al iniciar sesión.",
             .startupReadFailed: "Ibis no pudo leer el ajuste de inicio de Windows.",
             .suggestClipboard: "Buscar una referencia en el portapapeles",
-            .system: "Sistema",
             .timedOut: "Ibis no respondió a tiempo.",
             .token: "Cita: \u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "Volver a intentar",
@@ -3642,7 +3562,6 @@ enum PickerWords {
             .aiRemove: "削除",
             .aiReviewNext: "次へ",
             .aiReviewPrevious: "前へ",
-            .allowPaste: "ペーストを許可…",
             .allowScreenRecording: "「画面収録とシステムオーディオ録音」設定を開く",
             .app: "Ibis",
             .appearance: "外観",
@@ -3651,26 +3570,20 @@ enum PickerWords {
             .best: "関連度の高い結果",
             .bibliographyCopied: "文献リストをコピーしました。",
             .bibliographySaved: "文献リストを保存しました。",
-            .busy: "Ibisは別の引用を出力中です。",
             .cancel: "キャンセル",
-            .changeFormat: "形式を変更…",
             .changed: "引用が変更されました。内容を確認してから、もう一度お試しください。",
             .checkDocument: "\u{2068}{IBIS_VALUE}\u{2069} を確認…",
             .checkForUpdates: "アップデートを確認…",
             .choose: "ライブラリを選択…",
-            .chooseLibraryFile: "ライブラリファイルを選択…",
             .chosenReferences: "選択した参考文献",
             .cite: "引用…",
             .cited: "引用に追加済み",
             .citedHere: "最近引用した参考文献",
-            .clear: "検索内容を消去",
             .closeWindow: "ウインドウを閉じる",
             .closest: "検索語に近い結果",
-            .comfortable: "ゆったり",
             .commandPalette: "PowerToys コマンド パレット",
             .commandPaletteHelp: "この PC でコマンド パレットが検索できるライブラリを選びます。検索結果にはタイトル、著者、年が表示されます。",
             .commands: "コマンド",
-            .compact: "コンパクト",
             .copied: "コピー済み",
             .copiedScreenshot: "コピーしたスクリーンショットから読み取りました。",
             .copyCitation: "引用をコピー",
@@ -3681,7 +3594,6 @@ enum PickerWords {
             .copyKey: "引用キーをコピー",
             .copyVersion: "バージョンをコピー",
             .currentFormat: "現在の形式",
-            .dark: "ダーク",
             .deliveryAppConfirmedGeneric: "アプリに引用を挿入しました。",
             .deliveryAppUnconfirmedCopyFailed: "引用を送信しました。書類を確認してください。Ibisは引用をコピーできませんでした。",
             .deliveryAppUnconfirmedGeneric: "引用を送信しました。再試行する前に書類を確認してください。",
@@ -3694,7 +3606,6 @@ enum PickerWords {
             .deliverySentCopyFailed: "アプリに引用を挿入しました。Ibisは引用をコピーできませんでした。",
             .deliveryVHeld: "ペーストの操作を送信しました。Vキーを押して放し、「v」が入力された場合は削除してください。",
             .deliveryWriteFailed: "引用をクリップボードに書き込めませんでした。もう一度お試しください。",
-            .density: "行の間隔",
             .details: "引用の詳細",
             .detailsAdd: "参考文献を追加",
             .diagnosticsCopied: "診断情報をコピーしました。タイトル、キー、ファイルパスは含まれていません。",
@@ -3715,19 +3626,15 @@ enum PickerWords {
             .formatBackToReferences: "参考文献に戻る",
             .formatDefault: "デフォルトの形式",
             .formatForget: "\u{2068}{IBIS_VALUE}\u{2069}用に記憶した形式を解除",
-            .formatHeld: "\u{2068}{IBIS_VALUE}\u{2069} は今回のペーストにだけ適用されます。",
             .formatLabel: "引用形式",
             .formatLibraryUsual: "\u{2068}{IBIS_VALUE}\u{2069} に戻す",
             .formatOptions: "形式のオプション",
             .formatPreviewUnavailable: "プレビューなし",
             .helpMenu: "ヘルプ",
             .invalidFrame: "Ibisエンジンは無効な応答を送信しました。",
-            .keepOrder: "指定した順序を保持",
             .lastAiRequest: "最後のAIリクエスト：\u{2068}{IBIS_VALUE}\u{2069}",
             .library: "ライブラリ",
-            .light: "ライト",
             .locatorType: "引用箇所の種類",
-            .loginItem: "ログイン時に開く",
             .loginItemNeedsApproval: "macOSで許可が必要です。「システム設定」›「一般」›「ログイン項目と機能拡張」で \u{2068}{IBIS_VALUE}\u{2069} をオンにしてください。",
             .loginItemRefused: "システムにより、\u{2068}{IBIS_VALUE}\u{2069} はこの設定を変更できませんでした。「システム設定」›「一般」›「ログイン項目と機能拡張」で変更できます。",
             .loginItemRemove: "ログイン項目を削除",
@@ -3747,12 +3654,10 @@ enum PickerWords {
             .openIbisWindow: "Ibisのウインドウを開く",
             .openLibrary: "ライブラリを開く",
             .openReference: "参考文献を開く",
-            .openSource: "出典を開く",
             .openSystemSettings: "システム設定を開く",
             .orderKept: "指定した順序を保持",
             .orderStyle: "引用スタイル順",
             .ownLibrary: "自分のライブラリを使う",
-            .packNumbered: "番号付き",
             .page: "ページ",
             .panel: "Ibisの引用ピッカー",
             .paste: "\u{2068}{IBIS_VALUE}\u{2069}にペースト",
@@ -3785,7 +3690,6 @@ enum PickerWords {
             .resetConfirm: "すべての設定をリセットしますか？",
             .resetConfirmButton: "リセット",
             .resetConfirmLine: "設定がデフォルトに戻ります。8秒以内なら取り消せます。",
-            .resetPosition: "ピッカーの位置をリセット",
             .restartIbis: "Ibisを再起動",
             .returnKey: "Return",
             .reviewAdditions: "確認…",
@@ -3807,7 +3711,6 @@ enum PickerWords {
             .settingsSearch: "設定を検索",
             .settingsSearchResults: "検索結果",
             .settingsWindow: "Ibisの設定",
-            .shortcut: "ショートカット",
             .shortcutAltGr: "Windowsでは、Ctrl+Altと文字入力用のキーの組み合わせはAltGrとして使われます。別のショートカットをお試しください。",
             .shortcutCardChange: "ショートカットを変更",
             .shortcutCardClose: "閉じる",
@@ -3825,14 +3728,12 @@ enum PickerWords {
             .spotlightExplanation: "このMacのSpotlightで、Ibisを開かなくてもこれらのタイトルを検索できます。",
             .spotlightLibrary: "Spotlightに参考文献を表示",
             .spotlightNamedLibrary: "Spotlightに \u{2068}{IBIS_VALUE}\u{2069} を表示",
-            .startOver: "最初からやり直す",
             .startupChangeFailed: "Windowsでサインイン時のIbisの起動設定を変更できませんでした。",
             .startupDisabledByPolicy: "Windowsのポリシーにより、サインイン時にIbisを起動できません。",
             .startupDisabledByUser: "WindowsでIbisが無効になっています。［設定］›［アプリ］›［スタートアップ］でオンにしてください。",
             .startupEnabledByPolicy: "Windowsのポリシーにより、サインイン時にIbisが起動します。",
             .startupReadFailed: "Windowsのスタートアップ設定を読み込めませんでした。",
             .suggestClipboard: "クリップボードから文献を探す",
-            .system: "システム",
             .timedOut: "Ibisから時間内に応答がありませんでした。",
             .token: "引用：\u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "再試行",
@@ -4530,7 +4431,6 @@ enum PickerWords {
             .aiRemove: "移除",
             .aiReviewNext: "下一个",
             .aiReviewPrevious: "上一个",
-            .allowPaste: "允许粘贴…",
             .allowScreenRecording: "打开屏幕录制设置",
             .app: "Ibis",
             .appearance: "外观",
@@ -4539,26 +4439,20 @@ enum PickerWords {
             .best: "最佳匹配",
             .bibliographyCopied: "已拷贝参考文献表。",
             .bibliographySaved: "已保存参考文献表。",
-            .busy: "另一个 Ibis 送出操作正在进行。",
             .cancel: "取消",
-            .changeFormat: "更改格式…",
             .changed: "引用已更改。请检查后重试。",
             .checkDocument: "检查“\u{2068}{IBIS_VALUE}\u{2069}”…",
             .checkForUpdates: "检查更新…",
             .choose: "选择文献库…",
-            .chooseLibraryFile: "选择文献库文件…",
             .chosenReferences: "已选参考文献",
             .cite: "引用…",
             .cited: "在引用中",
             .citedHere: "最近在此引用",
-            .clear: "清除搜索",
             .closeWindow: "关闭窗口",
             .closest: "最接近的匹配",
-            .comfortable: "舒适",
             .commandPalette: "PowerToys 命令面板",
             .commandPaletteHelp: "选择命令面板可在此电脑上搜索的文献库。搜索结果会显示标题、作者和年份。",
             .commands: "命令",
-            .compact: "紧凑",
             .copied: "已拷贝",
             .copiedScreenshot: "来自你拷贝的屏幕截图。",
             .copyCitation: "拷贝引用",
@@ -4569,7 +4463,6 @@ enum PickerWords {
             .copyKey: "拷贝引用键",
             .copyVersion: "拷贝版本",
             .currentFormat: "当前格式",
-            .dark: "深色",
             .deliveryAppConfirmedGeneric: "已在应用中插入引用。",
             .deliveryAppUnconfirmedCopyFailed: "已发送引用。请检查文稿。Ibis 未能拷贝引用。",
             .deliveryAppUnconfirmedGeneric: "已发送引用。重试前请检查文稿。",
@@ -4582,7 +4475,6 @@ enum PickerWords {
             .deliverySentCopyFailed: "已在应用中插入引用。Ibis 未能拷贝引用。",
             .deliveryVHeld: "Ibis 已发送粘贴。请按下并松开 V，然后删除输入的 v。",
             .deliveryWriteFailed: "剪贴板未接受该引用。请重试。",
-            .density: "行密度",
             .details: "引用详细信息",
             .detailsAdd: "添加参考文献",
             .diagnosticsCopied: "已拷贝诊断信息。其中不含标题、键或文件路径。",
@@ -4603,19 +4495,15 @@ enum PickerWords {
             .formatBackToReferences: "返回参考文献",
             .formatDefault: "默认格式",
             .formatForget: "忘记 \u{2068}{IBIS_VALUE}\u{2069} 的格式",
-            .formatHeld: "\u{2068}{IBIS_VALUE}\u{2069} 仅用于本次粘贴。",
             .formatLabel: "引用格式",
             .formatLibraryUsual: "再次使用 \u{2068}{IBIS_VALUE}\u{2069}",
             .formatOptions: "格式选项",
             .formatPreviewUnavailable: "无可用预览",
             .helpMenu: "帮助",
             .invalidFrame: "Ibis 引擎发送了无效的响应。",
-            .keepOrder: "保持我的顺序",
             .lastAiRequest: "上次 AI 请求 \u{2068}{IBIS_VALUE}\u{2069}",
             .library: "文献库",
-            .light: "浅色",
             .locatorType: "定位类型",
-            .loginItem: "登录时打开",
             .loginItemNeedsApproval: "macOS 正在等待你的批准。请在“系统设置”>“通用”>“登录项”中打开 \u{2068}{IBIS_VALUE}\u{2069}。",
             .loginItemRefused: "系统不允许 \u{2068}{IBIS_VALUE}\u{2069} 更改此项。你可以在“系统设置”>“通用”>“登录项”中更改。",
             .loginItemRemove: "移除登录项",
@@ -4635,12 +4523,10 @@ enum PickerWords {
             .openIbisWindow: "打开 Ibis 窗口",
             .openLibrary: "打开文献库",
             .openReference: "打开参考文献",
-            .openSource: "打开来源",
             .openSystemSettings: "打开“系统设置”",
             .orderKept: "保持你的顺序",
             .orderStyle: "按样式排序",
             .ownLibrary: "使用你自己的文献库",
-            .packNumbered: "编号",
             .page: "页",
             .panel: "Ibis，引用选取器",
             .paste: "粘贴到 \u{2068}{IBIS_VALUE}\u{2069}",
@@ -4673,7 +4559,6 @@ enum PickerWords {
             .resetConfirm: "要重置所有设置吗？",
             .resetConfirmButton: "重置",
             .resetConfirmLine: "你的偏好设置将恢复为默认值。你可以在八秒内撤销重置。",
-            .resetPosition: "重置选取器位置",
             .restartIbis: "重新启动 Ibis",
             .returnKey: "返回",
             .reviewAdditions: "审阅…",
@@ -4695,7 +4580,6 @@ enum PickerWords {
             .settingsSearch: "搜索设置",
             .settingsSearchResults: "搜索结果",
             .settingsWindow: "Ibis 设置",
-            .shortcut: "快捷键",
             .shortcutAltGr: "在 Windows 上，Ctrl+Alt 加输入键用作 AltGr。请尝试其他快捷键。",
             .shortcutCardChange: "更改快捷键",
             .shortcutCardClose: "关闭",
@@ -4713,14 +4597,12 @@ enum PickerWords {
             .spotlightExplanation: "聚焦可以在这台 Mac 上于 Ibis 之外找到这些标题。",
             .spotlightLibrary: "在聚焦中显示参考文献",
             .spotlightNamedLibrary: "在聚焦中显示 \u{2068}{IBIS_VALUE}\u{2069}",
-            .startOver: "重新开始",
             .startupChangeFailed: "Windows 未更改 Ibis 是否在你登录时启动。",
             .startupDisabledByPolicy: "Windows 策略禁止 Ibis 在你登录时启动。",
             .startupDisabledByUser: "Ibis 已在 Windows 中关闭。请在“设置”>“应用”>“启动”中将其打开。",
             .startupEnabledByPolicy: "Windows 策略要求 Ibis 在登录时启动。",
             .startupReadFailed: "Ibis 无法读取 Windows 启动设置。",
             .suggestClipboard: "从剪贴板查找文献",
-            .system: "跟随系统",
             .timedOut: "Ibis 未能及时响应。",
             .token: "引用：\u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "重试",

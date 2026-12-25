@@ -224,26 +224,6 @@ pub(crate) fn prepare(snapshot: &Snapshot, request: &CitationRequest) -> Result<
     )
 }
 
-/// Compile only trusted formatting material, without waiting for a library.
-pub(crate) fn warm(style: &str, locale: Option<&str>) -> Result<Prepared, FormatError> {
-    let output = ResolvedOutput::new(style, locale)?;
-    let style = &output.style;
-    Ok(Prepared {
-        json: json!({"style":style.rules,"numeric":style.traits.numeric,"sentence_titles":style.sentence_titles,
-            "items":[],"cites":[],"keep_order":false,"locale":output.locale,"warm":true})
-        .to_string(),
-        xml: style.xml.clone(),
-        language: output.language,
-        outcomes: vec![],
-        losses: vec![],
-        notices: vec![],
-        warnings: vec![],
-        missing_details: false,
-        empty: false,
-        kind: RenderKind::Citation(CitationRepresentations::Clipboard),
-    })
-}
-
 /// A document's citations as one sequence, `clusters` in document order.
 /// Citations, never entries; numbers, year letters, positions and a note
 /// style's first and subsequent notes follow the whole document.

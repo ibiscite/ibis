@@ -150,7 +150,7 @@ function nativeLayout({ tokens, collapse, footer, frames }, design) {
 /** The picker words Windows shows in the tray, Settings, and notices. */
 export const WINDOWS_PICKER_WORDS = ["open", "bibliographyCopied", "choose", "settings", "quit", "about", "closeWindow", "settingsSearch", "settingsNoResults",
   "commandPalette", "commandPaletteHelp", "searchReferences", "openReference",
-  "chooseLibraryFile", "openLibrary", "recentPickerCitations", "noLibrarySelected",
+  "openLibrary", "recentPickerCitations", "noLibrarySelected",
   "missingShortcut", "tryAgain", "timedOut", "wordInsertFailed", "disconnected", "invalidFrame", "noEngine",
   "editorDeliveryUnconfirmed", "requestFailed", "done", "settingsSaveFailed",
   "startupDisabledByUser", "startupDisabledByPolicy", "startupEnabledByPolicy", "startupReadFailed", "startupChangeFailed",
@@ -159,7 +159,7 @@ export const WINDOWS_PICKER_WORDS = ["open", "bibliographyCopied", "choose", "se
   "searchFromScreen", "addReferenceMenu", "reviewAdditions", "lastAiRequest",
   "aiAdded", "aiKeep", "aiRemove", "aiKeepAll", "aiReviewPrevious", "aiReviewNext", "aiConfirmAdd", "aiDontAdd", "aiAuthorizeZotero",
   "verifyCitations", "verifyFix", "verifyAdd", "verifyCopied",
-  "readerPage", "readerPageOf", "packNumbered",
+  "readerPage", "readerPageOf",
   "ocrLanguage", "ocrUnavailable", "suggestClipboard", "dismissSuggestion", "snipUnavailable", "useCopiedScreenshot", "readingScreenText", "copiedScreenshot",
   "best", "closest", "chosenReferences", "citedHere", "recentlyAdded", "pasted", "cited", "token",
   "editPage", "moveEarlier", "moveLater", "remove", "locatorType", "before", "beforeExample", "after", "afterExample",

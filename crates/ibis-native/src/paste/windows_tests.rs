@@ -3,7 +3,6 @@ use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 
 struct Fake {
-    may_post: bool,
     stamp: Cell<SafetyStamp>,
     /// Front-most process after each wait.
     fronts: RefCell<Vec<i32>>,
@@ -15,7 +14,7 @@ struct Fake {
     after_focus_wait: Option<fn(&Fake)>,
     front_queries: Cell<u32>,
     after_front_query: Option<fn(&Fake)>,
-    posts: RefCell<Vec<(i32, u16)>>,
+    posts: RefCell<Vec<i32>>,
     generation: Cell<u64>,
     hidden: Cell<bool>,
     window: Cell<usize>,
@@ -26,7 +25,6 @@ struct Fake {
     input_requests: RefCell<Vec<Vec<PasteEvent>>>,
     keys: RefCell<PasteKeys>,
     recovery_waits: RefCell<Vec<Duration>>,
-    release_warnings: Cell<u32>,
     before_post: Option<fn(&Fake)>,
     after_recovery_wait: Option<fn(&Fake)>,
     events: RefCell<Vec<PasteEvent>>,
@@ -37,7 +35,6 @@ struct Fake {
 impl Fake {
     fn new(clipboard: &str) -> Self {
         Self {
-            may_post: true,
             stamp: Cell::new(SafetyStamp {
                 epoch: 1,
                 elapsed: Duration::ZERO,
@@ -62,7 +59,6 @@ impl Fake {
             input_requests: RefCell::default(),
             keys: RefCell::default(),
             recovery_waits: RefCell::default(),
-            release_warnings: Cell::new(0),
             before_post: None,
             after_recovery_wait: None,
             events: RefCell::default(),
@@ -91,10 +87,6 @@ impl Fake {
         count
     }
 
-    fn release_warning(&self) {
-        self.release_warnings.set(self.release_warnings.get() + 1);
-    }
-
     fn recovery_wait(&self, time: Duration) {
         self.recovery_waits.borrow_mut().push(time);
         if let Some(change) = self.after_recovery_wait {
@@ -102,17 +94,14 @@ impl Fake {
         }
     }
 
-    fn post_when_ready(&self, pid: i32, key: u16, ready: impl Fn() -> bool) -> bool {
-        self.posts.borrow_mut().push((pid, key));
+    fn post_when_ready(&self, pid: i32, ready: impl Fn() -> bool) -> bool {
+        self.posts.borrow_mut().push(pid);
         if let Some(change) = self.before_post {
             change(self);
         }
-        self.keys.borrow_mut().paste(
-            |events| self.input(events),
-            |time| self.recovery_wait(time),
-            || self.release_warning(),
-            ready,
-        )
+        self.keys
+            .borrow_mut()
+            .paste(|events| self.input(events), |time| self.recovery_wait(time), ready)
     }
 }
 
@@ -123,17 +112,12 @@ impl TicketDesk for Fake {
     }
 
     fn release_keys(&self) -> bool {
-        self.keys.borrow_mut().release(
-            |events| self.input(events),
-            |time| self.recovery_wait(time),
-            || self.release_warning(),
-        )
+        self.keys
+            .borrow_mut()
+            .release(|events| self.input(events), |time| self.recovery_wait(time))
     }
     fn keys_unreleased(&self) -> bool {
         self.keys.borrow().pending()
-    }
-    fn may_post(&self) -> bool {
-        self.may_post
     }
     fn frontmost(&self) -> Option<Front> {
         self.front_queries.set(self.front_queries.get() + 1);
@@ -163,9 +147,6 @@ impl TicketDesk for Fake {
             None => password,
         }
     }
-    fn paste_key(&self) -> Option<u16> {
-        Some(0x09)
-    }
     fn wait(&self, _: Duration) {
         let mut fronts = self.fronts.borrow_mut();
         if fronts.len() > 1 {
@@ -193,8 +174,8 @@ impl TicketDesk for Fake {
         let sequence = self.sequence.get().ok_or(CopyReason::PasteUnavailable)?;
         super::check_clipboard(ticket, Some(i64::from(sequence)))
     }
-    fn post_if(&self, pid: i32, key: u16, ready: impl Fn() -> bool, last: impl Fn() -> bool) -> bool {
-        self.post_when_ready(pid, key, || ready() && last())
+    fn post_if(&self, pid: i32, ready: impl Fn() -> bool, last: impl Fn() -> bool) -> bool {
+        self.post_when_ready(pid, || ready() && last())
     }
 }
 
@@ -277,7 +258,7 @@ fn enter_posts_exactly_one_paste_to_the_captured_app_once_it_is_back_in_front() 
             }
         );
         assert_eq!(*desk.restores.borrow(), [(100, 42)]);
-        assert_eq!(*desk.posts.borrow(), [(42, 0x09)]);
+        assert_eq!(*desk.posts.borrow(), [42]);
     }
 }
 
@@ -394,12 +375,6 @@ fn a_delayed_capture_cannot_overwrite_or_adopt_the_generation_of_a_newer_capture
 
 #[test]
 fn overlapping_copy_deliveries_leave_the_newer_windows_ticket_available() {
-    fn tokens() -> Result<u32, String> {
-        static WRITES: std::sync::Mutex<u32> = std::sync::Mutex::new(0);
-        let mut token = WRITES.lock().map_err(|_| "poisoned")?;
-        *token += 1;
-        Ok(*token)
-    }
     let desk = Fake::new("[@synthetic]");
     let state = std::sync::Mutex::new(TargetState::<usize>::default());
     let writes = std::sync::Mutex::new(());
@@ -411,7 +386,7 @@ fn overlapping_copy_deliveries_leave_the_newer_windows_ticket_available() {
             written: Instant::now(),
             stamp: desk.stamp.get(),
         };
-        write_ticket(&state, &writes, tokens, Some(attempt), || Ok(Some(17))).unwrap_or_else(|error| panic!("{error}"))
+        write_ticket(&state, &writes, Some(attempt), || Ok(Some(17))).unwrap_or_else(|error| panic!("{error}"))
     };
     let delivery = |token| {
         let frozen = state.lock().ok().and_then(|mut state| state.take_ticket(Some(token)));
@@ -438,7 +413,7 @@ fn overlapping_copy_deliveries_leave_the_newer_windows_ticket_available() {
         }
     );
     assert_eq!(delivery(token_b), copied("paste-unavailable"));
-    assert_eq!(*desk.posts.borrow(), [(42, 0x09)]);
+    assert_eq!(*desk.posts.borrow(), [42]);
     assert_eq!(desk.clipboard_reads.get(), 0);
 }
 
@@ -496,7 +471,7 @@ fn partial_send_input_releases_every_key_left_down_by_the_inserted_prefix() {
 }
 
 #[test]
-fn blocked_key_ups_are_retained_warned_and_recovered_before_any_later_paste() {
+fn blocked_key_ups_are_retained_and_recovered_before_any_later_paste() {
     for prefix in [1, 2, 3] {
         let desk = Fake::new("[@synthetic]");
         let releases = if prefix == 2 { 2 } else { 1 };
@@ -515,7 +490,6 @@ fn blocked_key_ups_are_retained_warned_and_recovered_before_any_later_paste() {
         assert!(desk.control_down.get());
         assert_eq!(desk.v_down.get(), prefix == 2);
         assert!(desk.keys_unreleased());
-        assert_eq!(desk.release_warnings.get(), 1);
         assert_eq!(desk.recovery_waits.borrow().len(), 2);
 
         // Another delivery cannot inject new key-downs while cleanup is blocked.
@@ -529,7 +503,6 @@ fn blocked_key_ups_are_retained_warned_and_recovered_before_any_later_paste() {
         );
         assert_eq!(desk.posts.borrow().len(), 1);
         assert_eq!(desk.input_requests.borrow().len() - requests, 3 * releases);
-        assert_eq!(desk.release_warnings.get(), 2);
 
         // The next copy-only delivery still releases the retained keys.
         assert_eq!(deliver_ticket(&desk, &ticket(), consent(false)), copied("paste-off"));

@@ -1033,7 +1033,7 @@ fn ensure_file(path: &Path) -> Result<(), SettingsError> {
                 return Err(SettingsError::Changed);
             }
             owner::writing(|| replacement.replace())?;
-            owner::committed(before, json);
+            owner::committed(json);
         }
         return Ok(());
     }
@@ -1047,7 +1047,7 @@ fn ensure_file(path: &Path) -> Result<(), SettingsError> {
     let json = settings_json(&loaded.settings)?;
     match AtomicFile::new(path, &json)?.create() {
         Ok(()) => {
-            owner::committed(Err(io::ErrorKind::NotFound), json);
+            owner::committed(json);
             Ok(())
         }
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => require_regular(path).map_err(Into::into),
@@ -1305,7 +1305,7 @@ fn write_settings_checked(
         return Err(SettingsError::Changed);
     }
     owner::writing(|| replacement.replace())?;
-    owner::committed(expected.clone(), json);
+    owner::committed(json);
     Ok(backed_up)
 }
 

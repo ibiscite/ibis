@@ -20,7 +20,6 @@ type Work = Box<dyn FnOnce(&Path, u64) -> Completion + Send>;
 type Reply = Box<dyn FnOnce() + Send>;
 #[derive(Default)]
 struct Completion {
-    written: Vec<Commit>,
     publish: Option<Box<dyn FnOnce() -> Reply + Send>>,
 }
 struct Job {
@@ -31,11 +30,9 @@ struct Queue {
     sender: Option<Sender<Job>>,
     next: u64,
 }
-type Edited = Arc<dyn Fn(u64, Loaded) + Send + Sync>;
 type Published = Arc<dyn Fn(&Loaded) + Send + Sync>;
 #[derive(Default)]
 struct WatchState {
-    edited: Option<Edited>,
     watcher: Option<notify::RecommendedWatcher>,
     /// The file as the queue last saw it; see [`Owner::view`].
     view: Option<Arc<Loaded>>,
@@ -77,34 +74,12 @@ fn publish(path: &Path, watch: &Mutex<WatchState>) {
     }
 }
 
-/// Bytes are bounded and regular-file checked, including fingerprints.
-#[derive(PartialEq, Eq)]
-enum Fingerprint {
-    Bytes(Vec<u8>),
-    Failed(std::io::ErrorKind),
-}
-fn fingerprint(path: &Path) -> Fingerprint {
-    match settings::read_regular_bytes(path) {
-        Ok(bytes) => Fingerprint::Bytes(bytes),
-        Err(error) => Fingerprint::Failed(error.kind()),
-    }
-}
-
-// Keep each successful write's input as well as its output: an editor may have
-// changed the input after the turn's initial observation. Replay in order so
-// several transactions in one turn do not report each other's writes as edits.
-struct Commit {
-    before: settings::Snapshot,
-    bytes: Vec<u8>,
-}
-thread_local! { static COMMITTED: RefCell<Option<Vec<Commit>>> = const { RefCell::new(None) }; }
+thread_local! { static COMMITTED: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) }; }
 thread_local! { static WRITING: RefCell<Option<Arc<AtomicU64>>> = const { RefCell::new(None) }; }
-pub(super) fn committed(before: settings::Snapshot, bytes: Vec<u8>) {
-    COMMITTED.with(|slot| {
-        if let Some(written) = slot.borrow_mut().as_mut() {
-            written.push(Commit { before, bytes });
-        }
-    });
+pub(super) fn committed(bytes: Vec<u8>) {
+    if WRITING.with(|slot| slot.borrow().is_some()) {
+        COMMITTED.with(|slot| slot.replace(Some(bytes)));
+    }
 }
 /// A durable write in this turn. Turns waiting behind it keep waiting while it
 /// runs, however slow the disk is: the write is progress, not a stall.
@@ -123,8 +98,8 @@ pub(super) fn writing<T>(write: impl FnOnce() -> T) -> T {
     }
     write()
 }
-fn tracking<T>(writes: &Arc<AtomicU64>, work: impl FnOnce() -> T) -> (T, Vec<Commit>) {
-    struct Restore(Option<Vec<Commit>>, Option<Arc<AtomicU64>>);
+fn tracking<T>(writes: &Arc<AtomicU64>, work: impl FnOnce() -> T) -> (T, Option<Vec<u8>>) {
+    struct Restore(Option<Vec<u8>>, Option<Arc<AtomicU64>>);
     impl Drop for Restore {
         fn drop(&mut self) {
             COMMITTED.with(|slot| {
@@ -136,11 +111,11 @@ fn tracking<T>(writes: &Arc<AtomicU64>, work: impl FnOnce() -> T) -> (T, Vec<Com
         }
     }
     let restore = Restore(
-        COMMITTED.with(|slot| slot.replace(Some(Vec::new()))),
+        COMMITTED.with(|slot| slot.take()),
         WRITING.with(|slot| slot.replace(Some(Arc::clone(writes)))),
     );
     let result = work();
-    let written = COMMITTED.with(|slot| slot.borrow_mut().as_mut().map(std::mem::take).unwrap_or_default());
+    let written = COMMITTED.with(|slot| slot.take());
     drop(restore);
     (result, written)
 }
@@ -300,9 +275,7 @@ pub struct Watching {
 }
 impl Drop for Watching {
     fn drop(&mut self) {
-        let mut state = self.state.recover_lock();
-        state.edited = None;
-        state.watcher = None;
+        self.state.recover_lock().watcher = None;
     }
 }
 /// A queued turn's start, waited for within the limits; see [`Owner::in_turn`].
@@ -402,40 +375,9 @@ impl<T> Pending<T> {
     }
 }
 
-fn report(path: &Path, receipt: u64, watch: &Mutex<WatchState>, primary: std::io::Result<Vec<u8>>) {
-    // Windows told of an outside edit read the view, so it shows the edit first.
-    publish(path, watch);
-    let edited = watch.recover_lock().edited.clone();
-    if let Some(edited) = edited {
-        edited(receipt, settings::load_bytes(path, primary));
-    }
-}
-
-fn observe(path: &Path, receipt: u64, watch: &Mutex<WatchState>, seen: &mut Fingerprint) {
-    observe_read(path, receipt, watch, seen, settings::read_regular_bytes(path));
-}
-fn observe_read(
-    path: &Path,
-    receipt: u64,
-    watch: &Mutex<WatchState>,
-    seen: &mut Fingerprint,
-    primary: std::io::Result<Vec<u8>>,
-) {
-    match (&*seen, &primary) {
-        (Fingerprint::Bytes(previous), Ok(bytes)) if previous == bytes => return,
-        (Fingerprint::Failed(previous), Err(error)) if *previous == error.kind() => return,
-        _ => {}
-    }
-    *seen = match &primary {
-        Ok(bytes) => Fingerprint::Bytes(bytes.clone()),
-        Err(error) => Fingerprint::Failed(error.kind()),
-    };
-    let _ = attempt(|| report(path, receipt, watch, primary));
-}
 fn enqueue(queue: &Mutex<Queue>, work: Work) -> Option<u64> {
     let mut queue = queue.recover_lock();
-    // Leave a slot before and after each job for reports found in its turn.
-    let receipt = queue.next.checked_add(4).filter(|value| *value < (1 << 53) - 1)?;
+    let receipt = queue.next.checked_add(1).filter(|value| *value < (1 << 53) - 1)?;
     queue.sender.as_ref()?.send(Job { receipt, work }).ok()?;
     queue.next = receipt;
     Some(receipt)
@@ -472,27 +414,16 @@ impl Owner {
         settings::load(&path);
         publish(&path, &watch);
         let watching = Arc::clone(&watch);
-        let mut seen = fingerprint(&path);
         let worker = std::thread::Builder::new()
             .name("ibis-settings".into())
             .spawn(move || {
                 for job in jobs {
-                    observe(&file, job.receipt - 1, &watching, &mut seen);
+                    let _ = attempt(|| publish(&file, &watching));
                     let completed = attempt(|| (job.work)(&file, job.receipt)).unwrap_or_default();
-                    for commit in completed.written {
-                        observe_read(
-                            &file,
-                            job.receipt - 1,
-                            &watching,
-                            &mut seen,
-                            commit.before.map_err(std::io::Error::from),
-                        );
-                        seen = Fingerprint::Bytes(commit.bytes);
-                    }
                     // Effects that run with the outcome read the saved file.
                     publish(&file, &watching);
                     let reply = completed.publish.and_then(|publish| attempt(publish).ok());
-                    observe(&file, job.receipt + 1, &watching, &mut seen);
+                    let _ = attempt(|| publish(&file, &watching));
                     // Finish the whole turn before returning its outcome. The
                     // caller's next edit must not race this turn's final read.
                     if let Some(reply) = reply {
@@ -517,9 +448,8 @@ impl Owner {
         }
     }
 
-    /// Reports carry a queue receipt, allocated before the snapshot is read.
     /// Watch the settings and backup names, including their symlink targets.
-    pub fn watch(&self, edited: impl Fn(u64, Loaded) + Send + Sync + 'static) -> Option<Watching> {
+    pub fn watch(&self) -> Option<Watching> {
         use notify::Watcher;
         let folder = self.path.parent()?.to_path_buf();
         // A new profile has no file yet. Its folder must exist before native
@@ -540,13 +470,8 @@ impl Owner {
         watcher.watch(&folder, notify::RecursiveMode::NonRecursive).ok()?;
         let mut target_folders = BTreeSet::new();
         rebind(&files, &folder, &mut target_folders, &mut watcher, &tracked);
-        {
-            let mut state = self.watch.recover_lock();
-            state.edited = Some(Arc::new(edited));
-            state.watcher = Some(watcher);
-        }
-        // Compare the opening fingerprint once after registration: an edit
-        // during startup may have happened before native events were watched.
+        self.watch.recover_lock().watcher = Some(watcher);
+        // Catch an edit made before native watching started.
         enqueue(&self.jobs, Box::new(|_, _| Completion::default()))?;
         let state = Arc::clone(&self.watch);
         let jobs = Arc::clone(&self.jobs);
@@ -644,9 +569,8 @@ impl Owner {
                     return Completion::default();
                 }
                 let _ = start.send(());
-                let (result, written) = tracking(&writes, || settings::transaction(path, change));
+                let (result, _) = tracking(&writes, || settings::transaction(path, change));
                 Completion {
-                    written,
                     publish: Some(Box::new(move || {
                         let result = after(receipt, result);
                         Box::new(move || {
@@ -854,14 +778,14 @@ impl Owner {
     /// hold later turns forever.
     fn in_turn<T>(&self, work: impl FnOnce(Result<&Path, SettingsError>) -> T) -> T {
         let (start, turn) = mpsc::channel::<()>();
-        let (finished, done) = mpsc::channel::<Vec<Commit>>();
+        let (finished, done) = mpsc::channel::<()>();
         let (settled, completion) = mpsc::channel::<()>();
         let queued = enqueue(
             &self.jobs,
             Box::new(move |_, _| {
                 let _ = start.send(());
+                let _ = done.recv();
                 Completion {
-                    written: done.recv().unwrap_or_default(),
                     publish: Some(Box::new(move || {
                         Box::new(move || {
                             let _ = settled.send(());
@@ -876,9 +800,8 @@ impl Owner {
         if let Err(error) = Turn::queued(turn, &self.writes).started() {
             return work(Err(error));
         }
-        let (result, written) = tracking(&self.writes, || work(Ok(&self.path)));
-        let saved = written.last().map(|commit| commit.bytes.clone());
-        let _ = finished.send(written);
+        let (result, saved) = tracking(&self.writes, || work(Ok(&self.path)));
+        let _ = finished.send(());
         let _ = completion.recv();
         if let Some(saved) = saved {
             keep_in_folder(saved);
@@ -896,7 +819,6 @@ impl Owner {
         }
         {
             let mut state = self.watch.recover_lock();
-            state.edited = None;
             state.watcher = None;
             state.published = None;
         }
@@ -1098,7 +1020,7 @@ mod tests {
     }
 
     /// The next edit the watch reports, within a bound so a lost event fails.
-    fn next(edits: &mpsc::Receiver<Loaded>) -> Loaded {
+    fn next<T>(edits: &mpsc::Receiver<T>) -> T {
         edits
             .recv_timeout(CHANNEL_LIMIT)
             .unwrap_or_else(|error| panic!("no edit reported: {error}"))
@@ -1241,7 +1163,7 @@ mod tests {
     fn an_external_settings_edit_advances_the_published_watch() {
         let (_directory, owner) = owner();
         density(&owner, Density::Compact).unwrap();
-        let _watching = owner.watch(|_, _| {}).unwrap();
+        let _watching = owner.watch().unwrap();
         assert_eq!(done(owner.submit(|_| Ok::<_, SettingsError>(()))).map(|_| ()), Some(()));
         let changes = owner.changes();
         let initial = changes.settings.wait(0, Duration::ZERO, None);
@@ -1265,15 +1187,16 @@ mod tests {
         let path = directory.path().join("settings.json");
         density(&owner, Density::Compact).unwrap_or_else(|error| panic!("{error}"));
         let (sender, edits) = mpsc::channel();
+        owner.on_publish(move |loaded| {
+            let _ = sender.send((loaded.problem.is_some(), loaded.settings.portable.density));
+        });
         let _watching = owner
-            .watch(move |_, loaded| {
-                let _ = sender.send(loaded);
-            })
+            .watch()
             .unwrap_or_else(|| panic!("the temporary folder can be watched"));
         // Finish the opening comparison before simulating an editor's save.
         assert_eq!(done(owner.submit(|_| Ok::<_, SettingsError>(()))).map(|_| ()), Some(()));
         replace(&path, b"{ invented half-typed");
-        assert!(next(&edits).problem.is_some());
+        assert!(next(&edits).0);
         assert!(density(&owner, Density::Comfortable).is_err());
         assert_eq!(std::fs::read(&path).unwrap_or_default(), b"{ invented half-typed");
         // Fixing the file is reported too, and changes work again.
@@ -1286,8 +1209,8 @@ mod tests {
         };
         replace(&path, &serde_json::to_vec(&fixed).unwrap_or_default());
         let reported = next(&edits);
-        assert!(reported.problem.is_none());
-        assert_eq!(reported.settings.portable.density, Some(Density::Comfortable));
+        assert!(!reported.0);
+        assert_eq!(reported.1, Some(Density::Comfortable));
         owner.close();
     }
 
@@ -1362,24 +1285,23 @@ mod tests {
         // The pre-existing link is the baseline, rather than an outside edit.
         let owner = Owner::open(path.clone());
         let (sender, edits) = mpsc::channel();
-        let _watching = owner
-            .watch(move |_, loaded| {
-                let _ = sender.send(loaded);
-            })
-            .unwrap_or_else(|| panic!("watch"));
+        owner.on_publish(move |loaded| {
+            let _ = sender.send(loaded.settings.portable.clone());
+        });
+        let _watching = owner.watch().unwrap_or_else(|| panic!("watch"));
         assert_eq!(done(owner.submit(|_| Ok::<_, SettingsError>(()))).map(|_| ()), Some(()));
         // Replacing the inode must keep observing this filename.
         replace(&first, br#"{"text_size":"larger"}"#);
         assert_eq!(
-            next(&edits).settings.portable.text_size,
+            next(&edits).text_size,
             Some(ibis_core::contract::settings::TextSize::Larger)
         );
         let replacement = directory.path().join("replacement");
         std::os::unix::fs::symlink(&second, &replacement).unwrap_or_else(|error| panic!("{error}"));
         std::fs::rename(&replacement, &path).unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(next(&edits).settings.portable.text_size, None);
+        assert_eq!(next(&edits).text_size, None);
         replace(&second, br#"{"monochrome_menu_bar":false}"#);
-        assert_eq!(next(&edits).settings.portable.monochrome_menu_bar, Some(false));
+        assert_eq!(next(&edits).monochrome_menu_bar, Some(false));
         owner.close();
         assert!(density(&owner, Density::Compact).is_err());
     }

@@ -99,7 +99,7 @@ pub(super) fn check_input_since(desk: &(impl PostDesk + ?Sized), began: Instant)
             .checked_duration_since(began)
             .ok_or(PostResult::Unavailable)?;
         if age <= elapsed.as_secs_f64() {
-            return Err(PostResult::TargetChanged);
+            return Err(PostResult::Copied(CopyReason::TargetChanged));
         }
     }
     Ok(())
@@ -109,12 +109,12 @@ pub(super) fn check_input_since(desk: &(impl PostDesk + ?Sized), began: Instant)
 pub(super) fn checked_post(desk: &impl PostDesk, request: &PostRequest) -> PostResult {
     let reason = match post_checked(desk, request) {
         PostResult::Unavailable => CopyReason::PasteUnavailable,
-        PostResult::SecureInput => CopyReason::SecureInput,
+        PostResult::Copied(CopyReason::SecureInput) => CopyReason::SecureInput,
         result => return result,
     };
-    match desk.refused(reason) {
-        CopyReason::SecureField => PostResult::SecureField,
-        CopyReason::SecureInput => PostResult::SecureInput,
+    let reason = desk.refused(reason);
+    match reason {
+        CopyReason::SecureField | CopyReason::SecureInput => PostResult::Copied(reason),
         _ => PostResult::Unavailable,
     }
 }
@@ -157,12 +157,12 @@ fn post_checked(desk: &impl PostDesk, request: &PostRequest) -> PostResult {
                 Ok(())
             })
             .map_err(|reason| match reason {
-                CopyReason::TargetChanged => PostResult::TargetChanged,
-                CopyReason::PasteExpired => PostResult::Expired,
-                CopyReason::SecureInput => PostResult::SecureInput,
-                CopyReason::ClipboardChanged => PostResult::ClipboardChanged,
-                CopyReason::AccessibilityRequired => PostResult::AccessibilityRequired,
-                CopyReason::NoPermission => PostResult::NoPermission,
+                CopyReason::TargetChanged
+                | CopyReason::PasteExpired
+                | CopyReason::SecureInput
+                | CopyReason::ClipboardChanged
+                | CopyReason::AccessibilityRequired
+                | CopyReason::NoPermission => PostResult::Copied(reason),
                 _ => PostResult::Unavailable,
             })?;
         if front.is_some_and(|front| {
@@ -173,7 +173,7 @@ fn post_checked(desk: &impl PostDesk, request: &PostRequest) -> PostResult {
         }) {
             Ok(())
         } else {
-            Err(PostResult::TargetChanged)
+            Err(PostResult::Copied(CopyReason::TargetChanged))
         }
     };
     if let Err(failure) = target_matches(false) {
@@ -184,12 +184,12 @@ fn post_checked(desk: &impl PostDesk, request: &PostRequest) -> PostResult {
         return PostResult::Unavailable;
     }
     match secure_input {
-        Some(true) => return PostResult::SecureInput,
+        Some(true) => return PostResult::Copied(CopyReason::SecureInput),
         None => return PostResult::Unavailable,
         Some(false) => {}
     }
     if super::check_clipboard(request.change_count, desk.change_count()).is_err() {
-        return PostResult::ClipboardChanged;
+        return PostResult::Copied(CopyReason::ClipboardChanged);
     }
     if desk.now() >= request.deadline {
         return PostResult::Unavailable;
@@ -202,12 +202,12 @@ fn post_checked(desk: &impl PostDesk, request: &PostRequest) -> PostResult {
     }
     if let Err(reason) = desk.selection_unchanged(&request.selection) {
         return match reason {
-            CopyReason::SelectionNotShown => PostResult::SelectionNotShown,
-            CopyReason::CitationNotSelected => PostResult::CitationNotSelected,
-            CopyReason::TargetChanged => PostResult::TargetChanged,
-            CopyReason::SecureInput => PostResult::SecureInput,
-            CopyReason::SecureField => PostResult::SecureField,
-            CopyReason::AccessibilityRequired => PostResult::AccessibilityRequired,
+            CopyReason::SelectionNotShown
+            | CopyReason::CitationNotSelected
+            | CopyReason::TargetChanged
+            | CopyReason::SecureInput
+            | CopyReason::SecureField
+            | CopyReason::AccessibilityRequired => PostResult::Copied(reason),
             _ => PostResult::Unavailable,
         };
     }

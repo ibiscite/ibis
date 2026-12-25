@@ -46,14 +46,9 @@ unsafe extern "C" fn ibis_native_diagnostics_unreachable(facts: IbisUtf8, out: *
 /// Whether Ibis's windows are followed for its own copies.
 static WATCHING: AtomicBool = AtomicBool::new(false);
 
-static TARGET: LazyLock<LastTarget> = LazyLock::new(|| LastTarget::new(write_token));
-fn write_token() -> Result<u32, String> {
-    NEXT.with(|sequence| sequence.get().checked_add(1).map(|next| sequence.replace(next)))
-        .ok_or_else(|| "Clipboard write identifiers exhausted.".into())
-}
+static TARGET: LazyLock<LastTarget> = LazyLock::new(LastTarget::default);
 
 thread_local! {
-    static NEXT: Cell<u32> = const { Cell::new(1) };
     static WINDOW: RefCell<Option<Retained<NSWindow>>> = const { RefCell::new(None) };
     static PENDING: RefCell<Option<(u32, isize, CopyAttempt)>> = const { RefCell::new(None) };
     /// The clipboard's count when the person last pressed Return, for the picker's next request.
@@ -302,9 +297,11 @@ extern "C" fn ibis_native_begin(after_press: bool) -> u32 {
     if MainThreadMarker::new().is_none() {
         return 0;
     }
-    let Ok(request) = write_token() else { return 0 };
+    let Ok(request) = ibis_native::paste::next_token() else {
+        return 0;
+    };
     let board = NSPasteboard::generalPasteboard();
-    let attempt = TARGET.begin_copy(|| 0, &[], |captured| captured.paste);
+    let attempt = TARGET.begin_copy(|| 0, |captured| captured.paste);
     let pressed = if after_press { PRESSED.take() } else { None };
     PENDING.set(Some((request, pressed.unwrap_or_else(|| board.changeCount()), attempt)));
     request

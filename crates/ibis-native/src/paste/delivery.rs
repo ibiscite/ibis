@@ -194,16 +194,8 @@ pub(super) fn deliver<D: Desk>(
                 PostResult::Pasted => Delivered::Pasted {
                     app: captured.name.clone(),
                 },
-                PostResult::SecureInput => copied(CopyReason::SecureInput),
                 PostResult::Unavailable => copied(CopyReason::PasteUnavailable),
-                PostResult::Expired => copied(CopyReason::PasteExpired),
-                PostResult::TargetChanged => copied(CopyReason::TargetChanged),
-                PostResult::SelectionNotShown => copied(CopyReason::SelectionNotShown),
-                PostResult::CitationNotSelected => copied(CopyReason::CitationNotSelected),
-                PostResult::ClipboardChanged => copied(CopyReason::ClipboardChanged),
-                PostResult::AccessibilityRequired => copied(CopyReason::AccessibilityRequired),
-                PostResult::NoPermission => copied(CopyReason::NoPermission),
-                PostResult::SecureField => copied(CopyReason::SecureField),
+                PostResult::Copied(reason) => copied(reason),
                 #[cfg(any(target_os = "windows", test))]
                 PostResult::KeyReleaseFailed => key_release_failed(),
                 PostResult::Refused => copied(CopyReason::PasteUnavailable),

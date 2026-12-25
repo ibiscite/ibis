@@ -725,7 +725,7 @@ fn cancellation_prevents_a_queued_task_from_running_and_preserves_completed_resu
         pending.run(|| panic!("cancelled task must not post")),
         PostResult::Unavailable
     );
-    for outcome in [PostResult::Pasted, PostResult::SecureInput] {
+    for outcome in [PostResult::Pasted, PostResult::Copied(CopyReason::SecureInput)] {
         let completed = PendingPost::default();
         assert_eq!(completed.run(|| outcome), outcome);
         assert_eq!(completed.cancel(), outcome);
@@ -815,7 +815,7 @@ fn linux_writes_keep_ordered_receipts_and_never_a_ticket_or_a_paste() {
     let last = LastTarget::default();
     last.begin_presentation(Some(writer("com.microsoft.word")));
     let copy = |write: Result<Option<i64>, String>| {
-        let attempt = last.begin_copy(|| 0, &[], |_| Ok(Some(AppPaste::Paste)));
+        let attempt = last.begin_copy(|| 0, |_| Ok(Some(AppPaste::Paste)));
         last.write_copy(Some(attempt), || write)
     };
     // Linux keeps no clipboard count, so its writes prove nothing.

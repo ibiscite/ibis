@@ -871,7 +871,6 @@ undo-removed = Eliminado { $reference }
 
 choice-use-zotero = Usar Zotero
 choice-library-file = Elegir archivo de biblioteca…
-keys-shortcut = Atajo
 
 ## The picker, setup, menus, notices and receipts.
 
@@ -2035,7 +2034,6 @@ picker-native-engine-disconnected = El motor de Ibis se ha detenido. Inténtalo 
 picker-native-engine-invalid = El motor de Ibis ha enviado una respuesta no válida.
 picker-native-editor-delivery-unconfirmed = Ibis no pudo confirmar que el editor recibiera la cita.
 picker-native-engine-launch = Ibis no pudo arrancar su motor local.
-picker-native-engine-busy = Ibis ya está pegando o copiando otra cita.
 picker-native-engine-changed = La cita ha cambiado. Revísala antes de volver a intentarlo.
 picker-native-request-failed = Ibis no pudo finalizar esta solicitud. Inténtalo de nuevo.
 picker-native-before-example = ver

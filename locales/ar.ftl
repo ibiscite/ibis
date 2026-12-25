@@ -250,7 +250,6 @@ picker-undo = تراجع
 picker-native-open = افتح Ibis
 picker-native-quit = أنهِ Ibis
 picker-native-panel = Ibis، منتقي الاستشهادات
-keys-shortcut = الاختصار
 
 picker-native-settings-paste-access = إذن اللصق
 picker-native-settings-give-back = استعد الحافظة بعد اللصق
@@ -775,7 +774,6 @@ picker-native-engine-disconnected = توقف محرك Ibis. حاول مجددً�
 picker-native-engine-invalid = أرسل محرك Ibis استجابة غير صالحة.
 picker-native-editor-delivery-unconfirmed = تعذّر على Ibis التأكّد من وصول الاستشهاد إلى المحرّر.
 picker-native-engine-launch = تعذّر على Ibis تشغيل محركه المحلي.
-picker-native-engine-busy = يجري تسليم آخر من Ibis.
 picker-native-engine-changed = تغيّر الاستشهاد. راجعه قبل إعادة المحاولة.
 picker-native-request-failed = تعذّر على Ibis إكمال هذا الطلب. حاول مجددًا.
 picker-native-before-example = انظر

@@ -341,7 +341,7 @@ impl Host {
                 };
                 clear(&owner.view());
                 owner.on_publish(clear);
-                let watch = owner.watch(|_, _| {});
+                let watch = owner.watch();
                 Profile { owner, _watch: watch }
             })
             .owner

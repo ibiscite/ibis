@@ -1139,7 +1139,6 @@ undo-removed = Removed { $reference }
 
 choice-use-zotero = Use Zotero
 choice-library-file = Choose a Library File…
-keys-shortcut = Shortcut
 
 ## The picker, setup, menus, notices and receipts.
 
@@ -3089,7 +3088,6 @@ picker-native-engine-disconnected = The Ibis engine stopped. Try again.
 picker-native-engine-invalid = The Ibis engine sent an invalid response.
 picker-native-editor-delivery-unconfirmed = Ibis couldn’t confirm that the editor received the citation.
 picker-native-engine-launch = Ibis couldn’t start its local engine.
-picker-native-engine-busy = Another Ibis delivery is in progress.
 picker-native-engine-changed = The citation changed. Review it before trying again.
 picker-native-request-failed = Ibis couldn’t finish this request. Try again.
 picker-native-before-example = see

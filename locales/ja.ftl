@@ -860,7 +860,6 @@ undo-removed = { $reference }を削除しました。
 
 choice-use-zotero = Zoteroを使用
 choice-library-file = ライブラリファイルを選択…
-keys-shortcut = ショートカット
 
 ## The picker, setup, menus, notices and receipts.
 
@@ -1982,7 +1981,6 @@ picker-native-engine-disconnected = Ibisエンジンが停止しました。も�
 picker-native-engine-invalid = Ibisエンジンは無効な応答を送信しました。
 picker-native-editor-delivery-unconfirmed = Ibisはエディターに引用が届いたことを確認できませんでした。
 picker-native-engine-launch = このコンピュータのIbisエンジンを起動できませんでした。
-picker-native-engine-busy = Ibisは別の引用を出力中です。
 picker-native-engine-changed = 引用が変更されました。内容を確認してから、もう一度お試しください。
 picker-native-request-failed = リクエストを完了できませんでした。もう一度お試しください。
 picker-native-before-example = 参照
