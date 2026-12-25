@@ -565,6 +565,12 @@ final class PickerStore: ObservableObject {
     var scopeSuggestions: [PickerScopeSuggestion] {
         state?.query == query ? screen?.scopeSuggestions ?? [] : []
     }
+    func completeScope(_ query: String) {
+        guard let state, let index = scopeSuggestions.firstIndex(where: { $0.query == query }) else { return }
+        send(.completeScope(index: UInt64(index), shown: state.revision))
+        focusSearch()
+    }
+
     /// The highlighted search result, when the last online check flagged it.
     var flaggedRow: PickerRow? {
         guard !query.isEmpty, !inPalette, !practicing, let highlight else { return nil }

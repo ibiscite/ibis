@@ -4,6 +4,7 @@ use super::*;
 pub(super) struct Shown {
     revision: u64,
     query: String,
+    scopes: Vec<String>,
     highlight: Option<ItemRef>,
     rows: Vec<ItemRef>,
     added: Vec<u64>,
@@ -91,6 +92,14 @@ impl Press {
 const SHOWN: usize = 64;
 
 impl PickerSession {
+    pub(super) fn scope_query(&self, shown: u64, index: usize) -> Option<String> {
+        let screen = self
+            .shown
+            .iter()
+            .rfind(|s| s.revision == shown && s.query == self.query)?;
+        screen.scopes.get(index).cloned()
+    }
+
     pub(super) fn note_shown(&mut self, state: &PickerState) {
         if self.shown.len() == SHOWN {
             self.shown.pop_front();
@@ -102,6 +111,13 @@ impl PickerSession {
             },
             revision: state.revision,
             query: state.query.clone(),
+            scopes: state
+                .screen
+                .scope_suggestions
+                .iter()
+                .flatten()
+                .map(|choice| choice.query.clone())
+                .collect(),
             highlight: state.highlight.clone(),
             rows: if state.palette.is_some() {
                 self.palette_rows.clone()
