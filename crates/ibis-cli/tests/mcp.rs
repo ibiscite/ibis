@@ -905,7 +905,7 @@ fn mcp_structured_show_names_the_files_switch_without_repeating_the_record() {
     let shown = tool(&engine, "show", json!({"ref":"atlas"}));
     let guidance = &shown["structuredContent"]["guidance"];
     assert!(
-        guidance.as_str().is_some_and(|s| s.contains("AI Apps → Read files")),
+        guidance.as_str().is_some_and(|s| s.contains("AI Apps › Read files")),
         "{shown}"
     );
     assert!(!guidance.to_string().contains("Invented atlas"));
