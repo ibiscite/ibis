@@ -127,6 +127,10 @@ for (const name of ["apa", "notes", "ibis-apa", "ibis-notes"]) test(`citations s
 
   // Only this document takes those steps.
   if (name !== "ibis-notes") return;
+  const [unsaved, plain, clean, fields] = said["saved again"];
+  assert.deepEqual([unsaved, plain], [true, []], "a file with plain citations counted as saved");
+  assert.equal(clean, false);
+  assert.deepEqual(bare(fields).sort(byCode), bare(wrote).sort(byCode));
   // Whether the window was held and changes were tracked: in both steps of a change that fails, then after it.
   const during = [true, false];
   assert.deepEqual(said.waits, [[during, during, [false, true], during, during, [true, true], [false, true]], true, true, null, false]);

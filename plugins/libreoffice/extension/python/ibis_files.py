@@ -87,7 +87,8 @@ def saved(context, document, modified=False):
         if not modified and format_of(document) is None and has_marks(document) and once(document, "format-plain"):
             message_box(context, document, WORDS["format-plain"])
         return
-    unfinished = held.give_back(modified)
+    # A file whose citations are all plain text is not the document: closing must still ask to save.
+    unfinished = held.give_back(modified or bool(held.failed))
     if (held.failed or held.left) and not modified:
         beside = f"\n\n{WORDS['word-beside']}\n{held.beside}" if held.beside else ""
         message_box(context, document, WORDS["word-plain" if held.failed else "word-held"] + beside)
