@@ -59,7 +59,11 @@ impl Local<'_> {
 }
 
 impl Module {
-    pub(crate) fn read_local(&self, cancel: &Cancellation, mut choice: Local<'_>) -> Result<Vec<(LibraryInfo, Arc<LoadedLibrary>)>, ZoteroError> {
+    pub(crate) fn read_local(
+        &self,
+        cancel: &Cancellation,
+        mut choice: Local<'_>,
+    ) -> Result<Vec<(LibraryInfo, Arc<LoadedLibrary>)>, ZoteroError> {
         let loaded = choice.acquire(cancel)?;
         let source = choice.source;
         Ok(loaded
@@ -86,7 +90,11 @@ pub(crate) struct Web<'a> {
 }
 
 impl Module {
-    pub(crate) fn read_web(&self, cancel: &Cancellation, choice: Web<'_>) -> Result<Vec<(LibraryInfo, Arc<LoadedLibrary>)>, ZoteroError> {
+    pub(crate) fn read_web(
+        &self,
+        cancel: &Cancellation,
+        choice: Web<'_>,
+    ) -> Result<Vec<(LibraryInfo, Arc<LoadedLibrary>)>, ZoteroError> {
         choice
             .libraries
             .iter()
