@@ -274,15 +274,8 @@ impl Engine {
             let items: Vec<CitationItem> = part
                 .iter()
                 .map(|(_, _, pick)| CitationItem {
-                    item: pick.object.id().clone(),
                     expected_cite: Some(pick.fingerprints.cite.clone()),
-                    form: None,
-                    locator: None,
-                    prefix: vec![],
-                    suffix: vec![],
-                    suppress_author: false,
-                    annotation: None,
-                    expected_annotation_cite: None,
+                    ..CitationItem::new(pick.object.id().clone())
                 })
                 .collect();
             let rendered = match self.prepare_pack_in_state(

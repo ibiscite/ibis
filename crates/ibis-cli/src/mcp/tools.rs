@@ -1641,9 +1641,7 @@ fn citation_item(engine: &Engine, item: &Value, cancel: &Cancellation) -> Result
         return Err(Refusal::bad(ToolProblem::QuotationLocator, &[]));
     }
     Ok(CitationItem {
-        item: selected.object.id().clone(),
         expected_cite: Some(selected.fingerprints.cite),
-        form: None,
         locator,
         prefix: text("prefix")?,
         suffix: text("suffix")?,
@@ -1653,8 +1651,7 @@ fn citation_item(engine: &Engine, item: &Value, cancel: &Cancellation) -> Result
                 .as_bool()
                 .ok_or_else(|| Refusal::bad(ToolProblem::OmitAuthor, &[]))?,
         },
-        annotation: None,
-        expected_annotation_cite: None,
+        ..CitationItem::new(selected.object.id().clone())
     })
 }
 
