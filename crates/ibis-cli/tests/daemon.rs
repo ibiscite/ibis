@@ -3608,11 +3608,12 @@ fn shell_replies_are_captured_for_the_shells() {
     let typed_reply = reply(&typed);
     let tokens = typed_reply["result"]["screen"]["tokens"].as_array().unwrap();
     assert_eq!(tokens.len(), 2);
-    assert_eq!(tokens[0]["label"], "Vale 2026");
-    assert_eq!(tokens[0]["added"], true);
+    // The style sorts, so the typed reference stands before the chosen one, as in the citation.
     // Each name keeps its own direction in the label.
-    assert_eq!(tokens[1]["label"], "\u{2068}Fen\u{2069} & \u{2068}Oro\u{2069} 2024");
-    assert_eq!(tokens[1]["added"], false);
+    assert_eq!(tokens[0]["label"], "\u{2068}Fen\u{2069} & \u{2068}Oro\u{2069} 2024");
+    assert_eq!(tokens[0]["added"], false);
+    assert_eq!(tokens[1]["label"], "Vale 2026");
+    assert_eq!(tokens[1]["added"], true);
     let preview = typed_reply["result"]["screen"]["preview"].clone();
     let state = &typed_reply["result"];
     let row = shell_turn(
