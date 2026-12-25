@@ -271,7 +271,13 @@ impl<R: BufRead, W: Write> Writer<'_, R, W> {
         languages.insert(0, (String::new(), String::new()));
         // Without preferences yet, the choices shown are new ones too.
         let new = current.is_none();
-        let (style, locale, options) = current.unwrap_or_default();
+        let (style, locale, options) = current.unwrap_or_else(|| {
+            let options = DocumentOptions {
+                journal_abbreviations: true,
+                ..DocumentOptions::default()
+            };
+            (String::new(), None, options)
+        });
         let shown = Selection {
             style: if style.is_empty() {
                 0

@@ -101,11 +101,16 @@ fn reference(out: &mut String, lead: &str, fields: &CitableFields) -> Result<(),
             Some(&Value::String(publisher.to_owned())),
         );
     }
-    if let Some(parts) = date_parts(csl.get("issued")) {
-        let _ = writeln!(out, "{indent}year: {}", parts[0]);
-        if let [year, month, day] = parts[..] {
-            let _ = writeln!(out, "{indent}date-published: \"{year:04}-{month:02}-{day:02}\"");
-        }
+    let year = csl.get("issued").and_then(|date| {
+        // An ISO date that was kept as written: `2020-05-04`, `2019/2021`.
+        let raw = || date.get("raw")?.as_str()?.split(['-', '/']).next().map(str::to_owned);
+        crate::same_paper::year(date).or_else(raw)?.trim().parse::<u16>().ok()
+    });
+    if let Some(year @ 1..=9999) = year {
+        let _ = writeln!(out, "{indent}year: {year}");
+    }
+    if let Some(&[year, month, day]) = date_parts(csl.get("issued")).as_deref() {
+        let _ = writeln!(out, "{indent}date-published: \"{year:04}-{month:02}-{day:02}\"");
     }
     if let Some(&[year, month, day]) = date_parts(csl.get("accessed")).as_deref() {
         let _ = writeln!(out, "{indent}date-accessed: \"{year:04}-{month:02}-{day:02}\"");
@@ -139,8 +144,15 @@ fn people(out: &mut String, indent: &str, key: &str, names: &[ExportName]) -> Re
             entry("name", Some(literal));
             continue;
         }
+        let particles: Vec<_> = [&name.dropping, &name.non_dropping]
+            .into_iter()
+            .flatten()
+            .map(|particle| particle.trim())
+            .filter(|particle| !particle.is_empty())
+            .collect();
         entry("family-names", name.family.as_deref());
         entry("given-names", name.given.as_deref());
+        entry("name-particle", Some(&particles.join(" ")));
         entry("name-suffix", name.suffix.as_deref());
     }
     Ok(())
@@ -204,6 +216,31 @@ mod tests {
     fn fields(value: Value) -> CitableFields {
         let Value::Object(map) = value else { unreachable!() };
         CitableFields::new(map)
+    }
+
+    #[test]
+    fn a_name_keeps_its_particle_and_a_range_or_season_its_first_year() {
+        for (issued, year) in [
+            (json!({"date-parts": [[2019], [2021]]}), "2019"),
+            (json!({"date-parts": [[2020, 21]]}), "2020"),
+            (json!({"raw": "2020-05-04"}), "2020"),
+        ] {
+            let text = document(&[fields(json!({
+                "type": "book",
+                "title": "Invented tides",
+                "author": [
+                    {"family": "Berg", "given": "Ada", "non-dropping-particle": "van der"},
+                    {"family": "Beethoven", "given": "Ludwig", "dropping-particle": "van"}
+                ],
+                "issued": issued
+            }))])
+            .unwrap();
+            assert!(text.contains(&format!("\n  year: {year}\n")), "{text}");
+            assert!(!text.contains("date-published"), "{text}");
+            assert!(text.contains(
+                "  - family-names: \"Berg\"\n    given-names: \"Ada\"\n    name-particle: \"van der\"\n  - family-names: \"Beethoven\"\n    given-names: \"Ludwig\"\n    name-particle: \"van\"\n"
+            ), "{text}");
+        }
     }
 
     #[test]

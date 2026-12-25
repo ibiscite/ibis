@@ -640,7 +640,9 @@ function prefAttribute(element, name) {
 
 /** A document's rendering options. Absent preferences are off. */
 export function documentOptions({ prefs }) {
-  const body = prefs?.match(PREFS_ELEMENT)?.[2] ?? "";
+  // A new document abbreviates journals where its style does, as in Zotero.
+  if (!prefs) return { includeUrl: false, journalAbbreviations: true, delayUpdates: false };
+  const body = prefs.match(PREFS_ELEMENT)?.[2] ?? "";
   const values = new Map([...body.matchAll(PREF_ELEMENTS)].map(([element]) => [
     prefAttribute(element, "name"), prefAttribute(element, "value"),
   ]));

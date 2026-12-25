@@ -229,6 +229,10 @@ impl WindowsWrite {
     }
 }
 
+/// Held by each test that writes to the clipboard, as there is only one.
+#[cfg(all(test, target_os = "windows"))]
+pub static ONE_CLIPBOARD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -361,6 +365,7 @@ mod tests {
             formats::{CF_TEXT, CF_UNICODETEXT},
             raw,
         };
+        let _alone = ONE_CLIPBOARD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         // A session without a desktop, such as SSH, has no clipboard to test.
         // CI always has one, so a failure there still fails.
         if std::env::var_os("CI").is_none() && Clipboard::new_attempts(10).is_err() {

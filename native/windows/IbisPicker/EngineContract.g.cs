@@ -433,10 +433,10 @@ internal static class PublicDeadlines
     internal const int Bib = 20000;
     internal const int Call = 20000;
     internal const int Check = 10000;
-    internal const int CheckIdentifiers = 10000;
+    internal const int CheckIdentifiers = 900000;
     internal const int Cite = 10000;
     internal const int Clues = 10000;
-    internal const int DeadLinkCheck = 10000;
+    internal const int DeadLinkCheck = 900000;
     internal const int Entry = 10000;
     internal const int ExportBib = 20000;
     internal const int Fields = 900000;
@@ -448,7 +448,7 @@ internal static class PublicDeadlines
     internal const int IndexStatus = 10000;
     internal const int Libraries = 200000;
     internal const int Lookup = 10000;
-    internal const int OpenAccess = 10000;
+    internal const int OpenAccess = 900000;
     internal const int Outputs = 10000;
     internal const int Pack = 20000;
     internal const int PageImage = 20000;
@@ -458,12 +458,12 @@ internal static class PublicDeadlines
     internal const int Read = 10000;
     internal const int Records = 10000;
     internal const int ReferenceSet = 20000;
-    internal const int RetractionCheck = 10000;
+    internal const int RetractionCheck = 900000;
     internal const int Schema = 10000;
     internal const int Search = 10000;
     internal const int Show = 10000;
     internal const int Styles = 10000;
-    internal const int SuggestNames = 10000;
+    internal const int SuggestNames = 900000;
     internal const int Trials = 10000;
     internal const int Undo = 20000;
     internal const int Verify = 60000;

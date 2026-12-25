@@ -759,6 +759,21 @@ fn reasons_name_the_kind_of_failure_and_never_a_path() {
     assert_eq!(cause(None, &Error::other("/invented/private/path")), None);
 }
 
+/// An app opened from the desktop has no user folders on its PATH, and
+/// Claude Code may be a script whose interpreter is beside it.
+#[cfg(unix)]
+#[test]
+fn claude_code_finds_the_interpreter_beside_it() {
+    let mut home = AgentHome::new().unwrap();
+    known_command(&mut home);
+    fake_claude(&mut home, "invented-interpreter");
+    let dir = home.program_dirs.last().unwrap().clone();
+    let interpreter = dir.join("invented-interpreter");
+    fs::copy(dir.join("claude"), &interpreter).unwrap();
+    fs::write(&interpreter, "#!/bin/sh\nexit 0\n").unwrap();
+    assert!(run_program(&home, "claude", &["mcp"], None).is_ok());
+}
+
 #[cfg(unix)]
 const OLD_CLAUDE_ENTRY: &str =
     r#"{"command":"invented-server","args":["--invented"],"env":{"INVENTED_TOKEN":"invented-secret"}}"#;

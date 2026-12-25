@@ -452,10 +452,11 @@ fn prepare_with(
                 let value: serde_json::Map<String, Value> =
                     serde_json::from_slice(&bytes).map_err(|_| FormatError::InvalidRequest)?;
                 let mut record = processor_fields(&project_fields(value))?;
+                let options = resolved.document_options.filter(|_| document);
                 if traits.short_journals {
-                    with_medline_abbreviation(&mut record);
+                    with_medline_abbreviation(&mut record, options.map(|options| options.journal_abbreviations));
                 }
-                if let Some(options) = resolved.document_options.filter(|_| document) {
+                if let Some(options) = options {
                     options.apply(&mut record);
                 }
                 entry.insert(record)
@@ -758,10 +759,13 @@ fn year(issued: Option<&Value>) -> Option<String> {
 }
 
 /// A journal article without an abbreviated journal title of its own gets
-/// its journal's MEDLINE abbreviation, when the list names exactly one.
-fn with_medline_abbreviation(record: &mut serde_json::Map<String, Value>) {
+/// its journal's MEDLINE abbreviation, when the list names exactly one. A
+/// document that asks for MEDLINE's has them before its own, and one that
+/// doesn't has only its own, as Zotero prints them.
+fn with_medline_abbreviation(record: &mut serde_json::Map<String, Value>, document: Option<bool>) {
     if record.get("type").and_then(Value::as_str) != Some("article-journal")
-        || !text(record.get("container-title-short")).is_empty()
+        || document == Some(false)
+        || document.is_none() && !text(record.get("container-title-short")).is_empty()
     {
         return;
     }
@@ -772,6 +776,9 @@ fn with_medline_abbreviation(record: &mut serde_json::Map<String, Value>) {
     }
     if let Some(short) = crate::journals::medline_abbreviation(&title, &issns) {
         record.insert("container-title-short".into(), Value::String(short));
+        if let Some(Value::Object(rich)) = record.get_mut("ibis-rich-text") {
+            rich.remove("container-title-short");
+        }
     }
 }
 
@@ -1035,32 +1042,19 @@ mod tests {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DocumentOptions {
     pub include_url: bool,
+    /// MEDLINE's journal abbreviations, in a style that prints abbreviated ones.
     pub journal_abbreviations: bool,
 }
 
 impl DocumentOptions {
     fn apply(self, record: &mut serde_json::Map<String, Value>) {
         let kind = record.get("type").and_then(Value::as_str);
-        let journal = kind == Some("article-journal");
         if !self.include_url
             && matches!(kind, Some("article-journal" | "article-magazine" | "article-newspaper"))
             && !text(record.get("page")).is_empty()
             && record.remove("URL").is_some()
         {
             record.remove("accessed");
-        }
-        if self.journal_abbreviations
-            && journal
-            && let Some(short) = record.get("container-title-short").cloned()
-        {
-            record.insert("container-title".into(), short);
-            if let Some(Value::Object(rich)) = record.get_mut("ibis-rich-text") {
-                if let Some(short) = rich.get("container-title-short").cloned() {
-                    rich.insert("container-title".into(), short);
-                } else {
-                    rich.remove("container-title");
-                }
-            }
         }
     }
 }

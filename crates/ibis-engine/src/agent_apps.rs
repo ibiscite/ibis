@@ -1573,6 +1573,11 @@ fn run_program(home: &Home, program: &str, args: &[&str], input: Option<&[u8]>) 
     let path = home
         .client_program(program)
         .ok_or_else(|| format!("the {program} command could not be found"))?;
+    // A script needs its own interpreter, which an app started from the desktop
+    // may not have on its PATH.
+    let beside = path.parent().map(Path::to_path_buf);
+    let dirs = home.path.iter().chain(&beside).chain(&home.program_dirs);
+    let dirs = std::env::join_paths(dirs).map_err(|_| "the command PATH could not be used".to_owned())?;
     let mut command = std::process::Command::new(path);
     // The engine daemon has no console: without this, each client command
     // would open a console window.
@@ -1590,10 +1595,7 @@ fn run_program(home: &Home, program: &str, args: &[&str], input: Option<&[u8]>) 
         .env("HOME", &home.root)
         .env("USERPROFILE", &home.root)
         .env("CODEX_HOME", home.codex())
-        .env(
-            "PATH",
-            std::env::join_paths(&home.path).map_err(|_| "the command PATH could not be used".to_owned())?,
-        )
+        .env("PATH", dirs)
         .stdin(if input.is_some() {
             std::process::Stdio::piped()
         } else {

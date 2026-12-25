@@ -33,7 +33,8 @@ fn read(kind: TextKind, text: &str, stop: &dyn Fn() -> bool) -> (Manuscript, Vec
     let mut keys = Vec::new();
     match kind {
         TextKind::Markdown | TextKind::Quarto => {
-            if let Some(masked) = mask_markdown(text, &mut work) {
+            if let Some((masked, everything)) = mask_markdown(text, &mut work) {
+                out.cites_everything = everything;
                 markdown(kind, &masked, &mut work, &mut places, &mut out, &mut keys);
             }
         }
@@ -131,7 +132,40 @@ fn cross_reference(key: &str) -> bool {
         .is_some_and(|(head, tail)| !tail.is_empty() && CROSS_REFERENCES.contains(&head))
 }
 
-fn mask_markdown(text: &str, work: &mut Work<'_>) -> Option<String> {
+/// Blanks the front matter `text` starts with up to `end`, except the values
+/// that Pandoc prints and may cite in, and says whether `nocite` names `@*`.
+fn mask_front(text: &str, end: usize, bytes: &mut [u8]) -> bool {
+    let mut field = "";
+    let mut everything = false;
+    for (start, line) in lines(&text[..end]) {
+        let stop = start + line.len();
+        let mut from = start;
+        if !line.starts_with([' ', '\t', '-']) && !line.trim().is_empty() {
+            field = line.split_once(':').map_or("", |(name, _)| name.trim());
+            from = (start + line.find(':').map_or(line.len(), |colon| colon + 1)).min(stop);
+        }
+        if !matches!(field, "nocite" | "title" | "subtitle" | "abstract") || line.trim_end() == "---" {
+            blank(bytes, start..stop);
+            continue;
+        }
+        blank(bytes, start..from);
+        let value = text[from..stop].trim();
+        everything |= field == "nocite" && value.contains("@*");
+        // The brackets of a list, which are no citation's.
+        if value.starts_with("[\"") || value.starts_with("['") {
+            for at in [text[from..stop].find('['), text[from..stop].rfind(']')]
+                .into_iter()
+                .flatten()
+            {
+                blank(bytes, from + at..from + at + 1);
+            }
+        }
+    }
+    everything
+}
+
+fn mask_markdown(text: &str, work: &mut Work<'_>) -> Option<(String, bool)> {
+    let mut everything = false;
     let mut bytes = text.as_bytes().to_vec();
     let mut fence: Option<(u8, usize, usize)> = None;
     // Unclosed front matter is a rule and text, as Pandoc reads it.
@@ -143,7 +177,7 @@ fn mask_markdown(text: &str, work: &mut Work<'_>) -> Option<String> {
         let end = start + line.len();
         if front {
             if start > 0 && matches!(line.trim_end(), "---" | "...") {
-                blank(&mut bytes, 0..end);
+                everything = mask_front(text, end, &mut bytes);
                 front = false;
             }
             continue;
@@ -177,7 +211,7 @@ fn mask_markdown(text: &str, work: &mut Work<'_>) -> Option<String> {
     let mut bytes = text.as_bytes().to_vec();
     inline(&text, &mut bytes, work);
     work.check().ok()?;
-    Some(into_text(bytes))
+    Some((into_text(bytes), everything))
 }
 
 /// One left-to-right pass over what fenced blocks left: an HTML comment or a
