@@ -242,7 +242,6 @@ impl Picker {
             .width_request(280)
             // Three rows leave room for a notice above the footer.
             .min_content_height(3 * layout_tokens::PICKER_ROW as i32)
-            .can_focus(false)
             .visible(false)
             .build();
         let separator = gtk::Separator::new(gtk::Orientation::Vertical);

@@ -67,7 +67,7 @@ impl Picker {
         }
         let picker = self.search.root().and_downcast::<gtk::Window>();
         if let Some(window) = self.chooser_window().filter(|window| Some(window) != picker.as_ref()) {
-            let dialog = adw::AlertDialog::new(Some(text), None);
+            let dialog = adw::AlertDialog::new(Some(&word("settings-library-unreadable")), Some(text));
             dialog.add_response("close", &word("onboarding-card-close"));
             dialog.present(Some(&window));
             return;

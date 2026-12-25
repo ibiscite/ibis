@@ -2790,8 +2790,17 @@ fn a_failed_refresh_names_what_went_away() {
     // Zotero closed keeps the last read and says so by name.
     let closed = refresh_failed(Language::English, Some(ErrorReason::ZoteroNeedsOpening));
     assert!(closed.cause == PickerProblemKind::LibraryRefreshFailed);
-    assert!(closed.fix == Some(PickerFix::ReloadLibrary));
+    assert!(closed.fix == Some(PickerFix::OpenZotero));
     assert!(closed.text.starts_with("Zotero closed"));
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "pandoc");
+    picker.set_refresh_problem(Some(closed));
+    let kept = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let notice = kept.screen.notice.unwrap();
+    assert_eq!(notice.action_label.as_deref(), Some("Open Zotero"));
+    assert!(notice.remaining_ms.is_some());
+    let added = act(&mut picker, &engine, json!({"intent":"add"}));
+    assert!(added.screen.preview.is_some());
     let other = refresh_failed(Language::English, None);
     assert_eq!(
         other.text,

@@ -83,6 +83,7 @@ struct Widgets {
     cite: gtk::Button,
     more: gtk::MenuButton,
     cancel: gtk::Button,
+    pane: adw::ToolbarView,
     pane_title: adw::WindowTitle,
     pane_page: gtk::Box,
     /// The details now in the pane, so that reading them again changes nothing.
@@ -94,7 +95,12 @@ impl Browser {
         if !self.chosen.borrow().is_empty() {
             return self.ids();
         }
-        self.view.borrow().iter().flat_map(|view| &view.rows).map(|row| row.item.clone()).collect()
+        self.view
+            .borrow()
+            .iter()
+            .flat_map(|view| &view.rows)
+            .map(|row| row.item.clone())
+            .collect()
     }
 
     pub(super) fn ids(&self) -> Vec<ItemRef> {
@@ -209,7 +215,9 @@ impl Home {
     pub(super) fn save_from(self: &Rc<Self>, dialog: adw::Dialog, error: gtk::Label, change: HomeLibraryChange) {
         dialog.set_can_close(false);
         if self.busy.get() {
-            self.next.replace(Some(Box::new(move |home| home.save_from(dialog.clone(), error.clone(), change.clone()))));
+            self.next.replace(Some(Box::new(move |home| {
+                home.save_from(dialog.clone(), error.clone(), change.clone())
+            })));
             return;
         }
         self.library.saving.replace(Some((dialog, error)));
@@ -253,7 +261,8 @@ impl Home {
         // The window's first answer asks for the library itself.
         if self.model.borrow().is_none() || self.busy.replace(true) {
             if all {
-                self.next.replace(Some(Box::new(|home| home.load_library(false, true, false))));
+                self.next
+                    .replace(Some(Box::new(|home| home.load_library(false, true, false))));
             } else if !more {
                 self.library.stale.set(true);
             } else if self.next.borrow().is_none() {
@@ -607,6 +616,7 @@ impl Home {
             cite,
             more,
             cancel,
+            pane,
             pane_title,
             pane_page,
             drawn: RefCell::default(),
@@ -1408,6 +1418,7 @@ impl Home {
         let (state, model) = (self.library.view.borrow(), self.model.borrow());
         let (Some(view), Some(model), Some(pane)) = (state.as_ref(), model.as_ref(), pane) else {
             // Opened again, it never shows the reference from last time first.
+            w.pane.set_sensitive(false);
             w.drawn.take();
             return;
         };
@@ -1424,9 +1435,13 @@ impl Home {
         let drawn = match (pane, row) {
             (Pane::Details, Some(row)) => serde_json::to_string(row).ok(),
             // The last reference's details stay until the next one's are here.
-            (Pane::Details, None) if self.busy.get() && w.drawn.borrow().is_some() => return,
+            (Pane::Details, None) if self.busy.get() && w.drawn.borrow().is_some() => {
+                w.pane.set_sensitive(false);
+                return;
+            }
             _ => None,
         };
+        w.pane.set_sensitive(true);
         if drawn.is_some() && *w.drawn.borrow() == drawn {
             return;
         }
@@ -1453,6 +1468,26 @@ impl Home {
                 }
             }
         }
+    }
+
+    // Recheck the button when the read finishes. A changed selection disables or removes it.
+    pub(super) fn defer_details(&self, button: &gtk::Button) -> bool {
+        self.library.pane.get() == Some(Pane::Details)
+            && self
+                .library
+                .widgets
+                .get()
+                .is_some_and(|w| button.is_ancestor(&w.pane_page))
+            && self.after_reading(|| {
+                let button = button.downgrade();
+                Box::new(move |home| {
+                    if let Some(button) = button.upgrade().filter(|b| b.is_sensitive() && b.root().is_some()) {
+                        button.emit_clicked();
+                    } else if home.library.stale.get() {
+                        home.refresh();
+                    }
+                })
+            })
     }
 
     fn draw_details(self: &Rc<Self>, w: &Widgets, view: &HomeLibraryView, row: &HomeLibraryRow) {
@@ -1501,6 +1536,7 @@ impl Home {
                 .build();
             if let Some(link) = &property.link {
                 let open = gtk::LinkButton::with_label(link, &property.value);
+                open.connect_activate_link(|link| (!link.is_sensitive() || link.root().is_none()).into());
                 open.set_valign(gtk::Align::Center);
                 if let Some(text) = open.child().and_downcast::<gtk::Label>() {
                     text.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
