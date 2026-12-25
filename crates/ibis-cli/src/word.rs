@@ -288,6 +288,16 @@ fn refresh_command(matches: &ArgMatches) -> document::Command {
     }
 }
 
+/// What a refresh did. One that wrote nothing says so, and where its details came from.
+#[cfg(any(test, target_os = "macos", windows))]
+fn refreshed(written: usize, restyle: bool, from_library: bool) -> &'static str {
+    match (written > 0 || restyle, from_library) {
+        (true, _) => "Updated the document.",
+        (false, true) => "Nothing changed.",
+        (false, false) => "Nothing changed. Citations keep the details saved in the document.",
+    }
+}
+
 /// Edits the front Word document: a citation or bibliography at the cursor,
 /// or every field brought up to date. The picker runs `insert --with-app`
 /// with the resolved citation it granted.
@@ -355,6 +365,7 @@ fn edit(
         },
     );
     let restyle = name == "refresh" && style.is_some();
+    let from_library = matches!(command, Command::RefreshFromLibrary);
     // A new document takes APA, as the help says; one with a style keeps it.
     let style = style.or_else(|| (name != "refresh").then(|| "apa".to_owned()));
     let libraries = Libraries::new(engine, matches, defaults);
@@ -403,7 +414,10 @@ fn edit(
             // The app puts what happened, unread, in the picker's receipt.
             result if with_app => {
                 let (insertion, code) = match result {
-                    Ok(Outcome::Written { changed, edited, .. }) => {
+                    Ok(Outcome::Written {
+                        changed, edited, held, ..
+                    }) => {
+                        let edited = edited + held;
                         (WordInsertion::Written { changed, edited }, ExitCode::Ok)
                     }
                     Err(problem) => (problem.insertion(), ExitCode::Findings),
@@ -424,7 +438,9 @@ fn edit(
     } else {
         match outcome {
             Outcome::Written {
+                written,
                 kept,
+                held,
                 changed,
                 unresolved,
                 outdated,
@@ -434,7 +450,7 @@ fn edit(
                 let done = match name {
                     "insert" => "Inserted the citation.",
                     "bibliography" => "Inserted the bibliography.",
-                    _ => "Updated the document.",
+                    _ => refreshed(written, restyle, from_library),
                 };
                 writeln!(output, "{done}").and_then(|()| {
                     if outdated {
@@ -448,6 +464,13 @@ fn edit(
                     if restyle && tracked {
                         writeln!(output, "Track Changes doesn't show this.")?;
                     }
+                    if held > 0 {
+                        writeln!(
+                            output,
+                            "Left {held} field(s) as they were: a tracked change inside waits to be accepted or rejected."
+                        )?;
+                    }
+                    let kept = kept - held;
                     if kept + changed == 0 {
                         return Ok(());
                     }
@@ -606,21 +629,19 @@ impl<'a> Libraries<'a> {
     }
 
     fn opened(&self) -> Result<Opened<'a>, Failure> {
-        let settings = settings_stamp();
-        // A disconnected import must never stop a document using Ibis.
-        // Explicit CLI library arguments still describe a standalone snapshot.
-        let backend = match self.matches {
-            Some(matches) if self.defaults == Defaults::App && !names_library(matches) => {
-                self.engine.open_document_library()?;
-                Backend::Local(self.engine)
+        let mut settings = settings_stamp();
+        let mut backend = Backend::new(self.engine, self.defaults == Defaults::App);
+        if let Some(matches) = self.matches
+            && let Err(failure) = crate::open_libraries(&backend, matches, "word", self.defaults)
+        {
+            if self.defaults != Defaults::App || names_library(matches) {
+                return Err(failure);
             }
-            Some(matches) => {
-                let backend = Backend::new(self.engine, self.defaults == Defaults::App);
-                crate::open_libraries(&backend, matches, "word", self.defaults)?;
-                backend
-            }
-            None => Backend::Local(self.engine),
-        };
+            // A library that can't be read must never stop a document that
+            // carries its own details. With no stamp the next request tries again.
+            backend = Backend::Local(self.engine);
+            settings = None;
+        }
         Ok(Opened {
             backend,
             settings,

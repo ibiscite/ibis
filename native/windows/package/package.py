@@ -39,6 +39,7 @@ def check(folder):
             stream.seek(offset)
             if stream.read(6) != b"PE\0\0\x64\x86":
                 raise ValueError(f"Expected a Windows x64 binary: {name}")
+    runpy.run_path(str(ROOT / "scripts/build_mode.py"))["check"](folder)
     with zipfile.ZipFile(folder / "IbisPalette.msix") as bundle:
         if bundle.read("AppxManifest.xml") != palette_manifest():
             raise ValueError("Unexpected Command Palette registration")

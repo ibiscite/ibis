@@ -37,6 +37,9 @@ pub enum Request {
     Outline,
     Text(u32),
     Objects(u32),
+    /// Where these left, bottom, right and top corners are drawn. They are in
+    /// thousandths of a point, in the page's own unrotated coordinates.
+    Places(u32, Vec<[i32; 4]>),
     Tile(Tile),
     Export(Vec<u32>),
 }
@@ -48,6 +51,7 @@ impl Request {
             Self::Open => count == 0,
             Self::Outline | Self::Labels => count != 0,
             Self::Page(n) | Self::Objects(n) | Self::Text(n) => valid(n),
+            Self::Places(n, rects) => valid(n) && !rects.is_empty() && rects.len() <= MAX_OBJECTS,
             Self::Tile(tile) => {
                 valid(&tile.page)
                     && (1..=16000).contains(&tile.scale)
@@ -69,6 +73,7 @@ pub enum Reply {
     Outline(Vec<Bookmark>),
     Text(PageText),
     Objects(Vec<ObjectBounds>),
+    Places(Vec<PreviewRect>),
     Pixels(PixelRect),
     Exported,
     Failed(RenderError),

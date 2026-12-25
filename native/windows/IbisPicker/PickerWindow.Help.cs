@@ -65,8 +65,6 @@ public sealed partial class PickerWindow
         }
     }
 
-    internal void ShowSyncSettings() => ShowLibraryDetail(new SettingsDetailTargetLibrarySync(null));
-
     private void ShowLibraryDetail(SettingsDetailTarget target)
     {
         OpenSettings();

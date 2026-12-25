@@ -31,8 +31,8 @@ picker: in the library, different from the record, found online, or not found.
 
 ## Passages
 
-In [Preview](inspector-and-reader.md#preview) a person can save a highlighted
-passage with a note, copy it with its citation, and export a PDF's passages.
+In [Preview](inspector-and-reader.md#preview) a person can copy a selected
+passage with its citation. Highlights are made in Zotero.
 
 Planned, for passages across the library:
 

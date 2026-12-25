@@ -2,8 +2,11 @@
 use super::{Settings, SettingsError};
 use crate::chosen::Chosen;
 use ibis_core::contract::OutputSpec;
+use ibis_os::sync::MutexExt;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use thiserror::Error;
 use unicode_normalization::UnicodeNormalization;
 
@@ -157,21 +160,47 @@ fn chosen(bibliography: Option<PathBuf>) -> Result<Option<PathBuf>, WritingError
         .map_err(|_| WritingError::Invalid)
 }
 
+/// The real places of saved files that were never followed, as this process
+/// found them, or that one was away. A share that does not answer holds up
+/// one read of the settings, not every one.
+static FOUND: Mutex<BTreeMap<PathBuf, Option<PathBuf>>> = Mutex::new(BTreeMap::new());
+
 /// Follow the links of every saved place that was never followed, as the
-/// person chose it. A file that is not there now is left for the next time.
-pub(super) fn follow(settings: &mut Settings) -> bool {
+/// person chose it. Without `look`, only what is already known counts.
+pub(super) fn follow(settings: &mut Settings, look: bool) -> bool {
     let mut changed = false;
     for writing in settings.device.writings.iter_mut().filter(|writing| !writing.followed) {
-        if let Some(real) = writing.bibliography.as_deref().and_then(|path| Chosen::file(path).ok())
-            && let there = real.clone()
-            && ibis_sources::inspect_io(move || there.is_file()) == Some(true)
-        {
-            writing.bibliography = Some(real.into());
-            writing.followed = true;
-            changed = true;
+        let Some(path) = &writing.bibliography else { continue };
+        let known = FOUND.recover_lock().get(path).cloned();
+        let real = match known {
+            None if look => self::look(path),
+            known => known.flatten(),
+        };
+        if real.is_some() {
+            (writing.bibliography, writing.followed, changed) = (real, true, true);
         }
     }
     changed
+}
+
+/// The real place of `path`, when this process found it.
+pub(super) fn known(path: &Path) -> Option<PathBuf> {
+    FOUND.recover_lock().get(path).cloned().flatten()
+}
+
+/// Ask the disk for the real place of `path`: None while it is away.
+pub(super) fn look(path: &Path) -> Option<PathBuf> {
+    let there = |real: PathBuf| {
+        let file = real.clone();
+        let there = ibis_sources::inspect_io(move || {
+            ibis_os::atomic_file::slow_disk(&file);
+            file.is_file()
+        });
+        (there == Some(true)).then_some(real)
+    };
+    let real = Chosen::file(path).ok().map(PathBuf::from).and_then(there);
+    FOUND.recover_lock().insert(path.to_path_buf(), real.clone());
+    real
 }
 
 pub fn create(

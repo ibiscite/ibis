@@ -51,18 +51,6 @@ impl Home {
         self.settings(app, &value.to_string())
     }
 
-    fn populate(&self, file: Option<&Path>) {
-        // A process of its own uses the same profile and identity key as the CLI.
-        let output = self
-            .home
-            .command(std::env::current_exe().unwrap())
-            .args(["--exact", "app_libraries::save_library_edits"])
-            .env("IBIS_TEST_EDIT", file.unwrap_or(Path::new("")))
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
-    }
-
     fn command(&self, args: &[&str]) -> Command {
         let mut command = self.home.command(env!("CARGO_BIN_EXE_ibis"));
         command.args(args);
@@ -77,31 +65,6 @@ impl Home {
             String::from_utf8(output.stderr).unwrap(),
         )
     }
-}
-
-#[test]
-fn save_library_edits() {
-    let Some(file) = std::env::var_os("IBIS_TEST_EDIT") else {
-        return;
-    };
-    ibis_engine::identity::use_saved_key(true).unwrap();
-    let mut library = ibis_engine::library::store::LocalLibrary::open().unwrap();
-    if file.is_empty() {
-        return;
-    }
-    let loaded = ibis_sources::load_file(Path::new(&file)).unwrap();
-    library.import(&loaded, &Default::default()).unwrap();
-    let snapshot = library.engine().snapshot().unwrap();
-    let row = &snapshot.objects()[0];
-    let mut fields = row.object.as_record().unwrap().csl.clone();
-    fields.insert("title".into(), json!("Invented Star Atlas"));
-    library
-        .edit(row.object.id(), &row.fingerprints.full, fields.clone(), None)
-        .unwrap()
-        .published
-        .unwrap();
-    fields.insert("title".into(), json!("Invented Private Meteor"));
-    library.add(fields, Some("meteor"), None).unwrap().published.unwrap();
 }
 
 fn code(stdout: &str) -> String {
@@ -132,42 +95,16 @@ fn the_library_chosen_in_the_app_is_read_when_none_is_named() {
     };
     let id = search("guide").0[0]["item"]["object"]["data"]["id"].clone();
     assert_eq!(id["key"], "record:lee2024");
-    home.populate(Some(&library));
+    // The file is the only copy: an edit there is what Ibis finds next.
+    std::fs::write(&library, BIB.replace("Field Guide", "Star Atlas")).unwrap();
     assert_eq!(search("guide").0, json!([]));
     assert_eq!(search("atlas").0[0]["item"]["object"]["data"]["id"], id);
-    assert_eq!(search("meteor").0.as_array().unwrap().len(), 1);
     let (status, out, err) = home.run(&["cite", "lee2024", "--style", "apa", "--bibliography"]);
     assert!(status == 0 && out.contains("Star Atlas"), "{out}{err}");
-    assert!(
-        home.run(&["search", "guide", "--file", library.to_str().unwrap()])
-            .1
-            .contains("Field Guide")
-    );
-    assert_eq!(std::fs::read_to_string(&library).unwrap(), BIB);
-    std::fs::write(&library, BIB.replace("Field Guide", "Source Revision")).unwrap();
-    let (edited, warning) = search("atlas");
-    assert_eq!(edited[0]["item"]["object"]["data"]["id"], id);
-    assert_eq!(warning, "", "the person's correction stays");
-    std::fs::write(&library, BIB.replace("2024}", "2031}")).unwrap();
-    assert!(search("atlas").0.to_string().contains("2031"));
     std::fs::rename(&library, library.with_extension("moved")).unwrap();
-    let (saved, warning) = search("atlas");
-    assert!(
-        saved.to_string().contains("2024") && !saved.to_string().contains("2031"),
-        "{saved}"
-    );
-    assert!(warning.contains("library file was moved"), "{warning}");
-    let offline_id = &saved[0]["item"]["object"]["data"]["id"];
-    assert_ne!(offline_id["library"], id["library"]);
-    assert_eq!(offline_id["key"].as_str().unwrap().len(), 32);
-    let (status, out, err) = home.run(&["cite", "lee2024", "--style", "apa", "--bibliography"]);
-    assert!(
-        status == 0 && out.contains("Star Atlas") && err.contains("library file was moved"),
-        "{out}{err}"
-    );
-    assert_eq!(home.run(&["search", "atlas", "--file", library.to_str().unwrap()]).0, 5);
-    home.settings(PROFILE, r#"{"schema_version":2}"#);
-    assert_eq!(search("meteor").0.as_array().unwrap().len(), 1);
+    let (status, out, err) = home.run(&["search", "atlas", "--json"]);
+    assert_ne!(status, 0, "{out}{err}");
+    assert!(err.contains("library file was moved"), "{err}");
 }
 
 /// Refreshes from the library as the Writer add-on does, answering for the document.
@@ -216,7 +153,6 @@ fn a_manuscript_is_checked_against_the_library_chosen_in_the_app() {
     let home = Home::new();
     let library = home.library("refs.bib");
     home.choose(PROFILE, &library);
-    home.populate(Some(&library));
     let draft = library.with_file_name("draft.md");
     std::fs::write(&draft, "See [@lee2024].\n").unwrap();
     let (status, out, err) = home.run(&["check", draft.to_str().unwrap()]);
@@ -228,7 +164,6 @@ fn a_document_keeps_its_newer_details_when_the_library_cannot_be_read_again() {
     let home = Home::new();
     let library = home.library("refs.bib");
     home.choose(PROFILE, &library);
-    home.populate(Some(&library));
     let cite = json!({
         "app": "libreoffice", "style": "apa",
         "fields": [{"id": "one", "set": {"citation": [{"item": {"by": "key", "value": "lee2024"}}]}}]
@@ -274,7 +209,6 @@ fn the_platform_profile_supplies_the_mcp_library() {
     assert_eq!((status, code(&stdout).as_str()), (2, "usage"));
 
     home.choose(PROFILE, &library);
-    home.populate(Some(&library));
     let mut child = home
         .command(&["mcp", "--app-libraries"])
         .stdin(Stdio::piped())
@@ -305,7 +239,7 @@ fn the_platform_profile_supplies_the_mcp_library() {
     let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(
         reply.pointer("/result/structuredContent/hits/0/title"),
-        Some(&json!("Invented Star Atlas")),
+        Some(&json!("An Invented Field Guide")),
         "{reply}"
     );
 
@@ -313,7 +247,6 @@ fn the_platform_profile_supplies_the_mcp_library() {
         reply["result"]["structuredContent"]["hits"].as_array().unwrap().len(),
         1
     );
-    assert!(!reply.to_string().contains("Meteor"));
     home.settings(PROFILE, "{not json");
     let (status, stdout, stderr) = home.run(&["search", "invented", "--json"]);
     assert_eq!((status, code(&stdout).as_str()), (3, "bad-input"));
@@ -724,16 +657,9 @@ fn an_endnote_xml_in_app_settings_keeps_native_names_and_matches_supported_readi
 }
 
 #[test]
-fn saved_only_requires_a_settings_file() {
+fn a_command_that_names_no_library_needs_one_chosen_in_the_app() {
     let home = Home::new();
-    home.populate(Some(&home.library("invented.bib")));
     assert_eq!(home.run(&["search", "atlas"]).0, 2);
-}
-
-#[test]
-fn saved_only_requires_a_record() {
-    let home = Home::new();
     home.settings(PROFILE, r#"{"schema_version":2}"#);
-    home.populate(None);
     assert_eq!(home.run(&["search", "atlas"]).0, 2);
 }

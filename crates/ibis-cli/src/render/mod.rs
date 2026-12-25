@@ -118,6 +118,7 @@ fn answer(pdfium: &Pdfium, doc: &PdfDocument, request: Request) -> Result<(Reply
         ),
         Request::Text(n) => Reply::Text(Page::load(doc, n)?.text()?),
         Request::Objects(n) => Reply::Objects(Page::load(doc, n)?.objects()?),
+        Request::Places(n, rects) => Reply::Places(Page::load(doc, n)?.places(&rects)),
         Request::Outline => Reply::Outline(page::outline(doc)?),
         Request::Tile(tile) => return Page::load(doc, tile.page)?.render(tile),
         Request::Export(pages) => {

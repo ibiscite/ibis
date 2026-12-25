@@ -35,6 +35,12 @@ size_t ibis_native_diagnostics_unreachable(IbisUtf8 facts, uint8_t *out, size_t 
 // of tags, best first), as the engine negotiates it: its tag copied into out
 // as UTF-8. Returns its length, or 0 when unread or too long.
 size_t ibis_native_language(IbisUtf8 preferred, uint8_t *out, size_t capacity);
+// Why this test build may not open the person's own Ibis folder, copied into
+// out as UTF-8. Returns its length, or 0 when Ibis may start.
+size_t ibis_native_refusal(uint8_t *out, size_t capacity);
+// Whether this build may change what the system keeps for the person's own
+// Ibis, such as its start at login.
+bool ibis_native_may_touch_own(void);
 // Whether IBIS_PSEUDO_LANGUAGE turns on a pseudo-language for review.
 bool ibis_native_pseudo_on(void);
 // Whether that pseudo-language runs right to left (ar-XB).
@@ -54,6 +60,8 @@ typedef enum IbisCaptureChoice {
 } IbisCaptureChoice;
 size_t ibis_native_capture_identity(int32_t expected_pid, uint8_t *out, size_t capacity);
 uint32_t ibis_native_opening_focus(int32_t expected_pid);
+// Main thread: the shortcut came while the picker is open, and another app has the keyboard.
+bool ibis_native_press_takes_target(void);
 IbisUtf8 ibis_native_capture(intptr_t window_number, int32_t expected_pid, uint32_t opening,
                             IbisUtf8 app_id, IbisUtf8 identity, IbisCaptureChoice choice);
 // Main thread, once after a capture: the selection (0) or browser identifier (1),

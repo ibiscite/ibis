@@ -6,13 +6,13 @@ import Foundation
 final class LibrarySources: ObservableObject {
     enum Choice {
         case file(URL)
-        case mine
+        case newFile(URL)
         case zotero(restoreNightly: Bool)
     }
 
     @Published private(set) var saved: SettingsLibrary?
     @Published private(set) var sessionFile: URL?
-    /// Ibis's own library has no saved source, so a missing one says something only once the settings are read.
+    /// Nothing chosen says something only once the settings are read.
     @Published private var isRead = false
     @Published private(set) var opened: PickerOpenResult?
     @Published private(set) var isReplacing = false
@@ -62,7 +62,7 @@ final class LibrarySources: ObservableObject {
             let result: SettingsResult
             switch choice {
             case let .file(file): result = try await engine.chooseLibrary(file)
-            case .mine: result = try await engine.changeSettings(.useMyLibrary)
+            case let .newFile(file): result = try await engine.changeSettings(.startFile(file: file.path))
             case let .zotero(restoreNightly): result = try await engine.chooseZotero(restoreNightly: restoreNightly)
             }
             sessionFile = nil

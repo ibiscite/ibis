@@ -165,6 +165,9 @@ pub struct LiveWork {
     /// The addresses the document knows the reference by, its own first.
     pub uris: Vec<String>,
     pub title: String,
+    /// What the document holds of the work that tells it from another.
+    #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub fields: serde_json::Map<String, serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub locator: Option<Locator>,
 }

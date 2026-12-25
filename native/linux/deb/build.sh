@@ -23,6 +23,7 @@ id=$("$binaries/ibis-gtk" --application-id)
 version=$("$binaries/ibis" --version)
 version=${version#ibis }
 test "$("$binaries/ibis-gtk" --version)" = "$version"
+python3 "$root/scripts/build_mode.py" "$binaries/ibis-gtk" "$binaries/ibis"
 if $nightly; then
   package=ibis-nightly
   launcher=ibis-nightly

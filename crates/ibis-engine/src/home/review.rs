@@ -39,33 +39,4 @@ impl Words {
             .collect();
         HomeReview { primary, evidence }
     }
-
-    /// History is grouped by writing destination. The combined bibliography
-    /// keeps the first occurrence of each work without changing any group.
-    pub(super) fn cited_scopes(self, groups: &[HomeCitedGroup]) -> Vec<HomeCitedScope> {
-        let mut scopes: Vec<_> = groups
-            .iter()
-            .map(|group| HomeCitedScope {
-                title: group.title.clone(),
-                items: group.references.iter().map(|r| r.item.clone()).collect(),
-            })
-            .collect();
-        if scopes.len() > 1 {
-            let mut seen = std::collections::HashSet::new();
-            let items = scopes
-                .iter()
-                .flat_map(|scope| &scope.items)
-                .filter(|item| seen.insert(*item))
-                .cloned()
-                .collect();
-            scopes.insert(
-                0,
-                HomeCitedScope {
-                    title: self.get("home-cited-all"),
-                    items,
-                },
-            );
-        }
-        scopes
-    }
 }

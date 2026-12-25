@@ -36,15 +36,15 @@ at the same place.
 Preview is Ibis's own PDF window on all three systems, for looking at a source
 and choosing its page. Each PDF has its own window. A separate process draws the
 pages, never the picker or the library. Ibis never edits a PDF that belongs to
-the library or Zotero: saved highlights and notes are kept by Ibis. **Open in
+the library or Zotero. Highlights and notes are made in Zotero, and Preview only shows them. **Open in
 Zotero** and **Open in…** stay one click away.
 
 - **The page to cite.** Preview shows printed and PDF pages apart: "p. 417 · PDF page 8 of 312", or "PDF page 8 of 312 · no printed page". A PDF page number is never used as the citation page. Where the number comes from is named: the PDF's own labels, or a page the person confirmed.
 - **One Cite, with a page field.** The field beside **Cite** already holds the page's number, or the pages of the selected text, and Return in it cites. An empty field cites no page; a copied quotation needs one. On a PDF without its own numbers, a number typed for a page is that page's from then on: the pages around it count from it, and typing another corrects it. Ibis remembers it, and the page last read, on this computer. Where there is no field, as in Quick Look, a page without a number opens the reader with the field ready.
-- **Choosing is explicit**, never by scrolling. **Cite** (↩) cites the page in view or the selected text, while the page and not a field or button has the keyboard. The key that opens the reader (⌘↩) does nothing in it, so pressing it twice never cites. **Cite Through This Page** (⌥↩), also offered beside the field as the pages it would cite, begins where the last citation did. Selected text can also be copied, copied with its citation, or saved as a highlight with a note.
-- **A highlight belongs to its reference**, and Ibis finds its place by the PDF's contents. Moving the file, changing the key or merging the reference keeps it. Two references with the same PDF keep their own highlights. When the PDF itself changed, its highlights are listed without a place, never drawn on a guess.
+- **Choosing is explicit**, never by scrolling. **Cite** (↩) cites the page in view or the selected text, while the page and not a field or button has the keyboard. The key that opens the reader (⌘↩) does nothing in it, so pressing it twice never cites. **Cite Through This Page** (⌥↩), also offered beside the field as the pages it would cite, begins where the last citation did. Selected text can also be copied, or copied with its citation.
+- **Highlights are read only.** Preview shows what was marked in Zotero in this PDF, and not in the reference's other PDFs. A highlight whose place on the page isn't known is never drawn on a guess. When Zotero can't answer, the PDF opens without them.
 - **Go to a page** (⌥⌘G, Ctrl+G) reads a printed number. With no such page it says so and offers the PDF page with that number as a named choice. It never jumps silently.
-- **Find** (⌘F, Ctrl+F) shows a count and moves with F3 and Shift+F3. A page without text says it is an image, never "no matches". Recognised text from a scan is reviewed before it is saved.
+- **Find** (⌘F, Ctrl+F) shows a count and moves with F3 and Shift+F3. A page without text says it is an image, never "no matches". **Page Text** shows a page's words to read and copy, recognised ones too.
 - **Zoom** has Fit Width and Actual Size; ⌘+, ⌘− and ⌘0 (Ctrl elsewhere). The sidebar shows contents and thumbnails with their printed numbers.
 - Share, Print and Save As use the system's own dialogs.
 - The paper keeps its own colours in dark mode, and pages never mirror in right-to-left languages.

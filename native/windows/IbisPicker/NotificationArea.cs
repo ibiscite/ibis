@@ -18,13 +18,14 @@ internal sealed partial class NotificationArea : IDisposable
     internal enum Command : uint
     {
         Open = 1, ChooseLibrary, Settings, Quit, LocateLibrary, ScreenSearch, OpenLibrary, ReloadLibrary,
-        AllowFileAccess, IbisWindow, AddReference, ReviewAiAdditions, UndoProjectAppend,
+        AllowFileAccess, IbisWindow, AddReference, ReviewAiAdditions, UndoProjectAppend, DecideProject,
         PausePaste, ResumePaste, PauseAi, ResumeAi, Help, Recent, ChoosePreviewFile, Preview,
     }
 
     internal sealed record RecentPreview(WinPreviewTarget Target, string Title, string? LibraryFile);
     internal sealed record Selection(Command Command, ProjectAppendUndo? Append = null,
-        RecentAction? Copy = null, TrayLibrary? Library = null, HelpItem? Help = null, RecentPreview? Preview = null);
+        RecentAction? Copy = null, TrayLibrary? Library = null, HelpItem? Help = null, RecentPreview? Preview = null,
+        ProjectDecideRequest? Decide = null);
 
     private const uint Callback = 0x8001;
     private const uint ContextMenu = 0x007B, Select = 0x0400, KeySelect = 0x0401;
@@ -49,6 +50,8 @@ internal sealed partial class NotificationArea : IDisposable
     internal SystemActionResultAiStatus? AiStatus { get; set; }
     internal string? PendingAdditions { get; set; }
     internal ProjectAppendUndo? ProjectAppend { get; set; }
+    /// <summary>Cited references that are not in their project's bibliography.</summary>
+    internal ProjectOpenReference[] ProjectReferences { get; set; } = [];
     internal RecentCopy[] Recent { get; set; } = [];
     internal RecentPreview[] Previews { get; set; } = [];
 
@@ -141,6 +144,7 @@ internal sealed partial class NotificationArea : IDisposable
         StatusCommand.Update => UpdateLabel is not null,
         StatusCommand.ReviewAiAdditions => PendingAdditions is not null,
         StatusCommand.UndoProjectAppend => ProjectAppend is not null,
+        StatusCommand.OpenProjectReferences => ProjectReferences.Length > 0,
         StatusCommand.PasteAccess => Paste is not null,
         StatusCommand.AiAccess => AiPaused || AiConnected || AiStatus?.LastRequestMs is not null || AiStatus?.PdfIndex is not null,
         StatusCommand.Library => Library is not null,
@@ -278,6 +282,18 @@ internal sealed partial class NotificationArea : IDisposable
                     break;
                 case StatusCommand.UndoProjectAppend:
                     Item(Command.UndoProjectAppend, ProjectAppend!.Title);
+                    break;
+                case StatusCommand.OpenProjectReferences:
+                    foreach (var reference in ProjectReferences)
+                    {
+                        HMENU decisions = Submenu(reference.Title.Replace("&", "&&"));
+                        if (decisions.IsNull) break;
+                        AppendMenu(decisions, MF_GRAYED, 0, reference.Text.Replace("&", "&&"));
+                        foreach (var choice in reference.Actions)
+                            AppendMenu(decisions, 0, Bind(new(Command.DecideProject, Decide: new(choice.Decision, reference.Id))), choice.Label);
+                        any = true;
+                        separated = false;
+                    }
                     break;
                 case StatusCommand.PasteAccess:
                     // Windows has no separate OS consent prompt.

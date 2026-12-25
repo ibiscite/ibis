@@ -325,6 +325,7 @@ fn tools() -> impl Iterator<Item = &'static Tool> {
         .chain(reading::TOOLS)
         .chain(online::TOOLS)
         .chain(writing::TOOLS)
+        .filter(|tool| !matches!(tool.answer, Answer::Action(method, _) if !method.offered()))
 }
 
 // Lazy so a call checks only its own grant and listing reads each grant once.
@@ -500,6 +501,7 @@ fn still_allowed(
         // Reading a PDF asks about that PDF again itself, and uses up a
         // permission given once.
         Err(refusal) if refusal.problem.code != "invalid-attachment-text" => Err(refusal),
+        Ok(false) => Err(Refusal::bad(ToolProblem::OutputsDisabled, &[])),
         _ => Ok(()),
     }
 }
@@ -1538,6 +1540,14 @@ fn an_answer_stays_here_when_the_app_was_switched_off_meanwhile() {
     let held = ask(Answer::Lists(switched_off));
     assert_eq!(held["structuredContent"]["error"]["code"], "invalid-search-disabled");
     assert!(!held.to_string().contains("Invented Lamp"));
+    // So does a proposal, when only proposing was switched off.
+    let export = tools().find(|tool| tool.name == "propose_export").unwrap();
+    let still = || still_allowed(&engine, &session, export, true, &Cancellation::default());
+    std::fs::write(&settings, r#"{"schema_version":2}"#).unwrap();
+    assert!(still().is_ok());
+    let denied = r#"{"schema_version":2,"ai_grants":{"codex":{"outputs_denied":true}}}"#;
+    std::fs::write(&settings, denied).unwrap();
+    assert_eq!(still().unwrap_err().problem.code, "invalid-outputs-disabled");
 }
 
 #[test]

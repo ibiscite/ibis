@@ -11,7 +11,7 @@ system cannot use is left out.
 | Page | Groups |
 | --- | --- |
 | General | Startup (shortcut, login, language, where the picker opens on the Mac), Appearance, Updates, Privacy, More Options |
-| Libraries | Library sources and their details, library sync, zotero.org, system search, Online Actions, More Options |
+| Libraries | Library sources and their details, zotero.org, system search, Online Actions, More Options |
 | Citing | Paste access, formats, remembered apps and sites, projects, Result Details, picker behaviour, More Options |
 | Editors | Word, Obsidian, Writer, Google Docs and the local editor connection |
 | Sync | Backup folder, settings import and export |

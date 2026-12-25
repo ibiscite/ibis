@@ -9,7 +9,7 @@ use super::share::written;
 use super::*;
 use crate::request::ItemSelector;
 use ibis_core::syntax::BibDialect;
-use ibis_os::atomic_file::AtomicFile;
+use ibis_os::atomic_file::{AtomicFile, lock_within, open_private};
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
@@ -139,10 +139,15 @@ impl Engine {
         request: &ExportBibRequest,
         cancel: &Cancellation,
     ) -> Result<health::Checked<ExportBibResult>, EngineError> {
+        let destination = request.destination.as_deref();
+        let mut destination = destination
+            .map(|path| Destination::read(&keep_path(path)?))
+            .transpose()?;
         let mut composed = self.compose_bib(request, cancel)?;
-        if let Some(path) = &request.destination {
+        if let Some(destination) = &mut destination {
             cancel.check()?;
-            composed.value.written = keep(&keep_path(path)?, composed.value.bibtex.as_bytes())?;
+            composed.value.written =
+                destination.write(composed.value.bibtex.as_bytes(), self.settings_path(), || true)?;
         }
         Ok(composed)
     }
@@ -508,48 +513,107 @@ pub(crate) fn keep_path(path: &Path) -> Result<PathBuf, EngineError> {
     Ok(parent.join(name))
 }
 
-/// Write `bytes` to `path` unless it already holds them. True when it wrote.
-pub(crate) fn keep(path: &Path, bytes: &[u8]) -> Result<bool, EngineError> {
-    let refused = |reason| EngineError::because(ErrorCode::BadInput, reason);
-    let failed = |failure: std::io::Error| written(&failure);
-    let current = match std::fs::symlink_metadata(path) {
-        Ok(meta) if !meta.is_file() => return Err(refused(ErrorReason::DestinationExists)),
-        Ok(_) => std::fs::read(path).map_err(failed)?,
-        Err(failure) if failure.kind() == std::io::ErrorKind::NotFound => {
-            return match AtomicFile::new(path, bytes).and_then(AtomicFile::create) {
-                Ok(()) => Ok(true),
-                Err(failure) if failure.kind() == std::io::ErrorKind::AlreadyExists => {
-                    Err(refused(ErrorReason::DestinationExists))
-                }
-                Err(failure) => Err(failed(failure)),
-            };
-        }
-        Err(failure) => return Err(failed(failure)),
-    };
-    if plain(&current).as_bytes() == bytes {
-        return Ok(false);
+/// The file an export goes to, as it was before the export was composed. That
+/// can take a while, and only what was read here is ever replaced.
+pub(crate) struct Destination {
+    path: PathBuf,
+    held: Option<Vec<u8>>,
+}
+
+impl Destination {
+    pub(crate) fn read(path: &Path) -> Result<Self, EngineError> {
+        let held = match std::fs::symlink_metadata(path) {
+            Ok(meta) if !meta.is_file() => Err(refused(ErrorReason::DestinationExists)),
+            Ok(_) => std::fs::read(path).map(Some).map_err(|failure| written(&failure)),
+            Err(failure) if failure.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(failure) => Err(written(&failure)),
+        }?;
+        let path = path.to_owned();
+        Ok(Self { path, held })
     }
-    // Never replace a `.bib` someone wrote or changed by hand.
-    match owner(&current) {
-        Owner::Ibis => replace_exactly(path, &current, bytes).map(|()| true),
-        Owner::Changed => Err(refused(ErrorReason::DestinationChanged)),
-        Owner::Other => Err(refused(ErrorReason::DestinationExists)),
+
+    /// The file's contents when someone changed them since Ibis wrote them.
+    pub(crate) fn changed(&self) -> Option<&[u8]> {
+        self.held.as_deref().filter(|bytes| owner(bytes) == Owner::Changed)
+    }
+
+    /// Whether the file no longer holds what was read or written here.
+    pub(crate) fn moved_on(&self) -> bool {
+        !Self::read(&self.path).is_ok_and(|now| now.held == self.held)
+    }
+
+    /// Write `bytes` unless the file already holds them. True when it wrote.
+    /// `stands` is as in [`Self::place`].
+    pub(crate) fn write(
+        &mut self,
+        bytes: &[u8],
+        settings: Option<&Path>,
+        stands: impl FnOnce() -> bool,
+    ) -> Result<bool, EngineError> {
+        if let Some(held) = &self.held {
+            if plain(held).as_bytes() == bytes {
+                return Ok(false);
+            }
+            // Never replace a `.bib` someone wrote or changed by hand.
+            match owner(held) {
+                Owner::Ibis => {}
+                Owner::Changed => return Err(refused(ErrorReason::DestinationChanged)),
+                Owner::Other => return Err(refused(ErrorReason::DestinationExists)),
+            }
+        }
+        self.place(bytes, settings, stands).map(|()| true)
+    }
+
+    /// Replace exactly what was read. `stands` has the last word, once the disk
+    /// holds the new file and no other Ibis can write this one: the lock is
+    /// beside `settings`. No system refuses other apps for the last two calls,
+    /// the look at the file's time and the rename.
+    pub(crate) fn place(
+        &mut self,
+        bytes: &[u8],
+        settings: Option<&Path>,
+        stands: impl FnOnce() -> bool,
+    ) -> Result<(), EngineError> {
+        let failed = |failure: std::io::Error| written(&failure);
+        let changed = || refused(ErrorReason::DestinationChanged);
+        let staged = AtomicFile::new(&self.path, bytes)
+            .and_then(AtomicFile::stored)
+            .map_err(failed)?;
+        let _lock = settings.map(lock).transpose().map_err(failed)?;
+        if !stands() {
+            return Err(ErrorCode::Cancelled.into());
+        }
+        if self.held.is_some() {
+            let time = || std::fs::metadata(&self.path).and_then(|file| Ok((file.len(), file.modified()?)));
+            let seen = time().map_err(failed)?;
+            if self.moved_on() || time().map_err(failed)? != seen {
+                return Err(changed());
+            }
+            staged.replace().map_err(failed)?;
+        } else {
+            staged.create().map_err(|failure| match failure.kind() {
+                std::io::ErrorKind::AlreadyExists => changed(),
+                _ => failed(failure),
+            })?;
+        }
+        self.held = Some(bytes.to_vec());
+        Ok(())
     }
 }
 
-/// Replace the file at `path` while it still holds `current`: a save made
-/// since it was read stays.
-pub(crate) fn replace_exactly(path: &Path, current: &[u8], bytes: &[u8]) -> Result<(), EngineError> {
-    let staged = AtomicFile::new(path, bytes)
-        .and_then(AtomicFile::stored)
-        .map_err(|failure| written(&failure))?;
-    if std::fs::read(path).map_err(|failure| written(&failure))? != current {
-        return Err(EngineError::because(
-            ErrorCode::BadInput,
-            ErrorReason::DestinationChanged,
-        ));
-    }
-    staged.replace().map_err(|failure| written(&failure))
+/// Held by the one Ibis process that replaces a kept file.
+fn lock(settings: &Path) -> std::io::Result<Option<std::fs::File>> {
+    let lock = match open_private(&settings.with_file_name("kept-bib.lock")) {
+        // No data folder yet, so no other Ibis keeps a file.
+        Err(failure) if failure.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        lock => lock?,
+    };
+    lock_within(&lock, std::time::Duration::from_secs(2))?;
+    Ok(Some(lock))
+}
+
+fn refused(reason: ErrorReason) -> EngineError {
+    EngineError::because(ErrorCode::BadInput, reason)
 }
 
 #[cfg(test)]

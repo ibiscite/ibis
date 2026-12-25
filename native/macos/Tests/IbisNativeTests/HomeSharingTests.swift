@@ -85,7 +85,7 @@ final class HomeSharingTests: XCTestCase {
         let home = HomeStore(engine: fixture.client(), libraryFile: fixture.library, openPicker: {},
                              useLibrary: { _ in }, dropPDF: { _ in })
         await home.load()
-        home.share([HomeReference(item: row.id, title: row.title)])
+        home.share([row.id])
         return home
     }
 }

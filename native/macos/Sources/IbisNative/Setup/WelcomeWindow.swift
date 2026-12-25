@@ -11,7 +11,7 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
 
     init(engine: EngineClient, shortcuts: OpeningShortcuts, loginItem: LoginItem, libraries: LibrarySources,
          updates: UpdateStatus?, useSource: @escaping (NSWindow, SettingsLibrarySourceId) -> Void,
-         openLibrary: @escaping () -> Void, tryPractice: @escaping () -> Void,
+         tryPractice: @escaping () -> Void,
          applied: @escaping (SettingsResult) -> Void) {
         let model = SettingsModel(engine: engine, libraries: libraries, updates: updates) { [weak shortcuts] saved in
             shortcuts?.restore(saved.shortcut, firstRun: saved.firstRun)
@@ -28,7 +28,6 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
         let host = NSHostingController(rootView: WelcomeView(
             model: model, setup: setup, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries,
             useSource: { [weak window] source in if let window { useSource(window, source) } },
-            openLibrary: { [weak self] in self?.finish(); openLibrary() },
             practice: { [setup] in
                 setup.practiceOpened = true
                 tryPractice()
@@ -149,7 +148,6 @@ private struct WelcomeView: View {
     @ObservedObject var loginItem: LoginItem
     @ObservedObject var libraries: LibrarySources
     let useSource: (SettingsLibrarySourceId) -> Void
-    let openLibrary: () -> Void
     let practice: () -> Void
     let finish: () -> Void
     let close: () -> Void
@@ -268,28 +266,27 @@ private struct WelcomeView: View {
     }
 
     private var navigation: some View {
-        // Practice goes forward by practising, and an empty library by filling it.
+        // Practice goes forward by practising, and the end goes back when nothing is chosen.
         let practising = setup.step == .practice
         let pending = practising && setup.landed == nil
         let last = setup.step == .settings
-        let empty = last && model.saved?.firstRun == true
-        let onward = pending ? declaration.tryOpen : empty ? declaration.firstPaper : current.next
-        let other = practising && !pending ? declaration.tryAgain : empty ? current.next : current.other
+        let unchosen = last && libraries.saved == nil
+        let onward = pending ? declaration.tryOpen : unchosen ? declaration.choose : current.next
+        let other = practising && !pending ? declaration.tryAgain : unchosen ? current.next : current.other
         return HStack {
             Button(text("onboarding-back")) { setup.step = steps[index - 1].id }
                 .disabled(index == 0)
             Spacer()
             if let other {
                 Button(text(other)) {
-                    if empty { finish() }
-                    else if last { openLibrary() }
+                    if last { finish() }
                     else if practising, !pending { practice() }
                     else { setup.step = steps[index + 1].id }
                 }
             }
             Button(text(onward)) {
                 if pending { practice() }
-                else if empty { openLibrary() }
+                else if unchosen { setup.step = .library }
                 else if last { finish() }
                 else { setup.step = steps[index + 1].id }
             }
@@ -303,14 +300,15 @@ private struct WelcomeView: View {
 
     // MARK: The library
 
-    /// The library in use, which starts as My Library.
+    /// The library in use, or that none is chosen yet.
     private var using: some View {
         let saved = libraries.saved
         return card {
             Text(text(declaration.libraryTitle)).macTextStyle(.callout).foregroundStyle(supportingInk)
-            Label(saved?.name ?? text(declaration.libraryName), systemImage: "checkmark.circle.fill")
+            Label(saved?.name ?? text(declaration.libraryNone),
+                  systemImage: saved == nil ? "circle.dashed" : "checkmark.circle.fill")
                 .fontWeight(.medium)
-            Text(saved?.status ?? text(declaration.libraryReady))
+            Text(saved?.status ?? text(declaration.libraryLater))
                 .macTextStyle(.callout).foregroundStyle(supportingInk)
         }
         .help(saved?.file ?? "")
@@ -318,7 +316,7 @@ private struct WelcomeView: View {
         .onChange(of: saved?.name) {
             // The choices follow the library in use.
             model.discoverLibrary()
-            let status = [saved?.name ?? text(declaration.libraryName), saved?.status ?? text(declaration.libraryReady)]
+            let status = [saved?.name ?? text(declaration.libraryNone), saved?.status ?? text(declaration.libraryLater)]
             AccessibilityNotification.Announcement(status.joined(separator: ". ")).post()
         }
     }
@@ -329,6 +327,7 @@ private struct WelcomeView: View {
             sources { $0.first }
             FoundLibraryRows(model: model, libraries: libraries, limit: declaration.foundLimit)
             sources { !$0.first }
+            if let manager = model.libraryManager { LibraryManagerLine(manager: manager) }
         }
         .disabled(locked)
     }

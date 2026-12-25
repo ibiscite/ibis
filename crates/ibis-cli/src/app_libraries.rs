@@ -9,35 +9,18 @@ use crate::{Failure, human::cli};
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use ibis_engine::request::{LibrariesRequest, ZoteroLibrary};
 use ibis_engine::settings::{self, LibrarySetting, PrimaryRead, SettingsError, WebLibrary};
-use ibis_engine::{Cancellation, Engine, LibraryView};
+use ibis_engine::{Cancellation, Engine};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-/// Only valid settings can select My Library on its own. No app selection
-/// (for example, an explicit --file) doesn't open the saved library at all.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) enum AppChoice {
-    Saved,
-    Linked(LibrarySetting),
-}
-
-impl AppChoice {
-    pub fn source(&self) -> Option<&LibrarySetting> {
-        match self {
-            Self::Saved => None,
-            Self::Linked(source) => Some(source),
-        }
-    }
-}
-
 /// What the app chose, and where that choice was read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct AppLibraries {
     pub app: &'static str,
-    pub choice: AppChoice,
+    pub choice: LibrarySetting,
     pub profile: Option<String>,
     pub better_bibtex: bool,
 }
@@ -45,7 +28,7 @@ pub(crate) struct AppLibraries {
 /// Source choices from a single settings read, an explicit request, or both.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Selection {
-    pub chosen: Option<AppChoice>,
+    pub chosen: Option<LibrarySetting>,
     pub files: Vec<PathBuf>,
     pub adapters: Vec<String>,
     pub adapter_directory: Option<PathBuf>,
@@ -56,21 +39,11 @@ pub(crate) struct Selection {
 }
 
 impl Selection {
-    pub fn open(
-        &self,
-        engine: &Engine,
-        granted: bool,
-        cancel: &Cancellation,
-    ) -> Result<Option<EngineError>, EngineError> {
-        let Some(choice) = &self.chosen else {
-            return Ok(None);
-        };
-        let (_, path) = crate::settings_backup::settings_file().map_err(|e| EngineError::new(e.code()))?;
-        let view = LibraryView::command(granted);
+    pub fn open(&self, engine: &Engine, cancel: &Cancellation) -> Result<(), EngineError> {
         let configured = engine
             .clone()
             .with_zotero_better_bibtex(self.better_bibtex.unwrap_or(true));
-        configured.open_chosen(&path, choice.source(), self.zotero_profile.as_deref(), view, cancel)
+        configured.open_chosen(self.chosen.as_ref(), self.zotero_profile.as_deref(), cancel)
     }
 }
 
@@ -115,9 +88,9 @@ fn timed_out() -> Failure {
     )
 }
 
-pub(crate) fn load(allow_saved: bool) -> Result<AppLibraries, Failure> {
+pub(crate) fn load() -> Result<AppLibraries, Failure> {
     let (app, path) = crate::settings_backup::settings_file().map_err(|_| missing())?;
-    crate::bounded(move || read(app, &path, allow_saved)).unwrap_or_else(|| Err(timed_out()))
+    crate::bounded(move || read(app, &path)).unwrap_or_else(|| Err(timed_out()))
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -151,20 +124,19 @@ fn stamp(path: &Path) -> Option<Option<Stamp>> {
 /// races it will be noticed by the next request.
 pub(crate) struct Watch {
     file: Option<(&'static str, PathBuf)>,
-    allow_saved: bool,
     stamp: Option<(Option<Stamp>, Option<Stamp>)>,
     pub choice: Result<AppLibraries, Failure>,
-    saved: (Option<SystemTime>, Option<Stamp>),
+    /// The chosen file as it was at the last request.
+    chosen: Option<Stamp>,
 }
 
 impl Watch {
-    pub fn new(allow_saved: bool) -> Self {
+    pub fn new() -> Self {
         let mut watch = Self {
-            allow_saved,
             file: crate::settings_backup::settings_file().ok(),
             stamp: None,
             choice: Err(missing()),
-            saved: (None, None),
+            chosen: None,
         };
         watch.refresh();
         watch
@@ -175,15 +147,13 @@ impl Watch {
             return false;
         };
         let before = self.stamp.clone();
-        let allow_saved = self.allow_saved;
-        let source = self.choice.as_ref().ok().and_then(|app| app.choice.source()).cloned();
-        let previous = self.saved.clone();
+        let source = self.choice.as_ref().ok().map(|app| app.choice.clone());
+        let previous = self.chosen.clone();
         let update = crate::bounded(move || {
             let file = |source| match source {
                 Some(LibrarySetting::Bibtex(path)) => stamp(&path).flatten(),
                 _ => None,
             };
-            let saved = ibis_engine::library::store::LocalLibrary::last_save();
             let now = stamp(&path).and_then(|primary| {
                 // When there is no primary, the backup can affect the refusal.
                 let backup = if primary.is_none() {
@@ -193,19 +163,19 @@ impl Watch {
                 };
                 Some((primary, backup))
             });
-            if now.is_some() && now == before && previous == (saved, file(source)) {
+            if now.is_some() && now == before && previous == file(source) {
                 return None;
             }
-            let choice = read(app, &path, allow_saved);
-            let current = file(choice.as_ref().ok().and_then(|app| app.choice.source()).cloned());
-            Some((now, (saved, current), choice))
+            let choice = read(app, &path);
+            let current = file(choice.as_ref().ok().map(|app| app.choice.clone()));
+            Some((now, current, choice))
         });
-        let Some((now, saved, choice)) = update.unwrap_or_else(|| Some((None, (None, None), Err(timed_out())))) else {
+        let Some((now, current, choice)) = update.unwrap_or_else(|| Some((None, None, Err(timed_out())))) else {
             return false;
         };
         self.stamp = now;
-        let edited = self.saved != saved;
-        self.saved = saved;
+        let edited = self.chosen != current;
+        self.chosen = current;
         let changed = match (&self.choice, &choice) {
             (Ok(before), Ok(after)) => before != after,
             (Err(before), Err(after)) => before.engine_error() != after.engine_error(),
@@ -242,7 +212,7 @@ pub(crate) fn better_bibtex() -> bool {
         .unwrap_or(true)
 }
 
-fn read(app: &'static str, path: &Path, allow_saved: bool) -> Result<AppLibraries, Failure> {
+fn read(app: &'static str, path: &Path) -> Result<AppLibraries, Failure> {
     let loaded = settings::load(path);
     if loaded.primary_read == PrimaryRead::Missing && loaded.problem.is_none() && !loaded.from_backup {
         return Err(missing());
@@ -274,8 +244,7 @@ fn read(app: &'static str, path: &Path, allow_saved: bool) -> Result<AppLibrarie
                 cli("cli-app-library-relative", &[("app", app)]),
             ));
         }
-        Some(source) => AppChoice::Linked(source.clone()),
-        None if allow_saved && settings::has_saved_records(path)? => AppChoice::Saved,
+        Some(source) => source.clone(),
         None => {
             return Err(Failure::explained(
                 unchosen(),

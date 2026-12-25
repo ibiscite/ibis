@@ -1289,6 +1289,8 @@ dependencies = [
  "futures-lite",
  "keyring",
  "nix",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
  "rustix",
  "security-framework",
  "system-configuration",

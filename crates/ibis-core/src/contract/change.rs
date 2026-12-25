@@ -148,6 +148,10 @@ pub struct EntryFields {
     pub author: Option<Vec<PersonName>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub editor: Option<Vec<PersonName>>,
+    /// What the whole entry said when Ibis read it, where that is known. The
+    /// values are only for an entry that still says it.
+    #[serde(skip)]
+    pub said: Option<Fingerprint>,
 }
 
 /// A CSL-JSON name: its parts, or `literal` for an organisation.

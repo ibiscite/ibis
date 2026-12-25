@@ -22,6 +22,15 @@ struct IbisApplication {
                 // Finder can still copy the app from the image.
             }
         }
+        var refusal = [UInt8](repeating: 0, count: 512)
+        let length = ibis_native_refusal(&refusal, refusal.count)
+        if length > 0 {
+            NSApplication.shared.setActivationPolicy(.regular)
+            let alert = NSAlert()
+            alert.messageText = String(decoding: refusal.prefix(length), as: UTF8.self)
+            alert.runModal()
+            exit(EXIT_FAILURE)
+        }
         PickerWords.useDirection()
         let application = NSApplication.shared
         let delegate = PickerApp()
@@ -70,7 +79,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }, defaults: UserDefaults.standard)
         panel.dropped = { [weak self] in _ = self?.use($0, onPicker: true) }
         panel.openSettings = { [weak self] in self?.showSettings() }
-        panel.openCited = { [weak self] in self?.showHome(section: .cited) }
+        panel.openCited = { [weak self] in self?.showHome(list: .citedSinceOpening) }
         panel.addReference = { [weak self] in self?.addReference() }
         panel.openHome = { [weak self] references in self?.showHome(references: references) }
         panel.openHomeDraft = { [weak self] references in self?.showHome(references: references, shareDraft: true) }
@@ -106,7 +115,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             // and the sentence never holds the citation.
             NoticeHUD.shared.show(text)
         }
-        store.didAppendProject = { [weak self] in self?.statusMenu.projectAppend = $0 }
         store.didSaveSettings = { [weak self] saved in
             guard let self else { return }
             libraries.read(saved)
@@ -123,6 +131,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         return panel
     }()
     private var settingsWindow: NativeSettingsWindow?
+    /// The last notice shown about a project's bibliography.
+    private var projectNotice: UInt64 = 0
     private var previewWindows: [UUID: PreviewWindow] = [:]
     private var recentPreviews: [(id: UUID, identity: String, request: PreviewOpenRequest, title: String)] = []
     private lazy var editorRequests = EditorRequests(engine: engine.separateConnection(), open: { [weak self] request in
@@ -202,7 +212,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             engine: engine, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries,
             updates: updates.status ?? ReviewState.requested?.updateStatus,
             useSource: { [weak self] window, source in self?.useLibrarySource(source, in: window) },
-            openLibrary: { [weak self] in self?.showHome(section: .library) },
             tryPractice: { [weak self] in
                 guard let self, !updates.restarting, !panel.pickerIsOpen else { return }
                 panel.summonPractice()
@@ -270,6 +279,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }
     }, updateMenu: { [weak self] _ in self?.statusMenu.update() })
     private var layoutObserver: NSObjectProtocol?
+    /// Settings' Appearance is for every window, menu and dialog, not only the picker.
+    private var appAppearance: AnyCancellable?
     private var windowObserver: NSObjectProtocol?
     // AppKit may send a file-open event before the app finishes launching.
     private var launchToggleRequests: [OpeningToggle]? = []
@@ -311,14 +322,14 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                     }
                 }
             }
-            editorRequests.start(sync: { [weak self] in self?.syncChanged($0) }) { [weak self] state in
+            editorRequests.start(additions: { [weak self] state in
                 self?.statusUpdates?.cancel()
                 self?.statusUpdates = Task { [weak self] in await self?.refreshStatus() }
                 self?.statusMenu.updateAiAdditions(label: state.label, count: Int(state.count))
                 self?.aiAdditions.changed(state) { [weak self] request in
                     await self?.confirmAiAddition(request)
                 }
-            }
+            }, project: { [weak self] in self?.projectChanged(undo: $0, open: $1, notice: $2) })
         }
         menuCatalog = store.$catalog.sink { [weak self] catalog in
             guard let self, let catalog else { return }
@@ -336,6 +347,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 store.smallSurprises = saved.preferences.smallSurprises
                 // The picker is placed before its first opening's snapshot arrives.
                 store.pickerPlacement = saved.preferences.pickerPlacement
+                store.appearance = saved.preferences.appearance
                 menuState.seed(from: saved)
                 statusMenu.update()
                 // macOS dropped the paste grant during the update: ask again now, not at the next paste.
@@ -350,7 +362,11 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 self?.shortcuts.layoutChanged()
             }
         }
-        if let appearance = launch.appearance { NSApp.appearance = NSAppearance(named: appearance) }
+        if let appearance = launch.appearance {
+            NSApp.appearance = NSAppearance(named: appearance)
+        } else {
+            appAppearance = store.$appearance.removeDuplicates().sink { NSApp.appearance = $0.native }
+        }
         let requests = launchToggleRequests ?? []
         let previews = launchPreviewRequests
         launchToggleRequests = nil
@@ -806,17 +822,15 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }, useLibrary: { [weak self] file in
             self?.useLibrary(.file(file), fromSettings: true)
         }, dropPDF: { [weak self] in _ = self?.panel.beginLookup(.lookupPdf(path: $0)) })
-        home.syncPending = syncPending
-        home.reviewSync = { [weak self] in self?.showSyncReview() }
-        home.didAppendProject = { [weak self] in self?.statusMenu.projectAppend = $0 }
+        home.startReferences = { [weak self] window in self?.startLibraryFile(in: window) }
         home.openPreview = { [weak self] item in
             self?.showPreview(PreviewOpenRequest(target: .item(item)))
         }
         return home
     }
 
-    private func showHome(document: URL? = nil, references: [HomeReference] = [], section: HomeSection? = nil,
-                          shareDraft: Bool = false) {
+    private func showHome(document: URL? = nil, references: [ItemRef] = [], section: HomeSection? = nil,
+                          list: HomeLibraryListId? = nil, shareDraft: Bool = false) {
         guard !updates.restarting else { return }
         let draft = store.citation.filter(\.added).map { $0.row.id }
         activateAppWindow()
@@ -825,7 +839,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }
         guard let window = homeWindow else { return }
         window.store.setDraft(draft)
-        if section == .cited { window.store.showCited(sinceOpening: true) }
+        if let list { window.store.show(list) }
         else if let section { window.store.select(section) }
         if shareDraft || !references.isEmpty { window.store.share(references, asDraft: shareDraft) }
         if let document { window.store.open(document) }
@@ -866,34 +880,13 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }
     }
 
-    private func showSyncReview() {
-        activateAppWindow()
-        settings.show(.libraries, detail: .librarySync(folder: nil))
-    }
-
-    private var syncPending = false
-    private static let syncAlert = "ibis.sync"
-
-    private func syncChanged(_ needed: Bool) {
-        homeWindow?.store.syncPending = needed
-        settingsWindow?.refreshSync()
-        guard needed != syncPending, Bundle.main.bundleURL.pathExtension == "app" else { return }
-        syncPending = needed
-        let center = UNUserNotificationCenter.current()
-        guard needed else {
-            center.removePendingNotificationRequests(withIdentifiers: [Self.syncAlert])
-            center.removeDeliveredNotifications(withIdentifiers: [Self.syncAlert])
-            return
-        }
-        guard !NSApp.isActive else { return }
-        Task {
-            guard (try? await center.requestAuthorization(options: [.alert])) == true,
-                  syncPending, !NSApp.isActive else { return }
-            let content = UNMutableNotificationContent()
-            content.title = PickerWords.text(.syncAlertTitle)
-            content.body = PickerWords.text(.syncAlertBody)
-            try? await center.add(UNNotificationRequest(identifier: Self.syncAlert, content: content, trigger: nil))
-        }
+    /// A citation's references joined a project's bibliography, or could not.
+    private func projectChanged(undo: ProjectAppendUndo?, open: [ProjectOpenReference], notice: ProjectNotice?) {
+        statusMenu.projectAppend = undo
+        statusMenu.projectReferences = open
+        guard let notice, notice.id > projectNotice else { return }
+        projectNotice = notice.id
+        NoticeHUD.shared.show(notice.text)
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
@@ -902,7 +895,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         let identifier = response.notification.request.identifier
         await MainActor.run {
             switch identifier {
-            case Self.syncAlert: showSyncReview()
             case AppUpdates.notificationID: showSettings()
             default: break
             }
@@ -914,7 +906,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         settings.show(.general)
     }
 
-    /// Settings at the zotero.org page: the key, its libraries and sync.
+    /// Settings at the zotero.org page: the key and its libraries.
     private func showZoteroWeb() {
         guard !updates.restarting else { return }
         activateAppWindow()
@@ -935,7 +927,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 showPreview(recent.request, title: recent.title)
             }
         case .verifyCitations: checkClipboardCitations()
-        case .reviewAiAdditions: showHome(section: .addedByAi)
+        case .reviewAiAdditions: showHome(list: .addedByAi)
         case .shortcuts:
             activateAppWindow()
             settings.show(.general)
@@ -966,7 +958,15 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 do {
                     let result = try await engine.requestPickerProjectUndo(.init(append: append, language: PickerWords.language))
                     NoticeHUD.shared.show(result.message)
-                    if result.undone, statusMenu.projectAppend == append { statusMenu.projectAppend = nil }
+                } catch { NoticeHUD.shared.show(pickerError(error)) }
+            }
+        case let .decideProject(request):
+            // Adding answers with a notice of its own.
+            Task {
+                do {
+                    if let query = try await engine.requestPickerProjectDecide(request).query {
+                        _ = openFromSystem(.picker(query))
+                    }
                 } catch { NoticeHUD.shared.show(pickerError(error)) }
             }
         case .allowPaste:
@@ -1054,10 +1054,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             demoWindow.togglePicker()
             return
         }
-        if panel.pickerIsOpen {
-            if store.keepOpen, !panel.isKeyWindow { panel.focusSearch() }
-            else { panel.dismiss() }
-        } else { summonPicker() }
+        panel.shortcutPressed()
     }
 
     private func chooseLibrary(missing: URL?, in window: NSWindow? = nil, fromPicker: Bool = false) {
@@ -1093,6 +1090,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         alert.alertStyle = .informational
         alert.messageText = sheet.title
         alert.informativeText = sheet.hint
+        alert.accessoryView = managerLine(sheet.manager)
         for source in sheet.sources { alert.addButton(withTitle: source.label) }
         alert.addButton(withTitle: sheet.cancel).keyEquivalent = "\u{1b}"
         let finished: (NSApplication.ModalResponse) -> Void = { [weak self] response in
@@ -1112,15 +1110,22 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }
     }
 
+    /// For someone who wants to collect and organize papers, which Ibis leaves to a reference manager.
+    private func managerLine(_ manager: SettingsManagerLine) -> NSView {
+        let view = NSHostingView(rootView: LibraryManagerLine(manager: manager).frame(width: 260))
+        view.frame.size = view.fittingSize
+        return view
+    }
+
     private func useLibrarySource(_ source: SettingsLibrarySourceId, in window: NSWindow?, extensions: [String]? = nil) {
         switch source {
-        case .myLibrary: useLibrary(.mine, fromSettings: window != nil)
         case .previousZotero: useLibrary(.zotero(restoreNightly: true), fromSettings: window != nil)
         case .zotero: useLibrary(.zotero(restoreNightly: false), fromSettings: window != nil)
         case .zoteroWeb:
             panel.choosingLibrary = false
             showZoteroWeb()
         case .file: chooseLibraryFile(missing: nil, in: window, extensions: extensions)
+        case .newFile: startLibraryFile(in: window)
         }
     }
 
@@ -1158,12 +1163,45 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         else { chooser.begin(completionHandler: finished) }
     }
 
+    /// A new, empty .bib where the person says. The engine writes it and chooses it.
+    private func startLibraryFile(in window: NSWindow?) {
+        guard !updates.restarting else { return }
+        panel.choosingLibrary = true
+        Task {
+            guard let name = try? await engine.discoverZotero().librarySources?.newFile,
+                  window?.isVisible != false else {
+                panel.choosingLibrary = false
+                return
+            }
+            let chooser = NSSavePanel()
+            chooser.offer(name, ext: "bib")
+            let finished: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+                guard let self else { return }
+                guard response == .OK, let file = chooser.url?.standardizedFileURL else {
+                    self.cancelLibraryChoice(in: window)
+                    return
+                }
+                self.useLibrary(.newFile(file), fromSettings: window != nil)
+            }
+            if let window {
+                chooser.beginSheetModal(for: window, completionHandler: finished)
+            } else {
+                activateTitledWindow()
+                chooser.begin(completionHandler: finished)
+            }
+        }
+    }
+
     /// The engine validates a chosen source before saving it.
     private func useLibrary(_ choice: LibrarySources.Choice, fromSettings: Bool) {
         guard !updates.restarting else { return }
         panel.choosingLibrary = true
+        store.libraryComing = true
         Task {
-            defer { panel.choosingLibrary = false }
+            defer {
+                panel.choosingLibrary = false
+                store.libraryComing = false
+            }
             do {
                 let saved = try await libraries.replace(with: choice, using: engine)
                 menuState.appliedSettings(saved)
@@ -1173,7 +1211,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 welcomeWindow?.didSave(saved)
                 systemActions.spotlight.refresh(using: systemActions, settingsChanged: true)
                 if !fromSettings {
-                    store.showLibraryUndo(saved.resetUndo)
                     if panel.pickerIsOpen { panel.focusSearch() }
                     else { summonPicker() }
                 }

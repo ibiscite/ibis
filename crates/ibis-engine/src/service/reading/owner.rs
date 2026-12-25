@@ -67,7 +67,7 @@ impl Engine {
             .iter()
             .filter_map(|object| match &object.object {
                 LibraryObject::Attachment(file) => {
-                    let parent = snapshot.resolve_record(file.parent.as_ref()?)?;
+                    let parent = snapshot.get(file.parent.as_ref()?)?;
                     Some((parent.object.id(), file.content_hash.as_ref()?))
                 }
                 _ => None,
@@ -149,18 +149,13 @@ impl Engine {
         }
         let found = state.index.snapshot().objects().iter().filter_map(|object| {
             let record = object.object.as_record()?;
-            let source = state.counterpart(&record.id);
             // A file edited since it was loaded can have another work under the same key.
             let same = |row: &SnapshotObject, full: &Option<Fingerprint>| {
                 full.as_ref().is_none_or(|full| *full == row.fingerprints.full)
             };
-            let held = match owners.get(source) {
-                Some(full) => same(self.source_row(source).as_ref().unwrap_or(object), full),
-                None => {
-                    let listed = self.file_parent(object);
-                    owners.get(listed.object.id()).is_some_and(|full| same(&listed, full))
-                }
-            };
+            let held = owners
+                .get(&record.id)
+                .is_some_and(|full| same(self.source_row(&record.id).as_ref().unwrap_or(object), full));
             held.then(|| (record.id.clone(), Because::Listed))
         });
         Ok((found.collect(), complete))

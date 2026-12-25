@@ -49,3 +49,16 @@ struct FoundLibraryRows: View {
         }
     }
 }
+
+/// The quiet line for someone who wants to collect and organize papers.
+struct LibraryManagerLine: View {
+    let manager: SettingsManagerLine
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
+            Text(manager.line).foregroundStyle(supportingInk)
+            if let url = URL(string: manager.url) { Link(manager.link, destination: url) }
+        }
+        .macTextStyle(.callout)
+    }
+}

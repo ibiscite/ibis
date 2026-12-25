@@ -50,6 +50,9 @@ internal sealed partial class NotificationArea
                         : new TrayLibrary(Actions: [new(TrayLibraryCommand.Choose, "Choose")], File: null, Summary: "No library"),
                     Paste = new TrayPaste(Enabled: populated, Label: populated ? "Pause" : "Resume", Allow: null),
                     ProjectAppend = populated ? undo : null,
+                    ProjectReferences = populated
+                        ? [new([new(ProjectReferenceDecision.Add, "Add")], undo.Token, "Invented reason", "Invented reference")]
+                        : [],
                     PendingAdditions = populated ? "Invented addition" : null,
                     AiConnected = populated,
                 };
@@ -71,7 +74,8 @@ internal sealed partial class NotificationArea
                     Command[] expected = populated
                         ? [Command.Open, Command.ScreenSearch, Command.IbisWindow, Command.Preview, Command.AddReference,
                            separator, 0, Command.Recent, Command.Recent, separator, 0, Command.OpenLibrary, Command.ReloadLibrary, Command.ChooseLibrary,
-                           separator, 0, Command.ReviewAiAdditions, Command.UndoProjectAppend, separator, Command.PausePaste, Command.PauseAi,
+                           separator, 0, Command.ReviewAiAdditions, Command.UndoProjectAppend,
+                           Command.DecideProject, separator, Command.PausePaste, Command.PauseAi,
                            separator, Command.Settings, separator, Command.Help, separator, Command.Quit]
                         : [Command.Open, Command.ScreenSearch, Command.IbisWindow, Command.ChoosePreviewFile, Command.AddReference,
                            separator, 0, Command.ChooseLibrary, separator, Command.ResumePaste, separator, Command.Settings,
@@ -85,7 +89,9 @@ internal sealed partial class NotificationArea
                         HMENU child = GetSubMenu(menu, position);
                         var actual = !child.IsNull
                             ? (choices.GetValueOrDefault(GetMenuItemID(child, 0))?.Command == Command.ChoosePreviewFile
-                                ? Command.Preview : Command.Help)
+                                ? Command.Preview
+                                : choices.GetValueOrDefault(GetMenuItemID(child, 1))?.Command == Command.DecideProject
+                                    ? Command.DecideProject : Command.Help)
                             : (GetMenuState(menu, (uint)position, MF_BYPOSITION) & (uint)MF_SEPARATOR) != 0
                                 ? separator
                                 : choices.GetValueOrDefault(GetMenuItemID(menu, position))?.Command ?? 0;

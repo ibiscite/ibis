@@ -988,10 +988,6 @@ fn a_source_citation_follows_the_active_library_link_without_changing_its_identi
     let open_linked = || {
         let engine = Engine::new().unwrap().without_file_watches();
         engine.open_file(&path, &stop).unwrap();
-        let settings = folder.path().join("settings.json");
-        engine
-            .finish_chosen(&settings, crate::LibraryView::Document, Some(Ok(())), &stop)
-            .unwrap();
         engine
     };
     let linked = open_linked();
@@ -1014,6 +1010,26 @@ fn a_source_citation_follows_the_active_library_link_without_changing_its_identi
     let (other, _other) = open(Some(LIBRARY));
     let named = answer(&other, &request).unresolved.unwrap();
     assert!(named.contains("Revised Lanterns"), "{named}");
+}
+
+/// The app writes a citation, and Check Document reads it in an engine of its own.
+#[test]
+fn a_document_finds_its_reference_in_whichever_engine_opened_the_library() {
+    let (app, folder) = open(Some(LIBRARY));
+    let uri = {
+        let snapshot = app.snapshot().unwrap();
+        let item = snapshot.unique_key_owner("vale2024").unwrap();
+        let record = snapshot.get(item).unwrap().object.as_record().unwrap().clone();
+        crate::service::document::field_record(&record).unwrap().0
+    };
+    let path = folder.path().join("refs.bib");
+    let check = Engine::new().unwrap().without_file_watches();
+    check.open_file(&path, &Cancellation::default()).unwrap();
+    for engine in [&app, &check] {
+        let state = engine.state().unwrap();
+        let (record, _) = state.cited_work([uri.as_str()]).ok().unwrap();
+        assert_eq!(record.csl["title"], "Lanterns of the North");
+    }
 }
 
 #[test]
@@ -1090,76 +1106,61 @@ fn a_refresh_keeps_a_bibliography_edited_in_the_document() {
     assert!(request.fields[1].review().issues.is_empty());
 }
 
+/// A key in a file can move to another entry. The document then keeps what it
+/// cites, and says that it was not found, until the work is back.
 #[test]
-fn manuscript_follows_reviewed_identity_after_rename_merge_and_restore() {
-    use crate::library::{merge::Decision, store::LocalLibrary};
-    let home = tempfile::tempdir().unwrap();
-    let mut local = LocalLibrary::open_in(&home.path().join("desk")).unwrap();
-    let book = |title: &str| {
-        serde_json::from_value(json!({
-            "type":"book","title":title,"author":[{"family":"Tern"}],"issued":{"date-parts":[[if title=="Island" {2020} else {2021}]]},
-            "note":"private margin"
-        }))
-        .unwrap()
+fn a_document_never_takes_another_work_that_got_its_key() {
+    let (_, folder) = open(None);
+    let path = folder.path().canonicalize().unwrap().join("refs.bib");
+    let tides = "title={Tides of the North},author={Tern, Kai},year={2021}";
+    let reeds = "title={A Field Guide to Reeds},author={Tern, Kai},year={2021}";
+    let library = |entries: &[(&str, &str)]| {
+        let entries = entries.iter().map(|(key, fields)| format!("@book{{{key},{fields}}}\n"));
+        std::fs::write(&path, entries.collect::<String>()).unwrap();
+        let engine = Engine::new().unwrap().without_file_watches();
+        engine.open_file(&path, &Cancellation::default()).unwrap();
+        engine
     };
-    let old = local.add(book("Draft"), Some("draft"), None).unwrap().item;
-    let lost = local.add(book("Island"), Some("island"), None).unwrap().item;
     let mut request: FieldsRequest = serde_json::from_value(json!({
         "app":"word","style":"apa","fields":[
-            {"id":"a","set":{"citation":[cite("draft",Some("17"))]}},
-            {"id":"b","set":{"citation":[cite("draft",None)]}},
-            {"id":"c","set":{"citation":[cite("island",None)]}},
+            {"id":"a","set":{"citation":[cite("tern2021a",Some("17"))]}},
             {"id":"bib","set":"bibliography"}
         ]
     }))
     .unwrap();
-    let first = answer(local.engine(), &request);
+    let first = answer(&library(&[("tern2021a", tides), ("tern2021b", reeds)]), &request);
     apply(&mut request, &first);
-    request.fields[1].text = "My wording".into();
-    let embedded = request.fields[2].code.clone();
-    let snapshot = local.engine().snapshot().unwrap();
-    local
-        .edit(
-            &old,
-            &snapshot.get(&old).unwrap().fingerprints.full,
-            book("Renamed"),
-            Some("newkey"),
-        )
-        .unwrap()
-        .published
-        .unwrap();
-    assert!(answer(local.engine(), &request).edits.is_empty());
     request.current_library = true;
-    assert!(request.needs_library());
-    let renamed = answer(local.engine(), &request);
-    assert!(renamed.edits[0].code.contains("Renamed"));
-    // The citation prints the same, so its text and look stay as they are.
-    assert!(renamed.edits[0].code_only);
-    apply(&mut request, &renamed);
-    let live = local.add(book("Final"), Some("final"), None).unwrap().item;
-    local
-        .decide(&local.review().unwrap(), &old, Decision::Redirect(Some(live)))
-        .unwrap();
-    local
-        .decide(&local.review().unwrap(), &lost, Decision::Trash(true))
-        .unwrap();
-    let backup = local.backup(std::io::Cursor::new(Vec::new())).unwrap();
-    let mut other = LocalLibrary::open_in(&home.path().join("laptop")).unwrap();
-    other.restore(backup).unwrap();
-    let refresh = answer(other.engine(), &request);
-    assert!(refresh.unresolved.is_some());
-    let manual = refresh.edits.iter().find(|edit| edit.id == "b").unwrap();
-    assert!(manual.code_only);
-    assert_eq!(manual.text, "My wording");
-    apply(&mut request, &refresh);
-    let data = code_json(&request.fields[0].code);
-    assert_eq!(data["citationItems"][0]["locator"], "17");
-    assert_eq!(data["citationItems"][0]["itemData"]["title"], "Final");
-    assert!(!request.fields[0].code.contains("private margin"));
-    assert_eq!(request.fields[2].code, embedded);
-    assert!(request.fields[3].text.contains("Island"));
-    assert!(request.fields[3].text.contains("Final"));
-    assert!(answer(other.engine(), &request).edits.is_empty());
+    let before = request.fields[0].code.clone();
+
+    // The keys were swapped, and then the first entry was deleted.
+    for entries in [
+        &[("tern2021a", reeds), ("tern2021b", tides)][..],
+        &[("tern2021a", reeds)],
+    ] {
+        let answered = answer(&library(entries), &request);
+        assert!(
+            answered
+                .unresolved
+                .as_ref()
+                .is_some_and(|named| named.contains("Tides"))
+        );
+        assert!(!json!(answered.edits).to_string().contains("Reeds"));
+        apply(&mut request, &answered);
+        assert_eq!(
+            code_json(&request.fields[0].code)["citationItems"],
+            code_json(&before)["citationItems"]
+        );
+    }
+
+    // A correction of the same work is taken, page and all.
+    let corrected = "title={Tides of the Far North},author={Tern, Kai},year={2021},doi={10.5555/tides}";
+    let answered = answer(&library(&[("tern2021a", corrected)]), &request);
+    assert_eq!(answered.unresolved, None);
+    apply(&mut request, &answered);
+    let item = &code_json(&request.fields[0].code)["citationItems"][0];
+    assert_eq!(item["itemData"]["title"], "Tides of the Far North");
+    assert_eq!(item["locator"], "17");
 }
 
 #[test]
@@ -1421,6 +1422,11 @@ fn a_held_citation_or_bibliography_is_named_and_left() {
         request.fields[index].held = true;
         request.fields[index].set = Some(FieldSet::Restore);
     }
+    // Restore would write over what the person has yet to accept or reject.
+    for index in [0, 2] {
+        let FieldReview { issues, actions } = request.fields[index].review();
+        assert_eq!((issues, actions.len()), (vec!["held"], 0));
+    }
     let held = [0, 2].map(|index: usize| (request.fields[index].id.clone(), KeptReason::Held));
     for style in ["modern-language-association", "chicago-notes-bibliography"] {
         request.style = Some(style.into());
@@ -1510,98 +1516,6 @@ fn a_manual_result_with_missing_data_has_no_destructive_action() {
         serde_json::to_value(field.review()).unwrap(),
         json!({"issues":["manual","missing"],"actions":[]})
     );
-}
-
-#[test]
-fn local_fields_follow_restores_and_merges_preserving_manual_text() {
-    use crate::library::{merge::Decision, store::LocalLibrary};
-    let (source, dir) = open(Some(LIBRARY));
-    let settings = dir.path().join("settings.json");
-    let mut library = LocalLibrary::open_in(dir.path()).unwrap();
-    let mut items: Vec<_> = source
-        .snapshot()
-        .unwrap()
-        .objects()
-        .iter()
-        .filter_map(|o| o.object.as_record())
-        .cloned()
-        .collect();
-    items.sort_by_key(|i| !i.answers_to("vale2024"));
-    for item in &mut items {
-        item.id = library
-            .add(item.csl.clone(), item.citation_key().unwrap(), None)
-            .unwrap()
-            .item;
-    }
-    let reopen = || {
-        let engine = Engine::new().unwrap().with_online_settings(settings.clone());
-        engine.open_document_library().unwrap();
-        engine
-    };
-    let mut request = FieldsRequest {
-        adopt_zotero: false,
-        default_style: false,
-        locale: None,
-        current_library: false,
-        app: FieldsApp::Word,
-        prefs: None,
-        style: Some("apa".into()),
-        places: None,
-        fields: vec![field(
-            "one",
-            0,
-            Some(FieldSet::Citation(vec![cite("vale2024", Some("42"))])),
-        )],
-    };
-    let first = answer(&reopen(), &request);
-    apply(&mut request, &first);
-    request.fields[0].text = "My wording".into();
-    let original = code_json(&request.fields[0].code)["citationItems"][0]["uris"].clone();
-    let id = &items[0].id;
-    let snapshot = library.engine().snapshot().unwrap();
-    let mut fields = items[0].csl.clone();
-    fields.insert("title".into(), json!("New lanterns"));
-    library
-        .edit(
-            id,
-            &snapshot.get(id).unwrap().fingerprints.full,
-            fields,
-            Some("renamed"),
-        )
-        .unwrap()
-        .published
-        .unwrap();
-    library
-        .decide(&library.review().unwrap(), id, Decision::Trash(true))
-        .unwrap();
-    assert!(answer(&reopen(), &request).edits.is_empty());
-    library
-        .decide(&library.review().unwrap(), id, Decision::Trash(false))
-        .unwrap();
-    // An ordinary refresh still uses only the record carried in the field.
-    assert!(answer(&reopen(), &request).edits.is_empty());
-    request.current_library = true;
-    let restored = answer(&reopen(), &request);
-    assert!(restored.edits[0].code_only);
-    apply(&mut request, &restored);
-    let item = &code_json(&request.fields[0].code)["citationItems"][0];
-    assert_eq!(item["uris"], original);
-    assert_eq!(item["itemData"]["title"], "New lanterns");
-    library
-        .decide(
-            &library.review().unwrap(),
-            id,
-            Decision::Redirect(Some(items[1].id.clone())),
-        )
-        .unwrap();
-    let merged = answer(&reopen(), &request);
-    apply(&mut request, &merged);
-    let item = &code_json(&request.fields[0].code)["citationItems"][0];
-    assert_ne!(item["uris"], original);
-    assert_eq!(item["itemData"]["title"], "Clouds over invented hills");
-    assert_eq!(item["locator"], "42");
-    assert_eq!(request.fields[0].text, "My wording");
-    assert!(answer(&reopen(), &request).edits.is_empty());
 }
 
 /// Cite each of `cites` in the document, as the client would, and refresh it.
@@ -2092,4 +2006,68 @@ fn a_citation_that_can_not_have_a_note_stays_where_it_is() {
     let restyled = answer(&engine, &request);
     assert_eq!(restyled.move_fields, [request.fields[0].id.clone()]);
     assert!(restyled.edits.iter().any(|edit| edit.id == request.fields[1].id));
+}
+
+/// A new citation of a work that got an old key says nothing about the old citation.
+#[test]
+fn citing_the_work_that_got_a_key_leaves_the_earlier_citation_alone() {
+    let (_, folder) = open(None);
+    let path = folder.path().canonicalize().unwrap().join("refs.bib");
+    let library = |fields: &str| {
+        std::fs::write(&path, format!("@book{{tern2021,{fields}}}\n")).unwrap();
+        let engine = Engine::new().unwrap().without_file_watches();
+        engine.open_file(&path, &Cancellation::default()).unwrap();
+        engine
+    };
+    let mut request: FieldsRequest = serde_json::from_value(json!({
+        "app":"word","style":"apa","fields":[
+            {"id":"a","set":{"citation":[cite("tern2021",Some("17"))]}},
+            {"id":"bib","set":"bibliography"}
+        ]
+    }))
+    .unwrap();
+    let tides = library("title={Tides of the North},author={Tern, Kai},year={2021},doi={10.5555/tides}");
+    let first = answer(&tides, &request);
+    apply(&mut request, &first);
+    let before = request.fields[0].code.clone();
+
+    // Another program gives the key to another paper, which is then cited too.
+    let reeds = library("title={A Field Guide to Reeds},author={Sedge, Ana},year={1998},doi={10.5555/reeds}");
+    request
+        .fields
+        .insert(1, field("b", 0, Some(FieldSet::Citation(vec![cite("tern2021", None)]))));
+    assert_eq!(refused(&reeds, &request), FieldsRefusal::AnotherWork("a".into()));
+    // The picker's own delivery carries its records and looks nothing up.
+    let mut carried = request.clone();
+    let snapshot = reeds.snapshot().unwrap();
+    let (identity, data) = field_record(snapshot.objects()[0].object.as_record().unwrap()).unwrap();
+    let reference = |in_zotero| ibis_core::contract::picker::PickerWordReference {
+        identity: identity.clone(),
+        item_data: serde_json::to_string(&data).unwrap(),
+        locator: None,
+        prefix: String::new(),
+        suffix: String::new(),
+        suppress_author: false,
+        in_zotero,
+    };
+    carried.fields[1].set = Some(FieldSet::ResolvedCitation(vec![reference(false)]));
+    assert_eq!(refused(&reeds, &carried), FieldsRefusal::AnotherWork("a".into()));
+    // Zotero never gives an item's address to another: this is the same one, rewritten.
+    carried.fields[1].set = Some(FieldSet::ResolvedCitation(vec![reference(true)]));
+    answer(&reeds, &carried);
+
+    // Under a key of its own it is cited beside the other.
+    std::fs::write(
+        &path,
+        "@book{sedge1998,title={A Field Guide to Reeds},author={Sedge, Ana},year={1998},doi={10.5555/reeds}}\n",
+    )
+    .unwrap();
+    let engine = Engine::new().unwrap().without_file_watches();
+    engine.open_file(&path, &Cancellation::default()).unwrap();
+    request.fields[1].set = Some(FieldSet::Citation(vec![cite("sedge1998", None)]));
+    let answered = answer(&engine, &request);
+    apply(&mut request, &answered);
+    let item = |index: usize| code_json(&request.fields[index].code)["citationItems"][0].clone();
+    assert_eq!(item(0), code_json(&before)["citationItems"][0]);
+    assert_eq!(item(1)["itemData"]["title"], "A Field Guide to Reeds");
 }

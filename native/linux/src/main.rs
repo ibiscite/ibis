@@ -35,10 +35,10 @@ use engine::{Preview, Process, Reply, Row, Stream, Turn, action, row_date};
 use gtk::{gdk, gio, glib, pango};
 use ibis_core::contract::citation::{DisplayTree, Script};
 use ibis_core::contract::diagnostics::ShellFacts;
-use ibis_core::contract::home::{HomeReference, HomeSection};
+use ibis_core::contract::home::{HomeLibraryListId, HomeSection};
 use ibis_core::contract::picker::{
-    DeliveryAction, DeliveryEffect, DeliveryId, DeliveryVariant, NoticeFeedback, NoticePrompt, PasteUncertainty, PickerAction,
-    PickerActionId, PickerAdditionReview, PickerAnnouncement, PickerChangeFormatRequest, PickerDelivery,
+    DeliveryAction, DeliveryEffect, DeliveryId, DeliveryVariant, NoticeFeedback, NoticePrompt, PasteUncertainty,
+    PickerAction, PickerActionId, PickerAdditionReview, PickerAnnouncement, PickerChangeFormatRequest, PickerDelivery,
     PickerDeliveryReceiptRequest, PickerDragRequest, PickerEditTarget, PickerEffect, PickerEmptyKind,
     PickerEnterAction, PickerEntry, PickerEscapeStep, PickerForm, PickerFormsRequest, PickerIntent,
     PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerOpenResult, PickerPalette, PickerPeek,
@@ -49,7 +49,7 @@ use ibis_core::contract::settings::{
     Accent, Appearance, Density, PickerSize, Preference, PreferenceValue, SearchIcon, SettingsResult, TextSize,
 };
 use ibis_core::contract::system_actions::RecentAction;
-use ibis_core::contract::{Direction, ItemRef};
+use ibis_core::contract::{Direction, ErrorReason, ItemRef};
 use ibis_core::destination::{CopyReason, PASTE_DEADLINE_MS};
 use ibis_engine::settings::declaration::{self, Declaration, Platform};
 use ibis_engine::{catalogue, keys::Binding};
@@ -125,6 +125,15 @@ fn launcher() -> String {
         .unwrap_or_else(|| "ibis-gtk".to_owned())
 }
 
+/// Says why this build does not open, until the person closes it.
+fn show_refusal(refusal: &str) {
+    let ended = glib::MainLoop::new(None, false);
+    let close = ended.clone();
+    let dialog = gtk::AlertDialog::builder().message(refusal).build();
+    dialog.choose(None::<&gtk::Window>, gio::Cancellable::NONE, move |_| close.quit());
+    ended.run();
+}
+
 /// The person's languages, best first, as gettext reads them: `LANGUAGE`'s
 /// list, unless the locale is C, then the locale of `LC_ALL`, `LC_MESSAGES` or
 /// `LANG`. Not GLib's expanded list, whose bare `zh` after `zh_TW` would pick
@@ -188,6 +197,12 @@ fn main() -> ExitCode {
     // D-Bus starts Ibis as a service for GNOME's search (system_search.rs):
     // GApplication runs it without a window until something asks for one.
     let service = arguments.len() == 1 && arguments[0] == "--gapplication-service";
+    if let Some(refusal) = ibis_os::paths::refusal() {
+        if !service && gtk::init().is_ok() {
+            show_refusal(refusal);
+        }
+        return ExitCode::FAILURE;
+    }
     let walker = arguments.len() == 1 && arguments[0] == "--walker";
     let preview = arguments.first().is_some_and(|argument| argument == "--preview");
     let file = match arguments.as_slice() {
@@ -215,10 +230,16 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let app = application::Application::new(
-        application_id(),
-        gio::ApplicationFlags::HANDLES_OPEN | gio::ApplicationFlags::HANDLES_COMMAND_LINE,
-    );
+    let mut flags = gio::ApplicationFlags::HANDLES_OPEN | gio::ApplicationFlags::HANDLES_COMMAND_LINE;
+    // A test build of the Nightly has its application ID: it never hands a file
+    // to the person's own running Ibis, nor takes theirs. Checks have a bus of their own.
+    if !ibis_os::own::may_touch()
+        && !ibis_os::paths::test_profile()
+        && application_id() != "org.ibiscite.Ibis.Development"
+    {
+        flags |= gio::ApplicationFlags::NON_UNIQUE;
+    }
+    let app = application::Application::new(application_id(), flags);
     let picker = Rc::new(PickerApplication::default());
     app.connect_shutdown(|_| engine::shutdown());
     app.connect_startup(glib::clone!(
@@ -439,7 +460,7 @@ impl PickerApplication {
                         }
                     }
                     tray::Action::ReviewAiAdditions => {
-                        state.show_ibis_window(&app, Vec::new(), Some(HomeSection::AddedByAi));
+                        state.show_library_list(&app, HomeLibraryListId::AddedByAi {});
                     }
                     tray::Action::OpenPreview => preview_window::choose_file(&app),
                     tray::Action::OpenRecentPreview(target, library) => {
@@ -460,19 +481,26 @@ impl PickerApplication {
                     }
                     tray::Action::UndoProjectAppend(append) => {
                         glib::spawn_future_local(async move {
-                            let request = append.clone();
-                            let message = match engine::system_call(move |stream| stream.undo_project(&request)).await {
-                                Ok(result) => {
-                                    if result.undone {
-                                        tray::clear_append(&append);
-                                    }
-                                    result.message
-                                }
+                            let message = match engine::system_call(move |stream| stream.undo_project(&append)).await {
+                                Ok(result) => result.message,
                                 Err(message) => message,
                             };
                             let notice = gio::Notification::new(&word("picker-native-app"));
                             notice.set_body(Some(&message));
                             app.send_notification(Some("project-undo"), &notice);
+                        });
+                    }
+                    tray::Action::DecideProject(request) => {
+                        glib::spawn_future_local(async move {
+                            match engine::system_call(move |stream| stream.decide_project(&request)).await {
+                                Ok(Some(query)) => system_search::open(query, None),
+                                Ok(None) => {}
+                                Err(message) => {
+                                    let notice = gio::Notification::new(&word("picker-native-app"));
+                                    notice.set_body(Some(&message));
+                                    app.send_notification(Some("project-additions"), &notice);
+                                }
+                            }
                         });
                     }
                     tray::Action::PauseAi(paused) => {
@@ -535,26 +563,6 @@ impl PickerApplication {
             }
         ));
         app.add_action(&settings);
-
-        let sync = gio::SimpleAction::new_stateful("sync-review", None, &false.to_variant());
-        sync.connect_activate(glib::clone!(
-            #[weak(rename_to = state)]
-            self,
-            #[weak]
-            app,
-            move |_, _| {
-                app.activate_action("settings", None);
-                if let Some(window) = state.window.borrow().as_ref()
-                    && let Some(view) = window.picker.settings.get()
-                {
-                    view.open_detail(
-                        ibis_engine::settings::declaration::PageId::Libraries,
-                        ibis_core::contract::settings::SettingsDetailTarget::LibrarySync { folder: None },
-                    );
-                }
-            }
-        ));
-        app.add_action(&sync);
 
         let welcome = gio::SimpleAction::new("welcome", None);
         welcome.connect_activate(glib::clone!(
@@ -634,17 +642,15 @@ impl PickerApplication {
         ));
         app.add_action(&shortcuts);
         // The Ibis window, from Actions, the tray and Ctrl+Shift+L.
-        for (name, section) in [("ibis-window", None), ("welcome-library", Some(HomeSection::Library))] {
-            let window = gio::SimpleAction::new(name, None);
-            window.connect_activate(glib::clone!(
-                #[weak]
-                app,
-                #[weak(rename_to = state)]
-                self,
-                move |_, _| state.show_ibis_window(&app, Vec::new(), section)
-            ));
-            app.add_action(&window);
-        }
+        let window = gio::SimpleAction::new("ibis-window", None);
+        window.connect_activate(glib::clone!(
+            #[weak]
+            app,
+            #[weak(rename_to = state)]
+            self,
+            move |_, _| state.show_ibis_window(&app, Vec::new(), None)
+        ));
+        app.add_action(&window);
         let document = gio::SimpleAction::new("open-document", Some(glib::VariantTy::STRING));
         document.connect_activate(glib::clone!(
             #[weak]
@@ -684,36 +690,31 @@ impl PickerApplication {
                     {
                         shown.picker.step_aside(&shown.window);
                     }
-                    state.show_ibis_window(
-                        &app,
-                        Vec::new(),
-                        Some(if add { HomeSection::Library } else { HomeSection::Cited }),
-                    );
+                    if !add {
+                        return state.show_library_list(&app, HomeLibraryListId::CitedSinceOpening {});
+                    }
+                    state.show_ibis_window(&app, Vec::new(), Some(HomeSection::Library));
                     if let Some(window) = state.ibis_window.borrow().as_ref() {
-                        if add {
-                            window.open_add_reference();
-                        } else {
-                            window.show_cited_since_opening();
-                        }
+                        window.open_add_reference();
                     }
                 }
             ));
             app.add_action(&action);
         }
-        // A delivered citation joins Cited.
+        // A delivered citation joins the Library's cited lists.
         let cited = gio::SimpleAction::new("cited-changed", None);
         cited.connect_activate(glib::clone!(
             #[weak(rename_to = state)]
             self,
             move |_, _| {
                 if let Some(window) = state.ibis_window.borrow().as_ref() {
-                    window.cited_changed();
+                    window.lists_changed();
                 }
             }
         ));
         app.add_action(&cited);
         // The Ibis window follows the picker's library: its commands change that file.
-        // It hears `true` once a library that was still being read is there.
+        // It hears `true` once a library is chosen, or one that was still being read is there.
         let library = gio::SimpleAction::new("library-changed", Some(glib::VariantTy::BOOLEAN));
         library.connect_activate(glib::clone!(
             #[weak(rename_to = state)]
@@ -876,7 +877,7 @@ impl PickerApplication {
         glib::spawn_future_local(async move {
             let mut shown = None;
             let mut told = None;
-            let mut sync_pending = false;
+            let mut noticed = 0;
             while owner.upgrade().is_some() {
                 let connected = gio::spawn_blocking(|| {
                     let (process, mut stream) = Process::start_picker()?;
@@ -900,28 +901,20 @@ impl PickerApplication {
                             };
                             match change.event {
                                 Event::Editor { request } => owner.editor_changed(&app, request, &mut shown),
-                                Event::AiAdditions { state } => tray::set_ai_additions(&state),
-                                Event::SyncAttention { needed } => {
-                                    if needed && !sync_pending && !app.windows().iter().any(|w| w.is_active()) {
-                                        let alert = gio::Notification::new(&word("sync-alert-title"));
-                                        alert.set_body(Some(&word("sync-alert-body")));
-                                        alert.set_default_action("app.sync-review");
-                                        app.send_notification(Some("sync"), &alert);
-                                    } else if !needed && sync_pending {
-                                        app.withdraw_notification("sync");
+                                Event::AiAdditions { state } => {
+                                    tray::set_ai_additions(&state);
+                                    if let Some(window) = owner.ibis_window.borrow().as_ref() {
+                                        window.lists_changed();
                                     }
-                                    if let Some(action) = app
-                                        .lookup_action("sync-review")
-                                        .and_then(|action| action.downcast::<gio::SimpleAction>().ok())
-                                    {
-                                        action.set_state(&needed.to_variant());
+                                }
+                                Event::ProjectAdditions { undo, open, notice } => {
+                                    if let Some(notice) = notice.filter(|notice| notice.id > noticed) {
+                                        noticed = notice.id;
+                                        let alert = gio::Notification::new(&word("picker-native-app"));
+                                        alert.set_body(Some(&notice.text));
+                                        app.send_notification(Some("project-additions"), &alert);
                                     }
-                                    if let Some(window) = owner.window.borrow().as_ref()
-                                        && let Some(settings) = window.picker.settings.get()
-                                    {
-                                        settings.refresh_sync();
-                                    }
-                                    sync_pending = needed;
+                                    tray::set_project_additions(undo, open);
                                 }
                                 Event::Update { result } => settings::updates::changed(&app, &result, &mut told),
                                 _ => {}
@@ -998,7 +991,7 @@ impl PickerApplication {
     fn show_ibis_window(
         self: &Rc<Self>,
         app: &adw::Application,
-        references: Vec<HomeReference>,
+        references: Vec<ItemRef>,
         section: Option<HomeSection>,
     ) {
         let (draft, file, references) = match self.window.borrow().as_ref() {
@@ -1021,6 +1014,14 @@ impl PickerApplication {
         let window = shown.get_or_insert_with(|| ibis_window::IbisWindow::new(app, self.home_hooks(app)));
         window.set_library_file(file, false);
         window.present(draft, references, section);
+    }
+
+    /// The Library with one of its lists.
+    fn show_library_list(self: &Rc<Self>, app: &adw::Application, list: HomeLibraryListId) {
+        self.show_ibis_window(app, Vec::new(), Some(HomeSection::Library));
+        if let Some(window) = self.ibis_window.borrow().as_ref() {
+            window.show_list(list);
+        }
     }
 
     fn open_preview_target(
@@ -1056,7 +1057,8 @@ impl PickerApplication {
     fn home_hooks(self: &Rc<Self>, app: &adw::Application) -> ibis_window::Hooks {
         let (state, application) = (Rc::downgrade(self), app.downgrade());
         let (opener, picker_app) = (state.clone(), application.clone());
-        let (library, lookup) = (state.clone(), state.clone());
+        let (library, library_app) = (state.clone(), application.clone());
+        let (changed, lookup) = (state.clone(), state.clone());
         let (preview_owner, preview_app) = (state.clone(), application.clone());
         ibis_window::Hooks {
             preview_reference: Box::new(move |item, file| {
@@ -1078,10 +1080,21 @@ impl PickerApplication {
                 }
             }),
             use_library: Box::new(move |path| {
-                if let Some(state) = library.upgrade()
+                if let Some(state) = changed.upgrade()
                     && let Some(window) = state.window.borrow().as_ref()
                 {
                     window.picker.choose_source(path);
+                }
+            }),
+            choose_library: Box::new(move |new_file| {
+                if let (Some(state), Some(app)) = (library.upgrade(), library_app.upgrade()) {
+                    state.with_picker(&app);
+                    if let Some(window) = state.window.borrow().as_ref() {
+                        match new_file {
+                            Some(name) => window.picker.start_library(&name),
+                            None => window.picker.open_chooser(false),
+                        }
+                    }
                 }
             }),
         }
@@ -1421,6 +1434,8 @@ enum Input {
     /// A summon of the open window: opens again on the same connection.
     Open(Option<String>),
     Reload,
+    /// Undo switched the library back.
+    ReopenLibrary,
     LibraryChanged(Box<PickerOpenResult>),
     ResyncChanges,
     Worker(Box<ibis_core::contract::events::Change>),
@@ -1441,7 +1456,7 @@ enum Input {
     NoticeShown(u64, NoticePrompt),
     ChooseLibrary(String),
     ChooseZotero,
-    UseMyLibrary,
+    StartLibrary(String),
     RestoreNightly,
     Discover,
     Command(PickerActionId),
@@ -1562,7 +1577,6 @@ struct Picker {
     empty_icon: gtk::Image,
     empty_card: gtk::Box,
     empty_actions: adw::WrapBox,
-    toasts: adw::ToastOverlay,
     /// The settings change Undo was last offered for.
     undo_offered: Cell<u64>,
     /// The library button finds a missing file rather than choosing another.
@@ -1638,7 +1652,7 @@ struct Picker {
     /// A row's menu is open; it sits under Search, so Search's keys leave it alone.
     row_menu_open: Cell<bool>,
     /// The references Share These References hands to the Ibis window.
-    share: RefCell<Vec<HomeReference>>,
+    share: RefCell<Vec<ItemRef>>,
     pending: RefCell<VecDeque<Input>>,
     search_revision: Cell<u64>,
     /// A refused search leaves the engine and the search field on different input.
@@ -2033,9 +2047,7 @@ impl Picker {
             .propagate_natural_height(true)
             .child(&content)
             .build();
-        let toasts = adw::ToastOverlay::new();
-        toasts.set_child(Some(&body));
-        toolbar.set_content(Some(&toasts));
+        toolbar.set_content(Some(&body));
         let window = adw::ApplicationWindow::builder()
             .application(app)
             .title(if cfg!(feature = "nightly") {
@@ -2147,7 +2159,6 @@ impl Picker {
             empty_icon,
             empty_card,
             empty_actions,
-            toasts,
             undo_offered: Cell::default(),
             locating: Cell::new(false),
             library_file: RefCell::default(),
@@ -3219,11 +3230,6 @@ impl Picker {
                             view.window().close();
                         }
                         picker.leave_practice();
-                        if matches!(action, Library)
-                            && let Some(app) = window.application()
-                        {
-                            app.activate_action("welcome-library", None);
-                        }
                     }
                 ),
                 glib::clone!(
@@ -3275,12 +3281,14 @@ impl Picker {
         }
     }
 
-    /// Offers Undo once, in the window the person made the change in.
+    /// Offers Undo once in Settings. The picker has the engine's own notice for its library.
     fn offer_undo(self: &Rc<Self>, undo: Option<&ibis_core::contract::settings::SettingsUndo>) {
+        let Some(settings) = self.settings.get().filter(|view| view.is_visible()) else {
+            return;
+        };
         let Some(undo) = undo.filter(|undo| self.undo_offered.replace(undo.token) != undo.token) else {
             return;
         };
-        let settings = self.settings.get().filter(|view| view.is_visible());
         let toast = adw::Toast::builder()
             .title(undo.text.as_str())
             .button_label(undo.label.as_str())
@@ -3292,7 +3300,7 @@ impl Picker {
             self,
             move |_| picker.enqueue(Input::UndoReset(token))
         ));
-        let toasts = settings.map_or(&self.toasts, |view| view.toasts());
+        let toasts = settings.toasts();
         toasts.dismiss_all();
         toasts.add_toast(toast);
     }
@@ -3416,7 +3424,7 @@ impl Picker {
             self.choose_library.set_sensitive(false);
             self.enqueue(match choice {
                 settings::LibraryChoice::File(path) => Input::ChooseLibrary(path),
-                settings::LibraryChoice::Mine => Input::UseMyLibrary,
+                settings::LibraryChoice::New(path) => Input::StartLibrary(path),
                 settings::LibraryChoice::Zotero => Input::ChooseZotero,
                 settings::LibraryChoice::PreviousZotero => Input::RestoreNightly,
                 settings::LibraryChoice::ZoteroWeb => return,
@@ -3424,9 +3432,20 @@ impl Picker {
         }
     }
 
-    /// Where a library is being chosen: Settings while it is in front, otherwise the picker.
+    /// Where a library is being chosen: the Ibis window or Settings in front, otherwise the picker.
     fn chooser_window(&self) -> Option<gtk::Window> {
-        match self.settings.get().filter(|view| view.is_visible() && !self.search.is_mapped()) {
+        let front = gio::Application::default()
+            .and_downcast::<gtk::Application>()
+            .and_then(|app| app.active_window())
+            .filter(|window| window.is_active());
+        if front.is_some() {
+            return front;
+        }
+        match self
+            .settings
+            .get()
+            .filter(|view| view.is_visible() && !self.search.is_mapped())
+        {
             Some(view) => Some(view.window().clone().upcast()),
             None => self.search.root().and_downcast(),
         }
@@ -3438,6 +3457,13 @@ impl Picker {
         }
         if let Some(view) = self.settings.get().filter(|view| view.is_visible()) {
             return view.library.reject(text);
+        }
+        let picker = self.search.root().and_downcast::<gtk::Window>();
+        if let Some(window) = self.chooser_window().filter(|window| Some(window) != picker.as_ref()) {
+            let dialog = adw::AlertDialog::new(Some(text), None);
+            dialog.add_response("close", &word("onboarding-card-close"));
+            dialog.present(Some(&window));
+            return;
         }
         self.choose_library.set_sensitive(true);
         self.choose_library.grab_focus();
@@ -3699,13 +3725,16 @@ impl Picker {
         self.format.dismiss();
         self.close_details();
         self.search.grab_focus_without_selecting();
-        let intent = if self.palette.borrow().is_some() {
-            PickerIntent::ClosePalette
-        } else {
-            PickerIntent::OpenPalette { target }
-        };
         self.enqueue(Input::RecordUse(Some(PickerActionId::Actions), mouse));
-        self.enqueue(Input::Edit(intent));
+        if self.palette.borrow().is_some() {
+            self.enqueue(Input::Edit(PickerIntent::ClosePalette));
+        } else {
+            // Commands start with an empty Search. What is typed from here on looks for a command.
+            self.applying_query.set(true);
+            self.search.set_text("");
+            self.applying_query.set(false);
+            self.search_for(PickerIntent::OpenPalette { target });
+        }
     }
 
     fn focused_citation(&self) -> Option<PickerEditTarget> {
@@ -3856,7 +3885,7 @@ impl Picker {
             };
             let mut return_started = None;
             let turn = match input {
-                Input::Open(_) | Input::Reload => Turn::Open {
+                Input::Open(_) | Input::Reload | Input::ReopenLibrary => Turn::Open {
                     editor: match input {
                         Input::Open(ref editor) => editor.clone(),
                         _ => self.editor.borrow().clone(),
@@ -3941,7 +3970,7 @@ impl Picker {
                 Input::NoticeShown(opening, prompt) => Turn::NoticeShown(opening, prompt),
                 Input::ChooseLibrary(path) => Turn::ChooseLibrary(path),
                 Input::ChooseZotero => Turn::ChooseZotero,
-                Input::UseMyLibrary => Turn::UseMyLibrary,
+                Input::StartLibrary(path) => Turn::StartLibrary(path),
                 Input::RestoreNightly => Turn::RestoreNightly,
                 Input::Discover => Turn::Discover,
                 Input::StartPractice | Input::WelcomePractice => {
@@ -4087,6 +4116,9 @@ impl Picker {
                     self.cancel_return();
                     return_started = self.pressed.take();
                     let refusal = (!self.paste_ready()).then_some(CopyReason::PasteUnavailable);
+                    if let Some(words) = press.waiting.clone() {
+                        self.say_waiting(words);
+                    }
                     Turn::Deliver(press, glib::uuid_string_random().replace('-', ""), refusal)
                 }
             };
@@ -4137,6 +4169,7 @@ impl Picker {
                 .libraries
                 .first()
                 .is_none_or(|library| library.condition != PickerLibraryCondition::Ready);
+        let chosen = saved.is_some();
         if let Some(saved) = saved {
             picker.file.take();
             picker.pending.borrow_mut().retain(|input| {
@@ -4167,7 +4200,7 @@ impl Picker {
         }
         let _ = picker
             .search
-            .activate_action("app.library-changed", Some(&completing.to_variant()));
+            .activate_action("app.library-changed", Some(&(completing || chosen).to_variant()));
         picker.search.set_sensitive(true);
         picker.library_extensions.replace(opened.library_extensions);
         picker.locators.replace(opened.locators);
@@ -4234,7 +4267,7 @@ impl Picker {
         };
         let choosing_library = matches!(
             turn,
-            Turn::ChooseLibrary(_) | Turn::ChooseZotero | Turn::UseMyLibrary | Turn::RestoreNightly
+            Turn::ChooseLibrary(_) | Turn::ChooseZotero | Turn::StartLibrary(_) | Turn::RestoreNightly
         );
         let opening_practice = matches!(turn, Turn::PracticeOpen);
         let resolving_enter = matches!(turn, Turn::Edit(PickerIntent::Enter { .. }));
@@ -4359,18 +4392,17 @@ impl Picker {
                         Some(picker.clipboard_at_press.get()),
                         Some(picker.clipboard_changes.get()),
                     );
-                    let written =
-                        (current && untouched && grant.editor.as_ref().is_none_or(|editor| editor.copy) && !text.contains('\0'))
-                            .then(|| citation_content(&text, grant.html.as_deref(), grant.rtf.as_deref()))
-                            .filter(|content| picker.search.clipboard().set_content(Some(content)).is_ok());
+                    let written = (current
+                        && untouched
+                        && grant.editor.as_ref().is_none_or(|editor| editor.copy)
+                        && !text.contains('\0'))
+                    .then(|| citation_content(&text, grant.html.as_deref(), grant.rtf.as_deref()))
+                    .filter(|content| picker.search.clipboard().set_content(Some(content)).is_ok());
                     let copied = written.is_some();
                     let sent = grant.destination_send.is_some();
                     let accepted = copied || current && grant.plan.action == DeliveryAction::SendToEditor;
                     if accepted || sent {
-                        if let Some(append) = grant.project_append {
-                            tray::set_append(append);
-                        }
-                        // The tray's recent citations and Cited follow the delivery.
+                        // The tray's recent citations and the Library's lists follow the delivery.
                         picker.enqueue(Input::ReadSettings);
                         let _ = picker.search.activate_action("app.cited-changed", None);
                     }
@@ -4579,7 +4611,10 @@ impl Picker {
                         picker.search_revision.get() == submitted_revision && picker.presentation.get() == presentation;
                     // A command waits for the search it ran in; a chosen link or copy still happens.
                     let current_press = !resolving_enter || picker.input_revision.get() == input_revision;
-                    if !current_press || !current && matches!(state.effect, Some(PickerEffect::Run { .. })) {
+                    // An undone library switch is reopened whatever was typed since.
+                    if !matches!(state.effect, Some(PickerEffect::ReopenLibrary {}))
+                        && (!current_press || !current && matches!(state.effect, Some(PickerEffect::Run { .. })))
+                    {
                         state.effect = None;
                     }
                     picker.take_delivery(&mut state);
@@ -4595,7 +4630,7 @@ impl Picker {
                         picker.apply_reply_query(&state.query, state.query_selected);
                     }
                     picker.present_reply(*state, stream, None);
-                    if current {
+                    if current && !words.is_empty() {
                         picker.set_status(&words);
                     }
                 }
@@ -4760,6 +4795,14 @@ impl Picker {
                         if let Some(window) = picker.search.root().and_downcast::<gtk::Window>() {
                             picker.step_aside(&window);
                         }
+                        return;
+                    }
+                    // The engine's own notice says so and offers to try again.
+                    if engine::reason(&error) == Some(ErrorReason::NotTaken) {
+                        if picker.presentation.get() == presentation {
+                            picker.pending.borrow_mut().push_front(Input::Recover(String::new()));
+                        }
+                        picker.next();
                         return;
                     }
                     // What was typed ahead waits on the refusal too, until nothing newer is on its way.
@@ -5488,6 +5531,14 @@ impl Picker {
                 self.run_effect_command(action);
                 true
             }
+            PickerEffect::ReopenLibrary {} => {
+                // What was typed since Undo is a search in the library that comes back.
+                if !self.search_queued() {
+                    self.search.set_text("");
+                }
+                self.pending.borrow_mut().push_front(Input::ReopenLibrary);
+                true
+            }
             PickerEffect::CopyCitation { content } => {
                 let data = citation_content(&content.text, content.html.as_deref(), content.rtf.as_deref());
                 self.search.clipboard().set_content(Some(&data)).is_ok()
@@ -5928,16 +5979,8 @@ impl Picker {
                 }
             }
             ShareReferences => {
-                self.share.replace(
-                    self.entries
-                        .borrow()
-                        .iter()
-                        .map(|entry| HomeReference {
-                            item: entry.row.id.clone(),
-                            title: entry.row.title.clone(),
-                        })
-                        .collect(),
-                );
+                self.share
+                    .replace(self.entries.borrow().iter().map(|entry| entry.row.id.clone()).collect());
                 let _ = self.search.activate_action("app.ibis-window", None);
             }
             DismissNotice => self.dismiss_notice(),
@@ -6077,21 +6120,28 @@ impl Picker {
     /// The engine's Choose Library sheet, over the picker or Settings.
     fn offer_sources(self: &Rc<Self>, sheet: &ibis_core::contract::settings::SettingsLibrarySources) {
         use ibis_core::contract::settings::SettingsLibrarySourceId as Id;
+        use settings::{LibraryChoice, LibraryWay};
         let Some(window) = self.chooser_window() else {
             return;
         };
+        let new_file = sheet.new_file.clone();
         settings::offer_sources(
             &window,
             sheet,
             glib::clone!(
                 #[weak(rename_to = picker)]
                 self,
-                move |source| match source {
-                    Id::File => picker.open_file_chooser(None),
-                    Id::MyLibrary => picker.choose_library_source(settings::LibraryChoice::Mine),
-                    Id::Zotero => picker.choose_library_source(settings::LibraryChoice::Zotero),
-                    Id::PreviousZotero => picker.choose_library_source(settings::LibraryChoice::PreviousZotero),
-                    Id::ZoteroWeb => picker.choose_library_source(settings::LibraryChoice::ZoteroWeb),
+                move |way| match way {
+                    LibraryWay::Folder => picker.ask_for_library(LibraryChoice::File, |window, answer| {
+                        settings::choose_folder(window, answer)
+                    }),
+                    LibraryWay::Source(Id::File) => picker.open_file_chooser(None),
+                    LibraryWay::Source(Id::NewFile) => picker.start_library(&new_file),
+                    LibraryWay::Source(Id::Zotero) => picker.choose_library_source(LibraryChoice::Zotero),
+                    LibraryWay::Source(Id::PreviousZotero) => {
+                        picker.choose_library_source(LibraryChoice::PreviousZotero)
+                    }
+                    LibraryWay::Source(Id::ZoteroWeb) => picker.choose_library_source(LibraryChoice::ZoteroWeb),
                 }
             ),
         );
@@ -6135,34 +6185,48 @@ impl Picker {
     }
 
     fn open_file_chooser(self: &Rc<Self>, file: Option<&str>) {
-        let Some(window) = self.chooser_window() else {
-            return;
-        };
         let folder = file
             .and_then(|file| std::path::Path::new(file).parent().map(gio::File::for_path))
             .filter(|folder| folder.query_exists(gio::Cancellable::NONE));
+        self.ask_for_library(settings::LibraryChoice::File, |window, answer| {
+            settings::choose_file(window, &self.library_extensions.borrow(), folder.as_ref(), answer)
+        });
+    }
+
+    /// A new, empty `.bib` where the person says. The engine writes it and chooses it.
+    fn start_library(self: &Rc<Self>, name: &str) {
+        self.ask_for_library(settings::LibraryChoice::New, |window, answer| {
+            settings::start_file(window, name, answer)
+        });
+    }
+
+    /// Opens a file dialog where a library is being chosen, and uses what was chosen in it.
+    fn ask_for_library(
+        self: &Rc<Self>,
+        library: fn(String) -> settings::LibraryChoice,
+        ask: impl FnOnce(&gtk::Window, Box<dyn FnOnce(settings::FileChoice)>),
+    ) {
+        let Some(window) = self.chooser_window() else {
+            return;
+        };
         let outside = Outside::new(self);
-        settings::choose_file(
-            &window,
-            &self.library_extensions.borrow(),
-            folder.as_ref(),
-            glib::clone!(
-                #[weak(rename_to = picker)]
-                self,
-                move |choice| {
-                    drop(outside);
-                    match choice {
-                        settings::FileChoice::Selected(path) => picker.choose_source(path),
-                        settings::FileChoice::Unavailable => {
-                            picker.show_library_problem(&word("picker-native-request-failed"))
-                        }
-                        settings::FileChoice::Dismissed => {
-                            picker.choose_library.grab_focus();
-                        }
+        let answer = glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
+            move |choice| {
+                drop(outside);
+                match choice {
+                    settings::FileChoice::Selected(path) => picker.choose_library_source(library(path)),
+                    settings::FileChoice::Unavailable => {
+                        picker.show_library_problem(&word("picker-native-request-failed"))
+                    }
+                    settings::FileChoice::Dismissed => {
+                        picker.choose_library.grab_focus();
                     }
                 }
-            ),
+            }
         );
+        ask(&window, Box::new(answer));
     }
 
     /// Open the library file in its own app, or Zotero when the library is Zotero's.
@@ -6685,6 +6749,28 @@ impl Picker {
             self.search
                 .announce(&parts.join("\n"), gtk::AccessibleAnnouncementPriority::Medium);
         }
+    }
+
+    /// The app takes the citation itself and is slow to: say what the picker waits for.
+    fn say_waiting(self: &Rc<Self>, words: String) {
+        let picker = Rc::downgrade(self);
+        let (presentation, input) = (self.presentation.get(), self.input_revision.get());
+        glib::timeout_add_local_once(Duration::from_millis(500), move || {
+            if let Some(picker) = picker.upgrade()
+                && picker
+                    .stream
+                    .take()
+                    .map(|stream| picker.stream.set(Some(stream)))
+                    .is_none()
+                && picker.presentation.get() == presentation
+                && picker.input_revision.get() == input
+            {
+                picker.set_status(&words);
+                picker
+                    .search
+                    .announce(&words, gtk::AccessibleAnnouncementPriority::Medium);
+            }
+        });
     }
 
     fn set_status(&self, text: &str) {
@@ -7399,22 +7485,33 @@ mod language_tests {
     }
 
     #[test]
-    fn traditional_chinese_never_gets_simplified() {
-        assert_eq!(pick(&[("LANG", "zh_TW.UTF-8")]), Language::English);
-        assert_eq!(pick(&[("LANG", "zh_CN.UTF-8")]), Language::ChineseSimplified);
+    fn only_reviewed_languages_are_picked() {
+        for pairs in [
+            [("LANG", "zh_TW.UTF-8"), ("LANGUAGE", "")],
+            [("LANG", "zh_CN.UTF-8"), ("LANGUAGE", "")],
+            [("LANG", "fr_FR.UTF-8"), ("LANGUAGE", "fr:ar")],
+        ] {
+            assert_eq!(pick(&pairs), Language::English, "{pairs:?}");
+        }
+    }
+
+    #[test]
+    fn languages_are_read_as_gettext_reads_them() {
+        let listed = |pairs: &[(&str, &str)]| {
+            preferred_languages(|name| {
+                pairs
+                    .iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| (*value).to_owned())
+            })
+        };
+        assert_eq!(listed(&[("LANG", "zh_CN.UTF-8")]), ["zh_CN.UTF-8"]);
+        assert_eq!(listed(&[("LANGUAGE", "fr:ar"), ("LANG", "fr_FR.UTF-8")]), ["fr", "ar"]);
+        assert_ne!(listed(&[("LANGUAGE", "ar"), ("LANG", "C.UTF-8")]), ["ar"]);
+        assert_eq!(listed(&[("LANGUAGE", ":"), ("LANG", "zh_CN.UTF-8")]), ["zh_CN.UTF-8"]);
         assert_eq!(
-            pick(&[("LANGUAGE", "fr:ar"), ("LANG", "fr_FR.UTF-8")]),
-            Language::Arabic
-        );
-        assert_eq!(pick(&[("LANGUAGE", "ar"), ("LANG", "C.UTF-8")]), Language::English);
-        assert_eq!(pick(&[("LANGUAGE", "fr"), ("LANG", "zh_CN.UTF-8")]), Language::English);
-        assert_eq!(
-            pick(&[("LANGUAGE", ":"), ("LANG", "zh_CN.UTF-8")]),
-            Language::ChineseSimplified
-        );
-        assert_eq!(
-            pick(&[("LC_ALL", "zh_CN.UTF-8"), ("LANG", "en_US.UTF-8")]),
-            Language::ChineseSimplified
+            listed(&[("LC_ALL", "zh_CN.UTF-8"), ("LANG", "en_US.UTF-8")]),
+            ["zh_CN.UTF-8"]
         );
     }
 }

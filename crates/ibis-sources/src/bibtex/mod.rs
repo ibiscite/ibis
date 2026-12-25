@@ -30,7 +30,7 @@ use std::cell::Cell;
 use biblatex::Bibliography;
 
 use crate::{ParsedLibrary, SourceWarning, WarningCause, WarningCode};
-use ibis_core::contract::{LibraryId, Record, Snapshot};
+use ibis_core::contract::{Fingerprint, LibraryId, Record, Snapshot};
 use ibis_os::panic_guard;
 use lexer::{Block, RawEntry, header_key, parse_entry, parse_string, split_blocks};
 use resolve::Resolver;
@@ -337,9 +337,13 @@ pub(crate) fn load_with_budget(
             break;
         }
         if later(raw_texts[i]) {
-            if let Ok(Ok(LoadedEntry { mut record, file, .. })) = outcome {
+            if let Ok(Ok(LoadedEntry {
+                mut record, said, file, ..
+            })) = outcome
+            {
                 // No key holds a comma, so this names no reference in the file.
                 record.id.key.push_str(&format!(",{i}"));
+                result.entries.insert(record.id.key.clone(), said);
                 result
                     .repeat_files
                     .extend(file.map(|file| (record.id.clone(), file, Some(entry.line))));
@@ -350,10 +354,12 @@ pub(crate) fn load_with_budget(
         match outcome {
             Ok(Ok(LoadedEntry {
                 record,
+                said,
                 file,
                 memberships,
                 problems,
             })) => {
+                result.entries.insert(record.id.key.clone(), said);
                 if let Some(names) = memberships {
                     groups.add_entry(&record.id, &names);
                 }
@@ -430,6 +436,7 @@ fn drop_copies(
 
 struct LoadedEntry {
     record: Record,
+    said: Fingerprint,
     file: Option<String>,
     memberships: Option<String>,
     problems: Vec<Problem>,
@@ -470,8 +477,22 @@ fn load_entry(
             .push(ibis_core::contract::CitationWarningCode::SourceField);
     }
     let memberships = resolved.fields.get("groups").map(|value| convert::literal_value(value));
+    let fields: BTreeMap<_, _> = resolved.fields.iter().collect();
+    // What it takes over is in its fields, but not from where, and a parent can
+    // be missing.
+    let parents = entry
+        .fields
+        .iter()
+        .filter(|field| matches!(field.name.as_str(), "crossref" | "xdata"));
+    let parents = parents.flat_map(|field| &field.parts).map(|part| match part {
+        lexer::Part::Text(text) => text.as_ref(),
+        lexer::Part::Number(text) | lexer::Part::Macro(text) => text,
+    });
+    let parents: Vec<_> = parents.collect();
+    let said = serde_json::to_vec(&(&entry.kind, fields, parents)).map_err(|_| unreadable())?;
     Ok(LoadedEntry {
         record,
+        said: Fingerprint::of_bytes(&said),
         file,
         memberships,
         problems,

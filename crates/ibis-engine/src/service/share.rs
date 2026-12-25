@@ -712,9 +712,9 @@ impl Engine {
         }
         for (library, members) in by_file {
             cancel.check()?;
-            let originals: Vec<_> = members.iter().map(|&at| self.file_parent(&picks[at].1)).collect();
-            let parents: Vec<_> = originals
+            let parents: Vec<_> = members
                 .iter()
+                .map(|&at| &picks[at].1)
                 .map(|row| (row.object.id(), &row.fingerprints.full))
                 .collect();
             let located = ibis_sources::attachment_files(&library, &parents, outside, &|| cancel.is_cancelled())
@@ -1186,7 +1186,12 @@ fn escape(out: &mut String, text: &str) {
 /// A plain name for a copy of `record`'s file at `path`:
 /// `Aster 2026 - Title.pdf`, keeping the file's own extension.
 pub(crate) fn reference_file_name(record: &ibis_core::contract::Record, path: &Path) -> String {
-    let stem = pdf_stem(&CitableFields::for_shared_file(record.csl.to_map()));
+    fields_file_name(&record.csl.to_map(), path)
+}
+
+/// [`reference_file_name`] of a reference no library has yet.
+pub(crate) fn fields_file_name(fields: &serde_json::Map<String, serde_json::Value>, path: &Path) -> String {
+    let stem = pdf_stem(&CitableFields::for_shared_file(fields.clone()));
     let stem = if stem.is_empty() { "Reference".to_owned() } else { stem };
     match extension(path).as_str() {
         "" => stem,

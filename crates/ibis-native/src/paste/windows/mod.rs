@@ -71,6 +71,12 @@ pub fn capture() -> (Option<Front>, Option<Window>) {
     (front, window.map(|window| Window(Arc::new(Mutex::new(window)))))
 }
 
+/// `capture::press_takes_target` for the window in front now.
+pub fn press_takes_target() -> bool {
+    let own = i32::try_from(std::process::id()).unwrap_or(i32::MAX);
+    super::capture::press_takes_target(foreground_pid(), own, false)
+}
+
 /// The app behind `window`, by executable file name and process; never the
 /// window's title. Only a digest of its already-read full path is kept. Its name and rights are read
 /// only for a capture, not for each check while the paste waits.

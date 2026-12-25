@@ -127,6 +127,7 @@ impl PreparedCitation {
                     prefix: plain(&pick.prefix),
                     suffix: plain(&pick.suffix),
                     suppress_author: pick.suppress_author || year_only,
+                    in_zotero: ibis_core::zotero::is_item_key(&record.id.key),
                 })
             })
             .collect::<Option<Vec<_>>>()?;
@@ -444,7 +445,7 @@ impl Engine {
         let uses_zotero = request.items.iter().any(|pick| {
             state
                 .libraries
-                .get(&state.counterpart(&pick.item).library)
+                .get(&pick.item.library)
                 .is_some_and(|library| library.kind == ibis_core::contract::LibraryKind::Zotero)
         });
         if uses_zotero && !state.zotero_ready {

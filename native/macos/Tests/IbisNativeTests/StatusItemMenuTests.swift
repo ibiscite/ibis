@@ -36,6 +36,8 @@ final class StatusItemMenuTests: XCTestCase {
                 }, perform: { _ in })
                 if populated {
                     presenter.projectAppend = .init(file: "refs.bib", project: "Invented project", title: "Undo invented addition", token: id)
+                    presenter.projectReferences = [.init(actions: [.init(decision: .add, label: "Add")], id: id,
+                                                         text: "Invented reason", title: "Invented reference")]
                 }
                 let menu = presenter.menu
                 presenter.menuWillOpen(menu)
@@ -44,6 +46,7 @@ final class StatusItemMenuTests: XCTestCase {
                 XCTAssertTrue(groups.allSatisfy { !$0.isEmpty }, context)
                 if populated {
                     XCTAssertNotNil(menu.item(withTitle: "Invented citation"), context)
+                    XCTAssertEqual(menu.item(withTitle: "Invented reference")?.submenu?.items.map(\.title), ["Invented reason", "Add"], context)
                 }
                 XCTAssertEqual(menu.items.first?.title, cite, context)
 
@@ -385,7 +388,7 @@ final class StatusItemMenuTests: XCTestCase {
         perform(find)
         XCTAssertEqual(actions, actionsBeforeStaleFind, "Locate cannot act on the library that was replaced.")
         openMenu()
-        XCTAssertNotNil(menu.item(withTitle: moved.lastPathComponent))
+        XCTAssertNotNil(menu.item(withTitle: moved.deletingPathExtension().lastPathComponent))
         XCTAssertNil(command(recovery))
 
         let invalid = fixture.root.appendingPathComponent("Invalid.csljson")

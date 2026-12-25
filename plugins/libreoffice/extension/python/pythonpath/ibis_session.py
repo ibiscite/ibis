@@ -12,11 +12,12 @@ import secrets
 import subprocess
 import sys
 import threading
+import time
 
 import unohelper
 from com.sun.star.awt.MessageBoxButtons import BUTTONS_OK, BUTTONS_YES_NO, DEFAULT_BUTTON_NO
 from com.sun.star.awt.MessageBoxType import INFOBOX, QUERYBOX
-from com.sun.star.document import XUndoManagerListener
+from com.sun.star.document import XDocumentEventListener, XUndoManagerListener
 from ibis_writer import Writer, WriterError
 # Ibis writes this module when it builds the add-on: the words shown in Writer,
 # in the person's Ibis language (the rest come from `ibis`), and the `ibis`
@@ -66,6 +67,40 @@ def once(document, key):
     first = (document.RuntimeUID, key) not in told
     told.add((document.RuntimeUID, key))
     return first
+
+
+def now():
+    return int(time.time() * 1000)
+
+
+class Front(unohelper.Base, XDocumentEventListener):
+    """When another document last came to the front. The same one after the
+    picker, a menu or a dialog is no change."""
+
+    def __init__(self, context, document):
+        self.document, self.changed, self.started = document and document.RuntimeUID, None, now()
+        context.getValueByName("/singletons/com.sun.star.frame.theGlobalEventBroadcaster").addDocumentEventListener(self)
+
+    def documentEventOccured(self, event):
+        document = getattr(event.Source, "RuntimeUID", None)
+        if event.EventName == "OnFocus" and document and document != self.document:
+            self.document, self.changed = document, now()
+
+    def disposing(self, _):
+        pass
+
+    def moved_since(self, moment):
+        """A time still to come is from before the clock was set back."""
+        return self.changed is not None and moment <= self.changed <= now()
+
+
+front = None  # Kept from the first call to the add-on on, for as long as LibreOffice runs.
+
+
+def watch_front(context, document):
+    global front
+    front = front or Front(context, document)
+    return front
 
 
 def frames(stream):

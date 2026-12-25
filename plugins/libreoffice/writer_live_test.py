@@ -107,14 +107,31 @@ class WriterLiveTest(unittest.TestCase):
         self.body.insertString(self.body.getEnd(), text, False)
         self.view().gotoRange(self.body.getEnd(), False)
 
-    def cite(self, *references, style="apa"):
+    def cite(self, *references, style="apa", pressed=None, windows=0):
         type(self).serial += 1
         token = str(self.serial).zfill(32)
         request = self.requests / f"{token}.json"
         request.touch(mode=0o600)
         request.write_text(json.dumps({"token": token, "until_ms": int(time.time() * 1000) + 4900, "citation": {
             "style": style, "references": references}}))
-        return self.command("insert", token)
+        said = self.command("insert", token, str(pressed or self.session.now()), str(windows))
+        self.waits = request.exists()  # Unclaimed: the picker takes it back.
+        return said
+
+    def in_front(self, document):
+        """A person clicks into this document's window."""
+        type(self).document = document
+        document.getCurrentController().getFrame().activate()
+        until = time.time() + 5
+        while self.session.front.document != document.RuntimeUID and time.time() < until:
+            time.sleep(0.02)
+        self.assertEqual(self.session.front.document, document.RuntimeUID)
+
+    def second(self):
+        """Another document without a file name, open until the test ends."""
+        document = self.desktop.loadComponentFromURL("private:factory/swriter", "_blank", 0, ())
+        self.addCleanup(lambda: (document.setModified(False), document.close(True)))
+        return document
 
     def command(self, name, *args):
         """Runs one command of the Ibis menu; what it said."""
@@ -179,6 +196,74 @@ class WriterLiveTest(unittest.TestCase):
                 out += "[" if deleted else "]"
             out += portion.String
         return out
+
+    # The document in front at Return, and a switch before Writer takes the citation.
+
+    def test_a_citation_never_goes_into_a_document_that_came_to_the_front_later(self):
+        self.command("insert")  # As when the picker opens.
+        first, second = self.document, self.second()
+        try:
+            self.in_front(second)
+            self.in_front(first)
+            pressed = self.session.now()
+            time.sleep(0.02)
+            self.in_front(second)
+            self.assertEqual(self.cite(VALE, pressed=pressed), [])
+            self.assertTrue(self.waits)
+            self.assertEqual([first.getText().getString(), second.getText().getString()], ["", ""])
+            # Back in the first one, Try Again puts it there, once.
+            self.in_front(first)
+            time.sleep(0.02)
+            self.cite(VALE)
+            self.assertFalse(self.waits)
+            self.assertEqual([first.getText().getString(), second.getText().getString()], ["(Vale, 2024)", ""])
+        finally:
+            type(self).document = first
+
+    def test_the_same_document_back_in_front_is_no_change(self):
+        self.command("insert")
+        self.in_front(self.document)
+        pressed = self.session.now()
+        time.sleep(0.02)
+        self.document.getCurrentController().getFrame().activate()  # The picker closed.
+        self.cite(VALE, pressed=pressed)
+        self.assertEqual(self.body.getString(), "(Vale, 2024)")
+
+    def test_an_add_on_that_was_not_loaded_yet_guesses_no_document(self):
+        self.session.front = None
+        first, second = self.document, self.second()
+        pressed = self.session.now()
+        self.command("insert")  # What the picker's opening sent comes late as well.
+        self.cite(VALE, pressed=pressed)
+        self.assertTrue(self.waits, "either one can have been in front")
+        self.assertEqual([first.getText().getString(), second.getText().getString()], ["", ""])
+        time.sleep(0.02)
+        self.cite(VALE)
+        self.assertFalse(self.waits, "Try Again")
+
+    def test_an_add_on_that_was_not_loaded_yet_takes_the_only_document(self):
+        for windows in (0, 1):
+            self.session.front = None
+            self.body.setString("")
+            self.cite(VALE, windows=windows)
+            self.assertEqual(self.body.getString(), "(Vale, 2024)", windows)
+
+    def test_a_window_that_is_no_text_document_is_no_reason_to_refuse(self):
+        window = self.desktop.findFrame("_blank", 0)
+        self.addCleanup(lambda: window.close(True))
+        self.session.front = None
+        self.cite(VALE, windows=2)
+        self.assertEqual(self.body.getString(), "(Vale, 2024)")
+
+    def test_the_only_document_left_does_not_stand_for_the_one_that_was_closed(self):
+        self.session.front = None
+        self.cite(VALE, windows=2)  # The document in front at Return is closed since.
+        self.assertTrue(self.waits)
+        self.assertEqual(self.body.getString(), "")
+        time.sleep(0.02)
+        self.cite(VALE, windows=1)
+        self.assertFalse(self.waits, "Try Again")
+        self.assertEqual(self.body.getString(), "(Vale, 2024)")
 
     # A citation in a caption's frame or a header.
 

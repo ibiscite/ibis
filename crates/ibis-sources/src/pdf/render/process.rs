@@ -225,6 +225,9 @@ fn receive(input: &mut impl Read, id: u64, request: &Request, pages: u32) -> io:
         (Request::Objects(_), Reply::Objects(objects)) => {
             objects.len() <= MAX_OBJECTS && objects.iter().all(|o| o.rect.valid())
         }
+        (Request::Places(_, asked), Reply::Places(rects)) => {
+            rects.len() <= asked.len() && rects.iter().copied().all(PreviewRect::valid)
+        }
         (Request::Tile(tile), Reply::Pixels(rect)) => tile.clip == Some(*rect) && rect.byte_len() == Some(header.bytes),
         (Request::Export(_), Reply::Exported) => (5..=super::super::MAX_FILE_BYTES).contains(&(header.bytes as u64)),
         _ => false,

@@ -27,85 +27,44 @@ public sealed partial class IbisWindow
         CloseButtonText = SettingsDeclaration.Text("cancel"),
     };
 
-    internal void ReviewAiAdditions() => RunWhenReady(async (client, words) =>
+    /// <summary>An addition that still waits for a yes is asked about first. The ones made since are a list of the Library.</summary>
+    internal void ReviewAiAdditions()
     {
-        ulong offset = 0;
+        var list = new HomeLibraryListIdAddedByAi();
+        if (model is null) libraryQuery = new(0, "", list);
+        RunWhenReady(async (client, _) =>
+        {
+            await ConfirmAdditionsAsync(client);
+            await ShowLibraryListAsync(client, list);
+        });
+    }
+
+    private async Task ConfirmAdditionsAsync(PickerEngine client)
+    {
         string? problem = null;
         while (!closing.IsCancellationRequested &&
-            await client.SystemActionAsync(new SystemActionAiAdditions(offset), closing.Token) is SystemActionResultAiAdditions result)
+            await client.SystemActionAsync(new SystemActionAiAdditions(0), closing.Token) is
+                SystemActionResultAiAdditions { State: { Confirmation: { } request } state })
         {
-            var state = result.State;
             var body = new StackPanel { Spacing = DesignTokens.GapGroup };
-            var dialog = ReferenceDialog(SettingsDeclaration.Text("aiAdded"), body);
-            dialog.CloseButtonText = SettingsDeclaration.Text("done");
-            SystemReferenceChange? change = null;
-            AiAddition? removal = null;
-            bool paging = false;
-            void ButtonFor(StackPanel row, string key, Action select)
+            body.Children.Add(ReviewText(request.Explanation));
+            if ((problem ?? state.ZoteroStatus) is { } status) body.Children.Add(ReviewText(status));
+            var dialog = ReferenceDialog(request.Title, body);
+            dialog.PrimaryButtonText = SettingsDeclaration.Text("aiConfirmAdd");
+            dialog.SecondaryButtonText = SettingsDeclaration.Text("aiDontAdd");
+            AiAdditionDecision decision;
+            switch (await dialog.ShowAsync())
             {
-                var button = new Button { Content = SettingsDeclaration.Text(key) };
-                button.Click += (_, _) => { select(); dialog.Hide(); };
-                row.Children.Add(button);
-            }
-            void Decision(StackPanel row, string key, AiAdditionDecision decision) =>
-                ButtonFor(row, key, () => change = new SystemReferenceChangeReviewAiAddition(decision));
-            StackPanel Actions()
-            {
-                var row = new StackPanel { Spacing = DesignTokens.GapRelated, Orientation = Orientation.Horizontal };
-                body.Children.Add(row);
-                return row;
-            }
-
-            if (state.Confirmation is { } request)
-            {
-                body.Children.Add(ReviewText(request.Title));
-                body.Children.Add(ReviewText(request.Explanation));
-                var choices = Actions();
-                Decision(choices, "aiConfirmAdd", new AiAdditionDecisionAdd(request.Id));
-                Decision(choices, "aiDontAdd", new AiAdditionDecisionDontAdd(request.Id));
-            }
-            body.Children.Add(ReviewText(state.Label));
-            if (state.KeepAll is { } batch)
-                Decision(body, "aiKeepAll", batch);
-            foreach (var entry in state.Unreviewed)
-            {
-                body.Children.Add(ReviewText($"{entry.Title}\n{entry.Detail}"));
-                var choices = Actions();
-                Decision(choices, "aiKeep", new AiAdditionDecisionKeep(entry.Id));
-                ButtonFor(choices, "aiRemove", () => removal = entry);
-            }
-            var pages = Actions();
-            if (state.Previous is { } previous)
-                ButtonFor(pages, "aiReviewPrevious", () => { offset = previous; paging = true; });
-            if (state.Next is { } next)
-                ButtonFor(pages, "aiReviewNext", () => { offset = next; paging = true; });
-            if ((state.ZoteroStatus ?? problem) is { } status)
-                body.Children.Add(ReviewText(status));
-            if (state.AuthorizeZotero)
-                ButtonFor(body, "aiAuthorizeZotero", () => change = new SystemReferenceChangeAuthorizeZoteroAdds());
-            await dialog.ShowAsync();
-            if (removal is { } selected)
-            {
-                var confirm = ReferenceDialog(selected.Title, ReviewText(selected.Detail));
-                confirm.PrimaryButtonText = SettingsDeclaration.Text("aiRemove");
-                confirm.DefaultButton = ContentDialogButton.Close;
-                if (await confirm.ShowAsync() != ContentDialogResult.Primary)
-                    continue;
-                change = new SystemReferenceChangeReviewAiAddition(new AiAdditionDecisionRemove(selected.Id));
+                case ContentDialogResult.Primary: decision = new AiAdditionDecisionAdd(request.Id); break;
+                case ContentDialogResult.Secondary: decision = new AiAdditionDecisionDontAdd(request.Id); break;
+                default: return;
             }
             problem = null;
-            if (change is not null)
-            {
-                try { await client.SystemReferenceChangeAsync(change, closing.Token); }
-                catch (PickerRequestException refusal) when (change is SystemReferenceChangeAuthorizeZoteroAdds && !refusal.ClosesConnection)
-                {
-                    problem = refusal.Error.Text;
-                }
-            }
-            else if (!paging)
-                break;
+            // What could not be written still waits, so it is asked about again with the reason.
+            try { await client.SystemReferenceChangeAsync(new SystemReferenceChangeReviewAiAddition(decision), closing.Token); }
+            catch (PickerRequestException refusal) when (!refusal.ClosesConnection) { problem = refusal.Error.Text; }
         }
-    });
+    }
 
     private readonly SharePresenter sharePresenter = new();
 

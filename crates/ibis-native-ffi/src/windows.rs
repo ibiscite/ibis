@@ -308,6 +308,14 @@ pub unsafe extern "C" fn ibis_native_write(
         .unwrap_or(0)
 }
 
+/// The opening shortcut came while the picker is open: 1 when it stands behind
+/// another app and must open anew for the window in front.
+// SAFETY: This unique symbol only reads which window is in front.
+#[unsafe(no_mangle)]
+pub extern "C" fn ibis_native_press_takes_target() -> u8 {
+    u8::from(windows::press_takes_target())
+}
+
 /// As the picker hides for a paste, while it still has the keyboard: give it
 /// to the captured window.
 // SAFETY: This unique symbol only acts on process-local state and the window

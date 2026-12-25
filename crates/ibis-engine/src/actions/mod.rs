@@ -58,6 +58,7 @@ impl ActionSpec {
     /// a lookup of a pasted citation requires no online permission.
     pub fn eligible(self, surface: Surface) -> Result<(), ErrorCode> {
         match (self.route, surface) {
+            (Route::Public(method), _) if !method.offered() => Err(ErrorCode::Usage),
             (Route::Public(_), Surface::Public) | (Route::Shell(_), Surface::Shell) => Ok(()),
             (Route::Public(method), Surface::WordPane) if method.word_pane() => Ok(()),
             _ => Err(ErrorCode::Usage),

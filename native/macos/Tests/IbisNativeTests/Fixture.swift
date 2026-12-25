@@ -37,6 +37,13 @@ final class Fixture {
     /// The environment that keeps a child command on this fixture's settings, never the machine's.
     var sealed: [String: String] { ["IBIS_CONFIG_DIR": configuration.path, "IBIS_TEST_PROFILE": "1"] }
 
+    /// An empty .bib that can take new references.
+    func shelf() throws -> URL {
+        let file = root.appendingPathComponent("Invented shelf.bib")
+        try Data().write(to: file)
+        return file
+    }
+
     func client(binary: URL? = nil) -> EngineClient {
         EngineClient(binary: binary ?? self.binary, configuration: configuration)
     }

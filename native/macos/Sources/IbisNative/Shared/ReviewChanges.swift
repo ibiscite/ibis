@@ -85,8 +85,12 @@ struct ReviewChangesView: View {
     private var header: some View {
         HStack {
             VStack(alignment: .leading) {
+                // The end of a path names the file, so a long one loses its middle.
                 Text(changes.file)
                     .fontWeight(.medium)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(changes.file)
                 Text(changes.summary).foregroundStyle(supportingInk)
             }
             Spacer()

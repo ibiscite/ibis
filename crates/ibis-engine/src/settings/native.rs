@@ -71,8 +71,8 @@ pub fn read_settings(
     Ok(result)
 }
 
-/// The Choose Library sheet every system shows: the Zotero app while it may
-/// be here, the previous Nightly's Zotero once, zotero.org, then a file.
+/// The ways to a library every system shows: the previous Nightly's Zotero once,
+/// the Zotero app while it may be here, a file, a new file, then zotero.org.
 fn library_sources(result: &SettingsResult) -> SettingsLibrarySources {
     use SettingsLibrarySourceId as Id;
     let say = |id: &str| crate::catalogue::say(None, id, &[]);
@@ -82,33 +82,34 @@ fn library_sources(result: &SettingsResult) -> SettingsLibrarySources {
     let hint = match (previous, zotero) {
         (Some(PreviousNightlyZotero::Unreadable), _) => "picker-native-previous-zotero-unreadable",
         (_, None) => "app-failure-find-zotero",
-        (None, Some(ZoteroPresence::Absent)) => "settings-zotero-web-row-line",
-        _ => "choice-zotero-help",
+        // Each way says for itself what it does.
+        _ => "",
     };
     let mut sources = Vec::new();
-    if !result.libraries.is_empty() {
-        sources.push((Id::MyLibrary, "choice-my-library"));
-    }
     if matches!(previous, Some(PreviousNightlyZotero::Available)) {
         sources.push((Id::PreviousZotero, "picker-native-use-previous-zotero"));
     }
-    let mut file = None;
+    let mut web = None;
     for source in integrations::controls() {
         match source.control {
             SourceControl::Zotero { web_label } => {
                 if !matches!(zotero, Some(ZoteroPresence::Absent)) {
                     sources.push((Id::Zotero, source.label));
                 }
-                sources.push((Id::ZoteroWeb, web_label));
+                web = Some((Id::ZoteroWeb, web_label));
             }
-            SourceControl::ChooseFile => file = Some((Id::File, source.label)),
+            SourceControl::ChooseFile => {
+                sources.extend([(Id::File, source.label), (Id::NewFile, "home-start-references")]);
+            }
             SourceControl::OpenExport => (), // Each file has its own FoundLibrary row.
         }
     }
-    sources.extend(file);
+    sources.extend(web);
+    // The ids are declared in the order they are shown.
+    sources.sort_by_key(|(id, _)| *id as u8);
     SettingsLibrarySources {
         title: say("picker-native-choose-title"),
-        hint: say(hint),
+        hint: if hint.is_empty() { String::new() } else { say(hint) },
         sources: sources
             .into_iter()
             .map(|(id, label)| SettingsLibrarySource {
@@ -116,15 +117,21 @@ fn library_sources(result: &SettingsResult) -> SettingsLibrarySources {
                 label: say(label),
                 first: id == Id::Zotero && found && result.libraries.is_empty(),
                 line: say(match id {
-                    Id::MyLibrary => "choice-my-library-line",
                     Id::PreviousZotero => "choice-previous-zotero-line",
                     Id::Zotero if found => "choice-zotero-found-line",
                     Id::Zotero => "choice-zotero-line",
                     Id::ZoteroWeb => "choice-zotero-web-line",
                     Id::File => "choice-file-line",
+                    Id::NewFile => "choice-new-file-line",
                 }),
             })
             .collect(),
+        manager: SettingsManagerLine {
+            line: say("choice-manager-line"),
+            link: say("choice-manager-link"),
+            url: "https://www.zotero.org/".into(),
+        },
+        new_file: format!("{}.bib", say("home-references-filename")),
         cancel: say("writing-cancel"),
     }
 }
@@ -175,15 +182,12 @@ pub fn change_settings(
         SettingsChangeRequest::SetZoteroLibrary { .. }
             | SettingsChangeRequest::SetZoteroWebLibrary { .. }
             | SettingsChangeRequest::ChooseFile { .. }
+            | SettingsChangeRequest::StartFile { .. }
             | SettingsChangeRequest::ChooseZotero {}
             | SettingsChangeRequest::RestoreNightly {}
     )
     .then(|| owner.read());
     let library = match request {
-        SettingsChangeRequest::ReviewSync { ticket } => {
-            owner.sync.choose(&ticket)?;
-            return read_settings(SettingsReadRequest::Read {}, owner, opened);
-        }
         SettingsChangeRequest::NameProject { existing, name } => {
             use super::writings;
             let name = name.trim().to_owned();
@@ -385,7 +389,7 @@ pub fn change_settings(
         SettingsChangeRequest::ReplaceKeptBib { confirm } => {
             let saved = owner.read();
             let file = saved.settings.device.kept_bib.clone().ok_or(ErrorCode::BadInput)?;
-            crate::kept::replace(&file, &confirm)?;
+            crate::kept::replace(owner.path(), &file, &confirm)?;
             return read_settings(SettingsReadRequest::Read {}, owner, opened);
         }
         SettingsChangeRequest::InstallCli { directory } => {
@@ -563,6 +567,7 @@ pub fn change_settings(
         // The password store is the engine's: the connection handles these.
         SettingsChangeRequest::ForgetAccount { .. }
         | SettingsChangeRequest::SyncZoteroWeb {}
+        | SettingsChangeRequest::AskZotero {}
         | SettingsChangeRequest::Enter { .. } => {
             return Err(ErrorCode::BadInput.into());
         }
@@ -728,18 +733,10 @@ pub fn change_settings(
             }
             LibrarySetting::Bibtex(path)
         }
-        SettingsChangeRequest::ChooseZotero {} => LibrarySetting::Zotero(ZoteroLibrary::User.into()),
-        SettingsChangeRequest::UseMyLibrary {} => {
-            let (saved, token) = owner
-                .change_library_with_undo(|settings| {
-                    settings.portable.library = None;
-                    settings.portable.search_library = None;
-                    Ok(())
-                })
-                .map_err(EngineError::from)?;
-            let reply = result(&saved, owner.path(), None)?;
-            return Ok(with_undo(reply, token, super::owner::LIBRARY_SWITCHED));
+        SettingsChangeRequest::StartFile { file } => {
+            LibrarySetting::Bibtex(crate::write::start_file(Path::new(&file))?)
         }
+        SettingsChangeRequest::ChooseZotero {} => LibrarySetting::Zotero(ZoteroLibrary::User.into()),
         SettingsChangeRequest::RestoreNightly {} => {
             let current = before.as_ref().ok_or(ErrorCode::BadInput)?;
             let settings = current.cites().map_err(crate::settings::SettingsError::code)?;
@@ -1255,7 +1252,6 @@ fn row_states(
                     };
                     return SettingsRowState { row, text };
                 }
-                SettingsRowId::LibrarySync => "settings-state-off",
                 SettingsRowId::AiPermission if pause_ai => "settings-state-paused",
                 SettingsRowId::AiPermission => "settings-state-on",
                 SettingsRowId::OnlinePermission => word(preferences.online_actions),
@@ -1418,7 +1414,7 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Result<S
             settings.device.pause_ai,
             backup_folder.as_ref(),
         ),
-        first_run: super::first_run(file, settings),
+        first_run: settings.portable.library.is_none(),
         unpaywall_email: portable.unpaywall_email.clone(),
         kept_bib: settings.device.kept_bib.as_ref().map(|file| file.display().to_string()),
         editor_endpoint: SettingsEditorEndpoint {
@@ -1792,7 +1788,10 @@ fn library_row(library: &LibrarySetting, opened: Option<&Opened>) -> SettingsLib
         LibrarySetting::Bibtex(path) => {
             let probe = path.clone();
             (
-                path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+                crate::picker::library_display_name(
+                    ibis_core::contract::LibraryKind::File,
+                    &path.file_name().unwrap_or_default().to_string_lossy(),
+                ),
                 Some(path.to_string_lossy().into_owned()),
                 ibis_sources::inspect_io(move || probe.try_exists().ok()) == Some(Some(false)),
             )
@@ -2273,7 +2272,7 @@ mod tests {
     }
 
     #[test]
-    fn choose_library_offers_zotero_while_it_may_be_here_then_zotero_org_and_a_file() {
+    fn choose_library_offers_zotero_while_it_may_be_here_then_files_and_zotero_org() {
         use SettingsLibrarySourceId::*;
         let directory = tempfile::tempdir().unwrap();
         let owner = Owner::open(directory.path().join("settings.json"));
@@ -2283,11 +2282,11 @@ mod tests {
             library_sources(result).sources.iter().map(|source| source.id).collect()
         };
         result.zotero_presence = Some(ZoteroPresence::Absent);
-        assert_eq!(ids(&result), [ZoteroWeb, File]);
-        assert!(library_sources(&result).hint.contains("zotero.org"));
+        assert_eq!(ids(&result), [File, NewFile, ZoteroWeb]);
+        assert_eq!(library_sources(&result).hint, "");
         // Zotero that could not be checked may still be here.
         result.zotero_presence = None;
-        assert_eq!(ids(&result), [Zotero, ZoteroWeb, File]);
+        assert_eq!(ids(&result), [Zotero, File, NewFile, ZoteroWeb]);
         assert!(library_sources(&result).sources.iter().all(|source| !source.first));
         // Found here, open or closed, it goes before files of other managers and says so.
         for presence in [
@@ -2300,47 +2299,48 @@ mod tests {
             assert_eq!(sources[0].id, Zotero);
             assert!(sources[0].line.starts_with("Found on this computer."));
             let first: Vec<bool> = sources.iter().map(|source| source.first).collect();
-            assert_eq!(first, [true, false, false]);
+            assert_eq!(first, [true, false, false, false]);
         }
         result.previous_nightly_zotero = Some(PreviousNightlyZotero::Available);
-        assert_eq!(ids(&result), [PreviousZotero, Zotero, ZoteroWeb, File]);
+        assert_eq!(ids(&result), [PreviousZotero, Zotero, File, NewFile, ZoteroWeb]);
         let sheet = library_sources(&result);
         assert_eq!(
             (
                 sheet.title.as_str(),
                 sheet.cancel.as_str(),
-                sheet.sources[2].label.as_str()
+                sheet.sources[4].label.as_str()
             ),
             ("Choose a library", "Cancel", "Use zotero.org…")
         );
         let discovered = read_settings(SettingsReadRequest::Discover {}, &owner, None).unwrap();
         let sheet = discovered.library_sources.expect("a discovery read offers the choices");
-        assert_eq!(sheet.sources.last().map(|source| source.id), Some(File));
+        assert_eq!(sheet.sources.last().map(|source| source.id), Some(ZoteroWeb));
     }
 
     #[test]
-    fn a_chosen_library_can_be_left_for_my_library_and_undone() {
-        let directory = tempfile::tempdir().unwrap();
-        let file = directory.path().join("invented.bib");
+    fn a_references_file_is_started_chosen_and_never_put_over_another() {
+        let directory = crate::test_support::scratch().unwrap();
         let owner = Owner::open(directory.path().join("settings.json"));
-        let offers_mine = || {
-            let read = read_settings(SettingsReadRequest::Discover {}, &owner, None).unwrap();
-            read.library_sources.unwrap().sources[0].id == SettingsLibrarySourceId::MyLibrary
+        let start = |file: &Path| {
+            let file = file.to_string_lossy().into_owned();
+            change_settings(SettingsChangeRequest::StartFile { file }, &owner, None, |library, _| {
+                let LibrarySetting::Bibtex(path) = library else {
+                    panic!("a file")
+                };
+                assert_eq!(std::fs::read(path).unwrap(), b"");
+                Ok(0)
+            })
         };
-        assert!(!offers_mine(), "My Library is already the one in use");
-        let choose = SettingsChangeRequest::ChooseFile {
-            file: file.to_string_lossy().into_owned(),
-        };
-        change_settings(choose, &owner, None, |_, _| Ok(0)).unwrap();
-        assert!(offers_mine());
-        let send = |request| change_settings(request, &owner, None, |_, _| panic!("Nothing opens")).unwrap();
-        let left = send(SettingsChangeRequest::UseMyLibrary {});
-        assert!(left.libraries.is_empty());
-        assert!(!offers_mine());
-        let back = send(SettingsChangeRequest::UndoReset {
-            token: left.reset_undo.unwrap().token,
-        });
-        assert_eq!(back.libraries[0].file.as_deref(), file.to_str());
+        let file = directory.path().join("References.bib");
+        let chosen = start(&file).unwrap();
+        assert_eq!(chosen.libraries[0].file.as_deref(), file.to_str());
+        std::fs::write(&file, "@book{kept,title={Invented Tides}}\n").unwrap();
+        let taken = start(&file).err().unwrap();
+        assert_eq!(taken.reason, Some(ErrorReason::DestinationExists));
+        assert!(std::fs::read_to_string(&file).unwrap().contains("Invented Tides"));
+        assert!(start(Path::new("References.bib")).is_err());
+        let ris = directory.path().join("References.ris");
+        assert!(start(&ris).is_err() && !ris.exists());
     }
 
     #[test]
@@ -2440,18 +2440,12 @@ mod tests {
     }
 
     #[test]
-    fn welcome_requires_no_choice_and_an_empty_built_in_library() {
+    fn welcome_stays_until_a_library_is_chosen() {
         let directory = tempfile::tempdir().unwrap();
         let file = directory.path().join("settings.json");
         let mut settings = Settings::default();
         assert!(result(&settings, &file, None).unwrap().first_run);
         settings.portable.library = Some(LibrarySetting::Bibtex(directory.path().join("invented.bib")));
-        assert!(!result(&settings, &file, None).unwrap().first_run);
-        settings.portable.library = None;
-        let mut library = crate::library::store::LocalLibrary::open_in(directory.path()).unwrap();
-        assert!(result(&settings, &file, None).unwrap().first_run);
-        let fields = serde_json::from_value(serde_json::json!({"type":"book","title":"Invented tides"})).unwrap();
-        library.add(fields, None, None).unwrap().published.unwrap();
         assert!(!result(&settings, &file, None).unwrap().first_run);
     }
 
@@ -2650,13 +2644,13 @@ mod tests {
                 | SettingsChangeRequest::KeepBib { .. }
                 | SettingsChangeRequest::ReplaceKeptBib { .. }
                 | SettingsChangeRequest::ResetAll {}
-                | SettingsChangeRequest::UseMyLibrary {}
+                | SettingsChangeRequest::StartFile { .. }
                 | SettingsChangeRequest::SetBackupFolder { .. }
                 | SettingsChangeRequest::ApplyFolderBackup { .. }
                 | SettingsChangeRequest::KeepMySettings { .. }
                 | SettingsChangeRequest::ForgetAccount { .. }
-                | SettingsChangeRequest::ReviewSync { .. }
                 | SettingsChangeRequest::SyncZoteroWeb {}
+                | SettingsChangeRequest::AskZotero {}
                 | SettingsChangeRequest::Enter { .. }
                 | SettingsChangeRequest::UndoReset { .. } => None,
                 SettingsChangeRequest::SetZoteroWebLibrary { .. } => Some(LibrarySetting::ZoteroWeb(
@@ -2788,7 +2782,7 @@ mod tests {
         assert_eq!(saved.libraries[0].status, "Ready · 7 references");
         let kept: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(kept["search_glyph"], "magnifier");
-        assert_eq!(saved.libraries[0].name, "another.bib");
+        assert_eq!(saved.libraries[0].name, "another");
     }
 
     #[test]

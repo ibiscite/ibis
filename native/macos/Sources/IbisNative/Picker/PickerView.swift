@@ -143,16 +143,6 @@ struct PickerView: View {
                     .buttonStyle(.link)
                     .pickerTextColumn()
             }
-            if let receipt = store.libraryUndo {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(receipt.text).macTextStyle(.subheadline).foregroundStyle(.secondary)
-                        .measured("libraryUndo")
-                    Spacer()
-                    Button(receipt.label, action: store.undoLibraryChoice)
-                }
-                .controlSize(scale.cardControlSize)
-                .pickerTextColumn()
-            }
             if let highlight = store.highlightCard { highlightCard(highlight) }
             if let addition = store.screen?.addition {
                 PickerAdditionView(addition: addition, store: store, focus: $focusedControl)

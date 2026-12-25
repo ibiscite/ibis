@@ -43,6 +43,8 @@ final class PickerStore: ObservableObject {
     /// The opening's library is still being read: its loading card shows until it is.
     @Published private(set) var libraryLoading = false
     @Published private(set) var isDelivering = false
+    /// The app takes the citation itself and is slow to: what the picker waits for.
+    @Published private(set) var waitingFor: String?
     @Published private(set) var isChangingFormat = false
     private enum Failure {
         case operation(Error)
@@ -93,7 +95,6 @@ final class PickerStore: ObservableObject {
     }
     private var promotedEditingOccurrence: UInt64?
     var editing: ItemRef? { editingTarget?.item }
-    @Published private(set) var libraryUndo: SettingsUndo?
     @Published private(set) var explainingFormat: FormatExplanation?
     private var explanationTask: Task<Void, Never>?
     @Published private(set) var peek: ItemRef?
@@ -177,7 +178,6 @@ final class PickerStore: ObservableObject {
     /// Only the engine's announcement leaves the picker. Clipboard content stays private.
     var didReceiveDelivery: ((String, DeliveryEffect) -> Void)?
     private(set) var copyConfirmation: String?
-    var didAppendProject: ((ProjectAppendUndo) -> Void)?
     /// Settings the picker saved itself, such as a text size from ⌘+.
     var didSaveSettings: ((SettingsResult) -> Void)?
     /// Review shots name an invented app instead of the one in front.
@@ -255,6 +255,10 @@ final class PickerStore: ObservableObject {
         send(.suggest(source: .clipboard, text: text.utf8.count <= 2048 ? text : ""))
     }
     private var editedDuringOpen = false
+    /// Another library was chosen and is being checked. What is typed meanwhile is a search in it.
+    var libraryComing = false {
+        didSet { if libraryComing { editedDuringOpen = false } }
+    }
     /// The app's selection on its way into the search, and whether typing or a kept search came first.
     /// Ibis pastes only over text the person saw.
     private var selectionIsComing = false
@@ -419,6 +423,7 @@ final class PickerStore: ObservableObject {
         return offersCopiedScreenshot ? [.allowScreenRecording, .useCopiedScreenshot] : [.allowScreenRecording]
     }
     var readsAs: String? {
+        if let waitingFor { return waitingFor }
         if readingScreen { return PickerWords.text(.readingScreenText) }
         return copiedScreenshot ? PickerWords.text(.copiedScreenshot) : state?.readsAs
     }
@@ -478,6 +483,7 @@ final class PickerStore: ObservableObject {
             // failed one again), or the Settings that turn one on.
             if notice.command == .startOver { startOver() }
             else if notice.command == .settings { panel?.openSettings?() }
+            else if notice.command == .saveCitationKeys { saveCitationKeys() }
             else if let command = notice.command,
                     [.lookupOnline, .enableOnlineLookup, .retractionCheck, .findFreeCopy, .deadLinkCheck, .archiveLink, .saveArchiveLink,
                      .addLookupBibtex, .addLookupZotero, .undoLookup].contains(command) {
@@ -647,6 +653,8 @@ final class PickerStore: ObservableObject {
     }
 
     func useSavedLibrary() {
+        let typed = libraryComing && editedDuringOpen
+        libraryComing = false
         endPractice()
         file = nil
         failure = nil
@@ -657,32 +665,10 @@ final class PickerStore: ObservableObject {
                                historyDocument: opening.historyDocument, identity: opening.identity, language: opening.language,
                                presentation: opening.editor == nil ? initialPresentation() : nil,
                                reload: nil, resume: true, rowsFirst: opening.rowsFirst, site: opening.site, summoned: false))
+        editedDuringOpen = typed
     }
 
     func reportLibraryChoice(_ libraries: LibrarySources) { failure = .libraryChoice(libraries) }
-
-    func showLibraryUndo(_ receipt: SettingsUndo?) {
-        libraryUndo = receipt
-        guard let receipt else { return }
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(receipt.seconds))
-            if self?.libraryUndo?.token == receipt.token { self?.libraryUndo = nil }
-        }
-    }
-
-    func undoLibraryChoice() {
-        guard let receipt = libraryUndo, !isDelivering, !choosingLibrary else { return }
-        libraryUndo = nil
-        choosingLibrary = true
-        Task {
-            defer { choosingLibrary = false }
-            do {
-                let saved = try await engine.changeSettings(.undoReset(token: receipt.token))
-                didSaveSettings?(saved)
-                useSavedLibrary()
-            } catch { failure = .operation(error) }
-        }
-    }
 
     private func open(_ request: PickerOpenRequest) {
         suggestionChange = nil
@@ -1076,7 +1062,7 @@ final class PickerStore: ObservableObject {
         guard text != query else { return }
         inputs &+= 1
         if readingScreen { cancelScreenSearch() }
-        if isOpening { editedDuringOpen = true }
+        if isOpening || libraryComing { editedDuringOpen = true }
         if selectionIsComing { selectionShown(false) }
         highlightHidden = true
         searchSelectionIsSeeded = false
@@ -1084,6 +1070,15 @@ final class PickerStore: ObservableObject {
         pendingReturn = nil
         failure = nil
         send(.type(query: text))
+    }
+
+    /// Commands start with an empty Search at once: what is typed from here on looks for a command.
+    func openCommands() {
+        // A second press while they open must not take back what was typed since the first.
+        guard inFlight?.opensPalette != true, !outbox.contains(where: { $0.intent.opensPalette }) else { return }
+        let sent = inputs
+        send(.openPalette(target: focusedEdit))
+        if inputs != sent { query = "" }
     }
 
     func runWhenOpened(_ command: PickerCommand) async {
@@ -1252,6 +1247,13 @@ final class PickerStore: ObservableObject {
                     next = try await engine.act(intent)
                 }
                 guard !Task.isCancelled else { return }
+                // Undo took a library switch back. What was typed since then is a search in that library.
+                if case .reopenLibrary? = next.effect, opening != nil {
+                    let typed = state?.query != query
+                    useSavedLibrary()
+                    editedDuringOpen = typed
+                    return
+                }
                 if let press = intent.press, press != inputs { continue }
                 // A reply to the newest details sent for a reference ends its wait.
                 if let target = intent.detailsTarget, !outbox.contains(where: { $0.intent.detailsTarget == target }) {
@@ -1351,6 +1353,8 @@ final class PickerStore: ObservableObject {
         if query == previous?.query, next.query != query {
             switch intent {
             case .selected?, .add?, .openPalette?, .closePalette?, .clearSearch?, .removeFilter?, .reopenLast?, .lookupPdf?, .lookupText?,
+                 // The answer about a cited reference can be a search for it.
+                 .noticeFeedback(.answered, _, .projectReference)?,
                  // A command that closes Commands restores its search, and a reference list replaces it.
                  .enter? where previous?.palette != nil && next.palette == nil,
                  .enter(_, _, _, _, _, _, _, .referenceList)?:
@@ -1637,7 +1641,7 @@ final class PickerStore: ObservableObject {
 
     private func openHomeWithCitation() {
         guard settled, !citation.isEmpty, let panel, let open = panel.openHome else { return }
-        let references = citation.map { HomeReference(item: $0.row.id, title: $0.row.title) }
+        let references = citation.map { $0.row.id }
         panel.dismiss()
         open(references)
     }
@@ -1662,8 +1666,20 @@ final class PickerStore: ObservableObject {
         let request = PickerDeliverRequest(contentHash: press.contentHash,
                                            delivery: attempt.uuidString.replacingOccurrences(of: "-", with: "").lowercased(),
                                            intent: press.intent, refusal: refusal, ticket: press.ticket)
+        let waiting = press.waiting.map { words in
+            Task {
+                try await Task.sleep(for: .milliseconds(500))
+                guard delivery == attempt else { return }
+                waitingFor = words
+                NoticeHUD.announce(words)
+            }
+        }
         Task { [self] in
             var reopen = false
+            defer {
+                waiting?.cancel()
+                if delivery == nil || delivery == attempt { waitingFor = nil }
+            }
             do {
                 let result = try await engine.deliver(request, started: pressStarted, wordDestination: { [weak self] in
                     guard self?.delivery == attempt else { return nil }
@@ -1685,9 +1701,6 @@ final class PickerStore: ObservableObject {
                             receipt = writeCitation?(grant) ?? 0
                         }
                         if receipt != 0 || grant.destinationSend != nil { self.panel?.dismiss(forDelivery: true) }
-                    }
-                    if receipt != 0 || grant.destinationSend != nil {
-                        if let append = grant.projectAppend { self.didAppendProject?(append) }
                     }
                     return receipt
                 })
@@ -1736,7 +1749,8 @@ final class PickerStore: ObservableObject {
                 }
             } catch {
                 guard delivery == attempt else { return }
-                failure = .operation(error)
+                // The engine's own notice says so and offers to try again.
+                if (error as? EngineClient.Rejected)?.data.reason != .notTaken { failure = .operation(error) }
                 await refreshState(attempt)
             }
             if delivery == attempt {
@@ -2095,7 +2109,8 @@ private extension PickerIntent {
     var isAddition: Bool {
         switch self {
         case .lookupPdf, .lookupText, .lookupBibtex, .confirmLookup, .cancelLookupPreview, .dismissOnlineResult,
-             .online(.enableOnlineLookup), .online(.addLookupBibtex), .online(.addLookupZotero), .online(.undoLookup):
+             .online(.enableOnlineLookup), .online(.addLookupBibtex), .online(.addLookupZotero), .online(.undoLookup),
+             .saveCitationKeys:
             true
         default: false
         }

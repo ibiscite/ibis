@@ -282,6 +282,7 @@ impl Problem {
                 "zotero-confirmation" => WordRefusal::Zotero,
                 "unreadable-prefs" | "unreadable-field" | "same-id" => WordRefusal::Unreadable,
                 "reference" => WordRefusal::Reference,
+                "another-work" => WordRefusal::AnotherWork,
                 "citation" => WordRefusal::Citation,
                 "locator-not-printed" => WordRefusal::Locator,
                 "no-style" | "unknown-style" | "style-cannot-write" => WordRefusal::Style,

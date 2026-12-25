@@ -463,34 +463,34 @@ fn renames(path: &Path, file: &BibFile<'_>, style: KeyStyle) -> Result<Vec<(Stri
 /// `edits` made to the entries they name, each key after any rename. A value
 /// is written in braces; in a list of names, a name whose value is unchanged
 /// keeps how the file writes it. Keys the file lacks, or has twice, are
-/// returned, and their edits left out.
+/// returned, and their edits left out. An entry that no longer says what the
+/// edit was made for belongs to another change of the file: nothing is edited.
 fn set_fields(
     path: &Path,
     file: &BibFile<'_>,
     edits: &[EntryFields],
     renamed: &BTreeMap<&str, &str>,
-) -> Result<(String, Vec<String>), EngineError> {
+) -> Result<Result<(String, Vec<String>), WriteError>, EngineError> {
+    let loaded = ibis_sources::load_text(ibis_sources::library_id(path), "reference.bib", file.text()).ok();
+    let said = |key: &str| loaded.as_ref()?.entries.get(&format!("record:{key}"));
     // Each entry's names as the reader reads them, to tell which change.
-    let now: BTreeMap<String, Map<String, Value>> =
-        ibis_sources::load_text(ibis_sources::library_id(path), "reference.bib", file.text())
-            .map(|loaded| {
-                loaded
-                    .snapshot
-                    .objects()
-                    .iter()
-                    .filter_map(|object| match &object.object {
-                        LibraryObject::Record(record) => {
-                            Some((record.citation_key().ok().flatten()?.to_owned(), record.csl.to_map()))
-                        }
-                        _ => None,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+    let now: BTreeMap<String, Map<String, Value>> = loaded
+        .iter()
+        .flat_map(|loaded| loaded.snapshot.objects())
+        .filter_map(|object| match &object.object {
+            LibraryObject::Record(record) => {
+                Some((record.citation_key().ok().flatten()?.to_owned(), record.csl.to_map()))
+            }
+            _ => None,
+        })
+        .collect();
     let mut replaced: BTreeMap<usize, Vec<(&str, Option<String>)>> = BTreeMap::new();
     let mut missing = Vec::new();
     for edit in edits {
         let key = renamed.get(edit.key.as_str()).copied().unwrap_or(&edit.key);
+        if edit.said.is_some() && edit.said.as_ref() != said(key) {
+            return Ok(Err(WriteProblem::Changed.into()));
+        }
         let Ok(entry) = file.entry(key) else {
             missing.push(key.to_owned());
             continue;
@@ -533,7 +533,7 @@ fn set_fields(
         .into_iter()
         .map(|(index, changes)| (index, file.entries()[index].edited_text(&changes)))
         .collect();
-    Ok((file.with_entries(&replaced), missing))
+    Ok(Ok((file.with_entries(&replaced), missing)))
 }
 
 /// A value in braces, refused when its own braces do not pair.
@@ -778,7 +778,10 @@ impl Engine {
                         .iter()
                         .map(|rename| (rename.key.as_str(), rename.new_key.as_str()))
                         .collect();
-                    (plan.after, plan.missing) = set_fields(path, &file, set, &renamed)?;
+                    (plan.after, plan.missing) = match set_fields(path, &file, set, &renamed)? {
+                        Ok(edited) => edited,
+                        Err(error) => return Ok(Err(error)),
+                    };
                 }
                 for (wanted, change) in [
                     (*journals, tools::normalize_journals as fn(&BibFile<'_>) -> String),
@@ -957,7 +960,7 @@ impl Engine {
             if !change.not_saved.is_empty() {
                 let file = BibFile::read(&plan.without_pdfs).map_err(|_| bad_input())?;
                 let saved: Vec<FreePdf> = downloaded.iter().map(|(pdf, _)| pdf.clone()).collect();
-                after = saved::attach(&file, &saved);
+                after = saved::attach(&file, &saved::places(&saved));
                 change.free_pdfs = saved;
             }
             Alongside::Saved(downloaded)
@@ -1058,7 +1061,7 @@ fn write(
         }
         Alongside::Saved(downloaded) => {
             bib::check_write(&target, before, cancel)?;
-            let done = saved::save(path, downloaded)?;
+            let done = saved::save(path, downloaded.into_iter().map(|(pdf, file)| (pdf.to, file)))?;
             bib::replace(store, &target, before, after, cancel)
                 .map(|token| saved::token(&token, &done))
                 .inspect_err(|_| saved::remove(&done))

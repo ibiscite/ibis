@@ -58,8 +58,23 @@ pub fn status() -> Status {
     }
 }
 
+/// Writer has one Ibis extension for each person, whichever profile Ibis runs
+/// with. A test build changes it only in a Writer profile or a home of its own.
+fn may_change_writer() -> Result<(), (ErrorCode, &'static str)> {
+    if std::env::var_os("IBIS_LIBREOFFICE_PROFILE").is_some_and(|path| !path.is_empty())
+        || ibis_os::paths::may_change_home()
+    {
+        return Ok(());
+    }
+    Err((
+        ErrorCode::SourceUnavailable,
+        "This is a test build of Ibis, so it leaves your LibreOffice alone. Set IBIS_OWN_LIBRARY=1 to change it.",
+    ))
+}
+
 /// Hand the extension to LibreOffice. Only its own prompt installs it.
 pub fn setup() -> Result<(), (ErrorCode, String)> {
+    may_change_writer().map_err(|(code, message)| (code, message.to_owned()))?;
     let program = program().ok_or_else(|| (ErrorCode::NotFound, "LibreOffice is not installed here.".to_owned()))?;
     if lacks_python(&program) {
         return Err((
@@ -94,6 +109,7 @@ fn save_extension() -> Result<PathBuf, (ErrorCode, &'static str)> {
 /// Register the bundled add-on for the current user when LibreOffice supplies
 /// its extension manager. Call only after the person approves installation.
 pub fn register_if_available() -> Result<(), (ErrorCode, &'static str)> {
+    may_change_writer()?;
     let Some(mut command) = extension_manager() else {
         return Ok(());
     };
@@ -111,6 +127,7 @@ pub fn take_out() -> Result<(), (ErrorCode, &'static str)> {
     if installed().is_none() {
         return Ok(());
     }
+    may_change_writer()?;
     let error = (
         ErrorCode::SourceUnavailable,
         "Quit LibreOffice and try again, or remove Ibis in LibreOffice under Tools > Extensions.",
@@ -353,6 +370,7 @@ fn extension() -> Vec<u8> {
         "second-bibliography",
         "same-id",
         "reference",
+        "another-work",
         "citation",
         "locator-not-printed",
         "style-cannot-write",
@@ -409,7 +427,7 @@ fn extension() -> Vec<u8> {
 fn version() -> String {
     let version = ibis_core::VERSION;
     let release = version.find(['-', '+']).map_or(version, |end| &version[..end]);
-    format!("{release}.8")
+    format!("{release}.10")
 }
 
 /// LibreOffice's `soffice` here, if it is installed where its installers put it.
@@ -682,13 +700,20 @@ pub(crate) fn warm() {
 /// Send a citation into Writer and wait until `until` for Writer to take it.
 /// Writer having taken it does not prove the insertion. Only a citation that was
 /// never sent, or that Ibis took back, allows a normal paste.
-pub fn cite(citation: &PickerWordCitation, until: Instant) -> Option<DestinationSend> {
+/// It refuses once another document came to the front after `pressed`. An add-on
+/// that starts only then compares how many windows LibreOffice had, 0 for unknown.
+pub fn cite(citation: &PickerWordCitation, pressed: Instant, until: Instant) -> Option<DestinationSend> {
     let program = program()?;
     if !ready() {
         return None;
     }
+    let windows = ibis_os::windows::libreoffice().unwrap_or(0);
+    let pressed = now() - pressed.elapsed().as_millis() as u64;
     send(&requests()?, citation, until, |token| {
-        run(&program, &[script(&format!("insert({token})")).as_str()])
+        run(
+            &program,
+            &[script(&format!("insert({token},{pressed},{windows})")).as_str()],
+        )
     })
 }
 
@@ -749,6 +774,12 @@ fn run(program: &Path, arguments: &[&str]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Asked without setting anything up: a broken guard must not reach this computer's Writer.
+    #[test]
+    fn a_test_build_leaves_writer_alone() {
+        assert!(may_change_writer().is_err());
+    }
 
     #[cfg(target_os = "linux")]
     #[test]
@@ -933,7 +964,8 @@ mod tests {
     #[test]
     fn writer_and_ibis_never_both_have_a_citation() {
         let folder = tempfile::tempdir().unwrap();
-        for _ in 0..200 {
+        let mut won = [0, 0];
+        for round in 0..200 {
             let token = crate::library::identity::random_id().unwrap();
             let handoff = Handoff::new(folder.path(), &token).unwrap();
             let request = Request {
@@ -946,14 +978,19 @@ mod tests {
             std::thread::scope(|scope| {
                 let writer = scope.spawn(|| {
                     start.wait();
+                    // Each side comes a little late in turn, so both get to win.
+                    std::thread::sleep(Duration::from_millis(3 * u64::from(round % 3 == 0)));
                     take_from(folder.path(), &token)
                 });
                 start.wait();
+                std::thread::sleep(Duration::from_millis(3 * u64::from(round % 3 == 1)));
                 let back = handoff.take();
                 assert_ne!(back, Taking::Unknown);
                 assert_ne!(back == Taking::Mine, writer.join().unwrap().is_some());
+                won[usize::from(back == Taking::Mine)] += 1;
             });
         }
+        assert!(won.iter().all(|&times| times > 0), "{won:?}");
     }
 
     #[test]

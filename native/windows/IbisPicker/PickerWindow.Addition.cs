@@ -54,6 +54,15 @@ public sealed partial class PickerWindow
         finally
         {
             reviewingAddition = false;
+            // The shortcut was pressed in another window meanwhile. Saving comes first, and a
+            // refused one goes back to the review.
+            if (capture != openedFor)
+                Enqueue(_ =>
+                {
+                    if (capture != openedFor && AppWindow.IsVisible && screen?.Addition?.Review is null)
+                        OpenForTarget();
+                    return Task.CompletedTask;
+                });
         }
     }
 }

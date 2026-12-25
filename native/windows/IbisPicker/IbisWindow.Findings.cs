@@ -63,7 +63,7 @@ public sealed partial class IbisWindow
                 await PreviewLibraryAsync(client, action, change.Offer);
                 break;
             case HomeTargetCheckLibrary:
-                await CheckLibraryAsync(client);
+                await CheckLibraryAsync(client, action.Label);
                 break;
         }
     });

@@ -818,7 +818,8 @@ final class EngineClient: @unchecked Sendable {
             } catch let error as Rejected {
                 self.deliveries.record(app: app, result: nil)
                 if error.data.code == .timedOut, let receipt = self.recordedReceipt(lookup) { return receipt }
-                if error.data.code == .alreadyDelivered || error.data.code == .timedOut { throw error }
+                if error.data.code == .alreadyDelivered || error.data.code == .timedOut
+                    || error.data.reason == .notTaken { throw error }
                 throw LinkError.changed
             } catch {
                 self.deliveries.record(app: app, result: nil)

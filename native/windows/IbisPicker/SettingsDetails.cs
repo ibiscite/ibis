@@ -19,12 +19,6 @@ public sealed partial class SettingsWindow
     private readonly Stack<SettingsDetailTarget> detailPath = new();
     private SettingsPageId activePage;
 
-    internal void RefreshSync()
-    {
-        if (detailPath.TryPeek(out var current) && current is SettingsDetailTargetLibrarySync)
-            DisplayDetail();
-    }
-
     private void ShowDetail(SettingsDetailTarget target)
     {
         DismissSearch();
@@ -157,20 +151,20 @@ public sealed partial class SettingsWindow
                         var reply = await engine.SettingsAiChangeAsync(agent.Request, CancellationToken.None);
                         await Load(notice: reply.Outcome);
                         break;
-                    case SettingsDetailActionPickFile { Purpose: SettingsFilePurpose.SyncFolder }:
-                        if (LibraryFilePicker.PickFolder(this, Text("settings-choose")) is { } syncFolder && view.IsLoaded)
-                        {
-                            if (detailPath.TryPeek(out var current) && current is SettingsDetailTargetLibrarySync)
-                                detailPath.Pop();
-                            ShowDetail(new SettingsDetailTargetLibrarySync(syncFolder));
-                        }
-                        break;
                     case SettingsDetailActionPickFile { Purpose: SettingsFilePurpose.BackupFolder }:
                         if (LibraryFilePicker.PickFolder(this, Text("settings-choose")) is { } folder)
                         {
                             var chosen = await engine.SettingsChangeAsync(new SettingsChangeRequestSetBackupFolder(folder), CancellationToken.None);
                             confirmSaved(chosen);
                             await Load(notice: chosen.Notice);
+                        }
+                        break;
+                    case SettingsDetailActionPickProjectFile project:
+                        if (LibraryFilePicker.Pick(this, ["bib"], null, save: false, button: Text("settings-choose")) is { } bibliography)
+                        {
+                            var chosenFile = await engine.SettingsChangeAsync(new SettingsChangeRequestSetProjectFile(project.Name, bibliography), CancellationToken.None);
+                            confirmSaved(chosenFile);
+                            await Load(notice: chosenFile.Notice);
                         }
                         break;
                     case SettingsDetailActionPickFile picker:
@@ -297,6 +291,9 @@ public sealed partial class SettingsWindow
                 case SettingsDetailControlSecretEntry entry:
                     controls.Children.Add(Entry(entry, row.Label, perform));
                     break;
+                case SettingsDetailControlProjectName project:
+                    controls.Children.Add(ProjectName(project, row.Label, perform));
+                    break;
             }
         }
         if (controls.Children.Count > 0)
@@ -334,6 +331,31 @@ public sealed partial class SettingsWindow
             field.Password = "";
             await perform(new SettingsDetailActionChange(new SettingsChangeRequestEnter(entry.Purpose, text), false));
         }
+    }
+
+    private static StackPanel ProjectName(SettingsDetailControlProjectName project, string label, Func<SettingsDetailAction, Task> perform)
+    {
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated };
+        var button = new Button { Content = project.Label, IsEnabled = false };
+        AutomationProperties.SetName(button, $"{project.Label} · {label}");
+        var field = new TextBox { Text = project.Name, MinWidth = 240 };
+        AutomationProperties.SetName(field, label);
+        field.TextChanged += (_, _) => button.IsEnabled = field.Text.Trim() is { Length: > 0 } typed && typed != project.Name;
+        field.KeyDown += async (_, e) =>
+        {
+            if (e.Key == VirtualKey.Enter && button.IsEnabled)
+            {
+                e.Handled = true;
+                await Send();
+            }
+        };
+        button.Click += async (_, _) => await Send();
+        panel.Children.Add(field);
+        panel.Children.Add(button);
+        return panel;
+
+        Task Send() => perform(new SettingsDetailActionChange(
+            new SettingsChangeRequestNameProject(field.Text.Trim(), project.Existing), project.Existing is not null));
     }
 
     private static void AddUserPath(string directory)

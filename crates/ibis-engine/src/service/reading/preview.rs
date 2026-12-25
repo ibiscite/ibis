@@ -25,7 +25,6 @@ impl Engine {
             let cancel = cancel.clone();
             Arc::new(move || cancel.is_cancelled())
         };
-        let mut saved_hash = None;
         let library_revision = self.reader_revision()?;
         let (path, expected, mut source) = match target {
             PreviewTarget::File(path) => {
@@ -89,7 +88,6 @@ impl Engine {
                     });
                 };
                 let (path, stamp) = found.file.map_err(PreviewError::File)?;
-                saved_hash = found.saved;
                 source.path.clone_from(&path);
                 source.identity = found.id.clone();
                 source.selected = Some(found.id);
@@ -104,9 +102,6 @@ impl Engine {
         }
         source.stamp = Some(stamp);
         let revision = Fingerprint::of_bytes(&bytes);
-        if saved_hash.is_some_and(|hash| hash != revision) {
-            return Err(PreviewError::Stale);
-        }
         cancel.check()?;
         Ok((source, revision, bytes))
     }
@@ -131,7 +126,7 @@ impl Engine {
         let state = self.state()?;
         let snapshot = state.index.snapshot();
         let parent = snapshot
-            .resolve_record(item)
+            .get(item)
             .ok_or(EngineError::because(ErrorCode::NotFound, ErrorReason::ReferenceGone))?;
         let record = parent.object.as_record().ok_or_else(|| error(ErrorCode::NotFound))?;
         let kept = |attachments| PreviewSource {
@@ -142,9 +137,6 @@ impl Engine {
             attachments,
             ..reference_source(parent, record, &[], revision.clone())
         };
-        if snapshot.listed(&record.id).is_none() {
-            return Ok(kept(open.attachments.clone()));
-        }
         let files = match self.located(
             &state,
             parent,
@@ -198,17 +190,7 @@ impl Engine {
                 continue;
             }
             cancel.check()?;
-            let saved = if matches!(owner, Owner::Snapshot)
-                && let Some(settings) = &self.online_settings
-            {
-                crate::library::store::LocalLibrary::saved_pdf(settings, item, Some(&listed), cancel)?
-            } else {
-                None
-            };
-            let location = match &saved {
-                Some((path, _)) => Ok(Some(path.clone())),
-                None => locate(&listed),
-            };
+            let location = locate(&listed);
             // A .bib names its files by position, so an open window's own
             // names for them stay right only when they come from the file.
             let id = match (&owner, &location) {
@@ -258,19 +240,17 @@ impl Engine {
                 id,
                 title: attachment_title(&listed.title),
                 file,
-                saved: saved.map(|(_, hash)| hash),
             });
         }
         Ok(found)
     }
 }
 
-/// One PDF of a reference. `saved` is what Ibis's own copy must hold.
+/// One PDF of a reference.
 struct Located {
     id: Fingerprint,
     title: Option<String>,
     file: Result<(std::path::PathBuf, ibis_sources::pdf::PdfStamp), TextAvailability>,
-    saved: Option<Fingerprint>,
 }
 
 pub(crate) fn pdf_changed() -> EngineError {

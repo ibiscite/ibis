@@ -11,6 +11,7 @@ mod references;
 mod review;
 
 pub(crate) use checked_documents::CheckedDocuments;
+pub(crate) use library::{Beside, record_form};
 use offers::{Change, Memory, Offers};
 pub(crate) use offers::{Rename, Target};
 
@@ -18,9 +19,8 @@ pub(crate) use references::clear_old_packs;
 
 use crate::catalogue::{self, Audience};
 use crate::events::Subscription;
-use crate::library::store::LocalLibrary;
 use crate::write::WriteProblem;
-use crate::{Cancellation, Engine, LibraryView, settings};
+use crate::{Cancellation, Engine, settings};
 use ibis_core::contract::home::*;
 use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, Language, Problem};
 use ibis_os::sync::MutexExt;
@@ -31,17 +31,12 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
     let words = Words(request.language);
     use HomeSection::*;
     HomeModel {
-        sections: [
-            (Library, "home-my-library"),
-            (ThisDocument, "home-document"),
-            (Cited, "home-cited"),
-            (AddedByAi, "home-added-by-ai"),
-        ]
-        .map(|(section, id)| HomeSectionRow {
-            section,
-            title: words.get(id),
-        })
-        .into(),
+        sections: [(Library, "home-library"), (ThisDocument, "home-document")]
+            .map(|(section, id)| HomeSectionRow {
+                section,
+                title: words.get(id),
+            })
+            .into(),
         pack_defaults: HomePackOptions::default(),
         exports: document::exports(words, None),
         styles: settings::native::settings_catalogue(
@@ -102,13 +97,10 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
             paste_to_add: words.get("home-paste-to-add"),
             reference_input: words.get("home-reference-input"),
             add_reference: words.get("home-add-reference"),
-            history: words.get("home-history"),
-            history_all: words.get("home-history-all"),
-            history_since_opening: words.get("home-history-since-opening"),
             references_filename: words.get("home-references-filename"),
             cancel: words.get("home-cancel"),
             documents: words.get("home-documents"),
-            library: words.get("home-my-library"),
+            library: words.get("home-library"),
             needs_attention: words.get("home-needs-attention"),
             citations: words.get("home-citations"),
             bibliography: words.get("settings-project-bibliography"),
@@ -150,15 +142,11 @@ impl Session {
         let loaded = settings::load(&settings);
         let defaults = settings::Settings::default();
         let saved = loaded.cites().unwrap_or(&defaults);
-        let explicit = request.library_file.is_some();
         let source = library_source(request.library_file, saved)?;
         let work = Work::local(&settings, Words(request.language), engine);
         let profile = saved.device.zotero_profile.as_deref();
-        let view = LibraryView::app(explicit);
-        let read = work
-            .engine
-            .open_chosen(&settings, source.as_ref(), profile, view, &work.cancel);
-        self.show(work, source.as_ref(), read.unwrap_or_else(Some), explicit)
+        let read = work.engine.open_chosen(source.as_ref(), profile, &work.cancel);
+        self.show(work, source.as_ref(), read.err())
     }
 
     /// The overview of a library that is open in `engine`, or still `reading`.
@@ -173,7 +161,7 @@ impl Session {
     ) -> Result<HomeLibraryOverview, EngineError> {
         let unread = reading && engine.snapshot()?.objects().is_empty();
         let work = Work::local(settings, Words(language), engine);
-        let mut overview = self.show(work, Some(source), problem, false)?;
+        let mut overview = self.show(work, Some(source), problem)?;
         if unread {
             // The rows say how many are known. The source's own count follows.
             overview.references = None;
@@ -187,7 +175,6 @@ impl Session {
         work: Work,
         source: Option<&settings::LibrarySetting>,
         problem: Option<EngineError>,
-        explicit: bool,
     ) -> Result<HomeLibraryOverview, EngineError> {
         let mut overview = work.library_overview(source, problem);
         overview.actions = self
@@ -196,26 +183,19 @@ impl Session {
             .memory
             .overview(work.words, work.library_tools(&overview))?;
         self.browse.reading = false;
-        self.browse.connected.clear();
-        self.browse.zotero = None;
-        self.browse.listed.clear();
+        self.browse.libraries.clear();
         self.browse.problem = overview.problem.clone();
         self.browse.engine = Some(work.engine.clone());
-        if !explicit && source.is_some() && overview.problem.is_none() {
-            for info in work.engine.libraries()?.libraries {
-                if info.kind == ibis_core::contract::LibraryKind::Snapshot {
-                    continue;
-                }
-                if info.kind == ibis_core::contract::LibraryKind::Zotero {
-                    self.browse.zotero = Some(work.engine.clone());
-                }
-                let name = work
+        for info in work.engine.libraries()?.libraries {
+            let library = library::Connected {
+                name: work
                     .engine
                     .picker_library_name(&info.id)
-                    .unwrap_or_else(|| overview.name.clone());
-                self.browse.connected.insert(info.id.as_str().to_owned(), name);
-            }
-            self.browse.listed = work.engine.listed_attachments();
+                    .unwrap_or_else(|| overview.name.clone()),
+                kind: info.kind,
+                file: work.engine.file_path(&info.id)?,
+            };
+            self.browse.libraries.insert(info.id, library);
         }
         Ok(overview)
     }
@@ -263,14 +243,11 @@ fn writes(work: &HomeWork) -> bool {
         | FinishDocument { .. }
         | ExportReferences { .. }
         | Upload { .. }
-        | Offered { .. }
-        | StartReferences { .. } => true,
+        | Offered { .. } => true,
         ChooseDocument { .. }
         | OpenDocument { .. }
         | CheckDocument { .. }
         | CheckDocumentLocal { .. }
-        | Cited {}
-        | CitedSinceOpening {}
         | CopyCitation { .. }
         | ReviewBibliography { .. }
         | OpenReference { .. }
@@ -372,7 +349,6 @@ impl Session {
         request: HomeStartRequest,
         engine: impl FnOnce() -> Result<Engine, EngineError>,
         settings: PathBuf,
-        opening: Option<Vec<crate::recents::RecentGroup>>,
         changes: Arc<Subscription>,
     ) -> Result<HomeJobState, EngineError> {
         // A new document can supersede a read, never an in-flight write.
@@ -441,6 +417,7 @@ impl Session {
         let engine = engine()?.with_online_settings(settings.clone());
         let work = Work {
             intake: self.intake.clone(),
+            last: self.browse.last.clone(),
             revision: id,
             offers: offers::revision()?,
             targets: Default::default(),
@@ -453,7 +430,6 @@ impl Session {
                 engine
             },
             settings,
-            opening,
             words,
             cancel: job.cancel.clone(),
             progress: Progress {
@@ -469,7 +445,7 @@ impl Session {
         let checked_documents = self.checked_documents.clone();
         std::thread::Builder::new()
             .name("ibis-home-job".into())
-            .spawn(move || {
+            .spawn(crate::catalogue::carried(move || {
                 let mut checked_path = None;
                 let mut offers = None;
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -510,7 +486,7 @@ impl Session {
                         checked_documents.observe(path, &report.citations);
                     }
                 });
-            })
+            }))
             .map_err(|_| EngineError::new(ErrorCode::ResourceLimit))?;
         self.next = id;
         if clears_document {
@@ -553,6 +529,7 @@ type Manuscript = (String, Fingerprint, Vec<std::ops::Range<usize>>);
 
 struct Work {
     intake: library::intake::Pending,
+    last: library::Last,
     checked_path: std::cell::Cell<Option<String>>,
     // All rename previews use the same bytes. Only the fingerprint survives the job.
     manuscript: std::cell::OnceCell<Option<Manuscript>>,
@@ -562,7 +539,6 @@ struct Work {
     targets: std::cell::RefCell<Vec<Target>>,
     engine: Engine,
     settings: PathBuf,
-    opening: Option<Vec<crate::recents::RecentGroup>>,
     words: Words,
     cancel: Cancellation,
     progress: Progress,
@@ -572,6 +548,7 @@ impl Work {
     fn local(settings: &Path, words: Words, engine: Engine) -> Self {
         Self {
             intake: Default::default(),
+            last: Default::default(),
             revision: 0,
             offers: 0,
             targets: Default::default(),
@@ -579,7 +556,6 @@ impl Work {
             manuscript: Default::default(),
             engine: engine.with_online_settings(settings.to_owned()),
             settings: settings.to_owned(),
-            opening: None,
             words,
             cancel: Cancellation::default(),
             progress: Progress::default(),
@@ -639,22 +615,6 @@ impl Work {
         Ok(result)
     }
 
-    /// Whether the work names references, all of Ibis's own library.
-    fn all_own(&self, work: &HomeWork) -> bool {
-        use HomeWork::*;
-        let items = match work {
-            CopyCitation { items, .. } | ReviewBibliography { items, .. } | ExportReferences { items, .. } => items,
-            Share {
-                source: HomePackSource::Draft { items } | HomePackSource::Selection { items },
-                ..
-            } => items,
-            OpenReference { item } => std::slice::from_ref(item),
-            _ => return false,
-        };
-        let own = settings::library_root(&self.settings).and_then(|root| LocalLibrary::own_id(&root));
-        matches!(own, Ok(Some(own)) if !items.is_empty() && items.iter().all(|item| item.library == own))
-    }
-
     fn execute(
         &self,
         request: HomeStartRequest,
@@ -663,39 +623,19 @@ impl Work {
     ) -> Result<HomeResult, String> {
         use HomeWork::*;
         let loaded = settings::load(&self.settings);
-        if matches!(request.work, Cited {} | CitedSinceOpening {})
-            && !loaded.cites().is_ok_and(|saved| saved.portable.recent_citations())
-        {
-            return Ok(self.history_off());
-        }
         let defaults = settings::Settings::default();
         let saved = loaded.cites().unwrap_or(&defaults);
         let work = request.work;
-        if let LibraryChange { change } = work {
-            return self.change_library(change).map_err(|error| self.words.error(error));
-        }
-        // References of Ibis's own library are read there, whatever file is open beside it.
-        let file = (request.library_file).filter(|_| !self.all_own(&work));
-        let explicit = file.is_some();
-        let source = library_source(file, saved).map_err(|error| self.words.error(error))?;
-        if !matches!(work, ChooseDocument { .. } | StartReferences { .. })
-            && !matches!(target, Some(Target::Archive { .. }))
-        {
+        let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;
+        if !matches!(work, ChooseDocument { .. }) && !matches!(target, Some(Target::Archive { .. })) {
             self.phase("home-loading-library")?;
-            let explicit = explicit || matches!(target, Some(Target::ZoteroCollection { .. }));
             let profile = saved.device.zotero_profile.as_deref();
             self.engine
-                .open_chosen(
-                    &self.settings,
-                    source.as_ref(),
-                    profile,
-                    LibraryView::app(explicit),
-                    &self.cancel,
-                )
+                .open_chosen(source.as_ref(), profile, &self.cancel)
                 .map_err(|error| self.words.error(error))?;
         }
         match work {
-            LibraryChange { .. } => unreachable!("handled before loading sources"),
+            LibraryChange { change } => self.change_library(change),
             ChooseDocument { path } => Ok(HomeResult::Document {
                 document: self.document(path)?,
             }),
@@ -723,7 +663,6 @@ impl Work {
                 destination,
                 style,
             } => self.finish(path, destination, style, saved),
-            Cited {} | CitedSinceOpening {} => self.cited(),
             CopyCitation { items, app } => self.copy(items, app, saved),
             ReviewBibliography { items, style } => self.bibliography(items, style, saved),
             OpenReference { item } => self.open_reference(item),
@@ -735,7 +674,6 @@ impl Work {
             } => self.export_references(items, format, destination, style, saved),
             Share { source, options } => self.share(source, options, saved),
             AcknowledgePack { .. } | Upload { .. } => Err(self.words.get("home-upload-changed")),
-            StartReferences { destination } => self.start_references(destination),
             CheckLibrary {} => {
                 let result = self.check_library(match &source {
                     Some(settings::LibrarySetting::Bibtex(path)) => Some(path.as_path()),

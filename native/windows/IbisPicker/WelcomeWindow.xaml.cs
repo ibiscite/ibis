@@ -29,7 +29,6 @@ public sealed partial class WelcomeWindow : Window
     private sealed record Page(FrameworkElement Hero, StackPanel Beside, StackPanel Controls);
 
     private readonly Dictionary<OnboardingStepId, Page> pages = [];
-    private readonly Action openLibrary;
     private readonly Action enableShortcut;
     private readonly Action tryPractice;
     private readonly TextBlock libraryName = new() { TextWrapping = TextWrapping.Wrap };
@@ -51,13 +50,12 @@ public sealed partial class WelcomeWindow : Window
     internal SettingsRows Rows { get; }
     internal bool WaitingForShortcut => Words.Steps[index].Id == OnboardingStepId.Practice;
 
-    internal WelcomeWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, string?> chooseFile,
-        Action reloadLibrary, OpeningShortcutHost opening, Action enableShortcut, Action tryPractice, Action openLibrary)
+    internal WelcomeWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, SettingsLibrarySourceId> chooseFile,
+        Action reloadLibrary, OpeningShortcutHost opening, Action enableShortcut, Action tryPractice)
     {
         InitializeComponent();
         SettingsDeclaration.Mirror(this);
         WindowChrome.Extend(this, WindowTitleBar, Text(Words.Title));
-        this.openLibrary = openLibrary;
         this.enableShortcut = enableShortcut;
         this.tryPractice = tryPractice;
         libraryStatus = Quiet();
@@ -258,8 +256,8 @@ public sealed partial class WelcomeWindow : Window
     private void ShowSaved()
     {
         var library = Rows.Saved?.Libraries.FirstOrDefault();
-        libraryName.Text = library?.Name ?? Text(Words.LibraryName);
-        libraryStatus.Text = library?.Status ?? Text(Words.LibraryReady);
+        libraryName.Text = library?.Name ?? Text(Words.LibraryNone);
+        libraryStatus.Text = library?.Status ?? Text(Words.LibraryLater);
         if (Rows.Saved is not null)
         {
             // The pressed choice leaves the list, so say what is in use and move on.
@@ -301,20 +299,20 @@ public sealed partial class WelcomeWindow : Window
             DispatcherQueue.TryEnqueue(() => Next.Focus(FocusState.Programmatic));
     }
 
-    // Practice goes forward by practising, and an empty library by filling it.
+    // Practice goes forward by practising, and the end goes back when nothing is chosen.
     private bool Pending => WaitingForShortcut && landed is null;
     private bool Last => index == Words.Steps.Length - 1;
-    private bool FillsLibrary => Last && Rows.Saved?.FirstRun == true;
+    private bool Unchosen => Last && Rows.Saved is { Libraries.Length: 0 };
 
     private void ShowButtons()
     {
         var step = Words.Steps[index];
-        string? other = WaitingForShortcut && !Pending ? Words.TryAgain : FillsLibrary ? step.Next : step.Other;
+        string? other = WaitingForShortcut && !Pending ? Words.TryAgain : Unchosen ? step.Next : step.Other;
         Back.IsEnabled = index > 0;
         Alternative.Visibility = other is null ? Visibility.Collapsed : Visibility.Visible;
         if (other is not null)
             Alternative.Content = Text(other);
-        Next.Content = Text(Pending ? Words.TryOpen : FillsLibrary ? Words.FirstPaper : step.Next);
+        Next.Content = Text(Pending ? Words.TryOpen : Unchosen ? Words.Choose : step.Next);
     }
 
     private static Style Look(string key) => (Style)Application.Current.Resources[key];
@@ -411,7 +409,7 @@ public sealed partial class WelcomeWindow : Window
         if (WaitingForShortcut && !Pending)
             tryPractice();
         else if (Last)
-            Finish(toLibrary: !FillsLibrary);
+            Finish();
         else
             Show(index + 1);
     }
@@ -420,18 +418,18 @@ public sealed partial class WelcomeWindow : Window
     {
         if (Pending)
             tryPractice();
+        else if (Unchosen)
+            Show(Array.FindIndex(Words.Steps, step => step.Id == OnboardingStepId.Library));
         else if (Last)
-            Finish(toLibrary: FillsLibrary);
+            Finish();
         else
             Show(index + 1);
     }
 
-    private void Finish(bool toLibrary)
+    private void Finish()
     {
         index = 0;
         Close();
-        if (toLibrary)
-            openLibrary();
     }
 
     private void WelcomeKeyDown(object sender, KeyRoutedEventArgs args)

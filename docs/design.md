@@ -53,10 +53,13 @@ Every feature has one home, in four layers:
 
 1. **The picker surface**: the search box, results, the citation, Paste and Copy.
 2. **Context**: Commands (⌘K), a reference's actions, and suggestions that appear when they apply, such as Look Up for a pasted DOI, or a mark for a retraction or a dead link.
-3. **The Ibis window**: library work. Documents, Check Library and batch fixes through Review Changes, sharing, and the Added by AI review.
+3. **The Ibis window**: browsing and adding to the library in use. Documents, Check Library and batch fixes through Review Changes, sharing, and the Added by AI review.
 4. **Settings, the command line and MCP**: configuration and power use.
 
-A new person starts in My Library, with optional practice in Welcome.
+A new person chooses where their references are, or practises first. Ibis keeps
+no references of its own: does a feature help someone find, cite, check or save
+a reference in the place that already holds it? If it only looks after a
+collection inside Ibis, it belongs in a reference manager.
 
 ## The model
 

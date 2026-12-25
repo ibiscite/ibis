@@ -443,11 +443,6 @@
                 "type": "string"
               },
               {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
-                "type": "string"
-              },
-              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -470,6 +465,11 @@
               {
                 "const": "no-answer",
                 "description": "The Ibis app started but did not confirm the request in time.",
+                "type": "string"
+              },
+              {
+                "const": "not-taken",
+                "description": "The app never took the editable citation, and can't any more: nothing went in.",
                 "type": "string"
               },
               {
@@ -2357,11 +2357,6 @@
                 "type": "string"
               },
               {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
-                "type": "string"
-              },
-              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -2384,6 +2379,11 @@
               {
                 "const": "no-answer",
                 "description": "The Ibis app started but did not confirm the request in time.",
+                "type": "string"
+              },
+              {
+                "const": "not-taken",
+                "description": "The app never took the editable citation, and can't any more: nothing went in.",
                 "type": "string"
               },
               {
@@ -4264,11 +4264,6 @@
                 "type": "string"
               },
               {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
-                "type": "string"
-              },
-              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -4291,6 +4286,11 @@
               {
                 "const": "no-answer",
                 "description": "The Ibis app started but did not confirm the request in time.",
+                "type": "string"
+              },
+              {
+                "const": "not-taken",
+                "description": "The app never took the editable citation, and can't any more: nothing went in.",
                 "type": "string"
               },
               {
@@ -5660,11 +5660,6 @@
                 "type": "string"
               },
               {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
-                "type": "string"
-              },
-              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -5687,6 +5682,11 @@
               {
                 "const": "no-answer",
                 "description": "The Ibis app started but did not confirm the request in time.",
+                "type": "string"
+              },
+              {
+                "const": "not-taken",
+                "description": "The app never took the editable citation, and can't any more: nothing went in.",
                 "type": "string"
               },
               {
@@ -7622,11 +7622,6 @@
                 "type": "string"
               },
               {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
-                "type": "string"
-              },
-              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -7649,6 +7644,11 @@
               {
                 "const": "no-answer",
                 "description": "The Ibis app started but did not confirm the request in time.",
+                "type": "string"
+              },
+              {
+                "const": "not-taken",
+                "description": "The app never took the editable citation, and can't any more: nothing went in.",
                 "type": "string"
               },
               {
@@ -9982,259 +9982,6 @@
     },
     {
       "contract": 1,
-      "method": "dead-link-check",
-      "needs": "nothing",
-      "network": "opt-in",
-      "palette": [
-        "query",
-        "reference"
-      ],
-      "params": {
-        "$defs": {
-          "CheckScope": {
-            "oneOf": [
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "scope": {
-                    "const": "one",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "scope",
-                  "value"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "library": {
-                    "anyOf": [
-                      {
-                        "$ref": "#/$defs/LibraryId"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "scope": {
-                    "const": "library",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "scope"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "document": {
-                    "type": "string"
-                  },
-                  "scope": {
-                    "const": "manuscript",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "scope",
-                  "document"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "description": "A `.bib` or other library file, read without opening it.",
-                "properties": {
-                  "path": {
-                    "type": "string"
-                  },
-                  "scope": {
-                    "const": "bib",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "scope",
-                  "path"
-                ],
-                "type": "object"
-              }
-            ]
-          },
-          "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
-            "pattern": "^[A-Za-z0-9_-]{1,64}$",
-            "type": "string"
-          }
-        },
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "additionalProperties": false,
-        "properties": {
-          "target": {
-            "$ref": "#/$defs/CheckScope"
-          }
-        },
-        "required": [
-          "target"
-        ],
-        "title": "CheckOnlineRequest",
-        "type": "object"
-      },
-      "result": {
-        "$defs": {
-          "LinkCheck": {
-            "properties": {
-              "final_url": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "http_status": {
-                "format": "uint16",
-                "maximum": 65535,
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "snapshot_date": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "snapshot_url": {
-                "description": "For a dead link, Wayback's closest snapshot and the day it was\ncaptured, when Wayback is switched on and has one.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "status": {
-                "$ref": "#/$defs/LinkStatus"
-              },
-              "url": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "url",
-              "status"
-            ],
-            "type": "object"
-          },
-          "LinkStatus": {
-            "enum": [
-              "alive",
-              "redirected",
-              "dead",
-              "could-not-check",
-              "invalid-url"
-            ],
-            "type": "string"
-          }
-        },
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "properties": {
-          "checks": {
-            "items": {
-              "$ref": "#/$defs/LinkCheck"
-            },
-            "type": "array"
-          },
-          "unresolved_citations": {
-            "format": "uint",
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "checks",
-          "unresolved_citations"
-        ],
-        "title": "LinkResult",
-        "type": "object"
-      }
-    },
-    {
-      "contract": 1,
-      "method": "archive-link",
-      "needs": "nothing",
-      "network": "opt-in",
-      "palette": [
-        "query",
-        "reference"
-      ],
-      "params": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "additionalProperties": false,
-        "properties": {
-          "save": {
-            "default": false,
-            "description": "Explicitly allow Wayback to take a public snapshot if none exists.",
-            "type": "boolean"
-          },
-          "url": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "url"
-        ],
-        "title": "ArchiveRequest",
-        "type": "object"
-      },
-      "result": {
-        "$defs": {
-          "ArchiveStatus": {
-            "enum": [
-              "existing",
-              "no-snapshot",
-              "saved",
-              "requested"
-            ],
-            "type": "string"
-          }
-        },
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "properties": {
-          "snapshot_date": {
-            "description": "The day Wayback captured the snapshot, as YYYY-MM-DD.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "snapshot_url": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "status": {
-            "$ref": "#/$defs/ArchiveStatus"
-          }
-        },
-        "required": [
-          "status"
-        ],
-        "title": "ArchiveResult",
-        "type": "object"
-      }
-    },
-    {
-      "contract": 1,
       "method": "open-access",
       "needs": "nothing",
       "network": "opt-in",
@@ -12134,11 +11881,6 @@
                 "type": "string"
               },
               {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
-                "type": "string"
-              },
-              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -12161,6 +11903,11 @@
               {
                 "const": "no-answer",
                 "description": "The Ibis app started but did not confirm the request in time.",
+                "type": "string"
+              },
+              {
+                "const": "not-taken",
+                "description": "The app never took the editable citation, and can't any more: nothing went in.",
                 "type": "string"
               },
               {
@@ -13657,11 +13404,6 @@
                 "type": "string"
               },
               {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
-                "type": "string"
-              },
-              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -13684,6 +13426,11 @@
               {
                 "const": "no-answer",
                 "description": "The Ibis app started but did not confirm the request in time.",
+                "type": "string"
+              },
+              {
+                "const": "not-taken",
+                "description": "The app never took the editable citation, and can't any more: nothing went in.",
                 "type": "string"
               },
               {
@@ -16697,11 +16444,6 @@
                 "type": "string"
               },
               {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
-                "type": "string"
-              },
-              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -16724,6 +16466,11 @@
               {
                 "const": "no-answer",
                 "description": "The Ibis app started but did not confirm the request in time.",
+                "type": "string"
+              },
+              {
+                "const": "not-taken",
+                "description": "The app never took the editable citation, and can't any more: nothing went in.",
                 "type": "string"
               },
               {
@@ -18292,11 +18039,6 @@
                 "type": "string"
               },
               {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
-                "type": "string"
-              },
-              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -18319,6 +18061,11 @@
               {
                 "const": "no-answer",
                 "description": "The Ibis app started but did not confirm the request in time.",
+                "type": "string"
+              },
+              {
+                "const": "not-taken",
+                "description": "The app never took the editable citation, and can't any more: nothing went in.",
                 "type": "string"
               },
               {
@@ -21044,11 +20791,6 @@
                 "type": "string"
               },
               {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
-                "type": "string"
-              },
-              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -21071,6 +20813,11 @@
               {
                 "const": "no-answer",
                 "description": "The Ibis app started but did not confirm the request in time.",
+                "type": "string"
+              },
+              {
+                "const": "not-taken",
+                "description": "The app never took the editable citation, and can't any more: nothing went in.",
                 "type": "string"
               },
               {
@@ -22217,11 +21964,6 @@
                 "type": "string"
               },
               {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
-                "type": "string"
-              },
-              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -22244,6 +21986,11 @@
               {
                 "const": "no-answer",
                 "description": "The Ibis app started but did not confirm the request in time.",
+                "type": "string"
+              },
+              {
+                "const": "not-taken",
+                "description": "The app never took the editable citation, and can't any more: nothing went in.",
                 "type": "string"
               },
               {
@@ -23350,11 +23097,6 @@
                 "type": "string"
               },
               {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
-                "type": "string"
-              },
-              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -23377,6 +23119,11 @@
               {
                 "const": "no-answer",
                 "description": "The Ibis app started but did not confirm the request in time.",
+                "type": "string"
+              },
+              {
+                "const": "not-taken",
+                "description": "The app never took the editable citation, and can't any more: nothing went in.",
                 "type": "string"
               },
               {
@@ -24445,11 +24192,6 @@
                 "type": "string"
               },
               {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
-                "type": "string"
-              },
-              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -24472,6 +24214,11 @@
               {
                 "const": "no-answer",
                 "description": "The Ibis app started but did not confirm the request in time.",
+                "type": "string"
+              },
+              {
+                "const": "not-taken",
+                "description": "The app never took the editable citation, and can't any more: nothing went in.",
                 "type": "string"
               },
               {
@@ -25807,11 +25554,6 @@
                 "type": "string"
               },
               {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
-                "type": "string"
-              },
-              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -25834,6 +25576,11 @@
               {
                 "const": "no-answer",
                 "description": "The Ibis app started but did not confirm the request in time.",
+                "type": "string"
+              },
+              {
+                "const": "not-taken",
+                "description": "The app never took the editable citation, and can't any more: nothing went in.",
                 "type": "string"
               },
               {
@@ -26939,11 +26686,6 @@
                 "type": "string"
               },
               {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
-                "type": "string"
-              },
-              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -26966,6 +26708,11 @@
               {
                 "const": "no-answer",
                 "description": "The Ibis app started but did not confirm the request in time.",
+                "type": "string"
+              },
+              {
+                "const": "not-taken",
+                "description": "The app never took the editable citation, and can't any more: nothing went in.",
                 "type": "string"
               },
               {
@@ -28064,11 +27811,6 @@
                 "type": "string"
               },
               {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
-                "type": "string"
-              },
-              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -28091,6 +27833,11 @@
               {
                 "const": "no-answer",
                 "description": "The Ibis app started but did not confirm the request in time.",
+                "type": "string"
+              },
+              {
+                "const": "not-taken",
+                "description": "The app never took the editable citation, and can't any more: nothing went in.",
                 "type": "string"
               },
               {
@@ -29255,11 +29002,6 @@
                 "type": "string"
               },
               {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
-                "type": "string"
-              },
-              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -29282,6 +29024,11 @@
               {
                 "const": "no-answer",
                 "description": "The Ibis app started but did not confirm the request in time.",
+                "type": "string"
+              },
+              {
+                "const": "not-taken",
+                "description": "The app never took the editable citation, and can't any more: nothing went in.",
                 "type": "string"
               },
               {
@@ -30524,11 +30271,6 @@
                 "type": "string"
               },
               {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
-                "type": "string"
-              },
-              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -30551,6 +30293,11 @@
               {
                 "const": "no-answer",
                 "description": "The Ibis app started but did not confirm the request in time.",
+                "type": "string"
+              },
+              {
+                "const": "not-taken",
+                "description": "The app never took the editable citation, and can't any more: nothing went in.",
                 "type": "string"
               },
               {
@@ -31822,6 +31569,10 @@
                 "description": "Stable Zotero field URI, shared by all citations of this record.",
                 "type": "string"
               },
+              "in_zotero": {
+                "description": "Zotero never gives this identity to another work. A file's citation key can move.",
+                "type": "boolean"
+              },
               "item_data": {
                 "description": "Share-safe CSL-JSON captured from the preview’s immutable snapshot.",
                 "type": "string"
@@ -32303,6 +32054,23 @@
                   },
                   "reason": {
                     "const": "reference",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason",
+                  "detail"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "This field cites another work than the reference to cite now, which has\ngot its citation key since. Writing one would change the other.",
+                "properties": {
+                  "detail": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "const": "another-work",
                     "type": "string"
                   }
                 },
@@ -36664,11 +36432,6 @@
                 "type": "string"
               },
               {
-                "const": "highlight-changed",
-                "description": "The highlight's note was changed in another window or app since it was shown.",
-                "type": "string"
-              },
-              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -36691,6 +36454,11 @@
               {
                 "const": "no-answer",
                 "description": "The Ibis app started but did not confirm the request in time.",
+                "type": "string"
+              },
+              {
+                "const": "not-taken",
+                "description": "The app never took the editable citation, and can't any more: nothing went in.",
                 "type": "string"
               },
               {
@@ -37265,6 +37033,23 @@
                   },
                   "reason": {
                     "const": "reference",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason",
+                  "detail"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "This field cites another work than the reference to cite now, which has\ngot its citation key since. Writing one would change the other.",
+                "properties": {
+                  "detail": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "const": "another-work",
                     "type": "string"
                   }
                 },

@@ -17,6 +17,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         case library(TrayLibraryCommand, TrayLibrary)
         case copyRecent(RecentAction)
         case undoProjectAppend(ProjectAppendUndo)
+        case decideProject(ProjectDecideRequest)
         case allowPaste
         case pausePaste(Bool)
         case pauseAi(Bool)
@@ -99,6 +100,10 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         update()
     }
     var projectAppend: ProjectAppendUndo? {
+        didSet { update() }
+    }
+    /// Cited references that are not in their project's bibliography.
+    var projectReferences: [ProjectOpenReference] = [] {
         didSet { update() }
     }
     private let language: Language
@@ -284,6 +289,17 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
             add(word(.reviewAdditions), action: .reviewAiAdditions)
         case .undoProjectAppend:
             if let projectAppend { add(projectAppend.title, action: .undoProjectAppend(projectAppend)) }
+        case .openProjectReferences:
+            for open in projectReferences {
+                let choices = NSMenu()
+                summary(open.text, to: choices)
+                for choice in open.actions {
+                    add(choice.label, action: .decideProject(.init(decision: choice.decision, id: open.id)), to: choices)
+                }
+                let item = NSMenuItem(title: open.title, action: nil, keyEquivalent: "")
+                item.submenu = choices
+                menu.addItem(item)
+            }
         case .pasteAccess:
             guard let paste = state.paste else { return }
             if !state.pasteGranted, let label = paste.allow { add(label, action: .allowPaste) }
@@ -329,10 +345,10 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         PickerWords.text(key, value, in: language)
     }
 
-    private func summary(_ title: String) {
+    private func summary(_ title: String, to target: NSMenu? = nil) {
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         item.isEnabled = false
-        menu.addItem(item)
+        (target ?? menu).addItem(item)
     }
 
     @discardableResult

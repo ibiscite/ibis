@@ -32,10 +32,22 @@ pub(super) fn status(directory: &Path) -> Status {
     }
 }
 
+/// Word has one Ibis add-in and one certificate for each person, whichever
+/// profile Ibis runs with, so a test build leaves them alone.
+fn may_change_word() -> Result<(), Failure> {
+    if ibis_os::own::may_touch() {
+        return Ok(());
+    }
+    Err(unavailable(
+        "This is a test build of Ibis, so it leaves your Word setup alone. Set IBIS_OWN_LIBRARY=1 to change it.",
+    ))
+}
+
 /// Makes what is missing, trusts the certificate when this account does not
 /// yet, and installs the add-in. A repeat changes nothing that already works;
 /// an ending certificate is replaced, and its trust with it.
 pub(super) fn setup(directory: &Path) -> Result<Status, Failure> {
+    may_change_word()?;
     // A missing certificate file means any "Ibis Word" certificate left in the
     // keychain belongs to an earlier setup; clear it before trusting a new one.
     let cert = directory.join(CERT);
@@ -68,6 +80,7 @@ pub(super) fn add_in_copies(directory: &Path) -> Option<(PathBuf, Vec<PathBuf>)>
 
 /// Removes the add-in, the certificate's trust and the files setup made.
 pub(super) fn remove(directory: &Path) -> Result<Status, Failure> {
+    may_change_word()?;
     // Trust and files come first: macOS may keep Ibis out of Word's folder,
     // and that must not leave a trusted certificate behind.
     untrust(directory);
@@ -401,6 +414,15 @@ fn remove_add_in() -> Result<(), Failure> {
         Ok(())
     } else {
         Err(unavailable("Ibis could not remove itself from Word's add-ins."))
+    }
+}
+
+#[cfg(test)]
+mod own_word {
+    // Asked without setting anything up: a broken guard must not reach this computer's Word.
+    #[test]
+    fn a_test_build_leaves_word_alone() {
+        assert!(super::may_change_word().is_err());
     }
 }
 

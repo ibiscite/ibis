@@ -10,6 +10,8 @@ final class PeekPanel: NSPanel, NSWindowDelegate {
     private var engineReaderObservation: AnyCancellable?
     private var engineRequest: PickerPeekRequest?
     private var engineDelay: Task<Void, Never>?
+    /// Room to read a page beside the picker without covering the document behind it.
+    private static let pageHeight: CGFloat = 720
     var hasReader: Bool { engineReader?.isReady == true }
     var loadingPreview: Bool { engineDelay != nil || (engineReader != nil && !hasReader && engineReader?.error == nil) }
     private(set) var reviewAnchors: [PickerStore.Anchor: CGRect] = [:]
@@ -117,7 +119,7 @@ final class PeekPanel: NSPanel, NSWindowDelegate {
                 next.window = self
                 next.asksInWindow = { [weak self] in self?.openReader(asksPage: true) }
                 self.engineReader = next
-                self.engineReaderObservation = next.$document.combineLatest(next.$error).dropFirst().sink { [weak self] _, _ in
+                self.engineReaderObservation = next.$document.combineLatest(next.$error, next.$pageInfo).dropFirst().sink { [weak self] _, _, _ in
                     DispatchQueue.main.async { [weak self] in self?.previewChanged?() }
                 }
                 next.open(compact: true)
@@ -131,21 +133,17 @@ final class PeekPanel: NSPanel, NSWindowDelegate {
             reader.isReady || (reader.error != nil && reader.openFailure?.noPdf != true) ? reader : nil
         }
         let width = min(scale.popoverWidth + (visibleReader != nil ? 8 * scale.columnGap : 0), area.width)
-        // Metadata grows with content. Compact Preview has a fixed height within the display.
-        let height: CGFloat
-        if visibleReader == nil {
-            // Measured once per content: the picker's every change calls here, most of them leave Peek as it was.
-            let key = Measured(row: row, rendered: rendered, textSize: textSize, width: width)
-            let fitting = measured?.key == key ? measured!.height
-                : NSHostingView(rootView: PeekView(row: row, rendered: rendered, textSize: textSize, width: width,
-                                                  height: nil, engineReader: nil, openPreview: {},
-                                                  copy: { _ in }, record: { _ in }))
-                    .fittingSize.height.rounded(.up)
-            measured = (key, fitting)
-            height = min(fitting, area.height)
-        } else {
-            height = min(area.height, 510)
-        }
+        // Measured once per content: the picker's every change calls here, most of them leave Peek as it was.
+        let key = Measured(row: row, rendered: rendered, textSize: textSize, width: width)
+        let details = measured?.key == key ? measured!.height
+            : NSHostingView(rootView: PeekView(row: row, rendered: rendered, textSize: textSize, width: width,
+                                              height: nil, engineReader: nil, openPreview: {},
+                                              copy: { _ in }, record: { _ in }))
+                .fittingSize.height.rounded(.up)
+        measured = (key, details)
+        // The details stay where they were when the PDF arrives, and Peek grows down with its page.
+        let height = visibleReader == nil ? min(details, area.height)
+            : min(details + PeekEngineView.height(of: visibleReader!, width: width), Self.pageHeight, area.height)
         let current = host.rootView
         if row != current?.row || rendered != current?.rendered || textSize != current?.textSize
             || width != current?.width || height != current?.height || visibleReader !== current?.engineReader {
@@ -198,7 +196,7 @@ private struct PeekView: View {
 
     var body: some View {
         if let engineReader {
-            PeekEngineView(reader: engineReader, metadata: AnyView(metadata), openPreview: openPreview)
+            PeekEngineView(reader: engineReader, metadata: AnyView(metadata), width: width, openPreview: openPreview)
                 .frame(width: width, height: height)
         } else if let height {
             // Scrolls only when the entry is taller than the display.
@@ -316,79 +314,122 @@ private struct PeekView: View {
     }
 }
 
+/// The details, then the page as wide as Peek, in one scroll; what can be done with the page stays below.
 private struct PeekEngineView: View {
     @ObservedObject var reader: PreviewReader
     let metadata: AnyView
+    let width: CGFloat
     let openPreview: () -> Void
     @Environment(\.displayScale) private var displayScale
     @State private var tile: CGImage?
     @State private var drawFailed = false
 
+    private static let controls: CGFloat = 52
+    private static let found = "found"
+
+    /// What the page and its controls add below the details.
+    static func height(of reader: PreviewReader, width: CGFloat) -> CGFloat {
+        (reader.document == nil ? 120 : pageHeight(reader, width: width)) + controls
+    }
+
+    private static func pageHeight(_ reader: PreviewReader, width: CGFloat) -> CGFloat {
+        guard let size = reader.pageInfo[reader.current.page]?.canvas.size, size.width > 0 else { return width * 1.3 }
+        return (width * size.height / size.width).rounded(.up)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            ScrollView { metadata }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    metadata
+                    if let document = reader.document {
+                        page(document)
+                            .task(id: document.doc) {
+                                let height = Self.pageHeight(reader, width: width)
+                                do {
+                                    tile = try await reader.thumbnail(reader.current.page, in: document.doc,
+                                        backingScale: displayScale, edge: max(width, height), prefetch: false)
+                                } catch {
+                                    if !Task.isCancelled { drawFailed = true }
+                                }
+                                // A passage the search found is what Peek was opened for.
+                                if document.anchor.hit?.rects.isEmpty == false { proxy.scrollTo(Self.found, anchor: .center) }
+                            }
+                    } else if reader.error != nil {
+                        PreviewOpenFailureView(reader: reader, compact: true)
+                    }
+                }
                 .scrollBounceBehavior(.basedOnSize)
-                .frame(maxHeight: 140)
+            }
             if let document = reader.document {
-                Group {
-                    if let tile {
-                        markedTile(tile, document: document)
-                    } else if drawFailed {
-                        Text(reader.word("error-page")).foregroundStyle(.secondary)
-                    } else {
-                        ProgressView().controlSize(.small)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: 240)
-                .accessibilityHidden(tile != nil)
-                .task(id: document.doc) {
-                    do {
-                        tile = try await reader.thumbnail(reader.current.page, in: document.doc,
-                            backingScale: displayScale, edge: 240, prefetch: false)
-                    } catch {
-                        if !Task.isCancelled { drawFailed = true }
-                    }
-                }
-                VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
-                    Text(reader.pageInfo[reader.current.page]?.indicator ?? "").monospacedDigit().lineLimit(1)
-                    if let quote = document.anchor.quote, !quote.isEmpty {
-                        Text(quote).font(.callout).textSelection(.enabled)
-                    }
-                    HStack {
-                        if let label = document.peekOpenLabel { Button(label, action: openPreview) }
-                        Button(reader.word("cite-page"), action: reader.cite).disabled(!reader.canCite)
-                        Menu(PickerWords.text(.actionsTitle)) {
-                            if document.zotero { Button(reader.word("open-zotero")) { reader.act(.zotero) } }
-                            Button(reader.word("open-in")) { reader.act(.open) }
-                        }
-                    }
-                }
-                .padding(DesignTokens.gapRelated)
-            } else if reader.error != nil {
-                PreviewOpenFailureView(reader: reader, compact: true)
+                Divider()
+                controls(document)
             }
         }
     }
 
-    private func markedTile(_ tile: CGImage, document: PreviewDocumentInfo) -> some View {
-        let page = reader.pageInfo[reader.current.page]
-        let highlights = document.anchor.hit?.rects ?? []
-        return Image(decorative: tile, scale: min(2, displayScale)).resizable().scaledToFit()
+    /// As wide as Peek, less a scroll bar that always shows.
+    private func page(_ document: PreviewDocumentInfo) -> some View {
+        Color.white
+            .aspectRatio(width / Self.pageHeight(reader, width: width), contentMode: .fit)
             .overlay {
-                if let page {
-                    GeometryReader { geometry in
-                        let horizontal = geometry.size.width / page.canvas.size.width
-                        let vertical = geometry.size.height / page.canvas.size.height
-                        ForEach(Array(highlights.enumerated()), id: \.offset) { _, highlight in
-                            let rect = highlight.canvas
-                            Rectangle().fill(.yellow.opacity(0.35))
-                                .frame(width: rect.width * horizontal, height: rect.height * vertical)
-                                .position(x: rect.midX * horizontal, y: rect.midY * vertical)
-                        }
-                    }
-                    .allowsHitTesting(false)
+                if let tile {
+                    Image(decorative: tile, scale: min(2, displayScale)).resizable()
+                    marks(document)
+                } else if drawFailed {
+                    Text(reader.word("error-page")).foregroundStyle(.black.secondary)
+                } else {
+                    ProgressView().controlSize(.small).environment(\.colorScheme, .light)
                 }
             }
+            .accessibilityHidden(tile != nil)
+    }
+
+    /// What was marked in Zotero on this page, and the passage the search found.
+    private func marks(_ document: PreviewDocumentInfo) -> some View {
+        let found = document.anchor.hit?.rects.map(\.canvas) ?? []
+        return GeometryReader { place in
+            let size = reader.pageInfo[reader.current.page]?.canvas.size ?? place.size
+            let across = place.size.width / max(1, size.width), down = place.size.height / max(1, size.height)
+            ForEach(Array((reader.marks[Int(reader.current.page)] ?? []).enumerated()), id: \.offset) { _, mark in
+                bar(mark.rect, PreviewCanvasMark.color(mark.color) ?? .systemYellow, across, down)
+            }
+            ForEach(Array(found.enumerated()), id: \.offset) { _, rect in bar(rect, .systemYellow, across, down) }
+            if let first = found.first {
+                Color.clear.frame(width: 1, height: first.height * down).id(Self.found)
+                    .padding(.top, first.minY * down)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func bar(_ rect: CGRect, _ color: NSColor, _ across: CGFloat, _ down: CGFloat) -> some View {
+        Rectangle().fill(Color(nsColor: color).opacity(0.34))
+            .frame(width: rect.width * across, height: rect.height * down)
+            .offset(x: rect.minX * across, y: rect.minY * down)
+    }
+
+    private func controls(_ document: PreviewDocumentInfo) -> some View {
+        HStack(spacing: DesignTokens.gapRelated) {
+            Text(reader.pageInfo[reader.current.page]?.indicator ?? "")
+                .monospacedDigit().lineLimit(1).truncationMode(.tail)
+                .foregroundStyle(supportingInk)
+            Spacer(minLength: 0)
+            Menu {
+                if document.zotero { Button(reader.word("open-zotero")) { reader.act(.zotero) } }
+                Button(reader.word("open-in")) { reader.act(.open) }
+            } label: {
+                Image(systemName: "ellipsis.circle").accessibilityLabel(PickerWords.text(.actionsTitle))
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .help(PickerWords.text(.actionsTitle))
+            .fixedSize()
+            if let label = document.peekOpenLabel { Button(label, action: openPreview).fixedSize() }
+            Button(reader.word("cite-page"), action: reader.cite).disabled(!reader.canCite).fixedSize()
+        }
+        .padding(.horizontal, DesignTokens.gapGroup)
+        .frame(height: Self.controls)
     }
 }
 

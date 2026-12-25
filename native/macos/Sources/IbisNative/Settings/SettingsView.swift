@@ -13,7 +13,7 @@ struct SettingsRoot: View {
     @ObservedObject var model: SettingsModel
     let shortcuts: OpeningShortcuts
     let loginItem: LoginItem
-    let libraries: LibrarySources
+    @ObservedObject var libraries: LibrarySources
     let aiAdditions: AiAdditions?
     let reloadLibrary: () -> Void
     @FocusState private var searchFocus: Bool

@@ -358,6 +358,10 @@ fn remove_launchers(desktop: &Path, config: &Path, app: &Path) -> io::Result<()>
 
 /// Self-extracting setup: the executable carries the same files as the release ZIP.
 pub fn setup() -> Result<(), Problem> {
+    // It would put a test build where the person's own Ibis is.
+    if !ibis_os::paths::may_change_home() {
+        return Err(Problem::Invalid("test build"));
+    }
     let install = Installation::here().ok_or(Problem::Invalid("missing profile"))?;
     let fresh = !install.app.exists();
     install.replace(&env::current_exe()?, || {

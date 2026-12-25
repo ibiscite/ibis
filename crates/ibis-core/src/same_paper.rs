@@ -84,6 +84,16 @@ impl Description {
             || !self.title.starts_with(&other.title) && !other.title.starts_with(&self.title)
     }
 
+    /// Whether none of the people of one wrote the other, and the years differ
+    /// too. A preprint and its article share at least one author.
+    pub fn by_others_in_another_year(&self, other: &Self) -> bool {
+        let mut families = self.authors.iter().map(|name| &name.family);
+        differ(self.year.as_slice(), other.year.as_slice())
+            && !self.authors.is_empty()
+            && !other.authors.is_empty()
+            && !families.any(|family| other.authors.iter().any(|name| name.family == *family))
+    }
+
     /// Whether anything both of them say speaks against one paper. A book and
     /// its chapter, a preprint and its article, two translations or the notes
     /// of one issue can share a DOI.
@@ -322,6 +332,24 @@ mod tests {
             }
         }
         Description::of(&csl.as_object().unwrap().clone().into())
+    }
+
+    #[test]
+    fn other_people_in_another_year_wrote_another_paper() {
+        let paper = description(&json!({}));
+        let by = |family: &str, year: u32| json!({"author": [{"family": family}], "issued": {"date-parts": [[year]]}});
+        for (other, expected) in [
+            (by("Reed", 2019), true),
+            (by("Reed", 2024), false),
+            // A preprint, and a changed list of authors.
+            (by("Moller", 2023), false),
+            (json!({"author": null, "issued": {"date-parts": [[2019]]}}), false),
+            (json!({"author": [{"family": "Reed"}], "issued": null}), false),
+        ] {
+            let other = description(&other);
+            assert_eq!(paper.by_others_in_another_year(&other), expected);
+            assert_eq!(other.by_others_in_another_year(&paper), expected);
+        }
     }
 
     /// Each pair with whether it is sure to be one paper, and whether it

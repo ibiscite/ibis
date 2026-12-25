@@ -110,7 +110,7 @@ final class ContractFixtureTests: XCTestCase {
             }
         }
         let settings = try reply(SettingsChangeMethod.self, "settings-change.choose-file.json")
-        XCTAssertEqual(settings.libraries.first?.name, "invented.bib")
+        XCTAssertEqual(settings.libraries.first?.name, "invented")
         XCTAssertTrue(settings.libraries.first?.file?.hasSuffix("invented.bib") == true)
         XCTAssertFalse(settings.version.isEmpty)
         let opened = try reply(LibraryOpenMethod.self, "library-open.json")

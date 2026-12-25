@@ -74,11 +74,30 @@ macro_rules! languages {
 interface_languages!(languages);
 
 impl Language {
+    /// Whether people can have Ibis's interface in it.
+    pub const fn offered(self) -> bool {
+        matches!(self.review(), Review::Reviewed) || super::Resting::DraftLanguages.offered()
+    }
+
     /// The language Ibis speaks for these preferred tags, best first: the
     /// closest match by full tag and likely subtags, else English. POSIX names
     /// such as `ar_EG.UTF-8` are read as tags; `C` and `POSIX` are skipped.
     pub fn negotiate<'a>(preferred: impl IntoIterator<Item = &'a str>) -> Self {
-        let available: Vec<&str> = Self::ALL.iter().map(|language| language.tag()).collect();
+        Self::closest(preferred, Self::offered)
+    }
+
+    /// The language Ibis has words in for a document's own language: what it
+    /// writes there, such as a bibliography's heading, is not its interface.
+    pub fn of_document(locale: &str) -> Self {
+        Self::closest([locale], |_| true)
+    }
+
+    fn closest<'a>(preferred: impl IntoIterator<Item = &'a str>, among: fn(Self) -> bool) -> Self {
+        let available: Vec<&str> = Self::ALL
+            .into_iter()
+            .filter(|language| among(*language))
+            .map(Self::tag)
+            .collect();
         Self::negotiate_among(preferred, &available)
             .and_then(|tag| Self::from_tag(&tag))
             .unwrap_or_default()
@@ -121,21 +140,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_draft_language_is_not_offered() {
+        for tag in ["ar_EG.UTF-8", "zh-Hans-CN", "es", "ja-JP"] {
+            assert_eq!(Language::negotiate([tag]), Language::English, "{tag}");
+            assert_ne!(Language::of_document(tag), Language::English, "{tag}");
+        }
+    }
+
+    #[test]
     fn the_system_language_picks_the_first_one_ibis_speaks() {
-        assert_eq!(Language::negotiate(["fr-FR", "de-AT", "en-GB"]), Language::English);
-        assert_eq!(Language::negotiate(["fr", "C", ""]), Language::English);
-        assert_eq!(Language::negotiate(["fr-FR", "ar_EG.UTF-8"]), Language::Arabic);
-        assert_eq!(
-            Language::negotiate(["zh-Hans-CN-u-nu-latn", "ar"]),
-            Language::ChineseSimplified
-        );
-        assert_eq!(Language::negotiate(["ar-x-private", "en"]), Language::Arabic);
-        assert_eq!(
-            Language::negotiate(["zh-Hans-US", "en-US"]),
-            Language::ChineseSimplified
-        );
-        assert_eq!(Language::negotiate(["zh_CN.UTF-8"]), Language::ChineseSimplified);
-        assert_eq!(Language::negotiate(["zh-TW"]), Language::English);
+        let spoken = |tags: &[&str]| Language::closest(tags.iter().copied(), |_| true);
+        assert_eq!(spoken(&["fr-FR", "de-AT", "en-GB"]), Language::English);
+        assert_eq!(spoken(&["fr", "C", ""]), Language::English);
+        assert_eq!(spoken(&["fr-FR", "ar_EG.UTF-8"]), Language::Arabic);
+        assert_eq!(spoken(&["zh-Hans-CN-u-nu-latn", "ar"]), Language::ChineseSimplified);
+        assert_eq!(spoken(&["ar-x-private", "en"]), Language::Arabic);
+        assert_eq!(spoken(&["zh-Hans-US", "en-US"]), Language::ChineseSimplified);
+        assert_eq!(spoken(&["zh_CN.UTF-8"]), Language::ChineseSimplified);
+        assert_eq!(spoken(&["zh-TW"]), Language::English);
     }
 
     #[test]

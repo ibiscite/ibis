@@ -181,7 +181,7 @@ struct Metadata<'a> {
     pages: Option<&'a Value>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConfirmedWork {
     pub title: String,
     author: Option<String>,
@@ -191,7 +191,32 @@ pub struct ConfirmedWork {
 
 impl ConfirmedWork {
     pub(crate) fn read(record: &Record) -> Self {
-        let data = Metadata::read(|field| record.csl.get(field), record_doi(record));
+        Self::from(Metadata::read(|field| record.csl.get(field), record_doi(record)))
+    }
+
+    /// The work these fields describe, before any library holds it.
+    pub(crate) fn of(fields: &ibis_core::contract::Csl) -> Self {
+        Self::from(Metadata::read(
+            |field| fields.get(field),
+            ibis_core::identifier::csl_doi(fields),
+        ))
+    }
+
+    /// The work a row of the picker shows.
+    pub(crate) fn shown(row: &ibis_core::contract::picker::PickerRow) -> Self {
+        Self {
+            // A work without a title shows its key.
+            title: Some(&row.title)
+                .filter(|title| Some(*title) != row.citation_key.as_ref())
+                .cloned()
+                .unwrap_or_default(),
+            author: row.first_author.as_deref().map(normalize),
+            year: row.year.as_deref().and_then(|year| year.parse().ok()),
+            doi: None,
+        }
+    }
+
+    fn from(data: Metadata<'_>) -> Self {
         Self {
             title: data
                 .written_title
@@ -203,25 +228,89 @@ impl ConfirmedWork {
         }
     }
 
+    /// Whether the reference at this work's address is still the work, asked
+    /// before anything kept is taken up again. Zotero never gives an item's
+    /// address to another, but in a file a key can move to another entry.
+    pub(crate) fn still(&self, record: &Record) -> bool {
+        ibis_core::zotero::is_item_key(&record.id.key) || self.can_be(&Self::read(record))
+    }
+
+    /// Whether an entry that has this work's key can still be the work.
+    /// Someone may have corrected the title, the year or the DOI, but an entry
+    /// that agrees in none of them took the key.
+    pub(crate) fn can_be(&self, now: &Self) -> bool {
+        let known = self.doi.as_ref().zip(now.doi.as_ref());
+        if self.agrees(now) {
+            return true;
+        }
+        let (was, now_title) = (title_words(&self.title), title_words(&now.title));
+        let changed = self
+            .author
+            .as_ref()
+            .zip(now.author.as_ref())
+            .is_some_and(|(a, b)| a != b)
+            || self.year.zip(now.year).is_some_and(|(a, b)| a != b);
+        if was.is_empty() {
+            // Without a title, something else has to name the work.
+            let same =
+                self.author.is_some() && self.author == now.author || self.year.is_some() && self.year == now.year;
+            return known.is_none() && !changed && same;
+        }
+        if was == now_title {
+            return !changed;
+        }
+        // The same author can have two papers in one year, with alike keys.
+        let words = |title: &str| title.split_whitespace().map(str::to_owned).collect::<BTreeSet<_>>();
+        let (was, now_title) = (words(&was), words(&now_title));
+        let shared = was.intersection(&now_title).count();
+        if was.symmetric_difference(&now_title).any(|word| names_another(word)) {
+            return false;
+        }
+        known.is_none() && !changed && shared * 2 >= was.len().min(now_title.len()) && shared > 0
+    }
+
     pub(crate) fn matches(&self, record: &Record) -> bool {
-        let data = Metadata::read(|field| record.csl.get(field), record_doi(record));
-        if let Some((saved, current)) = self.doi.as_ref().zip(data.doi.as_ref()) {
+        self.agrees(&Self::read(record))
+    }
+
+    fn agrees(&self, now: &Self) -> bool {
+        if let Some((saved, current)) = self.doi.as_ref().zip(now.doi.as_ref()) {
             return saved == current;
         }
         let title = title_words(&self.title);
         let author_changed = self
             .author
             .as_ref()
-            .zip(data.author.as_ref())
+            .zip(now.author.as_ref())
             .is_some_and(|(a, b)| a != b);
-        let year_changed = self.year.zip(data.year).is_some_and(|(a, b)| a != b);
+        let year_changed = self.year.zip(now.year).is_some_and(|(a, b)| a != b);
         if title.is_empty() {
             // Nothing in the title to compare, so everything else has to be the same.
-            let now = Self::read(record);
             return (&self.title, &self.author, self.year) == (&now.title, &now.author, now.year);
         }
-        data.title.as_ref() == Some(&title) && !(author_changed && year_changed)
+        title_words(&now.title) == title && !(author_changed && year_changed)
     }
+}
+
+/// Whether a word that only one of two titles has makes them two works: a part's
+/// number, or what a notice about a work puts before that work's own title.
+fn names_another(word: &str) -> bool {
+    const NOTICES: [&str; 12] = [
+        "addendum",
+        "comment",
+        "commentary",
+        "correction",
+        "corrections",
+        "corrigenda",
+        "corrigendum",
+        "errata",
+        "erratum",
+        "reply",
+        "response",
+        "retraction",
+    ];
+    const PARTS: [&str; 9] = ["ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"];
+    word.chars().all(|c| c.is_numeric()) || NOTICES.contains(&word) || PARTS.contains(&word)
 }
 
 impl<'a> Metadata<'a> {
@@ -1447,6 +1536,40 @@ fn problem_labels(language: Language, problems: &[VerificationProblem]) -> Vec<S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_kept_work_is_told_from_another_with_its_key() {
+        let work = |title: &str, author: &str, year: u16, doi: &str| ConfirmedWork {
+            title: title.into(),
+            author: (!author.is_empty()).then(|| author.into()),
+            year: (year > 0).then_some(year),
+            doi: (!doi.is_empty()).then(|| doi.into()),
+        };
+        let tides = work("Coastal tides", "vale", 2020, "");
+        let corrected = [
+            work("Coastal tides and winds", "vale", 2020, ""),
+            work("Coastal tides", "vale", 2021, ""),
+            work("RETRACTED: Coastal tides", "vale", 2020, "10.5555/tides"),
+        ];
+        assert!(corrected[0].can_be(&tides) && tides.can_be(&corrected[0]) && tides.can_be(&corrected[2]));
+        for other in [
+            "Erratum: Coastal tides",
+            "Reply to Coastal tides",
+            "Coastal tides 2",
+            "Coastal tides II",
+            "Paper bridges",
+        ] {
+            assert!(!tides.can_be(&work(other, "vale", 2020, "")), "{other}");
+        }
+        assert!(!work("Coastal tides 1", "vale", 2020, "").can_be(&work("Coastal tides 2", "vale", 2020, "")));
+        // Without a title, an author or a year has to agree, and nothing may disagree.
+        let untitled = work("", "", 0, "");
+        assert!(untitled.can_be(&untitled));
+        assert!(!untitled.can_be(&tides));
+        assert!(work("", "vale", 0, "").can_be(&tides));
+        assert!(!work("", "fen", 2020, "").can_be(&tides));
+        assert!(!work("", "vale", 2020, "10.5555/reeds").can_be(&work("Coastal tides", "vale", 2020, "10.5555/tides")));
+    }
 
     #[test]
     fn reads_apa_author_lists_narrative_et_al_and_retracted_titles() {

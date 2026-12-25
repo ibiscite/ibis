@@ -47,6 +47,8 @@ public sealed partial class PickerWindow
             return;
         }
 
+        // The settings are read first, and the person can move on to another window meanwhile.
+        nint? pressedIn = fromShortcut ? MainWindow(GetForegroundWindow()) : null;
         summonPending = true;
         Enqueue(async client =>
         {
@@ -74,7 +76,7 @@ public sealed partial class PickerWindow
                     ShowWelcome(forceForeground);
                 }
                 else if (query is null)
-                    ShowSavedLibrary(forceForeground);
+                    ShowSavedLibrary(forceForeground, pressedIn);
                 else if (editorRequest is null && !composing && !formatOpen)
                 {
                     CancelScreenSearch();
@@ -92,11 +94,11 @@ public sealed partial class PickerWindow
             catch (PickerRequestException refusal)
             {
                 ShowSettingsReadProblem(refusal.Error.Text);
-                ShowSavedLibrary(forceForeground);
+                ShowSavedLibrary(forceForeground, pressedIn);
             }
             catch (Exception error) when (IsEngineError(error))
             {
-                ShowSavedLibrary(forceForeground);
+                ShowSavedLibrary(forceForeground, pressedIn);
                 throw;
             }
             finally
@@ -106,13 +108,13 @@ public sealed partial class PickerWindow
         });
     }
 
-    private void ShowSavedLibrary(bool fromShortcut)
+    private void ShowSavedLibrary(bool forceForeground, nint? pressedIn)
     {
         welcomeWindow?.Close();
         if (settingsWindow is { } settings)
-            BringForward(settings, fromShortcut);
+            BringForward(settings, forceForeground);
         else
-            ShowPopup(fromShortcut);
+            ShowPopup(forceForeground, pressedIn: pressedIn);
     }
 
     private static void BringForward(Window window, bool fromShortcut)
@@ -134,7 +136,7 @@ public sealed partial class PickerWindow
 
         offeredWelcome = true;
         var window = new WelcomeWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, OpeningHost,
-            EnableWelcomeShortcut, WelcomePractice, () => OpenIbisWindow());
+            EnableWelcomeShortcut, WelcomePractice);
         window.Rows.ZoteroWeb = () => ShowLibraryDetail(new SettingsDetailTargetZoteroWeb());
         welcomeWindow = window;
         ApplyAppearance(window);
@@ -567,8 +569,17 @@ public sealed partial class PickerWindow
             finally
             {
                 origin.Complete(request, problem);
+                if (request is SettingsChangeRequestChooseZotero or SettingsChangeRequestRestoreNightly)
+                    ShowLibraryUndo(origin, problem);
             }
         });
+    }
+
+    /// <summary>A library switched in Settings can be taken back there, as in the picker.</summary>
+    private void ShowLibraryUndo(SettingsRows origin, string? problem)
+    {
+        if (problem is null && ReferenceEquals(settingsWindow?.Rows, origin) && savedSettings?.ResetUndo is { } undo)
+            origin.ShowUndo(undo);
     }
 
     /// <summary>Registers the new opening shortcut beside the old one, then keeps whichever the engine saved.</summary>
@@ -644,7 +655,52 @@ public sealed partial class PickerWindow
         if (!CanChooseLibraryFile || savedSettings is not { LibraryExtensions.Length: > 0 } state)
             return;
 
-        QueueLibraryChoice(() => LibraryFilePicker.Pick(owner, state.LibraryExtensions, missing), origin);
+        QueueLibraryChoice(() => LibraryFilePicker.Pick(owner, state.LibraryExtensions, missing) is { } file
+            ? new SettingsChangeRequestChooseFile(file) : null, origin);
+    }
+
+    private void ChooseLibraryFile(Window owner, SettingsRows origin, SettingsLibrarySourceId source)
+    {
+        if (source == SettingsLibrarySourceId.NewFile)
+            StartLibraryFile(owner, origin);
+        else
+            ChooseLibraryFile(owner, origin);
+    }
+
+    /// <summary>A new, empty .bib where the person says. The engine writes it and chooses it.</summary>
+    private void StartLibraryFile(Window owner, SettingsRows? origin = null)
+    {
+        if (!CanChooseLibraryFile)
+            return;
+        Enqueue(async client =>
+        {
+            SettingsLibrarySources? offered;
+            try
+            {
+                offered = (libraryDiscovery ?? await client.SettingsReadAsync(new SettingsReadRequestDiscover(), closing.Token)).LibrarySources;
+            }
+            catch (PickerRequestException refusal)
+            {
+                TellLibraryProblem(owner, origin, refusal.Error.Text);
+                return;
+            }
+            if (offered?.Sources.FirstOrDefault(source => source.Id == SettingsLibrarySourceId.NewFile) is not { } start || !CanChooseLibraryFile)
+                return;
+            QueueLibraryChoice(() => LibraryFilePicker.SaveNew(owner, "bib", start.Label, offered.NewFile, "BibTeX") is { } file
+                ? new SettingsChangeRequestStartFile(file) : null, origin, owner);
+        });
+    }
+
+    private void TellLibraryProblem(Window owner, SettingsRows? origin, string problem)
+    {
+        if (origin is not null)
+            origin.ShowProblem(problem);
+        else if (ReferenceEquals(owner, ibisWindow))
+            ibisWindow?.ShowProblem(problem);
+        else if (AppWindow.IsVisible)
+            SetNoticeBar(problem, InfoBarSeverity.Warning);
+        else
+            notificationArea?.Notify(problem);
     }
 
     private bool CanChooseLibraryFile => !choosingLibraryFile && !opening && engine is not null &&
@@ -687,7 +743,8 @@ public sealed partial class PickerWindow
             switch (dropped)
             {
                 case DroppedFilesOpenLibrary library:
-                    QueueLibraryChoice(() => AppWindow.IsVisible && showing == drop ? library.Path : null);
+                    QueueLibraryChoice(() => AppWindow.IsVisible && showing == drop
+                        ? new SettingsChangeRequestChooseFile(library.Path) : null);
                     break;
                 case DroppedFilesLookUpPdf pdf:
                     LookUp(new PickerIntentLookupPdf(pdf.Path));
@@ -702,14 +759,17 @@ public sealed partial class PickerWindow
         });
     }
 
-    private void QueueLibraryChoice(Func<string?> selectFile, SettingsRows? origin = null)
+    private void QueueLibraryChoice(Func<SettingsChangeRequest?> choose, SettingsRows? origin = null, Window? owner = null)
     {
+        // Settings, Welcome and the Ibis window keep the person where they are.
+        bool picker = origin is null && !(owner is not null && ReferenceEquals(owner, ibisWindow));
         CancelScreenSearch();
         choosingLibraryFile = true;
         UpdateSettingsRows();
         Enqueue(async client =>
         {
             string? problem = null;
+            bool changed = false;
             try
             {
                 // Let the button invocation return before the shell starts its modal loop.
@@ -717,9 +777,14 @@ public sealed partial class PickerWindow
                 if (closing.IsCancellationRequested || origin?.IsClosed == true)
                     return;
 
-                string? file = selectFile();
-                if (file is not null && !closing.IsCancellationRequested && origin?.IsClosed != true)
-                    problem = await ApplySettingsChange(client, new SettingsChangeRequestChooseFile(file), showPicker: origin is null);
+                if (choose() is { } request && !closing.IsCancellationRequested && origin?.IsClosed != true)
+                {
+                    // What is typed from here on is a search in the chosen library.
+                    if (picker && !formatOpen)
+                        Search.Text = "";
+                    problem = await ApplySettingsChange(client, request, showPicker: picker);
+                    changed = true;
+                }
             }
             catch (Exception error) when (error is COMException or UnauthorizedAccessException)
             {
@@ -732,16 +797,18 @@ public sealed partial class PickerWindow
                 {
                     UpdateSettingsRows();
                     if (origin is not null)
+                    {
                         origin.FinishLibraryChoice(problem);
-                    else if (AppWindow.IsVisible)
+                        if (changed)
+                            ShowLibraryUndo(origin, problem);
+                    }
+                    else
                     {
                         if (problem is not null)
-                            SetNoticeBar(problem, InfoBarSeverity.Warning);
-                        if (active)
+                            TellLibraryProblem(owner ?? this, null, problem);
+                        if (AppWindow.IsVisible && active)
                             FocusPicker();
                     }
-                    else if (problem is not null)
-                        notificationArea?.Notify(problem);
                 }
             }
         });
@@ -763,10 +830,18 @@ public sealed partial class PickerWindow
             return null;
 
         if (showPicker && !AppWindow.IsVisible)
-            ShowPopup(forceForeground: true);
+        {
+            ShowPopup(forceForeground: true, openLibrary: false);
+            // Only a summon searches what is selected in the app behind.
+            capture = capture is null ? null : capture with { Selection = null, Clue = null };
+            OpenForTarget();
+        }
         else
         {
-            BeginLibraryOpen();
+            if (showPicker && !formatOpen)
+                BeginLibrarySwitch(Search.Text);
+            else
+                BeginLibraryOpen();
             await OpenLibrary(client, reload: true, summoned: false);
         }
         return null;

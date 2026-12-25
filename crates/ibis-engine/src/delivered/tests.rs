@@ -1,4 +1,5 @@
 use super::*;
+use std::fs;
 
 fn id(seed: char) -> DeliveryId {
     DeliveryId::try_from(seed.to_string().repeat(32)).unwrap_or_else(|error| panic!("{error}"))
@@ -113,7 +114,7 @@ fn a_second_completion_cannot_rewrite_the_first_receipt() -> io::Result<()> {
 }
 
 #[test]
-fn uncertain_paste_preserves_only_the_owners_independent_project_undo() -> io::Result<()> {
+fn an_uncertain_paste_stays_spent_and_answers_only_its_owner() -> io::Result<()> {
     let directory = tempfile::tempdir()?;
     let store = deliveries_in(&directory);
     let delivery = id('c');
@@ -122,10 +123,8 @@ fn uncertain_paste_preserves_only_the_owners_independent_project_undo() -> io::R
         session: Some("invented-session".into()),
     };
     assert!(store.claim(&delivery, WriteTarget::Document, lookup.session.as_deref())?);
-    store.project(&delivery, Some("invented-undo".into()))?;
     let outcome = store.finish(&delivery, DeliveryEffect::PasteSent {})?;
     assert_eq!(outcome.status, WriteStatus::Unknown);
-    assert_eq!(outcome.undo.as_deref(), Some("invented-undo"));
     let restart = deliveries_in(&directory);
     assert_eq!(restart.lookup(&lookup)?, Some(outcome));
     lookup.session = None;

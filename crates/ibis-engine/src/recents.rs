@@ -447,7 +447,7 @@ fn disabled(settings: &std::path::Path) -> bool {
 pub fn clear_disabled(settings: &std::path::Path) -> io::Result<()> {
     if disabled(settings) {
         // The citation being built is kept under the same switch.
-        crate::picker::Drafts::beside(settings).save(&crate::picker::PickerDraft::default())?;
+        crate::picker::Drafts::beside(settings).clear()?;
         crate::picker::PdfPlaces::beside(settings).forget()?;
     }
     let path = settings.with_file_name("recents.json");
@@ -486,7 +486,7 @@ pub(crate) fn resolve_with_added<'a>(
 ) -> Vec<(&'a SnapshotObject, bool)> {
     let mut picked: Vec<_> = ids
         .iter()
-        .filter_map(|id| snapshot.listed(id))
+        .filter_map(|id| snapshot.get(id))
         .filter(|object| matches!(object.object, LibraryObject::Record(_)))
         .take(3)
         .map(|object| (object, true))

@@ -646,10 +646,6 @@
               "type": "string"
             },
             {
-              "const": "highlight-changed",
-              "type": "string"
-            },
-            {
               "const": "file-permission",
               "type": "string"
             },
@@ -667,6 +663,10 @@
             },
             {
               "const": "no-answer",
+              "type": "string"
+            },
+            {
+              "const": "not-taken",
               "type": "string"
             },
             {
@@ -2610,10 +2610,6 @@
               "type": "string"
             },
             {
-              "const": "highlight-changed",
-              "type": "string"
-            },
-            {
               "const": "file-permission",
               "type": "string"
             },
@@ -2631,6 +2627,10 @@
             },
             {
               "const": "no-answer",
+              "type": "string"
+            },
+            {
+              "const": "not-taken",
               "type": "string"
             },
             {
@@ -5067,300 +5067,6 @@
       "type": "object"
     },
     "title": "Check Crossref for updates"
-  },
-  {
-    "_meta": {
-      "anthropic/maxResultSizeChars": 262144
-    },
-    "annotations": {
-      "destructiveHint": false,
-      "idempotentHint": true,
-      "openWorldHint": true,
-      "readOnlyHint": true
-    },
-    "description": " Check links for availability and follow public web redirects.",
-    "inputSchema": {
-      "$defs": {
-        "CheckScope": {
-          "oneOf": [
-            {
-              "additionalProperties": false,
-              "properties": {
-                "scope": {
-                  "const": "one",
-                  "type": "string"
-                },
-                "value": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "scope",
-                "value"
-              ],
-              "type": "object"
-            },
-            {
-              "additionalProperties": false,
-              "properties": {
-                "library": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/$defs/LibraryId"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "scope": {
-                  "const": "library",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "scope"
-              ],
-              "type": "object"
-            },
-            {
-              "additionalProperties": false,
-              "properties": {
-                "document": {
-                  "type": "string"
-                },
-                "scope": {
-                  "const": "manuscript",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "scope",
-                "document"
-              ],
-              "type": "object"
-            },
-            {
-              "additionalProperties": false,
-              "description": "A `.bib` or other library file, read without opening it.",
-              "properties": {
-                "path": {
-                  "type": "string"
-                },
-                "scope": {
-                  "const": "bib",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "scope",
-                "path"
-              ],
-              "type": "object"
-            }
-          ]
-        },
-        "LibraryId": {
-          "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
-          "pattern": "^[A-Za-z0-9_-]{1,64}$",
-          "type": "string"
-        }
-      },
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "additionalProperties": false,
-      "properties": {
-        "target": {
-          "$ref": "#/$defs/CheckScope"
-        }
-      },
-      "required": [
-        "target"
-      ],
-      "title": "CheckOnlineRequest",
-      "type": "object"
-    },
-    "name": "dead_link_check",
-    "outputSchema": {
-      "$defs": {
-        "LinkCheck": {
-          "properties": {
-            "final_url": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "http_status": {
-              "format": "uint16",
-              "maximum": 65535,
-              "minimum": 0,
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
-            "snapshot_date": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "snapshot_url": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "status": {
-              "$ref": "#/$defs/LinkStatus"
-            },
-            "url": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "url",
-            "status"
-          ],
-          "type": "object"
-        },
-        "LinkStatus": {
-          "enum": [
-            "alive",
-            "redirected",
-            "dead",
-            "could-not-check",
-            "invalid-url"
-          ],
-          "type": "string"
-        }
-      },
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "oneOf": [
-        {
-          "properties": {
-            "checks": {
-              "items": {
-                "$ref": "#/$defs/LinkCheck"
-              },
-              "type": "array"
-            },
-            "unresolved_citations": {
-              "format": "uint",
-              "minimum": 0,
-              "type": "integer"
-            }
-          },
-          "required": [
-            "checks",
-            "unresolved_citations"
-          ],
-          "title": "LinkResult"
-        },
-        {
-          "properties": {
-            "error": {
-              "required": [
-                "code",
-                "message",
-                "recovery",
-                "focus"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "error"
-          ]
-        }
-      ],
-      "type": "object"
-    },
-    "title": "Check web links"
-  },
-  {
-    "_meta": {
-      "anthropic/maxResultSizeChars": 262144
-    },
-    "annotations": {
-      "destructiveHint": false,
-      "idempotentHint": true,
-      "openWorldHint": true,
-      "readOnlyHint": true
-    },
-    "description": "Find an existing Wayback snapshot for a public URL.",
-    "inputSchema": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "additionalProperties": false,
-      "properties": {
-        "url": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "url"
-      ],
-      "title": "ArchiveRequest",
-      "type": "object"
-    },
-    "name": "archive_link",
-    "outputSchema": {
-      "$defs": {
-        "ArchiveStatus": {
-          "enum": [
-            "existing",
-            "no-snapshot",
-            "saved",
-            "requested"
-          ],
-          "type": "string"
-        }
-      },
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "oneOf": [
-        {
-          "properties": {
-            "snapshot_date": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "snapshot_url": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "status": {
-              "$ref": "#/$defs/ArchiveStatus"
-            }
-          },
-          "required": [
-            "status"
-          ],
-          "title": "ArchiveResult"
-        },
-        {
-          "properties": {
-            "error": {
-              "required": [
-                "code",
-                "message",
-                "recovery",
-                "focus"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "error"
-          ]
-        }
-      ],
-      "type": "object"
-    },
-    "title": "Find a Wayback snapshot"
   },
   {
     "_meta": {

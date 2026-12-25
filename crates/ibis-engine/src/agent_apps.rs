@@ -223,6 +223,8 @@ pub struct Home {
     pub copilot_home: Option<PathBuf>,
     /// The `ibis` connections name; None blocks the apps that need a full path.
     pub ibis: Option<IbisCommand>,
+    /// The person's own home, which a test build leaves as it is.
+    pub off_limits: bool,
 }
 
 /// The `ibis` an app's connection starts.
@@ -269,6 +271,7 @@ impl Home {
             codex_home: absolute_env_path("CODEX_HOME"),
             copilot_home: absolute_env_path("COPILOT_HOME"),
             ibis: None,
+            off_limits: !ibis_os::paths::may_change_home(),
         };
         home.ibis = std::env::current_exe().ok().map(|path| home.installed_command(path));
         Some(home)
@@ -729,6 +732,12 @@ impl Change {
             shown: None,
             previous: None,
         }
+    }
+
+    fn off_limits() -> Self {
+        let reason =
+            "this is a test build of Ibis, so it leaves your AI apps alone; set IBIS_OWN_LIBRARY=1 to change them";
+        Self::failed(reason.to_owned().into(), false)
     }
 
     /// A client can echo private arguments to stderr. Report only the failed step.
@@ -1320,6 +1329,9 @@ impl AgentApp {
 
     /// Replacement is explicit; operations never prompt.
     pub fn connect(&self, home: &Home, write: bool, dry_run: bool, replace: bool) -> Change {
+        if write && home.off_limits {
+            return Change::off_limits();
+        }
         let client = self.client;
         let planned = &self.planned;
         let replacing = match planned {
@@ -1394,6 +1406,9 @@ impl AgentApp {
 
     /// Remove only the entry setup owns, after rechecking the plan.
     pub fn disconnect(&self, home: &Home, write: bool, dry_run: bool) -> Change {
+        if write && home.off_limits {
+            return Change::off_limits();
+        }
         let client = self.client;
         let planned = &self.planned;
         match planned {

@@ -5,13 +5,13 @@ mod cache;
 pub mod contract;
 mod jobs;
 mod links;
-pub(crate) mod marks;
 pub(crate) mod shell;
 
 use crate::{Cancellation, Engine, TextAvailability, request::ItemSelector};
 use ibis_core::contract::{EngineError, Fingerprint, ItemRef};
 use ibis_os::sync::MutexExt;
 use ibis_sources::pdf::render::{OPEN_TIME, Renderer, Reply, Request};
+use ibis_sources::zotero_local::{AnnotationPlace, ItemAnnotation};
 use std::{
     collections::HashMap,
     path::PathBuf,
@@ -156,14 +156,12 @@ pub enum PreviewWork {
         target: PreviewTarget,
         printed: Option<String>,
         quote: Option<String>,
-        library: Option<(
-            std::path::PathBuf,
-            Option<crate::settings::LibrarySetting>,
-            crate::LibraryView,
-        )>,
+        library: Option<crate::settings::LibrarySetting>,
         profile: Option<String>,
     },
     Link(Box<shell::link::Task>),
+    /// What was marked in this PDF where its reference is kept.
+    Highlights(Box<PreviewSource>),
     Contents,
     ReadPage(u32),
     /// The printed page numbers of a PDF with this many pages.
@@ -194,6 +192,7 @@ pub enum PreviewResult {
         binding: shell::link::Binding,
     },
     Link(Box<shell::link::Dialog>),
+    Highlights(Vec<(ItemAnnotation, Vec<contract::PreviewSelectionPage>)>),
     /// The citation, and the page it began on.
     Cited(Box<contract::PreviewReply>, shell::Made),
     Page(PageInfo),
@@ -339,6 +338,23 @@ fn page(renderer: &mut Renderer, n: u32, stopped: &dyn Fn() -> bool) -> Result<P
 }
 
 impl Document {
+    /// Where a mark is drawn in this PDF. A page it no longer has draws nothing.
+    fn places(&self, mark: &ItemAnnotation, stopped: &dyn Fn() -> bool) -> Vec<contract::PreviewSelectionPage> {
+        let drawn = |place: &AnnotationPlace| {
+            // One page at a time, so reading the PDF goes on between them.
+            let mut renderer = self.renderer.recover_lock();
+            let request = Request::Places(place.page, place.rects.clone());
+            match renderer.as_mut()?.call(request, stopped).ok()?.reply {
+                Reply::Places(rects) if !rects.is_empty() => Some(contract::PreviewSelectionPage {
+                    page: place.page,
+                    rects,
+                }),
+                _ => None,
+            }
+        };
+        mark.places.iter().filter_map(drawn).collect()
+    }
+
     fn labels(&self, engine: &Engine, pages: u32, stopped: &dyn Fn() -> bool) -> Vec<Option<String>> {
         engine
             .pdf_reader()
@@ -369,6 +385,15 @@ impl Document {
             })?;
             return Ok(result);
         }
+        if let PreviewWork::Highlights(source) = task {
+            let marked = engine.marked(&source, cancel)?;
+            let stopped = || cancel.is_cancelled() || Instant::now() >= deadline;
+            let found = marked.into_iter().map(|mark| {
+                let places = self.places(&mark, &stopped);
+                (mark, places)
+            });
+            return Ok(PreviewResult::Highlights(found.collect()));
+        }
         if let PreviewWork::Labels(pages) = task {
             let labels = self.labels(engine, pages, &|| cancel.is_cancelled() || Instant::now() >= deadline);
             cancel.check()?;
@@ -380,6 +405,7 @@ impl Document {
         let stopped = || cancel.is_cancelled() || Instant::now() >= deadline;
         let request = match task {
             PreviewWork::Link(_)
+            | PreviewWork::Highlights(_)
             | PreviewWork::Labels(_)
             | PreviewWork::Open(_)
             | PreviewWork::OpenConfigured { .. }

@@ -1,13 +1,12 @@
 use super::Work;
 use super::document::{absolute, export_output, export_text, report, style};
-use crate::library::store::LocalLibrary;
 use crate::picker::session::palette::Links;
 use crate::request::ShareRequest;
-use crate::{outputs, recents, settings};
+use crate::{outputs, settings};
 use ibis_core::contract::home::*;
 use ibis_core::contract::{
-    CitationForm, CitationItem, CitationRequest, CitationResult, EngineError, ErrorCode, ErrorReason, ItemOutcome,
-    ItemRef, LibraryObject, OutputSpec, Snapshot,
+    CitationForm, CitationItem, CitationRequest, CitationResult, ErrorCode, ItemOutcome, ItemRef, LibraryObject,
+    OutputSpec, Snapshot,
 };
 use ibis_core::destination::AppId;
 use ibis_os::atomic_file::AtomicFile;
@@ -50,79 +49,6 @@ pub(super) fn record_title(snapshot: &Snapshot, item: &ItemRef) -> Option<String
 }
 
 impl Work {
-    pub(super) fn history_off(&self) -> HomeResult {
-        HomeResult::Cited {
-            groups: Vec::new(),
-            scopes: Vec::new(),
-            message: self.words.get("home-history-off"),
-        }
-    }
-
-    pub(super) fn cited(&self) -> Result<HomeResult, String> {
-        self.phase("home-reading-history")?;
-        let enabled = || {
-            settings::load(&self.settings)
-                .cites()
-                .is_ok_and(|current| current.portable.recent_citations())
-        };
-        if !enabled() {
-            return Ok(self.history_off());
-        }
-        let history;
-        let groups = if let Some(opening) = &self.opening {
-            opening
-        } else {
-            history = recents::List::open(self.settings.with_file_name("recents.json"), true);
-            history.groups()
-        };
-        let snapshot = self.engine.snapshot().map_err(|error| self.words.error(error))?;
-        let grants = crate::grants::Grants::beside(&self.settings);
-        let groups: Vec<_> = groups
-            .iter()
-            .filter_map(|group| {
-                let references: Vec<_> = group
-                    .items
-                    .iter()
-                    .filter_map(|item| {
-                        Some(HomeReference {
-                            item: item.clone(),
-                            title: record_title(&snapshot, item)?,
-                        })
-                    })
-                    .collect();
-                if references.is_empty() {
-                    return None;
-                }
-                let app = AppId {
-                    system: crate::SYSTEM,
-                    id: group.app.clone(),
-                };
-                let app_name = grants.app_name(&app);
-                let title = group.document.as_ref().map_or_else(
-                    || app_name.clone(),
-                    |document| {
-                        self.words
-                            .with("home-cited-group", &[("document", &document.name), ("app", &app_name)])
-                    },
-                );
-                Some(HomeCitedGroup {
-                    app: Some(app.id),
-                    title,
-                    references,
-                })
-            })
-            .collect();
-        if enabled() {
-            Ok(HomeResult::Cited {
-                scopes: self.words.cited_scopes(&groups),
-                groups,
-                message: self.words.get("home-no-citations"),
-            })
-        } else {
-            Ok(self.history_off())
-        }
-    }
-
     pub(super) fn copy(
         &self,
         items: Vec<ItemRef>,
@@ -189,10 +115,6 @@ impl Work {
 
     pub(super) fn open_reference(&self, item: ItemRef) -> Result<HomeResult, String> {
         self.phase("home-opening")?;
-        let saved = LocalLibrary::saved_pdf(&self.settings, &item, None, &self.cancel);
-        if saved.map_err(|error| self.words.error(error))?.is_some() {
-            return Ok(HomeResult::Read { item });
-        }
         let uri = match Links::for_reference(&self.engine, Some(&item), None, &self.cancel).open {
             Some(uri) => Some(uri),
             None => self
@@ -374,40 +296,13 @@ impl Work {
         ))
     }
 
-    pub(super) fn start_references(&self, destination: String) -> Result<HomeResult, String> {
-        if !is_bibtex(&destination) {
-            return Err(self.words.get("home-reference-library"));
-        }
-        self.write_new(&destination, b"")?;
-        Ok(HomeResult::Library {
-            path: destination,
-            message: self.words.get("home-library-created"),
-        })
-    }
-
     pub(super) fn write_new(&self, destination: &str, bytes: &[u8]) -> Result<(), String> {
         self.phase("home-saving")?;
         let path = crate::service::destination_path(absolute(destination, self.words)?)
             .map_err(|error| self.words.error(error))?;
-        let file_error = |error: std::io::Error| {
-            self.words.error(EngineError::because(
-                ErrorCode::BadInput,
-                if error.kind() == std::io::ErrorKind::AlreadyExists {
-                    ErrorReason::DestinationExists
-                } else {
-                    ErrorReason::DestinationUnwritable
-                },
-            ))
-        };
+        let file_error = |error| self.words.error(crate::write::not_created(error));
         let staged = AtomicFile::new(&path, bytes).map_err(file_error)?;
         self.cancel.check().map_err(|error| self.words.error(error))?;
         staged.create().map_err(file_error)
     }
-}
-
-fn is_bibtex(path: &str) -> bool {
-    std::path::Path::new(path)
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("bib"))
 }

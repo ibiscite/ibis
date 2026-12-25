@@ -88,9 +88,9 @@ def open_home(binary, environment, app, picker, desktop):
     window = check.wait(lambda: next((found for found in check.output(
         "xdotool", "search", "--onlyvisible", "--pid", str(app.pid)).split() if found != picker), None),
         "the Ibis Home window did not open")
-    cited = check.say("home-cited")
+    documents = check.say("home-documents")
     frame = check.wait(lambda: next((node for node in check.walk(desktop)
-                                    if node.getRole() == pyatspi.ROLE_FRAME and check.named(node, cited)), None),
+                                    if node.getRole() == pyatspi.ROLE_FRAME and check.named(node, documents)), None),
                        "the Ibis Home sidebar was absent")
     return window, frame
 
@@ -314,46 +314,41 @@ def seed_cited(cli, environment, library, app="org.example.WritingDesk", name="W
                 engine.kill()
 
 
-def cited_preview(frame, author):
-    return next((text for node in check.walk(frame)
-                 if author in (text := check.plain(node.name)) and CITED_TITLE in text), None)
+def shown_list(frame):
+    """The button that names the list the Library shows, as "Show, All"."""
+    return next((check.plain(node.name) for node in check.walk(frame)
+                 if check.plain(node.name).startswith(f"{check.say('home-local-show')}, ")), None)
 
 
-def check_cited_actions(frame, binary, environment, library):
-    cli = binary.with_name("ibis")
-    check.click(frame, check.say("home-recopy"))
-    check.wait(lambda: check.named(frame, check.say("home-copied")), "Cited did not copy the citation")
+def show_list(frame, title):
+    """One of the Library's lists, whose entry in the menu has its count."""
+    check.wait(lambda: check.named(frame, f"{title} (1)"), f"the Library had no list {title}")
+    check.click(frame, shown_list(frame))
+    check.click(frame, f"{title} (1)", item=True)
+    check.wait(lambda: shown_list(frame).endswith(f", {title}"), f"the Library did not show {title}")
+    check.wait(lambda: check.named(frame, check.say_one("home-library-references")), f"{title} did not have one reference")
 
-    # The same reference now appears in another editor's history group.
-    seed_cited(cli, environment, library, app="org.example.Notepad", name="Invented Notepad")
-    check.output(cli, "settings", "set", "output", "ieee", env=environment)
-    refresh = check.say("home-refresh")
-    check.click(frame, refresh)
-    text = check.wait(lambda: cited_preview(frame, "S. Lindqvist"), "Cited did not refresh in IEEE style")
-    labels = [check.plain(node.name) for node in check.walk(frame)]
-    assert labels.count(CITED_TITLE) >= 2 and text.count(CITED_TITLE) == 1, "Cited did not deduplicate the preview"
 
+def check_cited_actions(window, frame, binary, environment, library, out, appearance):
+    row = next(node for node in check.walk(frame) if check.plain(node.name).startswith(f"{CITED_TITLE}\n"))
+    box = row.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+    check.output("xdotool", "mousemove", "--window", window, str(box.x + box.width // 2), str(box.y + box.height // 2),
+                 "click", "1")
+    check.key("Return")
+    check.click(frame, check.say("home-local-cite"))
+    check.wait(lambda: check.named(frame, check.say("home-copied")), "the Library did not copy the citation")
+    picture(window, out, appearance, "home-cited-details")
+
+    # The same reference is now cited in another editor too, and counts once.
+    seed_cited(binary.with_name("ibis"), environment, library, app="org.example.Notepad", name="Invented Notepad")
+    check.click(frame, check.say("home-refresh"))
+    show_list(frame, "Invented Notepad")
+    show_list(frame, check.say("home-cited"))
     (history,) = Path(environment["IBIS_CONFIG_DIR"]).rglob("recents.json")
-    daemon = check.daemon_pid(environment["XDG_RUNTIME_DIR"])
-    assert daemon is not None, "Cited did not connect to the fixture's engine"
-    # Hold a Cited job in flight while the profile's history changes.
-    os.kill(daemon, signal.SIGSTOP)
-    try:
-        check.click(frame, check.say("home-recopy"))
-        # The spinner appears immediately. Cancel needs the job ID from
-        # the daemon, which cannot reply until we resume it below.
-        check.wait(lambda: any(node.getRole() == pyatspi.ROLE_PROGRESS_BAR
-                               and node.getState().contains(pyatspi.STATE_SHOWING) for node in check.walk(frame)),
-                   "Cited did not start the copy job")
-        history.unlink()
-        app_id = check.output(binary, "--application-id")
-        check.output("gapplication", "action", app_id, "cited-changed", env=environment)
-    finally:
-        os.kill(daemon, signal.SIGCONT)
-    check.wait(lambda: check.named(frame, check.say("home-no-citations"))
-               and not check.named(frame, check.say("settings-project-bibliography"))
-               and not check.named(frame, CITED_TITLE), "Cited kept a preview after history was cleared")
-    print("Cited copied the citation, refreshed the deduplicated preview in IEEE, and cleared when history was empty.")
+    history.unlink()
+    check.output("gapplication", "action", check.output(binary, "--application-id"), "cited-changed", env=environment)
+    check.wait(lambda: check.named(frame, check.say("home-no-citations")), "Cited kept a list after history was cleared")
+    print("The Library copied a cited reference, followed another app's citation, and emptied with the history.")
 
 
 def open_settings_page(settings, name):
@@ -572,9 +567,8 @@ def check_citation_history(settings, cited, window, out, appearance):
     assert len(rows) == 1, f"expected one Clear citation history action row, found {len(rows)}"
 
     press_button(rows[0], clear_button)
-    check.wait(lambda: check.named(cited, check.say("home-no-citations")) and not check.named(cited, CITED_TITLE)
-               and not check.named(cited, check.say("settings-project-bibliography")),
-               "Clear did not refresh the empty Cited view")
+    check.wait(lambda: check.named(cited, check.say("home-no-citations")) and not check.named(cited, CITED_TITLE),
+               "Clear did not empty the Library's Cited list")
     assert toggle.getState().contains(pyatspi.STATE_CHECKED), "Clear turned recording off"
     print("The accessible Clear button removed saved citations and kept Citation history enabled.")
 
@@ -598,11 +592,14 @@ def check_online_grant(settings):
 
 
 def check_tidy(window, frame, desktop, library, out, appearance):
+    menu = check.say("picker-native-main-menu")
     check.wait(lambda: check.named(frame, check.say("home-library-checked-never")), "Library did not finish reading")
-    check.click(frame, check.say("home-check-library"))
+    check.click(frame, menu)
+    check.click(frame, check.say("home-check-library"), item=True)
     check.wait(lambda: check.named(frame, check.say("home-library-checked-today")), "Library did not refresh after Check")
     picture(window, out, appearance, "library")
-    check.click(frame, check.say("home-tidy-file"))
+    check.click(frame, menu)
+    check.click(frame, check.say("home-tidy-file"), item=True)
     review = check.say("home-review-changes")
     check.wait(lambda: check.named(desktop, "{DNA}", None) or any(
         "{DNA}" in check.plain(node.name) for node in check.walk(frame)), "Review Changes did not show the capitals fix")
@@ -726,17 +723,7 @@ def capture(binary, scenario, appearance, out):
                 elif scenario in (HOME_CITED, SETTINGS_CITATION_HISTORY):
                     window, frame = open_home(binary, environment, app, window, desktop)
                     check.output("xdotool", "windowactivate", "--sync", window)
-                    check.key("ctrl+3")
-                    check.wait(lambda: check.named(frame, "Writing Desk") and check.named(frame, CITED_TITLE),
-                               "Cited did not show the saved reference under its editor")
-                    check.wait(lambda: check.named(frame, check.say("home-export-references")),
-                               "the Cited Export References control was absent")
-                    text = check.wait(lambda: cited_preview(frame, "Lindqvist, S. (2018)"),
-                                      "Cited did not show the formatted APA bibliography")
-                    labels = [check.plain(node.name) for node in check.walk(frame)]
-                    heading = check.say("settings-project-bibliography")
-                    assert labels.index(CITED_TITLE) < labels.index(heading) < labels.index(text), \
-                        "the bibliography did not follow the reference groups"
+                    show_list(frame, "Writing Desk" if scenario == HOME_CITED else check.say("home-cited"))
                 elif scenario.get("library") == "ready":
                     frame = check.wait(lambda: check.named(desktop, "Ibis", pyatspi.ROLE_FRAME), "the picker was absent")
                     check.wait(lambda: (search := check.named(frame, check.say("picker-search-label")))
@@ -820,7 +807,7 @@ def capture(binary, scenario, appearance, out):
                     return
                 picture(window, out, appearance, scenario["id"])
                 if scenario == HOME_CITED:
-                    check_cited_actions(frame, binary, environment, library[0])
+                    check_cited_actions(window, frame, binary, environment, library[0], out, appearance)
             finally:
                 if daemon := check.daemon_pid(environment["XDG_RUNTIME_DIR"]):
                     os.kill(daemon, signal.SIGTERM)

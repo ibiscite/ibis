@@ -285,7 +285,7 @@ internal sealed class SettingsUpdates
         if (visible is not null || !HasUnattendedOffer(result) || result.Version == notifiedVersion)
             return;
         notifiedVersion = result.Version;
-        (Application.Current as App)?.Notify(sync: false);
+        (Application.Current as App)?.Notify();
     }
 
     internal static bool HasUnattendedOffer(UpdatesResult result) =>
@@ -294,15 +294,15 @@ internal sealed class SettingsUpdates
     internal static bool NotificationUnavailable(Exception error) =>
         error is COMException or UnauthorizedAccessException or InvalidOperationException or NotSupportedException or FileNotFoundException;
 
-    internal static void Notify(AppNotificationManager manager, bool sync)
+    internal static void Notify(AppNotificationManager manager)
     {
         if (!CanNotify(manager.Setting))
             return;
         manager.Show(new AppNotificationBuilder()
-            .SetTag(sync ? "sync" : "updates")
-            .AddArgument("action", sync ? "sync" : "updates")
-            .AddText(Text(sync ? "syncAlertTitle" : "updateOfferTitle"))
-            .AddText(Text(sync ? "syncAlertBody" : "updateOfferBody"))
+            .SetTag("updates")
+            .AddArgument("action", "updates")
+            .AddText(Text("updateOfferTitle"))
+            .AddText(Text("updateOfferBody"))
             .BuildNotification());
     }
 }

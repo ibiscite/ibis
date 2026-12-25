@@ -4,7 +4,7 @@
 //! a reference lacks are left out. A key a file already uses, in any letter
 //! case, gets a free suffix: `a` to `z`, then `aa`, `ab` and on, as long as it takes.
 use ibis_core::citable::CitableFields;
-use ibis_core::contract::{CitationKey, CitationKeySource, EngineError, LibraryObject, Record, usable_citation_key};
+use ibis_core::contract::LibraryObject;
 use serde_json::Value;
 use unicode_normalization::UnicodeNormalization;
 
@@ -231,105 +231,10 @@ fn folded(text: &str) -> String {
     out
 }
 
-/// Reserve all old names before assigning any new ones in an import.
-#[derive(Default)]
-pub(crate) struct ImportKeys {
-    used: std::collections::HashSet<String>,
-    /// Keys of references that are away. A source can still name another work
-    /// by one, but Ibis never hands one out: a document may cite it.
-    away: std::collections::HashSet<String>,
-    /// Keys the works still to come state. Only they take them.
-    stated: std::collections::HashSet<String>,
-}
-
-impl ImportKeys {
-    pub(crate) fn reserve(&mut self, record: &Record) {
-        self.used.extend(record.lookup_keys().map(str::to_ascii_lowercase));
-    }
-
-    pub(crate) fn keep_away(&mut self, record: &Record) {
-        self.away.extend(record.lookup_keys().map(str::to_ascii_lowercase));
-    }
-
-    pub(crate) fn expect(&mut self, key: &str) {
-        self.stated.insert(key.to_ascii_lowercase());
-    }
-
-    pub(crate) fn taken(&self, key: &str) -> bool {
-        self.used.contains(&key.to_ascii_lowercase())
-    }
-
-    fn generate(&self, record: &mut Record) -> Result<(), EngineError> {
-        let fields = CitableFields::new(record.csl.to_map());
-        let value = citation_key(&fields, |key| {
-            let held = |keys: &std::collections::HashSet<_>| keys.contains(&key.to_ascii_lowercase());
-            self.taken(key) || held(&self.away) || held(&self.stated)
-        });
-        Self::set(record, value);
-        Ok(())
-    }
-
-    fn set(record: &mut Record, value: String) {
-        record.citation_keys = vec![CitationKey {
-            value,
-            source: CitationKeySource::Ibis,
-        }];
-    }
-
-    /// In a file the key is the entry's name, and what a manuscript cites, so
-    /// the reference goes by it unless the person chose another. `names` are
-    /// the names files have given it.
-    pub(crate) fn assign(
-        &mut self,
-        record: &mut Record,
-        observed: &Record,
-        names: Option<&std::collections::HashSet<String>>,
-    ) -> Result<(), EngineError> {
-        let old = record.citation_keys.first().map(|key| key.value.clone());
-        let named = observed.citation_key().ok().flatten();
-        if let Some(name) = named
-            && old.as_deref() != Some(name)
-            && old
-                .as_ref()
-                .is_none_or(|old| names.is_none_or(|names| names.contains(old)))
-        {
-            Self::set(record, name.to_owned());
-        } else if old.is_none() {
-            self.generate(record)?;
-        }
-        for key in old.as_deref().into_iter().chain(observed.lookup_keys()) {
-            if usable_citation_key(key) && !record.answers_to(key) {
-                record.aliases.push(key.to_owned());
-            }
-        }
-        record.aliases.retain(|key| key != &record.citation_keys[0].value);
-        self.reserve(record);
-        Ok(())
-    }
-
-    /// In Zotero copies of a work often carry one key, as in a group: the
-    /// first keeps it and the next gets its own.
-    pub(crate) fn assign_shared(&mut self, record: &mut Record, observed: &Record) -> Result<(), EngineError> {
-        if record.citation_keys.is_empty() {
-            match observed.citation_key() {
-                Ok(Some(key)) if !self.taken(key) => Self::set(record, key.to_owned()),
-                _ => self.generate(record)?,
-            }
-        }
-        for claim in observed.lookup_keys().filter(|key| usable_citation_key(key)) {
-            let expected = self.stated.contains(&claim.to_ascii_lowercase());
-            if !record.answers_to(claim) && !self.taken(claim) && !expected {
-                record.aliases.push(claim.to_owned());
-            }
-        }
-        self.reserve(record);
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ibis_core::contract::usable_citation_key;
     use std::collections::HashSet;
 
     #[test]

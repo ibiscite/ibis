@@ -132,6 +132,8 @@ jobs:
       IBIS_RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
       IBIS_BUILD_COMMIT: ${{ github.sha }}
       IBIS_BUNDLE_VERSION: ${{ needs.prepare.outputs.stamp }}
+      # Only this workflow makes builds that open a person's own library.
+      IBIS_RELEASE_RUN: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

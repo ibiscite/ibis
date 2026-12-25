@@ -194,8 +194,6 @@ pub enum ErrorReason {
     /// A project can't have this name: another has it, or it is empty, too
     /// long or has characters no one can see.
     ProjectName,
-    /// The highlight's note was changed in another window or app since it was shown.
-    HighlightChanged,
     /// The operating system did not let Ibis open the library file.
     FilePermission,
     /// The path goes through a link Ibis can't follow: it leaves this
@@ -207,6 +205,8 @@ pub enum ErrorReason {
     NotIbis,
     /// The Ibis app started but did not confirm the request in time.
     NoAnswer,
+    /// The app never took the editable citation, and can't any more: nothing went in.
+    NotTaken,
     /// The app's library settings did not finish loading in time.
     SettingsReadTimeout,
     OnlineActionsOff,

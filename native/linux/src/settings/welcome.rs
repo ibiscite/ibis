@@ -23,7 +23,6 @@ pub struct Welcome {
 
 #[derive(Clone, Copy)]
 pub enum WelcomeAction {
-    Library,
     Practice,
     Finish,
 }
@@ -111,7 +110,7 @@ impl Welcome {
         let step_words = text(words, "onboarding-progress");
         let try_open = text(words, onboarding.try_open);
         let try_again = text(words, onboarding.try_again);
-        let first_paper = text(words, onboarding.first_paper);
+        let choose = text(words, onboarding.choose);
         let refresh: Rc<dyn Fn()> = Rc::new(glib::clone!(
             #[weak]
             pages,
@@ -130,11 +129,11 @@ impl Welcome {
             move || {
                 let index = current(&pages);
                 let (id, onward, aside) = &labels[index];
-                // Practice goes forward by practising, and an empty library by filling it.
+                // Practice goes forward by practising, and the end goes back when nothing is chosen.
                 let (onward, aside) = match id {
                     OnboardingStepId::Practice if landed.get() => (onward, Some(&try_again)),
                     OnboardingStepId::Practice => (&try_open, aside.as_ref()),
-                    OnboardingStepId::Settings if first_run.get() => (&first_paper, Some(onward)),
+                    OnboardingStepId::Settings if first_run.get() => (&choose, Some(onward)),
                     _ => (onward, aside.as_ref()),
                 };
                 next.set_label(onward);
@@ -176,13 +175,11 @@ impl Welcome {
                     // Try It goes on until a citation lands; then Continue does.
                     OnboardingStepId::Practice if onward != landed.get() => action(WelcomeAction::Practice),
                     OnboardingStepId::Settings => {
-                        // The next opening starts from the top.
+                        // Also where the next opening starts.
                         go(&pages, 0);
-                        action(if onward == first_run.get() {
-                            WelcomeAction::Library
-                        } else {
-                            WelcomeAction::Finish
-                        });
+                        if onward != first_run.get() {
+                            action(WelcomeAction::Finish);
+                        }
                     }
                     _ => go(&pages, index + 1),
                 }
@@ -295,10 +292,13 @@ struct Libraries {
     beside: gtk::Box,
     controls: gtk::Box,
     using: adw::ActionRow,
-    name: String,
-    ready: String,
+    using_icon: gtk::Image,
+    /// In place of a name and its state while nothing is chosen.
+    none: String,
+    later: String,
     problem: adw::ActionRow,
     choices: adw::PreferencesGroup,
+    manager: gtk::Box,
     /// Each way to a library, with the file of one found on this computer.
     rows: RefCell<Vec<(Option<String>, adw::ActionRow)>>,
     found_limit: usize,
@@ -319,14 +319,15 @@ impl Libraries {
                 select(choice);
             }
         ));
-        let name = text(words, onboarding.library_name);
-        let ready = text(words, onboarding.library_ready);
+        let none = text(words, onboarding.library_none);
+        let later = text(words, onboarding.library_later);
         let using = adw::ActionRow::builder()
-            .title(&name)
-            .subtitle(&ready)
+            .title(&none)
+            .subtitle(&later)
             .use_markup(false)
             .build();
-        using.add_prefix(&symbol_small("object-select-symbolic"));
+        let using_icon = symbol_small("radio-symbolic");
+        using.add_prefix(&using_icon);
         let problem = adw::ActionRow::builder().use_markup(false).visible(false).build();
         let group = adw::PreferencesGroup::builder()
             .title(text(words, onboarding.library_title))
@@ -341,10 +342,12 @@ impl Libraries {
             beside: column(),
             controls: column(),
             using,
-            name,
-            ready,
+            using_icon,
+            none,
+            later,
             problem,
             choices,
+            manager: gtk::Box::new(gtk::Orientation::Vertical, 0),
             rows: RefCell::default(),
             found_limit: onboarding.found_limit,
             window: window.clone(),
@@ -353,19 +356,25 @@ impl Libraries {
         };
         libraries.beside.append(&group);
         libraries.controls.append(&libraries.choices);
+        libraries.controls.append(&libraries.manager);
         libraries
     }
 
     fn saved(&self, state: &SettingsResult) {
         self.problem.set_visible(false);
         self.choices.set_sensitive(true);
+        self.using_icon.set_icon_name(Some(if state.libraries.is_empty() {
+            "radio-symbolic"
+        } else {
+            "object-select-symbolic"
+        }));
         if let Some(library) = state.libraries.first() {
             self.using.set_title(&library.name);
             self.using.set_subtitle(&library.status);
             self.using.set_tooltip_text(library.file.as_deref());
         } else {
-            self.using.set_title(&self.name);
-            self.using.set_subtitle(&self.ready);
+            self.using.set_title(&self.none);
+            self.using.set_subtitle(&self.later);
             self.using.set_tooltip_text(None);
         }
         // Only a discovery read lists the choices; a later save keeps them.
@@ -399,33 +408,61 @@ impl Libraries {
         }
         let offer = |source: &SettingsLibrarySource| {
             use SettingsLibrarySourceId::*;
-            let icon = match source.id {
-                MyLibrary => "user-home-symbolic",
-                Zotero | PreviousZotero => "accessories-dictionary-symbolic",
-                ZoteroWeb => "network-server-symbolic",
-                File => "document-open-symbolic",
-            };
-            let select = Rc::clone(&self.select);
             let id = source.id;
-            let window = self.window.downgrade();
-            let problem = self.problem.clone();
-            let extensions = extensions.to_vec();
-            self.choice(icon, &source.label, &source.line, None, move || match id {
-                MyLibrary => select(LibraryChoice::Mine),
-                Zotero => select(LibraryChoice::Zotero),
-                PreviousZotero => select(LibraryChoice::PreviousZotero),
-                ZoteroWeb => select(LibraryChoice::ZoteroWeb),
-                File => {
-                    let Some(window) = window.upgrade() else { return };
-                    problem.set_visible(false);
-                    let (select, problem) = (Rc::clone(&select), problem.clone());
-                    choose_file(&window, &extensions, None, move |choice| match choice {
-                        FileChoice::Selected(path) => select(LibraryChoice::File(path)),
-                        FileChoice::Dismissed => {}
-                        FileChoice::Unavailable => show_problem(&problem, "settings-choice-failed"),
-                    });
+            // A file dialog answers here: what was chosen, or why it could not be.
+            let answer = {
+                let (select, problem) = (Rc::clone(&self.select), self.problem.clone());
+                move |choice: FileChoice, library: fn(String) -> LibraryChoice| match choice {
+                    FileChoice::Selected(path) => select(library(path)),
+                    FileChoice::Dismissed => {}
+                    FileChoice::Unavailable => show_problem(&problem, "settings-choice-failed"),
                 }
-            });
+            };
+            let ask = glib::clone!(
+                #[weak(rename_to = window)]
+                self.window,
+                #[weak(rename_to = problem)]
+                self.problem,
+                #[strong]
+                answer,
+                #[to_owned]
+                extensions,
+                #[strong(rename_to = new_file)]
+                sheet.new_file,
+                move |folder: bool| {
+                    problem.set_visible(false);
+                    let answer = answer.clone();
+                    if folder {
+                        choose_folder(&window, move |choice| answer(choice, LibraryChoice::File));
+                    } else if id == NewFile {
+                        start_file(&window, &new_file, move |choice| answer(choice, LibraryChoice::New));
+                    } else {
+                        choose_file(&window, &extensions, None, move |choice| {
+                            answer(choice, LibraryChoice::File)
+                        });
+                    }
+                }
+            );
+            let select = Rc::clone(&self.select);
+            let row = self.choice(
+                source_icon(id),
+                &source.label,
+                &source.line,
+                None,
+                glib::clone!(
+                    #[strong]
+                    ask,
+                    move || match id {
+                        Zotero => select(LibraryChoice::Zotero),
+                        PreviousZotero => select(LibraryChoice::PreviousZotero),
+                        ZoteroWeb => select(LibraryChoice::ZoteroWeb),
+                        File | NewFile => ask(false),
+                    }
+                ),
+            );
+            if id == File {
+                folder_button(&row).connect_clicked(move |_| ask(true));
+            }
         };
         // A Zotero found here goes before the files found here.
         sheet.sources.iter().filter(|source| source.first).for_each(offer);
@@ -444,21 +481,26 @@ impl Libraries {
         }
         sheet.sources.iter().filter(|source| !source.first).for_each(offer);
         self.choices.set_visible(!self.rows.borrow().is_empty());
+        while let Some(old) = self.manager.first_child() {
+            self.manager.remove(&old);
+        }
+        self.manager.append(&manager_line(&sheet.manager));
     }
 
-    fn choice(&self, icon: &str, title: &str, line: &str, file: Option<&str>, chosen: impl Fn() + 'static) {
-        let row = adw::ActionRow::builder()
-            .title(title)
-            .subtitle(line)
-            .use_markup(false)
-            .activatable(true)
-            .build();
+    fn choice(
+        &self,
+        icon: &str,
+        title: &str,
+        line: &str,
+        file: Option<&str>,
+        chosen: impl Fn() + 'static,
+    ) -> adw::ActionRow {
+        let row = way_row(icon, title, line);
         row.set_tooltip_text(file);
-        row.add_prefix(&symbol_small(icon));
-        row.add_suffix(&symbol_small("go-next-symbolic"));
         row.connect_activated(move |_| chosen());
         self.choices.add(&row);
-        self.rows.borrow_mut().push((file.map(str::to_owned), row));
+        self.rows.borrow_mut().push((file.map(str::to_owned), row.clone()));
+        row
     }
 
     fn reject(&self, text: &str) {
@@ -522,7 +564,10 @@ impl Practice {
         let group = adw::PreferencesGroup::builder().visible(false).build();
         group.add(&more);
         controls.append(&group);
-        let done = heading(&text(words, onboarding.try_done_title), &text(words, onboarding.try_done));
+        let done = heading(
+            &text(words, onboarding.try_done_title),
+            &text(words, onboarding.try_done),
+        );
         let heading = gtk::Stack::builder()
             .transition_type(gtk::StackTransitionType::Crossfade)
             .build();
@@ -1018,7 +1063,11 @@ impl Recommended {
         for (row, preference) in &self.preferences {
             let value = state.preferences.value(preference.key);
             preference.confirm(&value);
-            set_state(&self.states, *row, RowState::from(matches!(value, PreferenceValue::Switch(true))));
+            set_state(
+                &self.states,
+                *row,
+                RowState::from(matches!(value, PreferenceValue::Switch(true))),
+            );
         }
         // The desktop holds Open at Login, so the switch's answer goes there.
         if let (Some(on), Some(login)) = (state.recommended_login, &self.login)
@@ -1176,7 +1225,7 @@ fn bird() -> gtk::Widget {
     image.upcast()
 }
 
-fn symbol_small(name: &str) -> gtk::Image {
+pub(super) fn symbol_small(name: &str) -> gtk::Image {
     gtk::Image::builder()
         .icon_name(name)
         .accessible_role(gtk::AccessibleRole::Presentation)

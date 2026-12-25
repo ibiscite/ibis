@@ -52,9 +52,9 @@ pub mod zotero;
 /// Zotero on this computer: its local API, closed database and Better BibTeX.
 pub mod zotero_local;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
-use ibis_core::contract::{ItemRef, LibraryId, LibraryKind, Record, Snapshot};
+use ibis_core::contract::{Fingerprint, ItemRef, LibraryId, LibraryKind, Record, Snapshot};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -306,6 +306,9 @@ pub struct LoadedLibrary {
     /// Later entries under a key an earlier one has. The library never shows
     /// them, but a person can add one, and then it gets a key of its own.
     pub repeats: Vec<Record>,
+    /// What each `.bib` entry says in all of its fields, also those Ibis does
+    /// not use, but not its key. By the key of its record's ID.
+    pub entries: HashMap<String, Fingerprint>,
 }
 impl LoadedLibrary {
     /// A library read in full with nothing to report, such as one built in memory.
@@ -325,6 +328,7 @@ impl LoadedLibrary {
             duplicate_keys: BTreeMap::new(),
             damaged_keys: BTreeMap::new(),
             repeats: vec![],
+            entries: HashMap::new(),
         }
     }
 }
@@ -352,6 +356,8 @@ struct ParsedLibrary {
     /// `LoadedLibrary::repeats`, and what their file fields name.
     repeats: Vec<Record>,
     repeat_files: Vec<(ItemRef, String, Option<usize>)>,
+    /// `LoadedLibrary::entries`.
+    entries: HashMap<String, Fingerprint>,
 }
 
 impl ParsedLibrary {

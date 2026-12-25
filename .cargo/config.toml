@@ -7,3 +7,8 @@ opt-level = 2
 # too, where the engine it starts lives and the sweep can find it.
 [build]
 target-dir = "target"
+
+# Tests and `cargo run` never open the person's own Ibis folder
+# (crates/ibis-os/src/paths.rs refuses it); a profile named outside wins.
+[env]
+IBIS_CONFIG_DIR = { value = "target/test-profile", relative = true }

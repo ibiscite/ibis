@@ -32,8 +32,8 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     var openSettings: (() -> Void)?
     var openCited: (() -> Void)?
     var addReference: (() -> Void)?
-    var openHome: (([HomeReference]) -> Void)?
-    var openHomeDraft: (([HomeReference]) -> Void)?
+    var openHome: (([ItemRef]) -> Void)?
+    var openHomeDraft: (([ItemRef]) -> Void)?
     var openPreview: ((PreviewOpenRequest) -> Void)?
     var checkDocument: ((URL) -> Void)?
     var checkClipboardCitations: (() -> Void)?
@@ -133,11 +133,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             .sink { [weak self] _ in self?.screensChanged() }
             .store(in: &preferences)
         store.$appearance.removeDuplicates().sink { [weak self] choice in
-            self?.appearance = switch choice {
-            case .system: nil
-            case .dark: NSAppearance(named: .darkAqua)
-            case .light: NSAppearance(named: .aqua)
-            }
+            self?.appearance = choice.native
         }.store(in: &preferences)
         store.objectWillChange.sink { [weak self] in
             DispatchQueue.main.async { self?.followStore() }
@@ -276,6 +272,23 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         else {
             store.citationVerification = nil
             focusSearch()
+        }
+    }
+
+    /// The opening shortcut. A picker standing behind another app opens anew for the window in front;
+    /// one with the keyboard closes.
+    func shortcutPressed(overAnotherApp: Bool = ibis_native_press_takes_target()) {
+        if !pickerIsOpen {
+            summon()
+        } else if overAnotherApp, shown, !choosingLibrary {
+            // A paper under review stays, and Return only copies.
+            guard store.screen?.addition == nil else { return focusSearch() }
+            dismiss()
+            summon()
+        } else if store.keepOpen, !isKeyWindow {
+            focusSearch()
+        } else {
+            dismiss()
         }
     }
 

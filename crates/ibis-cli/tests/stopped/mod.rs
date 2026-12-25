@@ -272,7 +272,7 @@ fn change(home: &Home, mut command: Command, change: &Value) -> Answer {
                 return Some(Answer::Refused(done.to_string()));
             };
             let ticked = (0..rows.len()).filter(|&row| rows[row]["state"] == "selected");
-            let picks = ticked.map(|index| json!({"index":index})).collect::<Vec<_>>();
+            let picks = ticked.collect::<Vec<_>>();
             let revision = &result["review"]["revision"];
             ask(
                 3,
@@ -288,35 +288,21 @@ fn change(home: &Home, mut command: Command, change: &Value) -> Answer {
     answer.unwrap_or(Answer::Gone)
 }
 
-/// The Library's titles, then the Trash's.
-fn library(home: &Home) -> [Vec<Value>; 2] {
-    let mut window = PrivateEngine::start(home);
-    [false, true].map(|trash| {
-        let query = json!({"query":"","trash":trash,"offset":0});
-        let view = window.call("home/browse", json!({"language":"en-US","query":query}));
-        let rows = view["rows"].as_array().unwrap().iter();
-        rows.map(|row| row["title"].clone()).collect()
-    })
-}
-
 fn draft(title: &str) -> Value {
-    json!({"action":"save","draft":{"original":null,"item_type":"book",
-        "people":[{"origin":null,"role":"author","name":{"kind":"person","family":"Vale","given":"Ada"}}],
+    json!({"action":"save","draft":{"item_type":"book",
+        "people":[{"role":"author","name":{"kind":"person","family":"Vale","given":"Ada"}}],
         "values":[{"id":"title","value":title},{"id":"issued","value":"2026"}]}})
 }
 
-/// The first reference in or out of the Trash, as a change names it.
-fn first(home: &Home, trash: bool) -> Value {
-    let query = json!({"query":"","trash":trash,"offset":0});
-    let view = PrivateEngine::start(home).call("home/browse", json!({"language":"en-US","query":query}));
-    let row = &view["rows"][0];
-    json!([{"item":row["item"],"revision":row["revision"]}])
+/// The .bib that Ibis has chosen, with one reference in it.
+fn choose(home: &Home) {
+    std::fs::write(bib(home), BIB).unwrap();
+    let chosen = json!({"operation":"choose-file","file":bib(home)});
+    PrivateEngine::start(home).call("settings/change", chosen);
 }
 
-fn save(home: &Home, titles: &[&str]) {
-    for title in titles {
-        assert_eq!(change(home, alone(home), &draft(title)), Answer::Saved);
-    }
+fn text(home: &Home) -> String {
+    std::fs::read_to_string(bib(home)).unwrap()
 }
 
 fn make(home: &Home, given: &str, command: Command) -> Answer {
@@ -324,59 +310,29 @@ fn make(home: &Home, given: &str, command: Command) -> Answer {
 }
 
 #[test]
-fn a_new_reference_in_the_library() {
+fn a_new_reference_in_the_chosen_file() {
     Save {
         arrange: |home| {
-            save(home, &["Invented Anchor"]);
+            choose(home);
             draft("Invented Beacon").to_string()
         },
         save: make,
-        look: library,
+        look: text,
     }
     .holds();
 }
 
 #[test]
-fn a_reference_deleted_for_good() {
+fn a_file_imported_into_the_chosen_file() {
     Save {
         arrange: |home| {
-            save(home, &["Invented Anchor", "Invented Beacon"]);
-            let trash = json!({"action":"trash","items":first(home, false)});
-            assert_eq!(change(home, alone(home), &trash), Answer::Saved);
-            json!({"action":"delete-permanently","items":first(home, true),"confirmed":true}).to_string()
+            choose(home);
+            let import = home.0.path().join("import.bib");
+            std::fs::write(&import, "@book{beacon,title={Invented Beacon},year={2026}}\n").unwrap();
+            json!({"action":"read-intake","paths":[import],"text":""}).to_string()
         },
         save: make,
-        look: library,
-    }
-    .holds();
-}
-
-#[test]
-fn an_undo_in_the_library() {
-    Save {
-        arrange: |home| {
-            save(home, &["Invented Anchor", "Invented Beacon"]);
-            let trash = json!({"action":"trash","items":first(home, false)});
-            assert_eq!(change(home, alone(home), &trash), Answer::Saved);
-            let query = json!({"query":"","trash":false,"offset":0});
-            let view = PrivateEngine::start(home).call("home/browse", json!({"language":"en-US","query":query}));
-            json!({"action":"undo","change":view["undo"]["change"]}).to_string()
-        },
-        save: make,
-        look: library,
-    }
-    .holds();
-}
-
-#[test]
-fn a_file_imported_into_the_library() {
-    Save {
-        arrange: |home| {
-            std::fs::write(bib(home), BIB).unwrap();
-            json!({"action":"read-intake","paths":[bib(home)],"text":""}).to_string()
-        },
-        save: make,
-        look: library,
+        look: text,
     }
     .holds();
 }

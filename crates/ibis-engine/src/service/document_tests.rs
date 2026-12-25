@@ -894,3 +894,44 @@ fn a_missing_key_suggests_the_likely_typo_and_the_work_its_words_name() {
             .all(|finding| finding.help.is_some())
     );
 }
+
+#[test]
+fn a_live_citation_never_names_another_work_that_got_its_key() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().canonicalize().unwrap().join("refs.bib");
+    let library = |fields: &str| {
+        std::fs::write(&path, format!("@book{{tern2021,{fields}}}\n")).unwrap();
+        let engine = Engine::new().unwrap().without_file_watches();
+        engine.open_file(&path, &Cancellation::default()).unwrap();
+        engine
+    };
+    let tides = library("title={Tides of the North},author={Tern, Kai},year={2021}");
+    let state = tides.state().unwrap();
+    let record = state.index.snapshot().objects()[0].object.as_record().unwrap().clone();
+    let (uri, fields) = fields::field_record(&record).unwrap();
+    let cited = ibis_sources::document::LiveCitation {
+        place: ibis_sources::document::OfficePlace {
+            part: ibis_sources::document::Part::Body,
+            paragraph: 1,
+            column: 1,
+            text: "(Tern, 2021)".into(),
+        },
+        works: vec![ibis_sources::document::LiveWork {
+            uris: vec![uri],
+            title: "Tides of the North".into(),
+            fields,
+            locator: None,
+        }],
+        quote: None,
+    };
+    let named = |engine: &Engine| {
+        let mut manuscript = Manuscript::default();
+        add_live(&engine.state().unwrap(), &mut manuscript, vec![cited.clone()])
+    };
+    assert!(named(&tides)["tern2021"].is_ok());
+    let reeds = library("title={A Field Guide to Reeds},author={Sedge, Ana},year={1998}");
+    assert_eq!(
+        named(&reeds)["“Tides of the North”"].as_ref().err(),
+        Some(&Problem::Missing)
+    );
+}

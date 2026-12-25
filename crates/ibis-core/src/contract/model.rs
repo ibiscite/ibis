@@ -411,14 +411,6 @@ pub struct Snapshot {
     #[serde(skip)]
     #[schemars(skip)]
     opaque_refs: Arc<HashMap<String, usize>>,
-    // Reviewed redirects are local lookup evidence, never supplied by a document.
-    #[serde(skip)]
-    #[schemars(skip)]
-    retired: Arc<HashMap<String, ItemRef>>,
-    // Left the library, but still answering whoever already holds its ID.
-    #[serde(skip)]
-    #[schemars(skip)]
-    away: Arc<[Arc<SnapshotObject>]>,
     // A key shared by several records has no unique owner.
     #[serde(skip)]
     #[schemars(skip)]
@@ -554,61 +546,14 @@ impl Snapshot {
         {
             return Err(ModelError::DuplicateItem);
         }
-        let mut snapshot = Self::from_sorted(objects)?;
-        let retired = Arc::make_mut(&mut snapshot.retired);
-        retired.extend(
-            self.retired
-                .iter()
-                .filter(|(_, target)| keep(&target.library))
-                .map(|(key, target)| (key.clone(), target.clone())),
-        );
-        for other in others {
-            retired.extend(other.retired.iter().map(|(key, target)| (key.clone(), target.clone())));
-        }
-        let away = self.away.iter().filter(|item| keep(&item.object.id().library));
-        let mut away: Vec<_> = away
-            .chain(others.iter().flat_map(|other| &*other.away))
-            .cloned()
-            .collect();
-        away.sort_unstable_by(|left, right| left.object.id().cmp(right.object.id()));
-        snapshot.away = away.into();
-        Ok(snapshot)
+        Self::from_sorted(objects)
     }
 
-    /// Remember objects that have left the library. Only `get` finds them, so a
-    /// citation being built keeps its reference and no list or search shows it.
-    pub fn with_away(mut self, objects: Vec<LibraryObject>) -> Result<Self, ModelError> {
-        self.away = Self::prepare(objects)?.into();
-        Ok(self)
-    }
-
-    pub fn with_redirects(mut self, redirects: impl IntoIterator<Item = (ItemRef, ItemRef)>) -> Self {
-        self.retired = Arc::new(
-            redirects
-                .into_iter()
-                .filter(|(from, to)| from.library == to.library && self.get(from).is_none() && self.get(to).is_some())
-                .map(|(from, to)| (from.opaque_reference(), to))
-                .collect(),
-        );
-        self
-    }
-
-    /// Whether an ID the caller holds is answered alike in both.
-    pub fn same_held(&self, other: &Self) -> bool {
-        self.retired == other.retired && self.away == other.away
-    }
-
-    /// Follow reviewed merges in this publication.
-    pub fn resolve_record(&self, id: &ItemRef) -> Option<&SnapshotObject> {
-        self.get(id)
-            .or_else(|| self.get(self.retired.get(&id.opaque_reference())?))
-    }
-
-    /// Resolve a manuscript identity against this publication only. Missing,
-    /// disputed and trashed records leave the embedded snapshot in charge.
+    /// Resolve a manuscript identity against this publication only. A
+    /// missing record leaves the embedded snapshot in charge.
     pub fn cited_record(&self, uri: &str) -> Option<&Record> {
         let key = format!("id:{}", uri.strip_prefix("urn:ibis:")?);
-        let id = self.resolve_opaque(&key).or_else(|| self.retired.get(&key))?;
+        let id = self.resolve_opaque(&key)?;
         self.get(id)?.object.as_record()
     }
 
@@ -654,8 +599,6 @@ impl Snapshot {
             objects: objects.into(),
             fingerprints,
             opaque_refs: Arc::new(opaque_refs),
-            retired: Arc::default(),
-            away: Arc::default(),
             key_owners: Arc::new(key_owners),
         })
     }
@@ -703,12 +646,7 @@ impl Snapshot {
     pub fn fingerprints(&self) -> &Fingerprints {
         &self.fingerprints
     }
-    /// The object a caller already holds, also when it has left the library.
     pub fn get(&self, id: &ItemRef) -> Option<&SnapshotObject> {
-        self.listed(id).or_else(|| find(&self.away, id))
-    }
-    /// The object, only while lists and searches show it.
-    pub fn listed(&self, id: &ItemRef) -> Option<&SnapshotObject> {
         find(&self.objects, id)
     }
 }

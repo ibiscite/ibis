@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { call, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, fields, findClues, run, survey, unlink, workKey } from "./client.mjs";
 import { served } from "./served.mjs";
 import { document as wordDocument, otherManagers, spaceAfter, textDocument } from "./office.mjs";
+import { reviewCitations } from "./session.mjs";
 
 const executable = process.env.IBIS;
 assert.ok(executable, "Run cargo test --locked -p ibis --test all -- --exact plugins::word");
@@ -137,6 +138,7 @@ class Result {
     return this.part(run);
   }
   getReviewedText(version) {
+    if (this.owner.partly) return { value: this.owner.partly[version] };
     return { value: this.owner[version === "Current" ? "deleted" : "inserted"] ? "" : this.text };
   }
   // Word for Windows puts text inserted after a run outside the field, so the
@@ -1078,6 +1080,30 @@ test("under Track Changes a deleted citation stays deleted, and an inserted one 
   assert.deepEqual(word.main.filter((item) => item.notes).map((note) => [note.inserted, note.notes[0].inserted]), [[true, true]]);
   await restyle(word, "apa");
   assert.deepEqual(citedFields(word).map((field) => [Boolean(field.deleted), field.inserted]), [[true, false], [false, true], [false, false]]);
+});
+
+test("a citation with a tracked change inside is left alone and named until the change is decided", async () => {
+  const word = await trackedPaper();
+  const [fen, vale] = citedFields(word);
+  fen.partly = { Current: "(Fen, 2023)", Original: "(Fen, draft 2023)" };
+  vale.partly = { Current: "(Vale, 2024)", Original: "(Vale, 2024)" };
+  const before = fen.result.text;
+  const surveyed = await survey(document(word.context));
+  let sent;
+  await reviewCitations("word", surveyed, (_, params) => { sent = params.fields; return { fields: [{}, {}, {}] }; });
+  assert.deepEqual(sent.map(({ held }) => held), [true, undefined, undefined]);
+  for (const style of ["chicago-notes-bibliography", "ieee"]) {
+    const { kept } = await run("refresh", { style, defaultStyle: false }, document(word.context), ibis);
+    assert.deepEqual(kept.map(({ reason }) => reason), ["held"], style);
+    assert.equal(fen.result.text, before);
+    assert.ok(word.main.includes(fen), "it stays in the text");
+  }
+  // Inserted by the person, with a co-author's deletion inside.
+  fen.partly = { Current: "(Fen)", Original: "" };
+  assert.equal((await document(word.context).read()).fields[0].held, true);
+  delete fen.partly;
+  await restyle(word, "apa");
+  assert.equal(fen.result.text, "(Fen, 2023)");
 });
 
 test("under Track Changes, what the person decides about a citation or the bibliography can be accepted or rejected", async () => {

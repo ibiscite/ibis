@@ -33,8 +33,7 @@ public sealed partial class IbisWindow
         internal IntakeRow Row { get; } = row;
         internal bool Picked { get; set; } = row.State == IntakeState.Selected;
         internal bool Open { get; set; }
-        internal int Option { get; set; }
-        internal IntakePick Pick => new(Index: (ulong)index, Choice: Row.Choices.ElementAtOrDefault(Option)?.Choice);
+        internal ulong Index { get; } = (ulong)index;
     }
 
     /// <summary>Draws only the rows near the ones on screen: a whole library can be in one review.</summary>
@@ -60,8 +59,7 @@ public sealed partial class IbisWindow
     private static void DrawIntakeLine(StackPanel panel, IntakeLine line, string more, Action picked)
     {
         var row = line.Row;
-        bool readable = row.State != IntakeState.Unreadable;
-        var check = new CheckBox { Content = ReviewText(row.Title), IsChecked = line.Picked, IsEnabled = readable };
+        var check = new CheckBox { Content = ReviewText(row.Title), IsChecked = line.Picked, IsEnabled = row.State != IntakeState.Blocked };
         AutomationProperties.SetName(check, row.Title);
         check.Click += (_, _) =>
         {
@@ -70,18 +68,7 @@ public sealed partial class IbisWindow
         };
         panel.Children.Add(check);
         panel.Children.Add(ReviewText(row.Reason));
-        if (!readable) return;
-        if (row.Choices.Length > 0)
-        {
-            var menu = new ComboBox
-            {
-                ItemsSource = row.Choices, DisplayMemberPath = nameof(IntakeOption.Label),
-                SelectedIndex = line.Option, HorizontalAlignment = HorizontalAlignment.Stretch,
-            };
-            AutomationProperties.SetName(menu, row.Reason);
-            menu.SelectionChanged += (_, _) => line.Option = Math.Max(menu.SelectedIndex, 0);
-            panel.Children.Add(menu);
-        }
+        if (row.Details.Length == 0) return;
         var details = new StackPanel { Spacing = DesignTokens.GapTight };
         foreach (var detail in row.Details)
             details.Children.Add(ReviewText($"{detail.Label}  {detail.Value}"));
@@ -91,28 +78,7 @@ public sealed partial class IbisWindow
         panel.Children.Add(expander);
     }
 
-    private Task PdfActionAsync(LibraryPdfAction action) => RunAsync(async client =>
-    {
-        switch (action.Operation)
-        {
-            case LibraryPdfOperation.Prefer:
-                await ApplyLibraryChangeAsync(client, new HomeLibraryChangePreferPdf(action.Target));
-                break;
-            case LibraryPdfOperation.Unlink:
-                await ApplyLibraryChangeAsync(client, new HomeLibraryChangeUnlinkPdf(action.Target));
-                break;
-            case LibraryPdfOperation.Choose:
-                try
-                {
-                    if (LibraryFilePicker.Pick(this, ["pdf"], null, button: action.Label) is { } file)
-                        await IntakeReviewAsync(client, [file], "", action.Target);
-                }
-                catch (COMException) { ShowProblem(SettingsDeclaration.Text("requestFailed")); }
-                break;
-        }
-    });
-
-    private async Task IntakeReviewAsync(PickerEngine client, string[] paths, string text, HomeLibraryItem? target = null)
+    private async Task IntakeReviewAsync(PickerEngine client, string[] paths, string text)
     {
         Navigation.SelectedItem = LibraryItem;
         var words = model!.Words;
@@ -162,9 +128,9 @@ public sealed partial class IbisWindow
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
             dialog.Opened -= FocusInput;
             text = input.Text;
-            save = () => new HomeLibraryChangeReadIntake(Paths: paths, Text: input.Text, Target: target);
+            save = () => new HomeLibraryChangeReadIntake(Paths: paths, Text: input.Text);
         }
-        HomeLibraryChange change = new HomeLibraryChangeReadIntake(Paths: paths, Text: text, Target: target);
+        HomeLibraryChange change = new HomeLibraryChangeReadIntake(Paths: paths, Text: text);
         HomeLibraryChange? Next(ContentDialogResult button) => button switch
         {
             ContentDialogResult.Primary => save?.Invoke(),
@@ -204,7 +170,7 @@ public sealed partial class IbisWindow
             });
             EnableSave();
             dialog.SecondaryButtonText = review.LookUp ?? "";
-            IntakePick[] Picks() => lines.Where(line => line.Picked).Select(line => line.Pick).ToArray();
+            ulong[] Picks() => lines.Where(line => line.Picked).Select(line => line.Index).ToArray();
             lookUp = () => new HomeLibraryChangeLookUpIntake(Revision: review.Revision, Picks: Picks());
             save = () => new HomeLibraryChangeSaveIntake(Revision: review.Revision, Picks: Picks());
             if (Next(await dialog.ShowAsync()) is not { } next) return;

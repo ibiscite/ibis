@@ -7,22 +7,13 @@ struct IntakeReviewSheet: View {
     @State private var paths: [URL] = []
     /// Where the person changed what Ibis ticked.
     @State private var ticks: [Int: Bool] = [:]
-    @State private var choices: [Int: Int] = [:]
 
     private func ticked(_ row: IntakeRow, _ i: Int) -> Bool {
         switch row.state {
         case .selected: ticks[i] ?? true
         case .available: ticks[i] ?? false
-        case .unreadable: false
+        case .blocked: false
         }
-    }
-
-    private func menu(_ options: [IntakeOption], index: Binding<Int>, label: String) -> some View {
-        Picker(label, selection: index) {
-            ForEach(options.indices, id: \.self) { i in
-                Text(options[i].label).tag(i)
-            }
-        }.labelsHidden()
     }
 
     private func candidate(_ row: IntakeRow, _ i: Int) -> some View {
@@ -30,11 +21,8 @@ struct IntakeReviewSheet: View {
             Toggle(row.title, isOn: Binding(
                 get: { ticked(row, i) },
                 set: { ticks[i] = $0 }
-            )).toggleStyle(.checkbox).disabled(row.state == .unreadable)
+            )).toggleStyle(.checkbox).disabled(row.state == .blocked)
             Text(row.reason).foregroundStyle(.secondary)
-            if !row.choices.isEmpty {
-                menu(row.choices, index: Binding(get: { choices[i] ?? 0 }, set: { choices[i] = $0 }), label: row.reason)
-            }
             if !row.details.isEmpty {
                 DisclosureGroup(words.reviewIntake) {
                     ForEach(row.details.indices, id: \.self) { index in
@@ -47,13 +35,8 @@ struct IntakeReviewSheet: View {
         }
     }
 
-    private func picks(_ review: IntakeReview) -> [IntakePick] {
-        review.rows.indices.compactMap { i in
-            let row = review.rows[i]
-            guard ticked(row, i) else { return nil }
-            return IntakePick(choice: row.choices.isEmpty ? nil : row.choices[choices[i, default: 0]].choice,
-                              index: UInt64(i))
-        }
+    private func picks(_ review: IntakeReview) -> [UInt64] {
+        review.rows.indices.filter { ticked(review.rows[$0], $0) }.map(UInt64.init)
     }
 
     var body: some View {
@@ -105,7 +88,7 @@ struct IntakeReviewSheet: View {
                     }.keyboardShortcut(.defaultAction).disabled(store.busy || picks(review).isEmpty)
                 } else {
                     Button(words.reviewIntake) {
-                        store.changeLibrary(.readIntake(paths: paths.map(\.path), target: nil, text: store.referenceInput))
+                        store.changeLibrary(.readIntake(paths: paths.map(\.path), text: store.referenceInput))
                     }
                     .keyboardShortcut(.defaultAction)
                     .disabled(store.busy || paths.isEmpty && store.referenceInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

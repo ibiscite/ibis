@@ -123,7 +123,7 @@ func press(_ element: AXUIElement) -> Bool {
 
 let pickerTitle = "Ibis, citation picker"
 let menuButtons: Set<String> = [kAXMenuButtonRole, kAXPopUpButtonRole]
-let keyCodes: [String: CGKeyCode] = ["a": 0, "g": 5, "y": 16, "w": 13, "return": 36, "delete": 51, "escape": 53, "down": 125]
+let keyCodes: [String: CGKeyCode] = ["a": 0, "s": 1, "f": 3, "g": 5, "z": 6, "x": 7, "v": 9, "q": 12, "w": 13, "y": 16, "return": 36, "delete": 51, "escape": 53, "down": 125]
 
 func post(_ code: CGKeyCode, _ flags: CGEventFlags, unicode: [UniChar] = [], to target: pid_t? = nil) {
     let source = CGEventSource(stateID: .hidSystemState)
@@ -138,9 +138,10 @@ func post(_ code: CGKeyCode, _ flags: CGEventFlags, unicode: [UniChar] = [], to 
 }
 
 /// A person can take the Mac back at any moment, so every key first looks where it would go:
-/// Ibis under test, or the TextEdit and Terminal windows this try opened.
+/// Ibis under test, the TextEdit and Terminal windows this try opened, or the editor the paper test names.
 func requireOurs() {
     guard let ibis = ProcessInfo.processInfo.environment["IBIS_TRY_PID"].flatMap(Int32.init) else { return }
+    let ours = ["com.apple.TextEdit", "com.apple.Terminal", ProcessInfo.processInfo.environment["IBIS_TRY_EDITOR"]]
     // The system names the focus only to a process that has spoken to the window server.
     let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
     // A system prompt takes the keyboard while the app behind it still counts as the one in front.
@@ -150,7 +151,7 @@ func requireOurs() {
         let front = NSWorkspace.shared.frontmostApplication
         let focus = attribute(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute).map { pid(of: $0 as! AXUIElement) }
         if front?.processIdentifier == ibis || focus == ibis
-            || ["com.apple.TextEdit", "com.apple.Terminal"].contains(front?.bundleIdentifier)
+            || front?.bundleIdentifier != nil && ours.contains(front?.bundleIdentifier)
                 && (focus == nil || focus == front?.processIdentifier) { return }
         usleep(20_000)
     }
@@ -163,28 +164,6 @@ let system = AXUIElementCreateSystemWide()
 switch command {
 case "trusted":
     out(["accessibility": AXIsProcessTrusted(), "post_event": CGPreflightPostEventAccess()])
-case "clipboard":
-    // clipboard save|restore FILE: what the person had copied, put back after the try.
-    guard arguments.count == 3 else { fail("usage") }
-    let board = NSPasteboard.general, file = URL(fileURLWithPath: arguments[2])
-    if arguments[1] == "save" {
-        let items = (board.pasteboardItems ?? []).map { item in
-            Dictionary(uniqueKeysWithValues: item.types.compactMap { type in item.data(forType: type).map { (type.rawValue, $0) } })
-        }
-        guard let data = try? PropertyListEncoder().encode(items),
-              FileManager.default.createFile(atPath: file.path, contents: data, attributes: [.posixPermissions: 0o600])
-        else { fail("clipboard") }
-    } else {
-        guard let data = try? Data(contentsOf: file),
-              let items = try? PropertyListDecoder().decode([[String: Data]].self, from: data) else { fail("clipboard") }
-        board.clearContents()
-        board.writeObjects(items.map { saved in
-            let item = NSPasteboardItem()
-            for (type, data) in saved { item.setData(data, forType: .init(type)) }
-            return item
-        })
-    }
-    out(["done": true])
 case "front":
     let app = NSWorkspace.shared.frontmostApplication
     out(["pid": Int(app?.processIdentifier ?? 0), "bundle": app?.bundleIdentifier ?? ""])

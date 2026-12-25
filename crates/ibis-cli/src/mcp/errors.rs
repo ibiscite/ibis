@@ -38,6 +38,7 @@ pub(super) enum ToolProblem {
     Highlights,
     Paused,
     SearchDisabled,
+    OutputsDisabled,
     Writes,
     Busy,
     ManuscriptKind,
@@ -54,9 +55,12 @@ impl ToolProblem {
         let (code, recovery) = match self {
             Self::Busy => (ErrorCode::SourceUnavailable, R::Retry),
             Self::NoLibrary => (ErrorCode::SourceUnavailable, R::ChooseLibrary),
-            Self::AttachmentText | Self::Highlights | Self::Writes | Self::Paused | Self::SearchDisabled => {
-                (ErrorCode::SourceUnavailable, R::ReviewSettings)
-            }
+            Self::AttachmentText
+            | Self::Highlights
+            | Self::Writes
+            | Self::Paused
+            | Self::SearchDisabled
+            | Self::OutputsDisabled => (ErrorCode::SourceUnavailable, R::ReviewSettings),
             Self::StaleReference => (ErrorCode::NotFound, R::SearchReferences),
             Self::Query => (ErrorCode::BadInput, R::EditInput),
             Self::CitationFormat

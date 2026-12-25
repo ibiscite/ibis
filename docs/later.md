@@ -24,8 +24,10 @@ can change a language from `Machine` to `Reviewed`.
 
 ### Keeping the catalogues current
 
-When English changes, run `node scripts/translations.mjs stale`. Check new
-and stale messages against English, including variables, references,
+The drafts rest until after the first release. A new message needs none:
+English says it. When English changes, run `node scripts/translations.mjs stale`,
+then remove the old draft and its record, or redo it. To redo one, check it
+against English, including variables, references,
 selectors, plural forms and platform names. Record reviewed IDs with
 `node scripts/translations.mjs record TAG ID ...` and regenerate with
 `node scripts/gen.mjs`.
@@ -114,13 +116,7 @@ late results. Measure idle CPU before and after.
 - Check the Claude plugin directory listing once the verified organisation
   is ready.
 
-## 9. Folder sync
-
-The engine's side is in `crates/ibis-engine/src/sync/`. No app shows it yet, so
-`restore_review` and `approve_restore` in `folder.rs`, which wait for a person
-to look at restored changes, have no screen. They get one with folder sync.
-
-## 10. Ideas
+## 9. Ideas
 
 - Build a Zotero collection from a manuscript's citations and export Wikipedia
   `{{cite Q}}` from a Wikidata QID.
@@ -131,3 +127,13 @@ to look at restored changes, have no screen. They get one with folder sync.
 - Start GNOME search on demand through D-Bus and add per-result icons.
 - Evaluate a library browse view and ClinicalTrials.gov lookup.
 - Simplify scaled GTK CSS when the supported GTK versions read CSS variables.
+
+## 11. Test builds and the person's own Ibis
+
+After the tester version, close what the guard in `crates/ibis-os/src/own.rs`
+leaves open. It cannot tell a person's own profile, chosen with
+`IBIS_CONFIG_DIR`, from a test profile, and it does not follow a link that
+stands in place of a single file, such as the library itself. The Mac test app
+still shares its identifier, preferences, update marker and crash reports with
+the installed one; give it an identifier of its own. Then try each part in the
+real apps: the Keychain, Credential Manager, start at login, and Word.

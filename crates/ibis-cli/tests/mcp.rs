@@ -813,9 +813,12 @@ fn online_tools_follow_the_engine_switch_and_mcp_cannot_call_user_write_actions(
     let tools = mcp::handle(&engine, &mut writable, &modern(10, "tools/list", json!({}))).unwrap();
     let tools = tools["result"]["tools"].as_array().unwrap();
     assert!(tools.iter().any(|tool| tool["name"] == "add_reference"));
-    let archive = tools.iter().find(|tool| tool["name"] == "archive_link").unwrap();
-    assert_eq!(archive["annotations"]["readOnlyHint"], true);
-    assert!(archive["inputSchema"]["properties"].get("save").is_none());
+    // Checks of links rest until after the first release.
+    assert!(
+        !tools
+            .iter()
+            .any(|tool| ["archive_link", "dead_link_check"].contains(&tool["name"].as_str().unwrap()))
+    );
 
     let bib = dir.path().join("synthetic.bib");
     let before = std::fs::read(&bib).unwrap();
@@ -855,8 +858,8 @@ fn online_tools_follow_the_engine_switch_and_mcp_cannot_call_user_write_actions(
         assert!(!answer.to_string().contains("Invented private"), "{answer}");
     }
     assert_eq!(
-        call("archive_link", json!({"url":"http://127.0.0.1:9","save":true}))["result"]["structuredContent"]["error"]["code"],
-        "invalid-unknown-argument"
+        call("archive_link", json!({"url":"http://127.0.0.1:9"}))["error"]["message"],
+        "Unknown tool"
     );
 }
 

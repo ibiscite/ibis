@@ -6,6 +6,7 @@ use crate::online::{self, *};
 use crate::outputs::OutputsResult;
 use crate::preview::contract::*;
 use crate::request::*;
+use crate::resting::Resting;
 use crate::service::preflight::{self, ImportPreflightRequest};
 use crate::service::reading::{IndexReceipt, index_answer, index_status_answer};
 use crate::service::verification::{self, Verification, VerifyRequest};
@@ -51,6 +52,10 @@ impl Method {
     }
     pub fn result_schema(self) -> Value {
         (self.row().result)()
+    }
+    /// Whether it can be called, or belongs to a part that rests.
+    pub fn offered(self) -> bool {
+        self.row().rests.is_none_or(crate::resting::offered)
     }
     pub fn palette(self) -> &'static [Selection] {
         self.row().palette
@@ -155,6 +160,8 @@ pub trait Row {
     const PALETTE: &'static [Selection];
     /// What else the front ends need to know about this method.
     const FACTS: &'static [Fact];
+    /// The part it belongs to, if that rests until after the first release.
+    const RESTS: Option<Resting> = None;
     type Params: DeserializeOwned + JsonSchema;
     type Result: Serialize + JsonSchema;
     fn answer(
@@ -178,6 +185,7 @@ pub(crate) struct Entry {
     pub network: Network,
     pub palette: &'static [Selection],
     pub facts: &'static [Fact],
+    pub rests: Option<Resting>,
     pub params: fn() -> Value,
     pub result: fn() -> Value,
     pub route: fn(&Engine, &Value, &Cancellation) -> Result<DispatchResult<Reply>, EngineError>,
@@ -190,6 +198,7 @@ impl Entry {
             network: M::NETWORK,
             palette: M::PALETTE,
             facts: M::FACTS,
+            rests: M::RESTS,
             params: || schema_for!(M::Params).into(),
             result: || schema_for!(M::Result).into(),
             route: |engine, params, cancel| {
@@ -228,6 +237,7 @@ macro_rules! rows {
                 palette: [$($palette:ident),*],
                 facts: [$($fact:ident),*],
                 $(omitted: $omitted:tt,)?
+                $(rests: $rests:ident,)?
             }
         )*}
         shell {$(
@@ -317,6 +327,7 @@ macro_rules! rows {
                     const NETWORK: Network = Network::$network;
                     const PALETTE: &'static [Selection] = &[$(Selection::$palette),*];
                     const FACTS: &'static [Fact] = &[$(Fact::$fact),*];
+                    $(const RESTS: Option<Resting> = Some(Resting::$rests);)?
                     type Params = $params;
                     type Result = $result;
                     fn answer(
@@ -548,6 +559,7 @@ rows! {
             network: OptIn,
             palette: [Query, Reference],
             facts: [],
+            rests: LinkChecks,
         }
         /// Find a Wayback snapshot, or explicitly ask Wayback to save the link.
         ArchiveLink "archive-link": ArchiveRequest => ArchiveResult {
@@ -560,6 +572,7 @@ rows! {
             network: OptIn,
             palette: [Query, Reference],
             facts: [],
+            rests: LinkChecks,
         }
         /// Where Unpaywall finds a free copy of a DOI, library or manuscript's works.
         OpenAccess "open-access": CheckOnlineRequest => OpenAccessResult {
@@ -794,7 +807,7 @@ rows! {
             palette: [Attachment],
             facts: [ReadsApp, Repeatable, WordPane],
         }
-        /// The person's highlights, underlines and notes on a reference's attachments in Ibis and Zotero, each with its page and a citation ready to paste.
+        /// The person's highlights, underlines and notes on a reference's attachments in Zotero, each with its page and a citation ready to paste.
         Highlights "highlights": HighlightsRequest => Checked<HighlightsResult> {
             action: Highlights Direct,
             agent: Highlights,
@@ -971,8 +984,8 @@ rows! {
         PreviewLink "preview/link": PreviewLinkRequest => PreviewReply { turn: Change, deadline: Read }
         /// Remember the current place or confirm a printed label.
         PreviewPlace "preview/place": PreviewPlaceRequest => PreviewReply { action: PreviewPlace Direct, turn: Change, deadline: Read }
-        /// Read what was marked in the open PDF, or change it.
-        PreviewHighlights "preview/highlights": PreviewHighlightsRequest => PreviewReply { action: PreviewHighlights Direct, turn: Change, deadline: Read }
+        /// Read what was marked in the open PDF where its reference is kept.
+        PreviewHighlights "preview/highlights": PreviewDocRequest => PreviewReply { action: PreviewHighlights Direct, turn: Change, deadline: Read }
         /// Close a preview and cancel its work.
         PreviewClose "preview/close": PreviewDocRequest => PreviewReply { action: PreviewClose Direct, turn: Change, deadline: Read }
         /// Cancel a pending preview job.
@@ -995,6 +1008,8 @@ rows! {
         Bib "bib/run": HomeChange => HomeChangeResult { action: RunBib Review, turn: Change, deadline: Change }
         /// Undo the latest unchanged append to a saved project's bibliography.
         ProjectUndo "picker/project-undo": ProjectUndoRequest => ProjectUndoResult { action: ProjectUndo Direct, turn: Change, deadline: Change }
+        /// Add what a project's bibliography is missing after all.
+        ProjectDecide "picker/project-decide": ProjectDecideRequest => ProjectDecideResult { action: ProjectDecide Direct, turn: Change, deadline: Change }
         /// The settings, or the libraries Ibis can find.
         SettingsRead "settings/read": SettingsReadRequest => SettingsResult { action: SettingsRead Direct, turn: Read, deadline: Read }
         /// Wait for new settings.

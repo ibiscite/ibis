@@ -1509,243 +1509,6 @@
           }
         }
       },
-      "archive-link": {
-        "aliases": [],
-        "arguments": {
-          "file": {
-            "action": "Append",
-            "allowHyphenValues": false,
-            "allowNegativeNumbers": false,
-            "arity": {
-              "max": 1,
-              "min": 1
-            },
-            "conflicts": [],
-            "default": [],
-            "delimiter": null,
-            "exclusive": false,
-            "global": false,
-            "help": "Open a BibTeX, BibLaTeX, CSL-JSON, RIS, CSV or EndNote XML file, or a folder of PDFs Ibis has kept; repeat for several libraries",
-            "hidden": false,
-            "ignoreCase": false,
-            "index": null,
-            "last": false,
-            "long": "file",
-            "longAliases": [],
-            "possibleValues": {},
-            "requireEquals": false,
-            "required": false,
-            "short": null,
-            "shortAliases": [],
-            "spelling": "--file PATH",
-            "terminator": null,
-            "trailingVarArg": false,
-            "valueNames": [
-              "PATH"
-            ]
-          },
-          "help": {
-            "action": "Help",
-            "allowHyphenValues": false,
-            "allowNegativeNumbers": false,
-            "arity": {
-              "max": 0,
-              "min": 0
-            },
-            "conflicts": [],
-            "default": [],
-            "delimiter": null,
-            "exclusive": false,
-            "global": false,
-            "help": "Print help",
-            "hidden": false,
-            "ignoreCase": false,
-            "index": null,
-            "last": false,
-            "long": "help",
-            "longAliases": [],
-            "possibleValues": {},
-            "requireEquals": false,
-            "required": false,
-            "short": "h",
-            "shortAliases": [],
-            "spelling": "--help",
-            "terminator": null,
-            "trailingVarArg": false,
-            "valueNames": []
-          },
-          "save": {
-            "action": "SetTrue",
-            "allowHyphenValues": false,
-            "allowNegativeNumbers": false,
-            "arity": {
-              "max": 0,
-              "min": 0
-            },
-            "conflicts": [],
-            "default": [
-              "false"
-            ],
-            "delimiter": null,
-            "exclusive": false,
-            "global": false,
-            "help": "Explicitly allow Wayback to take a public snapshot if none exists.",
-            "hidden": false,
-            "ignoreCase": false,
-            "index": null,
-            "last": false,
-            "long": "save",
-            "longAliases": [],
-            "possibleValues": {},
-            "requireEquals": false,
-            "required": false,
-            "short": null,
-            "shortAliases": [],
-            "spelling": "--save",
-            "terminator": null,
-            "trailingVarArg": false,
-            "valueNames": []
-          },
-          "source": {
-            "action": "Append",
-            "allowHyphenValues": false,
-            "allowNegativeNumbers": false,
-            "arity": {
-              "max": 1,
-              "min": 1
-            },
-            "conflicts": [],
-            "default": [],
-            "delimiter": null,
-            "exclusive": false,
-            "global": false,
-            "help": "Read a library through a source adapter, such as endnote=Invented.enl or endnote=export.xml; repeat for several",
-            "hidden": false,
-            "ignoreCase": false,
-            "index": null,
-            "last": false,
-            "long": "source",
-            "longAliases": [],
-            "possibleValues": {},
-            "requireEquals": false,
-            "required": false,
-            "short": null,
-            "shortAliases": [],
-            "spelling": "--source NAME[=LIBRARY]",
-            "terminator": null,
-            "trailingVarArg": false,
-            "valueNames": [
-              "NAME[=LIBRARY]"
-            ]
-          },
-          "url": {
-            "action": "Set",
-            "allowHyphenValues": false,
-            "allowNegativeNumbers": false,
-            "arity": {
-              "max": 1,
-              "min": 1
-            },
-            "conflicts": [],
-            "default": [],
-            "delimiter": null,
-            "exclusive": false,
-            "global": false,
-            "help": "The link to find or save a snapshot of",
-            "hidden": false,
-            "ignoreCase": false,
-            "index": 1,
-            "last": false,
-            "long": null,
-            "longAliases": [],
-            "possibleValues": {},
-            "requireEquals": false,
-            "required": true,
-            "short": null,
-            "shortAliases": [],
-            "spelling": "URL",
-            "terminator": null,
-            "trailingVarArg": false,
-            "valueNames": [
-              "URL"
-            ]
-          },
-          "zotero-group": {
-            "action": "Append",
-            "allowHyphenValues": false,
-            "allowNegativeNumbers": false,
-            "arity": {
-              "max": 1,
-              "min": 1
-            },
-            "conflicts": [],
-            "default": [],
-            "delimiter": null,
-            "exclusive": false,
-            "global": false,
-            "help": "Read a local Zotero group library by its group ID; repeat for several",
-            "hidden": false,
-            "ignoreCase": false,
-            "index": null,
-            "last": false,
-            "long": "zotero-group",
-            "longAliases": [],
-            "possibleValues": {},
-            "requireEquals": false,
-            "required": false,
-            "short": null,
-            "shortAliases": [],
-            "spelling": "--zotero-group GROUP_ID",
-            "terminator": null,
-            "trailingVarArg": false,
-            "valueNames": [
-              "GROUP_ID"
-            ]
-          },
-          "zotero-profile": {
-            "action": "Set",
-            "allowHyphenValues": false,
-            "allowNegativeNumbers": false,
-            "arity": {
-              "max": 1,
-              "min": 1
-            },
-            "conflicts": [],
-            "default": [],
-            "delimiter": null,
-            "exclusive": false,
-            "global": false,
-            "help": "Which Zotero profile to read while Zotero is closed, when there are several",
-            "hidden": false,
-            "ignoreCase": false,
-            "index": null,
-            "last": false,
-            "long": "zotero-profile",
-            "longAliases": [],
-            "possibleValues": {},
-            "requireEquals": false,
-            "required": false,
-            "short": null,
-            "shortAliases": [],
-            "spelling": "--zotero-profile NAME",
-            "terminator": null,
-            "trailingVarArg": false,
-            "valueNames": [
-              "NAME"
-            ]
-          }
-        },
-        "argumentsRequiredElseHelp": false,
-        "description": "Find a Wayback snapshot, or explicitly ask Wayback to save the link",
-        "groups": {},
-        "hidden": false,
-        "longFlag": null,
-        "longFlagAliases": [],
-        "shortFlag": null,
-        "shortFlagAliases": [],
-        "subcommandRequired": false,
-        "subcommands": {}
-      },
       "attachments": {
         "aliases": [],
         "arguments": {
@@ -4868,11 +4631,6 @@
                 "help": null,
                 "hidden": false
               },
-              "archive-link": {
-                "aliases": [],
-                "help": null,
-                "hidden": false
-              },
               "attachments": {
                 "aliases": [],
                 "help": null,
@@ -4904,11 +4662,6 @@
                 "hidden": false
               },
               "clues": {
-                "aliases": [],
-                "help": null,
-                "hidden": false
-              },
-              "dead-link-check": {
                 "aliases": [],
                 "help": null,
                 "hidden": false
@@ -5437,11 +5190,6 @@
             "longAliases": [],
             "possibleValues": {
               "identifiers": {
-                "aliases": [],
-                "help": null,
-                "hidden": false
-              },
-              "links": {
                 "aliases": [],
                 "help": null,
                 "hidden": false
@@ -8360,7 +8108,7 @@
         "argumentsRequiredElseHelp": false,
         "description": "Serve the Google Docs sidebar on this computer",
         "groups": {},
-        "hidden": false,
+        "hidden": true,
         "longFlag": null,
         "longFlagAliases": [],
         "shortFlag": null,
@@ -8709,11 +8457,6 @@
                 "hidden": false
               },
               "agents": {
-                "aliases": [],
-                "help": null,
-                "hidden": false
-              },
-              "archive-link": {
                 "aliases": [],
                 "help": null,
                 "hidden": false
@@ -16652,11 +16395,6 @@
                 "help": null,
                 "hidden": false
               },
-              "archive-link": {
-                "aliases": [],
-                "help": null,
-                "hidden": false
-              },
               "attachments": {
                 "aliases": [],
                 "help": null,
@@ -16693,11 +16431,6 @@
                 "hidden": false
               },
               "clues": {
-                "aliases": [],
-                "help": null,
-                "hidden": false
-              },
-              "dead-link-check": {
                 "aliases": [],
                 "help": null,
                 "hidden": false

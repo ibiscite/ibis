@@ -1,12 +1,42 @@
 //! A settings profile's current picker app run, independent of its saved recents.
-use crate::{Engine, recents::List};
-use ibis_core::contract::{ItemRef, LibraryObject, Snapshot};
+use super::draft::KeptItem;
+use crate::{Engine, MAX_CITATION_ITEMS};
+use ibis_core::contract::{ItemRef, Snapshot};
 use ibis_core::destination::AppId;
 use ibis_os::sync::MutexExt;
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
-pub(super) struct AppRuns(Mutex<Option<(String, List)>>);
+pub(super) struct AppRuns(Mutex<Option<(String, Cited)>>);
+
+const MAX_APPS: usize = 20;
+
+/// The references cited in each app, in the order first cited there; memory only.
+#[derive(Default)]
+struct Cited {
+    epoch: Arc<()>,
+    apps: Vec<(String, Vec<KeptItem>)>,
+}
+
+impl Cited {
+    fn note(&mut self, app: &str, items: &[KeptItem]) {
+        let at = self.apps.iter().position(|(id, _)| id == app).unwrap_or_else(|| {
+            if self.apps.len() >= MAX_APPS {
+                self.apps.remove(0);
+            }
+            self.apps.push((app.into(), Vec::new()));
+            self.apps.len() - 1
+        });
+        let cited = &mut self.apps[at].1;
+        for new in items {
+            let known = |kept: &KeptItem| kept.item == new.item && kept.work.can_be(&new.work);
+            if !cited.iter().any(known) && cited.len() < MAX_CITATION_ITEMS {
+                cited.push(new.clone());
+            }
+        }
+    }
+}
 
 impl AppRuns {
     pub(super) fn open(self: &Arc<Self>, run: &str, app: Option<&AppId>) -> Option<AppReferenceList> {
@@ -15,7 +45,7 @@ impl AppRuns {
         }
         let mut active = self.0.recover_lock();
         if active.as_ref().is_none_or(|(id, _)| id != run) {
-            *active = Some((run.into(), List::default()));
+            *active = Some((run.into(), Cited::default()));
         }
         let app = app?.normalized();
         if app.is_empty() || app.len() > 512 || app.chars().any(char::is_control) {
@@ -30,7 +60,7 @@ impl AppRuns {
 
     pub(super) fn forget(&self) {
         if let Some((_, list)) = self.0.recover_lock().as_mut() {
-            *list = List::default();
+            *list = Cited::default();
         }
     }
 }
@@ -45,17 +75,19 @@ pub(crate) struct AppReferenceList {
 pub(super) struct ResolvedList {
     pub snapshot: Arc<Snapshot>,
     pub items: Vec<ItemRef>,
+    /// How many works cited here the library doesn't have any more.
+    pub lost: usize,
     pub epoch: Arc<()>,
 }
 
 impl AppReferenceList {
-    pub(super) fn record(&self, epoch: &Arc<()>, items: &[ItemRef]) {
+    pub(super) fn record(&self, epoch: &Arc<()>, items: &[KeptItem]) {
         let mut active = self.runs.0.recover_lock();
         if let Some((run, list)) = active.as_mut()
             && run == &self.run
-            && Arc::ptr_eq(epoch, &list.epoch())
+            && Arc::ptr_eq(epoch, &list.epoch)
         {
-            list.note_here(&self.app, items);
+            list.note(&self.app, items);
         }
     }
 
@@ -65,7 +97,7 @@ impl AppReferenceList {
             .recover_lock()
             .as_ref()
             .filter(|(run, _)| run == &self.run)
-            .map(|(_, list)| list.epoch())
+            .map(|(_, list)| Arc::clone(&list.epoch))
     }
 
     pub(super) fn is_current(&self, epoch: &Arc<()>) -> bool {
@@ -73,22 +105,73 @@ impl AppReferenceList {
     }
 
     pub(super) fn in_library(&self, engine: &Engine) -> Option<ResolvedList> {
-        let (epoch, mut items) = self
-            .runs
-            .0
-            .recover_lock()
-            .as_ref()
-            .filter(|(run, _)| run == &self.run)
-            .map(|(_, list)| (list.epoch(), list.app_items(&self.app).to_vec()))?;
-        if items.is_empty() {
-            return None;
-        }
+        let (epoch, cited) = {
+            let active = self.runs.0.recover_lock();
+            let (_, list) = active.as_ref().filter(|(run, _)| run == &self.run)?;
+            let (_, cited) = list.apps.iter().find(|(app, _)| app == &self.app)?;
+            (Arc::clone(&list.epoch), cited.clone())
+        };
         let snapshot = engine.snapshot().ok()?;
-        items.retain(|id| {
-            snapshot
-                .get(id)
-                .is_some_and(|item| matches!(item.object, LibraryObject::Record(_)))
-        });
-        (!items.is_empty()).then_some(ResolvedList { snapshot, items, epoch })
+        let mut items: Vec<_> = cited.iter().filter_map(|kept| kept.located(&snapshot)).collect();
+        let lost = cited.len() - items.len();
+        // Two that became one are listed once.
+        let mut seen = BTreeSet::new();
+        items.retain(|item| seen.insert(item.clone()));
+        (!items.is_empty()).then_some(ResolvedList {
+            snapshot,
+            items,
+            lost,
+            epoch,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ibis_core::destination::AppId;
+
+    #[test]
+    fn a_work_whose_key_another_got_is_left_out_and_counted() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().canonicalize().unwrap().join("refs.bib");
+        let library = |text: &str| {
+            std::fs::write(&path, text).unwrap();
+            let engine = Engine::new().unwrap().without_file_watches();
+            engine.open_file(&path, &crate::Cancellation::default()).unwrap();
+            engine
+        };
+        let kept = |engine: &Engine| -> Vec<_> {
+            let snapshot = engine.snapshot().unwrap();
+            let records = snapshot.objects().iter().filter_map(|item| item.object.as_record());
+            records
+                .map(|record| KeptItem {
+                    item: record.id.clone(),
+                    work: crate::service::verification::ConfirmedWork::read(record),
+                    details: Default::default(),
+                })
+                .collect()
+        };
+        let runs = Arc::new(AppRuns::default());
+        let app = AppId::named("invented.editor", ibis_core::destination::System::Macos);
+        let list = runs.open(&"a".repeat(32), Some(&app)).unwrap();
+        let epoch = list.epoch().unwrap();
+        let moon = "@book{moon,title={Invented moon},author={Vale, Mira},year={2020}}\n";
+        list.record(
+            &epoch,
+            &kept(&library(&format!(
+                "{moon}@book{{fen,title={{Paper bridges}},author={{Fen, Tavi}},year={{1998}}}}\n"
+            ))),
+        );
+        let engine = library(&format!(
+            "{moon}@book{{fen,title={{Tides of salt}},author={{Tern, Kai}},year={{2021}}}}\n"
+        ));
+        let found = list.in_library(&engine).unwrap();
+        assert_eq!((found.items.len(), found.lost), (1, 1));
+        assert!(found.items[0].key.ends_with("moon"));
+        // Cited in its turn, the new work is listed too.
+        list.record(&epoch, &kept(&engine));
+        let found = list.in_library(&engine).unwrap();
+        assert_eq!((found.items.len(), found.lost), (2, 1));
     }
 }

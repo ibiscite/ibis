@@ -1,21 +1,6 @@
 //! A single native dialog for pasted references and the batch review.
 use super::*;
-use ibis_core::contract::home::{HomeLibraryChange, IntakeChoice, IntakeOption, IntakePick, IntakeReview, IntakeState};
-
-struct Choice(gtk::DropDown, Vec<IntakeOption>);
-impl Choice {
-    fn new(options: Vec<IntakeOption>, name: &str, parent: &gtk::Box) -> Self {
-        let menu = gtk::DropDown::from_strings(&options.iter().map(|o| o.label.as_str()).collect::<Vec<_>>());
-        if !options.is_empty() {
-            menu.update_property(&[gtk::accessible::Property::Label(name)]);
-            parent.append(&menu);
-        }
-        Self(menu, options)
-    }
-    fn selected(&self) -> Option<IntakeChoice> {
-        self.1.get(self.0.selected() as usize).map(|o| o.choice)
-    }
-}
+use ibis_core::contract::home::{HomeLibraryChange, IntakeReview, IntakeState};
 
 impl Home {
     pub(super) fn intake_inputs(self: &Rc<Self>) {
@@ -26,11 +11,7 @@ impl Home {
                 && !home.busy.get()
                 && home.section.get() == HomeSection::Library
             {
-                home.change_library(HomeLibraryChange::ReadIntake {
-                    target: None,
-                    paths: vec![],
-                    text,
-                });
+                home.change_library(HomeLibraryChange::ReadIntake { paths: vec![], text });
                 return true;
             }
             false
@@ -56,7 +37,6 @@ impl Home {
                         home.import_paths(files.files().into_iter().filter_map(library::local_path).collect());
                     } else if let Ok(Some(text)) = clip.read_text_future().await {
                         home.change_library(HomeLibraryChange::ReadIntake {
-                            target: None,
                             paths: vec![],
                             text: text.into(),
                         });
@@ -130,8 +110,6 @@ impl Home {
                 .build();
             let mut controls = vec![];
             let count = Rc::new(Cell::new(0usize));
-            // A long list starts closed, so it can be looked over.
-            let short = review.rows.len() <= 50;
             for (index, row) in review.rows.into_iter().enumerate() {
                 let exp = adw::ExpanderRow::builder()
                     .use_markup(false)
@@ -143,11 +121,7 @@ impl Home {
                 check.update_property(&[gtk::accessible::Property::Label(&row.title)]);
                 exp.add_prefix(&check);
                 match row.state {
-                    IntakeState::Unreadable => {
-                        check.set_sensitive(false);
-                        exp.set_enable_expansion(false);
-                        continue;
-                    }
+                    IntakeState::Blocked => check.set_sensitive(false),
                     IntakeState::Selected => {
                         check.set_active(true);
                         count.set(count.get() + 1);
@@ -168,13 +142,8 @@ impl Home {
                         save.set_sensitive(count.get() > 0);
                     }
                 ));
-                let menus = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
-                let choice = Choice::new(row.choices, &row.reason, &menus);
-                if menus.first_child().is_some() {
-                    exp.add_row(&menus);
-                    exp.set_expanded(short);
-                }
                 // Built when they are first shown: a review can list 1,000 works.
+                exp.set_enable_expansion(!row.details.is_empty());
                 let details = RefCell::new(row.details);
                 let show = move |exp: &adw::ExpanderRow| {
                     if exp.is_expanded() {
@@ -189,9 +158,8 @@ impl Home {
                         }
                     }
                 };
-                show(&exp);
                 exp.connect_expanded_notify(show);
-                controls.push((index, check, choice));
+                controls.push((index, check));
             }
             group.add(&list);
             save.set_sensitive(count.get() > 0);
@@ -199,11 +167,8 @@ impl Home {
             let picks = Rc::new(move || {
                 controls
                     .iter()
-                    .filter(|(_, check, _)| check.is_active())
-                    .map(|(index, _, choice)| IntakePick {
-                        index: *index,
-                        choice: choice.selected(),
-                    })
+                    .filter(|(_, check)| check.is_active())
+                    .map(|(index, _)| *index)
                     .collect()
             });
             if let Some(label) = review.look_up {
@@ -274,7 +239,6 @@ impl Home {
                 apply(
                     home,
                     HomeLibraryChange::ReadIntake {
-                        target: None,
                         paths: paths.borrow().clone(),
                         text: Self::text(&input),
                     },

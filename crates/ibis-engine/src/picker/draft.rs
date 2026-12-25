@@ -4,14 +4,16 @@
 //!
 //! `picker-draft.json` holds the references added, their page, prefix,
 //! suffix and form, the kept order and a format used once. Never the typed
-//! search. It is removed once the citation is delivered or emptied, and is
-//! ignored when older than [`KEPT_FOR`].
+//! search. Each library has a citation of its own there, which is removed
+//! once it is delivered or emptied, and ignored when older than [`KEPT_FOR`].
 
 use super::session::PickerSession;
 use crate::delivered::Deliveries;
+use crate::service::verification::ConfirmedWork;
+use crate::settings::{LibrarySetting, writer_lock};
 use crate::{Engine, request};
 use ibis_core::contract::picker::{PickerDetails, PickerRow};
-use ibis_core::contract::{Fingerprint, ItemRef, PICKER_DRAFT_RETENTION_SECONDS};
+use ibis_core::contract::{Fingerprint, ItemRef, PICKER_DRAFT_RETENTION_SECONDS, Snapshot};
 use ibis_os::atomic_file::AtomicFile;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -21,15 +23,44 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const KEPT_FOR: Duration = Duration::from_secs(PICKER_DRAFT_RETENTION_SECONDS);
 const MAX_BYTES: u64 = 256 * 1024;
-const VERSION: u32 = 1;
+const VERSION: u32 = 3;
+
+/// One reference of a kept citation. A key in a file can move to another entry,
+/// so the work itself is kept beside its address.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeptItem {
+    pub item: ItemRef,
+    pub work: ConfirmedWork,
+    pub details: PickerDetails,
+}
+
+impl KeptItem {
+    pub(super) fn new(row: &PickerRow, details: &PickerDetails) -> Self {
+        Self {
+            item: row.id.clone(),
+            work: ConfirmedWork::shown(row),
+            details: details.clone(),
+        }
+    }
+
+    /// Where the open library has this work today, a merged one where it went.
+    pub(crate) fn located(&self, snapshot: &Snapshot) -> Option<ItemRef> {
+        let record = snapshot.get(&self.item)?.object.as_record()?;
+        self.work.still(record).then(|| record.id.clone())
+    }
+}
 
 /// What a picker session keeps of its citation.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PickerDraft {
-    pub items: Vec<(ItemRef, PickerDetails)>,
+    pub items: Vec<KeptItem>,
     pub keep_order: bool,
     pub held: Option<String>,
+    /// The citation that was waiting when an editor asked for this one. Undo brings it back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<Box<PickerDraft>>,
 }
 
 impl PickerDraft {
@@ -48,8 +79,23 @@ impl PickerDraft {
 #[serde(deny_unknown_fields)]
 struct File {
     version: u32,
+    drafts: Vec<Saved>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Saved {
+    /// The library it was collected in. None before one is chosen.
+    library: Option<LibrarySetting>,
     at_ms: u64,
     draft: PickerDraft,
+}
+
+impl Saved {
+    fn age(&self) -> Option<Duration> {
+        let age = Duration::from_millis(now_ms().checked_sub(self.at_ms)?);
+        (age < KEPT_FOR && !self.draft.is_empty()).then_some(age)
+    }
 }
 
 /// The draft file of one picker profile.
@@ -65,51 +111,93 @@ impl Drafts {
         }
     }
 
-    /// Save `draft`, or remove the file when it is empty. Only one picker
-    /// is open at a time, so the last engine to write wins.
-    pub fn save(&self, draft: &PickerDraft) -> io::Result<()> {
-        if draft.is_empty() {
-            return match fs::remove_file(&self.path) {
-                Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-                _ => Ok(()),
-            };
+    /// Save the citation collected in `library`, or forget it when it is empty.
+    /// Pickers of several engines share the file, so one lock covers reading and
+    /// writing it, and the citations of other libraries stay as they are.
+    pub fn save(&self, library: Option<&LibrarySetting>, draft: &PickerDraft) -> io::Result<()> {
+        if draft.is_empty() && !self.is_file() {
+            return Ok(());
+        }
+        let _writer = writer_lock(&self.path).map_err(io::Error::other)?;
+        let mut drafts = self.read()?;
+        drafts.retain(|saved| saved.library.as_ref() != library);
+        if !draft.is_empty() {
+            drafts.push(Saved {
+                library: library.cloned(),
+                at_ms: now_ms(),
+                draft: draft.clone(),
+            });
+        }
+        if drafts.is_empty() {
+            return self.remove();
         }
         let json = serde_json::to_vec(&File {
             version: VERSION,
-            at_ms: now_ms(),
-            draft: draft.clone(),
+            drafts,
         })?;
         if json.len() as u64 > MAX_BYTES {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        if let Some(directory) = self.path.parent().filter(|directory| !directory.as_os_str().is_empty()) {
-            fs::create_dir_all(directory)?;
-        }
         AtomicFile::new(&self.path, &json)?.replace()
     }
 
-    /// The saved draft that may be offered again: not one that is in a document, or may be.
-    pub(super) fn unsent(&self, deliveries: &Deliveries) -> Option<(PickerDraft, Duration)> {
-        self.load().filter(|(draft, age)| {
+    /// The citation saved for `library` that may be offered again: not one that is in a document, or may be.
+    pub(super) fn unsent(
+        &self,
+        library: Option<&LibrarySetting>,
+        deliveries: &Deliveries,
+    ) -> Option<(PickerDraft, Duration)> {
+        self.load(library).filter(|(draft, age)| {
             let sent = |mark| deliveries.may_be_in_a_document(&mark, SystemTime::now() - *age);
             !draft.fingerprint().is_some_and(sent)
         })
     }
 
-    /// The saved draft, when there is a recent one Ibis wrote.
-    pub fn load(&self) -> Option<(PickerDraft, Duration)> {
-        if !fs::symlink_metadata(&self.path).ok()?.is_file() {
-            return None;
+    /// Forget every library's citation.
+    pub fn clear(&self) -> io::Result<()> {
+        if !self.is_file() {
+            return Ok(());
+        }
+        let _writer = writer_lock(&self.path).map_err(io::Error::other)?;
+        self.remove()
+    }
+
+    fn remove(&self) -> io::Result<()> {
+        match fs::remove_file(&self.path) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
+
+    /// The citation saved for `library`, when there is a recent one Ibis wrote.
+    pub fn load(&self, library: Option<&LibrarySetting>) -> Option<(PickerDraft, Duration)> {
+        let mut drafts = self.read().ok()?.into_iter();
+        let saved = drafts.find(|saved| saved.library.as_ref() == library)?;
+        let age = saved.age()?;
+        Some((saved.draft, age))
+    }
+
+    fn is_file(&self) -> bool {
+        fs::symlink_metadata(&self.path).is_ok_and(|found| found.is_file())
+    }
+
+    /// The recent citations in the file, none when Ibis did not write it. One that
+    /// cannot be read just now is an error, so that no save replaces it.
+    fn read(&self) -> io::Result<Vec<Saved>> {
+        if !self.is_file() {
+            return Ok(Vec::new());
         }
         let mut bytes = Vec::new();
-        fs::File::open(&self.path)
-            .ok()?
+        fs::File::open(&self.path)?
             .take(MAX_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .ok()?;
-        let file: File = serde_json::from_slice(&bytes).ok()?;
-        let age = Duration::from_millis(now_ms().checked_sub(file.at_ms)?);
-        (file.version == VERSION && age < KEPT_FOR && !file.draft.is_empty()).then_some((file.draft, age))
+            .read_to_end(&mut bytes)?;
+        let file = serde_json::from_slice::<File>(&bytes).ok();
+        let drafts = file.filter(|file| file.version == VERSION).map(|file| file.drafts);
+        Ok(drafts
+            .into_iter()
+            .flatten()
+            .filter(|saved| saved.age().is_some())
+            .collect())
     }
 }
 
@@ -152,58 +240,59 @@ impl From<PickerDraft> for PickerResume {
 #[derive(Clone)]
 pub(super) struct Missing {
     place: usize,
-    item: ItemRef,
-    details: PickerDetails,
+    kept: KeptItem,
 }
 
 impl PickerSession {
     /// The citation as a draft to save, with what the open library doesn't have.
     pub fn draft(&self) -> PickerDraft {
-        let mut items: Vec<_> = self
-            .added()
-            .map(|(row, details)| (row.id.clone(), details.clone()))
-            .collect();
+        let mut items: Vec<_> = self.added().map(|(row, details)| KeptItem::new(row, details)).collect();
         for missing in self.missing() {
             let place = missing.place.min(items.len());
-            items.insert(place, (missing.item.clone(), missing.details.clone()));
+            items.insert(place, missing.kept.clone());
         }
         PickerDraft {
             items,
             keep_order: self.keeps_order(),
             held: self.held_format().map(str::to_owned),
+            waiting: self.waiting().cloned().map(Box::new),
         }
     }
 
     /// Take back a saved citation in a new opening and redraw. Each reference is
     /// read afresh, a merged one where it went. One the open library doesn't
-    /// have stays in the draft, and the picker says so.
+    /// have, or has another work for, stays in the draft, and the picker says so.
     pub(super) fn restore_citation(&mut self, engine: &Engine, draft: PickerDraft) {
-        let (mut found, mut missing) = (Vec::<(PickerRow, PickerDetails)>::new(), Vec::new());
-        for (place, (item, details)) in draft.items.into_iter().enumerate() {
-            let row = located(engine, &item)
+        let (mut found, mut missing) = (Vec::<(ItemRef, PickerRow, PickerDetails)>::new(), Vec::new());
+        let snapshot = engine.snapshot().ok();
+        for (place, kept) in draft.items.into_iter().enumerate() {
+            let row = snapshot
+                .as_ref()
+                .and_then(|snapshot| kept.located(snapshot))
                 .and_then(|item| {
                     let item = request::ItemSelector::Id(item);
                     engine.show(&request::ShowRequest { item }).ok()
                 })
+                // The library can have been read again since the snapshot.
+                .filter(|found| {
+                    let record = found.object.as_record();
+                    record.is_some_and(|record| kept.work.still(record))
+                })
                 .and_then(|item| super::row(&item, self.language(), self.choices().details));
+            let KeptItem { item, details, .. } = &kept;
             match row {
-                // Two that became one are cited once.
-                Some(row) if found.iter().any(|(kept, with)| kept.id == row.id && *with == details) => {}
-                Some(row) => found.push((row, details)),
-                None => missing.push(Missing { place, item, details }),
+                // Two that became one are cited once. One repeated on purpose stays.
+                Some(row)
+                    if found
+                        .iter()
+                        .any(|(was, found, with)| was != item && found.id == row.id && with == details) => {}
+                Some(row) => found.push((kept.item, row, kept.details)),
+                None => missing.push(Missing { place, kept }),
             }
         }
+        let found = found.into_iter().map(|(_, row, details)| (row, details)).collect();
         self.restored(found, missing, draft.keep_order, draft.held);
     }
-}
-
-/// The reference `item` names in the open library today.
-pub(super) fn located(engine: &Engine, item: &ItemRef) -> Option<ItemRef> {
-    let snapshot = engine.snapshot().ok()?;
-    let row = snapshot
-        .resolve_record(item)
-        .or_else(|| snapshot.resolve_record(&engine.linked_reference(item)))?;
-    Some(row.object.id().clone())
 }
 
 fn now_ms() -> u64 {

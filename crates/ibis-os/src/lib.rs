@@ -6,10 +6,12 @@
 //! crate, so core can stay pure ([docs/architecture.md](https://github.com/ibiscite/ibis/blob/main/docs/architecture.md#layers)).
 //! The Rust API may change in any release before 1.0.
 
+mod account;
 pub mod atomic_file;
 pub mod checked_file;
 pub mod file_io;
 pub mod folder;
+pub mod own;
 pub mod panic_guard;
 pub mod paths;
 pub mod proxy;
@@ -18,3 +20,4 @@ pub mod sync;
 #[cfg(any(target_os = "macos", test))]
 pub mod toggle;
 pub mod tools;
+pub mod windows;

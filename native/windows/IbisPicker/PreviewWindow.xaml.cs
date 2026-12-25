@@ -119,7 +119,6 @@ public sealed partial class PreviewWindow : Window
         original = Button("preview-open-original", Symbol.OpenFile, () => _ = RunAction("open"), secondary: true);
         zotero = Button("reader-open-in-zotero", Symbol.Link, () => _ = RunAction("zotero"), secondary: true);
         Button("preview-page-text", Symbol.Page, () => _ = RunAction("read-page"), secondary: true);
-        Button("preview-passages", Symbol.Library, () => _ = RunAction("passages"), secondary: true);
         Button("preview-shortcuts", Symbol.Keyboard, () => _ = ShowShortcuts(), secondary: true, always: true);
         citeThrough = Button("preview-cite-through-page", Symbol.Add, () => _ = RunAction("cite-through"), secondary: true);
         Button("preview-previous-page", Symbol.Previous, () => StepPage(-1), secondary: true);
@@ -224,7 +223,7 @@ public sealed partial class PreviewWindow : Window
             if (opened.LinkLabel is not null)
                 _ = RestoreLink(opened);
             _ = LoadOutline(opened);
-            _ = RunAction("passages", quiet: true);
+            _ = ShowHighlights(opened);
             ApplyFind(initialFind, handoff);
         }
         catch (OperationCanceledException)

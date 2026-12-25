@@ -8,7 +8,7 @@ use ibis_core::contract::*;
 use ibis_core::destination::{AppId, CopyReason};
 use ibis_core::model::strip_markup;
 use ibis_core::summary::{Author, full_date_text, website_host};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -32,7 +32,7 @@ pub(crate) mod session;
 pub(crate) mod watches;
 mod words;
 pub(crate) use actions::library_display_name;
-pub use draft::{Drafts, KEPT_FOR as DRAFT_KEPT_FOR, PickerDraft, PickerResume};
+pub use draft::{Drafts, KEPT_FOR as DRAFT_KEPT_FOR, KeptItem, PickerDraft, PickerResume};
 pub use format_scope::{change_format, read_format, scope_is_current};
 pub(crate) use format_scope::{is_picker_format, set_format_pin};
 pub use pdf_places::PdfPlaces;
@@ -146,49 +146,40 @@ fn open_result(
     let loaded = settings::load(path);
     let defaults = settings::Settings::default();
     let settings = loaded.cites().unwrap_or(&defaults);
-    let library = source
-        .map(|source| {
-            let (name, kind, file) = match source {
-                LibrarySetting::Bibtex(file) => (
-                    file.file_name().unwrap_or_default().to_string_lossy().into_owned(),
-                    ibis_sources::file_kind(file),
-                    Some(file.to_string_lossy().into_owned()),
-                ),
-                LibrarySetting::Zotero(_) => (
-                    crate::catalogue::say(language, "picker-native-zotero", &[]),
-                    LibraryKind::Zotero,
-                    None,
-                ),
-                LibrarySetting::ZoteroWeb(_) => (
-                    crate::catalogue::say(language, "picker-native-zotero-web", &[]),
-                    LibraryKind::ZoteroWeb,
-                    None,
-                ),
-            };
-            let condition = match (source, &error) {
-                _ if loading => PickerLibraryCondition::Loading,
-                (_, None) => PickerLibraryCondition::Ready,
-                // The reader already knows the file is gone; never probe a mount that may stall.
-                (LibrarySetting::Bibtex(_), Some(error)) if error.reason == Some(ErrorReason::MissingFile) => {
-                    PickerLibraryCondition::Missing
-                }
-                (_, Some(_)) => PickerLibraryCondition::Unreadable,
-            };
-            PickerLibrary {
-                name,
-                kind,
-                condition,
-                file,
+    let library = source.map(|source| {
+        let (name, kind, file) = match source {
+            LibrarySetting::Bibtex(file) => (
+                file.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+                ibis_sources::file_kind(file),
+                Some(file.to_string_lossy().into_owned()),
+            ),
+            LibrarySetting::Zotero(_) => (
+                crate::catalogue::say(language, "picker-native-zotero", &[]),
+                LibraryKind::Zotero,
+                None,
+            ),
+            LibrarySetting::ZoteroWeb(_) => (
+                crate::catalogue::say(language, "picker-native-zotero-web", &[]),
+                LibraryKind::ZoteroWeb,
+                None,
+            ),
+        };
+        let condition = match (source, &error) {
+            _ if loading => PickerLibraryCondition::Loading,
+            (_, None) => PickerLibraryCondition::Ready,
+            // The reader already knows the file is gone; never probe a mount that may stall.
+            (LibrarySetting::Bibtex(_), Some(error)) if error.reason == Some(ErrorReason::MissingFile) => {
+                PickerLibraryCondition::Missing
             }
-        })
-        .or_else(|| {
-            loaded.cites().is_ok().then(|| PickerLibrary {
-                name: crate::catalogue::say(language, "local-library", &[]),
-                kind: LibraryKind::Snapshot,
-                condition: PickerLibraryCondition::Ready,
-                file: None,
-            })
-        });
+            (_, Some(_)) => PickerLibraryCondition::Unreadable,
+        };
+        PickerLibrary {
+            name,
+            kind,
+            condition,
+            file,
+        }
+    });
     // A settings file that does not read leaves every saved choice unknown:
     // that comes before anything about the library.
     let settings_problem = loaded.cites().is_err().then(|| {
@@ -321,7 +312,7 @@ fn open_result(
             .ok()
             .map(|saved| settings::declaration::tray_paste(language, saved.portable.paste())),
         revision: state.revision,
-        first_run: source.is_none() && loaded.cites().is_ok_and(|saved| settings::first_run(path, saved)),
+        first_run: source.is_none() && loaded.cites().is_ok(),
         libraries: library.into_iter().collect(),
         status: problem.into_iter().collect(),
         format_scope,
@@ -411,6 +402,8 @@ pub(crate) struct PickerSearchResult {
     pub hint: Option<String>,
     /// What found these rows: the search without the prefix and locator read around it.
     pub words: String,
+    /// The page a row's highlight gives, for rows found only by one.
+    pub pages: HashMap<ItemRef, Locator>,
 }
 
 /// Facts captured when opening a library. The session keeps them for later replies.
@@ -893,6 +886,9 @@ pub(crate) fn flag(
         };
         return Some((flag, url));
     }
+    if !crate::resting::offered(crate::resting::Resting::LinkChecks) {
+        return None;
+    }
     let link = record
         .csl
         .get("URL")
@@ -1089,7 +1085,7 @@ pub(crate) fn search(
             &crate::request::SearchRequest {
                 display: None,
                 context: None,
-                query: engine.picker_reference(query).unwrap_or_else(|| query.to_owned()),
+                query: query.to_owned(),
                 limit: 50,
                 libraries: None,
                 tag: None,
@@ -1295,6 +1291,8 @@ pub(crate) fn search(
         status,
         segments,
         words,
+        // Search by highlight fills this in.
+        pages: HashMap::new(),
     })
 }
 
@@ -1384,6 +1382,7 @@ fn preview(
     let status = |problem: Problem| {
         use PickerProblemKind as P;
         let (cause, fix) = match problem.info.recovery() {
+            _ if problem.info.message.id == "problem-missing-key" => (P::NoCitationKey, Some(PickerFix::ChooseFormat)),
             Recovery::ChooseOutput | Recovery::ChooseStyle => (P::FormatUnavailable, Some(PickerFix::ChooseFormat)),
             Recovery::EditLocator => (P::InvalidLocator, Some(PickerFix::EditLocator)),
             Recovery::ChooseForm | Recovery::EditCitation => (P::InvalidCitation, Some(PickerFix::EditCitation)),

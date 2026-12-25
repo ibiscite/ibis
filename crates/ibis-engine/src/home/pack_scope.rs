@@ -50,17 +50,19 @@ impl Work {
                 let (draft, _) = saved
                     .portable
                     .recent_citations()
-                    .then(|| crate::picker::Drafts::beside(&self.settings).load())
+                    .then(|| crate::picker::Drafts::beside(&self.settings).load(saved.portable.library.as_ref()))
                     .flatten()
                     .ok_or_else(|| format!("{}\n{}", self.pack_summary(0, 0), self.words.get("home-no-draft")))?;
-                (
-                    draft
-                        .items
-                        .into_iter()
-                        .map(|(item, _)| ItemSelector::Id(item))
-                        .collect(),
-                    None,
-                )
+                let snapshot = self.engine.snapshot().map_err(|error| self.words.error(error))?;
+                let mut items = Vec::with_capacity(draft.items.len());
+                for kept in &draft.items {
+                    // A key that names another work now brings none of it along.
+                    let item = kept.located(&snapshot);
+                    items.push(ItemSelector::Id(
+                        item.ok_or_else(|| self.words.error(ErrorCode::NotFound.into()))?,
+                    ));
+                }
+                (items, None)
             }
             HomePackSource::Document { path } => (Vec::new(), Some(self.standing(&path)?.path.into())),
             HomePackSource::Draft { items } | HomePackSource::Selection { items } => {

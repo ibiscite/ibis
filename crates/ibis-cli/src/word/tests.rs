@@ -41,6 +41,14 @@ fn refresh_uses_only_an_explicitly_selected_library() {
 }
 
 #[test]
+fn a_refresh_that_wrote_nothing_does_not_claim_an_update() {
+    assert_eq!(refreshed(2, false, false), "Updated the document.");
+    assert_eq!(refreshed(0, true, false), "Updated the document.");
+    assert!(refreshed(0, false, false).starts_with("Nothing changed. Citations keep"));
+    assert_eq!(refreshed(0, false, true), "Nothing changed.");
+}
+
+#[test]
 fn word_pane_serves_the_manifest_icons_and_refusal_marks() {
     let manifest = include_str!("../../../../plugins/word/manifest.xml");
     for host in ["Document", "Presentation", "Workbook"] {

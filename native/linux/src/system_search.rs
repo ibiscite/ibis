@@ -57,7 +57,7 @@ pub fn on_open(open: impl Fn(String, Option<String>) + 'static) {
     OPEN.with(|slot| slot.replace(Some(Rc::new(open))));
 }
 
-fn open(query: String, token: Option<String>) {
+pub fn open(query: String, token: Option<String>) {
     if let Some(open) = OPEN.with(|slot| slot.borrow().clone()) {
         open(query, token);
     }

@@ -95,6 +95,10 @@ pub fn row(
 }
 
 pub(super) async fn request(surface: Option<gdk::Surface>, enabled: bool, help: &str) -> Result<bool, portal::Failure> {
+    // The portal and the autostart folder know Ibis by its application ID alone.
+    if !ibis_os::own::may_touch() {
+        return Err(portal::Failure::Unavailable);
+    }
     if Compositor::current() != Compositor::Hyprland {
         let parent = match surface {
             Some(surface) => Parent::export(surface).await,

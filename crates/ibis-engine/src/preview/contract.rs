@@ -156,8 +156,6 @@ pub struct PreviewActRequest {
     /// The page field beside Cite, as it stands. A window without one leaves it out.
     pub pages: Option<PreviewPageField>,
     pub selection: Option<u64>,
-    pub note: Option<String>,
-    pub review: Option<PreviewReview>,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
@@ -191,20 +189,8 @@ impl PreviewActRequest {
             pages: None,
             print_pages: None,
             selection: None,
-            note: None,
-            review: None,
         }
     }
-}
-
-/// Half-open UTF-16 positions from native text controls. Only OCR can be edited.
-#[derive(Clone, Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[schemars(rename = "PreviewWireReview")]
-pub struct PreviewReview {
-    pub start: u32,
-    pub end: u32,
-    pub correction: Option<String>,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
@@ -214,26 +200,6 @@ pub struct PreviewPlaceRequest {
     pub doc: u64,
     pub page: u32,
     pub y: Option<i32>,
-}
-
-/// The highlights of an open PDF, after `change` if there is one.
-#[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[schemars(rename = "PreviewWireHighlightsRequest")]
-pub struct PreviewHighlightsRequest {
-    pub doc: u64,
-    pub change: Option<PreviewHighlightChange>,
-}
-
-#[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
-#[schemars(rename = "PreviewWireHighlightChange")]
-/// `seen` is the note as the window shows it. A change is refused once
-/// another window or app wrote a different one.
-pub enum PreviewHighlightChange {
-    EditNote { id: String, note: String, seen: String },
-    Delete { id: String, seen: String },
-    Undo {},
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]

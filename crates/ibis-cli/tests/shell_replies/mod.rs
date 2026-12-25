@@ -192,7 +192,7 @@ fn decode_to_the_invented_library(fixtures: &[(&str, Vec<Turn>)]) {
     let [library] = settings.libraries.as_slice() else {
         panic!("one library")
     };
-    assert_eq!(library.name, "invented.bib");
+    assert_eq!(library.name, "invented");
     assert!(
         library
             .file

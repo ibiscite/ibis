@@ -46,13 +46,10 @@ impl Reader {
             let Some(doc) = reader.doc.get() else { return };
             // The pages on the button, whatever the field says.
             let page = Some(reader.place.get().page);
-            reader.send_action(
-                PreviewActRequest {
-                    page,
-                    ..PreviewActRequest::new(doc, Action::CiteThrough)
-                },
-                false,
-            );
+            reader.send_action(PreviewActRequest {
+                page,
+                ..PreviewActRequest::new(doc, Action::CiteThrough)
+            });
         });
         let weak = Rc::downgrade(self);
         self.pages_field.entry.connect_activate(move |_| {

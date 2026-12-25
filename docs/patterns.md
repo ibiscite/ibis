@@ -255,8 +255,8 @@ essential lives only in a tooltip.
 The menu holds the same places in the same order everywhere, as
 `declaration::status_menu` declares them: open the picker, search from the
 screen, the Ibis window, add a reference; recent citations; the library and
-what fixes it; AI additions to review, Undo of a project append; paste and AI
-access; Settings and a waiting update; Help; Quit. A place with nothing to show
+what fixes it; AI additions to review, Undo of a project append and
+each cited reference its file still lacks; paste and AI access; Settings and a waiting update; Help; Quit. A place with nothing to show
 is left out with its separator. What a system still lacks is in
 `fixtures/parity-gaps.txt`.
 

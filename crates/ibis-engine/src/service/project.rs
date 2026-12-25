@@ -210,7 +210,7 @@ impl Engine {
         Ok(checked)
     }
 
-    pub(crate) fn append_writing_prepared(
+    fn append_writing_prepared(
         &self,
         writing: &crate::settings::writings::Writing,
         prepared: &super::PreparedCitation,
@@ -222,12 +222,14 @@ impl Engine {
             .filter(|_| writing.appends() && prepared.uses_citation_keys())?;
         let records: Vec<_> = prepared.records().collect();
         prepared.result().copy_content(records.len())?;
-        if let Some(settings) = &self.online_settings {
-            crate::settings::keep_followed(settings);
-        }
+        let kept = self.online_settings.as_deref();
+        let real = kept.map(|settings| crate::settings::keep_followed(settings, path));
+        let path = real.as_deref().unwrap_or(path);
         Some(
             self.project_store()
-                .and_then(|store| write::project::append(&store, path, &records, cancel))
+                .and_then(|store| {
+                    write::project::append(&store, &write::project::fresh(path, None)?, &records, &|| true, cancel)
+                })
                 .map(ProjectMutation::from)
                 .unwrap_or_else(|error| ProjectMutation::Refused { problem: error.into() }),
         )
@@ -258,7 +260,7 @@ impl Engine {
                 .as_ref()
                 .map(|path| {
                     cancel.check()?;
-                    let read = ProjectRead::read(path, None);
+                    let read = write::project::keys(path, None);
                     cancel.check()?;
                     evidence.bibliography = read.fingerprint().cloned();
                     evidence.checked_at_ms = read.current_complete().then(now_ms);
@@ -353,13 +355,15 @@ impl Engine {
             }
             Some(
                 self.project_store()
-                    .and_then(|store| write::project::append(&store, &path, &records, cancel))
+                    .and_then(|store| {
+                        write::project::append(&store, &write::project::fresh(&path, None)?, &records, &|| true, cancel)
+                    })
                     .map(ProjectMutation::from),
             )
         } else {
             None
         };
-        let read = ProjectRead::read(&path, None);
+        let read = write::project::keys(&path, None);
         // Cancellation cannot turn a committed mutation into a missing receipt.
         if mutation.is_none() {
             cancel.check()?;
@@ -446,13 +450,12 @@ impl Engine {
                 }));
             }
         };
-        let original = self.file_parent(selected);
-        let Some(path) = self.file_path(&original.object.id().library)? else {
+        let Some(path) = self.file_path(&selected.object.id().library)? else {
             return Ok(checked(EntryResult::Refused {
                 reason: EntryRefusal::NoOriginal,
             }));
         };
-        let answer = ibis_sources::original_entry(&path, original.object.id(), &key, &original.fingerprints.cite);
+        let answer = ibis_sources::original_entry(&path, selected.object.id(), &key, &selected.fingerprints.cite);
         cancel.check()?;
         Ok(checked(match answer {
             Ok(text) => EntryResult::Entry { key, text },

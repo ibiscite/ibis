@@ -69,10 +69,56 @@ impl Proposals {
     }
 }
 
+/// A reference an AI app added, where it was put.
+pub(crate) struct Added {
+    pub proposal: String,
+    /// Which app added it, and whether it could be checked.
+    pub detail: String,
+    pub verified: bool,
+    pub library: LibraryId,
+    /// Its citation key in a file, or its item key in Zotero.
+    pub key: String,
+}
+
+impl Proposals {
+    /// The additions nobody has kept or removed yet, newest first. Reads the
+    /// journal only: a list never settles or writes anything.
+    pub(crate) fn to_review(&self, language: Language) -> Vec<Added> {
+        let entries = self.list().unwrap_or_default();
+        let waiting = entries
+            .into_iter()
+            .rev()
+            .filter(|entry| entry.status == Status::Applied && entry.source.is_some());
+        waiting
+            .filter_map(|entry| {
+                let verified = verified(&entry);
+                let detail = format!("{} · {}", entry.source.as_ref()?.name, reason(&entry, language));
+                let key = match entry.receipt? {
+                    Receipt::Bibtex { key, .. } | Receipt::Zotero { key, .. } => key,
+                };
+                Some(Added {
+                    proposal: entry.id,
+                    detail,
+                    verified,
+                    library: entry.target.library().clone(),
+                    key,
+                })
+            })
+            .collect()
+    }
+}
+
 const PAGE: usize = 100;
 
 fn verified(proposal: &Proposal) -> bool {
     proposal.status == Status::Applied && proposal.source.is_some() && proposal.unverified.is_none()
+}
+
+fn reason(proposal: &Proposal, language: Language) -> String {
+    proposal.unverified.map_or_else(
+        || crate::catalogue::text_in(language, "ai-add-verified", None, &[]).unwrap_or_default(),
+        |reason| reason.message(language),
+    )
 }
 
 fn evidence(proposal: &Proposal) -> String {
@@ -136,9 +182,7 @@ fn review_page(
             if verified(proposal) {
                 ids.push(proposal.id.clone());
             }
-            let reason = proposal
-                .unverified
-                .map_or_else(|| word("ai-add-verified", &[]), |reason| reason.message(language));
+            let reason = reason(proposal, language);
             let detail = [
                 source.name.as_str(),
                 &proposal.target.place(),
@@ -169,9 +213,7 @@ fn review_page(
     let count = applied_count + pending.clone().count();
     let confirmation = pending.next().and_then(|proposal| {
         let source = proposal.source.as_ref()?;
-        let reason = proposal
-            .unverified
-            .map_or_else(|| word("ai-add-verified", &[]), |reason| reason.message(language));
+        let reason = reason(proposal, language);
         let title = [clean_label(proposal.title()), evidence(proposal)]
             .into_iter()
             .filter(|text| !text.is_empty())
@@ -226,11 +268,18 @@ fn review_page(
         confirmation,
         receipt,
         authorize_zotero: local && !authorized,
-        zotero_status: authorized.then(|| word("ai-add-zotero-authorized", &[])),
+        zotero_status: local.then(|| {
+            let id = if authorized {
+                "ai-add-zotero-authorized"
+            } else {
+                "zotero-asks"
+            };
+            word(id, &[])
+        }),
     })
 }
 
-pub(crate) fn authorize_zotero(_settings: &Path) -> Result<(), WriteError> {
+pub(crate) fn authorize_zotero() -> Result<(), WriteError> {
     zotero::authorize()
 }
 
@@ -258,10 +307,13 @@ impl Engine {
                 let result = (|| {
                     permit_commit(settings, &proposal, |_| Ok(()))?;
                     let identity = Identity::new(&proposal.fields);
-                    match self.plan_add(settings, &proposal, &identity, None, cancel)? {
-                        Planned::New(plan) => self
-                            .commit_add(settings, &store, &mut proposal, *plan, cancel)
-                            .map(|_| ()),
+                    match self.plan_add(settings, &proposal, Some(&identity), None, cancel)? {
+                        Planned::New(plan) => {
+                            self.commit_add(settings, &store, &mut proposal, *plan, cancel)?;
+                            let library = proposal.target.library();
+                            let _ = self.reload_libraries(Some(library), &Cancellation::default());
+                            Ok(())
+                        }
                         Planned::Existing(_) => Err(WriteProblem::AlreadyInLibrary.into()),
                     }
                 })();
@@ -338,6 +390,19 @@ impl Engine {
         id: &str,
         cancel: &Cancellation,
     ) -> Result<Proposal, WriteError> {
+        let undone = self.take_out(settings, store, id, cancel)?;
+        let _ = self.reload_libraries(Some(undone.target.library()), &Cancellation::default());
+        Ok(undone)
+    }
+
+    /// [`Engine::remove_addition`], for a caller that reads the library again itself.
+    pub(super) fn take_out(
+        &self,
+        settings: &Path,
+        store: &Proposals,
+        id: &str,
+        cancel: &Cancellation,
+    ) -> Result<Proposal, WriteError> {
         let proposal = store.get(id)?;
         if !matches!(proposal.status, Status::Applied | Status::Kept) {
             return Err(WriteProblem::Decided.into());
@@ -364,9 +429,7 @@ impl Engine {
             }
             _ => return Err(WriteProblem::Invalid.into()),
         }
-        let undone = store.decide(id, Status::Undone)?;
-        let _ = self.reload_libraries(Some(proposal.target.library()), &Cancellation::default());
-        Ok(undone)
+        store.decide(id, Status::Undone)
     }
 }
 
@@ -379,11 +442,11 @@ fn only_local_zotero_needs_permission_and_refusal_allows_retry() {
 
     std::fs::write(&path, r#"{"library":{"zotero":"user"}}"#).unwrap();
     assert_eq!(
-        authorize_zotero(&path).unwrap_err().kind(),
+        authorize_zotero().unwrap_err().kind(),
         WriteProblem::ZoteroAuthorization
     );
     let refused = state(&path, Language::English, 0).unwrap();
-    assert!(refused.authorize_zotero && refused.zotero_status.is_none());
+    assert!(refused.authorize_zotero && refused.zotero_status.unwrap().contains("Always Allow"));
     let allowed = review_page(&path, Language::English, 0, || true).unwrap();
     assert!(!allowed.authorize_zotero);
     assert_eq!(

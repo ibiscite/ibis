@@ -87,6 +87,7 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
     fs::write(directory.join("languages.json"), serde_json::to_vec(&directions)?)?;
     let system_words: BTreeMap<_, _> = Language::ALL
         .into_iter()
+        .filter(|language| language.offered())
         .map(|language| (language.tag(), picker::system_words(language)))
         .collect();
     fs::write(directory.join("system-words.json"), serde_json::to_vec(&system_words)?)?;

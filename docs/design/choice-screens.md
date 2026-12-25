@@ -2,17 +2,17 @@
 
 ## Welcome window
 
-Welcome opens by itself while no library is chosen and My Library is empty. Help › **Welcome to Ibis**
+Welcome opens by itself while no library is chosen. Help › **Welcome to Ibis**
 opens it again. The engine declares its steps, writing places, examples and
 keys (`declaration::onboarding`), so all three apps show the same ones:
 
-1. **Welcome to Ibis.** My Library is ready. Beside it are the libraries found on this computer, Zotero, zotero.org and a library file, each with what happens to the references in it. Once one is chosen, **Use My Library** leads back.
+1. **Welcome to Ibis.** Where are your references? The rows are the libraries found on this computer, Zotero, a library file, **Start a References File** and zotero.org, each with what happens to the references in it. Nothing is chosen for the person, and every later step works without a choice. One quiet line names a reference manager for someone who wants to collect and organize papers.
 2. **Try a citation.** The picker opens in practice over the sample references. Opening it, searching for "Shannon" and pressing Enter tick off as they happen, and the citation finishes a sentence in Welcome. The clipboard, documents and library stay untouched. **What else can I do?** then lists the next keys. **Skip Practice** moves on.
 3. **Where do you write?** LaTeX, Markdown, Word or LibreOffice, Google Docs, or anywhere else. Several may be chosen. The latest shows how its citation looks, whether it updates later, and its setup. The first that takes keys sets the key format.
-4. **Your settings.** One Recommended switch over the rows below it. It names what it would turn on, and turning it off puts back what was there. Beside it are the shortcut, how to make the first real citation and where Ibis waits. An empty library offers **Add Your First Paper**.
+4. **Your settings.** One Recommended switch over the rows below it. It names what it would turn on, and turning it off puts back what was there. Beside it are the shortcut, how to make the first real citation and where Ibis waits. With nothing chosen, **Choose Your References** goes back to the first step.
 
 One side explains and the other holds the controls. Each step fits without
-scrolling at the usual text size, and the window grows with larger text. When
+scrolling at the usual text size, with at most two found libraries, and the window grows with larger text. When
 the screen has no room left, the middle scrolls and the buttons stay in view.
 Closing keeps the step and what was chosen; finishing starts over next time.
 
@@ -43,8 +43,7 @@ the same place.
 
 | State | Says | Offers |
 | --- | --- | --- |
-| No library and no Zotero | Try Ibis with sample references | Practice, Use Your Own Library… |
-| My Library, still empty | It is ready on this computer | Open Ibis Window |
+| Nothing chosen | Where your references are is not chosen yet | Choose Library…, Practice |
 | Opening | "Opening thesis.bib…"; a large library can take a minute | |
 | Opened, nothing typed | Search by anything in your library | |
 | Library with no references | "No references in thesis.bib" | Open the source, Choose Library… |

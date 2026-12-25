@@ -61,6 +61,22 @@ impl<'a> Page<'a> {
         })
     }
 
+    /// What lies outside the visible page is left out.
+    pub fn places(&self, rects: &[[i32; 4]]) -> Vec<PreviewRect> {
+        let side = |value: i32| value as f32 / 1000.;
+        rects
+            .iter()
+            .filter_map(|&[left, bottom, right, top]| {
+                self.rect(PdfRect::new_from_values(
+                    side(bottom),
+                    side(left),
+                    side(top),
+                    side(right),
+                ))
+            })
+            .collect()
+    }
+
     pub fn text(&self) -> Result<PageText, RenderError> {
         let text = self.page.text().map_err(|_| RenderError::Page)?;
         let chars = text.chars();

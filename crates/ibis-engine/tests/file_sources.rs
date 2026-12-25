@@ -379,7 +379,7 @@ fn an_endnote_xml_export_opens_and_searches_as_a_library() {
 }
 
 #[test]
-fn imported_file_survives_refresh_key_change_move_detach_and_reimport() {
+fn a_reference_is_the_same_after_an_edit_and_after_the_file_was_left_and_chosen_again() {
     use ibis_core::contract::picker::PickerIntent;
     use ibis_core::contract::picker::{PickerOpenResult, PickerState};
     use ibis_engine::settings::{LibrarySetting, SettingsError};
@@ -392,7 +392,6 @@ fn imported_file_survives_refresh_key_change_move_detach_and_reimport() {
     let settings = dir.path().join("settings.json");
     let owner = Arc::new(ibis_engine::settings::Owner::open(settings.clone()));
     let path = dir.path().join("source.bib");
-    let moved = path.with_file_name("moved.bib");
     let write = |key: &str, title: &str| {
         std::fs::write(
             &path,
@@ -452,11 +451,11 @@ fn imported_file_survives_refresh_key_change_move_detach_and_reimport() {
     };
     write("reef", "Invented");
     let first = open(Some(&path), "Invented Tides", "reef");
+    write("reef", "Revised");
+    assert_eq!(open(Some(&path), "Revised Tides", "reef"), first);
+    assert_eq!(open(None, "Revised Tides", "reef"), None);
+    assert_eq!(open(Some(&path), "Revised Tides", "reef"), first);
+    // An entry goes by its key, so another key is another reference.
     write("waves", "Revised");
-    assert_eq!(open(Some(&path), "Revised Tides", "waves"), first);
-    std::fs::rename(&path, &moved).unwrap();
-    assert_eq!(open(Some(&path), "Revised Tides", "waves"), first);
-    assert_eq!(open(Some(&moved), "Revised Tides", "waves"), first);
-    assert_eq!(open(None, "Revised Tides", "waves"), None);
-    assert_eq!(open(Some(&moved), "Revised Tides", "waves"), first);
+    assert_ne!(open(Some(&path), "Revised Tides", "waves"), first);
 }

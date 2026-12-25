@@ -3,6 +3,7 @@
 //! declared here needs no shell code on any system.
 use super::paste_default;
 use crate::catalogue;
+use crate::resting::{Resting, offered};
 use crate::system_actions::destinations;
 use ibis_core::contract::Language;
 use ibis_core::contract::diagnostics::FeedbackKind;
@@ -69,8 +70,7 @@ pub struct Row {
 /// detail row without a button, it shows the row's state word from the
 /// settings result, dimmed, with a chevron. A press opens the row's target
 /// page where the shell has it, and its detail otherwise.
-pub const LINK_ROWS: [RowId; 5] = [
-    RowId::LibrarySync,
+pub const LINK_ROWS: [RowId; 4] = [
     RowId::AiPermission,
     RowId::OnlinePermission,
     RowId::EditorPermission,
@@ -619,9 +619,11 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                             )
                         },
                         login_row(),
-                        language_row(platform),
-                        row(Preference::PickerPlacement),
-                    ],
+                    ]
+                    .into_iter()
+                    .chain(language_row(platform))
+                    .chain([row(Preference::PickerPlacement)])
+                    .collect(),
                 ),
                 section(
                     "appearance",
@@ -778,13 +780,6 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                             Detail::ZoteroWeb {},
                         ),
                         row(Preference::SearchLibrary),
-                        detail(
-                            R::LibrarySync,
-                            "settings-library-sync",
-                            "settings-library-sync-line",
-                            None,
-                            Detail::LibrarySync { folder: None },
-                        ),
                     ],
                 ),
                 section(
@@ -946,11 +941,11 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
         ),
         page(
             PageId::Sync,
-            "settings-sync",
+            "settings-backup",
             ["arrow.triangle.2.circlepath", "Sync", "view-refresh-symbolic"],
-            vec![section(
+            vec![group(
                 "backup",
-                "settings-backup",
+                None,
                 vec![
                     Row {
                         help: "settings-backup-folder-line",
@@ -1153,8 +1148,8 @@ fn shortcut_groups(platform: Platform) -> Vec<Group> {
 
 /// The Mac takes Ibis's language from System Settings, as it does every app's,
 /// so its row opens that page; elsewhere the row chooses.
-fn language_row(platform: Platform) -> Row {
-    match platform {
+fn language_row(platform: Platform) -> Option<Row> {
+    offered(Resting::DraftLanguages).then(|| match platform {
         Platform::MacOS => action(
             RowId::InterfaceLanguage,
             "settings-interface-language",
@@ -1163,7 +1158,7 @@ fn language_row(platform: Platform) -> Row {
             Action::OpenLanguageSettings,
         ),
         Platform::Windows | Platform::Linux => row(Preference::InterfaceLanguage),
-    }
+    })
 }
 
 pub(crate) fn action(id: RowId, label: &'static str, line: &'static str, button: &'static str, key: Action) -> Row {
@@ -1588,6 +1583,9 @@ pub enum StatusCommand {
     ReviewAiAdditions,
     /// Undo the last reference appended to a project's .bib.
     UndoProjectAppend,
+    /// Cited references that are not in their project's .bib, each a submenu
+    /// with the reason and what can be done.
+    OpenProjectReferences,
     /// Pause or resume pasting, or allow it.
     PasteAccess,
     /// Pause or resume AI access, with its last request.
@@ -1608,7 +1606,7 @@ pub fn status_menu(_platform: Platform) -> Vec<StatusItem> {
         &[Open, SearchFromScreen, IbisWindow, OpenPreview, AddReference],
         &[RecentCitations],
         &[Library],
-        &[ReviewAiAdditions, UndoProjectAppend],
+        &[ReviewAiAdditions, UndoProjectAppend, OpenProjectReferences],
         &[PasteAccess, AiAccess],
         &[Settings, Update],
         &[Help],
@@ -1694,11 +1692,12 @@ pub fn tray_library(
 pub struct Onboarding {
     pub title: &'static str,
     pub steps: Vec<OnboardingStep>,
-    /// Over the library in use, which starts as My Library.
+    /// Over the library in use.
     pub library_title: &'static str,
-    pub library_name: &'static str,
-    /// Under My Library while nothing else is chosen.
-    pub library_ready: &'static str,
+    /// In its place while nothing is chosen, and that a citation can be tried
+    /// first: nothing is ever chosen for the person.
+    pub library_none: &'static str,
+    pub library_later: &'static str,
     /// Over the found libraries and the ways to choose one, which the
     /// settings result carries in words.
     pub choices_title: &'static str,
@@ -1729,8 +1728,8 @@ pub struct Onboarding {
     pub cite: &'static str,
     /// The same, while no shortcut is set up.
     pub cite_unset: &'static str,
-    /// The way on from the last step while the library is empty.
-    pub first_paper: &'static str,
+    /// The way on from the last step while nothing is chosen, back to the first.
+    pub choose: &'static str,
     /// Where Ibis waits on this system.
     pub home: &'static str,
     /// The Demo window, opened from Welcome and the Help menu.
@@ -1875,12 +1874,12 @@ fn onboarding(platform: Platform) -> Onboarding {
                 "settings-welcome-settings-title",
                 "settings-welcome-settings-line",
                 "settings-welcome-finish",
-                Some("settings-welcome-library-button"),
+                None,
             ),
         ],
         library_title: "settings-welcome-library-title",
-        library_name: "home-my-library",
-        library_ready: "settings-welcome-library-ready",
+        library_none: "settings-welcome-library-none",
+        library_later: "settings-welcome-library-later",
         choices_title: "settings-welcome-choices-title",
         found_limit: 2,
         try_steps: vec![
@@ -1902,7 +1901,7 @@ fn onboarding(platform: Platform) -> Onboarding {
         shortcut: shortcut_row(platform),
         cite: "settings-welcome-cite",
         cite_unset: "settings-welcome-cite-unset",
-        first_paper: "settings-welcome-first-paper",
+        choose: "settings-welcome-choose",
         home: match platform {
             Platform::MacOS => "settings-welcome-home-mac",
             Platform::Windows => "settings-welcome-home-windows",
@@ -1963,7 +1962,11 @@ fn writing(platform: Platform) -> Vec<OnboardingWriting> {
         place(
             WritingPlace::GoogleDocs,
             "settings-welcome-writing-google-docs",
-            "settings-welcome-writing-google-docs-line",
+            if offered(Resting::LiveGoogleDocs) {
+                "settings-welcome-writing-google-docs-line"
+            } else {
+                "settings-welcome-writing-anywhere-line"
+            },
             &[WritingApp::GoogleDocs],
         ),
         place(
@@ -2318,6 +2321,8 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "settings-install-cli-failed",
         "settings-reset-page-confirm",
         "settings-cancel",
+        // The title of the question a Google Docs sidebar asks, while its row rests.
+        "settings-google-docs",
         "picker-word-done",
         "picker-word-not-done",
         "settings-permission-screen-open",
@@ -2392,8 +2397,8 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
     }
     for id in [
         onboarding.library_title,
-        onboarding.library_name,
-        onboarding.library_ready,
+        onboarding.library_none,
+        onboarding.library_later,
         onboarding.choices_title,
         onboarding.try_sentence,
         onboarding.try_done_title,
@@ -2409,7 +2414,7 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         onboarding.recommended.turns_on,
         onboarding.cite,
         onboarding.cite_unset,
-        onboarding.first_paper,
+        onboarding.choose,
         onboarding.home,
     ]
     .into_iter()
@@ -2447,6 +2452,7 @@ mod tests {
     // declaration across the checks that a shell makes on the same pages.
     #[test]
     fn settings_and_welcome_on_each_platform() {
+        crate::resting::wake();
         for platform in Platform::ALL {
             let declaration = compile(platform, Language::English).unwrap();
             paste_controls(platform, &declaration);
@@ -2722,6 +2728,7 @@ mod tests {
 
     #[test]
     fn each_preference_has_exactly_one_row() {
+        crate::resting::wake();
         use Preference::*;
         for platform in Platform::ALL {
             let omitted: &[Preference] = match platform {
@@ -2817,6 +2824,7 @@ mod tests {
 
     #[test]
     fn welcome_is_four_steps_and_editors_are_directly_searchable() {
+        crate::resting::wake();
         use OnboardingStepId::*;
         for platform in Platform::ALL {
             let declaration = compile(platform, Language::English).unwrap();
@@ -2971,6 +2979,7 @@ mod tests {
             Library,
             ReviewAiAdditions,
             UndoProjectAppend,
+            OpenProjectReferences,
             PasteAccess,
             AiAccess,
             Settings,

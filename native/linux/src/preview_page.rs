@@ -98,6 +98,9 @@ fn visible_tiles(full: PixelRect, x: f64, y: f64, width: f64, height: f64) -> Ve
 
 pub type PageRange = ((i32, i32), (i32, i32));
 
+/// Where each color goes on a page.
+type Highlights = Vec<(gdk::RGBA, Vec<PreviewRect>)>;
+
 pub struct Page {
     pub widget: gtk::Box,
     canvas: gtk::Overlay,
@@ -107,6 +110,8 @@ pub struct Page {
     width: i32,
     height: i32,
     marks: Rc<RefCell<[Vec<PreviewRect>; 2]>>,
+    /// The highlights saved in Zotero, each in its own color.
+    saved: Rc<RefCell<Highlights>>,
     overlay: gtk::DrawingArea,
     text: gtk::TextView,
     info: PageInfo,
@@ -172,20 +177,20 @@ impl Page {
             .cursor_visible(true)
             .build();
         let marks = Rc::new(RefCell::new([Vec::<PreviewRect>::new(), Vec::new()]));
-        let draws = Rc::clone(&marks);
+        let saved = Rc::new(RefCell::new(Highlights::new()));
+        let (draws, highlights) = (Rc::clone(&marks), Rc::clone(&saved));
         let (width_pt, height_pt) = (f64::from(info.width), f64::from(info.height));
         overlay.set_draw_func(move |area, context, width, height| {
             let x = f64::from(width) / width_pt;
             let y = f64::from(height) / height_pt;
-            let color = area.color();
-            for (layer, opacity) in draws.borrow().iter().zip([0.22, 0.42]) {
+            let fill = |color: &gdk::RGBA, opacity: f64, rects: &[PreviewRect]| {
                 context.set_source_rgba(
                     f64::from(color.red()),
                     f64::from(color.green()),
                     f64::from(color.blue()),
                     opacity,
                 );
-                for rect in layer {
+                for rect in rects {
                     context.rectangle(
                         f64::from(rect.left) * x,
                         f64::from(rect.top) * y,
@@ -194,6 +199,12 @@ impl Page {
                     );
                 }
                 let _ = context.fill();
+            };
+            for (color, rects) in highlights.borrow().iter() {
+                fill(color, 0.4, rects);
+            }
+            for (layer, opacity) in draws.borrow().iter().zip([0.22, 0.42]) {
+                fill(&area.color(), opacity, layer);
             }
         });
 
@@ -206,6 +217,7 @@ impl Page {
             width,
             height,
             marks,
+            saved,
             overlay,
             text,
             info,
@@ -296,6 +308,11 @@ impl Page {
                 Some(((first.left, first.top), (last.right, last.bottom)))
             }));
         });
+    }
+
+    pub fn show_highlights(&self, saved: Highlights) {
+        self.saved.replace(saved);
+        self.overlay.queue_draw();
     }
 
     pub fn show_marks(&self, matches: Vec<PreviewRect>, active: Vec<PreviewRect>) {

@@ -209,7 +209,7 @@ const command = (name, options) => write(name, options).then(listDocument);
 
 async function insert(clicked = null) {
   const seen = clicked ?? (state.query === query.value ? state.highlight : null);
-  const next = await act({ intent: "enter", seen, clicked, page: null, run_action: false });
+  const next = await act({ intent: "enter", seen, shown: state.revision, clicked, page: null, run_action: false });
   if (!next.deliver || !next.screen.preview) return;
   const { preview, delivery_plan: plan } = next.screen;
   let result;

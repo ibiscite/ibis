@@ -80,7 +80,6 @@ impl People {
     fn add(self: &Rc<Self>, creator: Option<&RecordCreator>, focus: &mut Option<gtk::Widget>) {
         let w = &self.form.words;
         let person = creator.map(|c| &c.person);
-        let origin = person.and_then(|p| p.origin);
         let roles = &self.form.roles;
         let role = choice(
             &w.role,
@@ -185,7 +184,6 @@ impl People {
         }
         let form = self.form.clone();
         let read = Box::new(move || RecordPerson {
-            origin,
             role: form.roles[role.selected() as usize].role,
             name: if kind.selected() == 1 {
                 RecordName::Organization {
@@ -203,12 +201,12 @@ impl People {
 }
 
 impl Home {
-    pub(super) fn edit_library(self: &Rc<Self>, item: Option<ItemRef>) {
+    pub(super) fn new_reference(self: &Rc<Self>) {
         let dialog = adw::Dialog::builder().content_width(560).content_height(700).build();
-        self.load_record(dialog, item, None);
+        self.load_record(dialog, None);
     }
 
-    fn load_record(self: &Rc<Self>, dialog: adw::Dialog, item: Option<ItemRef>, draft: Option<RecordDraft>) {
+    fn load_record(self: &Rc<Self>, dialog: adw::Dialog, draft: Option<RecordDraft>) {
         let opening = draft.is_none();
         let home = self.clone();
         dialog.set_sensitive(false);
@@ -218,7 +216,6 @@ impl Home {
                 .call(move |stream| {
                     stream.request_home_record(&HomeRecordRequest {
                         language: ibis_engine::catalogue::language(),
-                        item,
                         draft,
                     })
                 })
@@ -338,17 +335,11 @@ impl Home {
                 }
             }
         }
-        if let Some(kept) = &form.kept {
-            let note = dim(kept);
-            note.set_selectable(false);
-            details.add(&note);
-        }
         let draft = Rc::new(move |index: u32| RecordDraft {
             item_type: form
                 .types
                 .get(index as usize)
                 .map_or_else(|| form.item_type.clone(), |t| t.id.clone()),
-            original: form.original.clone(),
             people: people.rows.borrow().iter().map(|p| (p.read)()).collect(),
             values: form
                 .fields
@@ -368,7 +359,7 @@ impl Home {
             #[strong]
             draft,
             move |kind| {
-                home.load_record(dialog, None, Some(draft(kind.selected())));
+                home.load_record(dialog, Some(draft(kind.selected())));
             }
         ));
         save.connect_clicked(glib::clone!(

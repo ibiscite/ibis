@@ -3,7 +3,8 @@
 use super::path;
 use ibis_core::contract::EngineError;
 
-/// The end of a file's name that makes a word with a slash a path.
+/// The end of a file's name that makes a word with a slash a path, also where
+/// TeX could mean the backslash.
 const FILES: [&str; 16] = [
     "bib", "csljson", "doc", "docx", "enw", "epub", "html", "json", "md", "nbib", "odt", "pdf", "ris", "rtf", "tex",
     "txt",
@@ -71,7 +72,7 @@ fn names_a_file(text: &str) -> bool {
     let kind = kind.to_ascii_lowercase();
     // `.bib/.tex` names two kinds of file and no file.
     let named = !name.ends_with('/') && !name.ends_with(char::is_whitespace);
-    kind == "cff" || named && name.contains('/') && FILES.contains(&kind.as_str())
+    kind == "cff" || named && name.contains(['/', '\\']) && FILES.contains(&kind.as_str())
 }
 
 /// A backslash that TeX does not account for: an accent, an escaped sign, a
@@ -142,6 +143,9 @@ mod tests {
             r"C:\.keys and more",
             r"thesis\ plan now",
             r"\server\private",
+            r"\AdaDraft.pdf",
+            r"Read \AdaDraft.pdf tomorrow",
+            r"\Ada Draft.tex",
         ] {
             assert!(may_leave(path).is_err(), "{path}");
         }
