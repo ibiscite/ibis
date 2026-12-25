@@ -123,8 +123,8 @@ choice, name the file under **Library files** or turn on **Zotero** in the
 plugin's settings. When you turn the plugin on, it says whether Ibis is ready
 or what to do first.
 
-The plugin also comes with Ibis. In the Ibis app, open Settings › Connections
-› Obsidian (Settings › Citing on the Mac): it lists the vaults Obsidian knows,
+The plugin also comes with Ibis. In the Ibis app, open Settings › Editors ›
+Obsidian: it lists the vaults Obsidian knows,
 and turning one on installs the plugin there, turns it on and keeps it up to
 date. On the command line, `ibis obsidian setup --vault ~/Notes`,
 `ibis obsidian status`, `update` and `remove --vault FOLDER` do the same. Ibis
@@ -160,7 +160,7 @@ Settings › Community plugins.
 - An empty search lists the works this note cites, then those you cite most.
 - A DOI, arXiv ID or ISBN no library has gets a **Look up … online** row. Ibis
   shows the entry and, on **Apply**, adds it to your first `.bib` file or
-  Zotero. This needs Online actions on in Ibis › Settings › Permissions.
+  Zotero. This needs Online actions on in Ibis › Settings › Libraries.
 
 **Type `@`** to get suggestions as you write, as in Zettlr. Enter writes
 `@vale2024lanterns`. Shift+Enter adds it to a citation in brackets and suggests

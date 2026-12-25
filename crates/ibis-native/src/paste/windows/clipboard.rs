@@ -40,34 +40,46 @@ fn flavors<'a>(content: ClipboardContent<'a>, transient: bool) -> Vec<Flavor<'a>
     flavors
 }
 
-/// The final sequence of a write no other app changed, or `None`. The
+/// Clipboard history can open immediately after any close, including a give-back.
+fn wait_for_reader<T>(mut open: impl FnMut() -> Option<T>) -> Option<T> {
+    use std::time::{Duration, Instant};
+    let deadline = Instant::now() + Duration::from_millis(500);
+    let mut opened = open();
+    while opened.is_none() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+        opened = open();
+    }
+    opened
+}
+
+/// The final mark of a write no other app changed, or `None`. The
 /// caller holds the owner's lock, so no other Ibis copy can take the same
 /// HWND's ownership between closing the write and proving its sequence.
-/// Without a sequence for a paste ticket, an unchanged transient write
+/// Without a mark for a paste ticket, an unchanged transient write
 /// is republished as an ordinary copy under the same lock. `pressed` is the
-/// sequence at Return: a clipboard changed since is left alone. `replacing`
+/// mark at Return: a clipboard changed since is left alone. `replacing`
 /// runs just before the write, with the clipboard held open.
 #[cfg(target_os = "windows")]
 pub fn write(
     owner: usize,
     content: ClipboardContent<'_>,
     transient: bool,
-    pressed: impl FnOnce() -> Option<u32>,
+    pressed: impl FnOnce() -> ClipboardMark,
     replacing: impl FnOnce(),
-) -> Result<Option<u32>, String> {
+) -> Result<Option<ClipboardMark>, String> {
     let owner = owner as clipboard_win::types::HWND;
     use clipboard_win::Clipboard;
-    // About 100 ms in all: 20 retries, 5 ms apart.
-    let open = Clipboard::new_attempts_for(owner, 20).map_err(|_| FAILED.to_string())?;
+    let open = wait_for_reader(|| Clipboard::new_for(owner).ok()).ok_or_else(|| FAILED.to_string())?;
     // No other app can write while it is open.
-    if !super::untouched_since_press(pressed(), sequence()) {
+    if !pressed().same(&ClipboardMark::capture()) {
         return Err(FAILED.to_string());
     }
     replacing();
     let formats = publish(content, transient)?;
     // CloseClipboard can advance the sequence again when Windows adds
     // synthesized text formats.
-    let written = WindowsWrite {
+    let written = ClipboardMark {
+        count: formats.len(),
         formats,
         sequence: sequence(),
     };
@@ -75,7 +87,7 @@ pub fn write(
     let completed = windows_sequence(owner, &written);
     if transient
         && completed.is_none()
-        && let Ok(_open) = Clipboard::new_attempts_for(owner, 20)
+        && let Some(_open) = wait_for_reader(|| Clipboard::new_for(owner).ok())
         && written.sequence_while_open(owner).is_some()
     {
         // Keep the clipboard open between the proof and the ordinary copy.
@@ -105,33 +117,49 @@ pub(super) fn private() -> bool {
 
 /// Put what was copied before a citation back over it, while the clipboard
 /// still holds the write counted `written`. Clipboard history has it already.
-/// Returns the new sequence, or `None` when someone wrote since.
+/// Returns the marks on either side of our own replacement.
 #[cfg(target_os = "windows")]
-pub(super) fn put(owner: usize, written: u32, saved: &[(u32, Vec<u8>)]) -> Option<u32> {
+pub(super) fn put(
+    owner: usize,
+    written: &ClipboardMark,
+    saved: &[(u32, Vec<u8>)],
+) -> Option<(ClipboardMark, ClipboardMark)> {
     use clipboard_win::{Clipboard, raw};
     let owner = owner as clipboard_win::types::HWND;
-    let open = Clipboard::new_attempts_for(owner, 20).ok()?;
-    if sequence() != Some(written) {
+    let open = wait_for_reader(|| Clipboard::new_for(owner).ok())?;
+    let before = ClipboardMark::capture();
+    if !written.same(&before) {
         return None;
     }
+    // Keep the eager citation (including the exclusions) for rollback.
+    // Only read our verified formats, never a foreign delayed representation.
+    let mut citation = Vec::new();
+    for &kind in written.formats.iter().filter(|kind| !matches!(kind, 1 | 7 | 16)) {
+        let mut data = Vec::new();
+        raw::get_vec(kind, &mut data).ok()?;
+        citation.push((kind, data));
+    }
+    let marks = citation.iter().take(TRANSIENT_FORMATS.len());
     raw::empty().ok()?;
     let mut formats = Vec::new();
-    let marks = TRANSIENT_FORMATS.iter().filter_map(|flavor| match flavor {
-        Flavor::Bytes(name, data) => Some((raw::register_format(name)?.get(), *data)),
-        Flavor::Html(_) | Flavor::Text(_) => None,
-    });
-    for (format, data) in marks.chain(saved.iter().map(|(format, data)| (*format, data.as_slice()))) {
-        // One that is refused leaves the others.
-        if raw::set_without_clear(format, data).is_ok() {
-            formats.push(format);
+    for (format, data) in marks.chain(saved) {
+        if raw::set_without_clear(*format, data).is_err() {
+            // Never knowingly leave just part of a saved copy.
+            raw::empty().ok()?;
+            for (kind, bytes) in citation {
+                raw::set_without_clear(kind, &bytes).ok()?;
+            }
+            return None;
         }
+        formats.push(*format);
     }
-    let put = WindowsWrite {
+    let put = ClipboardMark {
+        count: formats.len(),
         formats,
         sequence: sequence(),
     };
     drop(open);
-    windows_sequence(owner, &put)
+    windows_sequence(owner, &put).map(|back| (before, back))
 }
 
 /// Publish while the clipboard is open for the owner.
@@ -164,74 +192,189 @@ fn publish(content: ClipboardContent<'_>, transient: bool) -> Result<Vec<u32>, S
 }
 
 #[cfg(target_os = "windows")]
-fn windows_sequence(owner: clipboard_win::types::HWND, written: &WindowsWrite) -> Option<u32> {
+fn windows_sequence(owner: clipboard_win::types::HWND, written: &ClipboardMark) -> Option<ClipboardMark> {
     // Reopening without emptying leaves ownership intact and prevents a
     // foreign write during this proof. If another app wins the close/reopen
     // race, copy succeeds but automatic paste has no receipt. Never read data
     // (including a potentially blocked foreign delayed-rendering format).
-    let _open = clipboard_win::Clipboard::new().ok()?;
+    let _open = wait_for_reader(|| clipboard_win::Clipboard::new_for(owner).ok())?;
     written.sequence_while_open(owner)
 }
 
 #[cfg(any(target_os = "windows", test))]
-struct WindowsWrite {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClipboardMark {
+    count: usize,
     sequence: Option<u32>,
     formats: Vec<u32>,
 }
 
 #[cfg(any(target_os = "windows", test))]
-impl WindowsWrite {
+impl ClipboardMark {
+    /// At Return the clipboard may be busy. Remember the length of the
+    /// publication-order prefix without opening it. Never retry a torn read
+    /// against a newer copy, or treat it as an absent Return.
     #[cfg(target_os = "windows")]
-    fn sequence_while_open(&self, owner: clipboard_win::types::HWND) -> Option<u32> {
-        let owns = clipboard_win::get_owner().is_some_and(|current| current.as_ptr() == owner);
-        self.owned_sequence(owns, &Self::capture())
+    pub fn pressed() -> Self {
+        let before = sequence();
+        let count = clipboard_win::count_formats();
+        Self::sample(before, count, sequence())
     }
 
-    #[cfg(target_os = "windows")]
-    fn capture() -> Self {
+    fn sample(before: Option<u32>, count: Option<usize>, after: Option<u32>) -> Self {
         Self {
-            formats: clipboard_win::EnumFormats::new().collect(),
-            sequence: sequence(),
+            sequence: before.filter(|_| before == after && count.is_some()),
+            count: count.unwrap_or_default(),
+            formats: Vec::new(),
         }
     }
 
-    /// A write is safe to republish only if its owner and sequence still match.
+    #[cfg(target_os = "windows")]
+    fn sequence_while_open(&self, owner: clipboard_win::types::HWND) -> Option<Self> {
+        let owns = clipboard_win::get_owner().is_some_and(|current| current.as_ptr() == owner);
+        let current = Self::capture();
+        self.owned_sequence(owns, &current)?;
+        Some(current)
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(super) fn capture() -> Self {
+        let mut mark = Self::pressed();
+        mark.formats = clipboard_win::EnumFormats::new().collect();
+        if mark.formats.len() != mark.count || sequence() != mark.sequence {
+            mark.sequence = None;
+        }
+        mark
+    }
+
+    /// The shared delivery ticket has one i64 for native evidence. Both
+    /// Win32 values fit (CountClipboardFormats returns a signed int).
+    #[cfg(target_os = "windows")]
+    pub fn ticket(&self) -> Option<i64> {
+        Some((i64::try_from(self.count).ok()? << 32) | i64::from(self.sequence?))
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(super) fn from_ticket(ticket: i64) -> Self {
+        Self {
+            sequence: Some(ticket as u32),
+            count: (ticket >> 32) as usize,
+            formats: Vec::new(),
+        }
+    }
+
+    /// Never wait under the injection lock. The usual case needs no open.
+    #[cfg(target_os = "windows")]
+    pub(super) fn current(&self) -> Option<bool> {
+        let now = Self::pressed();
+        now.sequence?;
+        if self.same(&now) {
+            return Some(true);
+        }
+        let window = winsafe::HWND::GetForegroundWindow()?;
+        let _open = clipboard_win::Clipboard::new_for(window.ptr()).ok()?;
+        Some(self.same(&Self::capture()))
+    }
+
     fn owned_sequence(&self, owns: bool, current: &Self) -> Option<u32> {
-        if owns {
-            self.completed_sequence(current.sequence, &current.formats)
+        if owns && self.same(current) {
+            current.sequence
         } else {
             None
         }
     }
 
+    pub(super) fn same(&self, current: &Self) -> bool {
+        // A closed clipboard proves only an exact match. Any advance
+        // requires enumeration under an open clipboard.
+        if current.formats.is_empty() {
+            return self.sequence.is_some() && current.sequence == self.sequence && current.count == self.count;
+        }
+        self.completed_sequence(current.sequence, &current.formats).is_some()
+    }
+
     fn completed_sequence(&self, sequence: Option<u32>, formats: &[u32]) -> Option<u32> {
-        // Closing a Unicode-text write can add CF_TEXT (1), CF_OEMTEXT (7)
-        // and CF_LOCALE (16), and a picture the other two of CF_BITMAP (2),
-        // CF_DIB (8) and CF_DIBV5 (17), each advancing the sequence. Account only for
-        // these native additions, never a fixed increment per copy.
-        if self.formats.iter().any(|format| !formats.contains(format)) {
+        let (original, added) = formats.split_at_checked(self.count)?;
+        // EmptyClipboard and replacing a format each advance the sequence
+        // without extending the prefix. Neither can pay for a new format.
+        let now = sequence?;
+        if now == 0
+            || now.wrapping_sub(self.sequence?) as usize != added.len()
+            || (!self.formats.is_empty() && original != self.formats)
+        {
             return None;
         }
-        let mut synthesized = 0;
-        for format in formats.iter().filter(|format| !self.formats.contains(format)) {
-            if !matches!(format, 1 | 2 | 7 | 8 | 16 | 17) {
-                return None;
-            }
-            synthesized += 1;
-        }
-        let expected = self.sequence?.wrapping_add(synthesized);
-        // Ownership alone is insufficient: SetClipboardData without Empty
-        // can overwrite a format while keeping our HWND as owner. Such a
-        // write advances the sequence without adding a synthesized format.
-        // Unknown Windows close behavior also refuses paste, without reading
-        // any potentially foreign clipboard data.
-        (expected != 0 && sequence == Some(expected)).then_some(expected)
+        let text = original.iter().any(|f| matches!(f, 1 | 7 | 13));
+        let picture = original.iter().any(|f| matches!(f, 2 | 8 | 17));
+        added
+            .iter()
+            .all(|f| match f {
+                1 | 7 | 13 | 16 => text,
+                2 | 8 | 17 => picture,
+                _ => false,
+            })
+            .then_some(now)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn return_accepts_only_late_forms_of_the_original_copy() {
+        let pressed = ClipboardMark::sample(Some(40), Some(1), Some(40));
+        let same = |sequence, formats: &[u32]| {
+            pressed.same(&ClipboardMark {
+                sequence: Some(sequence),
+                count: formats.len(),
+                formats: formats.to_vec(),
+            })
+        };
+        assert!(same(43, &[13, 16, 1, 7]));
+        assert!(same(42, &[8, 2, 17]));
+        assert!(!same(42, &[13])); // Empty and copy the same text.
+        assert!(!same(43, &[13, 1])); // Empty and copy one more format.
+        assert!(!same(41, &[13, 49_152])); // Append without emptying.
+        assert!(!same(41, &[13, 2]));
+        assert!(!same(41, &[8, 7]));
+        assert!(!same(41, &[13])); // Overwrite without emptying.
+        let wrapped = ClipboardMark::sample(Some(u32::MAX), Some(1), Some(u32::MAX));
+        assert_eq!(wrapped.completed_sequence(Some(1), &[8, 2, 17]), Some(1));
+        assert_eq!(wrapped.completed_sequence(Some(1), &[13]), None);
+    }
+
+    #[test]
+    fn a_torn_or_unavailable_return_mark_never_authorizes_a_write() {
+        let now = ClipboardMark::sample(Some(41), Some(1), Some(41));
+        assert!(now.same(&now));
+        assert!(!ClipboardMark::sample(Some(40), Some(1), Some(41)).same(&now));
+        assert!(!ClipboardMark::sample(Some(41), None, Some(41)).same(&now));
+        assert!(!ClipboardMark::sample(None, Some(1), None).same(&now));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn delivery_ticket_keeps_the_sequence_and_format_count() {
+        let mark = ClipboardMark::sample(Some(u32::MAX), Some(6), Some(u32::MAX));
+        let ticket = ClipboardMark::from_ticket(mark.ticket().unwrap());
+        assert!(ticket.same(&mark));
+        assert_eq!(
+            ticket.completed_sequence(Some(1), &[50, 51, 52, 53, 54, 13, 1, 7]),
+            Some(1)
+        );
+        assert_eq!(
+            ticket.completed_sequence(Some(1), &[50, 51, 52, 53, 54, 13, 1, 55]),
+            None
+        );
+    }
+
+    #[test]
+    fn windows_clipboard_waits_for_a_reader_after_close() {
+        let start = std::time::Instant::now();
+        let open = || (start.elapsed().as_millis() >= 150).then_some(());
+        assert_eq!(wait_for_reader(open), Some(()));
+    }
 
     #[test]
     fn windows_clipboard_receipt_accounts_for_format_writes_and_synthesis_on_close() {
@@ -242,7 +385,8 @@ mod tests {
             (vec![49_154, 49_155, 49_156, 49_152, 49_153, 13], 24),
         ] {
             // EmptyClipboard, then one SetClipboardData per format.
-            let written = WindowsWrite {
+            let written = ClipboardMark {
+                count: formats.len(),
                 sequence: Some(sequence),
                 formats: formats.clone(),
             };
@@ -257,7 +401,8 @@ mod tests {
                 assert_eq!(written.completed_sequence(Some(final_sequence), &completed[1..]), None);
             }
         }
-        let wrapping = WindowsWrite {
+        let wrapping = ClipboardMark {
+            count: 1,
             sequence: Some(u32::MAX - 1),
             formats: vec![13],
         };
@@ -267,7 +412,8 @@ mod tests {
 
     #[test]
     fn windows_clipboard_receipt_rejects_foreign_changes_even_when_the_owner_stays() {
-        let written = WindowsWrite {
+        let written = ClipboardMark {
+            count: 3,
             sequence: Some(4),
             formats: vec![49_152, 49_153, 13],
         };
@@ -289,11 +435,13 @@ mod tests {
 
     #[test]
     fn windows_clipboard_republish_requires_ownership_and_an_unchanged_write() {
-        let written = WindowsWrite {
+        let written = ClipboardMark {
+            count: 4,
             sequence: Some(24),
             formats: vec![49_152, 49_153, 49_154, 13],
         };
-        let mut current = WindowsWrite {
+        let mut current = ClipboardMark {
+            count: 5,
             sequence: Some(25),
             formats: vec![49_152, 49_153, 49_154, 13, 1],
         };
@@ -361,10 +509,7 @@ mod tests {
             formats::{CF_TEXT, CF_UNICODETEXT},
             raw,
         };
-        // A session without a desktop, such as SSH, has no clipboard to test.
-        // CI always has one, so a failure there still fails.
-        if std::env::var_os("CI").is_none() && Clipboard::new_attempts(10).is_err() {
-            eprintln!("skipped: this session has no clipboard");
+        if std::env::var_os("CI").is_none() && std::env::var_os("IBIS_TEST_CLIPBOARD").is_none() {
             return Ok(());
         }
         // A stable native HWND for this clipboard-only test; no UI is shown.
@@ -372,6 +517,7 @@ mod tests {
         let text = "Ŝynthetic 山田";
         let html = "<i>Ŝynthetic 山田</i>";
         let rtf = "{\\rtf1\\ansi\\uc1 {\\i \\u348?ynthetic \\u23665?\\u30000?}}";
+        let pressed = ClipboardMark::pressed();
         let sequence = write(
             owner.ptr() as usize,
             ClipboardContent {
@@ -380,14 +526,14 @@ mod tests {
                 rtf: Some(rtf),
             },
             true,
-            || None,
+            || pressed,
             || {},
         )?;
         let sequence = sequence.ok_or("clipboard sequence")?;
         // The receipt must match the completed write, including any sequence
         // increments from synthesized formats on close. Do not assume a fixed
         // increment per copy or a fixed count of synthesized formats.
-        assert_eq!(clipboard_win::seq_num().map(std::num::NonZeroU32::get), Some(sequence));
+        assert!(sequence.current().unwrap());
         let html_format = raw::register_format("HTML Format").ok_or("HTML format")?.get();
         let rtf_format = raw::register_format("Rich Text Format").ok_or("RTF format")?.get();
         let exclude = raw::register_format("ExcludeClipboardContentFromMonitorProcessing")
@@ -442,7 +588,7 @@ mod tests {
             raw::get_string(&mut bytes).map_err(|_| "Unicode text")?;
             assert_eq!(bytes, text.as_bytes());
         }
-        assert_eq!(clipboard_win::seq_num().map(std::num::NonZeroU32::get), Some(sequence));
+        assert!(sequence.current().unwrap());
         // Other apps may overwrite data without EmptyClipboard, keeping our
         // owner HWND. Neither Unicode nor synthesized ANSI replacements may
         // become an automatic-paste baseline.
@@ -457,7 +603,7 @@ mod tests {
         ] {
             let written = {
                 let _open = Clipboard::new_attempts(20).map_err(|_| "snapshot clipboard")?;
-                WindowsWrite::capture()
+                ClipboardMark::capture()
             };
             {
                 let _open = Clipboard::new_attempts(20).map_err(|_| "overwrite clipboard")?;
@@ -470,6 +616,7 @@ mod tests {
             assert_eq!(windows_sequence(owner.ptr(), &written), None);
         }
         // A later key-only copy must remove stale rich formats and exclusions.
+        let pressed = ClipboardMark::pressed();
         let next_sequence = write(
             owner.ptr() as usize,
             ClipboardContent {
@@ -478,15 +625,12 @@ mod tests {
                 rtf: None,
             },
             false,
-            || None,
+            || pressed,
             || {},
         )?;
         let next_sequence = next_sequence.ok_or("next clipboard sequence")?;
         assert_ne!(next_sequence, sequence);
-        assert_eq!(
-            clipboard_win::seq_num().map(std::num::NonZeroU32::get),
-            Some(next_sequence)
-        );
+        assert!(next_sequence.current().unwrap());
         let open = Clipboard::new_attempts(20).map_err(|_| "reopen clipboard")?;
         for format in [exclude, history, cloud, html_format, rtf_format] {
             assert!(!raw::is_format_avail(format));
@@ -494,7 +638,7 @@ mod tests {
         let mut bytes = vec![];
         raw::get_string(&mut bytes).map_err(|_| "plain text")?;
         assert_eq!(bytes, b"[@Synthetic2026]");
-        let written = WindowsWrite::capture();
+        let written = ClipboardMark::capture();
         // Simulate another app winning the close/reopen race. Its sequence
         // must never become this copy's delivery baseline, even if its text
         // happens to match; an unavailable/NULL owner is not proof either.

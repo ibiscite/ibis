@@ -36,15 +36,15 @@ static CHOICE: Mutex<(u64, Result<Option<AppPaste>, CopyReason>)> = Mutex::new((
 /// The delivery begun before the engine's grant: its request token and, when
 /// it was begun for the capture still in front of the picker, its attempt.
 static PENDING: Mutex<Option<Pending>> = Mutex::new(None);
-/// The clipboard's sequence when the person last pressed Return, for the next request.
-static PRESSED: Mutex<Option<u32>> = Mutex::new(None);
+/// The clipboard mark when the person last pressed Return, for the next request.
+static PRESSED: Mutex<Option<windows::ClipboardMark>> = Mutex::new(None);
 /// What the person had copied before a paste, until it is theirs again.
 static BACK: GiveBack = GiveBack::new();
 
 struct Pending {
     request: u32,
-    /// The clipboard's sequence at Return. A write leaves a newer one alone.
-    pressed: Option<u32>,
+    /// The clipboard mark at Return. A write leaves a newer one alone.
+    pressed: windows::ClipboardMark,
     attempt: Option<CopyAttempt>,
 }
 
@@ -230,11 +230,11 @@ pub extern "C" fn ibis_native_capture_choice(generation: u64, choice: u32) {
 
 /// The person pressed Return, or a button that delivers. What they copy from
 /// here on is theirs: the citation, however late, never replaces it.
-// SAFETY: This unique symbol only reads the clipboard's sequence number.
+// SAFETY: This unique symbol only reads clipboard metadata.
 #[unsafe(no_mangle)]
 pub extern "C" fn ibis_native_pressed() {
     if let Ok(mut pressed) = PRESSED.lock() {
-        *pressed = windows::sequence();
+        *pressed = Some(windows::ClipboardMark::pressed());
     }
 }
 
@@ -251,10 +251,10 @@ pub extern "C" fn ibis_native_begin(generation: u64) -> u32 {
         current.then(|| TARGET.begin_copy(|| GENERATION.load(Ordering::Acquire), &[], |_| choice_for(generation)));
     match PENDING.lock() {
         Ok(mut pending) => {
-            let pressed = PRESSED.lock().ok().and_then(|mut pressed| pressed.take());
+            let Ok(mut pressed) = PRESSED.lock() else { return 0 };
             *pending = Some(Pending {
                 request,
-                pressed: pressed.or_else(windows::sequence),
+                pressed: pressed.take().unwrap_or_else(windows::ClipboardMark::pressed),
                 attempt,
             });
             request
@@ -319,7 +319,7 @@ pub unsafe extern "C" fn ibis_native_write(
                     }
                 },
             )?;
-            Ok(written.map(i64::from))
+            Ok(written.as_ref().and_then(windows::ClipboardMark::ticket))
         })
         .unwrap_or(0);
     if let Some(written) = written {

@@ -84,7 +84,6 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
             copy_hint_files: words.get("home-copy-hint-files"),
             edit_pack: words.get("home-edit-pack"),
             pack_zip: words.get("home-pack-zip"),
-            recopy: words.get("home-recopy"),
             open_reference: words.get("home-open-reference"),
             refresh: words.get("home-refresh"),
             current_draft: words.get("home-current-draft"),

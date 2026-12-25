@@ -61,7 +61,7 @@ and `dark/`. Add `--only results settings-general` for some of them.
 
 With a fresh test profile and the invented library, copy a citation. Open the
 picker's Actions and check that **Reuse Last Citation** is available. Open
-**Settings → General**, leave **Citation history** on, and
+**Settings › General**, leave **Citation history** on, and
 activate **Clear** on the **Clear citation history** card with the keyboard.
 Close Settings and check that **Reuse Last Citation** is unavailable. Copy
 another citation and verify that the command becomes available again.
