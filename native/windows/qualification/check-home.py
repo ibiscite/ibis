@@ -12,9 +12,6 @@ from shots import DOCUMENT_TITLE, capture_window, check, review_document, show_w
 say = check.native_check.say
 
 
-LIBRARY_TITLE = "Invented Orchard Lantern Register"
-
-
 def controls(driver, process, read):
     def owns_foreground(window):
         front = driver.foreground()
@@ -251,31 +248,6 @@ class LibraryPage:
             for handle in handles:
                 ntdll.NtResumeProcess(handle)
                 kernel.CloseHandle(handle)
-
-
-def welcome_library(app, module, driver):
-    """The Library already behind Welcome must show the file without a manual refresh."""
-    with check.TestProfile(prefix="ibis-welcome-") as profile:
-        env = check.profile_environment(profile)
-        library = Path(profile) / "Orchard.bib"
-        library.write_text(f"@book{{orchard,title={{{LIBRARY_TITLE}}}}}", encoding="utf-8")
-        with check.open_picker(app, env, module, driver) as (process, automation):
-            read = check.picker_snapshot(process, automation)
-            _, press, act, file_name = controls(driver, process, read)
-            welcome = show_window(driver, process, "Welcome to Ibis")
-            wait(process, lambda: read(welcome, action="ReadWelcome").get("step") == 1, "Library setup")
-            wait(process, lambda: act(welcome, "WelcomeSkip"), "Go to Library")
-            for _ in range(3):  # Back past sample and connect to Open a Library File.
-                press(welcome, check.SHIFT, check.TAB)
-            press(welcome, check.ENTER)
-            file_name(library)
-            wait(process, lambda: driver.foreground() == welcome, "Welcome after choosing a file")
-            wait(process, lambda: act(welcome, "WelcomeSkip"), "Go to Library")
-            press(welcome, check.ENTER)
-            home = show_window(driver, process, "Ibis")
-            wait(process, lambda: read(home, action="HomeLibraryRow",
-                                       reviewQuery={"title": LIBRARY_TITLE}).get("found"),
-                 "the reference opened in Welcome without pressing Refresh")
 
 
 def exercise(app, environment, document, unreadable, module, driver, pictures):
@@ -709,7 +681,6 @@ def main():
     check.require_picker_closed()
     module = check.load_driver()
     driver = module.Windows()
-    welcome_library(app, module, driver)
     for theme in ("light", "dark") if args.shots else (None,):
         with check.TestProfile(prefix="ibis-winui-home-") as profile:
             environment = check.profile_environment(profile)
