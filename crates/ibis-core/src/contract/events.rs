@@ -42,8 +42,6 @@ pub enum Event {
     Library {
         libraries: usize,
         objects: usize,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        sync: Option<SyncHealth>,
     },
     Settings {
         preferences: Preferences,
@@ -62,9 +60,14 @@ pub enum Event {
     Update {
         result: Arc<super::settings::UpdatesResult>,
     },
-    /// Desktop only. Never put library, file or device details on a lock screen.
-    SyncAttention {
-        needed: bool,
+    /// Desktop only: what citations added to a project's `.bib` or could not.
+    ProjectAdditions {
+        /// Takes back the latest addition.
+        undo: Option<super::picker::ProjectAppendUndo>,
+        /// Cited, but not in the project's `.bib`. Each stays until it is
+        /// solved or dismissed.
+        open: Vec<super::picker::ProjectOpenReference>,
+        notice: Option<ProjectNotice>,
     },
     WordSuggestion {
         opening: u64,
@@ -97,29 +100,9 @@ pub enum Event {
     Resync {},
 }
 
-/// The committed folder status. No paths, device identifiers or item data.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct SyncHealth {
-    pub local_saved: usize,
-    pub last_folder_write: Option<u64>,
-    pub last_peer_acknowledgement: Option<u64>,
-    pub waiting_for_peers: usize,
-    pub outstanding_files: usize,
-    pub conflicts: usize,
-    pub not_syncing_since: Option<u64>,
-    pub compacted_through: Option<i64>,
-    pub problem: Option<SyncProblem>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum SyncProblem {
-    Folder,
-    Waiting,
-    Format,
-    Damaged,
-    Fork,
-    Limit,
-    Rejoin,
-    Review,
+/// News about a project's `.bib`. Show each `id` once.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectNotice {
+    pub id: u64,
+    pub text: String,
 }

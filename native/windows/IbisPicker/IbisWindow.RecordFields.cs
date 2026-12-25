@@ -6,9 +6,9 @@ namespace IbisPicker;
 
 public sealed partial class IbisWindow
 {
-    private Task EditLibraryAsync(ItemRef? item) => RunAsync(async client =>
+    private Task AddRecordAsync() => RunAsync(async client =>
     {
-        var form = await client.HomeRecordAsync(new(client.InterfaceLanguage, Item: item), closing.Token);
+        var form = await client.HomeRecordAsync(new(client.InterfaceLanguage), closing.Token);
         var panel = new StackPanel { Spacing = DesignTokens.GapRelated };
         var dialog = ReferenceDialog(form.Words.Heading, panel);
         dialog.PrimaryButtonText = form.Words.Save;
@@ -107,8 +107,6 @@ public sealed partial class IbisWindow
                     Mark(panel, box, field.Problem);
                 }
             }
-            if (current.Kept is { } kept)
-                panel.Children.Add(ReviewText(kept));
             if (first is { } invalid)
                 invalid.DispatcherQueue.TryEnqueue(() => invalid.Focus(FocusState.Programmatic));
             else if (opening && values.Values.FirstOrDefault() is { } title)
@@ -116,8 +114,7 @@ public sealed partial class IbisWindow
 
             RecordDraft Draft() => new(type.SelectedIndex < 0 ? current.ItemType : current.Types[type.SelectedIndex].Id,
                 people.Items.Cast<ListViewItem>().Select(row => ((Func<RecordPerson>)row.Tag)()).ToArray(),
-                current.Fields.Select(f => new RecordValue(f.Id, values.TryGetValue(f.Id, out var box) ? box.Text : f.Value)).ToArray(),
-                current.Original);
+                current.Fields.Select(f => new RecordValue(f.Id, values.TryGetValue(f.Id, out var box) ? box.Text : f.Value)).ToArray());
 
             type.SelectionChanged += async (_, _) =>
             {
@@ -182,7 +179,7 @@ public sealed partial class IbisWindow
                 var row = new ListViewItem { Content = content, HorizontalContentAlignment = HorizontalAlignment.Stretch };
                 row.Tag = (Func<RecordPerson>)(() => new(
                     kind.SelectedIndex == 1 ? new RecordNameOrganization(name.Text) : new RecordNamePerson(family.Text, given.Text),
-                    current.Roles[role.SelectedIndex].Role, person?.Origin));
+                    current.Roles[role.SelectedIndex].Role));
                 var menu = new MenuFlyout();
                 foreach (var (label, delta) in new[] { (words.Up, -1), (words.Down, 1), (words.Remove, 0) })
                 {

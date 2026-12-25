@@ -77,7 +77,7 @@ pub struct PickerOpenResult {
     pub revision: u64,
     /// The same Welcome decision as settings/read, suppressed for explicit files.
     pub first_run: bool,
-    /// The selected source or the built-in library.
+    /// The chosen library, if there is one.
     pub libraries: Vec<PickerLibrary>,
     pub status: Vec<PickerStatus>,
     pub format_scope: PickerFormatScope,
@@ -378,6 +378,8 @@ pub enum PickerProblemKind {
     FormatUnavailable,
     InvalidLocator,
     InvalidCitation,
+    /// The format cites by key, and a chosen reference has none.
+    NoCitationKey,
     NoSelection,
     OrderUnavailable,
     NothingToUndo,
@@ -387,6 +389,8 @@ pub enum PickerProblemKind {
     TextSizeLimit,
     NoSearch,
     NoScreenText,
+    /// The app never took the editable citation.
+    NotTaken,
     NoNotice,
     /// Pasting needs the person's permission, which only they can give.
     PasteNotAllowed,
@@ -436,6 +440,10 @@ pub enum PickerFix {
     AllowAutomation,
     /// The system keeps Ibis from reading the library file: its Files and Folders settings.
     AllowFileAccess,
+    /// Deliver the citation once more, as Return does.
+    DeliverAgain,
+    /// Save the keys the notice names in Zotero.
+    SaveCitationKeys,
 }
 
 impl PickerFix {
@@ -454,6 +462,8 @@ impl PickerFix {
             Self::UseCopiedScreenshot => "picker-use-copied-screenshot",
             Self::AllowAutomation => "picker-allow-automation",
             Self::AllowFileAccess => "picker-allow-file-access",
+            Self::DeliverAgain => "picker-try-again",
+            Self::SaveCitationKeys => "picker-save-citation-keys",
         }
     }
 }
@@ -597,11 +607,6 @@ pub struct PickerDeliverResult {
     /// hold; the text pastes then.
     #[serde(default)]
     pub word: Option<PickerWordCitation>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub project_append: Option<ProjectAppendUndo>,
-    /// Joins the receipt once the shell acknowledges the write.
-    #[serde(skip)]
-    pub project_notice: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -624,6 +629,49 @@ pub struct ProjectUndoRequest {
 pub struct ProjectUndoResult {
     pub undone: bool,
     pub message: String,
+}
+
+/// Cited references that are not in their project's `.bib`, and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectOpenReference {
+    /// Names exactly these references and this reason. A decision on what has
+    /// changed since does nothing.
+    pub id: Fingerprint,
+    /// Short enough for a menu.
+    pub title: String,
+    pub text: String,
+    /// The one that solves it comes first, Dismiss last.
+    pub actions: Vec<ProjectReferenceAction>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectReferenceAction {
+    pub decision: ProjectReferenceDecision,
+    pub label: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ProjectReferenceDecision {
+    TryAgain,
+    Add,
+    /// Show the cited reference in the picker, to give it another key.
+    OpenReference,
+    Dismiss,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectDecideRequest {
+    pub id: Fingerprint,
+    pub decision: ProjectReferenceDecision,
+}
+
+/// The outcome follows as `project-additions`.
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct ProjectDecideResult {
+    /// Open the picker with this search.
+    pub query: Option<String>,
 }
 
 /// A resolved citation to format in the destination document.
@@ -651,6 +699,9 @@ pub struct PickerWordReference {
     /// Shows only the year, as the Year form does.
     #[serde(default)]
     pub suppress_author: bool,
+    /// Zotero never gives this identity to another work. A file's citation key can move.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_zotero: bool,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -728,6 +779,10 @@ pub struct PickerDelivery {
     pub ticket: String,
     pub content_hash: String,
     pub intent: DeliveryIntent,
+    /// The app takes this citation itself, which can last a few seconds. Say this
+    /// beside a sign that the picker is working if it isn't done at once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<String>,
 }
 
 /// The action before Return, and the action granted with the checked citation.
@@ -848,6 +903,8 @@ pub enum WordRefusal {
     Unreadable,
     /// The libraries cannot give the reference.
     Reference,
+    /// The document cites another work that had the reference's citation key.
+    AnotherWork,
     /// The style cannot print this citation.
     Citation,
     /// The style prints the citation without its page or section.
@@ -1126,6 +1183,9 @@ pub enum PickerEffect {
         item: ItemRef,
         name: String,
     },
+    /// Undo switched the library back: open it again with this citation and
+    /// search. It happens whatever the person typed since.
+    ReopenLibrary {},
 }
 
 /// One copy command. Only the engine retains and revalidates the rich content.
@@ -1457,6 +1517,11 @@ pub enum PickerIntent {
     Online {
         command: PickerActionId,
     },
+    /// Save the citation keys the shown message offers. The command carries this
+    /// edit already bound: a press on an older offer saves nothing.
+    SaveCitationKeys {
+        offer: super::Fingerprint,
+    },
     /// Read a dropped PDF locally, then look up its identifier with consent.
     LookupPdf {
         path: String,
@@ -1757,7 +1822,8 @@ pub enum PickerOutputDecision {
 pub enum PickerNoticeKind {
     OnlineResult,
     Problem,
-    Removal,
+    /// The newest change, with Undo: a removed reference or a library switch.
+    Undo,
     Copy,
     ResumedDraft,
     Offer,
@@ -1782,6 +1848,8 @@ pub enum NoticePrompt {
     /// Ibis quit unexpectedly: the shell names the report in `NoticeContext`
     /// and copies it when this is answered.
     CrashReport,
+    /// Cited references are not in their project's `.bib`: the engine answers.
+    ProjectReference,
     ShorthandTip,
     PageTip,
     AddTip,

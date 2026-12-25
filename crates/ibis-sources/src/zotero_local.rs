@@ -96,6 +96,8 @@ impl Highlight {
 pub const MAX_ANNOTATIONS: usize = 2000;
 /// Longest annotation text or comment kept, in bytes; a longer one is skipped.
 const MAX_ANNOTATION_BYTES: usize = 16 * 1024;
+/// The most lines drawn for one annotation on one page.
+const MAX_ANNOTATION_RECTS: usize = 500;
 
 /// What a reader annotation is. Images and ink drawings hold no words and are
 /// left out.
@@ -133,6 +135,48 @@ impl AnnotationKind {
     }
 }
 
+/// Where Zotero drew an annotation on one page: left, bottom, right and top in
+/// thousandths of a point, in the PDF's own unrotated coordinates.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnnotationPlace {
+    pub page: u32,
+    pub rects: Vec<[i32; 4]>,
+}
+
+/// Zotero's `annotationPosition`. A highlight can go on to the next page.
+/// Anything else in it, such as ink paths, says nothing about marked words.
+fn places(position: &str) -> Vec<AnnotationPlace> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Position {
+        page_index: u32,
+        #[serde(default)]
+        rects: Vec<[f64; 4]>,
+        #[serde(default)]
+        next_page_rects: Vec<[f64; 4]>,
+    }
+    if position.len() > MAX_ANNOTATION_BYTES {
+        return Vec::new();
+    }
+    let Ok(position) = serde_json::from_str::<Position>(position) else {
+        return Vec::new();
+    };
+    let place = |after: u32, rects: Vec<[f64; 4]>| {
+        let rects: Vec<_> = rects
+            .into_iter()
+            .take(MAX_ANNOTATION_RECTS)
+            .filter(|rect| rect.iter().all(|side| side.abs() <= 100_000.))
+            .map(|rect| rect.map(|side| (side * 1000.).round() as i32))
+            .collect();
+        let page = position.page_index.checked_add(after)?;
+        (!rects.is_empty()).then_some(AnnotationPlace { page, rects })
+    };
+    [place(1, position.rects), place(2, position.next_page_rects)]
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
 /// One Zotero reader annotation on an item's attachment, in reading order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemAnnotation {
@@ -148,9 +192,12 @@ pub struct ItemAnnotation {
     pub page_label: Option<String>,
     /// The colour, as `#rrggbb`.
     pub color: Option<String>,
+    /// Empty when Zotero doesn't say, or for a note that marks no words.
+    pub places: Vec<AnnotationPlace>,
 }
 
 impl ItemAnnotation {
+    #[expect(clippy::too_many_arguments, reason = "one per column Zotero keeps")]
     fn new(
         key: &str,
         attachment: &str,
@@ -159,6 +206,7 @@ impl ItemAnnotation {
         comment: Option<&str>,
         page_label: Option<&str>,
         color: Option<&str>,
+        position: Option<&str>,
     ) -> Option<Self> {
         let (text, comment) = (text.unwrap_or_default().trim(), comment.unwrap_or_default().trim());
         if !valid_key(key)
@@ -184,6 +232,10 @@ impl ItemAnnotation {
                     color.len() == 7 && color.starts_with('#') && color[1..].bytes().all(|b| b.is_ascii_hexdigit())
                 })
                 .map(str::to_ascii_lowercase),
+            places: match kind {
+                AnnotationKind::Highlight | AnnotationKind::Underline => position.map(places).unwrap_or_default(),
+                AnnotationKind::Note | AnnotationKind::Text => Vec::new(),
+            },
         })
     }
 }

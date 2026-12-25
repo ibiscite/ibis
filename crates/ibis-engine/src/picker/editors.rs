@@ -202,21 +202,19 @@ impl Editors {
                 .is_some_and(|pending| pending.claimed && pending.request.id == id && Instant::now() < pending.until)
     }
 
-    pub(super) fn answer(&self, id: &str, text: String, until: Instant) -> bool {
+    /// Whether all of the citation went out in time; `None` when it was never
+    /// handed over. After `Some(false)` the editor may have it all the same.
+    pub(super) fn answer(&self, id: &str, text: String, until: Instant) -> Option<bool> {
         let (written, result) = mpsc::sync_channel(1);
         let until = {
             let mut state = self.state.recover_lock();
-            let Some(pending) = state.pending.as_mut().filter(|p| p.claimed && p.request.id == id) else {
-                return false;
-            };
+            let pending = state.pending.as_mut().filter(|p| p.claimed && p.request.id == id)?;
             let until = until.min(pending.until);
-            let Some(sender) = pending.answer.take() else {
-                return false;
-            };
-            let _ = sender.try_send(http::Answer { text, written, until });
+            let sender = pending.answer.take()?;
+            sender.try_send(http::Answer { text, written, until }).ok()?;
             until
         };
-        result.recv_timeout(until.saturating_duration_since(Instant::now())) == Ok(true)
+        Some(result.recv_timeout(until.saturating_duration_since(Instant::now())) == Ok(true))
     }
 
     pub(super) fn cancel(&self, id: &str) {

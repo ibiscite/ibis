@@ -73,10 +73,6 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
         model.cancelKeyRecording()
     }
 
-    func refreshSync() {
-        if case .librarySync? = model.details.last { model.refreshDetails() }
-    }
-
     func show(_ pane: SettingsPane) {
         model.choose(pane)
         showWindow(nil)
@@ -228,6 +224,7 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var foundLibraries: [FoundLibrary] = []
     /// The ways to choose a library, from the same read.
     @Published private(set) var librarySources: [SettingsLibrarySource] = []
+    @Published private(set) var libraryManager: SettingsManagerLine?
     @Published private(set) var problem: String?
     @Published private(set) var resetUndo: SettingsUndo?
     private var restoreNativeReset: (() -> Void)?
@@ -340,6 +337,7 @@ final class SettingsModel: ObservableObject {
         Task {
             guard let found = try? await engine.discoverZotero() else { return }
             librarySources = found.librarySources?.sources ?? []
+            libraryManager = found.librarySources?.manager
             // Pictures never show what is on this Mac.
             guard ReviewState.requested == nil else { return }
             zoteroPresence = found.zoteroPresence
@@ -450,15 +448,13 @@ final class SettingsModel: ObservableObject {
         switch purpose {
         case .importPreflight:
             panel.allowedContentTypes = ["bib", "bibtex", "biblatex", "ris", "xml"].compactMap { UTType(filenameExtension: $0) }
-        case .installDirectory, .backupFolder, .syncFolder:
+        case .installDirectory, .backupFolder:
             guard let open = panel as? NSOpenPanel else { return }
             open.canChooseFiles = false
             open.canChooseDirectories = true
             open.canCreateDirectories = purpose != .installDirectory
         case .importStyle: panel.allowedContentTypes = [styleType]
-        case .keptBib:
-            panel.allowedContentTypes = [UTType(filenameExtension: "bib")].compactMap { $0 }
-            panel.nameFieldStringValue = "Library.bib"
+        case .keptBib: panel.offer("Library.bib", ext: "bib")
         default: panel.allowedContentTypes = [.json]
         }
         if purpose == .exportSettings {
@@ -478,9 +474,6 @@ final class SettingsModel: ObservableObject {
             case .importStyle: apply(.importStyle(file: file.path))
             case .keptBib: apply(.keepBib(file: file.path))
             case .installDirectory: apply(.installCli(directory: file.path))
-            case .syncFolder:
-                guard case .librarySync? = details.last else { return }
-                details[details.count - 1] = .librarySync(folder: file.path)
             case .backupFolder: apply(.setBackupFolder(folder: file.path))
             default: backup(file, importing: purpose == .importSettings)
             }

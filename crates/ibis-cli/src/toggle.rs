@@ -22,6 +22,10 @@ pub(crate) fn launch_with(app: Option<&Path>, arguments: &[&str]) -> Result<(), 
         .or_else(beside)
         .filter(|path| path.is_file())
         .or_else(|| {
+            // The installed Ibis is the person's own.
+            if !ibis_os::own::may_touch() {
+                return None;
+            }
             let installed = ibis_engine::updates::Installation::here()?;
             (app.is_none() && installed.picker().is_file()).then(|| installed.picker())
         })
@@ -127,6 +131,10 @@ mod macos {
         use objc2_app_kit::NSWorkspace;
         use objc2_foundation::NSString;
 
+        // The installed Ibis is the person's own.
+        if !ibis_os::own::may_touch() {
+            return None;
+        }
         // Select the installation before attempting delivery. A launch failure
         // or missing receipt must never toggle a different build.
         objc2::rc::autoreleasepool(|_| {

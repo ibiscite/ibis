@@ -5,12 +5,12 @@ use crate::picker::connection::{LibrarySession, Selection as LibrarySelection};
 use super::contract::{
     PreviewActRequest as Act, PreviewAction as Action, PreviewAnchor, PreviewCatalogueWord, PreviewCommand,
     PreviewCommandNeeds, PreviewDocument as Opened, PreviewEffect as Effect, PreviewFindRequest as Find, PreviewGoTo,
-    PreviewGoToRequest as GoToRequest, PreviewHighlight, PreviewHighlightChange, PreviewHighlightOwner,
-    PreviewHighlights, PreviewHighlightsRequest, PreviewHit, PreviewHits, PreviewOpenRequest as Open, PreviewOutline,
-    PreviewPageChoice, PreviewPageChoices, PreviewPageField, PreviewPageReply, PreviewPageRequest as PageRequest,
-    PreviewPlaceRequest as Place, PreviewPoint as Point, PreviewRecovery, PreviewReply as Reply,
-    PreviewSelectRequest as Select, PreviewSelection, PreviewSelectionMode as Mode, PreviewSelectionPage,
-    PreviewTargetRequest as Target, PreviewTile, PreviewTileRequest as TileRequest,
+    PreviewGoToRequest as GoToRequest, PreviewHighlight, PreviewHighlights, PreviewHit, PreviewHits,
+    PreviewOpenRequest as Open, PreviewOutline, PreviewPageChoice, PreviewPageChoices, PreviewPageField,
+    PreviewPageReply, PreviewPageRequest as PageRequest, PreviewPlaceRequest as Place, PreviewPoint as Point,
+    PreviewRecovery, PreviewReply as Reply, PreviewSelectRequest as Select, PreviewSelection,
+    PreviewSelectionMode as Mode, PreviewSelectionPage, PreviewTargetRequest as Target, PreviewTile,
+    PreviewTileRequest as TileRequest,
 };
 use super::*;
 use crate::picker::session::palette::Links;
@@ -43,6 +43,7 @@ enum ReplyTo {
     Text,
     Tile,
     Outline,
+    Highlights,
     Find {
         query: String,
         end: u32,
@@ -81,9 +82,6 @@ struct View {
     place: Option<PreviewPlace>,
     leases: BTreeMap<u64, TileLease>,
     selection: Option<Selection>,
-    /// Takes back the last change to a highlight here, and its name.
-    undo: Option<(marks::Change, &'static str)>,
-    reading: Option<Reading>,
     /// Where the last citation began. Citing through a page starts here.
     cited_from: Option<u32>,
     /// A citation that waits for the reference chosen in the link dialog.
@@ -149,7 +147,10 @@ pub(crate) struct Context<'a> {
     pub engine: &'a Engine,
     pub picker: Option<&'a mut crate::picker::PickerSession>,
     pub places: Option<crate::picker::PdfPlaces>,
+    /// The library Settings choose.
     pub library: Option<crate::settings::LibrarySetting>,
+    /// Whether `engine` has read it.
+    pub loaded: bool,
     pub links: LibrarySession,
     pub profile: Option<String>,
     pub output: Option<OutputSpec>,
@@ -181,9 +182,7 @@ fn commands() -> Vec<PreviewCommand> {
         ),
         (Action::Cite, "preview-cite-selection", Needs::Selection, true),
         (Action::CiteThrough, "preview-cite-through-page", Needs::Page, true),
-        (Action::Highlight, "preview-highlight", Needs::Selection, false),
         (Action::ReadPage, "preview-page-text", Needs::Page, false),
-        (Action::Passages, "preview-passages", Needs::Page, false),
         (Action::Print, "preview-print", Needs::Page, false),
         (Action::Share, "preview-share", Needs::Page, false),
         (Action::Open, "preview-open-in", Needs::Page, false),
@@ -235,11 +234,6 @@ fn words() -> Vec<PreviewCatalogueWord> {
         "preview-copy",
         "preview-copy-with-citation",
         "preview-review-scan",
-        "preview-highlight",
-        "preview-note",
-        "preview-passages",
-        "preview-export-passages",
-        "preview-empty-passages",
         "preview-recognized",
         "preview-error-print",
         "preview-error-scan",
@@ -357,6 +351,11 @@ impl Shell {
                 (PreviewWork::Page(page), ReplyTo::Page)
             }
             ShellMethod::PreviewOutline => (PreviewWork::Contents, ReplyTo::Outline),
+            // Zotero can be slow to answer, so this never waits in line with typing.
+            ShellMethod::PreviewHighlights => {
+                let source = Box::new(info.source.clone());
+                return self.start(doc, PreviewWork::Highlights(source), ReplyTo::Highlights);
+            }
             ShellMethod::PreviewText => {
                 let PageRequest { page, .. } = decode(params)?;
                 (PreviewWork::Text(page), ReplyTo::Text)
@@ -392,12 +391,6 @@ impl Shell {
                 });
                 view.remember(place.page, None, &mut cx);
                 return Ok(Reply::Empty {});
-            }
-            ShellMethod::PreviewHighlights => {
-                let request: PreviewHighlightsRequest = decode(params)?;
-                return view
-                    .highlights(request.change, &cx)
-                    .map(|value| Reply::Highlights { value });
             }
             ShellMethod::PreviewFind => {
                 let find: Find = decode(params)?;
@@ -477,9 +470,6 @@ impl Shell {
                         .and_then(|_| view.after_link.take())
                         .ok_or(ErrorCode::NotFound)?;
                 }
-                if (act.review.is_some() || act.note.is_some()) && !matches!(act.action, Action::Highlight) {
-                    return Err(ErrorCode::BadInput.into());
-                }
                 let citing = act.action.cites();
                 if act.page.is_some_and(|page| !(1..=count).contains(&page)) {
                     return Err(ErrorCode::BadInput.into());
@@ -549,7 +539,7 @@ impl Shell {
                         },
                         ReplyTo::ShareRegion,
                     )
-                } else if (citing || matches!(act.action, Action::Highlight)) && view.labels.is_none() {
+                } else if citing && view.labels.is_none() {
                     (PreviewWork::Labels(count), ReplyTo::Act(act))
                 } else {
                     let turn = view.action(act, &mut cx)?;
@@ -587,11 +577,6 @@ impl Shell {
             PreviewTarget::Item { item, .. } => Some(item.clone()),
             PreviewTarget::File(_) => None,
         };
-        // The Library can have given the reference its PDF since the picker read it.
-        // A peek stays with what the picker shows.
-        if item.is_some() && open.peek.is_none() {
-            let _ = cx.engine.refresh_committed(cx.settings);
-        }
         let (printed, quote, handoff) = match (open.peek, open.handoff) {
             (Some(revision), handoff) => {
                 let Some(ItemSelector::Id(id)) = &item else {
@@ -609,22 +594,17 @@ impl Shell {
             (None, Some(_)) => return Err(ErrorCode::BadInput.into()),
             (None, None) => (open.printed, None, None),
         };
+        let known = match &item {
+            Some(ItemSelector::Id(id)) => Some(cx.engine.snapshot()?.get(id).is_some()),
+            _ => None,
+        };
         // The picker's own rows stay in the library it shows, whichever file
         // that was read from. Only another library is opened for the Reader.
-        let from_picker = cx.picker.is_some()
-            && match &item {
-                Some(ItemSelector::Id(id)) => cx.engine.snapshot()?.resolve_record(id).is_some(),
-                _ => false,
-            };
-        if from_picker {
+        if cx.picker.is_some() && known == Some(true) {
             open.library_file = None;
         }
-        // A reference added since the picker read its library is only in the saved one.
-        let added_since = cx.picker.is_some()
-            && !from_picker
-            && open.peek.is_none()
-            && open.library_file.is_none()
-            && matches!(item, Some(ItemSelector::Id(_)));
+        // A reference can have been added since that library was read.
+        let added_since = cx.loaded && known == Some(false) && open.peek.is_none() && open.library_file.is_none();
         let mut view = View::default();
         if item.is_none() {
             view.links = std::mem::take(&mut cx.links);
@@ -635,19 +615,15 @@ impl Shell {
             view.explicit = Some(cx.engine.isolated()?);
             view.until_picked = added_since;
         }
-        let view_kind = crate::LibraryView::app(open.library_file.is_some());
+        // Peek already has the picker snapshot and must keep it.
         let library = if item.is_some() && open.peek.is_none() {
             open.library_file
                 .map(PathBuf::from)
                 .map(crate::settings::LibrarySetting::Bibtex)
-                .or(cx.library.take())
+                .or(cx.library.take().filter(|_| added_since || !cx.loaded))
         } else {
             None
         };
-        // A new Reader connection can have a saved Library but no linked
-        // source. Peek already has the picker snapshot and must keep it.
-        let load_saved =
-            added_since || open.peek.is_none() && cx.picker.is_none() && matches!(item, Some(ItemSelector::Id(_)));
         let session = self.session.get_or_insert_with(|| pool.session(cx.engine));
         session.use_engine(view.explicit.as_ref().unwrap_or(cx.engine));
         let handle = session.view().map_err(|_| unavailable())?;
@@ -658,7 +634,7 @@ impl Shell {
             target,
             printed: printed.clone(),
             quote,
-            library: (library.is_some() || load_saved).then(|| (cx.settings.to_owned(), library, view_kind)),
+            library,
             profile: cx.profile.take(),
         };
         let result = self.start(
@@ -977,6 +953,22 @@ impl Shell {
             (ReplyTo::Outline, PreviewResult::Contents { entries, inferred }) => Ok(Reply::Outline {
                 value: PreviewOutline { entries, inferred },
             }),
+            (ReplyTo::Highlights, PreviewResult::Highlights(found)) => {
+                let row = |(mark, places): (ibis_sources::zotero_local::ItemAnnotation, _)| PreviewHighlight {
+                    id: mark.key,
+                    quote: mark.text,
+                    note: mark.comment,
+                    color: mark.color,
+                    page: mark
+                        .page_label
+                        .map(|page| word("word-pane-printed-page", &[("page", &page)])),
+                    places,
+                };
+                let highlights = found.into_iter().map(row).collect();
+                Ok(Reply::Highlights {
+                    value: PreviewHighlights { highlights },
+                })
+            }
             (ReplyTo::Find { query, end }, PreviewResult::Inspected(pages)) => {
                 let count = view.info.as_ref().ok_or(ErrorCode::NotFound)?.pages;
                 let mut hits = Vec::new();
@@ -1019,9 +1011,8 @@ impl Shell {
                 view.authorize(cx.engine)?;
                 let scanned = words.is_none();
                 let text = words.as_ref().map(|w| w.text.clone()).unwrap_or(scan);
-                view.keep(page.clone());
-                view.reading = Some(Reading { id, page, words });
-                Ok(effect(Effect::Review { id, text, scanned }))
+                view.keep(page);
+                Ok(effect(Effect::PageText { text, scanned }))
             }
             (ReplyTo::Print, PreviewResult::Print(file)) => {
                 view.authorize(cx.engine)?;
@@ -1085,55 +1076,6 @@ impl Shell {
     }
 }
 
-struct Reading {
-    id: u64,
-    page: PageInfo,
-    words: Option<PageText>,
-}
-
-impl Reading {
-    fn mark(&self, range: &contract::PreviewReview) -> Result<(String, Vec<PreviewSelectionPage>), EngineError> {
-        let text = match (&self.words, &range.correction) {
-            (Some(words), None) => &words.text,
-            (None, Some(correction)) if correction.len() <= 256 * 1024 => correction,
-            _ => return Err(ErrorCode::BadInput.into()),
-        };
-        let mut units = 0;
-        let mut start = None;
-        let mut end = None;
-        for (index, c) in text.chars().chain(std::iter::once('\0')).enumerate() {
-            if units == range.start {
-                start = Some(index);
-            }
-            if units == range.end {
-                end = Some(index);
-                break;
-            }
-            units += c.len_utf16() as u32;
-        }
-        let (lo, hi) = start.zip(end).filter(|(a, b)| a < b).ok_or(ErrorCode::BadInput)?;
-        let quote = text.chars().skip(lo).take(hi - lo).collect::<String>();
-        let rects = if let Some(words) = &self.words {
-            text_rects(words, lo, hi)
-        } else {
-            // The OCR helper returns a page, never inferred glyph positions.
-            vec![PreviewRect {
-                left: 0,
-                top: 0,
-                right: self.page.width,
-                bottom: self.page.height,
-            }]
-        };
-        Ok((
-            quote,
-            vec![PreviewSelectionPage {
-                page: self.page.page,
-                rects,
-            }],
-        ))
-    }
-}
-
 impl PreviewSource {
     fn handle_key(&self, revision: &Fingerprint, link_source: Option<&Fingerprint>) -> Fingerprint {
         // The apps keep an open window whose key is the same. So the key holds all a citation from
@@ -1179,7 +1121,7 @@ impl View {
         let reference = self.info.as_ref().and_then(|doc| doc.source.reference.as_ref());
         if self.until_picked
             && let (Some(reference), Ok(library)) = (reference, cx.engine.snapshot())
-            && library.resolve_record(reference).is_some()
+            && library.get(reference).is_some()
         {
             (self.explicit, self.until_picked) = (None, false);
         }
@@ -1188,151 +1130,10 @@ impl View {
             own.read_changed_files(&Cancellation::default());
         }
         let engine = self.explicit.as_ref().unwrap_or(cx.engine);
-        // Another window can have deleted the reference from Ibis's own library.
-        let _ = engine.refresh_committed(cx.settings);
         if let Some(doc) = &self.info
             && let Ok(now) = doc.current(engine)
         {
             self.info = Some(now);
-        }
-    }
-
-    fn passage_action(&mut self, act: Act, cx: &Context<'_>) -> Result<Reply, EngineError> {
-        self.authorize(cx.engine)?;
-        let doc = &self.info.clone().ok_or(ErrorCode::NotFound)?;
-        let mark = if matches!(act.action, Action::Highlight) {
-            let id = act.selection.ok_or(ErrorCode::BadInput)?;
-            let (quote, pages, scanned) = if let Some(range) = act.review {
-                let reading = self
-                    .reading
-                    .as_ref()
-                    .filter(|r| r.id == id)
-                    .ok_or(ErrorCode::NotFound)?;
-                let (quote, pages) = reading.mark(&range)?;
-                (quote, pages, reading.words.is_none())
-            } else {
-                let selected = self
-                    .selection
-                    .as_ref()
-                    .filter(|s| s.id == id)
-                    .ok_or(ErrorCode::NotFound)?;
-                (selected.text.clone(), selected.rects.clone(), false)
-            };
-            let first = pages.first().ok_or(ErrorCode::BadInput)?.page;
-            let last = pages.last().ok_or(ErrorCode::BadInput)?.page;
-            let printed = self.range(first, last);
-            let mark = marks::Mark {
-                quote,
-                note: act.note.unwrap_or_default(),
-                scanned,
-            };
-            Some(marks::Change::Add {
-                mark,
-                anchor: marks::Anchor { pages, printed },
-            })
-        } else {
-            None
-        };
-        let paper = marks::Paper::of(doc);
-        if let Some(mark) = mark
-            && let Some(back) = marks::change(cx.settings, &paper, mark)?
-        {
-            self.undo = Some((back, "preview-undo-highlight"));
-        }
-        let list = self.listed(marks::read(cx.settings, &paper)?, doc.pages);
-        let mut pages = Vec::new();
-        let mut text = String::new();
-        for mark in list.highlights {
-            let title = mark.page.unwrap_or_else(|| word("preview-highlight-unplaced", &[]));
-            text.push_str(&format!("## {title}\n\n"));
-            if mark.scanned {
-                text.push_str(&format!("*{}*\n\n", word("preview-recognized", &[])));
-            }
-            for line in mark.quote.lines() {
-                text.push_str(&format!("> {}\n", markdown(line)));
-            }
-            if !mark.note.is_empty() {
-                text.push_str(&format!("\n{}\n", markdown(&mark.note)));
-            }
-            text.push('\n');
-            pages.extend(mark.places);
-        }
-        if matches!(act.action, Action::ExportPassages) && !text.is_empty() {
-            return self.export("md", |file| file.write_all(text.as_bytes()));
-        }
-        if text.is_empty() {
-            text = word("preview-empty-passages", &[]);
-        }
-        Ok(effect(Effect::Passages { pages, text }))
-    }
-
-    fn highlights(
-        &mut self,
-        change: Option<PreviewHighlightChange>,
-        cx: &Context<'_>,
-    ) -> Result<PreviewHighlights, EngineError> {
-        use PreviewHighlightChange as Wire;
-        self.catch_up(cx);
-        let doc = &self.info.clone().ok_or(ErrorCode::NotFound)?;
-        let paper = marks::Paper::of(doc);
-        match change {
-            None => {}
-            Some(Wire::Undo {}) => {
-                let (back, _) = self.undo.clone().ok_or(ErrorCode::NotFound)?;
-                marks::change(cx.settings, &paper, back)?;
-                self.undo = None;
-            }
-            Some(change) => {
-                let (change, name) = match change {
-                    Wire::EditNote { id, note, seen } => {
-                        (marks::Change::Note { id, note, seen }, "preview-undo-highlight-note")
-                    }
-                    Wire::Delete { id, seen } => (marks::Change::Delete { id, seen }, "preview-undo-highlight-delete"),
-                    Wire::Undo {} => return Err(ErrorCode::Internal.into()),
-                };
-                if let Some(back) = marks::change(cx.settings, &paper, change)? {
-                    self.undo = Some((back, name));
-                }
-            }
-        }
-        Ok(self.listed(marks::read(cx.settings, &paper)?, doc.pages))
-    }
-
-    fn listed(&self, found: Vec<marks::Highlight>, count: u32) -> PreviewHighlights {
-        let row = |found: marks::Highlight| {
-            let places = found
-                .anchor
-                .as_ref()
-                .map_or_else(Vec::new, |anchor| anchor.pages.clone());
-            let page = found.anchor.map(|anchor| {
-                let (first, last) = (places[0].page, places[places.len() - 1].page);
-                let index = if first == last {
-                    first.to_string()
-                } else {
-                    format!("{first}–{last}")
-                };
-                // What the page shows now, or what it showed when it was marked.
-                match self.range(first, last).or(anchor.printed) {
-                    Some(printed) => word(
-                        "reader-indicator",
-                        &[("printed", &printed), ("index", &index), ("count", &count.to_string())],
-                    ),
-                    None => word("preview-pdf-page", &[("page", &index)]),
-                }
-            });
-            PreviewHighlight {
-                id: found.id,
-                owner: PreviewHighlightOwner::Ibis,
-                quote: found.mark.quote,
-                note: found.mark.note,
-                scanned: found.mark.scanned,
-                page,
-                places,
-            }
-        };
-        PreviewHighlights {
-            highlights: found.into_iter().map(row).collect(),
-            undo: self.undo.as_ref().map(|(_, name)| word(name, &[])),
         }
     }
 
@@ -1572,11 +1373,7 @@ impl View {
         extension: &str,
         save: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
     ) -> Result<Reply, EngineError> {
-        let name = if extension == "md" {
-            format!("{}.md", word("preview-passages", &[]))
-        } else {
-            format!("Selection.{extension}")
-        };
+        let name = format!("Selection.{extension}");
         let path = crate::service::reading::stage_export(&name, save)?;
         Ok(effect(Effect::File {
             path: path.to_str().ok_or_else(unavailable)?.into(),
@@ -1613,12 +1410,6 @@ impl View {
         let page = act.page.or_else(|| self.place.map(|p| p.page)).unwrap_or(1);
         let info = self.info.as_ref().ok_or(ErrorCode::NotFound)?;
         let engine = self.explicit.as_ref().unwrap_or(cx.engine);
-        if matches!(
-            act.action,
-            Action::Highlight | Action::Passages | Action::ExportPassages
-        ) {
-            return self.passage_action(act, cx).map(link::Turn::Ready);
-        }
         let selection = act
             .selection
             .map(|id| {
@@ -1629,14 +1420,7 @@ impl View {
             })
             .transpose()?;
         match act.action {
-            Action::RestoreLink
-            | Action::LinkReference
-            | Action::Resume
-            | Action::Print
-            | Action::ReadPage
-            | Action::Highlight
-            | Action::Passages
-            | Action::ExportPassages => {
+            Action::RestoreLink | Action::LinkReference | Action::Resume | Action::Print | Action::ReadPage => {
                 return Err(ErrorCode::BadInput.into());
             }
             Action::Copy => {
@@ -1843,17 +1627,6 @@ fn check_snapshot(source: &PreviewSource) -> Result<(), EngineError> {
     } else {
         Err(crate::service::reading::pdf_changed())
     }
-}
-
-fn markdown(text: &str) -> String {
-    let mut out = String::new();
-    for c in text.chars() {
-        if c.is_ascii_punctuation() {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-    out
 }
 
 fn escape_html(text: &str) -> String {
@@ -2202,160 +1975,6 @@ mod tests {
     }
 
     #[test]
-    fn reading_and_scan_review_save_only_selected_text_on_the_authorized_revision() {
-        let root = crate::test_support::scratch().unwrap();
-        let engine = Engine::new().unwrap();
-        let settings = root.path().join("settings.json");
-        let mut cx = Context {
-            engine: &engine,
-            settings: &settings,
-            picker: None,
-            places: None,
-            library: None,
-            links: Default::default(),
-            profile: None,
-            output: None,
-            output_locale: None,
-        };
-        let path = root.path().join("invented.pdf");
-        let bytes = b"%PDF-1.7\ninvented";
-        std::fs::write(&path, bytes).unwrap();
-        let open = |path: &std::path::Path| {
-            let (source, revision, _) = engine
-                .preview_snapshot(PreviewTarget::File(path.into()), &Cancellation::default())
-                .unwrap();
-            View {
-                info: Some(Arc::new(PreviewDocument {
-                    source,
-                    revision,
-                    pages: 10_000,
-                    first: Err(RenderError::Page),
-                    at: None,
-                    hit: None,
-                    shown: None,
-                })),
-                ..View::default()
-            }
-        };
-        let mut view = open(&path);
-        let last = PageInfo {
-            page: 10000,
-            width: 600_000,
-            height: 800_000,
-            rotation: 0,
-            label: Some("xiv".into()),
-        };
-        let rect = PreviewRect {
-            left: 25,
-            top: 32,
-            right: 80,
-            bottom: 60,
-        };
-        let words = PageText {
-            text: "a🦆z".into(),
-            chars: [None, Some(rect), None]
-                .map(|rect| PreviewChar { rect, font_size: 12 })
-                .into(),
-            runs: vec![],
-        };
-        view.reading = Some(Reading {
-            id: 22,
-            page: last.clone(),
-            words: Some(words),
-        });
-        let mut labels = vec![None; 10000];
-        labels[9999] = last.label.clone();
-        view.labels = Some(labels);
-        let highlight = |id, end, correction: Option<&str>| {
-            decode(serde_json::json!({"doc":1,"action":"highlight","selection":id,"note":"[local](file:///bad)","review":{"start":1,"end":end,"correction":correction}})).unwrap()
-        };
-        for bad in [
-            highlight(21, 3, None),
-            highlight(22, 2, None),
-            highlight(22, 3, Some("fake")),
-        ] {
-            assert!(view.act(bad, &mut cx).is_err());
-        }
-        for _ in 0..2 {
-            let Reply::Effect {
-                value: Effect::Passages { pages, text },
-                ..
-            } = view.act(highlight(22, 3, None), &mut cx).unwrap()
-            else {
-                panic!()
-            };
-            assert_eq!(pages.len(), 1, "the same words marked twice are one highlight");
-            assert_eq!(pages[0].rects, [rect]);
-            assert!(text.contains("xiv") && text.contains("10000") && text.contains("> 🦆"));
-            assert!(!text.contains("](file:"));
-        }
-        view.reading = Some(Reading {
-            id: 23,
-            page: last,
-            words: None,
-        });
-        assert!(view.act(highlight(23, 3, None), &mut cx).is_err());
-        view.act(highlight(23, 5, Some(" proof")), &mut cx).unwrap();
-        let mut other = open(&path);
-        let request = |action| decode(serde_json::json!({"doc":1,"action":action})).unwrap();
-        let Reply::Effect {
-            value: Effect::File { path: md, .. },
-            ..
-        } = other.act(request("export-passages"), &mut cx).unwrap()
-        else {
-            panic!()
-        };
-        let text = std::fs::read_to_string(md).unwrap();
-        assert!(text.contains("proo") && text.contains("🦆") && !text.contains("invented.pdf"));
-        let list = |view: &mut View, change: Option<Value>, cx: &Context<'_>| {
-            let change = change.map(|change| serde_json::from_value(change).unwrap());
-            view.highlights(change, cx)
-        };
-        let quotes = |list: &PreviewHighlights| list.highlights.iter().map(|h| h.quote.clone()).collect::<Vec<_>>();
-        // The same PDF moved elsewhere shows the same highlights.
-        let twin = root.path().join("twin.pdf");
-        std::fs::write(&twin, bytes).unwrap();
-        let mut moved = open(&twin);
-        let all = list(&mut moved, None, &cx).unwrap();
-        assert_eq!((quotes(&all).len(), all.undo.as_deref()), (2, None));
-
-        let id = &all.highlights[0].id;
-        let edited = json!({"kind":"edit-note","id":id,"note":"Kept","seen":all.highlights[0].note});
-        let shown = list(&mut moved, Some(edited), &cx).unwrap();
-        assert_eq!(shown.highlights[0].note, "Kept");
-        assert_eq!(shown.undo.as_deref(), Some("Undo Edit Note"));
-        let shown = list(&mut moved, Some(json!({"kind":"undo"})), &cx).unwrap();
-        assert_eq!((shown.highlights, shown.undo), (all.highlights.clone(), None));
-        let deleted = json!({"kind":"delete","id":id,"seen":all.highlights[0].note});
-        let shown = list(&mut moved, Some(deleted.clone()), &cx).unwrap();
-        assert_eq!(quotes(&shown).len(), 1);
-        // Another window can have deleted it first.
-        assert_eq!(
-            list(&mut view, Some(deleted), &cx).unwrap_err().code,
-            ErrorCode::NotFound
-        );
-        let shown = list(&mut moved, Some(json!({"kind":"undo"})), &cx).unwrap();
-        assert_eq!(shown.highlights, all.highlights);
-        assert!(list(&mut moved, Some(json!({"kind":"undo"})), &cx).is_err());
-
-        // A changed PDF says what was marked in it, and draws nothing.
-        std::fs::write(&path, b"%PDF-replaced").unwrap();
-        assert!(view.authorize(&engine).is_err());
-        let mut replaced = open(&path);
-        let unplaced = list(&mut replaced, None, &cx).unwrap().highlights;
-        assert_eq!(unplaced.len(), 2);
-        assert!(unplaced.iter().all(|h| h.places.is_empty() && h.page.is_none()));
-        let Reply::Effect {
-            value: Effect::Passages { pages, text },
-            ..
-        } = replaced.act(request("passages"), &mut cx).unwrap()
-        else {
-            panic!()
-        };
-        assert!(pages.is_empty() && text.contains("another version") && text.contains("🦆"));
-    }
-
-    #[test]
     fn a_library_passage_and_the_reader_cite_the_printed_label_after_reopen() {
         let root = crate::test_support::scratch().unwrap();
         let settings = root.path().join("settings.json");
@@ -2422,6 +2041,7 @@ mod tests {
             profile: None,
             output: None,
             output_locale: None,
+            loaded: true,
         };
         let act = |name, page| decode(serde_json::json!({"doc":1,"action":name,"page":page})).unwrap();
         assert!(matches!(
@@ -2439,37 +2059,6 @@ mod tests {
             panic!()
         };
         assert!(text.contains("xiv"), "{text}");
-        let highlight =
-            decode(serde_json::json!({"doc":1,"action":"highlight","selection":4,"note":"Check wind"})).unwrap();
-        view.act(highlight, &mut cx).unwrap();
-        let list = || {
-            open()
-                .highlights(
-                    &crate::request::HighlightsRequest {
-                        item: ItemSelector::Key("tide".into()),
-                        style: None,
-                        from: None,
-                    },
-                    &cancel,
-                )
-                .unwrap()
-                .value
-                .highlights
-        };
-        let marks = list();
-        assert_eq!(marks.len(), 1);
-        assert_eq!(marks[0].comment.as_deref(), Some("Check wind"));
-        assert!(
-            marks[0]
-                .citation
-                .as_deref()
-                .is_some_and(|s| s.contains("North wind") && s.contains("xiv"))
-        );
-        std::fs::write(pdf, b"%PDF-replaced edition").unwrap();
-        // Still theirs, but on no page of this one.
-        let marks = list();
-        assert_eq!(marks[0].text.as_deref(), Some("North wind"));
-        assert!(marks[0].page.is_none() && marks[0].citation.is_none());
     }
 
     #[test]
@@ -2482,11 +2071,10 @@ mod tests {
             std::fs::write(path, entries).unwrap();
             let source = crate::settings::LibrarySetting::Bibtex(path.to_owned());
             std::fs::write(&settings, json!({"library":source}).to_string()).unwrap();
-            let view = crate::LibraryView::App;
             // The picker reads a chosen library into a new engine.
             let engine = Engine::new().unwrap().without_file_watches();
             engine
-                .open_chosen(&settings, Some(&source), None, view, &Cancellation::default())
+                .open_chosen(Some(&source), None, &Cancellation::default())
                 .unwrap();
             engine
         };
@@ -2523,6 +2111,7 @@ mod tests {
                 profile: None,
                 output: crate::outputs::find("chicago-notes-bibliography").map(|found| found.output.clone()),
                 output_locale: None,
+                loaded: true,
             };
             let act = decode(json!({"doc":1,"action":"cite","page":3})).unwrap();
             view.act(act, &mut cx).map(|reply| match reply {
@@ -2542,9 +2131,9 @@ mod tests {
         // A corrected title is cited without opening the PDF again.
         let engine = choose(&bib, &tide("North Wind", files));
         assert!(cite(engine).unwrap().contains("North Wind"));
-        // Another library is chosen, and then this one again.
+        // Another library is chosen, which does not have it, and then this one again.
         let engine = choose(&root.path().join("other.bib"), other);
-        assert!(cite(engine).unwrap().contains("North Wind"));
+        assert_eq!(cite(engine).unwrap_err().reason, Some(ErrorReason::ReferenceGone));
         let engine = choose(&bib, &tide("North Wind", files));
         assert!(cite(engine).unwrap().contains("North Wind"));
         // Another of its PDFs can't be reached, which says nothing about this one.

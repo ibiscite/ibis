@@ -57,6 +57,7 @@ const words = {
     "second-bibliography": served.refusalSecondBibliography,
     "same-id": served.refusalSameId,
     reference: served.refusalReference,
+    "another-work": served.refusalAnotherWork,
     citation: served.refusalCitation,
     "locator-not-printed": served.refusalLocatorNotPrinted,
     "style-cannot-write": served.refusalStyleCannotWrite,
@@ -69,6 +70,7 @@ const words = {
   cluesCited: (count) => fill("cluesCited", { count }),
   writeResult: (count) => count ? fill("updatesMade", { count }) : served.noUpdates,
   kept: (count) => fill("keptEdited", { count }),
+  keptHeld: (count) => fill("keptHeld", { count }),
 };
 
 const savedView = "ibis-word-view";
@@ -620,14 +622,15 @@ export function mountPane(page, office, word, host, platform) {
       // Before a search the pane says how to begin; a library problem still shows.
       const nothing = screen.empty && !["new-library", "practice-offer", "practice-search"].includes(screen.empty.kind)
         ? screen.empty : null;
-      const lookups = screen.no_match_actions.filter(({ enabled }) => enabled);
+      const lookups = [nothing?.primary, nothing?.secondary]
+        .filter((action) => action?.enabled && action.intent?.intent === "online");
       empty.replaceChildren();
       if (nothing) empty.append(element("span", "empty-title", nothing.title));
       if (nothing?.detail) empty.append(element("span", "empty-detail", nothing.detail));
       for (const action of lookups) {
-        empty.append(button(null, action.label, () => void act({ intent: "online", command: action.id }).catch(failed)));
+        empty.append(button(null, action.label, () => void act(action.intent).catch(failed)));
       }
-      empty.hidden = !nothing && !lookups.length;
+      empty.hidden = !nothing;
       clear.hidden = !input.value;
       shown?.(state, highlighted(), leading);
       return state;
@@ -712,8 +715,10 @@ export function mountPane(page, office, word, host, platform) {
       return tell(fill("refusalNamed", { message: words.refusals["unreadable-field"], citation: damaged }), "warning");
     }
     const parts = [words.writeResult(written)];
-    const citationsKept = kept.length - Number(Boolean(listKept));
+    const held = kept.filter(({ reason }) => reason === "held").length;
+    const citationsKept = kept.length - held - Number(Boolean(listKept));
     if (citationsKept) parts.push(words.kept(citationsKept));
+    if (held) parts.push(words.keptHeld(held));
     if (listKept) parts.push(words.listEdited);
     if (changed.length) parts.push(words.changed);
     // A citation that appears in the document needs no banner.
@@ -1043,14 +1048,15 @@ export function mountPane(page, office, word, host, platform) {
   async function insertCitation(before, clicked = null) {
     if (chosenDetails()) await addHighlighted();
     const seen = clicked ?? library.seen();
-    const state = await library.act({ intent: "enter", seen, clicked, page: null, run_action: false });
+    const shown = library.state()?.revision;
+    const state = await library.act({ intent: "enter", seen, shown, clicked, page: null, run_action: false });
     // A guess the person has not seen stays up to choose from.
     if (!state.deliver || !state.screen.preview) return;
-    const { preview: shown, delivery_plan: plan } = state.screen;
+    const { preview, delivery_plan: plan } = state.screen;
     let result;
     await cite.deliver({
-      ticket: shown.ticket,
-      content_hash: shown.content_hash,
+      ticket: preview.ticket,
+      content_hash: preview.content_hash,
       intent: { action: "return", shown: plan.action, shown_reason: plan.reason ?? null, refusal: null },
       delivery: crypto.randomUUID().replaceAll("-", ""),
     }, async ({ word, text }, beginWrite) => {
@@ -1405,10 +1411,11 @@ export function mountPane(page, office, word, host, platform) {
     const cautionList = get("list-edited");
     cautionList.hidden = !settings.list?.issues.length;
     if (!cautionList.hidden) {
+      const held = settings.list.issues.includes("held");
       const restore = button("subtle", words.restore, () => void perform(restore,
         () => write("restore", { field: surveyed.list.id, original: surveyed.list }), () => bibliographyButton));
       restore.setAttribute("size", "small");
-      cautionList.replaceChildren(statusNote(words.listEdited), restore);
+      cautionList.replaceChildren(statusNote(held ? words.held : words.listEdited), ...(held ? [] : [restore]));
     }
     // Long documents read best under their own headings.
     const { headings, under } = listed.length ? await withWord((doc) => doc.sections()) : { headings: [] };

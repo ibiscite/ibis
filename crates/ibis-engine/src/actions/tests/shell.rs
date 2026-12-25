@@ -14,7 +14,7 @@ pub(super) fn cases(s: &mut Session<'_>, root: &Path, file: &str) {
     system_actions(s, &state["highlight"], file);
     home(s, root, file);
     preview_cases(s);
-    offline_library(s, root, file);
+    library_page(s, root, file);
 }
 
 fn preferences(s: &mut Session<'_>, root: &Path, file: &str) {
@@ -26,8 +26,8 @@ fn preferences(s: &mut Session<'_>, root: &Path, file: &str) {
     assert_eq!(settings["tray_library"]["file"], file);
     snapshot(
         &settings["tray_library"],
-        json!({"summary":"invented.bib","actions":[
-            {"command":"open","label":"Open \u{2068}invented.bib\u{2069}"},
+        json!({"summary":"invented","actions":[
+            {"command":"open","label":"Open \u{2068}invented\u{2069}"},
             {"command":"reload","label":"Reload Library"},
             {"command":"choose","label":"Switch Library\u{2026}"}
         ]}),
@@ -46,14 +46,9 @@ fn preferences(s: &mut Session<'_>, root: &Path, file: &str) {
     assert_eq!(path["path"], json!(root.join("settings.json")));
     let search = s.request::<SettingsSearch>(json!({"query":"Reload Library"})).unwrap();
     assert_eq!(search["hits"][0], json!({"page":"libraries","row":"reload-library"}));
-    let detail = s
-        .request::<SettingsDetail>(json!({"target":{"kind":"library-sync"}}))
+    let links = s
+        .request::<SettingsDetail>(json!({"target":{"kind":"about-links"}}))
         .unwrap();
-    snapshot(
-        &detail["groups"][0]["rows"][0]["controls"][0],
-        json!({"kind":"button","main":true,"action":{"kind":"pick-file","purpose":"sync-folder"}}),
-    );
-    let links = s.run(ShellMethod::SettingsDetail, json!({"target":{"kind":"about-links"}}));
     let rows = links["groups"][0]["rows"].as_array().unwrap();
     assert!(!rows.is_empty());
     for row in rows {
@@ -223,6 +218,10 @@ fn system_actions(s: &mut Session<'_>, item: &Value, file: &str) {
         )
         .unwrap();
     assert_eq!(undo["undone"], false);
+    let decided = s
+        .request::<ProjectDecide>(json!({"id":key,"decision":"dismiss"}))
+        .unwrap();
+    assert!(decided["query"].is_null());
     let review = s
         .request::<SystemReferenceChange>(
             json!({"action":"review-ai-addition","decision":{"choice":"keep-all","ids":[]}}),
@@ -325,10 +324,8 @@ fn home(s: &mut Session<'_>, root: &Path, file: &str) {
     snapshot(
         &model,
         json!({"sections":[
-            {"section":"library","title":"My Library"},
-            {"section":"this-document","title":"This Document"},
-            {"section":"cited","title":"Cited"},
-            {"section":"added-by-ai","title":"Added by AI"}
+            {"section":"library","title":"Library"},
+            {"section":"this-document","title":"This Document"}
         ]}),
     );
     snapshot(&model["words"], json!({"open_upload":"Open on service"}));
@@ -349,19 +346,29 @@ fn home(s: &mut Session<'_>, root: &Path, file: &str) {
         ["home-check-library", "home-tidy-file", "home-rename-files"]
     );
     s.case::<HomeStart>();
-    let history = job(s, file, json!({"action":"cited"}));
-    let opening = job(s, file, json!({"action":"cited-since-opening"}));
-    assert_eq!(history["groups"], opening["groups"]);
-    let group = &history["groups"][0];
-    assert_eq!(group["app"], "com.apple.textedit");
-    assert!(group["title"].as_str().unwrap().contains("Invented Draft.md"));
-    assert_eq!(group["references"][0]["title"], "Invented Lantern");
+    let cited = |s: &mut Session<'_>, list: &str| {
+        s.run(
+            ShellMethod::HomeBrowse,
+            json!({"language":language,"query":{"offset":0,"query":"","list":{"list":list}}}),
+        )
+    };
+    for list in ["cited", "cited-since-opening"] {
+        let view = cited(s, list);
+        assert_eq!(view["rows"][0]["title"], "Invented Lantern");
+        let place = view["lists"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|list| list["app"] == "com.apple.textedit")
+            .unwrap();
+        assert!(place["title"].as_str().unwrap().contains("Invented Draft.md"));
+    }
     s.run(
         ShellMethod::SettingsChange,
         json!({"operation":"set","key":"recent_citations","value":false}),
     );
-    for action in ["cited", "cited-since-opening"] {
-        assert_eq!(job(s, file, json!({"action":action}))["groups"], json!([]));
+    for list in ["cited", "cited-since-opening"] {
+        assert_eq!(cited(s, list)["rows"], json!([]));
     }
     job(s, file, json!({"action":"check-library"}));
     assert_eq!(
@@ -369,14 +376,18 @@ fn home(s: &mut Session<'_>, root: &Path, file: &str) {
         "Checked today"
     );
     document(s, root);
+    let library = std::fs::read(file).unwrap();
     std::fs::remove_file(file).unwrap();
     let gone = s.run(ShellMethod::HomeOverview, overview);
     assert_eq!(gone["actions"], json!([]));
     assert!(gone["references"].is_null() && gone["problem"].is_string());
+    std::fs::write(file, library).unwrap();
 }
 
 fn document(s: &mut Session<'_>, root: &Path) {
-    use ibis_core::contract::home::{HomeChange, HomeChangeResult, HomeOffer, HomeResult, HomeTarget, HomeWork};
+    use ibis_core::contract::home::{
+        HomeChange, HomeChangeResult, HomeLibraryChange, HomeOffer, HomeResult, HomeTarget, HomeWork,
+    };
     use serde_json::json;
     use std::fs;
 
@@ -408,7 +419,14 @@ fn document(s: &mut Session<'_>, root: &Path) {
     assert!(report.batch.is_none());
 
     // A follow-up job can run while the document report remains visible.
-    assert!(matches!(run(HomeWork::Cited {}), HomeResult::Cited { .. }));
+    let intake = HomeLibraryChange::ReadIntake {
+        paths: vec![],
+        text: "@book{tide, title={Invented Tide}}".into(),
+    };
+    assert!(matches!(
+        run(HomeWork::LibraryChange { change: intake }),
+        HomeResult::Intake { .. }
+    ));
 
     let bib = s.case::<shell_methods::Bib>();
     let newer = HomeOffer {
@@ -441,15 +459,16 @@ fn document(s: &mut Session<'_>, root: &Path) {
     assert!(after.contains("{vale2026lantern,"), "{after}");
     assert!(after.contains("An Invented Lantern"), "{after}");
     assert_eq!(fs::read_to_string(&path).unwrap(), manuscript);
-    assert_eq!(fs::read_to_string(&library).unwrap(), edited_library);
+    assert_eq!(std::fs::read_to_string(&library).unwrap(), edited_library);
 }
 
-fn offline_library(s: &mut Session<'_>, root: &Path, configured: &str) {
+fn library_page(s: &mut Session<'_>, root: &Path, configured: &str) {
     use ibis_core::contract::home::HomeLibraryQuery;
     use shell_methods::HomeBrowse;
 
     let method = s.case::<HomeBrowse>();
     let read = |s: &mut Session<'_>, query: &HomeLibraryQuery| {
+        s.run(ShellMethod::HomeOverview, json!({"language":Language::English}));
         s.run(method, json!({"language":Language::English,"query":query}))
     };
     let change = |s: &mut Session<'_>, change| job(s, None, json!({"action":"library-change","change":change}));
@@ -460,68 +479,23 @@ fn offline_library(s: &mut Session<'_>, root: &Path, configured: &str) {
         json!({"action":"save","draft":{
             "item_type":form["item_type"],"people":[{"role":"author","name":{"kind":"person","family":"Vale","given":"Ada"}}],
             "values":[{"id":"title","value":"Synthetic River Survey"},{"id":"issued","value":"2024"},
-                {"id":"note","value":"First pass\nFollow up near the western bank."}]
+                {"id":"abstract","value":"First pass near the western bank."}]
         }}),
     );
     let item = &added["item"];
-    let mut query = HomeLibraryQuery {
+    let query = HomeLibraryQuery {
         query: "river".into(),
         selected: Some(serde_json::from_value(item.clone()).unwrap()),
         ..Default::default()
     };
     let found = read(s, &query);
     assert_eq!(found["rows"].as_array().unwrap().len(), 1);
-    let note = |view: &Value| {
-        view["selected"]["details"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|row| row["label"] == "Notes")
-            .unwrap()["value"]
-            .clone()
-    };
-    assert_eq!(note(&found), "First pass\nFollow up near the western bank.");
-    let form = s.run(
-        ShellMethod::HomeRecord,
-        json!({"language":Language::English,"item":item}),
-    );
-    let edited = change(
-        s,
-        json!({"action":"save","draft":{
-            "item_type":form["item_type"],"original":form["original"],"people":[form["people"][0]["person"].clone()],
-            "values":[{"id":"note","value":"Revised prose\nAn unchanged second line."}]
-        }}),
-    );
-    assert_eq!(edited["item"], *item);
-    change(s, json!({"action":"create-collection","name":"Water Studies"}));
-    let fresh = read(s, &query);
-    let collection = fresh["collections"][0]["id"].clone();
-    let revision = fresh["selected"]["revision"].clone();
-    change(
-        s,
-        json!({"action":"add-to-collection","items":[{"item":item,"revision":revision}],"collection":collection}),
-    );
-    query.collection = Some(collection.as_str().unwrap().to_owned());
-    assert_eq!(read(s, &query)["rows"][0]["item"], *item);
-    let revision = read(s, &query)["selected"]["revision"].clone();
+    let mut details = found["selected"]["details"].as_array().unwrap().iter();
+    let said = details.find(|row| row["label"] == "Abstract").unwrap();
+    assert_eq!(said["value"], "First pass near the western bank.");
     let copied = job(s, None, json!({"action":"copy-citation","items":[item]}));
     assert!(!copied["text"].as_str().unwrap().is_empty());
 
-    change(s, json!({"action":"trash","items":[{"item":item,"revision":revision}]}));
-    assert_eq!(read(s, &query)["rows"], json!([]));
-    query.trash = true;
-    let trash = read(s, &query);
-    assert_eq!(trash["selected"]["item"], *item);
-    assert_ne!(trash["selected"]["revision"], revision);
-    change(
-        s,
-        json!({"action":"restore","items":[{"item":item,"revision":trash["selected"]["revision"]}]}),
-    );
-
-    query.trash = false;
-    query.collection = None;
-    change(s, json!({"action":"save-search","name":"River surveys","query":query}));
-    let saved = read(s, &query)["saved_searches"][0]["id"].as_str().unwrap().to_owned();
     let file = root.join("river-import.ris");
     std::fs::write(
         &file,
@@ -532,44 +506,17 @@ fn offline_library(s: &mut Session<'_>, root: &Path, configured: &str) {
     assert_eq!(proposal["review"]["rows"][0]["state"], "selected");
     change(
         s,
-        json!({"action":"save-intake","revision":proposal["review"]["revision"],"picks":[{"index":0}]}),
+        json!({"action":"save-intake","revision":proposal["review"]["revision"],"picks":[0]}),
     );
-    let reopened = read(
-        s,
-        &HomeLibraryQuery {
-            saved_search: Some(saved),
-            selected: query.selected,
-            ..Default::default()
-        },
-    );
-    assert_eq!(reopened["rows"].as_array().unwrap().len(), 2);
-    assert_eq!(reopened["query"]["query"], "river");
-    assert_eq!(note(&reopened), "Revised prose\nAn unchanged second line.");
+    assert_eq!(read(s, &query)["rows"].as_array().unwrap().len(), 2);
 
-    let library = crate::library::store::LocalLibrary::open_in(root).unwrap();
-    let snapshot = library.engine().snapshot().unwrap();
-    let item_ref = serde_json::from_value(item.clone()).unwrap();
-    let record = snapshot.get(&item_ref).unwrap().object.as_record().unwrap();
-    let key = record.citation_key().unwrap().unwrap();
+    // Both are in the person's own file, and a document that cites them finds them.
+    let saved = std::fs::read_to_string(configured).unwrap();
+    assert!(saved.contains("River Surveys at Night"), "{saved}");
+    let key = found["selected"]["key"].as_str().unwrap();
+    assert!(saved.contains(&format!("{{{key},")), "{saved}");
     let manuscript = root.join("offline-river.md");
     std::fs::write(&manuscript, format!("An invented observation [@{key}, p. 4].\n")).unwrap();
     let opened = job(s, None, json!({"action":"open-document","path":manuscript}));
     assert_eq!(opened["report"]["citations"][0]["items"], json!([item]));
-
-    // The same document check can use My Library and the configured source.
-    std::fs::write(configured, "@book{harbor2026, title={Invented Harbor}, year={2026}}\n").unwrap();
-    std::fs::write(
-        &manuscript,
-        format!("An invented observation [@{key}]. See also [@harbor2026].\n"),
-    )
-    .unwrap();
-    let opened = job(s, None, json!({"action":"open-document","path":manuscript}));
-    let citations = opened["report"]["citations"].as_array().unwrap();
-    assert_eq!(citations.len(), 2);
-    assert_eq!(citations[0]["items"], json!([item]));
-    assert_eq!(citations[1]["items"].as_array().unwrap().len(), 1);
-    assert_eq!(
-        citations[1]["items"][0]["library"], item["library"],
-        "The file joins My Library"
-    );
 }

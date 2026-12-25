@@ -40,6 +40,7 @@ public sealed partial class PickerWindow : Window
     private PickerState? shownState;
     private PickerPreviewResult? preview;
     private bool running;
+    private PickerIntent? runningIntent;
     private bool applying;
     private bool active;
     private bool opening;
@@ -210,19 +211,24 @@ public sealed partial class PickerWindow : Window
             {
                 // Resolve again here. A result can outlive its record or its library grant.
                 if (await client.SystemActionAsync(new SystemActionSpotlightOpen(id), closing.Token)
-                    is not SystemActionResultText result || closing.IsCancellationRequested)
-                    return;
-                CancelScreenSearch();
-                ShowPopup(forceForeground: true, openLibrary: false);
-                reopenFor = capture;
-                BeginLibraryOpen();
-                await OpenLibrary(client, reload: false, summoned: true, reference: result.Text);
+                    is SystemActionResultText result && !closing.IsCancellationRequested)
+                    await ShowReference(client, result.Text);
             }
             catch (PickerRequestException refusal)
             {
                 notificationArea?.Notify(refusal.Error.Text);
             }
         });
+    }
+
+    /// <summary>Open the picker with a search that finds one reference.</summary>
+    private async Task ShowReference(PickerEngine client, string search)
+    {
+        CancelScreenSearch();
+        ShowPopup(forceForeground: true, openLibrary: false);
+        reopenFor = capture;
+        BeginLibraryOpen();
+        await OpenLibrary(client, reload: false, summoned: true, reference: search);
     }
 
     private async Task OpenLibrary(PickerEngine client, bool reload, bool summoned, string? reference = null)
@@ -356,7 +362,8 @@ public sealed partial class PickerWindow : Window
                 return;
             ConfirmOpening(opened);
             Search.IsEnabled = openedLibrary?.Condition == PickerLibraryCondition.Ready;
-            if (opened.State.Query == inputQuery)
+            // A search typed meanwhile brings its own reply. An empty Search has none coming, and would stay blank.
+            if (inputQuery.Length == 0 || opened.State.Query == inputQuery)
                 ApplyReply(opened.State, source, inputRevision);
             UpdateSettingsRows();
             if (welcomeWindow is not null || settingsWindow is not null)
@@ -430,6 +437,16 @@ public sealed partial class PickerWindow : Window
         SetSearchText("");
         SetStatus("");
         UpdateSettingsRows();
+    }
+
+    /// <summary>What was typed since the choice is searched in the library that opens.</summary>
+    private void BeginLibrarySwitch(string typed)
+    {
+        BeginLibraryOpen(keepTyping: true);
+        if (!Search.IsEnabled || typed.Length == 0)
+            return;
+        Search.Text = typed;
+        Search.Select(typed.Length, 0);
     }
 
     private void CompositionStarted(TextBox sender, TextCompositionStartedEventArgs args)
@@ -763,6 +780,9 @@ public sealed partial class PickerWindow : Window
         bool shownSuperseded = captureSuperseded;
         CopyReason? refusal = sameCapture || toEditor ? null : CopyReason.TargetChanged;
         uint request = toEditor ? 0 : NativePaste.Begin(openingCapture);
+        using var answered = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
+        if (press.Waiting is { } waiting)
+            _ = SayWaiting(waiting, source, input, answered.Token);
         try
         {
             delivered = await engine.DeliverAsync(press, refusal, grant =>
@@ -777,8 +797,6 @@ public sealed partial class PickerWindow : Window
                     editorDelivering = true;
                     uint copied = editor.Copy ? NativePaste.Write(NativePaste.Begin(null), grant, paste: false) : 0u;
                     uint accepted = grant.Plan.Action == DeliveryAction.SendToEditor ? 1u : copied;
-                    if (accepted != 0)
-                        RememberAppend(grant.ProjectAppend);
                     return accepted;
                 }
                 // Word may take it as a live citation: the clipboard waits.
@@ -787,7 +805,6 @@ public sealed partial class PickerWindow : Window
                 if (receipt == 0 && !sent)
                     return 0;
 
-                RememberAppend(grant.ProjectAppend);
                 // A held Word grant keeps the draft until the write's outcome is known.
                 // Advance the revision in either case so a queued Return cannot reuse this turn.
                 input = BeginInput();
@@ -824,6 +841,14 @@ public sealed partial class PickerWindow : Window
                 return new WordInsertionRefused(WordRefusal.NotInFront);
             }, pressStarted);
         }
+        catch (PickerRequestException refusalReply) when (refusalReply.Error.Reason == ErrorReason.NotTaken)
+        {
+            answered.Cancel();
+            // The engine's own notice says so and offers to try again.
+            if (IsCurrent(source, input))
+                ApplyReply(await engine.PickerFormatAsync(new(), closing.Token), source, input);
+            return;
+        }
         catch (PickerRequestException refusalReply)
         {
             if (editorDelivering)
@@ -838,6 +863,7 @@ public sealed partial class PickerWindow : Window
         }
         finally
         {
+            answered.Cancel();
             editorDelivering = false;
             if (reopen && IsCurrent(source, input))
                 ReopenPinnedPicker();
@@ -870,7 +896,10 @@ public sealed partial class PickerWindow : Window
         }
         // The tray's recent citations follow the delivery, as on the Mac and GNOME.
         if (delivered is not null && delivered.Effect is not DeliveryEffectWriteFailed && !closing.IsCancellationRequested)
+        {
             Enqueue(ReadSetupSettings);
+            ibisWindow?.CitedChanged();
+        }
         if (!IsCurrent(source, input))
             return;
         if (delivered is null)
@@ -923,6 +952,7 @@ public sealed partial class PickerWindow : Window
             while (!closing.IsCancellationRequested && engine is { } connected && turns.First is { } first)
             {
                 turns.RemoveFirst();
+                runningIntent = first.Value.Intent;
                 try
                 {
                     await first.Value.Run(connected);
@@ -941,7 +971,16 @@ public sealed partial class PickerWindow : Window
         finally
         {
             running = false;
+            runningIntent = null;
         }
+    }
+
+    /// <summary>Commands start with an empty Search at once: what is typed from here on looks for a command.</summary>
+    private void OpenCommands()
+    {
+        // A second press while they open must not take back what was typed since the first.
+        if (runningIntent is not PickerIntentOpenPalette && !turns.Any(turn => turn.Intent is PickerIntentOpenPalette))
+            SubmitAct(new PickerIntentOpenPalette(FocusedCitation()), clearSearch: true);
     }
 
     // WinUI can change Text before TextChanged records its input revision.
@@ -955,6 +994,13 @@ public sealed partial class PickerWindow : Window
         // The library's arrival can answer a press after a later reply is already drawn.
         if (Practicing || shownState is not { } shown || state.Revision >= shown.Revision)
             DrawReply(state, source, input);
+        // Undo took a library switch back. Typing since then changes nothing about that.
+        if (state.Effect is PickerEffectReopenLibrary && AppWindow.IsVisible)
+        {
+            reopenFor = capture;
+            BeginLibrarySwitch(formatOpen || Search.Text == state.Query ? "" : Search.Text);
+            Enqueue(client => OpenLibrary(client, reload: false, summoned: false));
+        }
         // The first turn after this reply, so nothing queued behind it changes what was shown.
         if (state.Deliver is { } press)
             Enqueue(client => Deliver(client, source, press), next: true);
@@ -1010,6 +1056,15 @@ public sealed partial class PickerWindow : Window
                 _ = ReviewAddition(review, source, input);
         }
         AnnounceState(state, noticeOpened);
+    }
+
+    /// <summary>The app takes the citation itself and is slow to: say what the picker waits for.</summary>
+    private async Task SayWaiting(string words, long source, long input, CancellationToken answered)
+    {
+        try { await Task.Delay(500, answered); }
+        catch (OperationCanceledException) { return; }
+        if (!answered.IsCancellationRequested && IsCurrent(source, input) && AppWindow.IsVisible)
+            SetStatus(words);
     }
 
     private void SetStatus(string message)
@@ -1159,8 +1214,8 @@ public sealed partial class PickerWindow : Window
             _ => InfoBarSeverity.Informational,
         };
         string? title = subject is not null && message?.Contains(subject, StringComparison.CurrentCulture) == false ? subject : null;
-        // A library screen's body owns its message; the bar would only repeat it.
-        var visibleMessage = LibraryScreen ? null : message;
+        // A library screen's body owns its message; the bar would only repeat it. Undo is still offered there.
+        var visibleMessage = LibraryScreen && notice?.Kind != PickerNoticeKind.Undo ? null : message;
         SetNoticeBar(visibleMessage, severity, action, title, announceReplacement: false);
         // A tip is a "Did you know?", not news: a neutral bulb instead of the accent-filled info badge.
         if (notice?.Kind == PickerNoticeKind.Tip)

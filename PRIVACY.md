@@ -47,7 +47,7 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   computer and excluded from settings backups. Replies are bounded to five
   pages or 32 KiB of text, or ten passages. Attachment IDs contain no path.
 - **Your highlights and comments:** an AI app gets what you marked and wrote
-  in your PDFs, in Ibis or in Zotero's reader, only after you turn on "Read
+  in your PDFs in Zotero's reader, only after you turn on "Read
   your highlights and comments" for that app in Settings. It is off by
   default, separate from the permission to read files and needed as well as
   it, kept only on this computer and excluded from settings backups.
@@ -157,15 +157,6 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   processes and shows the choices were once saved: if `apps.json` is then
   missing, Ibis pastes into no app until it is chosen again. [Backups](docs/moving-to-a-new-computer.md) exclude device-local
   choices and do not grant paste permission.
-- **Library sync folder review** checks the folder you select and looks for
-  the name of a settings backup. It does not open files, save the folder as a
-  destination, pair devices or publish changes. A settings backup is a separate
-  copy. Review another computer?s changes before applying them.
-  Use a separate private folder for library exchange. Anyone with folder
-  access could read or change shared records, earlier edits and PDFs.
-  Removing a local copy cannot erase another device?s history or a provider?s
-  backups. Saving locally, writing to a folder and receiving confirmation from
-  another device are separate events.
 - **Library identity:** `library-ids.key` contains a random private key that
   makes opaque IDs repeatable on one computer. Deleting it changes those IDs.
 - **Citation history:** engine-owned `recents.json` keeps up to 20 recent groups
@@ -197,6 +188,11 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   write outcomes. Each new delivery removes entries older than an hour.
   Ibis refuses a repeated ID while it is recorded. The file contains no
   citation text, app name or document information.
+- **References on their way to a project's `.bib`:** `cited-references.json`
+  holds the project's name, a fingerprint of the file's place, the citation key
+  and the fields the entry will have. Each is removed once the file holds it or
+  you dismiss it. A project that adds nothing keeps it only until its file is
+  read and compared, and afterwards while a warning about it is open.
 - **Start at login:** enabling it creates a macOS login item or Windows startup
   value. On Linux the Background portal manages the autostart entry and
   reports its decision. Disabling startup removes the launch entry.

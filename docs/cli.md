@@ -111,16 +111,13 @@ named with it and checks what every source promises; see
 with `--file` or choose it as a library in Ibis.
 
 Without explicit libraries, `search`, `show`, `cite`, `libraries` and `call`
-of the first three use the app's choice, including edits and references added
-in My Library. Commands leave the saved records and the source unchanged.
-If the source cannot be read, Ibis warns on stderr and uses saved records.
-A missing file with no saved references still exits with code 5. Explicit
-libraries and a manuscript's own bibliography are read on their own.
+of the first three use the library chosen in the app. Without a choice they
+exit with code 2 and say to choose one or name a file. Commands leave the source
+unchanged. Explicit libraries and a manuscript's own bibliography are read on
+their own.
 
 Missing, damaged, newer or unusable settings fail without backup fallback.
-`serve` and `mcp` use app libraries only with `--app-libraries`. MCP sees saved
-edits on references in the chosen source, with the same library ID and
-attachment permissions. References found only in My Library stay private.
+`serve` and `mcp` use app libraries only with `--app-libraries`.
 
 ## Commands
 
@@ -297,8 +294,6 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `add` | — |
 | `undo` | — |
 | `retraction-check` | `retraction_check` |
-| `dead-link-check` | `dead_link_check` |
-| `archive-link` | `archive_link` |
 | `open-access` | `open_access` |
 | `check-identifiers` | `check_identifiers` |
 | `suggest-names` | `suggest_names` |
@@ -416,13 +411,6 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--confirm TOKEN` | Save the exact addition from an earlier preview |
 
 **`ibis undo`**: Undo an unchanged addition to BibTeX or Zotero
-
-**`ibis archive-link`**: Find a Wayback snapshot, or explicitly ask Wayback to save the link
-
-| Option | Does |
-| --- | --- |
-| `URL` | The link to find or save a snapshot of |
-| `--save` | Explicitly allow Wayback to take a public snapshot if none exists. |
 
 **`ibis project`**: Check keys, append missing references or undo an append in one project's own `.bib`
 
@@ -831,14 +819,6 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `ACTION` | key: check the API key read from stdin with zotero.org and save it in this computer's password store; list: the libraries the key reads; sync: bring the kept copies of the libraries named up to date now; forget: remove the kept copies of the libraries named, and the key with --key |
 | `LIBRARY` | A zotero.org library, user/ID or group/ID, as list shows it |
 | `--key` | With forget: remove the saved API key too |
-
-**`ibis gdocs`**: Serve the Google Docs sidebar on this computer
-
-**`ibis gdocs serve`**: Serve the Google Docs sidebar on this computer
-
-| Option | Does |
-| --- | --- |
-| `--origin HTTPS_ORIGIN` | Exact HTTPS origin of the deployed sidebar or bridge |
 
 **`ibis word`**: Cite in desktop Word with the Ibis pane
 

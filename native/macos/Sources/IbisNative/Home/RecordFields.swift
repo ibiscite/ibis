@@ -3,7 +3,6 @@ import SwiftUI
 struct RecordFields: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var store: HomeStore
-    let item: ItemRef?
     let cancel: String
     @State private var form: RecordForm?
     @State private var values: [String: String] = [:]
@@ -15,7 +14,6 @@ struct RecordFields: View {
 
     private struct Creator: Identifiable {
         let id = UUID()
-        let origin: UInt64?
         var role: RecordRole
         var organization = false
         var family = ""
@@ -24,7 +22,6 @@ struct RecordFields: View {
         let problem: String?
 
         init(_ row: RecordCreator? = nil) {
-            origin = row?.person.origin
             role = row?.person.role ?? .author
             problem = row?.problem
             switch row?.person.name {
@@ -40,7 +37,7 @@ struct RecordFields: View {
 
         var person: RecordPerson {
             RecordPerson(name: organization ? .organization(name: name) : .person(family: family, given: given),
-                         origin: origin, role: role)
+                         role: role)
         }
     }
 
@@ -65,7 +62,6 @@ struct RecordFields: View {
                     if form.fields.contains(where: { $0.visible && $0.control == .multiline }) {
                         fields(form, longer: true)
                     }
-                    if let kept = form.kept { Text(kept).foregroundStyle(.secondary) }
                 }
                 .formStyle(.grouped)
             } else if error == nil {
@@ -163,7 +159,7 @@ struct RecordFields: View {
     }
 
     private func draft(_ form: RecordForm, type: String) -> RecordDraft {
-        RecordDraft(itemType: type, original: form.original, people: people.map(\.person),
+        RecordDraft(itemType: type, people: people.map(\.person),
                     values: form.fields.map { RecordValue(id: $0.id, value: values[$0.id] ?? $0.value) })
     }
 
@@ -171,7 +167,7 @@ struct RecordFields: View {
         loading = true
         defer { loading = false }
         do {
-            let next = try await store.recordForm(item: draft == nil ? item : nil, draft: draft)
+            let next = try await store.recordForm(draft: draft)
             try Task.checkCancellation()
             show(next)
         } catch {

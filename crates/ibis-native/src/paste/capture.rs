@@ -195,6 +195,14 @@ impl Captured {
     }
 }
 
+/// Whether the opening shortcut, pressed while the picker is open, opens it anew
+/// for the window in front. Any window of another app does, also another one of
+/// the target app. Ibis in front, or holding the keyboard over another app as the
+/// Mac's panel does, keeps the target.
+pub fn press_takes_target(front: Option<i32>, own: i32, ibis_has_keyboard: bool) -> bool {
+    !ibis_has_keyboard && front.is_some_and(|pid| pid != own)
+}
+
 /// The capture for `front`, or `None` when Ibis itself is in front (the
 /// picker shown again, or another Ibis window), so the earlier capture stays.
 /// Secure input is checked at delivery, after the app has regained focus;
@@ -313,6 +321,16 @@ mod tests {
         assert!(!old.is(""));
         assert_eq!(old.units, 20);
         assert!(!format!("{:?}", Selection::Citation(old)).contains("Smith"));
+    }
+
+    #[test]
+    fn a_press_takes_any_window_that_is_not_ibis() {
+        // Another app, or another window of the target app: only the process counts.
+        assert!(press_takes_target(Some(42), 7, false));
+        // Ibis in front, or its panel with the keyboard over the target app.
+        assert!(!press_takes_target(Some(7), 7, false));
+        assert!(!press_takes_target(Some(42), 7, true));
+        assert!(!press_takes_target(None, 7, false));
     }
 
     #[test]

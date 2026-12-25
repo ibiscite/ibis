@@ -278,6 +278,10 @@ pub const fn label_id(id: PickerActionId) -> &'static str {
 
 pub fn available(id: PickerActionId, system: System) -> bool {
     COMMANDS.contains(&id)
+        && !(matches!(
+            id,
+            PickerActionId::DeadLinkCheck | PickerActionId::ArchiveLink | PickerActionId::SaveArchiveLink
+        ) && !crate::resting::offered(crate::resting::Resting::LinkChecks))
         && (!matches!(command(id).shortcut, Some((Section::Word, ..)))
             || matches!(system, System::Windows | System::Macos))
 }

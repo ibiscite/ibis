@@ -60,10 +60,10 @@ and `dark/`. Add `--only results settings-general` for some of them.
 ## Clear citation history
 
 With a fresh test profile and the invented library, copy a citation. Open the
-picker's Actions and check that **Change Last Citation** is available. Open
+picker's Actions and check that **Reuse Last Citation** is available. Open
 **Settings → General**, leave **Citation history** on, and
 activate **Clear** on the **Clear citation history** card with the keyboard.
-Close Settings and check that **Change Last Citation** is unavailable. Copy
+Close Settings and check that **Reuse Last Citation** is unavailable. Copy
 another citation and verify that the command becomes available again.
 
 Capture the card in light and dark for comparison with Mac and GTK, and check
@@ -80,37 +80,10 @@ python -B native/windows/qualification/check-home.py "$bundle/IbisPicker.exe"
 The check opens the Ibis window with Ctrl+Shift+L, chooses an invented Markdown
 file in the Windows file dialog, and verifies that the offline check reports
 the missing citation. It then opens an unreadable Word file and verifies that
-it stays selected and the previous finding clears. It returns to Library and
-reopens the Markdown file from recent documents. It uses a disposable
+it stays selected and the previous finding clears. It reopens the
+Markdown file from recent documents. It uses a disposable
 profile and library. Add `--shots target/windows-home-shots` to save the start,
 checked, and check error views in light and dark appearance.
-
-## Check Cited History
-
-```powershell
-python -B native/windows/qualification/check-cited.py "$bundle/IbisPicker.exe"
-```
-
-This check records invented citations from two editors in a disposable profile.
-It opens Cited, verifies the saved references and styled bibliography in All
-History, and uses the keyboard to cancel Save and export one group's references
-as BibTeX and CSL-JSON to a disposable folder. It checks the contents of both
-files and the engine's refusal to replace an existing export. It also copies a
-citation in its originating app's APA format, checks plain text, HTML, and RTF,
-and selects Since Opening to verify the empty state. Use `--without-copy` to
-check Copy Citation focus while preserving the clipboard. Add
-`--shots target/windows-cited-shots` to capture light and dark views.
-
-## Check Library
-
-```powershell
-python -B native/windows/qualification/check-library.py "$bundle/IbisPicker.exe" --shots target/windows-library-shots
-```
-
-The check runs offline with invented BibTeX and CSL-JSON libraries. It checks
-the start page, runs Check Library from the keyboard and verifies the last
-check updates. Only BibTeX offers Tidy. In Cited it verifies the invalid DOI
-and the proposed correction. Both source files must remain unchanged.
 
 ## Check editable citations in desktop Word
 
@@ -233,23 +206,14 @@ Check that the blank-image notice is announced. Ibis reads the clipboard
 for **Use Copied Screenshot** only on request. Windows controls its snipping
 and clipboard history settings.
 
-## My Library and documents
+## Library and documents
 
-Run the Home journey against a staged build on an unlocked Windows desktop.
-
-```powershell
-python -B native/windows/qualification/check-home.py "$bundle/IbisPicker.exe"
-```
-
-It uses an isolated profile and invented references and documents. It checks
-offline creation, a note edit, citation copy, search, refresh, a named search,
-Trash and Restore, and selection after narrow Back and after visiting a
-document. It checks a recent manuscript and its citation report after a prose
-edit, then restarts Ibis and reopens the restored reference and its notes.
+`scripts/dev.sh try` runs the Library steps every system shares. The document
+steps are under [Check This Document](#check-this-document).
 
 For the delayed file-provider check, use invented files and a provider that
-delays returning StorageItems. Drop a bibliography into My Library, then switch
-to Documents or Cited while the provider is pending. When the drop finishes,
-return to My Library and verify that the imported references are searchable and
+delays returning StorageItems. With a `.bib` chosen, drop a bibliography into Library, then switch
+to Documents while the provider is pending. When the drop finishes,
+return to Library and verify that the imported references are searchable and
 the unrelated document did not open. Repeat with a cancelled provider and
 verify that no reference or recent document was added.

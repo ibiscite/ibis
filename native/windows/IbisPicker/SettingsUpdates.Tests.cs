@@ -21,10 +21,8 @@ internal static class SettingsUpdatesTests
             throw new InvalidOperationException("The generated updater reply did not respect update ownership.");
 
         Action updates = () => { };
-        Action sync = () => { };
-        if (App.Destination("action=updates", updates, sync) != updates
-            || App.Destination("action=sync", updates, sync) != sync
-            || App.Destination("action=sync&path=private", updates, sync) is not null
+        if (App.Destination("action=updates", updates) != updates
+            || App.Destination("action=updates&path=private", updates) is not null
             || SettingsUpdates.CanNotify(AppNotificationSetting.DisabledForApplication)
             || !SettingsUpdates.CanNotify(AppNotificationSetting.Enabled))
             throw new InvalidOperationException("Notification denial and activation must be respected.");

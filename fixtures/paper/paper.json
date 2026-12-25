@@ -1,0 +1,57 @@
+{
+  "title": "Work and weather in an invented harbor",
+  "paragraphs": [
+    "Every harbor keeps its own time {{okafor2031tides}}. Its lamps were lit by hand for a century {{okafor2031lamps p. 17}}, and its bells were heard inland {{okafor2031bells}}.",
+    "Two families shaped the piers. One worked in rope {{lind2029ropes pp. 40-44}}, while the other planted the dunes {{lind2029orchards}}.",
+    "Paper boats gave the first measurements {{brandt2030currents p. 3; brandt2030buoys}}. Later work repeated them by day {{brandt2030currents p. 11}} and by night {{brandt2030buoys p. 60}}.",
+    "Collectors came for the glass {{angstrom2027glass}} and stayed for the salt {{dvorak2026salt ch. 3}}. In winter they mended nets {{lukasik2025nets p. 150; thorsdottir2024ice}}.",
+    "Nobody agreed on the hour. Some read it from the cranes {{mueller2023cranes}}, others from the gulls {{muller2023gulls p. 320}}.",
+    "The early maps were wrong {{vandervale2022maps}}. Their second edition says so {{vandervale2022maps p. 9}}, and says it again {{vandervale2022maps p. 9}}.",
+    "Storms were counted for a decade {{weather2030storms p. 4}}. The ferry songs remember more of them {{anon2019songs}}.",
+    "Pilots promised calm water {{hollow1998pilots; hollow2004pilots}} and seldom kept their word {{hollow1998pilots p. 212}}.",
+    "The archive holds few anchors {{quill2028anchors p. 88}}. Sonar found the rest {{fen2027sonar}}.",
+    "Tolls paid for the light {{reed2021tariffs}}, the bells {{okafor2031bells p. 90}} and the tables {{okafor2031tides p. 210; okafor2031lamps; weather2030storms}}.",
+    "What remains is a harbor that is easy to describe {{nguyen2032moor}} and hard to leave {{angstrom2027glass p. 80; dvorak2026salt}}."
+  ],
+  "added": "One question is left open. Whether the lamps came first {{okafor2031lamps p. 20; okafor2031bells p. 95}} or the ropes {{lind2029ropes p. 12}} is for others to settle {{lind2029orchards; nguyen2032moor p. 6}}.",
+  "late": [[1, 1], [4, 0], [7, 1]],
+  "early": [[0, 1], [2, 0], [3, 2], [6, 0], [8, 1], [9, 2]],
+  "undo_after": [[5, 0]],
+  "moves": [[8, 1], [2, 6]],
+  "deletes": [[0, 0], [3, 2], [5, 1]],
+  "rulings": {
+    "why": "Where pandoc differs from the style's own manual, or two answers are right. Checked on 24 December 2026 against Zotero's citation processor.",
+    "says": [
+      ["apa", "Okafor, 2031b, p. 210; 2031a", "Okafor, 2031b, p. 210, 2031a"],
+      ["chicago-notes-bibliography", "Van der Vale, Maps", "van der Vale, Maps"]
+    ],
+    "order": [
+      ["apa", "Cranes as clocks", "Gulls as weather signs"]
+    ]
+  },
+  "styles": ["apa", "ieee", "chicago-notes-bibliography"],
+  "queries": {
+    "okafor2031tides": "tide tables invented",
+    "okafor2031lamps": "okafor lamp keepers",
+    "okafor2031bells": "fog bells",
+    "lind2029ropes": "lind ropes",
+    "lind2029orchards": "lind orchards",
+    "brandt2030currents": "brandt currents",
+    "brandt2030buoys": "brandt buoys",
+    "angstrom2027glass": "Ångström glass",
+    "dvorak2026salt": "dvorak salt",
+    "lukasik2025nets": "lukasik nets",
+    "thorsdottir2024ice": "ice breakwater",
+    "mueller2023cranes": "mueller cranes",
+    "muller2023gulls": "muller gulls",
+    "vandervale2022maps": "van der vale maps",
+    "weather2030storms": "storm warnings",
+    "anon2019songs": "night ferry",
+    "hollow1998pilots": "hollow pilots promises 1998",
+    "hollow2004pilots": "more pilots fewer",
+    "quill2028anchors": "quill anchors",
+    "fen2027sonar": "sonar wooden",
+    "reed2021tariffs": "tariffs tolls",
+    "nguyen2032moor": "nguyen mooring"
+  }
+}

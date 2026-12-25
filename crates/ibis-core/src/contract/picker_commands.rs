@@ -150,13 +150,13 @@ macro_rules! picker_commands {
         online: Some(|o| o.doi && !methods::OpenAccess::PALETTE.is_empty()), target: Target::Reference, run: Run::Online }
     DeadLinkCheck [KeyDeadLinkCheck, Online, 3] => { "picker-online-dead-link", symbol("link", "\u{E71B}", "insert-link-symbolic"), "settings-online-actions", 64,
         |_| true, Select,
-        online: Some(|o| o.url && !methods::DeadLinkCheck::PALETTE.is_empty()), target: Target::Reference, run: Run::Online }
+        online: Some(|o| o.url && methods::DeadLinkCheck::METHOD.offered()), target: Target::Reference, run: Run::Online }
     ArchiveLink [KeyArchiveLink, Online, 4] => { "picker-online-archive", symbol("archivebox", "\u{E7B8}", "document-save-symbolic"), "settings-online-actions", 65,
         |_| true, Select,
-        online: Some(|o| o.url && !methods::ArchiveLink::PALETTE.is_empty()), target: Target::Reference, run: Run::Online }
+        online: Some(|o| o.url && methods::ArchiveLink::METHOD.offered()), target: Target::Reference, run: Run::Online }
     SaveArchiveLink [KeySaveArchiveLink, Online, 5] => { "picker-online-save", symbol("archivebox", "\u{E74E}", "document-save-symbolic"), "settings-online-actions", 66,
         |_| true, Select,
-        online: Some(|o| o.url && !methods::ArchiveLink::PALETTE.is_empty()), target: Target::Reference, run: Run::Online }
+        online: Some(|o| o.url && methods::ArchiveLink::METHOD.offered()), target: Target::Reference, run: Run::Online }
     CopyOnlineResult [KeyCopyOnlineResult, Online, 6] => { "picker-online-copy", symbol("doc.on.doc", "\u{E8C8}", "edit-copy-symbolic"), "settings-online-actions", 70,
         |_| true, Select,
         online: Some(|o| o.copy) }
@@ -195,6 +195,9 @@ macro_rules! picker_commands {
     AddLookupZotero => { "picker-online-zotero", symbol("plus", "\u{E710}", "list-add-symbolic"), "settings-online-actions", 68,
         |_| true, Select,
         destination: Some(PickerRowAction::AddLookupZotero), online: Some(|o| o.unsaved), run: Run::Online }
+    SaveCitationKeys => { PickerFix::SaveCitationKeys.label_id(), symbol("key", "\u{E8D7}", "dialog-password-symbolic"), "settings-online-actions", 71,
+        |_| true, Select,
+        online: Some(|o| o.keyless), run: Run::Online }
     UndoLookup => { "picker-online-undo", symbol("arrow.uturn.backward", "\u{E7A7}", "edit-undo-symbolic"), "settings-online-actions", 69,
         |_| true, Select,
         online: Some(|o| o.undo), run: Run::Online }

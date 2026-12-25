@@ -33,7 +33,7 @@ extension PickerStore {
         case .referenceList: settled && !isChangingFormat && !choosingForHome
         case .addReference: settled && !inPalette
         case .chooseLibrary, .locateLibrary: !choosingLibrary
-        case .copyOnlineResult: settled
+        case .copyOnlineResult, .saveCitationKeys: settled
         default: true
         }
     }
@@ -55,10 +55,6 @@ extension PickerStore {
 
     @discardableResult
     func run(_ command: PickerCommand, repeating: Bool = false) -> Bool {
-        if command == .undo, libraryUndo != nil {
-            if !repeating { undoLibraryChoice() }
-            return true
-        }
         guard canRun(command) else { return false }
         if repeating && action(command)?.mayRepeat != true { return true }
         if [.page, .toggle, .actions].contains(command), NSApp?.currentEvent?.type == .keyDown {
@@ -94,7 +90,7 @@ extension PickerStore {
         case .verifyCitations: panel?.checkClipboardCitations?()
         case .shareReferences:
             guard settled else { return false }
-            panel?.openHomeDraft?(citation.map { HomeReference(item: $0.row.id, title: $0.row.title) })
+            panel?.openHomeDraft?(citation.map(\.row.id))
         case .openSource: panel?.openSource()
         case .locateLibrary: panel?.chooseLibrary(locate: true)
         case .chooseLibrary: choosePickerLibrary()
@@ -105,7 +101,7 @@ extension PickerStore {
         case .settings: panel?.openSettings?()
         case .actions:
             if inPalette { send(.closePalette) }
-            else { send(.openPalette(target: focusedEdit)) }
+            else { openCommands() }
             focusSearch()
         case .keyboardHelp: keyboardHelpOpen.toggle()
         case .practice: startPractice()
@@ -159,7 +155,7 @@ extension PickerStore {
             return
         }
         let succeeded = switch effect {
-        case .run, .preview: true
+        case .run, .preview, .reopenLibrary: true
         case .copy(let text): copyText(text)
         case .copyCitation(let content): copyCitation(content)
         case let .open(page, uri): openPickerLink(uri, at: page)
@@ -301,6 +297,11 @@ extension PickerStore {
         restoreSearchFocus()
     }
 
+    /// The action carries the keys that were offered, so nothing else is saved.
+    func saveCitationKeys() {
+        if let intent = action(.saveCitationKeys)?.intent { send(intent) }
+    }
+
     func runFix(_ fix: PickerFix?, target: CitationTarget? = nil) {
         switch fix {
         case .chooseLibrary: panel?.chooseLibrary()
@@ -316,6 +317,8 @@ extension PickerStore {
         case .useCopiedScreenshot: useCopiedScreenshot()
         case .allowAutomation: Self.openPrivacy("Privacy_Automation")
         case .allowFileAccess: Self.openPrivacy("Privacy_FilesAndFolders")
+        case .deliverAgain: deliver()
+        case .saveCitationKeys: saveCitationKeys()
         case nil: break
         }
     }

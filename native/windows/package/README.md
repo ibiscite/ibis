@@ -33,6 +33,7 @@ From the repository root in PowerShell, with the generated files under `target/n
 ```powershell
 $env:IBIS_BUILD_COMMIT = git rev-parse HEAD
 $env:IBIS_BUNDLE_VERSION = "20261207000000"
+$env:IBIS_TEST_PACKAGE = "1" # It opens test profiles only.
 $env:IBIS_VERSION = "0.3.14-nightly.20261207000000+$($env:IBIS_BUILD_COMMIT.Substring(0, 7))"
 cargo build --locked -p ibis -p ibis-native-ffi --release --target x86_64-pc-windows-msvc
 python native/windows/package/package.py build target/x86_64-pc-windows-msvc/release/ibis.exe target/notices target/Ibis-Windows-x64.zip

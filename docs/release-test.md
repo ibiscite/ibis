@@ -23,7 +23,8 @@ while the installed app is open. They share the picker, and cites fall back to
    .deb separately.
 2. Open Ibis. Mac only: follow [first-run.md](first-run.md) for the one-time
    "Not Opened" prompt. Time from download to Welcome: under 2 minutes.
-3. With a fresh test profile, check that My Library is usable behind Welcome.
+3. With a fresh test profile, check that Welcome chooses no library by
+   itself, and that practice works without one.
    Opening or closing the guide must not request access or start login.
    Capture the four steps at large text and a narrow width in both themes.
    Nothing scrolls at the usual text size. Keep Back, step count and Close
@@ -162,7 +163,8 @@ With the test Zotero profile:
 - Reset a row, reset a page, Reset All, and Undo within the time shown.
 - Keyboard only: every row reachable with Tab, every control usable.
 - Screen reader: VoiceOver, Narrator or NVDA, Orca read each row's name and state.
-- Language: switch to Japanese and Arabic; text fits and Arabic runs right to left.
+- Language: Settings offers none while the drafts rest. With a pseudo-language
+  (`IBIS_PSEUDO_LANGUAGE`), long words still fit.
 
 ### Windows native checks
 

@@ -31,6 +31,11 @@ pub fn item_uri(uri: &str) -> Option<(Library, &str)> {
     crate::syntax::scannable::valid_item_key(key).then_some((library, key))
 }
 
+/// Whether `key` is one Zotero gave an item. It never gives the key to another.
+pub fn is_item_key(key: &str) -> bool {
+    crate::syntax::scannable::valid_item_key(key)
+}
+
 /// A zotero.org library read online with the person's API key: a person's
 /// own, by their zotero.org user ID, or a group's.
 #[derive(

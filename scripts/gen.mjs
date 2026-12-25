@@ -48,12 +48,10 @@ export function obsidianWords({ languages, words }) {
 
 // WinUI Thickness values use left, top, right, bottom role order.
 const WINDOWS_INSETS = {
-  CitedBibliographyInset: ["GapGroup", "GapSection", "GapGroup", null],
-  CitedHeadingInset: [null, "GapTight", null, "GapRelated"],
   GapGroupBottomInset: [null, null, null, "GapGroup"],
-  GapGroupHorizontalInset: ["GapGroup", null, "GapGroup", null],
   GapGroupRightInset: [null, null, "GapGroup", null],
   GapRelatedBottomInset: [null, null, null, "GapRelated"],
+  GapRelatedRightInset: [null, null, "GapRelated", null],
   GapRelatedHorizontalInset: ["GapRelated", null, "GapRelated", null],
   GapRelatedVerticalInset: [null, "GapRelated", null, "GapRelated"],
   GapSectionHorizontalInset: ["GapSection", null, "GapSection", null],
@@ -150,7 +148,7 @@ function nativeLayout({ tokens, collapse, footer, frames }, design) {
 }
 
 /** The picker words Windows shows in the tray, Settings, and notices. */
-export const WINDOWS_PICKER_WORDS = ["open", "choose", "settings", "quit", "about", "closeWindow", "settingsSearch", "settingsNoResults",
+export const WINDOWS_PICKER_WORDS = ["open", "bibliographyCopied", "choose", "settings", "quit", "about", "closeWindow", "settingsSearch", "settingsNoResults",
   "commandPalette", "commandPaletteHelp", "searchReferences", "openReference",
   "chooseLibraryFile", "openLibrary", "recentPickerCitations", "useZotero", "usePreviousZotero", "noLibrarySelected", "chooseHint",
   "settingsReplaceLibrary", "missingShortcut", "tryAgain", "timedOut", "wordInsertFailed", "disconnected", "invalidFrame", "noEngine",
@@ -158,7 +156,6 @@ export const WINDOWS_PICKER_WORDS = ["open", "choose", "settings", "quit", "abou
   "startupDisabledByUser", "startupDisabledByPolicy", "startupEnabledByPolicy", "startupReadFailed", "startupChangeFailed",
   "recordShortcut", "shortcutNotAssigned", "shortcutInvalid", "shortcutNeedsCtrlOrAlt", "shortcutAltGr",
   "shortcutReserved", "shortcutInUse", "shortcutNotSaved", "paste", "sampleReferences", "practiceConfirm", "practiceResult", "ownLibrary", "formatPreview", "formatPreviewUnavailable", "copyVersion", "versionCopied", "versionCopyFailed", "updateOfferTitle", "updateOfferBody",
-  "syncAlertTitle", "syncAlertBody",
   "searchFromScreen", "snipNoText", "addReferenceMenu", "reviewAdditions", "lastAiRequest",
   "aiAdded", "aiKeep", "aiRemove", "aiKeepAll", "aiReviewPrevious", "aiReviewNext", "aiConfirmAdd", "aiDontAdd", "aiAuthorizeZotero",
   "verifyCitations", "verifyFix", "verifyAdd", "verifyCopied",

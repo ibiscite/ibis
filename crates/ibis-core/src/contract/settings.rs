@@ -32,7 +32,6 @@ macro_rules! settings_rows {
             AboutDiagnostics,
             ReloadLibrary,
             LibraryDetails,
-            LibrarySync,
             /// zotero.org libraries, read without the Zotero app.
             ZoteroWeb,
             ImportPreflight,
@@ -686,8 +685,11 @@ pub enum SettingsChangeRequest {
         file: String,
     },
     ChooseZotero {},
-    /// Leave the chosen library, so only My Library stays open.
-    UseMyLibrary {},
+    /// Make an empty `.bib` at this absolute path and choose it. Never over
+    /// something that is already there.
+    StartFile {
+        file: String,
+    },
     /// Keep a `.bib` of the open libraries at this absolute path, current
     /// as they change; none stops. An existing file must be one Ibis wrote.
     KeepBib {
@@ -815,10 +817,9 @@ pub enum SettingsChangeRequest {
     /// Ask zotero.org for changes to the chosen libraries now, and answer
     /// once it has replied.
     SyncZoteroWeb {},
-    /// An opaque, single-use choice from the current library review.
-    ReviewSync {
-        ticket: String,
-    },
+    /// Have Zotero ask the person whether Ibis may add to it, and answer at
+    /// once: Zotero keeps its question open in its own window.
+    AskZotero {},
     /// Text typed in an entry, for what the entry is for.
     Enter {
         purpose: SettingsEntryPurpose,
@@ -857,10 +858,6 @@ pub enum SettingsChangeRequest {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum SettingsDetailTarget {
-    /// A folder chosen for inspection only. No durable grant or pairing.
-    LibrarySync {
-        folder: Option<String>,
-    },
     Library {},
     ZoteroProfile {},
     ZoteroGroups {},
@@ -1106,7 +1103,6 @@ pub struct UpdatesResult {
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum SettingsFilePurpose {
-    SyncFolder,
     ImportSettings,
     ExportSettings,
     ImportStyle,
@@ -1129,14 +1125,28 @@ pub struct FoundLibrary {
     pub found_in: String,
 }
 
-/// The Choose Library sheet: a title, a line under it, one button per way,
-/// in this order, then Cancel.
+/// Where the person's references are: the same rows in Welcome, the picker with
+/// nothing chosen, and Settings. A title, a line under it, one button per way,
+/// in this order, then Cancel. Welcome lists the found files after a `first` row.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SettingsLibrarySources {
     pub title: String,
+    /// Only what the rows do not say, else empty.
     pub hint: String,
     pub sources: Vec<SettingsLibrarySource>,
+    pub manager: SettingsManagerLine,
+    /// The name the save dialog starts with, for `new-file`.
+    pub new_file: String,
     pub cancel: String,
+}
+
+/// One quiet line under the ways, for someone who wants to collect and
+/// organize papers: Ibis leaves that to a reference manager.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SettingsManagerLine {
+    pub line: String,
+    pub link: String,
+    pub url: String,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -1149,18 +1159,18 @@ pub struct SettingsLibrarySource {
     pub first: bool,
 }
 
-/// What a Choose Library button does. `my-library` sends `UseMyLibrary`,
-/// offered while another library is chosen. `zotero` and `previous-zotero` send
-/// `ChooseZotero` and `RestoreNightly`; `zotero-web` opens the zotero.org
-/// detail page; `file` opens the system's file chooser.
+/// What a Choose Library button does. `zotero` and `previous-zotero` send
+/// `ChooseZotero` and `RestoreNightly`; `file` opens the system's file chooser
+/// and `new-file` its save dialog, which sends `StartFile`; `zotero-web` opens
+/// the zotero.org detail page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum SettingsLibrarySourceId {
-    MyLibrary,
     PreviousZotero,
     Zotero,
-    ZoteroWeb,
     File,
+    NewFile,
+    ZoteroWeb,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -1277,7 +1287,7 @@ pub struct SettingsResult {
     /// link: it shows the word, dimmed, with a chevron, and opens its detail.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub row_states: Vec<SettingsRowState>,
-    /// No selected source and no records in the built-in library.
+    /// No library is chosen yet.
     pub first_run: bool,
     /// The email sent to Unpaywall, if one is set.
     pub unpaywall_email: Option<String>,

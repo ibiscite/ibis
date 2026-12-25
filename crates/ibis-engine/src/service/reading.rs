@@ -286,7 +286,7 @@ impl Engine {
         cancel.check()?;
         let state = self.state()?;
         let parent = select(state.index.snapshot(), &state.libraries, &request.item)?;
-        let id = state.counterpart(parent.object.id());
+        let id = parent.object.id();
         let library = state
             .libraries
             .get(&id.library)
@@ -499,7 +499,7 @@ impl Engine {
     }
 
     pub(super) fn owner(&self, state: &State, parent: &SnapshotObject) -> Result<Owner, EngineError> {
-        let source = state.counterpart(parent.object.id());
+        let source = parent.object.id();
         let kind = state
             .libraries
             .get(&source.library)
@@ -516,10 +516,9 @@ impl Engine {
             },
             // Adapters hand Ibis records only.
             // A zotero.org copy holds records only; its files stay with Zotero.
-            LibraryKind::Snapshot => self
-                .linked_file(parent.object.id())
-                .map_or(Owner::Snapshot, |(path, _)| Owner::File(path)),
-            LibraryKind::Adapter | LibraryKind::Endnote | LibraryKind::ZoteroWeb => Owner::Snapshot,
+            LibraryKind::Snapshot | LibraryKind::Adapter | LibraryKind::Endnote | LibraryKind::ZoteroWeb => {
+                Owner::Snapshot
+            }
         })
     }
 
@@ -530,7 +529,7 @@ impl Engine {
         parent: &SnapshotObject,
     ) -> Result<Vec<SourceAttachment>, EngineError> {
         let id = parent.object.id();
-        let mut found = match owner {
+        Ok(match owner {
             Owner::Zotero(reading, port, source) => reading
                 .attachments(&mut ibis_sources::zotero_source::LocalZotero::on_port(*port), source)
                 .map_err(sources::zotero_error)?,
@@ -553,16 +552,7 @@ impl Engine {
                 })
                 .take(ibis_sources::reading::MAX_ATTACHMENTS)
                 .collect(),
-        };
-        if matches!(owner, Owner::Snapshot | Owner::File(_))
-            && found.len() > 1
-            && let Some(settings) = &self.online_settings
-            && let Some(db) = crate::library::store::LocalLibrary::existing(&crate::settings::library_root(settings)?)?
-            && let Some(preferred) = crate::library::store::LocalLibrary::preferred_pdf(&db, id)?
-        {
-            found.sort_by_key(|file| file.key != preferred);
-        }
-        Ok(found)
+        })
     }
 
     fn text(
@@ -587,17 +577,13 @@ impl Engine {
                 )
                 .map_err(sources::zotero_error),
             _ if attachment.link_only => Ok(TextState::NoFile),
-            Owner::File(library) => {
-                let original = self.file_parent(parent);
-                let parent = original.as_ref();
-                match self.pdf.as_ref().filter(|_| attachment.is_pdf()) {
-                    Some(reader) => file_text(reader, library, parent, attachment, self.outside_library(), cancel),
-                    None => match ReadableKind::of(&attachment.media_type) {
-                        Some(kind) => self.other_file_text(kind, library, parent, attachment, cancel),
-                        None => Ok(TextState::NotYet),
-                    },
-                }
-            }
+            Owner::File(library) => match self.pdf.as_ref().filter(|_| attachment.is_pdf()) {
+                Some(reader) => file_text(reader, library, parent, attachment, self.outside_library(), cancel),
+                None => match ReadableKind::of(&attachment.media_type) {
+                    Some(kind) => self.other_file_text(kind, library, parent, attachment, cancel),
+                    None => Ok(TextState::NotYet),
+                },
+            },
             Owner::Snapshot => Ok(TextState::NotYet),
         }?;
         if let TextState::Text(text) = &mut text {
@@ -688,7 +674,6 @@ impl Engine {
         let outside = reach == Reach::Open || self.outside_library();
         let mut locations = std::collections::HashMap::new();
         if let Owner::File(library) = owner {
-            let parent = self.file_parent(parent);
             let parents = [(parent.object.id(), &parent.fingerprints.full)];
             for (key, path) in ibis_sources::attachment_files(library, &parents, outside, &|| cancel.is_cancelled())
                 .map_err(attachment_error)?

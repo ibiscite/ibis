@@ -2,7 +2,7 @@
 //! as the picker and CLI. The shell owns operating-system effects.
 
 use crate::request::SearchRequest;
-use crate::{Cancellation, Engine, ExportRequest, ExportResult, LibraryView, outputs, settings};
+use crate::{Cancellation, Engine, ExportRequest, ExportResult, outputs, settings};
 use ibis_core::contract::system_actions::*;
 use ibis_core::contract::{
     CitationForm, CitationItem, CitationRequest, CitationResult, EngineError, ErrorCode, ErrorReason, Fingerprint,
@@ -183,7 +183,7 @@ pub(crate) fn perform(
             return Ok(SystemActionResult::DesktopResults { rows: Vec::new() });
         }
         SystemAction::SpotlightPage { offset, revision } => {
-            return spotlight.page(settings, saved, engine, offset, revision, &cancel);
+            return spotlight.page(saved, engine, offset, revision, &cancel);
         }
         SystemAction::DesktopReferences { .. } if !desktop_enabled(saved) => {
             return Ok(SystemActionResult::DesktopResults { rows: Vec::new() });
@@ -202,7 +202,7 @@ pub(crate) fn perform(
     );
     let engine = engine()?;
     let file = if desktop { None } else { request.file };
-    open(&engine, settings, saved, file, LibraryView::command(desktop), &cancel)?;
+    open(&engine, saved, file, &cancel)?;
     let snapshot = engine.snapshot()?;
     let citation = match action {
         SystemAction::VerifyCitations { text } => {
@@ -479,7 +479,7 @@ pub(crate) fn change_reference(
             let loaded = settings::load(path);
             let saved = loaded.cites().map_err(crate::settings::SettingsError::code)?;
             let engine = engine()?;
-            open(&engine, path, saved, file, LibraryView::Command, &cancel)?;
+            open(&engine, saved, file, &cancel)?;
             engine.add_verified_citation(path, library, &identifier, &cancel)?;
             mark_added(&mut review, &identifier, language);
             return Ok(SystemReferenceChanged {
@@ -490,7 +490,7 @@ pub(crate) fn change_reference(
         SystemReferenceChange::ReviewAiAddition { decision } => {
             engine()?.review_ai_addition(path, decision, &cancel)?;
         }
-        SystemReferenceChange::AuthorizeZoteroAdds {} => crate::write::authorize_zotero(path)?,
+        SystemReferenceChange::AuthorizeZoteroAdds {} => crate::write::authorize_zotero()?,
     }
     Ok(SystemReferenceChanged {
         completed: true,
@@ -500,19 +500,14 @@ pub(crate) fn change_reference(
 
 pub(crate) fn open(
     engine: &Engine,
-    path: &Path,
     saved: &settings::Settings,
     file: Option<String>,
-    view: LibraryView,
     cancel: &Cancellation,
 ) -> Result<(), EngineError> {
     if let Some(file) = file {
         return engine.open_file_id(&local_path(file)?, cancel).map(|_| ());
     }
-    let source = saved.chosen();
-    engine
-        .open_chosen(path, source, saved.device.zotero_profile.as_deref(), view, cancel)
-        .map(|_| ())
+    engine.open_chosen(saved.chosen(), saved.device.zotero_profile.as_deref(), cancel)
 }
 
 fn local_path(path: String) -> Result<PathBuf, EngineError> {
@@ -699,7 +694,6 @@ fn empty_page() -> SystemActionResult {
 impl Spotlight {
     fn page(
         &mut self,
-        settings: &Path,
         saved: &settings::Settings,
         engine: impl FnOnce() -> Result<Engine, EngineError>,
         offset: usize,
@@ -718,7 +712,7 @@ impl Spotlight {
         if offset == 0 {
             self.batch = None;
             let engine = engine()?;
-            open(&engine, settings, saved, None, LibraryView::Granted, cancel)?;
+            open(&engine, saved, None, cancel)?;
             let snapshot = engine.snapshot()?;
             let libraries = granted_libraries(&engine, &scope.grants)?;
             if libraries.is_empty() {
@@ -791,14 +785,7 @@ pub(crate) fn change_spotlight(
     let saved = loaded.cites().map_err(crate::settings::SettingsError::code)?;
     if enabled {
         let engine = engine()?;
-        open(
-            &engine,
-            owner.path(),
-            saved,
-            None,
-            LibraryView::Granted,
-            &Cancellation::default(),
-        )?;
+        open(&engine, saved, None, &Cancellation::default())?;
         if !engine
             .libraries()?
             .libraries
@@ -853,7 +840,12 @@ pub(crate) mod destinations {
     }
 
     pub(crate) fn rows() -> impl Iterator<Item = Row> {
-        DESTINATIONS.iter().rev().map(|module| module.row())
+        use crate::resting::{Resting, offered};
+        DESTINATIONS
+            .iter()
+            .rev()
+            .map(|module| module.row())
+            .filter(|row| row.id != RowId::ConnectionGoogleDocs || offered(Resting::LiveGoogleDocs))
     }
 
     pub(crate) fn integration(request: IntegrationRequest, settings: &Owner) -> Result<IntegrationResult, EngineError> {
@@ -1447,16 +1439,13 @@ mod tests {
         assert_eq!(hit.title, "Amber Reef");
         let open = || fixture.call(SystemAction::SpotlightOpen { id: hit.id.clone() });
         assert!(matches!(open(), Ok(SystemActionResult::Text { text }) if text == hit.id));
-        // The default picker imports this file under private IDs. The desktop
-        // selector must still open its exact row, even with a different ID.
         let picker = test_engine().unwrap();
         let cancel = Cancellation::default();
         picker.open_file_id(&fixture.library, &cancel).unwrap();
-        picker.accept_source(fixture.settings.path()).unwrap();
         let result =
             crate::picker::search(&picker, &hit.id, &[], Language::English, Default::default(), &cancel).unwrap();
         let row = &result.sections[0].rows[0];
-        assert_ne!(row.id.opaque_reference(), hit.id);
+        assert_eq!(row.id.opaque_reference(), hit.id);
         assert_eq!(row.title, hit.title);
         grant(false);
         assert!(search("Amber").is_empty());

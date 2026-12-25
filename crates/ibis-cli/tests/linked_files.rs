@@ -98,13 +98,7 @@ fn a_typed_path_reads_and_changes_the_real_file_and_leaves_the_link() {
 
 /// The tools an AI app names a file to, under `path` or in a `target`.
 const LOCAL: [&str; 2] = ["check", "bib_check"];
-const ONLINE: [&str; 5] = [
-    "retraction_check",
-    "dead_link_check",
-    "open_access",
-    "check_identifiers",
-    "suggest_names",
-];
+const ONLINE: [&str; 4] = ["retraction_check", "open_access", "check_identifiers", "suggest_names"];
 
 /// `tool` asked about the file at `path`.
 fn about(tool: &str, path: &Path) -> Value {

@@ -27,6 +27,7 @@ mod mcp;
 mod mcp_reading;
 mod obsidian;
 mod outputs;
+mod own_ibis;
 mod pdf_attachments;
 mod pdf_details;
 mod pdf_folder;
