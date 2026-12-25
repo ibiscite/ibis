@@ -128,6 +128,11 @@ loss-prefix = 引用の前に付くテキスト
 loss-suffix = 引用の後に付くテキスト
 loss-author-suppression = 著者名の省略
 loss-rich-text = テキストの書式
+loss-publisher = 出版社
+loss-original-publisher = 原著の出版社
+loss-event = イベント
+loss-title = タイトル
+loss-name = 寄稿者の名前
 loss-order = 参考文献の順序
 notice-needs-document-context = このスタイルでは文献番号や注の位置が書類全体に応じて決まります。Ibisからは書類全体を確認できないため、書類で結果を確認してください。
 notice-reference-entry = 参考文献の項目を完全な形式で表示しています。
@@ -1267,10 +1272,6 @@ picker-word-refused =
         [too-large] 挿入されませんでした。{ word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
-picker-word-inserted-changed =
-    { picker-word-inserted }{ $count ->
-       *[other] ほかの{ $count }件の引用は、テキストが変更されたため更新されませんでした。
-    }
 picker-word-inserted-edited =
     { picker-word-inserted }{ $count ->
        *[other] ほかの{ $count }件の引用は、編集したテキストのままです。
@@ -1362,6 +1363,7 @@ home-open-with = このアプリで開く…
 home-continue-without-files = ファイルなしで続ける
 home-pack-total = { $summary } · ファイル{ $files }件 · { $bytes }バイト
 home-pack-unresolved = 未解決のため除外した引用 — { $key }
+pack-withheld = パックに個人用のパスが含まれないよう、Ibis は { $reference } の{ $what }を除外しました。
 home-pack-excluded = { $file } から除外 — { $title }
 home-pack-no-files = 利用できる添付ファイルなし — { $title }
 home-pack-some-files = 一部の添付ファイルが利用できません — { $title }
@@ -1688,6 +1690,8 @@ problem-conflicting-key = この参考文献には矛盾する引用キーがあ
     .app = ライブラリで引用キーを1つに絞るか、引用スタイルを選択してください。
 problem-invalid-key = この出力形式では参考文献の引用キーを出力できません。
     .named = { $reference }の引用キーには、{ $output }で出力できない文字があります。
+problem-ris-name = RIS では この文献 の名前をコンマで分割せずに記録できません。
+    .named = RIS では { $reference } の名前をコンマで分割せずに記録できません。
 problem-unsupported-output = この引用の出力形式は利用できません。
     .named = { $output }は出力形式として利用できません。
 problem-unsupported-timestamp = この引用形式ではタイムスタンプを指定できません。別の形式を選択してください。
@@ -2530,7 +2534,6 @@ word-pane-no-clues = 仮の引用が見つかりませんでした。
 word-pane-invalid-clue-empty-reference = 仮の引用の各部分に、参考文献を指定してください。
 word-pane-invalid-clue-too-long = この仮の引用は長すぎます。
 word-pane-invalid-clue-too-many-references = この仮の引用には参考文献が多すぎます。
-word-pane-changed = Word内の引用が変更されました。一覧を更新して、もう一度お試しください。
 word-pane-unavailable = Ibisから応答がありません。Ibisを開いて、もう一度お試しください。
 word-pane-nothing-added = 何も追加されていません。Ibisの処理が時間内に終わりませんでした。長い文書で起こることがあります。もう一度お試しください。
 word-pane-no-library = Ibisでライブラリを選んでから、もう一度お試しください。

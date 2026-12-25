@@ -226,6 +226,13 @@ pub struct SearchDisplay {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PastedList {
     pub missing: Vec<String>,
+    /// Hits that are one more copy of the paper an earlier hit stands for.
+    /// Cite the earlier one alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub repeated: Vec<ItemRef>,
+    /// Whether the text names one thing only, however many references have it.
+    #[serde(skip)]
+    pub(crate) alone: bool,
     /// Public resolver addresses for unmatched identifiers.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub public_links: Vec<String>,
@@ -938,6 +945,8 @@ impl Engine {
                     total,
                     Some(PastedList {
                         missing: list.missing,
+                        repeated: list.repeated.into_iter().cloned().collect(),
+                        alone: list.alone,
                         public_links: list.public_links,
                     }),
                 )
@@ -1146,15 +1155,12 @@ impl Engine {
                 cancel.check()?;
                 let selected = select(snapshot, &state.libraries, &ItemSelector::Key(key.key.clone()))?;
                 Ok(CitationItem {
-                    item: selected.object.id().clone(),
                     expected_cite: Some(selected.fingerprints.cite.clone()),
-                    form: None,
                     locator: key.locator.clone(),
                     prefix: key.prefix.clone(),
                     suffix: key.suffix.clone(),
                     suppress_author: key.suppress_author,
-                    annotation: None,
-                    expected_annotation_cite: None,
+                    ..CitationItem::new(selected.object.id().clone())
                 })
             })
             .collect::<Result<Vec<_>, EngineError>>()?;
@@ -1250,15 +1256,12 @@ impl Engine {
                     .cite
                     .clone();
                 Ok(CitationItem {
-                    item: id,
                     expected_cite: Some(expected_cite),
-                    form: None,
                     locator: pick.locator,
                     prefix: pick.prefix,
                     suffix: pick.suffix,
                     suppress_author: pick.suppress_author,
-                    annotation: None,
-                    expected_annotation_cite: None,
+                    ..CitationItem::new(id)
                 })
             })
             .collect::<Result<Vec<_>, EngineError>>()?;

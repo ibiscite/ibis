@@ -45,8 +45,8 @@ impl Write for Output {
 }
 
 #[test]
-fn parallel_searches_queue_twenty_calls_and_overflow_is_a_retryable_tool_error() {
-    for queued in [20, 65] {
+fn search_and_cite_overflow_is_a_retryable_tool_error() {
+    for (queued, tool) in [(20, "search"), (65, "search"), (65, "cite")] {
         let (send, input) = mpsc::channel();
         let (output, replies) = mpsc::channel();
         let (entered, running) = mpsc::channel();
@@ -72,7 +72,7 @@ fn parallel_searches_queue_twenty_calls_and_overflow_is_a_retryable_tool_error()
         });
         let request = |id| {
             json!({"jsonrpc":"2.0", "id":id, "method":"tools/call", "params":{
-                "name":"search", "arguments":{"query":"example"},
+                "name":if id == 0 {"search"} else {tool}, "arguments":{"query":"example"},
                 "_meta":{VERSION_KEY:PROTOCOL_VERSION, CAPABILITIES_KEY:{}}
             }})
         };
@@ -105,7 +105,9 @@ fn parallel_searches_queue_twenty_calls_and_overflow_is_a_retryable_tool_error()
         for id in 0..=queued.min(64) {
             let reply = replies.recv_timeout(LIMIT).unwrap();
             assert_eq!(reply["id"], id);
-            assert_eq!(reply["result"]["isError"], false, "{reply}");
+            if tool == "search" || id == 0 {
+                assert_eq!(reply["result"]["isError"], false, "{reply}");
+            }
         }
         drop(send);
         server.join().unwrap().unwrap();

@@ -410,11 +410,15 @@ impl Selection {
         }
     }
 
-    fn forget(&mut self, library: WebLibrary) {
-        if let Some(cache) = &self.cache {
-            let _ = std::fs::remove_file(cache.join(copy_name(library)));
+    fn forget(&mut self, library: WebLibrary) -> Result<(), EngineError> {
+        if let Some(cache) = &self.cache
+            && let Err(error) = std::fs::remove_file(cache.join(copy_name(library)))
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(EngineError::new(ErrorCode::SourceUnavailable));
         }
         self.stamps.remove(&library);
+        Ok(())
     }
 }
 
@@ -904,7 +908,7 @@ impl Engine {
         owner.retire();
         owner.current.cache = owner.cache();
         for &library in libraries {
-            owner.current.forget(library);
+            owner.current.forget(library)?;
         }
         Ok(())
     }
@@ -1434,6 +1438,15 @@ mod tests {
         // Forgetting the copy leaves zotero.org alone and the next open reads it again.
         refused.forget_zotero_web(&[USER], false).unwrap();
         assert!(!place.path().join("cache/user-475.json").exists());
+    }
+
+    #[test]
+    fn forget_reports_an_unremovable_copy() {
+        let place = tempfile::tempdir().unwrap();
+        let engine = engine_at("http://127.0.0.1:1234/".parse().unwrap(), place.path(), None);
+        engine.forget_zotero_web(&[USER], false).unwrap();
+        std::fs::create_dir_all(place.path().join("cache/user-475.json")).unwrap();
+        assert!(engine.forget_zotero_web(&[USER], false).is_err());
     }
 
     #[test]

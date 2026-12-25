@@ -47,6 +47,7 @@ pub(crate) struct PackReview {
     pub upload: UploadPlan,
     pub titles: Vec<String>,
     pub omitted: Vec<(&'static str, String)>,
+    pub withheld: Vec<(LossField, String)>,
     pub unresolved: Vec<String>,
     pub missing: Vec<String>,
     pub partial: Vec<String>,
@@ -92,6 +93,9 @@ pub struct ShareResult {
     /// References omitted from the CSV, which needs a type and a title.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub not_in_csv: Vec<usize>,
+    /// Fields withheld from references, indexed by their original request positions.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub losses: Vec<Loss>,
     /// With PDFs asked for, references none of whose PDFs could be added: it
     /// has none, or they are outside its library's folder, missing, linked,
     /// not on this computer or over 256 MiB.
@@ -111,6 +115,7 @@ impl ShareResult {
             && self.not_in_ris.is_empty()
             && self.not_in_set.is_empty()
             && self.not_in_csv.is_empty()
+            && self.losses.is_empty()
             && self.without_pdf.is_empty()
             && self.files_left_out.is_empty()
     }
@@ -334,15 +339,8 @@ impl Engine {
         let items: Vec<CitationItem> = picks
             .iter()
             .map(|(_, pick)| CitationItem {
-                item: pick.object.id().clone(),
                 expected_cite: Some(pick.fingerprints.cite.clone()),
-                form: None,
-                locator: None,
-                prefix: vec![],
-                suffix: vec![],
-                suppress_author: false,
-                annotation: None,
-                expected_annotation_cite: None,
+                ..CitationItem::new(pick.object.id().clone())
             })
             .collect();
         let health::Checked {
@@ -547,6 +545,11 @@ impl Engine {
             not_in_ris: not_in_ris.iter().map(|&at| picks[at].0).collect(),
             not_in_set: if data { place(&in_set) } else { Vec::new() },
             not_in_csv,
+            losses: picks
+                .iter()
+                .zip(&fields)
+                .flat_map(|((index, _), fields)| fields.losses(*index))
+                .collect(),
             without_pdf,
             files_left_out,
         };
@@ -591,6 +594,11 @@ impl Engine {
             ] {
                 review.omitted.extend(indices.iter().map(|i| (name, titles[i].clone())));
             }
+            review.withheld = result
+                .losses
+                .iter()
+                .filter_map(|loss| Some((loss.field, titles.get(&loss.item?)?.clone())))
+                .collect();
             review.missing = result.without_pdf.iter().map(|i| titles[i].clone()).collect();
             review.partial = result.files_left_out.iter().map(|i| titles[i].clone()).collect();
             review.attachments = attachments;
@@ -1206,16 +1214,7 @@ fn pdf_stem(fields: &CitableFields) -> String {
         let name = fields.names(role).first()?;
         name.family.clone().or_else(|| name.literal.clone())
     });
-    let issued = fields.plain().get("issued");
-    let year = issued
-        .and_then(|issued| issued.get("date-parts")?.get(0)?.get(0)?.as_i64())
-        .map(|year| year.to_string())
-        .or_else(|| {
-            ["literal", "raw"].into_iter().find_map(|part| {
-                let text = issued?.get(part)?.as_str()?;
-                ibis_core::citable::literal_year(text).map(|(year, _)| year.to_string())
-            })
-        });
+    let year = ibis_core::summary::issued_year(fields.plain().get("issued")).map(|year| year.to_string());
     let title = fields.plain().get("title").and_then(Value::as_str);
     let head = [person, year].into_iter().flatten().collect::<Vec<_>>().join(" ");
     let stem = match (head.is_empty(), title) {
@@ -1467,9 +1466,9 @@ fn write_zip(destination: &Path, files: &[(String, Content)], cancel: &Cancellat
         .sync_all()
         .map_err(|failure| written(&failure))?;
     cancel.check()?;
-    staged
-        .persist_noclobber(destination)
-        .map_err(|failure| destination_error(destination, &failure.error))?;
+    let staged = staged.into_temp_path();
+    ibis_os::atomic_file::rename_free(&staged, destination)
+        .map_err(|failure| destination_error(destination, &failure))?;
     Ok(())
 }
 
@@ -1494,7 +1493,8 @@ fn write_folder(destination: &Path, files: &[(String, Content)], cancel: &Cancel
         file.sync_all().map_err(|failure| written(&failure))?;
     }
     cancel.check()?;
-    publish_folder(staged.path(), destination).map_err(|failure| destination_error(destination, &failure))?;
+    ibis_os::atomic_file::rename_free(staged.path(), destination)
+        .map_err(|failure| destination_error(destination, &failure))?;
     let _ = staged.keep();
     Ok(())
 }
@@ -1506,26 +1506,28 @@ fn write_content(content: &Content, out: &mut impl Write, cancel: &Cancellation)
     }
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-fn publish_folder(staged: &Path, destination: &Path) -> std::io::Result<()> {
-    use rustix::fs::{CWD, RenameFlags, renameat_with};
-    Ok(renameat_with(CWD, staged, CWD, destination, RenameFlags::NOREPLACE)?)
-}
-
-#[cfg(windows)]
-fn publish_folder(staged: &Path, destination: &Path) -> std::io::Result<()> {
-    // Windows rename cannot replace an existing directory with a directory.
-    std::fs::rename(staged, destination)
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
-fn publish_folder(_staged: &Path, _destination: &Path) -> std::io::Result<()> {
-    Err(std::io::ErrorKind::Unsupported.into())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packs_publish_once_on_a_writable_disk() {
+        let folder = tempfile::tempdir().unwrap();
+        let cancel = Cancellation::default();
+        let files = [("refs.bib".to_owned(), Content::Bytes(b"invented".to_vec()))];
+        let dir = folder.path().join("two books");
+        let zip = folder.path().join("書.zip");
+        let packed = write_zip(&zip, &files, &cancel);
+        let unpacked = write_folder(&dir, &files, &cancel);
+        assert!(packed.is_ok() && unpacked.is_ok(), "{packed:?} {unpacked:?}");
+        assert!(write_zip(&zip, &[], &cancel).is_err());
+        assert!(write_folder(&dir, &[], &cancel).is_err());
+        assert_eq!(std::fs::read(dir.join("refs.bib")).unwrap(), b"invented");
+        assert_eq!(
+            zip::ZipArchive::new(std::fs::File::open(zip).unwrap()).unwrap().len(),
+            1
+        );
+    }
 
     #[cfg(windows)]
     #[test]

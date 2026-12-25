@@ -458,10 +458,6 @@ picker-word-refused =
         [too-large] 未插入。{ word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
     }
-picker-word-inserted-changed =
-    { picker-word-inserted }{ $count ->
-       *[other] 另有 { $count } 条引用因文本已更改而未更新。
-    }
 picker-word-inserted-edited =
     { picker-word-inserted }{ $count ->
        *[other] 另有 { $count } 条引用保留了你修改的文本。
@@ -1491,7 +1487,6 @@ word-pane-no-clues = 没有找到占位符。
 word-pane-invalid-clue-empty-reference = 占位符的每个部分都需要一条参考文献。
 word-pane-invalid-clue-too-long = 此占位符太长。
 word-pane-invalid-clue-too-many-references = 此占位符中的参考文献太多。
-word-pane-changed = Word 中有些引用已更改。请刷新列表后重试。
 word-pane-unavailable = Ibis 无法响应。请打开 Ibis 后重试。
 word-pane-nothing-added = 未添加任何内容。Ibis 未能及时完成，文档较长时可能会出现这种情况。请重试。
 word-pane-no-library = 请在 Ibis 中选择文献库，然后重试。
@@ -1741,6 +1736,7 @@ home-open-with = 打开方式…
 home-continue-without-files = 不含这些文件，继续
 home-pack-total = { $summary } · { $files } 个文件 · { $bytes } 字节
 home-pack-unresolved = 已略过未解析的引文 — { $key }
+pack-withheld = 为避免在包中包含私人路径，Ibis 省略了 { $reference } 的{ $what }。
 home-pack-excluded = 未包含在 { $file } 中 — { $title }
 home-pack-no-files = 无可用附件 — { $title }
 home-pack-some-files = 部分附件不可用 — { $title }
@@ -2250,6 +2246,8 @@ problem-conflicting-key = 此参考文献的引用键相互冲突。
     .app = 请在文献库中只保留一个，或选择一种样式。
 problem-invalid-key = 此输出无法写出该参考文献的引用键。
     .named = { $reference } 的引用键中有 { $output } 无法写出的字符。
+problem-ris-name = RIS 无法保留 此文献 中的名称，因为它会在逗号处分隔名称。
+    .named = RIS 无法保留 { $reference } 中的名称，因为它会在逗号处分隔名称。
 problem-unsupported-output = 此引用输出不可用。
     .named = 没有样式 { $output }。
 problem-unsupported-timestamp = 此引用格式无法包含时间戳。请选择其他格式。
@@ -2352,6 +2350,11 @@ loss-prefix = 前置文本
 loss-suffix = 后置文本
 loss-author-suppression = 省略的作者
 loss-rich-text = 文本格式
+loss-publisher = 出版者
+loss-original-publisher = 原出版者
+loss-event = 活动
+loss-title = 标题
+loss-name = 贡献者姓名
 loss-order = 参考文献的顺序
 form-normal = 括号内的姓名
 form-narrative = 正文中的姓名

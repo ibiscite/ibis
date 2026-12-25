@@ -33,7 +33,7 @@ impl PickerPractice {
     pub fn act(&mut self, request: PickerPracticeRequest) -> Result<PickerPracticeResult, EngineError> {
         let intent = match request {
             PickerPracticeRequest::Type { query } => PickerIntent::Type { query },
-            PickerPracticeRequest::Move { step } => PickerIntent::Move { step },
+            PickerPracticeRequest::Move { step } => PickerIntent::Move { step, shown: None },
             PickerPracticeRequest::Highlight { item } => PickerIntent::Highlight { item },
             PickerPracticeRequest::Add => PickerIntent::Add,
             PickerPracticeRequest::Complete => {

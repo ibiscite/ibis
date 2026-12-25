@@ -622,20 +622,7 @@ pub(crate) fn render(
             } else {
                 CitationForm::Normal
             },
-            items: items
-                .into_iter()
-                .map(|item| CitationItem {
-                    item,
-                    expected_cite: None,
-                    form: None,
-                    locator: None,
-                    prefix: Vec::new(),
-                    suffix: Vec::new(),
-                    suppress_author: false,
-                    annotation: None,
-                    expected_annotation_cite: None,
-                })
-                .collect(),
+            items: items.into_iter().map(CitationItem::new).collect(),
             keep_order: false,
             output,
             input_language: None,
