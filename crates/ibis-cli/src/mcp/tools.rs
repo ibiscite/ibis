@@ -1178,7 +1178,10 @@ fn show(
             let item = shown.object.id();
             if let Ok(files @ 1..) = engine.attached(item) {
                 data.insert("files".into(), json!(files));
-                data.insert("files_readable".into(), json!(reading::allowed(engine, session, &item.library)));
+                data.insert(
+                    "files_readable".into(),
+                    json!(reading::allowed(engine, session, &item.library)),
+                );
             }
             data.insert("provenance".into(), json!(PROVENANCE));
             noted(

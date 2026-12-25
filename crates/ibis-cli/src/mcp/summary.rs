@@ -201,7 +201,11 @@ fn show(data: &Map<String, Value>) -> Vec<String> {
         } else {
             "mcp-files-closed"
         };
-        lines.extend(catalogue::counted(message, &[], &[("count", usize::try_from(files).unwrap_or(usize::MAX))]));
+        lines.extend(catalogue::counted(
+            message,
+            &[],
+            &[("count", usize::try_from(files).unwrap_or(usize::MAX))],
+        ));
     }
     lines
 }

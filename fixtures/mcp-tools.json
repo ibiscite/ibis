@@ -248,6 +248,12 @@
             "fields": {
               "type": "object"
             },
+            "files": {
+              "type": "integer"
+            },
+            "files_readable": {
+              "type": "boolean"
+            },
             "library_notes": {
               "items": {
                 "type": "string"
