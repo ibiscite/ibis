@@ -182,7 +182,7 @@ fn a_read_that_always_breaks_off_is_given_up_until_zotero_changes() {
 #[test]
 fn open_and_closed_highlights_match_by_library() {
     let dir = closed::tests::fixture();
-    let db = rusqlite::Connection::open(dir.path().join("zotero.sqlite")).unwrap();
+    let db = closed::tests::open(dir.path());
     db.execute_batch("
         CREATE TABLE itemAnnotations(itemID INTEGER PRIMARY KEY,parentItemID INT,type INT,text TEXT,comment TEXT,pageLabel TEXT,sortIndex TEXT,position TEXT);
         INSERT INTO items VALUES
