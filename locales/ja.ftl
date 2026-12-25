@@ -1076,7 +1076,6 @@ picker-project-moved =
 picker-editor-waiting = エディタ用の引用を{ $format }で作成します。Escキーでキャンセルできます。
 # The header names the format an editor asked for; this line says only who asked.
 picker-delivery-editor = エディタ
-picker-find-source-unnamed = 場所を探す…
 picker-open-library = ライブラリを開く
 picker-matched-in =
     { $field ->

@@ -383,7 +383,6 @@ picker-project-moved =
     }
 picker-editor-waiting = يُستشهد لمحررك بتنسيق { $format }. يلغي Esc.
 picker-delivery-editor = المحرر
-picker-find-source-unnamed = ابحث…
 picker-open-library = افتح المكتبة
 picker-matched-in =
     { $field ->

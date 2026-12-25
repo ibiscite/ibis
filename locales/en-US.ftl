@@ -1487,7 +1487,6 @@ picker-project-moved =
 picker-editor-waiting = Citing for your editor in { $format }. Esc cancels.
 # The header names the format an editor asked for; this line says only who asked.
 picker-delivery-editor = Editor
-picker-find-source-unnamed = Find…
 picker-open-library = Open library
 picker-matched-in =
     { $field ->
