@@ -278,7 +278,7 @@ const WORDS: &[&str] = &[
     "step-insert",
     "step-bibliography",
     "step-refresh",
-    "step-locator",
+    "step-change",
     "no-ibis",
     "no-picker",
     "failed",
@@ -300,6 +300,7 @@ const WORDS: &[&str] = &[
     "read-only",
     "paragraph",
     "field-changed",
+    "citation-changed",
     "no-citation",
     "unfinished",
     "open-first",
@@ -348,17 +349,9 @@ fn extension() -> Vec<u8> {
         ("refusal-no-citations", "home-document-no-citations"),
         ("apply", "picker-apply"),
         ("cancel", "word-pane-cancel"),
-        ("refusal-invalid-locator", "problem-invalid-locator"),
         ("not-saved", "refusal-not-written"),
     ] {
         words.insert(key.into(), word(id).into());
-    }
-    for term in ibis_core::contract::LocatorTerm::ALL {
-        let Ok(serde_json::Value::String(name)) = serde_json::to_value(term) else {
-            continue;
-        };
-        let key = format!("locator-{name}");
-        words.insert(key.clone(), word(&key).into());
     }
     words.insert("title".into(), title.clone().into());
     for reason in [
@@ -407,7 +400,7 @@ fn extension() -> Vec<u8> {
                 .replace("@ADD_CITATION@", &xml(addon("add-citation")))
                 .replace("@ADD_BIBLIOGRAPHY@", &xml(addon("add-bibliography")))
                 .replace("@RESTYLE@", &xml(addon("restyle")))
-                .replace("@LOCATOR@", &xml(addon("locator")))
+                .replace("@CHANGE@", &xml(addon("change")))
                 .replace("@SAVE_FOR_WORD@", &xml(addon("save-for-word")))
                 .replace("@REFRESH@", &xml(addon("refresh")))
                 .replace("@REFRESH_LIBRARY@", &xml(word("word-pane-refresh-library")));
@@ -553,12 +546,92 @@ fn requests() -> Option<PathBuf> {
     Some(folder)
 }
 
+/// A citation of the open document that the person asked to change.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Asked {
+    /// The open document it is in.
+    pub document: String,
+    /// Its place among the document's citations, for two that are alike.
+    pub id: String,
+    pub code: String,
+    /// The document's style.
+    pub style: Option<String>,
+}
+
+/// What a citation of the document becomes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Corrected {
+    pub asked: Asked,
+    pub cites: Vec<crate::CorrectedCite>,
+    /// In this order, whatever the style sorts by.
+    pub unsorted: bool,
+}
+
+/// The citation waiting for the picker to open on it.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Question {
+    asked: Asked,
+    until_ms: u64,
+}
+
+const QUESTION: &str = "correct.json";
+/// An app that has to start first takes this long at most.
+const OPENS_WITHIN: Duration = Duration::from_secs(20);
+
+/// Have the picker open on this citation the next time it opens, which is now.
+pub fn ask(asked: Asked) -> Result<(), ErrorCode> {
+    if !crate::picker::correction::readable(&asked.code) {
+        return Err(ErrorCode::BadInput);
+    }
+    let folder = requests().ok_or(ErrorCode::Internal)?;
+    ask_in(&folder, asked, OPENS_WITHIN).map_err(|_| ErrorCode::Internal)
+}
+
+fn ask_in(folder: &Path, asked: Asked, within: Duration) -> io::Result<()> {
+    let question = Question {
+        asked,
+        until_ms: now() + within.as_millis() as u64,
+    };
+    leave(&folder.join(QUESTION), &question)
+}
+
+/// The citation to open on, once.
+pub(crate) fn asked() -> Option<Asked> {
+    asked_in(&requests()?)
+}
+
+fn asked_in(folder: &Path) -> Option<Asked> {
+    let path = folder.join(QUESTION);
+    let question: Question = read(&path).ok()?;
+    std::fs::remove_file(&path).ok()?;
+    let left = question.until_ms.checked_sub(now())?;
+    (left <= OPENS_WITHIN.as_millis() as u64).then_some(question.asked)
+}
+
+/// Writer as the picker knows it, when it could not see which app is in front.
+pub(crate) fn app() -> ibis_core::destination::AppId {
+    ibis_core::destination::AppId {
+        system: crate::SYSTEM,
+        id: if cfg!(target_os = "macos") {
+            "org.libreoffice.script".into()
+        } else {
+            "soffice.bin".into()
+        },
+    }
+}
+
 /// What waits for Writer: the citation the picker chose.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
     token: String,
     citation: PickerWordCitation,
+    /// Instead of a new one: the citation this changes, and what it becomes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    corrected: Option<Corrected>,
     /// Until when Writer may take it, in milliseconds since 1970. A stopped Ibis
     /// can't take it back, and the person may be in another document by then.
     until_ms: u64,
@@ -572,7 +645,7 @@ fn now() -> u64 {
 
 /// Leaves `request` for Writer whole, readable by this person only. It never
 /// waits for the disk: a flush can outlast the time a citation has.
-fn leave(path: &Path, request: &Request) -> io::Result<()> {
+fn leave(path: &Path, request: &impl Serialize) -> io::Result<()> {
     let text = serde_json::to_vec(request).map_err(io::Error::other)?;
     if text.len() as u64 > ibis_os::paths::MAX_SETTINGS_BYTES {
         return Err(ibis_os::paths::settings_too_large());
@@ -580,7 +653,7 @@ fn leave(path: &Path, request: &Request) -> io::Result<()> {
     AtomicFile::new(path, &text)?.replace_unflushed()
 }
 
-fn read(path: &Path) -> io::Result<Request> {
+fn read<T: serde::de::DeserializeOwned>(path: &Path) -> io::Result<T> {
     let limit = ibis_os::paths::MAX_SETTINGS_BYTES;
     let mut bytes = Vec::new();
     ibis_os::paths::open_private_file(path)?
@@ -659,19 +732,19 @@ fn sweep(folder: &Path) {
 }
 
 /// The citation for Writer, once. What Ibis took back, or left too long ago, stays out.
-fn take_from(folder: &Path, token: &str) -> Option<PickerWordCitation> {
+fn take_from(folder: &Path, token: &str) -> Option<(PickerWordCitation, Option<Corrected>)> {
     let handoff = Handoff::new(folder, token)?;
     // Read first: a citation that isn't used must not count as taken.
-    let request = read(&handoff.request).ok()?;
+    let request: Request = read(&handoff.request).ok()?;
     if request.token != token || !fresh(&request) || handoff.take() != Taking::Mine {
         return None;
     }
     let _ = std::fs::remove_file(&handoff.request);
     // Held up since the check, it may be long over, and Ibis may have pasted.
-    fresh(&request).then_some(request.citation)
+    fresh(&request).then_some((request.citation, request.corrected))
 }
 
-pub fn take(token: &str) -> Option<PickerWordCitation> {
+pub fn take(token: &str) -> Option<(PickerWordCitation, Option<Corrected>)> {
     take_from(&requests()?, token)
 }
 
@@ -702,14 +775,19 @@ pub(crate) fn warm() {
 /// never sent, or that Ibis took back, allows a normal paste.
 /// It refuses once another document came to the front after `pressed`. An add-on
 /// that starts only then compares how many windows LibreOffice had, 0 for unknown.
-pub fn cite(citation: &PickerWordCitation, pressed: Instant, until: Instant) -> Option<DestinationSend> {
+pub fn cite(
+    citation: &PickerWordCitation,
+    corrected: Option<&Corrected>,
+    pressed: Instant,
+    until: Instant,
+) -> Option<DestinationSend> {
     let program = program()?;
     if !ready() {
         return None;
     }
     let windows = ibis_os::windows::libreoffice().unwrap_or(0);
     let pressed = now() - pressed.elapsed().as_millis() as u64;
-    send(&requests()?, citation, until, |token| {
+    send(&requests()?, (citation, corrected), until, |token| {
         run(
             &program,
             &[script(&format!("insert({token},{pressed},{windows})")).as_str()],
@@ -720,7 +798,7 @@ pub fn cite(citation: &PickerWordCitation, pressed: Instant, until: Instant) -> 
 /// `ask` has Writer take the citation with this token, and says whether it could.
 fn send(
     folder: &Path,
-    citation: &PickerWordCitation,
+    (citation, corrected): (&PickerWordCitation, Option<&Corrected>),
     until: Instant,
     ask: impl FnOnce(&str) -> bool,
 ) -> Option<DestinationSend> {
@@ -730,6 +808,7 @@ fn send(
     let request = Request {
         token: token.clone(),
         citation: citation.clone(),
+        corrected: corrected.cloned(),
         until_ms: now() + until.saturating_duration_since(Instant::now()).as_millis() as u64,
     };
     leave(&handoff.request, &request).ok()?;
@@ -881,7 +960,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let mut taken = None;
         let started = Instant::now();
-        let sent = send(folder.path(), &invented(), within(4_500), |token| {
+        let sent = send(folder.path(), (&invented(), None), within(4_500), |token| {
             taken = Some((token.to_owned(), take_from(folder.path(), token)));
             true
         });
@@ -889,7 +968,7 @@ mod tests {
         // Ibis goes on as soon as Writer has it.
         assert!(started.elapsed() < Duration::from_secs(4));
         let (token, citation) = taken.unwrap();
-        assert_eq!(citation, Some(invented()));
+        assert_eq!(citation, Some((invented(), None)));
         assert_eq!(take_from(folder.path(), &token), None);
     }
 
@@ -897,7 +976,7 @@ mod tests {
     fn a_citation_ibis_took_back_never_reaches_writer() {
         let folder = tempfile::tempdir().unwrap();
         let mut asked = String::new();
-        let sent = send(folder.path(), &invented(), within(40), |token| {
+        let sent = send(folder.path(), (&invented(), None), within(40), |token| {
             asked = token.to_owned();
             true
         });
@@ -910,7 +989,7 @@ mod tests {
     fn writer_that_took_a_citation_and_never_answered_is_not_followed_by_a_paste() {
         let folder = tempfile::tempdir().unwrap();
         // Writer has it and stops before it reads it: Ibis can't know more.
-        let sent = send(folder.path(), &invented(), within(4_500), |token| {
+        let sent = send(folder.path(), (&invented(), None), within(4_500), |token| {
             Handoff::new(folder.path(), token).unwrap().take() == Taking::Mine
         });
         assert_eq!(sent, Some(DestinationSend::Unconfirmed));
@@ -919,17 +998,42 @@ mod tests {
     #[test]
     fn without_time_or_without_libreoffice_nothing_is_sent() {
         let folder = tempfile::tempdir().unwrap();
-        let sent = send(folder.path(), &invented(), Instant::now(), |_| panic!("asked too late"));
+        let sent = send(folder.path(), (&invented(), None), Instant::now(), |_| {
+            panic!("asked too late")
+        });
         assert_eq!(sent, None);
-        assert_eq!(send(folder.path(), &invented(), within(4_500), |_| false), None);
+        assert_eq!(send(folder.path(), (&invented(), None), within(4_500), |_| false), None);
         assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
         assert!(!run(&folder.path().join("missing"), &[]));
     }
 
     #[test]
+    fn the_picker_opens_on_a_citation_once_and_soon() {
+        let folder = tempfile::tempdir().unwrap();
+        let asked = |id: &str| Asked {
+            document: "invented".into(),
+            id: id.into(),
+            code: String::new(),
+            style: None,
+        };
+        assert_eq!(asked_in(folder.path()), None);
+        // The latest question is the one that counts.
+        ask_in(folder.path(), asked("b1"), OPENS_WITHIN).unwrap();
+        ask_in(folder.path(), asked("b2"), OPENS_WITHIN).unwrap();
+        assert_eq!(asked_in(folder.path()), Some(asked("b2")));
+        assert_eq!(asked_in(folder.path()), None);
+        // The picker never opened, or the clock was set back since.
+        for within in [Duration::ZERO, OPENS_WITHIN * 9] {
+            ask_in(folder.path(), asked("b3"), within).unwrap();
+            std::thread::sleep(Duration::from_millis(5));
+            assert_eq!(asked_in(folder.path()), None);
+        }
+    }
+
+    #[test]
     fn a_citation_a_stopped_ibis_left_ends_with_its_time() {
         let folder = tempfile::tempdir().unwrap();
-        let sent = send(folder.path(), &invented(), within(150), |token| {
+        let sent = send(folder.path(), (&invented(), None), within(150), |token| {
             // Ibis is gone, and Writer runs the command late.
             std::thread::sleep(Duration::from_millis(200));
             assert_eq!(take_from(folder.path(), token), None);
@@ -971,6 +1075,7 @@ mod tests {
             let request = Request {
                 token: token.clone(),
                 citation: invented(),
+                corrected: None,
                 until_ms: now() + 4_000,
             };
             leave(&handoff.request, &request).unwrap();
@@ -1007,6 +1112,7 @@ mod tests {
             let request = Request {
                 token: inside.into(),
                 citation: invented(),
+                corrected: None,
                 until_ms,
             };
             leave(&handoff.request, &request).unwrap();
@@ -1027,6 +1133,7 @@ mod tests {
         let request = |token: &str| Request {
             token: token.into(),
             citation: invented(),
+            corrected: None,
             until_ms: now() + 4_000,
         };
         let open = "0123456789abcdef0123456789abcdef";

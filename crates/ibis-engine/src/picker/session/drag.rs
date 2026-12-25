@@ -13,7 +13,7 @@ impl PickerSession {
         if request.revision != self.revision
             || !self.opening.ready()
             || self.practice
-            || self.is_editor()
+            || self.asked_from_outside()
             || self.palette_input().is_some()
         {
             return Err(ErrorCode::BadInput.into());
@@ -48,7 +48,7 @@ impl PickerSession {
         let mut draft = citation_draft([(row, details)], &format, false);
         draft.output_locale.clone_from(&self.choices.citation_locale);
         let request = crate::citations::draft_request(draft).map_err(|_| ErrorCode::BadInput)?;
-        let prepared = engine.prepare_picker_citation(&request, self.online.lookup(), &Cancellation::default())?;
+        let prepared = engine.prepare_picker_citation(&request, self.outside().as_ref(), &Cancellation::default())?;
         payload(prepared.result(), 1)
     }
 }

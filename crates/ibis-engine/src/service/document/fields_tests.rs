@@ -500,9 +500,10 @@ proptest::proptest! {
             let code=citation_code(app,json,"RNDinvented1").unwrap();
             proptest::prop_assert!(Read::parse(&code).unwrap().same(json));
             proptest::prop_assert_eq!(code.ends_with(" RNDinvented1"),app==FieldsApp::Libreoffice);
-            let locators=Field::citation_locators(&code).unwrap();
-            proptest::prop_assert_eq!(&locators[0].1.as_ref().unwrap().value,&page.to_string());
-            proptest::prop_assert_eq!(locators[1].1.as_ref().unwrap().term, LocatorTerm::Chapter);
+            let cited=Field::cited(&code).unwrap();
+            let locator=|index: usize| cited[index].details.locator.clone().unwrap();
+            proptest::prop_assert_eq!(locator(0).value,page.to_string());
+            proptest::prop_assert_eq!(locator(1).term, LocatorTerm::Chapter);
         }
     }
 }
@@ -641,6 +642,93 @@ fn a_new_citation_writes_every_citation_of_its_work_with_the_library_record() {
         old["citationItems"][0]["itemData"]["issued"],
         json!({"date-parts": [[2024]]})
     );
+}
+
+#[test]
+fn a_changed_citation_keeps_the_rest_of_it_to_the_letter() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    // Ibis's library has neither of these. Another program wrote them, with keys of its own.
+    // Ibis writes the names of a citation's parts in alphabetical order, as these are.
+    let lost = r#"{"id":17,"itemData":{"author":[{"family":"Fen","given":"Bo"}],"id":17,"issued":{"date-parts":[["1999"]]},"title":"Lost Lanterns","type":"book"},"label":"page","locator":"5","prefix":"see ","uris":["http://zotero.org/users/1/items/LOST2345"],"zeta":1}"#;
+    let other = r#"{"itemData":{"author":[{"family":"Reed","given":"Di"}],"title":"Other Lanterns","type":"book"},"suppress-author":true,"uris":["http://zotero.org/users/1/items/OTHR2345"]}"#;
+    let code = format!(
+        r#" ADDIN ZOTERO_ITEM CSL_CITATION {{"citationID":"invented1","properties":{{"noteIndex":0}},"ibisManaged":true,"citationItems":[{lost},{other}]}} "#
+    );
+    let cited = Field::cited(&code).unwrap();
+    let kept = |index: usize, now: &PickerDetails| CorrectedCite::Kept {
+        index,
+        was: cited[index].details.clone(),
+        now: now.clone(),
+    };
+    let same = |index: usize| kept(index, &cited[index].details);
+    let new = |engine: &Engine| {
+        let snapshot = engine.snapshot().unwrap();
+        let record = snapshot
+            .objects()
+            .iter()
+            .find_map(|object| object.object.as_record())
+            .unwrap();
+        let (identity, data) = field_record(record).unwrap();
+        CorrectedCite::New(PickerWordReference {
+            identity,
+            item_data: serde_json::to_string(&data).unwrap(),
+            locator: None,
+            prefix: String::new(),
+            suffix: String::new(),
+            suppress_author: false,
+            in_zotero: false,
+        })
+    };
+    let request = |cites: Vec<CorrectedCite>| FieldsRequest {
+        adopt_zotero: false,
+        default_style: false,
+        locale: None,
+        current_library: false,
+        app: FieldsApp::Word,
+        prefs: None,
+        style: Some("apa".into()),
+        places: None,
+        fields: vec![Field {
+            code: code.clone(),
+            ..field("c1", 0, Some(FieldSet::Correct { cites, unsorted: false }))
+        }],
+    };
+    let (nothing, _folder) = open(None);
+    for (engine, cites) in [
+        (&nothing, vec![same(0), same(1)]),
+        (&engine, vec![new(&engine), same(1), same(0)]),
+    ] {
+        let written = answer(engine, &request(cites)).edits[0].code.clone();
+        assert!(written.contains(lost) && written.contains(other), "{written}");
+    }
+    // Only what was changed is written, and the other reference is as it was.
+    let details = PickerDetails {
+        prefix: None,
+        ..cited[0].details.clone()
+    };
+    let written = answer(&nothing, &request(vec![kept(0, &details), same(1)])).edits[0]
+        .code
+        .clone();
+    assert!(
+        written.contains(&lost.replace(r#","prefix":"see ""#, "")) && written.contains(other),
+        "{written}"
+    );
+
+    for refused in [
+        vec![],
+        vec![same(0), same(0)],
+        vec![
+            same(0),
+            CorrectedCite::Kept {
+                index: 2,
+                was: PickerDetails::default(),
+                now: PickerDetails::default(),
+            },
+        ],
+    ] {
+        let refused = nothing.document_fields(&request(refused), &Cancellation::default());
+        assert_eq!(refused.unwrap_err().code, ErrorCode::BadInput);
+    }
 }
 
 #[test]

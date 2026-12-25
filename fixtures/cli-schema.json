@@ -31187,6 +31187,17 @@
       "palette": [],
       "params": {
         "$defs": {
+          "CitationForm": {
+            "enum": [
+              "normal",
+              "narrative",
+              "author-only",
+              "year-only",
+              "full",
+              "bibliography-only"
+            ],
+            "type": "string"
+          },
           "CitationPlace": {
             "additionalProperties": false,
             "description": "A citation in the text, or all the citations that would leave one note.",
@@ -31223,6 +31234,55 @@
               "notes_before"
             ],
             "type": "object"
+          },
+          "CorrectedCite": {
+            "description": "One reference of a citation that came back from the picker.",
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "description": "The citation's own reference at `index`, as the document has it. Only\nwhat differs between `was` and `now` changes.",
+                "properties": {
+                  "kept": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "index": {
+                        "format": "uint",
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "now": {
+                        "$ref": "#/$defs/PickerDetails"
+                      },
+                      "was": {
+                        "$ref": "#/$defs/PickerDetails"
+                      }
+                    },
+                    "required": [
+                      "index",
+                      "was",
+                      "now"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kept"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "new": {
+                    "$ref": "#/$defs/PickerWordReference"
+                  }
+                },
+                "required": [
+                  "new"
+                ],
+                "type": "object"
+              }
+            ]
           },
           "Field": {
             "additionalProperties": false,
@@ -31424,6 +31484,36 @@
                 "type": "object"
               },
               {
+                "additionalProperties": false,
+                "description": "Make an existing citation cite these. Each reference it has can be\nnamed once, and there must be one.",
+                "properties": {
+                  "correct": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "cites": {
+                        "items": {
+                          "$ref": "#/$defs/CorrectedCite"
+                        },
+                        "type": "array"
+                      },
+                      "unsorted": {
+                        "default": false,
+                        "description": "In this order, whatever the style sorts by.",
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "cites"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "correct"
+                ],
+                "type": "object"
+              },
+              {
                 "const": "keep",
                 "description": "Lock the existing result without rewriting its runs.",
                 "type": "string"
@@ -31566,6 +31656,45 @@
               "volume"
             ],
             "type": "string"
+          },
+          "PickerDetails": {
+            "additionalProperties": false,
+            "description": "What the person may change about one reference in the citation.",
+            "properties": {
+              "form": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CitationForm"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "locator": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Locator"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "prefix": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "suffix": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
           },
           "PickerWordReference": {
             "additionalProperties": false,
