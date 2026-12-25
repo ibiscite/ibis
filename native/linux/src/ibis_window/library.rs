@@ -83,7 +83,6 @@ struct Widgets {
     cite: gtk::Button,
     more: gtk::MenuButton,
     cancel: gtk::Button,
-    pane: adw::ToolbarView,
     pane_title: adw::WindowTitle,
     pane_page: gtk::Box,
     /// The details now in the pane, so that reading them again changes nothing.
@@ -616,7 +615,6 @@ impl Home {
             cite,
             more,
             cancel,
-            pane,
             pane_title,
             pane_page,
             drawn: RefCell::default(),
@@ -1418,7 +1416,7 @@ impl Home {
         let (state, model) = (self.library.view.borrow(), self.model.borrow());
         let (Some(view), Some(model), Some(pane)) = (state.as_ref(), model.as_ref(), pane) else {
             // Opened again, it never shows the reference from last time first.
-            w.pane.set_sensitive(false);
+            w.pane_page.set_sensitive(false);
             w.drawn.take();
             return;
         };
@@ -1436,12 +1434,12 @@ impl Home {
             (Pane::Details, Some(row)) => serde_json::to_string(row).ok(),
             // The last reference's details stay until the next one's are here.
             (Pane::Details, None) if self.busy.get() && w.drawn.borrow().is_some() => {
-                w.pane.set_sensitive(false);
+                w.pane_page.set_sensitive(false);
                 return;
             }
             _ => None,
         };
-        w.pane.set_sensitive(true);
+        w.pane_page.set_sensitive(true);
         if drawn.is_some() && *w.drawn.borrow() == drawn {
             return;
         }
