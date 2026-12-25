@@ -209,7 +209,7 @@ fn named_non_copy(path: &str, before: &str, text: &str) -> bool {
         return true;
     }
     let names: &[&str] = match path {
-        "native/linux/src/main.rs" => &["Ibis Nightly"],
+        "native/linux/src/picker/window.rs" => &["Ibis Nightly"],
         "native/linux/src/settings/login.rs" => &["Desktop Entry"],
         "plugins/word/mac.mjs" => &["Microsoft Word"],
         // The app's name before a title the catalogue gives.
@@ -644,7 +644,10 @@ fn the_apps_write_no_english_of_their_own_and_the_list_only_shrinks() {
 }
 
 const WINDOWS_PICKER: &str = include_str!("../../../native/windows/IbisPicker/PickerWindow.Commands.cs");
-const GNOME_PICKER: &str = include_str!("../../../native/linux/src/main.rs");
+const GNOME_PICKER: &str = concat!(
+    include_str!("../../../native/linux/src/picker/commands.rs"),
+    include_str!("../../../native/linux/src/picker/turns.rs"),
+);
 const MAC_PICKER: &str = include_str!("../../../native/macos/Sources/IbisNative/Picker/PickerCommands.swift");
 const PICKERS: [&str; 3] = [MAC_PICKER, WINDOWS_PICKER, GNOME_PICKER];
 

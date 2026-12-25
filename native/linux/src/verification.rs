@@ -1,5 +1,5 @@
 //! A review always refers to the clipboard snapshot taken when the dialog opened.
-use super::{engine, joined, word};
+use super::{engine, picker::rows::joined, word};
 use adw::prelude::*;
 use gtk::{gdk, glib};
 use ibis_core::contract::system_actions::{CitationReview, CitationReviewStatus, SystemAction, SystemReferenceChange};

@@ -690,12 +690,12 @@ impl Settings {
             .preferences
             .show_item_type
             .then(|| crate::icons::type_icon(row.kind, row.item_type.as_deref()));
-        let (view, _) = crate::reference_row(row, None, icon, false);
+        let (view, _) = crate::picker::rows::reference_row(row, None, icon, false);
         view.set_activatable(false);
         view.set_focusable(false);
         self.sample.remove_all();
         self.sample.append(&view);
-        crate::apply_result_style(
+        crate::picker::rows::apply_result_style(
             &self.sample,
             &self.sample,
             state.preferences.density,

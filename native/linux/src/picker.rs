@@ -1,0 +1,887 @@
+//! The picker window: its state, and how it starts, hides and closes.
+
+mod app;
+mod citation;
+mod commands;
+mod key_presses;
+mod library;
+mod notices;
+mod peek;
+mod preferences;
+mod reply;
+pub(crate) mod rows;
+mod speech;
+mod turns;
+mod window;
+
+use crate::compositor::Compositor;
+use crate::engine::{Preview, Process, Reply, Row, Stream, Turn, action, row_date};
+use crate::layout_tokens::design;
+#[cfg(test)]
+use crate::preview_options;
+use crate::receipt::Receipt;
+use crate::{
+    about, application_id, citation_content, delivery, desktop_focus, details, drops, engine, format, google_docs,
+    hyprland, ibis_window, icons, keys, kwin, layout_tokens, name_menu_items, notify, open_link, preview_client,
+    preview_window, quick_look, screen_text, settings, shortcut, suggestion, system_search, timing_end, timing_start,
+    tray, verification, word, word_with,
+};
+use adw::prelude::*;
+pub(crate) use app::{PickerApplication, is_picker_scheme};
+use gtk::{gdk, gio, glib, pango};
+use ibis_core::contract::citation::{DisplayTree, Script};
+use ibis_core::contract::diagnostics::ShellFacts;
+use ibis_core::contract::home::{HomeLibraryListId, HomeSection};
+use ibis_core::contract::picker::{
+    DeliveryAction, DeliveryEffect, DeliveryId, DeliveryVariant, NoticeFeedback, NoticePrompt, PasteUncertainty,
+    PickerAction, PickerActionId, PickerAdditionReview, PickerAnnouncement, PickerChangeFormatRequest, PickerDelivery,
+    PickerDeliveryReceiptRequest, PickerDragRequest, PickerEditTarget, PickerEffect, PickerEmptyKind,
+    PickerEnterAction, PickerEntry, PickerEscapeStep, PickerForm, PickerFormsRequest, PickerIntent,
+    PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerOpenResult, PickerPalette, PickerPeek,
+    PickerPeekRequest, PickerPracticeRequest, PickerResultAnnouncement, PickerRowMenu, PickerSection,
+    PickerSectionKind, PickerShelf, PickerState, PickerStayRule, PickerSuggestionKind, TrayLibraryCommand,
+};
+use ibis_core::contract::settings::{
+    Accent, Appearance, Density, PickerSize, Preference, PreferenceValue, SearchIcon, SettingsResult, TextSize,
+};
+use ibis_core::contract::system_actions::RecentAction;
+use ibis_core::contract::{ErrorReason, ItemRef};
+use ibis_core::destination::{CopyReason, PASTE_DEADLINE_MS};
+use ibis_engine::settings::declaration::{self, Declaration, Platform};
+use ibis_engine::{catalogue, keys::Binding};
+use ibis_native::paste::untouched_since_press;
+use ibis_native::shortcut_portal::{Event, Failure};
+use rows::*;
+use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::VecDeque;
+use std::io;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+struct PickerWindow {
+    window: adw::ApplicationWindow,
+    picker: Rc<Picker>,
+}
+
+impl PickerWindow {
+    fn present(&self, token: Option<&str>) {
+        if let Some(token) = token {
+            self.window.set_startup_id(token);
+        }
+        gtk::prelude::GtkWindowExt::set_focus(&self.window, Some(&self.picker.search));
+        self.picker.fit_frame();
+        self.window.present();
+        self.picker.search.grab_focus();
+    }
+
+    fn set_shortcut_status(&self, status: Option<&str>) {
+        self.picker.shortcut_status.set_text(status.unwrap_or_default());
+        if let Some(settings) = self.picker.settings.get() {
+            settings.set_shortcut(status);
+        }
+    }
+}
+
+/// A system window is open for the picker, which stays until this is dropped.
+struct Outside(std::rc::Weak<Picker>);
+
+impl Outside {
+    fn new(picker: &Rc<Picker>) -> Self {
+        picker.outside.set(picker.outside.get() + 1);
+        Self(Rc::downgrade(picker))
+    }
+}
+
+impl Drop for Outside {
+    fn drop(&mut self) {
+        if let Some(picker) = self.0.upgrade() {
+            picker.outside.set(picker.outside.get().saturating_sub(1));
+        }
+    }
+}
+
+enum Input {
+    /// A summon of the open window: opens again on the same connection.
+    Open(Option<String>),
+    Reload,
+    /// Undo switched the library back.
+    ReopenLibrary,
+    LibraryChanged(Box<PickerOpenResult>),
+    ResyncChanges,
+    Worker(Box<ibis_core::contract::events::Change>),
+    ReadSettings,
+    CopyRecent(RecentAction),
+    SetPreference(Preference, PreferenceValue),
+    SetEditorEndpoint(bool),
+    ChooseWritingPlaces(Vec<ibis_core::contract::settings::WritingPlace>),
+    UseRecommended(bool, bool),
+    SetUnpaywallEmail(Option<String>),
+    SetKey(PickerActionId, Option<String>),
+    OpenSettingsFile,
+    ResetSettings,
+    ClearHistory,
+    UndoReset(u64),
+    PauseAi(bool),
+    RecordUse(Option<PickerActionId>, bool),
+    NoticeShown(u64, NoticePrompt),
+    ChooseLibrary(String),
+    ChooseZotero,
+    StartLibrary(String),
+    RestoreNightly,
+    Discover,
+    Command(PickerActionId),
+    Edit(PickerIntent),
+    EditReference(PickerEditTarget),
+    StartPractice,
+    /// Welcome's Try it page: practice over sample papers, whatever the picker shows.
+    WelcomePractice,
+    ShowRowMenu(Option<ItemRef>),
+    UseFormat(String),
+    FormatMenu,
+    FormatPreview,
+    WhyFormat,
+    /// The engine's formatted citation and entry for the reference Peek shows.
+    Peek(ItemRef, u64),
+    PreviewTurn(
+        u64,
+        &'static str,
+        serde_json::Value,
+        tokio::sync::oneshot::Sender<preview_client::Result>,
+    ),
+    /// Copy the diagnostics report, as the Mac's Help menu does, with whether the shortcut is live.
+    Diagnostics(bool),
+    ChangeFormat(PickerChangeFormatRequest),
+    CopyOnlineResult,
+    /// Return, the main button or a chosen row: the input it was made at, and what the engine is asked.
+    Press(u64, PickerIntent),
+    /// The engine answered a press with a delivery.
+    Deliver(Box<PickerDelivery>),
+    /// Show what the engine kept after it refused an input, with its words.
+    Recover(String),
+}
+
+type FirstOpen = Box<dyn FnOnce(bool)>;
+
+struct PendingSpeech {
+    query: String,
+    results: PickerResultAnnouncement,
+    timer: glib::SourceId,
+}
+
+pub(crate) struct Picker {
+    search: gtk::Entry,
+    search_icon: Cell<SearchIcon>,
+    format_mark: gtk::Label,
+    search_prompt: RefCell<Option<String>>,
+    /// Small tools beside an empty Search.
+    clipboard_tool: gtk::Button,
+    search_tools: [(PickerActionId, gtk::Button); 2],
+    reading_screen: Cell<bool>,
+    escape_steps: RefCell<Vec<PickerEscapeStep>>,
+    stay_rules: RefCell<Vec<PickerStayRule>>,
+    escape_held: Cell<bool>,
+    /// The pin and size on the engine's latest screen.
+    keep_open: Cell<bool>,
+    copy_confirmation: RefCell<Option<String>>,
+    screen_size: Cell<Option<PickerSize>>,
+    /// A dialog of another process (the file chooser portal) is open over the picker.
+    outside: Cell<u32>,
+    /// The one suggestion row above the results.
+    suggestion: suggestion::SuggestionRow,
+    results: gtk::ListBox,
+    preview: gtk::Label,
+    /// "N References" under the citation once it holds more than one.
+    reference_count: gtk::Label,
+    details_button: gtk::Button,
+    /// The shelf's disclosure: down at rest, up while its references show.
+    shelf_chevron: gtk::Image,
+    /// Results, or the citation's references opened in their place.
+    result_stack: gtk::Stack,
+    /// The opened citation: the shelf on top, its references or editor below, as on the Mac.
+    details_page: gtk::Box,
+    /// The reference whose editor is open.
+    details_item: RefCell<Option<ItemRef>>,
+    details_header: gtk::Box,
+    /// The citation's own commands, as the engine lists them.
+    citation_options: gtk::MenuButton,
+    citation_menu: gio::Menu,
+    citation_commands: RefCell<Vec<(PickerActionId, String, Option<bool>)>>,
+    details_selection: Cell<usize>,
+    /// Where the shelf rests while closed: after the notice line.
+    shelf_home: gtk::Box,
+    details_open: RefCell<Option<gtk::Widget>>,
+    /// The open citation lists its references, so the list follows each change.
+    references_shown: Cell<bool>,
+    shelf: RefCell<Option<PickerShelf>>,
+    /// Peek shares the results area and leaves keyboard focus in Search.
+    peek_pane: gtk::ScrolledWindow,
+    peek: RefCell<Option<ItemRef>>,
+    peek_enabled: Cell<bool>,
+    peek_target: RefCell<Option<Row>>,
+    /// The state revision Peek last asked the engine about.
+    peek_revision: Cell<Option<u64>>,
+    /// The part of the Peek card the engine fills: the citation and its entry.
+    peek_section: RefCell<Option<gtk::Box>>,
+    revision: Cell<u64>,
+    /// The saved text size, which the size keys step from.
+    text_size: Cell<TextSize>,
+    entries: RefCell<Vec<PickerEntry>>,
+    locators: RefCell<Vec<PickerLocator>>,
+    forms: RefCell<Vec<PickerForm>>,
+    offered_forms: RefCell<Vec<ibis_core::contract::CitationForm>>,
+    section_heads: RefCell<Vec<SectionHead>>,
+    /// The rows drawn with the citation's check, with their locators.
+    marked: RefCell<Vec<(ItemRef, Option<String>)>>,
+    pending_speech: RefCell<Option<PendingSpeech>>,
+    action_keys: RefCell<Vec<(PickerActionId, Vec<Binding>)>>,
+    applying_query: Cell<bool>,
+    /// The selected text last used as the query, so a selection left behind is used once.
+    used_selection: RefCell<Option<String>>,
+    /// An input method, such as Japanese or Chinese, is composing text not committed yet.
+    composing: Cell<bool>,
+    practice: Cell<bool>,
+    /// Try Sample References, the empty list's primary action.
+    sample_button: gtk::Button,
+    empty_others: [gtk::Button; 2],
+    empty_other_actions: [Cell<Option<PickerActionId>>; 2],
+    empty_icon: gtk::Image,
+    empty_card: gtk::Box,
+    empty_actions: adw::WrapBox,
+    /// The settings change Undo was last offered for.
+    undo_offered: Cell<u64>,
+    /// The library button finds a missing file rather than choosing another.
+    locating: Cell<bool>,
+    /// The chosen library's file, for Locate and Open Library.
+    library_file: RefCell<Option<String>>,
+    /// Practice Citation, the bar's action while practising.
+    practice_button: gtk::Button,
+    practice_status: gtk::Label,
+    practice_can_complete: Cell<bool>,
+    repeat_reference: RefCell<Option<String>>,
+    delivery: delivery::Delivery,
+    /// Return pastes, so Copy is worth a button of its own.
+    pastes: Cell<bool>,
+    copy_keys: RefCell<Vec<Binding>>,
+    /// The engine's Tab-to-add key, present only while it adds.
+    add_key: RefCell<Option<Binding>>,
+    /// The selection in the search field is one Ibis made, not the person's.
+    seeded: Cell<bool>,
+    /// The key whose press ran a command. GTK reports a held key as new presses.
+    held_key: Cell<Option<u32>>,
+    /// Backspace is held since there was text to delete, so it removes no reference.
+    deleting: Cell<bool>,
+    status: gtk::Label,
+    /// The notice's one fix and its Dismiss, as on the Mac.
+    notice_fix: gtk::Button,
+    notice_dismiss: gtk::Button,
+    /// Shown while Keep Window Open is on, as the Mac's pin; pressing it lets the picker hide again.
+    pin: gtk::ToggleButton,
+    notice: RefCell<Option<PickerNotice>>,
+    notice_timer: RefCell<Option<glib::SourceId>>,
+    notice_paused: Cell<Option<u64>>,
+    notice_hovered: Cell<bool>,
+    notice_focused: Cell<bool>,
+    empty_title: gtk::Label,
+    empty_detail: gtk::Label,
+    hint: gtk::Label,
+    commands: gtk::Button,
+    footer: adw::WrapBox,
+    footer_shown: Cell<bool>,
+    add_reference: gtk::Button,
+    details_copy: gtk::Button,
+    copy: gtk::Button,
+    format: Rc<format::Selector>,
+    choose_library: gtk::Button,
+    /// The picker's frame, held to the preset's width.
+    frame: Cell<Option<(i32, i32)>>,
+    /// A delivery's receipt, in the action row beside Copy for a few seconds.
+    receipt: Receipt,
+    shortcut_status: gtk::Label,
+    declaration: OnceCell<Rc<Declaration>>,
+    settings: OnceCell<settings::Settings>,
+    welcome: OnceCell<settings::Welcome>,
+    first_open: RefCell<Option<FirstOpen>>,
+    shown_notice: Cell<Option<(u64, NoticePrompt)>>,
+    /// The backup copy this Ibis last said was waiting.
+    told_newer_settings: Cell<Option<ibis_core::contract::Fingerprint>>,
+    file: RefCell<Option<String>>,
+    editor: RefCell<Option<String>>,
+    editor_delivering: Cell<bool>,
+    library_extensions: RefCell<Vec<String>>,
+    /// Choose Library waits for a discovery read before offering its sheet.
+    offering_sources: Cell<bool>,
+    process: RefCell<Option<Process>>,
+    stream: Cell<Option<Stream>>,
+    rows: RefCell<Vec<Row>>,
+    /// The commands on the latest screen, for the row menu.
+    row_actions: RefCell<Vec<PickerAction>>,
+    /// The engine targets a visible result or the chosen shelf entry.
+    row_menu_target: RefCell<Option<ItemRef>>,
+    /// Each row's own commands: copy its key, DOI or entry, open its PDF.
+    row_menus: RefCell<Vec<PickerRowMenu>>,
+    /// A row's menu is open; it sits under Search, so Search's keys leave it alone.
+    row_menu_open: Cell<bool>,
+    /// The references Share These References hands to the Ibis window.
+    share: RefCell<Vec<ItemRef>>,
+    pending: RefCell<VecDeque<Input>>,
+    search_revision: Cell<u64>,
+    /// A refused search leaves the engine and the search field on different input.
+    search_started: Cell<Option<Instant>>,
+    loading: Cell<Option<u64>>,
+    ticket: RefCell<Option<Preview>>,
+    palette: RefCell<Option<PickerPalette>>,
+    submit_keys: RefCell<Vec<Binding>>,
+    online_result: RefCell<Option<String>>,
+    reviewing_addition: Cell<bool>,
+    accept_row_input: Cell<bool>,
+    /// When the last press was made, to time its delivery.
+    pressed: Cell<Option<Instant>>,
+    /// How often the clipboard has changed, and how often it had at the last press.
+    clipboard_changes: Rc<Cell<u64>>,
+    clipboard_at_press: Cell<u64>,
+    input_revision: Cell<u64>,
+    closed: Cell<bool>,
+    /// A lost connection was started again and has not opened yet.
+    restarted: Cell<bool>,
+    /// Alt held alone for a moment: the visible rows show the Alt+number that delivers them.
+    numbers: RefCell<Option<glib::SourceId>>,
+    numbering: Cell<bool>,
+    picker_size: Cell<PickerSize>,
+    double_click_sends: Cell<bool>,
+    /// The next opening is the first on a new engine connection.
+    new_connection: Cell<bool>,
+    presentation: Cell<u64>,
+    /// Settings > Citing > Show item type: a reference row leads with what it is, as on the Mac and Windows.
+    show_item_type: Cell<bool>,
+    /// The value the shown rows were built with, so a change rebuilds them.
+    shown_item_type: Cell<bool>,
+    shown_practice: Cell<bool>,
+}
+
+/// Repeated works have distinct occurrences. If the selection was removed, focus
+/// the row that took its place or the preceding row at the end of the list.
+/// The desktop's title bar buttons without Minimize and Maximize.
+fn only_close(layout: &str) -> &'static str {
+    let left = layout.split(':').next().unwrap_or_default();
+    if left.split(',').any(|button| button == "close") {
+        "close:"
+    } else {
+        ":close"
+    }
+}
+
+impl Picker {
+    pub(crate) fn start(self: &Rc<Self>, summoned: bool) {
+        match Process::start_picker() {
+            Ok((process, mut stream)) => {
+                let id = process.id();
+                self.loading.set(None);
+                self.process.replace(Some(process));
+                if let Some(mut changes) = stream.changes.take() {
+                    let picker = Rc::downgrade(self);
+                    glib::spawn_future_local(async move {
+                        while let Some(notices) = changes.recv().await {
+                            let Some(picker) = picker.upgrade() else { return };
+                            if picker.closed.get() || picker.process.borrow().as_ref().map(Process::id) != Some(id) {
+                                return;
+                            }
+                            for notice in notices {
+                                match notice {
+                                    engine::Notice::Job(_) => {} // Home has its own session.
+                                    engine::Notice::Opened(opened) => picker.enqueue(Input::LibraryChanged(opened)),
+                                    engine::Notice::Settings => picker.enqueue(Input::ReadSettings),
+                                    engine::Notice::Worker(change) => picker.enqueue(Input::Worker(change)),
+                                    engine::Notice::Resync => picker.enqueue(Input::ResyncChanges),
+                                }
+                            }
+                        }
+                        let Some(picker) = picker.upgrade() else { return };
+                        let current = picker.process.borrow().as_ref().map(Process::id) == Some(id);
+                        if current && !picker.closed.get() && picker.stream_is_idle() {
+                            picker.connection_lost(true);
+                        }
+                    });
+                }
+                self.new_connection.set(true);
+                self.request(
+                    Turn::Open {
+                        editor: self.editor.borrow().clone(),
+                        file: self.file.borrow().clone(),
+                        reload: false,
+                        summoned,
+                        paste_ready: self.paste_ready(),
+                        app: self.delivery.focus.app(),
+                    },
+                    stream,
+                );
+            }
+            Err(_) => self.disconnected(),
+        }
+    }
+
+    /// A summon of a hidden window opens again on the warm engine, which
+    /// checks the library for changes and resumes the search. A connection
+    /// that ended while hidden starts again and resumes there.
+    fn summoned(self: &Rc<Self>) {
+        // A copy granted before the window was hidden or minimized never lands now.
+        self.presentation.set(self.presentation.get().wrapping_add(1));
+        self.cancel_return();
+        if self.process.borrow().is_none() {
+            self.start(true);
+            return;
+        }
+        let mut pending = self.pending.borrow_mut();
+        let editor = self.editor.borrow().clone();
+        if !pending
+            .iter()
+            .any(|input| matches!(input, Input::Open(id) if id == &editor))
+        {
+            pending.push_back(Input::Open(editor));
+        }
+        drop(pending);
+        self.next();
+    }
+
+    fn stream_is_idle(&self) -> bool {
+        let stream = self.stream.take();
+        let idle = stream.is_some();
+        self.stream.set(stream);
+        idle
+    }
+
+    /// The connection ended: start once more when a summon found it gone,
+    /// never replaying a copy or a settings change.
+    fn connection_lost(self: &Rc<Self>, summoned: bool) {
+        let summoned = summoned
+            || self
+                .pending
+                .borrow()
+                .iter()
+                .any(|input| matches!(input, Input::Open(_)));
+        self.disconnected();
+        if summoned && !self.restarted.replace(true) {
+            self.start(true);
+        }
+    }
+
+    /// The text field the person types in.
+    pub(crate) fn field(&self) -> Option<gtk::Text> {
+        self.search.root()?.focus().and_downcast()
+    }
+
+    fn leave_practice(self: &Rc<Self>) {
+        if self.practice.replace(false) {
+            self.practice_status.set_visible(false);
+            self.practice_button.set_visible(false);
+            self.sample_button.set_visible(false);
+            self.search.set_text("");
+            self.pending
+                .borrow_mut()
+                .push_front(Input::Open(self.editor.borrow().clone()));
+        }
+    }
+
+    pub(crate) fn close(&self) {
+        self.closed.set(true);
+        self.cancel_notice_timer();
+        self.cancel_speech();
+        self.close_details();
+        self.delivery.stop();
+        self.first_open.take();
+        drop(self.stream.take());
+        if let Some(process) = self.process.take() {
+            process.close();
+        }
+    }
+
+    /// Hides the picker without closing it: the draft waits to resume, as after a copy.
+    fn step_aside(self: &Rc<Self>, window: &impl IsA<gtk::Widget>) {
+        self.editor.replace(None);
+        self.hide();
+        window.set_visible(false);
+        if !self.practice.get() {
+            self.enqueue(Input::Edit(PickerIntent::Dismiss));
+        }
+    }
+
+    fn hide(&self) {
+        self.offering_sources.set(false);
+        self.cancel_notice_timer();
+        self.cancel_speech();
+        self.notice_hovered.set(false);
+        self.notice_focused.set(false);
+        if let Some(id) = self.notice_paused.take() {
+            self.pending
+                .borrow_mut()
+                .push_back(Input::Edit(PickerIntent::NoticeInteraction { id, paused: false }));
+        }
+        self.format.dismiss();
+        self.close_details();
+        self.close_peek();
+        self.receipt.line.set_reveal_child(false);
+        self.numbering.set(false);
+        if let Some(timer) = self.numbers.take() {
+            timer.remove();
+        }
+        show_row_numbers(&self.results, &[]);
+        self.presentation.set(self.presentation.get().wrapping_add(1));
+        self.cancel_return();
+    }
+
+    fn focused_citation(&self) -> Option<PickerEditTarget> {
+        if !self.references_shown.get() {
+            return None;
+        }
+        self.entries
+            .borrow()
+            .get(self.details_selection.get())
+            .map(|entry| entry.edit_target.clone())
+    }
+
+    fn disconnected(self: &Rc<Self>) {
+        self.offering_sources.set(false);
+        self.cancel_return();
+        self.cancel_notice_timer();
+        self.cancel_speech();
+        self.notice_paused.take();
+        self.show_notice_controls(None);
+        if let Some(first_open) = self.first_open.take() {
+            first_open(false);
+        }
+        drop(self.stream.take());
+        if let Some(process) = self.process.take() {
+            process.close();
+        }
+        self.pending.borrow_mut().clear();
+        self.close_peek();
+        self.peek_target.take();
+        self.row_menu_target.take();
+        self.shelf.take();
+        self.ticket.take();
+        self.palette.take();
+        self.online_result.take();
+        self.preview.set_text("");
+        self.empty_card.set_visible(false);
+        self.empty_title.set_visible(false);
+        self.empty_detail.set_visible(false);
+        for button in &self.empty_others {
+            button.set_visible(false);
+        }
+        self.hint.set_text("");
+        self.hint.set_visible(false);
+        self.submit_keys.borrow_mut().clear();
+        self.action_keys.borrow_mut().clear();
+        self.show_citation_menu(&[]);
+        self.shown_notice.take();
+        self.copy.set_sensitive(false);
+        if let Some(view) = self.settings.get() {
+            view.unavailable();
+        }
+        if let Some(view) = self.welcome.get() {
+            view.unavailable();
+        }
+        self.choose_library.set_sensitive(false);
+        self.search.set_sensitive(false);
+        self.format.button.set_sensitive(false);
+        self.set_status(&word("picker-native-engine-disconnected"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ibis_core::contract::citation::{DisplayNode, DisplayRun};
+
+    #[test]
+    fn the_launcher_keeps_close_on_the_side_the_desktop_chose() {
+        assert_eq!(only_close("close,minimize,maximize:appmenu"), "close:");
+        assert_eq!(only_close("appmenu:minimize,maximize,close"), ":close");
+        assert_eq!(only_close(""), ":close");
+    }
+
+    #[test]
+    fn preview_keeps_the_explicit_library_with_the_page() {
+        let args = ["--file", "/tmp/invented.bib", "--page", "xiv"].map(std::ffi::OsString::from);
+        let options = preview_options(&args).unwrap();
+        assert_eq!(options.library.as_deref(), Some("/tmp/invented.bib"));
+        assert_eq!(options.page.as_deref(), Some("xiv"));
+        assert!(preview_options(&args[..3]).is_none());
+    }
+
+    #[test]
+    fn rich_preview_marks_styled_runs_and_escapes_text() {
+        let run = |text: &str, italic| DisplayRun {
+            text: text.to_owned(),
+            italic,
+            ..DisplayRun::default()
+        };
+        let display = DisplayTree {
+            nodes: vec![DisplayNode {
+                item: Some(0),
+                content: vec![
+                    run("Reed & Vale, ", false),
+                    run("Maps <new>", true),
+                    run(", 2025", false),
+                ],
+                blocks: Vec::new(),
+            }],
+        };
+        assert_eq!(
+            display_markup(&display, "Reed & Vale, Maps <new>, 2025").as_deref(),
+            Some("Reed &amp; Vale, <i>Maps &lt;new&gt;</i>, 2025")
+        );
+        assert_eq!(display_markup(&display, "different text"), None);
+        let plain = DisplayTree {
+            nodes: vec![DisplayNode {
+                item: None,
+                content: vec![run("(Reed, 2025)", false)],
+                blocks: Vec::new(),
+            }],
+        };
+        assert_eq!(display_markup(&plain, "(Reed, 2025)"), None);
+    }
+
+    fn invented_row(date: &str) -> Row {
+        serde_json::from_value(serde_json::json!({
+            "id": { "library": "invented", "key": "lanterns" },
+            "cite": "0".repeat(64),
+            "title": "Lantern gardens",
+            "authors": ["Imani Vale"],
+            "first_author": "Vale",
+            "author_count": 1,
+            "year": null,
+            "date_text": date,
+            "journal": null,
+            "item_type": null,
+            "kind": "article",
+            "kind_label": "Article",
+            "citation_key": "lanterns",
+            "full_byline": format!("Imani Vale · {date}"),
+            "bylines": ["Imani Vale"],
+            "match_reasons": [],
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn details_follow_a_repeated_occurrence_through_reorder_and_removal() {
+        let entry = |id| PickerEntry {
+            row: invented_row("2024"),
+            details: Default::default(),
+            added: true,
+            edit_target: PickerEditTarget {
+                item: invented_row("2024").id,
+                index: 0,
+                revision: 1,
+                occurrence: Some(id),
+            },
+            note: None,
+            locator_kind: ibis_core::contract::LocatorTerm::Page,
+        };
+        let before = [entry(7), entry(9), entry(12)];
+        let after = [entry(9), entry(7), entry(12)];
+        assert_eq!(restored_selection(&before, &after, 1), 0);
+        assert_eq!(restored_selection(&before, &after, 0), 1);
+        assert_eq!(restored_selection(&after, &after[1..], 0), 0);
+        assert_eq!(restored_selection(&after, &after[..2], 2), 1);
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn a_message_comes_and_goes_without_moving_the_search_or_the_citation() {
+        adw::init().unwrap();
+        let app = adw::Application::builder()
+            .application_id("org.ibiscite.Test.PickerFrame")
+            .flags(gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.register(gio::Cancellable::NONE).unwrap();
+        let PickerWindow { window, picker } = Picker::new_window(&app, None);
+        picker.preview.set_text("(Vale 2025)");
+        picker.details_button.set_visible(true);
+        window.present();
+        let places = || {
+            let until = Instant::now() + Duration::from_millis(500);
+            while Instant::now() < until {
+                glib::MainContext::default().iteration(false);
+            }
+            [
+                picker.search.upcast_ref::<gtk::Widget>(),
+                picker.shelf_home.upcast_ref(),
+            ]
+            .map(|part| {
+                let bounds = part.compute_bounds(&window).expect("a part of the window");
+                (bounds.y(), bounds.height())
+            })
+        };
+        let quiet = places();
+        assert!(quiet[1].0 > quiet[0].0, "the citation is under the search");
+        picker.set_status("One invented message");
+        assert_eq!(places(), quiet);
+        picker.set_status("");
+        assert_eq!(places(), quiet);
+        window.destroy();
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn picker_routes_commands_and_resets_its_surface_without_losing_search() {
+        adw::init().unwrap();
+        let app = adw::Application::builder()
+            .application_id("org.ibiscite.Test.PickerCommands")
+            .flags(gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.register(gio::Cancellable::NONE).unwrap();
+        let PickerWindow { window, picker } = Picker::new_window(&app, None);
+        picker.search.set_text("lantern gardens");
+        assert!(!picker.search.text().is_empty());
+
+        picker.run_command(PickerActionId::ClearSearch);
+        assert!(picker.search.text().is_empty());
+        assert!(matches!(
+            picker.pending.borrow().back(),
+            Some(Input::Edit(PickerIntent::ClearSearch))
+        ));
+
+        // No stream is attached here. The engine owns Keep Open and the pin
+        // follows its reply, so test the requests that actually leave GTK.
+        picker.run_command(PickerActionId::KeepOpen);
+        assert!(matches!(
+            picker.pending.borrow().back(),
+            Some(Input::Command(PickerActionId::KeepOpen))
+        ));
+        picker.run_command(PickerActionId::Actions);
+        assert!(matches!(
+            picker.pending.borrow().back(),
+            Some(Input::Edit(PickerIntent::OpenPalette { target: None }))
+        ));
+        picker.run_command(PickerActionId::Library);
+        assert!(matches!(picker.pending.borrow().back(), Some(Input::Discover)));
+        picker.run_command(PickerActionId::QuickLookPdf);
+        assert!(matches!(
+            picker.pending.borrow().back(),
+            Some(Input::Command(PickerActionId::QuickLookPdf))
+        ));
+        picker.search.set_text("lantern gardens");
+        window.present();
+        let surface = window.surface().unwrap();
+        picker.run_command(PickerActionId::ResetPosition);
+        assert_ne!(window.surface().unwrap(), surface);
+        assert_eq!(picker.search.text(), "lantern gardens");
+        window.close();
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn details_translates_the_engine_named_form_choices_into_intents() {
+        use ibis_core::contract::CitationForm;
+
+        let forms = [
+            PickerForm {
+                form: CitationForm::Normal,
+                name: word("form-normal"),
+            },
+            PickerForm {
+                form: CitationForm::AuthorOnly,
+                name: word("form-author-only"),
+            },
+            PickerForm {
+                form: CitationForm::YearOnly,
+                name: word("form-year-only"),
+            },
+        ];
+        let entry = PickerEntry {
+            row: invented_row("2024"),
+            details: Default::default(),
+            added: true,
+            edit_target: PickerEditTarget {
+                item: invented_row("2024").id,
+                index: 0,
+                revision: 1,
+                occurrence: Some(42),
+            },
+            note: None,
+            locator_kind: ibis_core::contract::LocatorTerm::Page,
+        };
+        let item = entry.row.id.clone();
+        let intents = Rc::new(RefCell::new(Vec::new()));
+        let sent = intents.clone();
+        let (editor, _) = details::editor(
+            &entry,
+            &[],
+            &forms.iter().collect::<Vec<_>>(),
+            move |intent| sent.borrow_mut().push(intent),
+            || {},
+        );
+        let choices = editor
+            .last_child()
+            .and_then(|rows| rows.last_child())
+            .and_downcast::<adw::ComboRow>()
+            .unwrap();
+        assert_eq!(choices.title(), word("citation-details-form"));
+        let model = choices.model().unwrap();
+        for (index, form) in forms.iter().enumerate() {
+            let option = model.item(index as u32).and_downcast::<gtk::StringObject>().unwrap();
+            assert_eq!(option.string(), form.name);
+        }
+        choices.set_selected(1);
+        choices.set_selected(2);
+        assert_eq!(intents.borrow().len(), 2);
+        for (intent, expected) in intents
+            .take()
+            .into_iter()
+            .zip([CitationForm::AuthorOnly, CitationForm::YearOnly])
+        {
+            let PickerIntent::Details { target, details, .. } = intent else {
+                panic!("expected citation details")
+            };
+            assert_eq!(target, entry.edit_target);
+            assert_eq!(target.item, item);
+            assert_eq!(details.form, Some(expected));
+        }
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn row_keeps_the_literal_date_in_its_byline_and_tooltip() {
+        let date = "The first week of spring in the year the imaginary city opened its lantern gardens";
+        let reference = invented_row(date);
+        let (row, trailing) = reference_row(&reference, None, None, false);
+        assert!(trailing.first_child().is_none());
+        let content = row.child().unwrap().first_child().unwrap();
+        let byline = content
+            .first_child()
+            .unwrap()
+            .first_child()
+            .unwrap()
+            .next_sibling()
+            .and_downcast::<gtk::Label>()
+            .unwrap();
+        let height = |width| byline.measure(gtk::Orientation::Vertical, width).1;
+        assert!(height(160) > height(680));
+        assert_eq!(byline.text(), format!("Imani Vale · {date}"));
+        assert!(row.tooltip_text().is_some_and(|text| text.contains(date)));
+        assert!(gtk::test_accessible_has_property(&row, gtk::AccessibleProperty::Label));
+
+        let mut command = reference;
+        command.full_byline = word("picker-native-select-reference");
+        command.bylines = vec![command.full_byline.clone()];
+        let disabled = command_row(&command, &[]);
+        assert!(disabled.tooltip_text().is_none());
+        command.title = "Reload Library".into();
+        for (binding, label) in [
+            ("Escape", "Escape"),
+            ("Control+Shift+f", "Shift+Ctrl+F"),
+            ("Control+Shift+o", "Shift+Ctrl+O"),
+            ("Control+r", "Ctrl+R"),
+            ("Control+,", "Ctrl+,"),
+            ("Control++", "Ctrl++"),
+        ] {
+            command.bylines = vec![binding.into()];
+            command.full_byline = binding.into();
+            let row = command_row(&command, &[]);
+            let shortcut = row.child().unwrap().last_child().and_downcast::<gtk::Label>().unwrap();
+            assert_eq!(shortcut.text(), label);
+            assert!(gtk::test_accessible_has_property(&row, gtk::AccessibleProperty::Label));
+        }
+    }
+}

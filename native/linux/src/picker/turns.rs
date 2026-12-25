@@ -1,0 +1,1240 @@
+//! Asks the engine one thing at a time, in order, and acts on its answer.
+
+use super::*;
+
+/// The notice fixes this picker runs itself.
+/// What the engine cannot see about this app and system: versions, never library data.
+fn shell_facts(shortcut_registered: bool) -> ShellFacts {
+    use ibis_core::contract::diagnostics::{ShellSystem, Token};
+    let os = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
+    let field = |name: &str| {
+        os.lines()
+            .find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
+            .map(|value| value.trim_matches('"').to_owned())
+    };
+    let os_version = [field("ID"), field("VERSION_ID")]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("-");
+    ShellFacts {
+        system: ShellSystem::Linux,
+        app_version: Token::new(ibis_core::VERSION),
+        app_build: Token::new(ibis_engine::about::BUILD_COMMIT.unwrap_or("unknown")),
+        os_version: Token::new(if os_version.is_empty() { "unknown" } else { &os_version }),
+        last_connection_error: None,
+        paste_permission: None,
+        secure_input: None,
+        shortcut_registered: Some(shortcut_registered),
+        updates: None,
+        deliveries: Vec::new(),
+    }
+}
+
+impl Picker {
+    /// The key for copying, with nothing of the person's selected where they type: text they
+    /// marked elsewhere in the picker, else the citation.
+    pub(super) fn copy_shown(self: &Rc<Self>) {
+        fn selected(widget: &gtk::Widget) -> Option<String> {
+            if let Some(label) = widget.downcast_ref::<gtk::Label>()
+                && let Some((start, end)) = label.selection_bounds()
+            {
+                let (start, end) = (start.min(end) as usize, start.max(end) as usize);
+                return Some(label.text().chars().skip(start).take(end - start).collect());
+            }
+            std::iter::successors(widget.first_child(), gtk::Widget::next_sibling)
+                .filter(gtk::Widget::is_mapped)
+                .find_map(|child| selected(&child))
+        }
+        match self.search.root().and_then(|root| selected(root.upcast_ref())) {
+            Some(text) => self.search.clipboard().set_text(&text),
+            None => self.submit(None, DeliveryVariant::Copy),
+        }
+    }
+
+    /// Text selected in the writing app becomes the query, as on the Mac and Windows: the desktop's
+    /// primary selection, when it is short, new since the last open, and nothing was typed first.
+    /// It stays selected, so typing replaces it.
+    pub(super) fn seed_from_selection(self: &Rc<Self>) {
+        let selection = self.search.display().primary_clipboard();
+        if selection.is_local() {
+            return;
+        }
+        let typed = self.search.text();
+        let opening = self.presentation.get();
+        glib::spawn_future_local(glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
+            async move {
+                let Ok(Some(text)) = selection.read_text_future().await else {
+                    return;
+                };
+                // The system keeps an old selection long after it was made.
+                if opening != picker.presentation.get()
+                    || picker.search.text() != typed
+                    || picker.used_selection.borrow().as_deref() == Some(text.as_str())
+                {
+                    return;
+                }
+                picker.used_selection.replace(Some(text.to_string()));
+                picker.enqueue(Input::Edit(PickerIntent::Selected { text: text.into() }));
+            }
+        ));
+    }
+
+    pub(crate) fn search_changed(self: &Rc<Self>) {
+        if self.format.is_open() {
+            self.format.search_changed();
+            return;
+        }
+        self.search_for(PickerIntent::Type {
+            query: self.search.text().to_string(),
+        });
+    }
+
+    /// The engine clears the search, or only the words typed after `>` in Commands.
+    pub(super) fn clear_search(self: &Rc<Self>) {
+        if self.format.is_open() || self.practice.get() {
+            self.search.set_text("");
+        } else {
+            self.applying_query.set(true);
+            self.search.set_text("");
+            self.applying_query.set(false);
+            self.search_for(PickerIntent::ClearSearch);
+        }
+        self.search.grab_focus_without_selecting();
+    }
+
+    pub(super) fn search_for(self: &Rc<Self>, intent: PickerIntent) {
+        self.cancel_speech();
+        self.search_revision.set(self.search_revision.get().wrapping_add(1));
+        self.search_started.set(timing_start());
+        self.accept_row_input.set(false);
+        self.hide_peek();
+        self.peek_target.take();
+        self.ticket.take();
+        self.palette.take();
+        self.online_result.take();
+        self.preview.set_text("");
+        self.details_button.set_visible(false);
+        self.copy.set_sensitive(false);
+        self.enqueue(Input::Edit(intent));
+    }
+
+    pub(super) fn enqueue(self: &Rc<Self>, input: Input) {
+        // Another library starts with an empty Search. What is typed from here on is a search in it.
+        if matches!(
+            input,
+            Input::ChooseLibrary(_) | Input::ChooseZotero | Input::RestoreNightly | Input::UndoReset(_)
+        ) {
+            self.search.set_text("");
+        }
+        match &input {
+            Input::Edit(intent) if !intent.is_passive() => self.cancel_return(),
+            Input::Command(_)
+            | Input::UseFormat(_)
+            | Input::ChangeFormat(_)
+            | Input::CopyOnlineResult
+            | Input::Reload
+            | Input::StartPractice
+            | Input::WelcomePractice => self.cancel_return(),
+            _ => {}
+        }
+        let mut pending = self.pending.borrow_mut();
+        if matches!(input, Input::ReadSettings) && pending.iter().any(|input| matches!(input, Input::ReadSettings)) {
+            return;
+        }
+        if matches!(input, Input::LibraryChanged(_)) {
+            pending.retain(|input| !matches!(input, Input::LibraryChanged(_)));
+        }
+        if let (Input::Edit(next), Some(Input::Edit(prior))) = (&input, pending.back_mut())
+            && next.replaces_adjacent(prior)
+        {
+            pending.pop_back();
+        }
+        pending.push_back(input);
+        drop(pending);
+        self.next();
+    }
+
+    pub(super) fn drag_content(self: &Rc<Self>, item: Option<ItemRef>) -> Option<gdk::ContentProvider> {
+        if self.practice.get()
+            || self.palette.borrow().is_some()
+            || self.editor.borrow().is_some()
+            || !self.pending.borrow().is_empty()
+            || (item.is_none() && self.ticket.borrow().is_none())
+        {
+            return None;
+        }
+        // DragSource needs the available types during prepare. Use the current
+        // connection only when it is between turns.
+        let mut stream = self.stream.take()?;
+        let result = stream.request_picker_drag(&PickerDragRequest {
+            revision: self.revision.get(),
+            item,
+        });
+        match result {
+            Ok(payload) => {
+                self.stream.set(Some(stream));
+                Some(citation_content(
+                    &payload.text,
+                    payload.html.as_deref(),
+                    payload.rtf.as_deref(),
+                ))
+            }
+            Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
+                self.stream.set(Some(stream));
+                None
+            }
+            Err(_) => {
+                self.connection_lost(false);
+                None
+            }
+        }
+    }
+
+    pub(super) fn queue_format_read(self: &Rc<Self>, input: Input) {
+        let mut pending = self.pending.borrow_mut();
+        if !pending
+            .iter()
+            .any(|queued| std::mem::discriminant(queued) == std::mem::discriminant(&input))
+        {
+            pending.push_back(input);
+        }
+        drop(pending);
+        self.next();
+    }
+
+    /// The engine knows what each screen showed. It decides whether this
+    /// delivers, now or once the library is read.
+    pub(super) fn submit(self: &Rc<Self>, clicked: Option<ItemRef>, variant: DeliveryVariant) {
+        self.press(clicked, variant, variant == DeliveryVariant::Primary);
+    }
+
+    pub(crate) fn press(self: &Rc<Self>, clicked: Option<ItemRef>, variant: DeliveryVariant, run_action: bool) {
+        if self.composing.get() {
+            return;
+        }
+        let press = self.input_revision.get();
+        self.pressed.set(timing_start());
+        self.clipboard_at_press.set(self.clipboard_changes.get());
+        self.enqueue(Input::Press(
+            press,
+            PickerIntent::Enter {
+                press: Some(press),
+                shown: Some(self.revision.get()),
+                variant,
+                copy: false,
+                seen: None,
+                clicked,
+                page: None,
+                run_action,
+            },
+        ));
+    }
+
+    /// The one rule for a reply that answers a press: whatever the person did since then retires it.
+    fn take_delivery(&self, state: &mut PickerState) {
+        if let Some(press) = state.deliver.take()
+            && press.press == self.input_revision.get()
+            && !self.composing.get()
+        {
+            self.pending.borrow_mut().push_front(Input::Deliver(Box::new(press)));
+        }
+    }
+
+    pub(crate) fn next(self: &Rc<Self>) {
+        let Some(stream) = self.stream.take() else {
+            return;
+        };
+        loop {
+            let input = self.pending.borrow_mut().pop_front();
+            let Some(input) = input else {
+                self.stream.set(Some(stream));
+                return;
+            };
+            let mut return_started = None;
+            let turn = match input {
+                Input::Open(_) | Input::Reload | Input::ReopenLibrary => Turn::Open {
+                    editor: match input {
+                        Input::Open(ref editor) => editor.clone(),
+                        _ => self.editor.borrow().clone(),
+                    },
+                    file: self.file.borrow().clone(),
+                    reload: matches!(input, Input::Reload),
+                    summoned: matches!(input, Input::Open(_)),
+                    paste_ready: self.paste_ready(),
+                    app: self.delivery.focus.app(),
+                },
+                Input::Worker(change) => {
+                    use ibis_core::contract::events::Event;
+                    if let Event::Picker { state } = change.event {
+                        if change.revision > self.revision.get()
+                            && !self.practice.get()
+                            && let Some(state) = std::sync::Arc::into_inner(state)
+                        {
+                            self.present_reply(state, stream, None);
+                            return;
+                        }
+                        continue;
+                    }
+                    if change.revision == self.revision.get() && !self.practice.get() && self.search.is_mapped() {
+                        match change.event {
+                            Event::Peek { item, peek, .. } if self.peek.borrow().as_ref() == Some(&item) => {
+                                self.show_peek_text(&peek)
+                            }
+                            Event::Suggestion { suggestion } if self.search.text().is_empty() => {
+                                self.suggestion.update(suggestion.as_ref());
+                                self.fit_frame();
+                            }
+                            _ => {}
+                        }
+                    }
+                    continue;
+                }
+                Input::LibraryChanged(opened) => {
+                    if self.loading.get() != Some(opened.revision) || self.practice.get() {
+                        continue;
+                    }
+                    self.opened(opened, None, false, false, true, stream);
+                    return;
+                }
+                Input::PreviewTurn(id, method, params, answer) => {
+                    if self.process.borrow().as_ref().map(Process::id) != Some(id) {
+                        continue;
+                    }
+                    let picker = Rc::downgrade(self);
+                    glib::spawn_future_local(async move {
+                        let exchange = gio::spawn_blocking(move || {
+                            let mut stream = stream;
+                            let reply = stream.preview_turn(method, params);
+                            (stream, reply)
+                        })
+                        .await;
+                        if let Ok((stream, reply)) = exchange {
+                            let _ = answer.send(reply);
+                            if let Some(picker) = picker.upgrade() {
+                                picker.stream.set(Some(stream));
+                                picker.next();
+                            }
+                        }
+                    });
+                    return;
+                }
+                Input::ReadSettings => Turn::ReadSettings,
+                Input::ResyncChanges => Turn::ResyncChanges,
+                Input::CopyRecent(copy) => Turn::CopyRecent(copy, self.file.borrow().clone()),
+                Input::SetPreference(key, value) => Turn::SetPreference(key, value),
+                Input::SetEditorEndpoint(on) => Turn::SetEditorEndpoint(on),
+                Input::ChooseWritingPlaces(places) => Turn::ChooseWritingPlaces(places),
+                Input::UseRecommended(on, login) => Turn::UseRecommended(on, login),
+                Input::SetUnpaywallEmail(email) => Turn::SetUnpaywallEmail(email),
+                Input::SetKey(command, binding) => Turn::SetKey(command, binding),
+                Input::OpenSettingsFile => Turn::OpenSettingsFile,
+                Input::ResetSettings => Turn::ResetSettings,
+                Input::ClearHistory => Turn::ClearHistory,
+                Input::UndoReset(token) => Turn::UndoReset(token),
+                Input::PauseAi(paused) => Turn::PauseAi(paused),
+                Input::RecordUse(_, _) if self.practice.get() => continue,
+                Input::RecordUse(action, mouse) => Turn::InputUsed(action, mouse),
+                Input::NoticeShown(opening, prompt) => Turn::NoticeShown(opening, prompt),
+                Input::ChooseLibrary(path) => Turn::ChooseLibrary(path),
+                Input::ChooseZotero => Turn::ChooseZotero,
+                Input::StartLibrary(path) => Turn::StartLibrary(path),
+                Input::RestoreNightly => Turn::RestoreNightly,
+                Input::Discover => Turn::Discover,
+                Input::StartPractice | Input::WelcomePractice => {
+                    let welcome = matches!(input, Input::WelcomePractice);
+                    if self.practice.get() || (!welcome && !self.sample_button.is_visible()) {
+                        continue;
+                    }
+                    self.close_peek();
+                    self.cancel_speech();
+                    self.practice.set(true);
+                    if welcome && let Some(view) = self.welcome.get() {
+                        view.practice_opened();
+                    }
+                    self.sample_button.set_visible(false);
+                    self.applying_query.set(true);
+                    self.search.set_text("");
+                    self.applying_query.set(false);
+                    Turn::PracticeOpen
+                }
+                Input::EditReference(target) => {
+                    let index = target.index;
+                    if !self
+                        .entries
+                        .borrow()
+                        .get(index)
+                        .is_some_and(|entry| entry.edit_target == target)
+                    {
+                        continue;
+                    }
+                    let Some(ticket) = self.ticket.borrow().as_ref().map(|preview| PickerFormsRequest {
+                        ticket: preview.ticket.clone(),
+                        content_hash: preview.content_hash.clone(),
+                        item: index,
+                    }) else {
+                        self.open_editor(index, None);
+                        continue;
+                    };
+                    Turn::Forms(ticket)
+                }
+                Input::Command(command) => match command {
+                    PickerActionId::Page => {
+                        let focused = self.focused_citation();
+                        if focused.is_none() && self.close_details() {
+                            continue;
+                        }
+                        if let Some(target) = focused.or_else(|| {
+                            self.row_actions
+                                .borrow()
+                                .iter()
+                                .find(|action| action.id == command)
+                                .and_then(|action| action.edit_target.clone())
+                        }) {
+                            self.pending.borrow_mut().push_front(Input::EditReference(target));
+                        }
+                        continue;
+                    }
+                    _ => {
+                        let actions = self.row_actions.borrow();
+                        let Some(intent) = actions
+                            .iter()
+                            .find(|action| action.id == command && action.enabled)
+                            .and_then(|action| action.intent.as_deref())
+                        else {
+                            continue;
+                        };
+                        Turn::Edit(intent.clone())
+                    }
+                },
+                Input::ShowRowMenu(expected) => {
+                    if self.accept_row_input.get()
+                        && self.palette.borrow().is_none()
+                        && !self.practice.get()
+                        && let Some(item) = self.row_menu_target.borrow().as_ref()
+                        && expected.as_ref().is_none_or(|id| id == item)
+                    {
+                        self.show_row_menu(item);
+                    }
+                    continue;
+                }
+                Input::Edit(PickerIntent::Add) if self.practice.get() => Turn::Practice(PickerPracticeRequest::Add),
+                Input::Edit(PickerIntent::Type { query }) if self.practice.get() => {
+                    Turn::Practice(PickerPracticeRequest::Type { query })
+                }
+                Input::Edit(PickerIntent::Move { step }) if self.practice.get() => {
+                    Turn::Practice(PickerPracticeRequest::Move { step })
+                }
+                Input::Edit(PickerIntent::Highlight { item }) if self.practice.get() => {
+                    Turn::Practice(PickerPracticeRequest::Highlight { item })
+                }
+                Input::Edit(PickerIntent::Type { query }) => Turn::Search(query),
+                Input::Edit(PickerIntent::Move { step }) => Turn::Move(step),
+                Input::Edit(PickerIntent::Highlight { item }) => Turn::Highlight(item),
+                Input::Edit(intent) => Turn::Edit(intent),
+                Input::UseFormat(id) => Turn::UseFormat(id),
+                Input::FormatMenu => {
+                    let Some((generation, request)) = self.format.menu_request() else {
+                        continue;
+                    };
+                    Turn::FormatMenu(generation, request)
+                }
+                Input::FormatPreview => {
+                    let Some((generation, request)) = self.format.preview_request() else {
+                        continue;
+                    };
+                    Turn::FormatPreview(generation, request)
+                }
+                Input::WhyFormat => {
+                    let Some(request) = self.format.why_request() else {
+                        continue;
+                    };
+                    Turn::WhyFormat(request)
+                }
+                Input::Peek(item, revision) => {
+                    if self.peek.borrow().as_ref() != Some(&item) || self.revision.get() != revision {
+                        continue;
+                    }
+                    Turn::Peek(PickerPeekRequest {
+                        revision,
+                        item,
+                        include_pdf: None,
+                    })
+                }
+                Input::Diagnostics(shortcut) => Turn::Diagnostics(shell_facts(shortcut)),
+                Input::ChangeFormat(request) => Turn::ChangeFormat(request),
+                Input::CopyOnlineResult => {
+                    self.copy_online_result();
+                    continue;
+                }
+                Input::Press(press, _) if press != self.input_revision.get() || self.composing.get() => continue,
+                Input::Press(..) if self.practice.get() => {
+                    if !self.practice_can_complete.get() {
+                        continue;
+                    }
+                    Turn::Practice(PickerPracticeRequest::Complete)
+                }
+                Input::Press(_, intent) => Turn::Edit(intent),
+                Input::Recover(words) => Turn::Recover(words),
+                Input::Deliver(press) => {
+                    if press.press != self.input_revision.get() || self.composing.get() {
+                        continue;
+                    }
+                    // A second Return waiting behind this one was meant for the same screen.
+                    self.cancel_return();
+                    return_started = self.pressed.take();
+                    let refusal = (!self.paste_ready()).then_some(CopyReason::PasteUnavailable);
+                    if let Some(words) = press.waiting.clone() {
+                        self.say_waiting(words);
+                    }
+                    Turn::Deliver(press, glib::uuid_string_random().replace('-', ""), refusal)
+                }
+            };
+            self.request_timed(turn, stream, return_started);
+            return;
+        }
+    }
+
+    pub(crate) fn opened(
+        self: &Rc<Self>,
+        mut opened: Box<PickerOpenResult>,
+        saved: Option<Box<SettingsResult>>,
+        summoning: bool,
+        choosing_library: bool,
+        completing: bool,
+        stream: Stream,
+    ) {
+        let picker = self;
+        if !completing {
+            picker.cancel_speech();
+        }
+        picker.practice.set(false);
+        picker.practice_status.set_visible(false);
+        picker
+            .delivery
+            .enabled
+            .set(opened.tray_paste.as_ref().is_some_and(|paste| paste.enabled));
+        picker.apply_picker_preferences(opened.picker_size, opened.search_icon, opened.double_click_sends);
+        picker.apply_look(opened.appearance, opened.accent, opened.density, opened.text_size);
+        picker.show_item_type.set(opened.show_item_type);
+        let loading = opened
+            .libraries
+            .first()
+            .is_some_and(|library| library.condition == PickerLibraryCondition::Loading);
+        picker.loading.set(loading.then_some(opened.revision));
+        // The tray keeps what it showed until the library is read.
+        if !loading {
+            tray::opened(opened.tray_library, opened.tray_paste);
+            picker.update_paste_access();
+        }
+        picker
+            .library_file
+            .replace(opened.libraries.first().and_then(|library| library.file.clone()));
+        picker.restarted.set(false);
+        let new_connection = picker.new_connection.replace(false);
+        let needs_library = !loading
+            && opened
+                .libraries
+                .first()
+                .is_none_or(|library| library.condition != PickerLibraryCondition::Ready);
+        let chosen = saved.is_some();
+        if let Some(saved) = saved {
+            picker.file.take();
+            picker.pending.borrow_mut().retain(|input| {
+                matches!(
+                    input,
+                    Input::ReadSettings
+                        | Input::LibraryChanged(_)
+                        | Input::ResyncChanges
+                        | Input::SetPreference(..)
+                        | Input::SetEditorEndpoint(_)
+                        | Input::ChooseWritingPlaces(_)
+                        | Input::UseRecommended(..)
+                        | Input::SetUnpaywallEmail(_)
+                        | Input::SetKey(..)
+                        | Input::OpenSettingsFile
+                        | Input::ResetSettings
+                        | Input::ClearHistory
+                        | Input::UndoReset(_)
+                        | Input::PauseAi(_)
+                        | Input::Edit(PickerIntent::Type { .. })
+                )
+            });
+            picker.settings_saved(&saved);
+            // Welcome's choices follow the library in use.
+            if picker.welcome.get().is_some_and(|view| view.is_visible()) {
+                picker.enqueue(Input::Discover);
+            }
+        }
+        let _ = picker
+            .search
+            .activate_action("app.library-changed", Some(&(completing || chosen).to_variant()));
+        picker.search.set_sensitive(true);
+        picker.library_extensions.replace(opened.library_extensions);
+        picker.locators.replace(opened.locators);
+        picker.forms.replace(opened.forms);
+        picker.format.dismiss();
+        picker.choose_library.set_visible(needs_library);
+        picker.choose_library.set_sensitive(true);
+        let focus_picker = picker.settings.get().is_none_or(|view| !view.is_visible())
+            && picker.welcome.get().is_none_or(|view| !view.is_visible())
+            && (needs_library || choosing_library || summoning);
+        // A warm engine decides what an opening resumes, an old search or none.
+        // A new connection lost the search, so it is sent again. Text typed
+        // while it opened is the person's and is sent after.
+        if summoning && !picker.search_queued() && picker.search.text() != opened.state.query {
+            if new_connection {
+                picker.search_changed();
+            } else {
+                picker.apply_reply_query(&opened.state.query, opened.state.query_selected);
+            }
+        }
+        if let Some(first_open) = picker.first_open.take() {
+            first_open(opened.first_run);
+        }
+        picker.take_delivery(&mut opened.state);
+        if completing && picker.revision.get() > opened.state.revision {
+            picker.stream.set(Some(stream));
+            picker.next();
+        } else {
+            picker.present_reply(opened.state, stream, None);
+        }
+        if focus_picker {
+            if picker.search.is_mapped() {
+                picker.search.grab_focus_without_selecting();
+            } else if picker.choose_library.is_mapped() {
+                picker.choose_library.grab_focus();
+            }
+        }
+    }
+
+    pub(super) fn search_queued(&self) -> bool {
+        self.pending
+            .borrow()
+            .iter()
+            .any(|input| matches!(input, Input::Edit(PickerIntent::Type { .. })))
+    }
+
+    pub(crate) fn request(self: &Rc<Self>, turn: Turn, stream: Stream) {
+        self.request_timed(turn, stream, None);
+    }
+
+    fn request_timed(self: &Rc<Self>, turn: Turn, mut stream: Stream, return_started: Option<Instant>) {
+        let submitted_query = self.format.reference_query();
+        let submitted_revision = self.search_revision.get();
+        let input_revision = self.input_revision.get();
+        let rows_started = if matches!(turn, Turn::Search(_)) && !self.search_queued() {
+            self.search_started.get()
+        } else {
+            None
+        };
+        let summoning = matches!(turn, Turn::Open { summoned: true, .. });
+        let opening_editor = match &turn {
+            Turn::Open { editor, .. } => editor.clone(),
+            _ => None,
+        };
+        let choosing_library = matches!(
+            turn,
+            Turn::ChooseLibrary(_) | Turn::ChooseZotero | Turn::StartLibrary(_) | Turn::RestoreNightly
+        );
+        let opening_practice = matches!(turn, Turn::PracticeOpen);
+        let resolving_enter = matches!(turn, Turn::Edit(PickerIntent::Enter { .. }));
+        let picking = matches!(&turn, Turn::Search(_) | Turn::Move(_) | Turn::Highlight(_))
+            || matches!(&turn, Turn::Edit(intent) if !intent.is_passive());
+        let sets_query = matches!(turn, Turn::Edit(_))
+            && !matches!(
+                turn,
+                Turn::Edit(
+                    PickerIntent::RefreshNotice {}
+                        | PickerIntent::NoticeInteraction { .. }
+                        | PickerIntent::SetKeepOpen { .. }
+                        | PickerIntent::ToggleKeepOpen {}
+                        | PickerIntent::ToggleLargerPicker {}
+                )
+            );
+        let discovering = matches!(turn, Turn::Discover);
+        let reading_settings = discovering || matches!(turn, Turn::ReadSettings | Turn::ResyncChanges);
+        let copying_recent = matches!(turn, Turn::CopyRecent(..));
+        let updating_unpaywall_email = matches!(turn, Turn::SetUnpaywallEmail(_));
+        let clearing_history = matches!(turn, Turn::ClearHistory);
+        let reading_format = matches!(
+            turn,
+            Turn::FormatMenu(..) | Turn::FormatPreview(..) | Turn::WhyFormat(_)
+        );
+        let editing = match &turn {
+            Turn::Forms(request) => Some(request.item),
+            _ => None,
+        };
+        let writing = match &turn {
+            Turn::ChooseWritingPlaces(places) => Some(places.clone()),
+            _ => None,
+        };
+        let delivering = match &turn {
+            Turn::Deliver(_, id, _) => Some((id.clone(), stream.session.clone())),
+            _ => None,
+        };
+        let adding_practice = matches!(turn, Turn::Practice(PickerPracticeRequest::Add));
+        let changing_preference = matches!(
+            turn,
+            Turn::SetPreference(..)
+                | Turn::SetEditorEndpoint(_)
+                | Turn::ChooseWritingPlaces(_)
+                | Turn::UseRecommended(..)
+                | Turn::SetUnpaywallEmail(_)
+                | Turn::SetKey(..)
+                | Turn::OpenSettingsFile
+                | Turn::ResetSettings
+                | Turn::ClearHistory
+                | Turn::UndoReset(_)
+        );
+        let presentation = self.presentation.get();
+        if !choosing_library
+            && !reading_settings
+            && !changing_preference
+            && !reading_format
+            && !matches!(turn, Turn::Peek(_))
+            && editing.is_none()
+        {
+            self.ticket.take();
+            self.copy.set_sensitive(false);
+        }
+        let picker = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let started = Instant::now();
+            let reply = gio::spawn_blocking(move || {
+                let reply = stream.turn(turn);
+                (stream, reply)
+            })
+            .await;
+            let Some(picker) = picker.upgrade().filter(|picker| !picker.closed.get()) else {
+                return;
+            };
+            let Ok((mut stream, reply)) = reply else {
+                picker.connection_lost(summoning);
+                return;
+            };
+            // No grant came, but the engine may already have sent the citation into an app.
+            if let Some((id, session)) = delivering
+                && let Err(error) = &reply
+                && error.kind() != io::ErrorKind::InvalidInput
+                && let Ok(id) = DeliveryId::try_from(id)
+                && let Ok(Some(receipt)) = engine::system_call(move |stream| stream.lookup(id, session)).await
+            {
+                if picker.closed.get() {
+                    return;
+                }
+                // The person looks in the document, and Return can't send it again.
+                if picker.presentation.get() == presentation
+                    && let Some(window) = picker.search.root().and_downcast::<gtk::Window>()
+                {
+                    picker.search.set_text("");
+                    picker.hide();
+                    window.set_visible(false);
+                    if receipt.say_outside {
+                        notify("delivery", &receipt.text);
+                    }
+                }
+                picker.connection_lost(false);
+                return;
+            }
+            if let Some(places) = writing
+                && let Some(view) = picker.welcome.get()
+            {
+                view.writing_finished(matches!(reply, Ok(Reply::Settings(_))).then_some(places));
+            }
+            match reply {
+                Ok(Reply::Copy(grant, delivery)) => {
+                    timing_end("return-to-grant", return_started);
+                    let to_editor = grant.editor.is_some();
+                    let reopen = grant.reopen;
+                    picker.editor_delivering.set(to_editor);
+                    let pasting = grant.plan.action == DeliveryAction::Paste;
+                    let text = grant.text;
+                    // The engine decided whether this is still a paste. What the person copied since
+                    // Return is never replaced.
+                    let current = picker.presentation.get() == presentation
+                        && picker.search_revision.get() == submitted_revision
+                        && picker.input_revision.get() == input_revision
+                        && !picker.composing.get();
+                    let untouched = untouched_since_press(
+                        Some(picker.clipboard_at_press.get()),
+                        Some(picker.clipboard_changes.get()),
+                    );
+                    let written = (current
+                        && untouched
+                        && grant.editor.as_ref().is_none_or(|editor| editor.copy)
+                        && !text.contains('\0'))
+                    .then(|| citation_content(&text, grant.html.as_deref(), grant.rtf.as_deref()))
+                    .filter(|content| picker.search.clipboard().set_content(Some(content)).is_ok());
+                    let copied = written.is_some();
+                    let sent = grant.destination_send.is_some();
+                    let accepted = copied || current && grant.plan.action == DeliveryAction::SendToEditor;
+                    if accepted || sent {
+                        // The tray's recent citations and the Library's lists follow the delivery.
+                        picker.enqueue(Input::ReadSettings);
+                        let _ = picker.search.activate_action("app.cited-changed", None);
+                    }
+                    let mut receipt_presentation = presentation;
+                    let mut hid = false;
+                    let mut effect = if let Some(send) = grant.destination_send {
+                        DeliveryEffect::DestinationSent { send, copied }
+                    } else if copied {
+                        DeliveryEffect::Copied {
+                            reason: if pasting {
+                                Some(CopyReason::PasteUnavailable)
+                            } else {
+                                None
+                            },
+                        }
+                    } else {
+                        DeliveryEffect::WriteFailed {}
+                    };
+                    // Give the editor its keyboard back. Keep the receipt inside Ibis.
+                    if current
+                        && (copied || sent)
+                        && !to_editor
+                        && !pasting
+                        && let Some(window) = picker.search.root().and_downcast::<gtk::Window>()
+                    {
+                        picker.hide();
+                        window.set_visible(false);
+                        hid = true;
+                        receipt_presentation = picker.presentation.get();
+                    }
+                    if let Some(content) = written
+                        && pasting
+                        && let Some(window) = picker.search.root().and_downcast::<gtk::Window>()
+                    {
+                        picker.hide();
+                        let keyboard = picker.delivery.keyboard.borrow().clone();
+                        let display = picker.search.display();
+                        picker.delivery.focus.handoff();
+                        window.set_visible(false);
+                        hid = true;
+                        receipt_presentation = picker.presentation.get();
+                        let pasted = picker
+                            .delivery
+                            .focus
+                            .paste(
+                                &display,
+                                &content,
+                                keyboard.as_deref(),
+                                started + Duration::from_millis(PASTE_DEADLINE_MS),
+                                picker.keep_open.get(),
+                                || {
+                                    !window.is_visible()
+                                        && !picker.closed.get()
+                                        && picker.delivery.enabled.get()
+                                        && picker.presentation.get() == receipt_presentation
+                                },
+                            )
+                            .await;
+                        // Nothing sent leaves only a copy; keys sent in part may have pasted.
+                        effect = match pasted {
+                            desktop_focus::Paste::Sent => DeliveryEffect::PasteSent {},
+                            desktop_focus::Paste::Refused(reason) => DeliveryEffect::Copied { reason: Some(reason) },
+                            desktop_focus::Paste::Partial => DeliveryEffect::Unknown {
+                                uncertainty: PasteUncertainty::PartialInput,
+                            },
+                        };
+                    }
+                    let effect_finished = timing_start();
+                    let operation = delivery.clone();
+                    let session = stream.session.clone();
+                    let ack = gio::spawn_blocking(move || {
+                        let request = (!to_editor).then_some(PickerDeliveryReceiptRequest {
+                            delivery,
+                            effect,
+                            word: None,
+                        });
+                        let receipt = stream.acknowledge(accepted, request);
+                        (stream, receipt)
+                    })
+                    .await;
+                    if ack.as_ref().is_ok_and(|(_, receipt)| receipt.is_ok()) {
+                        timing_end("effect-to-receipt", effect_finished);
+                    }
+                    if picker.closed.get() {
+                        return;
+                    }
+                    let same_presentation = picker.presentation.get() == receipt_presentation;
+                    if to_editor {
+                        picker.editor_delivering.set(false);
+                        if same_presentation {
+                            picker.editor.take();
+                        }
+                        match ack {
+                            Ok((stream, Ok(_))) if accepted => {
+                                if same_presentation && picker.search_revision.get() == submitted_revision {
+                                    picker.search.set_text("");
+                                }
+                                if same_presentation
+                                    && let Some(window) = picker.search.root().and_downcast::<gtk::Window>()
+                                {
+                                    picker.hide();
+                                    window.set_visible(false);
+                                }
+                                picker.stream.set(Some(stream));
+                                picker.next();
+                            }
+                            Ok((stream, Err(error))) if error.kind() == io::ErrorKind::InvalidInput => {
+                                if same_presentation {
+                                    picker.receipt.show(&error.to_string(), false);
+                                    picker.search_changed();
+                                }
+                                picker.stream.set(Some(stream));
+                                picker.next();
+                            }
+                            _ => picker.connection_lost(false),
+                        }
+                        return;
+                    }
+                    if same_presentation && picker.search_revision.get() == submitted_revision {
+                        if (copied || sent) && !submitted_query.is_empty() {
+                            picker.search.set_text("");
+                        } else {
+                            picker.search_changed();
+                        }
+                        if copied && !hid {
+                            picker.search.grab_focus_without_selecting();
+                        }
+                    }
+                    let (stream, receipt) = match ack {
+                        Ok((stream, Ok(receipt))) => (Some(stream), Ok(receipt)),
+                        _ => (
+                            None,
+                            engine::system_call(move |stream| stream.lookup(operation, session)).await,
+                        ),
+                    };
+                    if picker.closed.get() {
+                        return;
+                    }
+                    let same_presentation = same_presentation && picker.presentation.get() == receipt_presentation;
+                    if let Ok(Some(receipt)) = receipt {
+                        if same_presentation && hid && reopen {
+                            picker.reopen_pinned();
+                        }
+                        if hid && receipt.say_outside && !picker.search.is_mapped() {
+                            notify("delivery", &receipt.text);
+                        } else if same_presentation && receipt.show {
+                            if receipt.needs_attention {
+                                picker.receipt.show(&receipt.text, false);
+                            } else if hid && !picker.keep_open.get() {
+                                picker
+                                    .search
+                                    .announce(&receipt.text, gtk::AccessibleAnnouncementPriority::Medium);
+                            }
+                        }
+                        if let Some(stream) = stream {
+                            picker.stream.set(Some(stream));
+                            picker.next();
+                        } else {
+                            picker.connection_lost(false);
+                        }
+                    } else {
+                        let receipt = ibis_engine::picker::disconnected_receipt(effect);
+                        if hid && receipt.say_outside && !picker.search.is_mapped() {
+                            notify("delivery", &receipt.text);
+                        } else if same_presentation {
+                            picker.receipt.show(&receipt.text, true);
+                        }
+                        picker.connection_lost(false);
+                    }
+                }
+                Ok(Reply::ChangesResynced) => {
+                    picker.stream.set(Some(stream));
+                    picker.next();
+                }
+                Ok(Reply::Settings(saved)) => {
+                    if updating_unpaywall_email && let Some(view) = picker.settings.get() {
+                        view.unpaywall_email_finished(true);
+                    }
+                    picker.settings_saved(&saved);
+                    if clearing_history {
+                        let _ = picker.search.activate_action("app.cited-changed", None);
+                    }
+                    picker.stream.set(Some(stream));
+                    picker.next();
+                }
+                Ok(Reply::Recent(citation)) => {
+                    let content = citation_content(&citation.text, citation.html.as_deref(), citation.rtf.as_deref());
+                    if picker.search.clipboard().set_content(Some(&content)).is_err() {
+                        picker.receipt.show(&word("picker-native-request-failed"), false);
+                    }
+                    picker.stream.set(Some(stream));
+                    picker.next();
+                }
+                Ok(Reply::SettingsFile(file)) => {
+                    if let Some(view) = picker.settings.get() {
+                        view.open_file(&file);
+                    }
+                    picker.stream.set(Some(stream));
+                    picker.next();
+                }
+                Ok(Reply::Opened(opened, saved)) => {
+                    picker.opened(opened, saved, summoning, choosing_library, false, stream);
+                }
+                Ok(Reply::State(mut state)) => {
+                    let current =
+                        picker.search_revision.get() == submitted_revision && picker.presentation.get() == presentation;
+                    // A command waits for the search it ran in; a chosen link or copy still happens.
+                    let current_press = !resolving_enter || picker.input_revision.get() == input_revision;
+                    // An undone library switch is reopened whatever was typed since.
+                    if !matches!(state.effect, Some(PickerEffect::ReopenLibrary {}))
+                        && (!current_press || !current && matches!(state.effect, Some(PickerEffect::Run { .. })))
+                    {
+                        state.effect = None;
+                    }
+                    picker.take_delivery(&mut state);
+                    if sets_query && current {
+                        picker.apply_reply_query(&state.query, state.query_selected);
+                    }
+                    picker.present_reply(*state, stream, rows_started.filter(|_| current));
+                }
+                Ok(Reply::Recovered(state, words)) => {
+                    let current =
+                        picker.input_revision.get() == input_revision && picker.presentation.get() == presentation;
+                    if current {
+                        picker.apply_reply_query(&state.query, state.query_selected);
+                    }
+                    picker.present_reply(*state, stream, None);
+                    if current && !words.is_empty() {
+                        picker.set_status(&words);
+                    }
+                }
+                Ok(Reply::Practice(result)) => {
+                    if !picker.practice.get() {
+                        picker.stream.set(Some(stream));
+                        picker.next();
+                        return;
+                    }
+                    if adding_practice && picker.search_revision.get() == submitted_revision {
+                        picker.apply_reply_query(&result.state.query, false);
+                    }
+                    if picker.search.text() == result.state.query {
+                        let show = result
+                            .completed
+                            .as_deref()
+                            .or_else(|| result.preview.as_ref().map(|preview| preview.text.as_str()));
+                        let label = word(if result.completed.is_some() {
+                            "picker-native-practice-result"
+                        } else {
+                            "setup-sample-title"
+                        });
+                        let line = show.map_or(label.clone(), |text| format!("{label}\n{text}"));
+                        picker.practice_status.set_text(&line);
+                        picker.practice_status.set_visible(true);
+                        let can_complete = result.preview.is_some() && result.completed.is_none();
+                        picker.practice_can_complete.set(can_complete);
+                        let done = result.completed.is_some();
+                        picker.practice_button.set_label(&word(if done {
+                            "setup-own-library"
+                        } else {
+                            "picker-native-practice-confirm"
+                        }));
+                        let deliver = matches!(result.state.screen.enter_action, Some(PickerEnterAction::Deliver));
+                        picker.practice_button.set_visible(deliver && (can_complete || done));
+                        picker.choose_library.set_label(&word("setup-own-library"));
+                        picker.choose_library.set_visible(true);
+                    }
+                    // On Welcome's Try it page the citation lands in the page; the picker steps back once it shows there.
+                    if let Some(citation) = result.completed.as_deref()
+                        && picker.welcome.get().is_some_and(|view| view.practice_landed(citation))
+                    {
+                        let landed = Rc::clone(&picker);
+                        glib::timeout_add_local_once(Duration::from_millis(450), move || {
+                            if !landed.practice.get() {
+                                return;
+                            }
+                            landed.hide();
+                            if let Some(window) = landed.search.root().and_downcast::<gtk::Window>() {
+                                window.set_visible(false);
+                            }
+                            landed.leave_practice();
+                        });
+                    }
+                    picker.present_reply(result.state, stream, None);
+                    if opening_practice && picker.search.is_mapped() {
+                        picker.search.grab_focus_without_selecting();
+                    }
+                }
+                Ok(Reply::Forms(forms)) => {
+                    if let Some(index) = editing.filter(|_| {
+                        picker.search_revision.get() == submitted_revision && picker.presentation.get() == presentation
+                    }) {
+                        picker.open_editor(index, Some(&forms));
+                    }
+                    picker.stream.set(Some(stream));
+                    picker.next();
+                }
+                Ok(Reply::FormatMenu(generation, request, result)) => {
+                    if picker.presentation.get() == presentation && picker.search_revision.get() == submitted_revision {
+                        picker.format.show_menu(
+                            generation,
+                            &request,
+                            result,
+                            glib::clone!(
+                                #[weak]
+                                picker,
+                                move || picker.queue_format_read(Input::FormatPreview)
+                            ),
+                        );
+                    }
+                    picker.stream.set(Some(stream));
+                    picker.next();
+                }
+                Ok(Reply::FormatPreview(generation, request, result)) => {
+                    if picker.presentation.get() == presentation && picker.search_revision.get() == submitted_revision {
+                        picker
+                            .format
+                            .show_preview(generation, &request, format::Sample::from_result(result));
+                    }
+                    picker.stream.set(Some(stream));
+                    picker.next();
+                }
+                Ok(Reply::Diagnostics(text)) => {
+                    if let Some(settings) = picker.settings.get().filter(|settings| settings.is_visible()) {
+                        settings.copy_diagnostics(&text);
+                    }
+                    // GNOME lets only the focused app set the clipboard, so the picker shows first.
+                    let copied = picker
+                        .search
+                        .root()
+                        .and_downcast::<gtk::Window>()
+                        .is_some_and(|window| {
+                            window.is_visible() && {
+                                picker.search.display().clipboard().set_text(&text);
+                                true
+                            }
+                        });
+                    picker.receipt.show(
+                        &word(if copied {
+                            "picker-native-diagnostics-copied"
+                        } else {
+                            "picker-native-request-failed"
+                        }),
+                        copied,
+                    );
+                    picker.stream.set(Some(stream));
+                    picker.next();
+                }
+                Ok(Reply::Peek(request, result)) => {
+                    let current = picker.presentation.get() == presentation
+                        && picker.search_revision.get() == submitted_revision
+                        && picker.revision.get() == request.revision
+                        && picker.peek.borrow().as_ref() == Some(&request.item)
+                        && picker
+                            .peek_target
+                            .borrow()
+                            .as_ref()
+                            .is_some_and(|row| row.id == request.item);
+                    if current && !result.pending {
+                        picker.show_peek_text(&result);
+                    }
+                    picker.stream.set(Some(stream));
+                    picker.next();
+                }
+                Ok(Reply::WhyFormat(request, result)) => {
+                    if picker.presentation.get() == presentation && picker.search_revision.get() == submitted_revision {
+                        picker.format.show_why(
+                            request,
+                            result,
+                            glib::clone!(
+                                #[weak]
+                                picker,
+                                move |id| picker.enqueue(Input::Edit(PickerIntent::UseFormat { id }))
+                            ),
+                            glib::clone!(
+                                #[weak]
+                                picker,
+                                move |request| picker.enqueue(Input::ChangeFormat(request))
+                            ),
+                        );
+                    }
+                    picker.stream.set(Some(stream));
+                    picker.next();
+                }
+                Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
+                    picker.stream.set(Some(stream));
+                    if opening_editor.is_some()
+                        && opening_editor.as_ref() == picker.editor.borrow().as_ref()
+                        && picker.presentation.get() == presentation
+                    {
+                        if let Some(window) = picker.search.root().and_downcast::<gtk::Window>() {
+                            picker.step_aside(&window);
+                        }
+                        return;
+                    }
+                    // The engine's own notice says so and offers to try again.
+                    if engine::reason(&error) == Some(ErrorReason::NotTaken) {
+                        if picker.presentation.get() == presentation {
+                            picker.pending.borrow_mut().push_front(Input::Recover(String::new()));
+                        }
+                        picker.next();
+                        return;
+                    }
+                    // What was typed ahead waits on the refusal too, until nothing newer is on its way.
+                    if picking
+                        && picker.input_revision.get() == input_revision
+                        && picker.presentation.get() == presentation
+                    {
+                        picker.cancel_return();
+                        picker
+                            .pending
+                            .borrow_mut()
+                            .push_front(Input::Recover(error.to_string()));
+                        picker.next();
+                        return;
+                    }
+                    if let Some(index) = editing {
+                        if picker.search_revision.get() == submitted_revision
+                            && picker.presentation.get() == presentation
+                        {
+                            picker.open_editor(index, None);
+                        }
+                    } else if copying_recent {
+                        notify("copy-recent", &error.to_string());
+                        picker.enqueue(Input::ReadSettings);
+                    } else if reading_settings {
+                        if discovering && picker.offering_sources.replace(false) {
+                            picker.show_library_problem(&error.to_string());
+                        }
+                        if let Some(view) = picker.settings.get() {
+                            view.unavailable();
+                        }
+                        if let Some(view) = picker.welcome.get() {
+                            view.unavailable();
+                        }
+                    } else if updating_unpaywall_email {
+                        if let Some(view) = picker.settings.get() {
+                            view.unpaywall_email_finished(false);
+                        }
+                    } else if changing_preference {
+                        if let Some(view) = picker.settings.get() {
+                            view.rejected_preference();
+                        }
+                        if let Some(view) = picker.welcome.get() {
+                            view.rejected_preference();
+                        }
+                    } else if choosing_library {
+                        picker.choose_library.set_sensitive(true);
+                        picker.show_library_problem(&error.to_string());
+                    } else if !reading_format && picker.format.reference_query() == submitted_query {
+                        // The engine's own words for what it refused.
+                        picker.set_status(&error.to_string());
+                    }
+                    picker.next();
+                }
+                Err(_) => picker.connection_lost(summoning),
+            }
+        });
+    }
+
+    pub(super) fn copy_online_result(&self) {
+        if let Some(text) = self.online_result.borrow().as_deref() {
+            self.search.clipboard().set_text(text);
+        }
+    }
+}
