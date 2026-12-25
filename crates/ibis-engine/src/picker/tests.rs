@@ -2497,11 +2497,8 @@ fn return_looks_up_only_the_shown_empty_query_once() {
     assert!(first.deliver.is_none());
     assert!(picker.awaiting_lookup_consent());
     assert!(first.screen.enter_action.is_none());
-    let second = act(&mut picker, &engine, enter.clone());
+    let second = act(&mut picker, &engine, enter);
     assert!(second.effect.is_none() && second.deliver.is_none());
-    act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
-    let stale = act(&mut picker, &engine, enter);
-    assert!(stale.effect.is_none() && stale.deliver.is_none());
 }
 
 #[test]

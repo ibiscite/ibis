@@ -185,12 +185,6 @@ impl PickerSession {
             return None;
         }
         let screen = shown.and_then(|revision| self.shown.iter().rfind(|screen| screen.revision == revision));
-        // Return on a lookup button cannot choose a result of a newer query.
-        if screen.is_some_and(|screen| {
-            screen.offer == Some(Offer::Recover(PickerActionId::LookupOnline)) && screen.query != self.query
-        }) {
-            return None;
-        }
         // A page typed after seeing the fallback keeps that choice too.
         self.unconfirmed = self.unconfirmed.take().filter(|(item, moved)| {
             !screen.is_some_and(|screen| screen.revision > *moved && screen.highlight.as_ref() == Some(item))
