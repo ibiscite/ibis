@@ -1,8 +1,8 @@
 #![cfg(test)]
-use ibis_core::contract::actions::{Confirmation, Surface};
+use ibis_core::contract::actions::Surface;
 use ibis_core::contract::{ErrorCode, Snapshot};
 use ibis_engine::actions::{ActionId, AgentAccess, Route};
-use ibis_engine::{Cancellation, Engine, Turn};
+use ibis_engine::{Cancellation, Engine};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -14,10 +14,10 @@ fn action_contracts_and_access_are_bound_to_their_handlers() {
         let spec = id.spec();
         let name = serde_json::to_value(id).unwrap();
         assert_eq!(serde_json::from_value::<ActionId>(name).unwrap(), id);
-        assert!(spec.params_schema().is_object(), "{id:?}");
-        assert!(spec.result_schema().is_object(), "{id:?}");
         match spec.route {
             Route::Public(method) => {
+                assert!(method.params_schema().is_object(), "{id:?}");
+                assert!(method.result_schema().is_object(), "{id:?}");
                 if spec.agent == Some(AgentAccess::Online) {
                     assert_eq!(method.network(), ibis_engine::Network::OptIn);
                 }
@@ -38,9 +38,10 @@ fn action_contracts_and_access_are_bound_to_their_handlers() {
                 }
             }
             Route::Shell(method) => {
+                assert!(method.params_schema().is_object(), "{id:?}");
+                assert!(method.result_schema().is_object(), "{id:?}");
                 assert_eq!(spec.agent, None);
                 assert_eq!(spec.eligible(Surface::Shell), Ok(()));
-                assert_eq!(spec.confirmation == Confirmation::Held, method.turn() == Turn::Held);
                 for surface in [Surface::Public, Surface::WordPane, Surface::Shell] {
                     assert_eq!(
                         engine.run_action(surface, id, &Value::Null, &cancel).unwrap_err().code,

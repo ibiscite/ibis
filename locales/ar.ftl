@@ -250,7 +250,6 @@ picker-undo = تراجع
 picker-native-open = افتح Ibis
 picker-native-quit = أنهِ Ibis
 picker-native-panel = Ibis، منتقي الاستشهادات
-keys-shortcut = الاختصار
 
 picker-native-settings-paste-access = إذن اللصق
 picker-native-settings-give-back = استعد الحافظة بعد اللصق
@@ -497,6 +496,7 @@ picker-word-refused =
     { $reason ->
         [automation] لم يُدرج. لا يسمح macOS بعد لـ Ibis بالتحكم في Word. في الخصوصية والأمن › الأتمتة، فعّل Microsoft Word تحت Ibis.
         [not-in-front] لم يُدرج. لم يعد Word في المقدمة. انقر داخل المستند وحاول مجددًا.
+        [no-answer] لم يُدرج. لم يستجب Word. انتظر لحظة وحاول مجددًا.
         [no-document] لم يُدرج. لا يوجد مستند مفتوح في Word.
         [changed] لم يُدرج. تغيّر المستند أثناء عمل Ibis. حاول مجددًا.
         [selection] لم يُدرج. لا يستطيع Ibis إضافة استشهاد هنا. انقر داخل النص الأساسي وحاول مجددًا.
@@ -781,7 +781,6 @@ picker-native-engine-disconnected = توقف محرك Ibis. حاول مجددً�
 picker-native-engine-invalid = أرسل محرك Ibis استجابة غير صالحة.
 picker-native-editor-delivery-unconfirmed = تعذّر على Ibis التأكّد من وصول الاستشهاد إلى المحرّر.
 picker-native-engine-launch = تعذّر على Ibis تشغيل محركه المحلي.
-picker-native-engine-busy = يجري تسليم آخر من Ibis.
 picker-native-engine-changed = تغيّر الاستشهاد. راجعه قبل إعادة المحاولة.
 picker-native-request-failed = تعذّر على Ibis إكمال هذا الطلب. حاول مجددًا.
 picker-native-before-example = انظر
@@ -1474,7 +1473,6 @@ about-fact-scarlet = يكتسب أبو منجل القرمزي لونه من ا�
 about-fact-bill = يجد أبو منجل طعامه باللمس، إذ يسبر الطين بمنقاره الطويل المعقوف.
 about-fact-flight = يطير أبو منجل في تشكيل على هيئة حرف V، ويتناوب على المقدمة.
 about-fact-label = معلومة عن أبي منجل
-about-links = الروابط
 about-website = الموقع الإلكتروني
 about-source = الشيفرة المصدرية
 about-problem = أبلغ عن مشكلة
@@ -1492,6 +1490,7 @@ word-pane-shortcut = يعيد { $keys } فتح Ibis والبحث جاهز.
 word-pane-plain-text = الاستشهادات هنا نص عادي. يحفظ Ibis ما يستشهد به هذا الملف لقائمة مراجعه.
 word-pane-reference-list = أدرج قائمة المراجع
 word-pane-nowhere = انقر حيث يذهب الاستشهاد، في نص شريحة أو في خلية، ثم حاول مجددًا.
+word-pane-already-added = هذا المرجع موجود بالفعل في الاستشهاد بتفاصيل أخرى. أزله من هناك لإضافته مجددًا.
 word-pane-unsaved = أُدرج الاستشهاد، لكن تعذّر على Ibis تسجيله لقائمة المراجع.
 word-pane-search-library = ابحث في مكتبتك
 word-pane-search-replacement = ابحث عن بديل
@@ -3278,6 +3277,7 @@ mcp-error-number-minimum = يجب أن تكون { $name } عددًا صحيحً�
 mcp-error-stale-reference = تغيّر المرجع بعد ظهوره في البحث. ابحث مجددًا وتأكد أنه المقصود.
 mcp-error-attachment-text = قراءة الملفات متوقفة لهذه المكتبة. راجع إذن قراءة الملفات لهذا التطبيق والمكتبة في الإعدادات › تطبيقات الذكاء الاصطناعي.
 mcp-error-highlights = قراءة تظليلات المستخدم وتعليقاته متوقفة. راجع الإعدادات › تطبيقات الذكاء الاصطناعي › قراءة تظليلاتك وتعليقاتك لهذا التطبيق.
+mcp-error-disconnected = تم قطع اتصال هذا التطبيق بـ Ibis. أخبر المستخدم أنه يمكنه إعادة توصيله من الإعدادات › تطبيقات الذكاء الاصطناعي في Ibis. حتى ذلك الحين، لا تقتبس من الذاكرة أو من رسائل سابقة في المحادثة.
 mcp-error-no-library = لا توجد مكتبة مفتوحة. اطلب من المستخدم اختيار مكتبة في Ibis أو تشغيل `ibis mcp` مع ‎--file أو ‎--zotero ثم بدء جلسة جديدة.
 mcp-error-writes = { reason-ai-adding-disabled }
 mcp-error-strict = { mcp-strict-help }
@@ -3369,8 +3369,6 @@ cli-app-settings-repair = افتح { $app } لإصلاح الإعدادات
 cli-app-settings-zotero-invalid = ملف الإعدادات غير صالح (مدخل مكتبة Zotero رقم { $position })
 cli-app-settings-newer = كتب الإعدادات إصدار أحدث من Ibis (التنسيق { $version })
 cli-settings-no-folder = لا يوجد مجلد لإعدادات التطبيقات على هذا الحاسوب (لم يُضبط HOME أو APPDATA).
-cli-settings-action-needed = اختر export أو import. راجع ibis settings --help
-cli-settings-backup-needed = حدّد ملف النسخة الاحتياطية المراد استعادته.
 cli-settings-backup-made = نسخة احتياطية أنشأها Ibis { $version } على { $system }
 cli-settings-unchanged = يحتوي { $app } بالفعل على إعدادات { $backup }. لم يتغيّر شيء.
 cli-settings-would-restore = ستغيّر استعادة { $backup } إعدادات { $app }:

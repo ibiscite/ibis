@@ -104,6 +104,14 @@ def engine_child(app):
     return sorted(pid for task in Path(f"/proc/{app.pid}/task").iterdir() for pid in children(task) if picker_relay(pid))
 
 
+def stop_app(app, environment):
+    if daemon := daemon_pid(environment["XDG_RUNTIME_DIR"]):
+        os.kill(daemon, signal.SIGTERM)
+    if app.poll() is None:
+        app.terminate()
+        app.wait(timeout=5)
+
+
 def daemon_pid(runtime):
     for endpoint in (Path(runtime) / "ibis").glob("*.sock"):
         with socket.socket(socket.AF_UNIX) as client:
@@ -263,11 +271,7 @@ def exercise(binary, fixture, drive, close_key, restart=False, text_scale=None, 
             finally:
                 if text_scale:
                     output("xprop", "-root", "-remove", "RESOURCE_MANAGER")
-                if daemon := daemon_pid(environment["XDG_RUNTIME_DIR"]):
-                    os.kill(daemon, signal.SIGTERM)
-                if app.poll() is None:
-                    app.terminate()
-                    app.wait(timeout=5)
+                stop_app(app, environment)
 
 
 def preview_attachment(frame, _citation, _reopen, _app):
@@ -1450,11 +1454,7 @@ def first_run(binary, look):
                 wait(lambda: not welcome.getState().contains(pyatspi.STATE_SHOWING), "Done did not close Welcome")
                 print("Welcome reopened, completed an isolated citation, kept its step and a preference, and finished.")
             finally:
-                if daemon := daemon_pid(environment["XDG_RUNTIME_DIR"]):
-                    os.kill(daemon, signal.SIGTERM)
-                if app.poll() is None:
-                    app.terminate()
-                    app.wait(timeout=5)
+                stop_app(app, environment)
 
 
 def invented_zotero(home):
@@ -1511,11 +1511,7 @@ def zotero_first(binary, look):
                 assert database.read_bytes() == before, "choosing Zotero changed its library"
                 print("Zotero was offered first in Welcome, and used from Settings without changing it.")
             finally:
-                if daemon := daemon_pid(environment["XDG_RUNTIME_DIR"]):
-                    os.kill(daemon, signal.SIGTERM)
-                if app.poll() is None:
-                    app.terminate()
-                    app.wait(timeout=5)
+                stop_app(app, environment)
 
 
 # The editor opens with its caret inside this.

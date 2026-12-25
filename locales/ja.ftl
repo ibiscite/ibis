@@ -770,7 +770,6 @@ about-fact-scarlet = ショウジョウトキの鮮やかな赤色は、餌の�
 about-fact-bill = トキは長く曲がったくちばしを泥に差し込み、手触りで餌を探します。
 about-fact-flight = トキはV字隊列で飛び、交代で先頭を務めます。
 about-fact-label = トキの豆知識
-about-links = リンク
 about-website = ウェブサイト
 about-source = ソースコード
 about-problem = 問題を報告する
@@ -861,7 +860,6 @@ undo-removed = { $reference }を削除しました。
 
 choice-use-zotero = Zoteroを使用
 choice-library-file = ライブラリファイルを選択…
-keys-shortcut = ショートカット
 
 ## The picker, setup, menus, notices and receipts.
 
@@ -1232,6 +1230,7 @@ picker-word-refused =
     { $reason ->
         [automation] 挿入されませんでした。macOSでIbisによるWordの制御がまだ許可されていません。「プライバシーとセキュリティ」›「オートメーション」で、Ibisの下にあるMicrosoft Wordをオンにしてください。
         [not-in-front] 挿入されませんでした。Wordが最前面ではなくなりました。書類をクリックして、もう一度お試しください。
+        [no-answer] 挿入されませんでした。Wordが応答しませんでした。少し待ってから、もう一度お試しください。
         [no-document] 挿入されませんでした。Wordで書類が開かれていません。
         [changed] 挿入されませんでした。Ibisの処理中に書類が変更されました。もう一度お試しください。
         [selection] 挿入されませんでした。ここには引用を追加できません。本文をクリックして、もう一度お試しください。
@@ -1989,7 +1988,6 @@ picker-native-engine-disconnected = Ibisエンジンが停止しました。も�
 picker-native-engine-invalid = Ibisエンジンは無効な応答を送信しました。
 picker-native-editor-delivery-unconfirmed = Ibisはエディターに引用が届いたことを確認できませんでした。
 picker-native-engine-launch = このコンピュータのIbisエンジンを起動できませんでした。
-picker-native-engine-busy = Ibisは別の引用を出力中です。
 picker-native-engine-changed = 引用が変更されました。内容を確認してから、もう一度お試しください。
 picker-native-request-failed = リクエストを完了できませんでした。もう一度お試しください。
 picker-native-before-example = 参照
@@ -2406,6 +2404,7 @@ word-pane-shortcut = { $keys } を押すと、検索できる状態で Ibis が�
 word-pane-plain-text = 引用はプレーンテキストになります。Ibisは文献リストを作るために、このファイル内の引用を記録します。
 word-pane-reference-list = 文献リストを挿入
 word-pane-nowhere = スライドのテキストやセルなど、引用を入れる場所をクリックしてから、もう一度お試しください。
+word-pane-already-added = この文献は、別の詳細ですでに引用に含まれています。もう一度追加するには、引用から削除してください。
 word-pane-unsaved = 引用は挿入されましたが、文献リスト用に記録できませんでした。
 word-pane-search-library = ライブラリを検索
 word-pane-search-replacement = 置き換える参考文献を検索
@@ -3122,6 +3121,7 @@ mcp-error-number-minimum = { $name } は0以上の整数にしてください。
 mcp-error-stale-reference = 検索後に文献が変更されました。もう一度検索して目的の文献か確認してください。
 mcp-error-attachment-text = このライブラリのファイルの読み取りはオフです。設定 › AI アプリで、このアプリとライブラリのファイルの読み取りを確認してください。
 mcp-error-highlights = ユーザーのハイライトとコメントの読み取りはオフです。設定 › AI アプリ › 「ハイライトとコメントを読み取る」をこのアプリについて確認してください。
+mcp-error-disconnected = このアプリと Ibis の接続は解除されました。Ibis の「設定」›「AIアプリ」で再接続できることをユーザーに伝えてください。それまでは、記憶やこれまでの会話をもとに引用しないでください。
 mcp-error-no-library = ライブラリが開いていません。Ibisでライブラリを選ぶか、--fileまたは--zotero付きで`ibis mcp`を起動し、新しいセッションを開始するよう依頼してください。
 mcp-error-writes = { reason-ai-adding-disabled }
 mcp-error-strict = { mcp-strict-help }
@@ -3213,8 +3213,6 @@ cli-app-settings-repair = { $app } を開いて設定を修復してください
 cli-app-settings-zotero-invalid = 設定ファイルが無効です（Zoteroライブラリの項目 { $position }）
 cli-app-settings-newer = 新しいバージョンのIbisで保存された設定です（形式 { $version }）
 cli-settings-no-folder = アプリ設定用フォルダがありません（HOMEまたはAPPDATAが未設定）。
-cli-settings-action-needed = exportかimportを選んでください。参照：ibis settings --help
-cli-settings-backup-needed = 復元するバックアップファイルを指定してください。
 cli-settings-backup-made = { $system } 上のIbis { $version } で作成したバックアップ
 cli-settings-unchanged = { $app } はすでに { $backup } の設定を使用中です。変更はありません。
 cli-settings-would-restore = { $backup } を復元すると { $app } の設定が変わります：

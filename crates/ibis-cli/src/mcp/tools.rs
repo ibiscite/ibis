@@ -592,8 +592,8 @@ fn still_allowed(
     searched: bool,
     cancel: &Cancellation,
 ) -> Result<(), Refusal> {
-    if session.paused() {
-        return Err(Refusal::bad(ToolProblem::Paused, &[]));
+    if let Some(problem) = session.blocked() {
+        return Err(Refusal::bad(problem, &[]));
     }
     // An online tool needs no search, but looks in the library while it may.
     if searched && !session.search_enabled() {
@@ -1844,6 +1844,16 @@ fn an_answer_stays_here_when_the_app_was_switched_off_meanwhile() {
     let held = ask(Answer::Lists(switched_off));
     assert_eq!(held["structuredContent"]["error"]["code"], "invalid-search-disabled");
     assert!(!held.to_string().contains("Invented Lamp"));
+    let disconnected = ask(Answer::Lists(|_, session, _, _| {
+        let gone = r#"{"schema_version":2,"ai_grants":{"codex":{"disconnected":true}}}"#;
+        std::fs::write(session.access_path().unwrap(), gone).unwrap();
+        Ok(json!({"title":"Invented Lamp"}))
+    }));
+    assert_eq!(
+        disconnected["structuredContent"]["error"]["code"],
+        "invalid-disconnected"
+    );
+    assert!(!disconnected.to_string().contains("Invented Lamp"));
     let refused: SessionTool = |_, session, _, _| {
         let denied = r#"{"schema_version":2,"ai_search_denied":["codex"]}"#;
         std::fs::write(session.access_path().unwrap(), denied).unwrap();

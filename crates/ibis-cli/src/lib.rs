@@ -496,11 +496,9 @@ pub fn run<R: BufRead, W: Write + Send, E: Write>(
 ) -> u8 {
     match headless::engine() {
         Ok(engine) => run_engine(engine, arguments, input, output, errors, mode, Defaults::App),
-        Err(error) => emit(
+        Err(error) => emit_plain(
             json_before_options_end(&arguments),
             Err(error.into()),
-            None,
-            Presentation::default(),
             &mut output,
             &mut errors,
             mode,
@@ -540,16 +538,12 @@ fn run_engine<R: BufRead, W: Write + Send, E: Write>(
 ) -> u8 {
     // A person at a terminal gets a start; a script still gets the usage error.
     if arguments.len() < 2 && mode.stdout_terminal() {
-        return emit(
+        return emit_plain(
             false,
-            Ok(DispatchResult {
-                data: Response::Local(Value::Null),
-                text: Some(cli("cli-greeting", &[("version", ibis_core::VERSION)])),
-                source_findings: false,
-                exit_code: ExitCode::Ok,
-            }),
-            None,
-            Presentation::default(),
+            Ok(local(success(
+                Value::Null,
+                Some(cli("cli-greeting", &[("version", ibis_core::VERSION)])),
+            ))),
             &mut output,
             &mut errors,
             mode,
@@ -564,20 +558,16 @@ fn run_engine<R: BufRead, W: Write + Send, E: Write>(
                 error.kind(),
                 clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion
             ) {
-                return emit(
+                return emit_plain(
                     json,
-                    Ok(DispatchResult {
-                        data: Response::Local(if error.kind() == clap::error::ErrorKind::DisplayVersion {
+                    Ok(local(success(
+                        if error.kind() == clap::error::ErrorKind::DisplayVersion {
                             json!({"version":ibis_core::VERSION})
                         } else {
                             json!({"help":error.to_string()})
-                        }),
-                        text: Some(error.to_string().trim_end().to_owned()),
-                        source_findings: false,
-                        exit_code: ExitCode::Ok,
-                    }),
-                    None,
-                    Presentation::default(),
+                        },
+                        Some(error.to_string().trim_end().to_owned()),
+                    ))),
                     &mut output,
                     &mut errors,
                     mode,
@@ -596,14 +586,12 @@ fn run_engine<R: BufRead, W: Write + Send, E: Write>(
                     }
                 }
             }
-            return emit(
+            return emit_plain(
                 json,
                 Err(Failure::new(
                     ErrorCode::Usage,
                     message.trim_start_matches("error: ").trim_end(),
                 )),
-                None,
-                Presentation::default(),
                 &mut output,
                 &mut errors,
                 mode,
@@ -614,14 +602,12 @@ fn run_engine<R: BufRead, W: Write + Send, E: Write>(
     if defaults == Defaults::App {
         // Doctor writes nothing: without a saved key its ids last only for its report.
         if ibis_engine::identity::use_saved_key(matches.subcommand_name() != Some("doctor")).is_err() {
-            return emit(
+            return emit_plain(
                 json,
                 Err(Failure::new(
                     ErrorCode::Internal,
                     "library ids were already made with another key",
                 )),
-                None,
-                Presentation::default(),
                 &mut output,
                 &mut errors,
                 mode,
@@ -631,15 +617,7 @@ fn run_engine<R: BufRead, W: Write + Send, E: Write>(
     let engine = set_up(engine, &matches, defaults);
     if let Some(("help", args)) = matches.subcommand() {
         let help = command_help(&program, args.get_one::<String>("command"));
-        return emit(
-            json,
-            Ok(help),
-            None,
-            Presentation::default(),
-            &mut output,
-            &mut errors,
-            mode,
-        );
+        return emit_plain(json, Ok(help), &mut output, &mut errors, mode);
     }
     let libraries = library_options(&matches);
     match execute(&engine, &matches, defaults, &mut input, &mut output, &mut errors, mode) {
@@ -688,15 +666,7 @@ fn run_engine<R: BufRead, W: Write + Send, E: Write>(
                 error.code.exit_code().value()
             }
         }
-        Err(failure) => emit(
-            json,
-            Err(failure),
-            None,
-            Presentation::default(),
-            &mut output,
-            &mut errors,
-            mode,
-        ),
+        Err(failure) => emit_plain(json, Err(failure), &mut output, &mut errors, mode),
     }
 }
 
@@ -775,12 +745,7 @@ fn command_help(program: &str, target: Option<&String>) -> DispatchResult {
         .and_then(|target| root.find_subcommand(target).cloned())
         .unwrap_or(root);
     let help = shown.render_help().to_string();
-    DispatchResult {
-        text: Some(help.trim_end().to_owned()),
-        data: Response::Local(json!({"help":help})),
-        source_findings: false,
-        exit_code: ibis_core::contract::ExitCode::Ok,
-    }
+    local(success(json!({"help":help}), Some(help.trim_end().to_owned())))
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -802,9 +767,13 @@ fn feedback(args: &ArgMatches) -> ibis_engine::DispatchResult {
     };
     let link = ibis_engine::about::feedback(kind, None);
     let text = cli("cli-feedback-link", &[("url", link.url.as_str())]);
+    success(json!(link), Some(text))
+}
+
+fn success(data: Value, text: Option<String>) -> ibis_engine::DispatchResult {
     ibis_engine::DispatchResult {
-        data: json!(link),
-        text: Some(text),
+        data,
+        text,
         source_findings: false,
         exit_code: ExitCode::Ok,
     }
@@ -1211,12 +1180,10 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
             .ok_or(EngineError::new(ErrorCode::Usage))?;
         let script = completions::generate(command(), *shell);
         return Ok(Execution::Result(
-            DispatchResult {
-                data: Response::Local(json!({"shell":shell.to_string(), "script":script})),
-                text: Some(script),
-                source_findings: false,
-                exit_code: ibis_core::contract::ExitCode::Ok,
-            },
+            local(success(
+                json!({"shell":shell.to_string(), "script":script}),
+                Some(script),
+            )),
             None,
         ));
     }
@@ -1261,30 +1228,14 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
             }
             toggle::launch_with(app, &arguments)?;
         }
-        return Ok(Execution::Result(
-            DispatchResult {
-                data: Response::Local(json!({"opened":true})),
-                text: None,
-                source_findings: false,
-                exit_code: ibis_core::contract::ExitCode::Ok,
-            },
-            None,
-        ));
+        return Ok(Execution::Result(local(success(json!({"opened":true}), None)), None));
     }
     if name == "toggle" {
         explain(
             toggle::run(args.get_one::<PathBuf>("app").map(PathBuf::as_path)),
             |_| cli("cli-toggle-unprepared", &[]),
         )?;
-        return Ok(Execution::Result(
-            DispatchResult {
-                data: Response::Local(json!({"toggled":true})),
-                text: None,
-                source_findings: false,
-                exit_code: ibis_core::contract::ExitCode::Ok,
-            },
-            None,
-        ));
+        return Ok(Execution::Result(local(success(json!({"toggled":true}), None)), None));
     }
     // A folder is kept before any library opens: until then it has none.
     if keep_folder {
@@ -1805,6 +1756,16 @@ struct Presentation<'a> {
     terminal_summary: bool,
     notes: &'a [String],
     keys_only: bool,
+}
+
+fn emit_plain(
+    json: bool,
+    result: Result<DispatchResult, Failure>,
+    output: &mut impl Write,
+    errors: &mut impl Write,
+    mode: OutputMode,
+) -> u8 {
+    emit(json, result, None, Presentation::default(), output, errors, mode)
 }
 
 fn emit(

@@ -10,18 +10,18 @@ internal static class ObsidianVaults
     private static string Text(string id) => SettingsDeclaration.Text(id);
 
     /// <summary>Settings' Obsidian card: it opens the vaults, read only when the person looks.</summary>
-    internal static Button Card(SettingsCard card, Window window, string label, string helpLine)
+    internal static Button Card(SettingsCard card, Window window, string label, string helpLine, Action<Func<Task>> runDialog)
     {
         // A card with no control is left out of the page, so the vaults open from a button,
         // as Microsoft Word's details do on the same page.
         var open = new Button { Content = Text("settings-connection-open") };
         AutomationProperties.SetName(open, Text("settings-connection-open"));
-        open.Click += (_, _) => Open(window, label, helpLine);
+        open.Click += (_, _) => runDialog(() => Open(window, label, helpLine));
         card.Content = open;
         return open;
     }
 
-    private static async void Open(Window window, string label, string helpLine)
+    private static async Task Open(Window window, string label, string helpLine)
     {
         if (window.Content is not FrameworkElement { XamlRoot: { } root } content)
             return;

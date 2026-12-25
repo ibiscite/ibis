@@ -779,7 +779,6 @@ about-fact-scarlet = El ibis escarlata debe su color a los camarones y cangrejos
 about-fact-bill = El ibis busca alimento al tacto: tantea el barro con su pico largo y curvo.
 about-fact-flight = Los ibis vuelan en formación de V y se turnan para ir delante.
 about-fact-label = Curiosidad sobre el ibis
-about-links = Enlaces
 about-website = Sitio web
 about-source = Código fuente
 about-problem = Informar de un problema
@@ -872,7 +871,6 @@ undo-removed = Eliminado { $reference }
 
 choice-use-zotero = Usar Zotero
 choice-library-file = Elegir archivo de biblioteca…
-keys-shortcut = Atajo
 
 ## The picker, setup, menus, notices and receipts.
 
@@ -1257,6 +1255,7 @@ picker-word-refused =
     { $reason ->
         [automation] No se insertó. macOS aún no permite que Ibis controle Word. En Privacidad y seguridad › Automatización, activa Microsoft Word en la sección de Ibis.
         [not-in-front] No se insertó. Word ya no estaba en primer plano. Haz clic en el documento y vuelve a intentarlo.
+        [no-answer] No se insertó. Word no respondió. Espera un momento y vuelve a intentarlo.
         [no-document] No se insertó. No hay ningún documento abierto en Word.
         [changed] No se insertó. El documento cambió mientras Ibis trabajaba. Vuelve a intentarlo.
         [selection] No se insertó. Ibis no puede añadir una cita aquí. Haz clic en el texto principal y vuelve a intentarlo.
@@ -2042,7 +2041,6 @@ picker-native-engine-disconnected = El motor de Ibis se ha detenido. Inténtalo 
 picker-native-engine-invalid = El motor de Ibis ha enviado una respuesta no válida.
 picker-native-editor-delivery-unconfirmed = Ibis no pudo confirmar que el editor recibiera la cita.
 picker-native-engine-launch = Ibis no pudo arrancar su motor local.
-picker-native-engine-busy = Ibis ya está pegando o copiando otra cita.
 picker-native-engine-changed = La cita ha cambiado. Revísala antes de volver a intentarlo.
 picker-native-request-failed = Ibis no pudo finalizar esta solicitud. Inténtalo de nuevo.
 picker-native-before-example = ver
@@ -2478,6 +2476,7 @@ word-pane-shortcut = Pulsa { $keys } para volver a Ibis con la búsqueda lista.
 word-pane-plain-text = Aquí las citas se insertan como texto sin formato. Ibis guarda las referencias citadas en el archivo para generar su lista de referencias.
 word-pane-reference-list = Insertar lista de referencias
 word-pane-nowhere = Haz clic donde quieras insertar la cita, en el texto de una diapositiva o en una celda, y vuelve a intentarlo.
+word-pane-already-added = Esta referencia ya está en la cita con otros detalles. Quítala de ahí para añadirla de nuevo.
 word-pane-unsaved = La cita está disponible, pero Ibis no pudo registrarla en la lista de referencias.
 word-pane-search-library = Buscar en tu biblioteca
 word-pane-search-replacement = Buscar otra referencia
@@ -3222,6 +3221,7 @@ mcp-error-number-minimum = { $name } debe ser un entero mayor o igual a cero.
 mcp-error-stale-reference = La referencia cambió tras la búsqueda. Busca de nuevo y comprueba que sea la que querías.
 mcp-error-attachment-text = La lectura de archivos está desactivada para esta biblioteca. Revisa Ajustes › Aplicaciones de IA › Leer archivos para esta aplicación y biblioteca.
 mcp-error-highlights = La lectura de los resaltados y comentarios de la persona está desactivada. Revisa Ajustes › Aplicaciones de IA › Leer tus resaltados y comentarios para esta aplicación.
+mcp-error-disconnected = Esta app se desconectó de Ibis. Dile a la persona que puede volver a conectarla en Ajustes › Apps de IA de Ibis. Hasta entonces, no cites de memoria ni uses citas anteriores de la conversación.
 mcp-error-no-library = No hay bibliotecas abiertas. Pide al usuario que elija una en Ibis o inicie `ibis mcp` con --file o --zotero y luego abra una sesión nueva.
 mcp-error-writes = { reason-ai-adding-disabled }
 mcp-error-strict = { mcp-strict-help }
@@ -3313,8 +3313,6 @@ cli-app-settings-repair = Abre { $app } para reparar los ajustes
 cli-app-settings-zotero-invalid = archivo de ajustes no válido (entrada { $position } de la biblioteca de Zotero)
 cli-app-settings-newer = una versión más reciente de Ibis guardó los ajustes (formato { $version })
 cli-settings-no-folder = No hay carpeta de ajustes de aplicaciones en este equipo (HOME o APPDATA sin definir).
-cli-settings-action-needed = Elige export o import. Consulta ibis settings --help
-cli-settings-backup-needed = Indica la copia de seguridad que quieres restaurar.
 cli-settings-backup-made = copia de seguridad creada en { $system } con Ibis { $version }
 cli-settings-unchanged = { $app } ya tiene los ajustes de { $backup }. No hubo cambios.
 cli-settings-would-restore = Restaurar { $backup } cambiaría los ajustes de { $app }:

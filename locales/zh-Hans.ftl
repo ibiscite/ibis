@@ -222,7 +222,6 @@ picker-undo = 撤销
 picker-native-open = 打开 Ibis
 picker-native-quit = 退出 Ibis
 picker-native-panel = Ibis，引用选取器
-keys-shortcut = 快捷键
 picker-native-settings-paste-access = 粘贴权限
 picker-native-settings-give-back = 粘贴后恢复剪贴板
 picker-native-settings-give-back-description = 粘贴一秒后，{ $platform ->
@@ -445,6 +444,7 @@ picker-word-refused =
     { $reason ->
         [automation] 未插入。macOS 尚未允许 Ibis 控制 Word。请在“隐私与安全性”›“自动化”中，打开 Ibis 下的 Microsoft Word。
         [not-in-front] 未插入。Word 已不在最前面。请点按文稿，然后重试。
+        [no-answer] 未插入。Word 没有响应。请稍等片刻，然后重试。
         [no-document] 未插入。Word 中没有打开的文稿。
         [changed] 未插入。Ibis 处理期间文稿发生了更改。请重试。
         [selection] 未插入。Ibis 无法在此处添加引用。请点按正文，然后重试。
@@ -704,7 +704,6 @@ picker-native-engine-disconnected = Ibis 引擎已停止。请重试。
 picker-native-engine-invalid = Ibis 引擎发送了无效的响应。
 picker-native-editor-delivery-unconfirmed = Ibis 无法确认编辑器是否已收到引文。
 picker-native-engine-launch = Ibis 无法启动其本地引擎。
-picker-native-engine-busy = 另一个 Ibis 送出操作正在进行。
 picker-native-engine-changed = 引用已更改。请检查后重试。
 picker-native-request-failed = Ibis 无法完成此请求。请重试。
 picker-native-before-example = 参见
@@ -1363,7 +1362,6 @@ about-fact-scarlet = 美洲红鹮的颜色来自它吃的虾和蟹。
 about-fact-bill = 朱鹭靠触觉觅食，用长而弯的喙探入泥中。
 about-fact-flight = 朱鹭排成 V 字形飞行，轮流领飞。
 about-fact-label = 朱鹭小知识
-about-links = 链接
 about-website = 网站
 about-source = 源代码
 about-problem = 报告问题
@@ -1381,6 +1379,7 @@ word-pane-shortcut = 按 { $keys } 可返回 Ibis，并准备好搜索。
 word-pane-plain-text = 此处的引用是纯文本。Ibis 会记录此文件引用的内容，用于参考文献列表。
 word-pane-reference-list = 插入参考文献列表
 word-pane-nowhere = 请点按引用要放置的位置（幻灯片文本或单元格中），然后重试。
+word-pane-already-added = 当前引文已包含此文献，但详细信息不同。请先将其移除，再重新添加。
 word-pane-unsaved = 引用已插入，但 Ibis 无法将其记入参考文献列表。
 word-pane-search-library = 搜索你的文献库
 word-pane-search-replacement = 搜索替代项
@@ -2945,6 +2944,7 @@ mcp-error-number-minimum = { $name } 必须是非负整数。
 mcp-error-stale-reference = 此文献在搜索后已更改。请重新搜索，确认是你要找的文献。
 mcp-error-attachment-text = 此文献库的文件读取权限已关闭。请在设置 › AI 应用中检查此应用对此文献库的读取文件权限。
 mcp-error-highlights = 读取用户的高亮和批注已关闭。请在“设置”›“AI 应用”›“读取你的高亮和批注”中检查此应用的权限。
+mcp-error-disconnected = 此应用已与 Ibis 断开连接。请告诉用户，可以在 Ibis 的“设置”›“AI 应用”中重新连接此应用。在重新连接之前，请勿凭记忆或根据之前的对话生成引文。
 mcp-error-no-library = 未打开文献库。请让用户在 Ibis 中选择文献库，或用 --file 或 --zotero 启动 `ibis mcp`，然后开始新会话。
 mcp-error-writes = { reason-ai-adding-disabled }
 mcp-error-strict = { mcp-strict-help }
@@ -3036,8 +3036,6 @@ cli-app-settings-repair = 打开 { $app } 修复设置
 cli-app-settings-zotero-invalid = 设置文件无效（Zotero 文献库条目 { $position }）
 cli-app-settings-newer = 设置由更新版本的 Ibis 写入（格式 { $version }）
 cli-settings-no-folder = 此电脑没有应用设置文件夹（未设置 HOME 或 APPDATA）。
-cli-settings-action-needed = 请选择 export 或 import。详见 ibis settings --help
-cli-settings-backup-needed = 请指定要恢复的备份文件。
 cli-settings-backup-made = Ibis { $version } 在 { $system } 上创建的备份
 cli-settings-unchanged = { $app } 已有 { $backup } 中的设置。未做更改。
 cli-settings-would-restore = 恢复 { $backup } 将更改 { $app } 的设置：

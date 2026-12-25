@@ -12,8 +12,7 @@ internal static class IntegrationCards
     {
         try
         {
-            using var engine = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
-                interfaceLanguage: SettingsDeclaration.Language);
+            using var engine = SettingsDeclaration.OpenEngine();
             return await engine.SystemIntegrationAsync(new(action, SettingsDeclaration.Language), CancellationToken.None);
         }
         catch (PickerRequestException refusal)
@@ -49,8 +48,13 @@ internal static class IntegrationCards
                 case WordEffect.StopServer: WordPane.StopServer(); break;
                 case WordEffect.RestartServer: WordPane.RestartServer(); break;
             }
-            if (chosen?.Open is { } page)
-                await Windows.System.Launcher.LaunchUriAsync(new Uri(page));
+            if (chosen?.Open is { } page && !await PickerWindow.LaunchAsync(page))
+            {
+                state.Text = SettingsDeclaration.Text("requestFailed");
+                button.IsEnabled = true;
+                busy = false;
+                return;
+            }
             var result = await Ask(chosen?.Action ?? read);
             if (result.WordServer == WordServerChange.Stop)
                 WordPane.StopServer();

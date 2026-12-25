@@ -390,12 +390,12 @@ pub(crate) fn captured_window(token: u32, pid: i32) -> Option<CFRetained<CFType>
 // follows it in the same final check; any other read takes and drops it.
 thread_local! { static PROVED: RefCell<Option<Element>> = const { RefCell::new(None) }; }
 
-pub(super) fn trusted() -> bool {
+pub(in crate::paste::macos) fn trusted() -> bool {
     Native::default().trusted()
 }
 
 /// Called only by the existing guide's explicit Open System Settings action.
-pub(super) fn request_trust() {
+pub(in crate::paste::macos) fn request_trust() {
     // SAFETY: SDK-exported, process-lifetime CFString key. This is the only
     // prompting call; passive capture/delivery never use WithOptions.
     let Some(key) = (unsafe { kAXTrustedCheckOptionPrompt.as_ref() }) else {
@@ -406,7 +406,7 @@ pub(super) fn request_trust() {
     unsafe { AXIsProcessTrustedWithOptions(CFRetained::as_ptr(&options).as_ptr().cast()) };
 }
 
-pub(super) fn capture(
+pub(in crate::paste::macos) fn capture(
     pid: i32,
     eligible: Option<Retained<NSRunningApplication>>,
     opening: Option<u32>,
@@ -458,14 +458,18 @@ pub(super) fn capture(
 }
 
 /// Why a paste just refused was refused, in the person's words.
-pub(super) fn refused(pid: i32, reason: CopyReason) -> CopyReason {
+pub(in crate::paste::macos) fn refused(pid: i32, reason: CopyReason) -> CopyReason {
     if !NSThread::isMainThread_class() {
         return reason;
     }
     refused_because(&Native::default(), pid, reason, Instant::now() + SELECTION_LIMIT)
 }
 
-pub(super) fn selection_unchanged(pid: i32, expected: &Selection, deadline: Instant) -> Result<(), CopyReason> {
+pub(in crate::paste::macos) fn selection_unchanged(
+    pid: i32,
+    expected: &Selection,
+    deadline: Instant,
+) -> Result<(), CopyReason> {
     if !NSThread::isMainThread_class() {
         return Err(CopyReason::PasteUnavailable);
     }
@@ -475,7 +479,7 @@ pub(super) fn selection_unchanged(pid: i32, expected: &Selection, deadline: Inst
     proved.map(|_| ())
 }
 
-pub(super) fn current(
+pub(in crate::paste::macos) fn current(
     pid: i32,
     expected: Option<u32>,
     deadline: Instant,

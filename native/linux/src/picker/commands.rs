@@ -210,10 +210,7 @@ impl Picker {
                 let outside = Outside::new(self);
                 dialog.save(window.as_ref(), gio::Cancellable::NONE, move |chosen| {
                     drop(outside);
-                    let destination = chosen
-                        .ok()
-                        .and_then(|file| file.path())
-                        .and_then(|path| path.into_os_string().into_string().ok());
+                    let destination = chosen.ok().and_then(crate::local_path);
                     if let (Some(picker), Some(destination)) = (picker.upgrade(), destination) {
                         picker.enqueue(Input::Edit(PickerIntent::SavePdfCopy { item, destination }));
                     }

@@ -1289,6 +1289,34 @@ fn adding_an_already_cited_reference_explains_how_to_repeat_with_the_typed_page(
 }
 
 #[test]
+fn a_page_typed_for_a_chosen_work_is_cited_or_refused_in_words() {
+    let (_dir, engine) = library(vec![json!({"id":"taylor","type":"book","title":"Taylor field notes",
+            "author":[{"family":"Taylor"}],"issued":{"date-parts":[[2026]]}})]);
+    let mut picker = session(&engine, "apa");
+    act(&mut picker, &engine, json!({"intent":"type","query":"taylor"}));
+    act(&mut picker, &engine, json!({"intent":"add"}));
+    let typed = act(&mut picker, &engine, json!({"intent":"type","query":"taylor, p. 23"}));
+    assert_eq!(typed.citation.len(), 1);
+    assert_eq!(typed.screen.preview.as_ref().unwrap().text, "(Taylor, 2026, p. 23)");
+    // Taken away again before it was added, the page leaves no trace.
+    let back = act(&mut picker, &engine, json!({"intent":"type","query":"taylor"}));
+    assert_eq!(back.screen.preview.as_ref().unwrap().text, "(Taylor, 2026)");
+    act(&mut picker, &engine, json!({"intent":"type","query":"taylor, p. 23"}));
+    let added = act(&mut picker, &engine, json!({"intent":"add"}));
+    assert_eq!(added.screen.preview.as_ref().unwrap().text, "(Taylor, 2026, p. 23)");
+    // A page the person gave stays, and the other one is not shown as if it were cited.
+    let other = act(&mut picker, &engine, json!({"intent":"type","query":"taylor, p. 40"}));
+    assert_eq!(other.screen.preview.as_ref().unwrap().text, "(Taylor, 2026, p. 23)");
+    let said = other.reads_as.unwrap();
+    assert!(
+        said.contains("already in the citation") && !said.contains("40"),
+        "{said}"
+    );
+    let undone = act(&mut picker, &engine, json!({"intent":"undo"}));
+    assert_eq!(undone.citation.len(), 1);
+}
+
+#[test]
 fn repeated_reference_occurrences_keep_their_pages_through_delivery() {
     let (dir, engine) = library(vec![
         json!({"id":"taylor","type":"book","title":"Taylor field notes",
@@ -3267,6 +3295,7 @@ fn a_word_receipt_gives_words_own_reason_and_never_advises_fixed_text() {
     let reasons = [
         Automation,
         NotInFront,
+        NoAnswer,
         NoDocument,
         Changed,
         Selection,

@@ -232,6 +232,25 @@ final class EngineClientTests: XCTestCase {
         }
     }
 
+    func testABusyWordIsAskedAgainAndAnotherWindowIsNot() {
+        var asked = 0
+        let answered = EngineClient.settled(for: .seconds(5)) {
+            asked += 1
+            return asked < 3 ? .silent : .inFront(.init(path: nil, title: "Invented paper"))
+        }
+        guard case .inFront = answered else { return XCTFail("Word answered the third time") }
+        XCTAssertEqual(asked, 3)
+
+        asked = 0
+        guard case .elsewhere = EngineClient.settled(ask: { asked += 1; return .elsewhere }) else {
+            return XCTFail("Another window is in front")
+        }
+        XCTAssertEqual(asked, 1)
+        guard case .silent = EngineClient.settled(for: .zero, ask: { .silent }) else {
+            return XCTFail("A silent Word is never taken as in front")
+        }
+    }
+
     func testWordInsertionRequiresAnExplicitOutcome() {
         let cases: [(String, WordInsertion)] = [
             (#"{"outcome":"written","edited":2}"#, .written(edited: 2, stale: nil)),
@@ -266,9 +285,9 @@ final class EngineClientTests: XCTestCase {
         let app = try XCTUnwrap(saved.appDeliveries.first)
         XCTAssertEqual(app.name, "TextEdit")
         XCTAssertEqual(app.choice, .paste)
-        let changed = try await client.setAppDelivery(app.app, .copyOnly)
+        let changed = try await client.changeSettings(.setAppDelivery(app: app.app, choice: .copyOnly))
         XCTAssertEqual(changed.appDeliveries.first?.choice, .copyOnly)
-        let forgotten = try await client.setAppDelivery(app.app, nil)
+        let forgotten = try await client.changeSettings(.setAppDelivery(app: app.app, choice: nil))
         XCTAssertTrue(forgotten.appDeliveries.isEmpty)
     }
 

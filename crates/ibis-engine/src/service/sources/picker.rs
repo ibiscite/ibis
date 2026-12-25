@@ -269,8 +269,7 @@ impl Cache {
             {
                 return Ok(None);
             }
-            let mut refuse = |_: &mut dyn FnMut() -> Result<(), EngineError>| Err(error(ErrorCode::Cancelled));
-            let read = engine.prepare_zotero(false, Some(&libraries), None, cancel, Some(&mut refuse))?;
+            let read = engine.prepare_zotero(false, Some(&libraries), None, cancel, Retirement::Refuse)?;
             read.outcome?;
             // Nothing new, so nothing to take up. The next check goes on from here.
             let same = read.source.current().iter().map(Arc::as_ptr);
@@ -313,7 +312,7 @@ impl Cache {
                     full = !first;
                     probe_failure = (failure.code != ErrorCode::Cancelled).then_some(failure);
                     engine
-                        .prepare_zotero(true, Some(&libraries), None, cancel, None)
+                        .prepare_zotero(true, Some(&libraries), None, cancel, Retirement::Skip)
                         .and_then(|read| read.outcome.map(|()| Some(read)))
                 } else {
                     Err(failure)

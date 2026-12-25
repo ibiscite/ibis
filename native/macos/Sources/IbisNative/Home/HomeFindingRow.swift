@@ -37,7 +37,7 @@ struct HomeFindingRow: View {
             }
         }
         if let review = store.inlineReview(at: index) {
-            ReviewChangesView(store: store, review: review, words: ReviewChangesWords(words)).id(review.id)
+            ReviewChangesView(store: store, review: review, words: words).id(review.id)
         }
     }
 }
