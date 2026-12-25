@@ -16,8 +16,8 @@ Lines 1 and 2 only move code. Each merges while no other branch touches that fil
 1. **Split the Linux picker** (`native/linux/src/main.rs`) into its window, keys, showing a
    reply, delivering, and the app itself. Proven by the same tests and one try on Ubuntu.
 2. **Split the picker's connection** (`crates/ibis-engine/src/picker/connection.rs`) into
-   opening, reading the library, checking a finding and delivering a citation. Each part
-   takes its tests from `picker/tests.rs`.
+   opening, reading the library, acting, delivering, and what was cited before. Its tests
+   move along from `picker/tests.rs`.
 3. **Run every core test on Windows for each merge.** First all pass on a Windows
    computer, then in `ci.yml`.
 4. **Write a change to a .bib down before it starts**, attached PDFs included, and let the
