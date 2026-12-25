@@ -2925,7 +2925,6 @@ picker-native-repeat-reference = استشهد بهذا المرجع مجددًا
 picker-reference-already-added = هذا العمل موجود بالفعل في الاستشهاد. اختر «{ picker-native-repeat-reference }» لإضافته مرة أخرى.
 picker-native-paste-reference-bibtex = الصق BibTeX للمراجع المستشهد بها
 picker-native-copy-reference-bibtex = انسخ BibTeX للمراجع المستشهد بها
-}
 picker-suggestion-zotero-selection = { $count ->
     [zero] لم يُحدّد أي مرجع في Zotero
     [one] حُدّد مرجع واحد في Zotero
