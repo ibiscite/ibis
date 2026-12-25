@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """A real Zotero with an empty, throwaway library, for checks: its own folder and port, no window, nothing of the person's.
 
-  python3 scripts/zotero.py COMMAND...   run COMMAND with IBIS_REAL_ZOTERO set to the port, then close Zotero
+  python3 scripts/zotero.py COMMAND...   run COMMAND with IBIS_REAL_ZOTERO set to the port and
+                                         IBIS_REAL_ZOTERO_HOME to its home folder, then close Zotero
 
 Uses the program named in ZOTERO, or on Linux downloads the version below once. When Zotero has a newer one, put it here,
 run `scripts/dev.sh check real --record` and read in the difference what changed for Ibis."""
@@ -50,10 +51,12 @@ def program():
 
 
 def prepare(home, port, **more):
-    """A new profile in `home`, a folder of its own."""
-    profile, data = home / "profile", home / "data"
-    profile.mkdir()
+    """A new profile in `home`, a folder of its own, where Zotero keeps profiles on Linux."""
+    profiles, data = home / ".zotero/zotero", home / "data"
+    profile = profiles / "profile"
+    profile.mkdir(parents=True)
     data.mkdir()
+    (profiles / "profiles.ini").write_text("[Profile0]\nName=invented\nIsRelative=1\nPath=profile\nDefault=1\n")
     settings = {"dataDir": str(data), "useDataDir": True, "firstRun2": False, "firstRunGuidance": False,
                 "httpServer.port": port, "httpServer.localAPI.enabled": True, "automaticScraperUpdates": False,
                 "sync.autoSync": False, "reportTranslationFailure": False,
@@ -76,7 +79,7 @@ def opened(home, port):
     """Zotero on the profile `prepare` made, until it is closed again."""
     environment = {name: value for name, value in os.environ.items() if not name.startswith("IBIS_")} | {"HOME": str(home)}
     with open(home / "zotero.log", "a") as log:
-        process = subprocess.Popen([program(), "-headless", "-no-remote", "-profile", str(home / "profile")], env=environment,
+        process = subprocess.Popen([program(), "-headless", "-no-remote", "-profile", str(home / ".zotero/zotero/profile")], env=environment,
                                    stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
     try:
         until = time.monotonic() + 60
@@ -123,7 +126,7 @@ def main(command):
             pass
         join_group(home)
         with opened(home, port):
-            return subprocess.run(command, env=os.environ | {"IBIS_REAL_ZOTERO": str(port)}).returncode
+            return subprocess.run(command, env=os.environ | {"IBIS_REAL_ZOTERO": str(port), "IBIS_REAL_ZOTERO_HOME": str(home)}).returncode
 
 
 if __name__ == "__main__":

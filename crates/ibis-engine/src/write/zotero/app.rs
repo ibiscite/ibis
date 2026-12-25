@@ -8,7 +8,10 @@ use super::*;
 use crate::service::sources::zotero_fixture::app::{Exchange, recorded};
 use crate::write::{BatchUndo, Destination, NewWork};
 use crate::{Engine, Method};
-use ibis_sources::zotero_source::{LocalZotero, ZoteroSource, discovery::Discovery};
+use ibis_sources::zotero_source::{
+    LocalZotero, ZoteroSource, discovery::Discovery, discovery::DiscoveryRoots, discovery::Platform,
+    discovery::discover,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -446,6 +449,112 @@ fn saved_pdf(root: &str, item: &str) -> String {
     children[0]["key"].as_str().unwrap().to_owned()
 }
 
+/// A write of the check's own, not one of Ibis's.
+fn by_hand(zotero: u16, to: impl Fn(&str) -> ureq::RequestBuilder<ureq::typestate::WithBody>, what: &Value) -> Value {
+    let library = format!("http://127.0.0.1:{zotero}/api/users/0/");
+    let now = agent().get(format!("{library}items?limit=1")).call().unwrap();
+    let mut answer = to(&library)
+        .header(SERVER, header(&now, SERVER).unwrap())
+        .header(VERSION, header(&now, "Last-Modified-Version").unwrap())
+        .header("Zotero-API-Key", "a".repeat(32))
+        .header("Content-Type", "application/json")
+        .send(what.to_string().as_bytes())
+        .unwrap();
+    let text = answer.body_mut().read_to_string().unwrap();
+    assert!(answer.status().is_success(), "{} {text}", answer.status());
+    serde_json::from_str(&text).unwrap_or_default()
+}
+
+/// Every type of reference Zotero has, with all of its fields filled in, is the
+/// same to Ibis from the open Zotero and from its file.
+fn the_same_open_and_closed(zotero: u16) {
+    let ask = |what: String| -> Vec<String> {
+        let list = agent().get(format!("http://127.0.0.1:{zotero}/api/{what}")).call();
+        let list: Vec<Value> = serde_json::from_value(read_json(list.unwrap()).unwrap()).unwrap();
+        let name = |one: &Value| {
+            ["itemType", "field", "creatorType"]
+                .iter()
+                .find_map(|name| one[*name].as_str().map(str::to_owned))
+        };
+        list.iter().filter_map(name).collect()
+    };
+    let shelf = by_hand(
+        zotero,
+        |library| agent().post(format!("{library}collections")),
+        &json!([{"name":"Invented shelf"}]),
+    );
+    let shelf = &shelf["success"]["0"];
+    let mut works = vec![];
+    for kind in ask("itemTypes".into()) {
+        if matches!(&*kind, "annotation" | "attachment" | "note") {
+            continue;
+        }
+        let creators = ask(format!("itemTypeCreatorTypes?itemType={kind}"));
+        for messy in [false, true] {
+            let mut work = json!({"itemType":kind,"collections":[shelf],"tags":[{"tag":"invented"},{"tag":format!("tag of {kind}")}]});
+            for field in ask(format!("itemTypeFields?itemType={kind}")) {
+                work[&field] = match (&*field, messy) {
+                    ("url", _) => "https://example.org/a?b=c&d=%20e".into(),
+                    ("DOI", _) => format!("10.5555/{kind}").into(),
+                    ("ISBN", _) => "978-0-00-000042-2".into(),
+                    ("accessDate", _) => "2026-01-02T03:04:05Z".into(),
+                    ("date", false) => "2024-03-05".into(),
+                    ("date", true) => "Spring 1999?".into(),
+                    ("language", false) => "en-GB".into(),
+                    ("extra", _) => "An invented note\nPMID: 1234567\nOriginal Date: 1950\ntex.ids: other-key\nEditor: Moss || Tariq\nVolume: 77".into(),
+                    ("citationKey", _) => format!("{kind}{messy}").into(),
+                    (_, false) => format!("Invented {field}").into(),
+                    (_, true) => format!("  <i>{field}</i>: “Ünal” & co.\t{{12}}–13 ").into(),
+                };
+            }
+            work["creators"] = creators
+                .iter()
+                .enumerate()
+                .flat_map(|(at, role)| {
+                    [
+                        json!({"creatorType":role,"firstName":format!("Mira {at}"),"lastName":"van der Vale"}),
+                        json!({"creatorType":role,"name":format!("Invented Society {at}")}),
+                    ]
+                })
+                .collect();
+            works.push(work);
+        }
+    }
+    for some in works.chunks(50) {
+        let made = by_hand(zotero, |library| agent().post(format!("{library}items")), &some.into());
+        assert_eq!(made["failed"], json!({}), "{made}");
+    }
+    let home = std::env::var_os("IBIS_REAL_ZOTERO_HOME").unwrap().into();
+    let found = discover(&DiscoveryRoots::new(Platform::Linux, home, None));
+    // Nothing answers on the second port, as when Zotero is closed.
+    let [open, closed] = [(zotero, ZoteroMode::Live), (9, ZoteroMode::Closed)].map(|(port, mode)| {
+        let mut source = ZoteroSource::default();
+        let read = source
+            .refresh_discovered(port, Ok(&found), true, Arc::new(|| false), &mut || Ok(()))
+            .unwrap();
+        assert_eq!(source.mode(), Some(mode));
+        let objects = read[0].snapshot.objects().iter();
+        objects
+            .map(|one| (one.object.id().key.clone(), serde_json::to_value(&one.object).unwrap()))
+            .collect::<BTreeMap<_, _>>()
+    });
+    assert!(open.len() > works.len());
+    let other: Vec<_> = open
+        .keys()
+        .chain(closed.keys())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .filter(|key| open.get(*key) != closed.get(*key))
+        .map(|key| (open.get(key), closed.get(key)))
+        .collect();
+    assert!(
+        other.is_empty(),
+        "{} differ, open first: {:#?}",
+        other.len(),
+        other.first()
+    );
+}
+
 #[test]
 fn ibis_reads_and_writes_what_the_zotero_app_answers() {
     let zotero: Option<u16> = std::env::var("IBIS_REAL_ZOTERO").ok().map(|port| port.parse().unwrap());
@@ -462,20 +571,13 @@ fn ibis_reads_and_writes_what_the_zotero_app_answers() {
         // Zotero reads a new PDF's text on its own, seconds later or not until the next one.
         let Some(zotero) = zotero else { return };
         let text = json!({"content":"Paper tide clock: move the second gear.","indexedPages":1,"totalPages":1});
-        let library = format!("http://127.0.0.1:{zotero}/api/users/0/items");
-        let now = agent().get(format!("{library}?limit=1")).call().unwrap();
-        let put = agent()
-            .put(format!("{library}/{file}/fulltext"))
-            .header(SERVER, header(&now, SERVER).unwrap())
-            .header("Zotero-API-Key", "a".repeat(32))
-            .header("Content-Type", "application/json")
-            .send(text.to_string().as_bytes())
-            .unwrap();
-        assert!(put.status().is_success(), "{}", put.status());
+        by_hand(
+            zotero,
+            |library| agent().put(format!("{library}items/{file}/fulltext")),
+            &text,
+        );
     });
-    if zotero.is_none() {
-        return;
-    }
+    let Some(zotero) = zotero else { return };
     let said = by_writes(&between.said.lock().unwrap());
     if std::env::var_os("IBIS_RECORD").is_some() {
         let rows: Vec<_> = said.values().map(|one| serde_json::to_string(one).unwrap()).collect();
@@ -483,6 +585,7 @@ fn ibis_reads_and_writes_what_the_zotero_app_answers() {
         std::fs::write(place, format!("[\n{}\n]\n", rows.join(",\n"))).unwrap();
         return;
     }
+    the_same_open_and_closed(zotero);
     let known = by_writes(recorded());
     let other: Vec<_> = said
         .iter()
