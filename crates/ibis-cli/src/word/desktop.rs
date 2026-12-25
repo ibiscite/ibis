@@ -178,6 +178,7 @@ mod mac {
     use ibis_sources::adapter::{ChildError, ChildLimits, run_bounded_child};
     use std::path::Path;
     use std::process::Command;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
     const SCRIPT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -460,10 +461,33 @@ on heldText(f, anyTracked)
   return ""
 end heldText"#;
 
+    /// Fields one script reads. Word answers what has arrived once for every
+    /// refresh of the screen, so one script gets one answer at a time, and
+    /// several at once get theirs together.
+    const FIELDS_PER_SCRIPT: usize = 8;
+    const MOST_SCRIPTS: usize = 8;
+    /// How many fields and notes the last document had, and one more; 0 before
+    /// any was read. It only decides how many scripts read the next one.
+    static LAST_SIZE: AtomicUsize = AtomicUsize::new(0);
+
+    // Every `parts`th field, note and piece of the preferences, from the
+    // `part`th on; part 0 reads only what the document is. A part also says the
+    // whole text before and after it: a citation that moved in between could be
+    // missing from every part.
     // Word is not started by a read: a picker paste finds it running.
     const READ: &str = r#"
+on wholeText(d)
+  tell application "Microsoft Word"
+    set shown to content of text object of d
+    if (count of footnotes of d) > 0 then set shown to shown & (ASCII character 31) & (content of (get story range d story type footnotes story))
+    if (count of endnotes of d) > 0 then set shown to shown & (ASCII character 31) & (content of (get story range d story type endnotes story))
+  end tell
+  return shown
+end wholeText
 on run argv
-  set {expectedPath, expectedTitle} to argv
+  set {expectedPath, expectedTitle, part, parts} to argv
+  set part to part as integer
+  set parts to parts as integer
   set unitSep to (ASCII character 31) & "ibis" & (ASCII character 31)
   set recordSep to (ASCII character 30) & "ibis" & (ASCII character 30)
   set out to ""
@@ -473,18 +497,20 @@ on run argv
     set d to active document
     my checkBoundDocument(d, expectedPath)
     if expectedTitle is not "" and name of active window is not expectedTitle then error number -128
-    set out to out & "D" & unitSep & (name of d) & unitSep & (id of active window) & unitSep & ((count of footnotes of d) + (count of endnotes of d)) & unitSep & (track revisions of d) & recordSep
+    set out to out & "D" & unitSep & (name of d) & unitSep & (id of active window) & unitSep & ((count of footnotes of d) + (count of endnotes of d)) & unitSep & (track revisions of d) & unitSep & (count of fields of d) & recordSep
+    if part is 0 then return out
+    if parts > 1 then set out to out & "T" & unitSep & my wholeText(d) & recordSep
     set anyTracked to false
     try
       set anyTracked to (count of revisions of d) > 0
     end try
-    repeat with i from 1 to (count of fields of d)
+    repeat with i from part to (count of fields of d) by parts
       set c to content of field code of field i of d
       if c contains "ZOTERO_" and not (anyTracked and my isDeleted(field i of d)) then
         set out to out & "F" & unitSep & "b" & i & unitSep & (start of content of field code of field i of d) & unitSep & "0" & unitSep & c & unitSep & (my shownText(content of result range of field i of d)) & unitSep & (my heldText(field i of d, anyTracked)) & recordSep
       end if
     end repeat
-    repeat with j from 1 to (count of footnotes of d)
+    repeat with j from part to (count of footnotes of d) by parts
       set pos to start of content of note reference of footnote j of d
       repeat with i from 1 to (count of fields of text object of footnote j of d)
         set c to content of field code of field i of text object of footnote j of d
@@ -493,7 +519,7 @@ on run argv
         end if
       end repeat
     end repeat
-    repeat with j from 1 to (count of endnotes of d)
+    repeat with j from part to (count of endnotes of d) by parts
       set pos to start of content of note reference of endnote j of d
       repeat with i from 1 to (count of fields of text object of endnote j of d)
         set c to content of field code of field i of text object of endnote j of d
@@ -502,10 +528,11 @@ on run argv
         end if
       end repeat
     end repeat
-    repeat with i from 1 to (count of custom document properties of d)
+    repeat with i from part to (count of custom document properties of d) by parts
       set p to custom document property i of d
       if name of p starts with "ZOTERO_PREF_" then set out to out & "P" & unitSep & (name of p) & unitSep & (value of p) & recordSep
     end repeat
+    if parts > 1 then set out to out & "T" & unitSep & my wholeText(d) & recordSep
   end tell
   return out
 end run"#;
@@ -1033,6 +1060,68 @@ end writeField{index}"#
 on applyFields(d, argv)
   set changed to {}"#;
 
+    impl Word {
+        /// The document's records, asked for by several scripts at once.
+        fn read_parts(&self) -> Result<Vec<String>, Problem> {
+            let source = format!("{PLAIN}{BOUND_DOCUMENT}{TRACKED_AS}{READ}");
+            let (path, title) = (&self.expected_path, &self.expected_title);
+            let read = |part: usize, parts: usize| {
+                osascript(
+                    &source,
+                    &[path, title, &part.to_string(), &parts.to_string()],
+                    ScriptKind::Read,
+                )
+            };
+            let mut size = LAST_SIZE.load(Ordering::Relaxed);
+            if size == 0 {
+                // Alone, so macOS asks only once whether Ibis may control Word.
+                size = document_size(&read(0, 1)?).ok_or(Problem::NoDocument)?;
+            }
+            let parts = size.div_ceil(FIELDS_PER_SCRIPT).clamp(1, MOST_SCRIPTS);
+            let mut replies = std::thread::scope(|scope| {
+                let scripts = (1..=parts)
+                    .map(|part| std::thread::Builder::new().spawn_scoped(scope, move || read(part, parts)))
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|_| Problem::Engine)?;
+                scripts
+                    .into_iter()
+                    .map(|script| script.join().unwrap_or(Err(Problem::Engine)))
+                    .collect::<Result<Vec<_>, _>>()
+            })?;
+            if !same_document(&replies) {
+                // Someone is writing: one script reads it in order.
+                replies = vec![read(1, 1)?];
+            }
+            LAST_SIZE.store(document_size(&replies[0]).unwrap_or(0), Ordering::Relaxed);
+            Ok(replies)
+        }
+    }
+
+    /// The fields and notes a reply counted in the whole document, and one more.
+    fn document_size(reply: &str) -> Option<usize> {
+        let mut facts = reply.split(moves::RECORD).next()?.split(moves::UNIT).skip(3);
+        let notes: usize = facts.next()?.parse().ok()?;
+        let fields: usize = facts.nth(1)?.parse().ok()?;
+        Some(notes + fields + 1)
+    }
+
+    /// Whether every script saw the same document with the same text, from its
+    /// first question to its last.
+    /// Only field codes that another program changes and puts back while Ibis
+    /// reads, both times it compares, stay unseen; reading in order misses such
+    /// changes too.
+    fn same_document(replies: &[String]) -> bool {
+        let same = |kind: &str| {
+            let prefix = format!("{kind}{}", moves::UNIT);
+            let mut seen = (replies.iter())
+                .flat_map(|reply| reply.split(moves::RECORD))
+                .filter(|record| record.starts_with(&prefix));
+            let first = seen.next();
+            seen.all(|record| Some(record) == first)
+        };
+        same("D") && same("T")
+    }
+
     impl Document for Word {
         fn read(&mut self) -> Result<Snapshot, Problem> {
             let mut name = String::new();
@@ -1040,12 +1129,8 @@ on applyFields(d, argv)
             let mut tracked = false;
             let mut pieces = Vec::new();
             let mut fields = Vec::new();
-            let reply = osascript(
-                &format!("{PLAIN}{BOUND_DOCUMENT}{TRACKED_AS}{READ}"),
-                &[&self.expected_path, &self.expected_title],
-                ScriptKind::Read,
-            )?;
-            for record in reply.split(moves::RECORD) {
+            let replies = self.read_parts()?;
+            for record in replies.iter().flat_map(|reply| reply.split(moves::RECORD)) {
                 let mut parts = record.split(moves::UNIT);
                 match parts.next() {
                     Some("D") => {
@@ -1344,6 +1429,23 @@ end run"#,
         );
         assert_eq!(caret(&[bibliography(false), new]), "");
         assert_eq!(caret(&[bibliography(true)]), "");
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn parts_of_a_reading_belong_together_only_when_nothing_moved() {
+        let reply = |fields: &str, before: &str, after: &str| {
+            let facts = ["D", "Paper.docx", "7", "2", "false", fields].join(moves::UNIT);
+            let text = |shown: &str| ["T", shown].join(moves::UNIT);
+            [facts, text(before), text(after), String::new()].join(moves::RECORD)
+        };
+        assert_eq!(document_size(&reply("11", "a", "a")), Some(14));
+        assert_eq!(document_size(""), None);
+        assert!(same_document(&[reply("11", "a", "a"), reply("11", "a", "a")]));
+        assert!(!same_document(&[reply("11", "a", "a"), reply("12", "a", "a")]));
+        // A paragraph moved during one part, or between two.
+        assert!(!same_document(&[reply("11", "ab", "ab"), reply("11", "ab", "ba")]));
+        assert!(!same_document(&[reply("11", "ab", "ab"), reply("11", "ba", "ba")]));
     }
 
     #[cfg(test)]
