@@ -1,11 +1,7 @@
 // The app, private copies and zotero.org share one integration. The engine
 // owns selection, deadlines, web credentials and acceptance of publications.
 use super::*;
-use crate::{
-    LibraryInfo, ZoteroGroup,
-    health::bounded,
-    service::sources::info,
-};
+use crate::{LibraryInfo, ZoteroGroup, health::bounded, service::sources::info};
 use ibis_core::contract::{EngineError, ErrorCode, ErrorDetail, diagnostics::ZoteroRead, settings::ZoteroPresence};
 use ibis_core::zotero::WebLibrary;
 use ibis_sources::zotero_local::api::{self, Presence, TransportError};
@@ -142,10 +138,7 @@ pub(crate) fn zotero_error(failure: ZoteroError) -> EngineError {
     }
 }
 
-pub fn find_zotero(
-    include_closed: bool,
-    cancel: &Cancellation,
-) -> Result<ZoteroPresence, EngineError> {
+pub fn find_zotero(include_closed: bool, cancel: &Cancellation) -> Result<ZoteroPresence, EngineError> {
     let result = bounded(cancel, move |token| {
         let presence = api::presence(&mut zotero_source::LocalZotero::default());
         token.check()?;
