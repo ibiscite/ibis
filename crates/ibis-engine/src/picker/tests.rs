@@ -5204,11 +5204,11 @@ fn down_cannot_run_a_command_that_was_not_on_screen() {
     let shown = typed(&mut picker, &engine, ">zzzzzz");
     assert!(shown.highlight.is_none());
     // A command typed out runs at once, however fast Return follows.
-    typed(&mut picker, &engine, ">choose library");
+    typed(&mut picker, &engine, ">reload");
     let enter = |revision: u64| json!({"intent":"enter","shown":revision,"run_action":true});
     assert!(act(&mut picker, &engine, enter(shown.revision)).effect.is_some());
     let shown = typed(&mut picker, &engine, ">zzzzzz");
-    typed(&mut picker, &engine, ">choose library");
+    typed(&mut picker, &engine, ">reload");
     act(
         &mut picker,
         &engine,
