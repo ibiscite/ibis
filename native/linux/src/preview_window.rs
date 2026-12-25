@@ -76,6 +76,14 @@ fn page_marks(
 
 const PAGE_GAP: f64 = 44.0;
 
+/// The lines before a passage stay in view, an inch of them in thousandths of a point.
+fn with_lines_before(place: PreviewPlace) -> PreviewPlace {
+    PreviewPlace {
+        y: place.y.saturating_sub(72_000).max(0),
+        ..place
+    }
+}
+
 fn page_width(viewport: i32, manual: Option<i32>) -> i32 {
     manual.unwrap_or_else(|| (viewport - 36).max(300))
 }
@@ -302,8 +310,7 @@ pub fn peek(
         let page = opened.anchor.place.page;
         let anchor = opened.anchor;
         for said in [&anchor.quote, &opened.passage].into_iter().flatten() {
-            let label = gtk::Label::new(Some(said));
-            label.set_wrap(true);
+            let label = gtk::Label::builder().label(said).wrap(true).xalign(0.0).build();
             view.append(&label);
         }
         let marks = anchor.hit.as_ref().map(|hit| hit.rects.clone()).unwrap_or_default();
@@ -960,7 +967,7 @@ impl Reader {
                     || reader.open.get(),
                 )
                 .await;
-            let opened = match result {
+            let mut opened = match result {
                 Ok(Reply::Open { value }) => *value,
                 other => {
                     if reader.open.get() {
@@ -983,6 +990,9 @@ impl Reader {
             if !reader.open.get() {
                 reader.client.close(opened.doc).await;
                 return;
+            }
+            if opened.anchor.hit.is_some() {
+                opened.anchor.place = with_lines_before(opened.anchor.place);
             }
             if let Some(existing) = find_reader(|existing| {
                 !Rc::ptr_eq(existing, &reader) && existing.identity.borrow().as_ref() == Some(&opened.identity)
@@ -1012,7 +1022,7 @@ impl Reader {
                     reader.open.set(false);
                     candidate.destroy();
                     window.present();
-                    if location.anchor.is_some() || location.printed.is_some() {
+                    if location.anchor.is_some() || location.printed.is_some() || opened.anchor.hit.is_some() {
                         if let Some(found) = opened.choose {
                             existing.choose_page(found);
                         } else {
@@ -2083,15 +2093,13 @@ impl Reader {
     }
 
     fn jump_match(self: &Rc<Self>, index: usize) {
-        let Some(mut place) = self.hits.borrow().get(index).map(|hit| hit.place) else {
+        let Some(place) = self.hits.borrow().get(index).map(|hit| hit.place) else {
             return;
         };
-        // The lines before it stay in view, an inch of them.
-        place.y = place.y.saturating_sub(72).max(0);
         self.current_hit.set(Some(index));
         self.draw_marks();
         self.match_count();
-        self.navigate(place, true);
+        self.navigate(with_lines_before(place), true);
     }
 
     fn step_match(self: &Rc<Self>, step: i32) {
