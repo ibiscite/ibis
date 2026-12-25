@@ -15,7 +15,7 @@ final class PickerFormatMode: ObservableObject {
 
     @Published private(set) var selection: String?
     @Published private var loaded: (Read, PickerFormatMenu)?
-    @Published private var rendered: (Preview, PickerFormatPreviewResult)?
+    @Published private var rendered: (Preview, PickerFormatPreviewResult?)?
     private weak var store: PickerStore?
 
     init(store: PickerStore) { self.store = store }
@@ -33,6 +33,7 @@ final class PickerFormatMode: ObservableObject {
         guard let id = selected?.id, let revision = read?.revision else { return nil }
         return Preview(id: id, revision: revision)
     }
+    var previewPending: Bool { menu == nil || (choice != nil && rendered?.0 != choice) }
     var preview: PickerFormatPreviewResult? { rendered.flatMap { $0.0 == choice ? $0.1 : nil } }
     var canUse: Bool { selected != nil && store?.isChangingFormat == false }
     var canRemember: Bool { canUse && selected?.canRemember == true && menu?.rememberLabel != nil }
@@ -49,8 +50,8 @@ final class PickerFormatMode: ObservableObject {
     }
 
     func render(_ request: Preview) async {
-        guard let reply = try? await store?.previewFormat(PickerFormatPreviewRequest(id: request.id, revision: request.revision)),
-              !Task.isCancelled, choice == request else { return }
+        let reply = try? await store?.previewFormat(PickerFormatPreviewRequest(id: request.id, revision: request.revision))
+        guard !Task.isCancelled, choice == request else { return }
         rendered = (request, reply)
     }
 
@@ -176,6 +177,8 @@ struct PickerFormatChooser: View {
             FormatExplanationView(explanation: explanation, title: store.title(.whyFormat),
                                   useOnce: { store.closeFormatMenu(); store.useFormatOnce($0) },
                                   makeDefault: { store.closeFormatMenu(); store.changeFormat($0) })
+        } else if mode.previewPending {
+            ProgressView().controlSize(scale.chipControlSize)
         } else if let result = mode.preview, let citation = result.citation, let sample = result.sample {
             VStack(alignment: .leading, spacing: scale.spacing) {
                 if let name = mode.selectedName {

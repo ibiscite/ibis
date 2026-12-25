@@ -371,9 +371,9 @@ fn picker_formats(language: Language) -> Vec<PickerFormat> {
         if entry.exports_records {
             (2, "picker-share-formats")
         } else if matches!(entry.output, OutputSpec::Csl { .. }) {
-            (1, "picker-formatted-styles")
+            (0, "picker-formatted-styles")
         } else {
-            (0, "picker-key-formats")
+            (1, "picker-key-formats")
         }
     };
     formats.sort_by_key(|entry| group(entry).0);

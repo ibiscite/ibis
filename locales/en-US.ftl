@@ -2224,7 +2224,7 @@ palette-search-formats = Search formats
 palette-no-formats = No matching formats
 picker-format-pin = Pin Format
 picker-format-unpin = Unpin Format
-picker-format-remember-app = Remember for this app
+picker-format-remember-app = Make Default for This App
 picker-format-menu-remembered = Remembered for this app: { $format }
 picker-format-options = Format Options
 picker-format-back-to-references = Back to References
@@ -3194,7 +3194,6 @@ picker-peek-unavailable = The preview couldn’t be prepared.
 picker-native-paste-short = Paste
 picker-native-linux-paste-destination = the previous app
 
-picker-native-remember-format = Remember for { $app }
 picker-native-format-project = Project: { $name }
 picker-native-use-usual = Use { $format } again
 picker-native-forget-format = Forget format for { $app }

@@ -1633,7 +1633,7 @@ palette-search-formats = 形式を検索
 palette-no-formats = 該当する形式はありません。
 picker-format-pin = 形式をピンで固定
 picker-format-unpin = 形式の固定を解除
-picker-format-remember-app = このアプリ用に記憶
+picker-format-remember-app = このアプリのデフォルトに設定
 picker-format-menu-remembered = このアプリ用に記憶した形式：{ $format }
 picker-format-options = 形式のオプション
 picker-format-back-to-references = 参考文献に戻る
@@ -2076,7 +2076,6 @@ picker-peek-unavailable = プレビューを準備できませんでした。
 picker-native-paste-short = ペースト
 picker-native-linux-paste-destination = 元のアプリ
 
-picker-native-remember-format = { $app } 用に記憶
 picker-native-format-project = プロジェクト：{ $name }
 picker-native-use-usual = { $format } に戻す
 picker-native-forget-format = { $app }用に記憶した形式を解除
