@@ -1474,7 +1474,14 @@ fn the_list_shows_what_an_ai_app_added_until_the_person_looked_at_it() {
         .engine
         .add_from_ai(&settings, Some("codex"), "Invented", request, &stop)
         .unwrap();
-    if page.all().lists.last().unwrap().count == 0 {
+    assert_eq!(page.all().lists.last().unwrap().count, 1);
+    if !page.text().contains("Invented Harbour") {
+        let pending = page.read(HomeLibraryQuery {
+            list: Some(HomeLibraryListId::AddedByAi {}),
+            ..Default::default()
+        });
+        assert!(pending.rows.is_empty());
+        assert_eq!(pending.matches, "One reference from an AI app waits for your answer");
         page.work
             .engine
             .review_ai_addition(

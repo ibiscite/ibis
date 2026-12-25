@@ -171,6 +171,9 @@ macro_rules! picker_commands {
         shown: |c| c.in_word }
 
     @buttons
+    ReviewAiAdditions => { "home-added-by-ai", symbol("books.vertical", "\u{E8F1}", "accessories-dictionary-symbolic"), "", 0,
+        |_| false, NoNotice,
+        palette: false, shown: |c| c.input.notice.is_some_and(|notice| notice.command == Some(PickerActionId::ReviewAiAdditions)) }
     AllowPaste => { PickerFix::AllowPaste.label_id(), symbol("checkmark.shield", "\u{EA18}", "security-high-symbolic"), "", 19,
         |_| false, NoNotice,
         shown: |c| !c.input.palette || cfg!(target_os = "macos") }

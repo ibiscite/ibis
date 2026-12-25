@@ -325,6 +325,9 @@ public sealed partial class PickerWindow
             case PickerActionId.OpenIbisWindow:
                 OpenIbisWindow();
                 break;
+            case PickerActionId.ReviewAiAdditions:
+                OpenIbisWindow()?.ReviewAiAdditions();
+                break;
             case PickerActionId.CitedSinceOpening:
                 OpenIbisWindow(new HomeLibraryListIdCitedSinceOpening());
                 break;

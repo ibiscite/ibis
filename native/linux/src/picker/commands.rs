@@ -380,6 +380,9 @@ impl Picker {
                     self.answer_notice();
                 }
             }
+            ReviewAiAdditions => {
+                let _ = self.search.activate_action("app.review-ai-additions", None);
+            }
             CitedSinceOpening => {
                 let _ = self.search.activate_action("app.cited-since-opening", None);
             }

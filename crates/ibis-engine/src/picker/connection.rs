@@ -1006,7 +1006,10 @@ impl<'a> Connection<'a> {
         };
         let store = crate::write::Proposals::beside(&self.settings);
         files.bind([store.dir().to_owned()], true);
-        if let Ok(state) = crate::write::review_state(&self.settings, self.language, 0) {
+        // Keep journal reads off the citation path.
+        self.session.awaiting_confirmation = 0;
+        if let Ok((state, waiting)) = crate::write::state_with_pending(&self.settings, self.language, 0) {
+            self.session.awaiting_confirmation = waiting;
             changes.view(Event::AiAdditions { state: Arc::new(state) });
         }
     }
