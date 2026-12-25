@@ -1619,6 +1619,34 @@ mod tests {
         }
     }
 
+    /// The citation left unfinished in the last run must not keep this one on
+    /// the copy, which cannot search attachments.
+    #[test]
+    fn a_library_kept_from_the_last_run_is_read_whole_beside_a_citation() {
+        let home = crate::test_support::scratch().unwrap();
+        let engine = invented_home(home.path(), 0, &["library"])().unwrap();
+        let cancel = Cancellation::default();
+        let kept = engine
+            .resources
+            .zotero
+            .recover_lock()
+            .choosing(&[Library::User])
+            .unwrap();
+        engine
+            .read_zotero(false, Some(&[Library::User]), None, &cancel)
+            .unwrap();
+        // Its references are known, and nothing was read in this run.
+        *engine.resources.zotero.recover_lock() = kept;
+        let cache = picker::Cache::default();
+        let check = cache.check(&engine, &cancel, false, true).unwrap();
+        assert!(check.healthy && !check.full);
+        engine.accept_zotero_reload(check.read.unwrap()).unwrap();
+        assert_eq!(
+            engine.resources.zotero.recover_lock().mode(),
+            Some(ibis_sources::zotero_source::ZoteroMode::Closed)
+        );
+    }
+
     #[test]
     fn a_warm_file_check_advances_its_successful_read_time_without_reparsing() {
         let dir = crate::test_support::scratch().unwrap();
