@@ -4222,6 +4222,7 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentPreview), "preview")]
 [JsonDerivedType(typeof(PickerIntentEnter), "enter")]
 [JsonDerivedType(typeof(PickerIntentAdd), "add")]
+[JsonDerivedType(typeof(PickerIntentBackspace), "backspace")]
 [JsonDerivedType(typeof(PickerIntentOpenReference), "open-reference")]
 [JsonDerivedType(typeof(PickerIntentReopenLast), "reopen-last")]
 [JsonDerivedType(typeof(PickerIntentRowAction), "row-action")]
@@ -4294,7 +4295,11 @@ public sealed partial record PickerIntentEnter(
     [property: JsonPropertyName("seen")] ItemRef? Seen = null,
     [property: JsonPropertyName("shown")] ulong? Shown = null,
     [property: JsonPropertyName("variant")] DeliveryVariant? Variant = null) : PickerIntent;
-public sealed partial record PickerIntentAdd : PickerIntent;
+public sealed partial record PickerIntentAdd(
+    [property: JsonPropertyName("details")] ItemRef? Details = null,
+    [property: JsonPropertyName("shown")] ulong? Shown = null) : PickerIntent;
+public sealed partial record PickerIntentBackspace(
+    [property: JsonPropertyName("shown"), JsonRequired] ulong Shown) : PickerIntent;
 public sealed partial record PickerIntentOpenReference(
     [property: JsonPropertyName("item")] ItemRef? Item = null) : PickerIntent;
 public sealed partial record PickerIntentReopenLast : PickerIntent;

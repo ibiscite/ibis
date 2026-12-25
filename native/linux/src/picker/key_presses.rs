@@ -44,36 +44,14 @@ impl Picker {
     /// search can establish pending references before Add runs, and typing before the reply
     /// replaces the query it adds.
     pub(super) fn add_found(self: &Rc<Self>) {
-        let open = self.details_item.borrow().clone();
-        let kept = open.is_some_and(|item| {
-            self.entries
-                .borrow()
-                .iter()
-                .any(|entry| entry.added && entry.row.id == item)
-        });
+        let details = self.details_item.borrow().clone();
         self.close_details();
         self.search.grab_focus_without_selecting();
-        if kept {
-            return;
-        }
         self.select_search();
-        self.enqueue(Input::Edit(PickerIntent::Add));
-    }
-
-    /// Takes the last reference out of the citation, as Backspace does in an empty search.
-    pub(super) fn remove_last(self: &Rc<Self>) -> bool {
-        let last = self
-            .entries
-            .borrow()
-            .iter()
-            .rfind(|entry| entry.added)
-            .map(|entry| PickerIntent::Remove {
-                item: entry.row.id.clone(),
-                occurrence: entry.edit_target.occurrence,
-            });
-        let Some(remove) = last else { return false };
-        self.enqueue(Input::Edit(remove));
-        true
+        self.enqueue(Input::Edit(PickerIntent::Add {
+            shown: Some(self.revision.get()),
+            details,
+        }));
     }
 
     /// The Enter keys inside the citation's details: Enter cites, Shift+Enter keeps the change and

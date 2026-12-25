@@ -1396,9 +1396,9 @@ final class PickerStore: ObservableObject {
         send(.highlight(item: item))
     }
 
-    func add() {
+    func add(details: ItemRef? = nil) {
         guard !isSearchingScreen, editing == nil, !inPalette else { return }
-        send(.add)
+        send(.add(details: details, shown: state?.revision))
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
         // Until the engine clears the field, typing starts the next search.
         selectSearch()
@@ -1406,10 +1406,10 @@ final class PickerStore: ObservableObject {
 
     /// Keeps what was found, or what the open details say, and goes on searching.
     func addAndSearch() {
-        let kept = editingTarget.flatMap(entry)?.added == true
+        let details = editing
         closeEditing(refocus: false)
         closeCitationDetails()
-        if kept { focusSearch(caretAtEnd: true) } else { add() }
+        add(details: details)
     }
 
     private func selectSearch() {
@@ -1514,8 +1514,9 @@ final class PickerStore: ObservableObject {
 
     /// Delete in an empty search removes the last added reference. Undo returns it.
     func deleteInEmptyField() -> Bool {
-        guard query.isEmpty, let last = added.last else { return false }
-        remove(last.target)
+        guard query.isEmpty, !added.isEmpty, let state else { return false }
+        send(.backspace(shown: state.revision))
+        focusSearch()
         return true
     }
 

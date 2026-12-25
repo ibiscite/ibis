@@ -412,7 +412,9 @@ impl Picker {
                     }
                     continue;
                 }
-                Input::Edit(PickerIntent::Add) if self.practice.get() => Turn::Practice(PickerPracticeRequest::Add),
+                Input::Edit(PickerIntent::Add { .. }) if self.practice.get() => {
+                    Turn::Practice(PickerPracticeRequest::Add)
+                }
                 Input::Edit(PickerIntent::Type { query }) if self.practice.get() => {
                     Turn::Practice(PickerPracticeRequest::Type { query })
                 }
@@ -463,8 +465,14 @@ impl Picker {
                 }
                 Input::Press(..) if self.composing.get() => continue,
                 // Later typing retires the delivery but keeps the row choice.
-                Input::Press(_, intent @ PickerIntent::Enter { clicked: Some(_), run_action: false, .. })
-                    if !self.practice.get() => Turn::Edit(intent),
+                Input::Press(
+                    _,
+                    intent @ PickerIntent::Enter {
+                        clicked: Some(_),
+                        run_action: false,
+                        ..
+                    },
+                ) if !self.practice.get() => Turn::Edit(intent),
                 Input::Press(press, _) if press != self.input_revision.get() => continue,
                 Input::Press(..) if self.practice.get() => {
                     if !self.practice_can_complete.get() {

@@ -4218,7 +4218,8 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case move(shown: UInt64?, step: Int64)
     case preview
     case enter(clicked: ItemRef?, copy: Bool?, page: PickerEnterPage?, press: UInt64?, runAction: Bool, seen: ItemRef?, shown: UInt64?, variant: DeliveryVariant?)
-    case add
+    case add(details: ItemRef?, shown: UInt64?)
+    case backspace(shown: UInt64)
     case openReference(item: ItemRef?)
     case reopenLast
     case rowAction(action: PickerRowAction, item: ItemRef)
@@ -4276,9 +4277,9 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case runAction = "run_action"
         case seen = "seen"
         case variant = "variant"
+        case details = "details"
         case action = "action"
         case occurrence = "occurrence"
-        case details = "details"
         case keepSearch = "keep_search"
         case on = "on"
         case id = "id"
@@ -4317,7 +4318,8 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "move": self = .move(shown: try container.decodeIfPresent(UInt64.self, forKey: .shown), step: try container.decode(Int64.self, forKey: .step))
         case "preview": self = .preview
         case "enter": self = .enter(clicked: try container.decodeIfPresent(ItemRef.self, forKey: .clicked), copy: try container.decodeIfPresent(Bool.self, forKey: .copy), page: try container.decodeIfPresent(PickerEnterPage.self, forKey: .page), press: try container.decodeIfPresent(UInt64.self, forKey: .press), runAction: try container.decode(Bool.self, forKey: .runAction), seen: try container.decodeIfPresent(ItemRef.self, forKey: .seen), shown: try container.decodeIfPresent(UInt64.self, forKey: .shown), variant: try container.decodeIfPresent(DeliveryVariant.self, forKey: .variant))
-        case "add": self = .add
+        case "add": self = .add(details: try container.decodeIfPresent(ItemRef.self, forKey: .details), shown: try container.decodeIfPresent(UInt64.self, forKey: .shown))
+        case "backspace": self = .backspace(shown: try container.decode(UInt64.self, forKey: .shown))
         case "open-reference": self = .openReference(item: try container.decodeIfPresent(ItemRef.self, forKey: .item))
         case "reopen-last": self = .reopenLast
         case "row-action": self = .rowAction(action: try container.decode(PickerRowAction.self, forKey: .action), item: try container.decode(ItemRef.self, forKey: .item))
@@ -4410,8 +4412,13 @@ enum PickerIntent: Codable, Hashable, Sendable {
             try container.encodeIfPresent(seen, forKey: .seen)
             try container.encodeIfPresent(shown, forKey: .shown)
             try container.encodeIfPresent(variant, forKey: .variant)
-        case .add:
+        case let .add(details, shown):
             try container.encode("add", forKey: .intent)
+            try container.encodeIfPresent(details, forKey: .details)
+            try container.encodeIfPresent(shown, forKey: .shown)
+        case let .backspace(shown):
+            try container.encode("backspace", forKey: .intent)
+            try container.encode(shown, forKey: .shown)
         case let .openReference(item):
             try container.encode("open-reference", forKey: .intent)
             try container.encodeIfPresent(item, forKey: .item)

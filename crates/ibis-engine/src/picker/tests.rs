@@ -3768,8 +3768,9 @@ fn add_behind_a_search_stages_only_the_new_match() {
         let old = act(&mut picker, &engine, json!({"intent":"type","query":query}));
         assert_eq!(crate::keys::written(old.screen.add_key.as_slice()), ["Shift+Return"]);
     }
+    let shown = picker.state(&engine).revision;
     act(&mut picker, &engine, json!({"intent":"type","query":"fen"}));
-    let added = act(&mut picker, &engine, json!({"intent":"add"}));
+    let added = act(&mut picker, &engine, json!({"intent":"add","shown":shown}));
     assert_eq!(added.citation.len(), 1);
     assert!(added.citation[0].added);
     assert_eq!(added.citation[0].row.id, ids(&engine).1);
@@ -5347,7 +5348,15 @@ fn a_search_before_the_words_in_pdfs_runs_again_with_them() {
             .act(&engine, PickerIntent::Type { query: query.into() })
             .unwrap();
         if used {
-            session.act(&engine, PickerIntent::Add).unwrap();
+            session
+                .act(
+                    &engine,
+                    PickerIntent::Add {
+                        shown: None,
+                        details: None,
+                    },
+                )
+                .unwrap();
         }
         // A quick reader can have the words before the search; then nothing is late.
         let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
@@ -5695,19 +5704,79 @@ fn shown_order_page() {
 #[test]
 fn shown_order_backspace() {
     let (_dir, e, mut p) = ordered_books();
-    let target = p.state(&e).citation.last().unwrap().edit_target.clone();
+    let shown = p.state(&e).revision;
     assert_eq!(
-        shown_titles(&act(
-            &mut p,
-            &e,
-            json!({"intent":"remove","item":target.item,"occurrence":target.occurrence})
-        )),
+        shown_titles(&act(&mut p, &e, json!({"intent":"backspace","shown":shown}))),
         ["Bridges"]
     );
     assert_eq!(
         shown_titles(&act(&mut p, &e, json!({"intent":"undo"}))),
         ["Bridges", "Lanterns"]
     );
+}
+
+#[test]
+fn shown_order_backspace_twice_spares_a_later_addition() {
+    let (_dir, e, mut p) = ordered_books();
+    let screen = act(&mut p, &e, json!({"intent":"use-format","id":"ieee"}));
+    let back = json!({"intent":"backspace","shown":screen.revision});
+    act(&mut p, &e, json!({"intent":"type","query":"rivers"}));
+    act(&mut p, &e, json!({"intent":"add"}));
+    assert_eq!(shown_titles(&act(&mut p, &e, back.clone())), ["Lanterns", "Rivers"]);
+    assert_eq!(shown_titles(&act(&mut p, &e, back)), ["Rivers"]);
+}
+
+#[test]
+fn shown_order_backspace_spares_the_first_occurrence() {
+    let (_dir, e, mut p) = ordered_books();
+    let first = p.state(&e).citation[1].edit_target.occurrence;
+    let twice = act(&mut p, &e, json!({"intent":"repeat","occurrence":first}));
+    assert_eq!(shown_titles(&twice), ["Bridges", "Lanterns", "Lanterns"]);
+    let back = json!({"intent":"backspace","shown":twice.revision});
+    let once = act(&mut p, &e, back);
+    assert_eq!(shown_titles(&once), ["Bridges", "Lanterns"]);
+    assert_eq!(once.citation[1].edit_target.occurrence, first);
+    let target = &once.citation[1].edit_target;
+    act(
+        &mut p,
+        &e,
+        json!({"intent":"remove","item":target.item,"occurrence":first}),
+    );
+    let stale = act(&mut p, &e, json!({"intent":"backspace","shown":once.revision}));
+    assert_eq!(shown_titles(&stale), ["Bridges"]);
+}
+
+fn add_from_details(screen: &PickerState, index: usize) -> serde_json::Value {
+    json!({"intent":"add","shown":screen.revision,"details":screen.citation[index].row.id})
+}
+
+#[test]
+fn add_from_details_of_a_kept_reference_leaves_the_search_alone() {
+    let (_dir, e, mut p) = ordered_books();
+    let screen = act(&mut p, &e, json!({"intent":"type","query":"rivers"}));
+    let next = act(&mut p, &e, add_from_details(&screen, 1));
+    assert_eq!(next.query, "rivers");
+    assert!(!next.query_set && !next.citation[0].added);
+}
+
+#[test]
+fn add_from_details_keeps_the_proposal() {
+    let (_dir, e, mut p) = ordered_books();
+    let screen = act(&mut p, &e, json!({"intent":"type","query":"rivers"}));
+    let next = act(&mut p, &e, add_from_details(&screen, 0));
+    assert!(next.query_set && next.query.is_empty());
+    assert!(next.citation[0].added);
+}
+
+#[test]
+fn add_from_details_skips_a_replacement_proposal() {
+    let (_dir, e, mut p) = ordered_books();
+    let screen = act(&mut p, &e, json!({"intent":"type","query":"rivers"}));
+    act(&mut p, &e, json!({"intent":"start-over"}));
+    act(&mut p, &e, json!({"intent":"type","query":"bridges"}));
+    let next = act(&mut p, &e, add_from_details(&screen, 0));
+    assert_eq!(next.query, "bridges");
+    assert!(!next.citation[0].added);
 }
 
 #[test]
@@ -5786,7 +5855,15 @@ fn only_the_reply_that_sets_the_search_replaces_it() {
         json!({"intent":"enter","shown":shown.revision,"run_action":true}),
     );
     let page = typed(&mut picker, &engine, "lanterns, p. 23");
-    let add = picker.act(&engine, PickerIntent::Add).unwrap();
+    let add = picker
+        .act(
+            &engine,
+            PickerIntent::Add {
+                shown: None,
+                details: None,
+            },
+        )
+        .unwrap();
     assert_eq!(add.citation[0].details.locator.as_ref().unwrap().value, "23");
     let undo = picker.act(&engine, PickerIntent::Undo).unwrap();
     let offer = act(
