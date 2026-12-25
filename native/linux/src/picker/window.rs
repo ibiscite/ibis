@@ -510,6 +510,7 @@ impl Picker {
             choose_library,
             frame: Cell::default(),
             automatic_size: Cell::default(),
+            fitting: Cell::default(),
             receipt,
             shortcut_status,
             declaration: OnceCell::new(),
@@ -572,7 +573,14 @@ impl Picker {
         );
         let adjustment = scrolled.vadjustment();
         let resized = fit.clone();
-        adjustment.connect_changed(move |_| resized(true));
+        adjustment.connect_changed(glib::clone!(
+            #[weak]
+            picker,
+            move |_| {
+                picker.fitting.set(false);
+                resized(true);
+            }
+        ));
         adjustment.connect_value_changed(move |_| fit(false));
         // Reflow moves the selected row even in a manually sized window.
         adjustment.connect_upper_notify(glib::clone!(
@@ -1316,12 +1324,14 @@ impl Picker {
         let Some(view) = self.results.ancestor(gtk::ScrolledWindow::static_type()) else {
             return;
         };
-        if !view.is_mapped() {
+        // The last size or margin set here is not laid out yet: its layout asks again.
+        if !view.is_mapped() || self.fitting.get() {
             return;
         }
         let available = view.height() + view.margin_bottom();
         let offset = self.results.adjustment().map_or(0, |a| a.value().round() as i32);
-        let bounds = |i| self.results.row_at_index(i)?.compute_bounds(&view);
+        // Measured in the list, which scrolling does not move. The offset is ahead of the rows' places in the view.
+        let bounds = |i| self.results.row_at_index(i)?.compute_bounds(&self.results);
         let end = |i| bounds(i).map(|r| (r.y() + r.height()).ceil() as i32);
         // GTK's default size includes the decorations. A different size is a manual resize.
         let size = window.default_size();
@@ -1333,7 +1343,7 @@ impl Picker {
             let needed = (0..)
                 .map_while(|i| {
                     let top = if i < 4 {
-                        -offset
+                        0
                     } else {
                         bounds(i - 3)?.y().floor() as i32
                     };
@@ -1346,13 +1356,14 @@ impl Picker {
                 height = height.min(monitor.geometry().height());
             }
             if height != size.1 {
+                self.fitting.set(true);
                 self.automatic_size.set((size.0, height));
                 window.set_default_height(height);
             }
         }
         let first = self.results.row_at_y(offset).map_or(0, |row| row.index());
         let bottom = (first..)
-            .map_while(end)
+            .map_while(|i| Some(end(i)? - offset))
             .take_while(|&y| y <= available)
             .last()
             .unwrap_or_default();
@@ -1363,6 +1374,7 @@ impl Picker {
             0
         };
         if view.margin_bottom() != margin {
+            self.fitting.set(true);
             view.set_margin_bottom(margin);
         }
     }
