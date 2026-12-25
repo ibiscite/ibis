@@ -72,7 +72,7 @@ struct WelcomeSourceRow: View {
             HStack {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(title)
-                    Text(line).macTextStyle(.callout).foregroundStyle(supportingInk)
+                    if !line.isEmpty { Text(line).macTextStyle(.callout).foregroundStyle(supportingInk) }
                 }
                 Spacer()
                 if let selected {
@@ -82,13 +82,11 @@ struct WelcomeSourceRow: View {
                     Image(systemName: "chevron.forward").foregroundStyle(.tertiary)
                 }
             }
-            .padding(.vertical, DesignTokens.gapTight)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected == nil ? [] : .isSelected)
-        Divider()
     }
 }
 

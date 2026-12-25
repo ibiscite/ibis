@@ -174,7 +174,6 @@ private struct WelcomeView: View {
     @State private var showsMore = false
     @State private var showInk = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var scheme
 
     private var declaration: Onboarding { SettingsDeclaration.onboarding }
     private var library: Bool { setup.step == .library }
@@ -186,25 +185,22 @@ private struct WelcomeView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
-                    header
-                    if library { choices }
-                    else { practicePage.onAppear { shortcuts.enableRegistration() } }
-                    if let problem = model.problem ?? libraries.replacementMessage {
-                        SettingsWarning(message: problem)
-                    }
+            Form {
+                if library { choices }
+                else { practicePage.onAppear { shortcuts.enableRegistration() } }
+                if let problem = model.problem ?? libraries.replacementMessage {
+                    Section { SettingsWarning(message: problem) }
                 }
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.vertical, DesignTokens.gapRelated)
             }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
             .scrollBounceBehavior(.basedOnSize)
             .id(setup.step)
             navigation
         }
         .ignoresSafeArea(.container, edges: .top)
-        .frame(maxWidth: CGFloat(declaration.columnWidth))
-        .padding(.horizontal, DesignTokens.gapPage)
+        // The form insets its cards on each side.
+        .frame(maxWidth: CGFloat(declaration.columnWidth) + 2 * DesignTokens.gapPage)
         .dynamicTypeSize((model.saved?.preferences.textSize ?? .default).dynamicTypeSize)
         .onExitCommand(perform: close)
         .onPreferenceChange(AnchorFrames.self) { setup.reviewAnchors = $0 }
@@ -214,9 +210,7 @@ private struct WelcomeView: View {
         let size = CGFloat(declaration.birdSize)
         return VStack(spacing: DesignTokens.gapTight) {
             // The mark has a tenth of clear space on each side.
-            Color.clear.frame(height: size).overlay {
-                if library { MacBrandMark(size: size / 0.8).accessibilityHidden(true) }
-            }
+            Color.clear.frame(height: size).overlay { MacBrandMark(size: size / 0.8) }
             ZStack(alignment: .top) {
                 heading(current)
                 if !library { heading(landed ? page : declaration.landed).hidden() }
@@ -228,8 +222,8 @@ private struct WelcomeView: View {
 
     private func heading(_ step: OnboardingStep) -> some View {
         VStack(spacing: DesignTokens.gapTight) {
-            Text(text(step.title)).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-            Text(text(step.line)).foregroundStyle(supportingInk)
+            Text(text(step.title)).font(.largeTitle.bold()).foregroundStyle(.primary).accessibilityAddTraits(.isHeader)
+            Text(text(step.line)).font(.body).foregroundStyle(supportingInk)
         }
     }
 
@@ -255,6 +249,7 @@ private struct WelcomeView: View {
             .keyboardShortcut(.defaultAction)
             .anchor(.systemButton, if: ReviewState.requested != nil)
         }
+        .padding(.horizontal, DesignTokens.gapPage)
         .padding(.vertical, DesignTokens.gapGroup)
     }
 
@@ -279,32 +274,21 @@ private struct WelcomeView: View {
 
     private var choices: some View {
         let limit = max(0, foundPlaces - (unmatched == nil ? 0 : 1))
-        return VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
-            sectionTitle(declaration.choicesTitle)
-            GroupBox {
-                VStack(spacing: 0) {
-                    if let saved = unmatched {
-                        HStack {
-                            Text(saved.name).fontWeight(.medium)
-                            Spacer()
-                            Text(saved.status).macTextStyle(.callout)
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint)
-                        }
-                        .padding(.vertical, DesignTokens.gapRelated)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityAddTraits(.isSelected)
-                        .overlay(alignment: .bottom) { Divider() }
-                    }
-                    sources(model.librarySources.filter(\.first))
-                    FoundLibraryRows(model: model, libraries: libraries, welcomeRange: 0..<limit)
-                    sources(model.librarySources.filter { !$0.first && !declaration.secondarySources.contains($0.id) })
-                    if !otherSources.isEmpty || model.foundLibraries.count > limit {
-                        moreSources(from: limit)
-                    }
+        return Section {
+            Group {
+                if let saved = unmatched {
+                    WelcomeSourceRow(title: saved.name, line: "", selected: saved) {}
                 }
-                .padding(.horizontal, DesignTokens.gapTight)
+                sources(model.librarySources.filter(\.first))
+                FoundLibraryRows(model: model, libraries: libraries, welcomeRange: 0..<limit)
+                sources(model.librarySources.filter { !$0.first && !declaration.secondarySources.contains($0.id) })
+                if !otherSources.isEmpty || model.foundLibraries.count > limit {
+                    moreSources(from: limit)
+                }
             }
             .disabled(model.busy || libraries.isReplacing)
+        } header: {
+            sectionHeader(declaration.choicesTitle)
         }
     }
 
@@ -315,28 +299,17 @@ private struct WelcomeView: View {
                 Spacer()
                 Image(systemName: "chevron.forward").foregroundStyle(.tertiary)
             }
-            .padding(.vertical, DesignTokens.gapRelated)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .popover(isPresented: $showsMore) {
-            ViewThatFits(in: .vertical) {
-                extraRows(from: limit).fixedSize(horizontal: false, vertical: true)
-                ScrollView { extraRows(from: limit) }
+            Form {
+                FoundLibraryRows(model: model, libraries: libraries, welcomeRange: limit..<Int.max) { showsMore = false }
+                sources(otherSources)
             }
-            .frame(width: 400)
-            .frame(maxHeight: 300)
+            .formStyle(.grouped)
+            .frame(width: 400, height: 300)
         }
-    }
-
-    private func extraRows(from limit: Int) -> some View {
-        VStack(spacing: 0) {
-            FoundLibraryRows(model: model, libraries: libraries, welcomeRange: limit..<Int.max) {
-                showsMore = false
-            }
-            sources(otherSources)
-        }
-        .padding(DesignTokens.gapGroup)
     }
 
     private func sources(_ rows: [SettingsLibrarySource]) -> some View {
@@ -351,35 +324,25 @@ private struct WelcomeView: View {
 
     // MARK: Practice
 
-    private var practicePage: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
-            paper
-            ZStack(alignment: .leading) {
-                instructions.opacity(landed ? 0 : 1).accessibilityHidden(landed)
-                moves.opacity(landed ? 1 : 0).accessibilityHidden(!landed)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
-                sectionTitle(declaration.beforeWriting)
-                GroupBox {
-                    VStack(spacing: DesignTokens.gapTight) {
-                        settingsRow(declaration.shortcut)
-                        Divider()
-                        settingsRow(declaration.login)
-                        Divider()
-                        // Integration status describes add-ins, not which editors are installed.
-                        Button { openSettings(declaration.editorsPage) } label: {
-                            HStack {
-                                Text(text(declaration.editorsLabel))
-                                Spacer()
-                                Image(systemName: "chevron.forward").foregroundStyle(.tertiary)
-                            }
-                            .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(DesignTokens.gapTight)
+    @ViewBuilder private var practicePage: some View {
+        Section {
+            VStack(spacing: DesignTokens.gapGroup) {
+                paper
+                ZStack {
+                    instructions.opacity(landed ? 0 : 1).accessibilityHidden(landed)
+                    moves.opacity(landed ? 1 : 0).accessibilityHidden(!landed)
                 }
+            }
+            .padding(.vertical, DesignTokens.gapTight)
+        } header: {
+            header
+        }
+        Section(text(declaration.beforeWriting)) {
+            settingsRow(declaration.shortcut)
+            settingsRow(declaration.login)
+            // Integration status describes add-ins, not which editors are installed.
+            SettingsDisclosure(action: { openSettings(declaration.editorsPage) }, value: nil) {
+                Text(text(declaration.editorsLabel))
             }
         }
     }
@@ -406,14 +369,13 @@ private struct WelcomeView: View {
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .padding(.horizontal, DesignTokens.gapPage)
         .padding(.vertical, DesignTokens.gapRelated)
-        .background(scheme == .dark ? Color(nsColor: .controlBackgroundColor) : .white,
-                    in: .rect(cornerRadius: DesignTokens.radiusCard))
-        .shadow(color: .black.opacity(0.08), radius: 3, y: 1)
+        .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: DesignTokens.radiusControl))
     }
 
     private var instructions: some View {
         let shortcut = shortcuts.active?.label
-        return VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
+        let next = declaration.instructions.first { !setup.progress.contains($0.event) }?.event
+        return HStack {
             ForEach(declaration.instructions.indices, id: \.self) { index in
                 let item = declaration.instructions[index]
                 let key = item.key ?? shortcut ?? text(page.next)
@@ -424,6 +386,10 @@ private struct WelcomeView: View {
                     Text(text(item.title))
                     PickerKeycap(glyph: key)
                 }
+                // One step at a time: the next one stands out, the others wait.
+                .opacity(item.event == next ? 1 : 0.5)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: next)
+                .frame(maxWidth: .infinity)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("\(text(item.title)) \(key)")
                 .accessibilityValue(done ? PickerWords.text(.done) : "")
@@ -432,22 +398,26 @@ private struct WelcomeView: View {
     }
 
     private var moves: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
+        HStack(alignment: .top) {
             ForEach(declaration.nextMoves, id: \.command) { tip in
                 let binding = model.saved?.keys.first { $0.command == tip.command }
                 let key = PickerActionKey(binding?.keys.first)?.glyph ?? tip.keys ?? ""
-                HStack {
-                    Text(text(tip.title))
+                VStack(spacing: DesignTokens.gapTight) {
                     PickerKeycap(glyph: key)
+                    Text(text(tip.title)).multilineTextAlignment(.center)
                 }
+                .frame(maxWidth: .infinity)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("\(text(tip.title)) \(key)")
             }
         }
     }
 
-    private func sectionTitle(_ id: String) -> some View {
-        Text(text(id)).font(.headline).accessibilityAddTraits(.isHeader)
+    private func sectionHeader(_ id: String) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
+            header
+            Text(text(id)).accessibilityAddTraits(.isHeader)
+        }
     }
 
     private func settingsRow(_ row: SettingsRow) -> some View {
