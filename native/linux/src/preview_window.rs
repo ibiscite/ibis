@@ -2526,7 +2526,7 @@ impl Reader {
         self.status.set_text(text);
         self.status.set_visible(!text.is_empty());
         if !text.is_empty() {
-            self.status.announce(&message, gtk::AccessibleAnnouncementPriority::Low);
+            self.status.announce(text, gtk::AccessibleAnnouncementPriority::Low);
         }
     }
 }

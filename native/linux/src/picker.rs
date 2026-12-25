@@ -298,6 +298,8 @@ pub(crate) struct Picker {
     /// The picker's frame, held to the preset's width.
     frame: Cell<Option<(i32, i32)>>,
     automatic_size: Cell<(i32, i32)>,
+    /// A size or margin set for the rows waits for its layout.
+    fitting: Cell<bool>,
     /// A delivery's receipt, in the action row beside Copy for a few seconds.
     receipt: Receipt,
     shortcut_status: gtk::Label,
@@ -695,6 +697,7 @@ mod tests {
     fn large_results_fit_four_whole_rows() {
         adw::init().unwrap();
         let app = adw::Application::builder()
+            .application_id("org.ibiscite.Test.PickerRows")
             .flags(gio::ApplicationFlags::NON_UNIQUE)
             .build();
         app.register(gio::Cancellable::NONE).unwrap();

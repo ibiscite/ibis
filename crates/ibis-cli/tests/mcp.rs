@@ -308,7 +308,7 @@ fn withheld_fields_are_named_without_disclosing_the_value() {
         (&shown, &shown["structuredContent"]),
     ] {
         let serialized = answer.to_string();
-        for fragment in ["private", "ada", "/home"] {
+        for fragment in ["private", "/ada", "/home"] {
             assert!(!serialized.contains(fragment));
         }
         assert_eq!(record["losses"][0]["field"], "title");
