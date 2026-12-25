@@ -2298,7 +2298,7 @@ delight-citation = { $count ->
 
 ai-apps-group = التطبيقات على هذا الحاسوب
 ai-apps-description = اربط Ibis بتطبيقات الذكاء الاصطناعي على هذا الحاسوب.
-ai-apps-words = وكلاء ذكاء اصطناعي ربط فصل إزالة إعداد يدوي agents MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AI apps connect disconnect remove manual setup
+ai-apps-words = وكلاء ذكاء اصطناعي ربط فصل إزالة إعداد يدوي agents MCP Claude Codex Cursor VS Code Copilot Gemini Antigravity Devin Windsurf LM Studio Zed Cline ChatGPT AI apps connect disconnect remove manual setup
 ai-apps-empty = لم يُعثر على تطبيقات ذكاء اصطناعي مدعومة على هذا الحاسوب.
 ai-apps-refresh = حدّث
 ai-apps-not-connected = غير متصل
