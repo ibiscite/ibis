@@ -444,6 +444,7 @@ picker-word-refused =
     { $reason ->
         [automation] 未插入。macOS 尚未允许 Ibis 控制 Word。请在“隐私与安全性”›“自动化”中，打开 Ibis 下的 Microsoft Word。
         [not-in-front] 未插入。Word 已不在最前面。请点按文稿，然后重试。
+        [no-answer] 未插入。Word 没有响应。请稍等片刻，然后重试。
         [no-document] 未插入。Word 中没有打开的文稿。
         [changed] 未插入。Ibis 处理期间文稿发生了更改。请重试。
         [selection] 未插入。Ibis 无法在此处添加引用。请点按正文，然后重试。
