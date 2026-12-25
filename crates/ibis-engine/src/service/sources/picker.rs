@@ -322,6 +322,10 @@ impl Cache {
                 let healthy = read.as_ref().map_or(!stale, |read| {
                     read.next.libraries.values().all(|info| info.refresh_error.is_none())
                 });
+                if read.is_none() && healthy {
+                    // Zotero is unchanged, but the last read of its highlights can have broken off.
+                    engine.shared.schedule_zotero_children();
+                }
                 Ok(Check {
                     read,
                     full,

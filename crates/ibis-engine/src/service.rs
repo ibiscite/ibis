@@ -194,6 +194,10 @@ pub struct SearchHit {
     /// The record's link was dead at the last recent link check.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dead_link: bool,
+    /// Where the highlights that matched are. For the picker alone.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub highlight: Option<ibis_core::search::HighlightPages>,
 }
 /// One reference with its title as every front end shows it.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -1072,12 +1076,13 @@ impl Engine {
                         title: plain_title(hit.item),
                         item: hit.item.clone(),
                         score: hit.score,
-                        display: request.display.and_then(|language| {
-                            crate::picker::search_display(hit.item, &hit.matched, hit.typo, hit.partial, language)
-                        }),
+                        display: request
+                            .display
+                            .and_then(|language| crate::picker::search_display(hit.item, &hit, language)),
                         matched: hit.matched,
                         typo: hit.typo,
                         partial: hit.partial,
+                        highlight: hit.highlight,
                     }
                 })
                 .collect(),

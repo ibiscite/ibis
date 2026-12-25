@@ -136,10 +136,13 @@ pub struct ClosedSnapshot {
     /// attachment or full-text tables could not be read. Never fails a read.
     pub attachments: Option<Vec<ClosedAttachment>>,
     pub notes: Vec<ClosedNote>,
+    pub highlights: Option<Vec<ClosedHighlight>>,
     /// Items Zotero's own retraction check marked retracted, as (library ID,
     /// key). Empty when the table is missing or unreadable.
     pub retracted: Vec<(i64, String)>,
 }
+
+pub type ClosedHighlight = (i64, String, super::HighlightText);
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct ClosedNote {
@@ -589,4 +592,4 @@ pub fn cloud_synced(data: &Path) -> bool {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

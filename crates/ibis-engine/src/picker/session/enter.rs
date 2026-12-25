@@ -460,6 +460,26 @@ mod tests {
     }
 
     #[test]
+    fn a_proposed_page_is_still_one_after_the_draft_comes_back() {
+        let (_dir, engine) = two_books();
+        for (typed, delivers) in [("lanterns", false), ("lanterns, p. 40", true)] {
+            let mut picker = session(&engine, "apa");
+            let found = act(&mut picker, &engine, json!({"intent":"type","query":typed}));
+            propose(&mut picker, found.highlight.as_ref().unwrap(), Some("37"));
+            act(&mut picker, &engine, json!({"intent":"add"}));
+            let saved = serde_json::to_string(&picker.draft()).unwrap();
+
+            let mut picker = session(&engine, "apa");
+            picker.restore_citation(&engine, serde_json::from_str(&saved).unwrap());
+            let blind = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
+            assert_eq!(blind.deliver.is_some(), delivers, "{typed}");
+            let shown = picker.state(&engine);
+            let press = json!({"intent":"enter","shown":shown.revision,"run_action":true});
+            assert!(act(&mut picker, &engine, press).deliver.is_some(), "{typed}");
+        }
+    }
+
+    #[test]
     fn a_typed_page_wins_and_needs_no_screen() {
         let (_dir, engine) = two_books();
         let mut picker = session(&engine, "apa");

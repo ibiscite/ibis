@@ -33,14 +33,18 @@ pub struct KeptItem {
     pub item: ItemRef,
     pub work: ConfirmedWork,
     pub details: PickerDetails,
+    /// Ibis read the page from a highlight and nobody typed one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub page_proposed: bool,
 }
 
 impl KeptItem {
-    pub(super) fn new(row: &PickerRow, details: &PickerDetails) -> Self {
+    pub(super) fn new(row: &PickerRow, details: &PickerDetails, page_proposed: bool) -> Self {
         Self {
             item: row.id.clone(),
             work: ConfirmedWork::shown(row),
             details: details.clone(),
+            page_proposed,
         }
     }
 
@@ -246,7 +250,7 @@ pub(super) struct Missing {
 impl PickerSession {
     /// The citation as a draft to save, with what the open library doesn't have.
     pub fn draft(&self) -> PickerDraft {
-        let mut items: Vec<_> = self.added().map(|(row, details)| KeptItem::new(row, details)).collect();
+        let mut items: Vec<_> = self.kept_added().collect();
         for missing in self.missing() {
             let place = missing.place.min(items.len());
             items.insert(place, missing.kept.clone());
@@ -263,7 +267,7 @@ impl PickerSession {
     /// read afresh, a merged one where it went. One the open library doesn't
     /// have, or has another work for, stays in the draft, and the picker says so.
     pub(super) fn restore_citation(&mut self, engine: &Engine, draft: PickerDraft) {
-        let (mut found, mut missing) = (Vec::<(ItemRef, PickerRow, PickerDetails)>::new(), Vec::new());
+        let (mut found, mut missing) = (Vec::<(ItemRef, PickerRow, PickerDetails, bool)>::new(), Vec::new());
         let snapshot = engine.snapshot().ok();
         for (place, kept) in draft.items.into_iter().enumerate() {
             let row = snapshot
@@ -285,12 +289,15 @@ impl PickerSession {
                 Some(row)
                     if found
                         .iter()
-                        .any(|(was, found, with)| was != item && found.id == row.id && with == details) => {}
-                Some(row) => found.push((kept.item, row, kept.details)),
+                        .any(|(was, found, with, _)| was != item && found.id == row.id && with == details) => {}
+                Some(row) => found.push((kept.item, row, kept.details, kept.page_proposed)),
                 None => missing.push(Missing { place, kept }),
             }
         }
-        let found = found.into_iter().map(|(_, row, details)| (row, details)).collect();
+        let found = found
+            .into_iter()
+            .map(|(_, row, details, proposed)| (row, details, proposed))
+            .collect();
         self.restored(found, missing, draft.keep_order, draft.held);
     }
 }

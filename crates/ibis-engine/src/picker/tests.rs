@@ -4078,7 +4078,7 @@ fn zoteros_retraction_mark_flags_a_row_offline_and_crossref_wins() {
 fn a_term_that_also_names_the_type_is_explained_by_the_other_field() {
     use ibis_core::search::MatchField::{Container, ItemType};
     let english = Language::default();
-    let said = |matched: &[ibis_core::search::MatchField]| super::match_reasons(matched, false, false, english);
+    let said = |matched: &[ibis_core::search::MatchField]| super::match_reasons(matched, None, false, false, english);
     assert_eq!(said(&[ItemType, Container]), ["Matched in the journal or book"]);
     assert_eq!(said(&[ItemType]), ["Matched in the reference type"]);
 }

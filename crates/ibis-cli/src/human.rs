@@ -1481,6 +1481,7 @@ mod terminal_tests {
             updates: Vec::new(),
             dead_link: false,
             typo: false,
+            highlight: None,
         }
     }
 

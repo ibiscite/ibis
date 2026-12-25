@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex};
 
 use super::query::{ParsedQuery, Sort};
 use super::{
-    MatchField, Ranking, SearchOptions, TermMatches, TextAccess, Texts, by_identifier, lower, name_text, normalize,
-    pasted, push_apart, rank,
+    HighlightPages, MatchField, Ranking, SearchOptions, TermMatches, TextAccess, Texts, by_identifier, lower,
+    name_text, normalize, pasted, push_apart, rank,
 };
 use crate::{
     contract::*,
@@ -23,6 +23,8 @@ pub struct RecordHit<'a> {
     /// Some terms did not match: one of the closest matches, given only when
     /// nothing matches every term.
     pub partial: bool,
+    /// Where the highlights that matched are, when it took them to match.
+    pub highlight: Option<HighlightPages>,
 }
 
 /// Exact matches in paste order, with unmatched explicit citation keys.
@@ -540,6 +542,7 @@ impl SnapshotIndex {
                     matched: vec![field],
                     typo: false,
                     partial: false,
+                    highlight: None,
                 });
             }
         }
@@ -617,6 +620,7 @@ impl SnapshotIndex {
                         matched: vec![MatchField::Identifier],
                         typo: false,
                         partial: false,
+                        highlight: None,
                     })
                     .into_iter()
                     .collect(),
@@ -632,6 +636,7 @@ impl SnapshotIndex {
                     matched: vec![MatchField::Citekey],
                     typo: false,
                     partial: false,
+                    highlight: None,
                 })
                 .collect(),
         )
@@ -718,6 +723,7 @@ impl SnapshotIndex {
                     matched: hit.matched,
                     typo: hit.typo,
                     partial: hit.partial,
+                    highlight: hit.highlight,
                 })
                 .collect(),
             total,
