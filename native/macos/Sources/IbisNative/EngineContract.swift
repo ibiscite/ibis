@@ -5772,6 +5772,7 @@ struct PreviewWirePageField: Codable, Hashable, Sendable {
 }
 
 struct PreviewWirePageReply: Codable, Hashable, Sendable {
+    let citeLabel: String
     let description: String
     let height: Int64
     let indicator: String
@@ -5781,6 +5782,19 @@ struct PreviewWirePageReply: Codable, Hashable, Sendable {
     let short: String
     let through: String?
     let width: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case citeLabel = "cite_label"
+        case description = "description"
+        case height = "height"
+        case indicator = "indicator"
+        case label = "label"
+        case page = "page"
+        case rotation = "rotation"
+        case short = "short"
+        case through = "through"
+        case width = "width"
+    }
 }
 
 struct PreviewWirePageRequest: Codable, Hashable, Sendable {

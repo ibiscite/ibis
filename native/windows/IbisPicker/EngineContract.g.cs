@@ -5556,6 +5556,7 @@ public sealed partial record PreviewWirePageField(
     [property: JsonPropertyName("filled")] string? Filled = null);
 
 public sealed partial record PreviewWirePageReply(
+    [property: JsonPropertyName("cite_label"), JsonRequired] string CiteLabel,
     [property: JsonPropertyName("description"), JsonRequired] string Description,
     [property: JsonPropertyName("height"), JsonRequired] long Height,
     [property: JsonPropertyName("indicator"), JsonRequired] string Indicator,
