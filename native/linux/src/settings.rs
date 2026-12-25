@@ -1411,10 +1411,7 @@ impl KeyRows {
                     .map_or_else(|| word("shortcuts-not-assigned"), crate::keys::shown),
             );
             row.reset.set_visible(saved.is_some_and(|key| key.custom));
-            let refusal = state
-                .key_refusal
-                .as_deref()
-                .filter(|_| asked == Some(row.command));
+            let refusal = state.key_refusal.as_deref().filter(|_| asked == Some(row.command));
             row.row.set_subtitle(refusal.unwrap_or(&row.help_line));
         }
         self.record(self.recording.get());

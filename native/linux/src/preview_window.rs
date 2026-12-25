@@ -351,7 +351,14 @@ pub fn peek(
                 && let Some(view) = slot.upgrade().filter(|_| current())
             {
                 preview.show_marks(Vec::new(), marks);
-                view.append(&preview.widget);
+                let page = gtk::Button::builder()
+                    .child(&preview.widget)
+                    .css_classes(["flat"])
+                    .build();
+                page.update_property(&[gtk::accessible::Property::Label(&meta.indicator)]);
+                let show = expand.clone();
+                page.connect_clicked(move |_| show(false));
+                view.append(&page);
                 let caption = gtk::Label::new(Some(&meta.short));
                 caption.set_tooltip_text(Some(&meta.indicator));
                 view.append(&caption);
@@ -2142,7 +2149,11 @@ impl Reader {
         let count = self.hits.borrow().len().to_string();
         let index = self.current_hit.get().map(|index| index + 1).unwrap_or(0).to_string();
         let mut message = if count == "0" {
-            word(if self.find_failed.get() { "preview-find-incomplete" } else { "preview-no-matches" })
+            word(if self.find_failed.get() {
+                "preview-find-incomplete"
+            } else {
+                "preview-no-matches"
+            })
         } else {
             word_with("preview-match-count", &[("index", &index), ("count", &count)])
         };
