@@ -23,17 +23,7 @@ fn sample() -> (Snapshot, CitationRequest) {
     })])
     .unwrap();
     let request = CitationRequest {
-        items: vec![CitationItem {
-            item: id,
-            expected_cite: None,
-            form: None,
-            locator: None,
-            prefix: vec![],
-            suffix: vec![],
-            suppress_author: false,
-            annotation: None,
-            expected_annotation_cite: None,
-        }],
+        items: vec![CitationItem::new(id)],
         form: CitationForm::Normal,
         keep_order: false,
         output: OutputSpec::Csl { style: "apa".into() },
@@ -466,6 +456,35 @@ fn selection(snapshot: &Snapshot, style: &str, bibliography: bool) -> CitationRe
         })
         .collect();
     request
+}
+
+#[test]
+fn apa_keeps_prose_and_reports_withheld_fields() {
+    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let formatter = Formatter::new().unwrap();
+    let snapshot = library(&[
+        json!({"type":"book","title":"Why /etc/passwd is world-readable","author":[{"family":"Fen","given":"Ada"}],"issued":{"date-parts":[[2001]]}}),
+    ]);
+    let result = formatter.format(&snapshot, &selection(&snapshot, "apa", true)).unwrap();
+    assert!(result.text.contains("/etc/passwd"), "{}", result.text);
+    assert!(result.losses.is_empty());
+    let snapshot = library(&[
+        json!({"type":"book","title":"/home/ada/draft.pdf","author":[{"family":"Fen","given":"~/private"}],"issued":{"date-parts":[[2001]]}}),
+    ]);
+    for bibliography in [false, true] {
+        let result = formatter
+            .format(&snapshot, &selection(&snapshot, "apa", bibliography))
+            .unwrap();
+        for field in [LossField::Name, LossField::Title] {
+            assert!(
+                result
+                    .losses
+                    .iter()
+                    .any(|loss| loss.item == Some(0) && loss.field == field),
+                "{result:?}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -1678,4 +1697,30 @@ fn styles_that_abbreviate_journals_use_the_medline_abbreviation_a_record_lacks()
     request.output = OutputSpec::Csl { style: "apa".into() };
     let full = formatter.format(&article(json!({})), &request).unwrap().text;
     assert!(full.contains("New England Journal of Medicine"), "{full}");
+}
+
+#[test]
+fn year_letters_ignore_attribute_quoting() {
+    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let formatter = Formatter::new().unwrap();
+    let records = library(&["Lamp", "Tide"].map(
+        |title| json!({"type":"book","title":title,"author":[{"family":"Fen"}],"issued":{"date-parts":[[2023]]}}),
+    ));
+    let xml = r#"<style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0"><info><title>Invented</title><id>invented</id><updated>2026-01-01T00:00:00+00:00</updated></info>
+    <citation disambiguate-add-year-suffix='true'><layout delimiter="; "><names variable="author"><name/></names><date variable="issued" prefix=" "><date-part name="year"/></date></layout></citation></style>"#;
+    let style = ibis_csl::ResolvedOutput::custom("invented", xml.into(), None, None).unwrap();
+    let request = selection(&records, "invented", false);
+    let result = formatter
+        .submit_resolved(
+            std::sync::Arc::new(records),
+            request,
+            &style,
+            ibis_core::citable::CitableFields::new,
+            ibis_csl::CitationRepresentations::Clipboard,
+        )
+        .unwrap()
+        .wait()
+        .unwrap();
+    assert_eq!(result.text, "Fen 2023; Fen 2023");
+    assert!(result.notices.contains(&Notice::YearSuffixWithheld));
 }

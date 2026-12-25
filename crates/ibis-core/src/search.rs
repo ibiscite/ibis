@@ -666,6 +666,9 @@ struct Candidate<'r> {
     score: u32,
     matched: Fields,
     personal: u32,
+    /// How many terms are the first author's name, or a word of the title
+    /// itself, in singular or plural.
+    near: usize,
     number: usize,
     reference: &'r Entry,
     highlight: Option<HighlightPages>,
@@ -880,6 +883,20 @@ fn rank<'r>(
             .and_then(|signals| signals.get(reference.identity()))
             .copied()
             .unwrap_or(0);
+        let near = if pass <= Pass::Plural {
+            let author = reference.sort_text(Sort::Author).unwrap_or_default();
+            let title = texts.title_proper(n);
+            let named = |term: &Term| author.split(' ').any(|word| word.starts_with(&term.text));
+            let titled = |term: &Term| {
+                title
+                    .split(' ')
+                    .any(|word| word == term.text || plural(word, &term.text))
+            };
+            let near = |term: &&Term| named(term) || titled(term);
+            query.terms.iter().filter(near).count()
+        } else {
+            0
+        };
         Candidate {
             exact,
             pass,
@@ -888,6 +905,7 @@ fn rank<'r>(
                 .saturating_add([0, 10_000, 20_000, 30_000][usize::from(exact)])
                 .saturating_add(bonus),
             personal,
+            near,
             number: n,
             highlight: None,
             matched: matched | if exact == 3 { MatchField::Citekey.bit() } else { 0 },
@@ -1139,7 +1157,8 @@ fn rank<'r>(
     // Ordered rules, each breaking the ties of the one before, as Meilisearch
     // and Algolia rank: an exact key or title, then the pass that found the
     // record (as typed, one typo, abstract), then the field-weighted score
-    // (better fields and whole words first), then newest year, then a stable order.
+    // (better fields and whole words first), then what the person cites, then the
+    // first author and the closer word, then the newest, then a stable order.
     let order = |a: &Candidate<'_>, b: &Candidate<'_>| {
         let chosen = match parsed.sort {
             Sort::Relevance => std::cmp::Ordering::Equal,
@@ -1161,6 +1180,7 @@ fn rank<'r>(
             .then(b.terms.cmp(&a.terms))
             .then(b.score.cmp(&a.score))
             .then(b.personal.cmp(&a.personal))
+            .then(b.near.cmp(&a.near))
             .then_with(|| {
                 let sort = Sort::Added;
                 missing_last(a.reference.sort_text(sort), b.reference.sort_text(sort), true)
@@ -1890,6 +1910,27 @@ mod tests {
     }
 
     #[test]
+    fn the_first_author_and_the_closer_word_lead_equal_matches() {
+        let mut shared = reference("fen", "The sound in Lanterna invicta songs", "Fen", 2021);
+        let authors = json!([{"family": "Fen"}, {"family": "Vale"}]);
+        shared.csl.insert("author".into(), authors);
+        let own = reference("vale", "Lanterns on the northern quay", "Vale", 2020);
+        let index = build_index(vec![shared, own]);
+        let keys = |query: &str| -> Vec<_> {
+            let found = index.search(query, 10, None, &|| false).unwrap_or_default();
+            found.iter().map(|hit| hit.item.object.id().key.clone()).collect()
+        };
+        for query in ["vale lantern", "vale", "lantern"] {
+            assert_eq!(keys(query), ["vale", "fen"], "{query}");
+        }
+        assert_eq!(
+            keys("lanter"),
+            ["fen", "vale"],
+            "nothing tells them apart, so the newer leads"
+        );
+    }
+
+    #[test]
     fn a_highlight_gives_a_page_only_when_no_other_is_possible() {
         let index = build_index(vec![
             reference("vale", "Invented atlas", "Vale", 2024),
@@ -2301,7 +2342,11 @@ mod tests {
     #[test]
     fn field_hints_limit_terms_to_one_field() {
         let index = library();
-        assert_eq!(keys(&index, "a:jones", 10), ["smith2020", "trial2016"]);
+        assert_eq!(
+            keys(&index, "a:jones", 10),
+            ["trial2016", "smith2020"],
+            "the first author leads"
+        );
         assert!(keys(&index, "t:jones", 10).is_empty());
         assert_eq!(keys(&index, "t:trial", 10), ["trial2016", "trail2015"]);
         assert_eq!(keys(&index, "j:sleep", 10), ["smith2020"]);

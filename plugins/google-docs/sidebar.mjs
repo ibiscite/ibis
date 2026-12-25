@@ -242,7 +242,7 @@ query.onkeydown = event => {
   // Command+Enter and Ctrl+Enter open the paper elsewhere in Ibis. They never add here.
   if (["open", "nothing"].includes(resultKey(event))) return event.preventDefault();
   if (busy || !session || composing() || event.isComposing || event.keyCode === 229 || (event.key === "Enter" && event.repeat)) return;
-  const key = resultKey(event);
+  const key = resultKey(event, state?.revision);
   let work;
   if (addsReference(event, state?.screen)) {
     event.preventDefault();

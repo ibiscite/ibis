@@ -1098,7 +1098,7 @@ public sealed partial record CitationCorrection(
     [property: JsonPropertyName("text"), JsonRequired] string Text);
 
 [JsonConverter(typeof(CitationErrorConverter))]
-public enum CitationError { EmptySelection, TooManyItems, TooManyKeys, TooManyRecords, TooManyRecordItems, InvalidTooManyItems, InvalidLocator, InvalidRichText, OutputTooLarge, UnsupportedForm, MissingItem, ChangedItem, MissingKey, MissingDetails, MissingDoi, AmbiguousKey, ConflictingKey, InvalidKey, UnsupportedOutput, UnsupportedTimestamp, InvalidLocale, Cancelled, FormatterUnavailable, AnnotationMismatch, NotCitable, NotFromZotero }
+public enum CitationError { EmptySelection, TooManyItems, TooManyKeys, TooManyRecords, TooManyRecordItems, InvalidTooManyItems, InvalidLocator, InvalidRichText, OutputTooLarge, UnsupportedForm, MissingItem, ChangedItem, MissingKey, MissingDetails, MissingDoi, AmbiguousKey, ConflictingKey, InvalidKey, RisName, UnsupportedOutput, UnsupportedTimestamp, InvalidLocale, Cancelled, FormatterUnavailable, AnnotationMismatch, NotCitable, NotFromZotero }
 
 internal sealed class CitationErrorConverter : JsonConverter<CitationError>
 {
@@ -1122,6 +1122,7 @@ internal sealed class CitationErrorConverter : JsonConverter<CitationError>
         "ambiguous-key" => CitationError.AmbiguousKey,
         "conflicting-key" => CitationError.ConflictingKey,
         "invalid-key" => CitationError.InvalidKey,
+        "ris-name" => CitationError.RisName,
         "unsupported-output" => CitationError.UnsupportedOutput,
         "unsupported-timestamp" => CitationError.UnsupportedTimestamp,
         "invalid-locale" => CitationError.InvalidLocale,
@@ -1153,6 +1154,7 @@ internal sealed class CitationErrorConverter : JsonConverter<CitationError>
         CitationError.AmbiguousKey => "ambiguous-key",
         CitationError.ConflictingKey => "conflicting-key",
         CitationError.InvalidKey => "invalid-key",
+        CitationError.RisName => "ris-name",
         CitationError.UnsupportedOutput => "unsupported-output",
         CitationError.UnsupportedTimestamp => "unsupported-timestamp",
         CitationError.InvalidLocale => "invalid-locale",
@@ -4238,7 +4240,8 @@ public sealed partial record PickerIntentZoteroRows(
 public sealed partial record PickerIntentHighlight(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : PickerIntent;
 public sealed partial record PickerIntentMove(
-    [property: JsonPropertyName("step"), JsonRequired] long Step) : PickerIntent;
+    [property: JsonPropertyName("step"), JsonRequired] long Step,
+    [property: JsonPropertyName("shown")] ulong? Shown = null) : PickerIntent;
 public sealed partial record PickerIntentPreview : PickerIntent;
 public sealed partial record PickerIntentEnter(
     [property: JsonPropertyName("run_action"), JsonRequired] bool RunAction,

@@ -6,8 +6,10 @@
 #   scripts/dev.sh shots [OUT_DIR] [STATE_ID...]
 #   scripts/dev.sh try      build, open the picker, search, cite and use the Library, on every system
 #   scripts/dev.sh verify [BASE] [--quick] [--dry-run]   check only what changed; --quick leaves out the apps
-#   scripts/dev.sh check [rust|tests [NEXTEST_ARGS...]|scripts|native|main [COMMIT]|release]
-#     Default: Rust format, Clippy and tests. Release compares Zotero Quick Copy.
+#   scripts/dev.sh check [rust|tests [NEXTEST_ARGS...]|scripts|native|main [COMMIT]|real [--record]|release]
+#     Default: Rust format, Clippy and tests. Real asks the real Zotero and the real
+#     lookup services what the tests take from stand-ins; --record writes down what Zotero answers.
+#     Release does that too, and compares Zotero Quick Copy.
 #     Main, on a Mac: test a commit of main, its last one if it has not passed yet.
 #   scripts/dev.sh library COUNT [OUT]        write a large invented .bib, messy like a real one
 #   scripts/dev.sh package [NOTICES [OUT]]    build and check packages in dist-local/VERSION
@@ -96,9 +98,15 @@ if [[ $command == check ]]; then
       for test in scripts/*.test.py; do "${PYTHON:-python3}" -B "$test"; done
       exit ;;
     main) exec bash scripts/check-main.sh "$@" ;;
-    release) exec cargo test --locked -p ibis --test zotero_quick_copy -- --ignored ;;
+    real|release)
+      if [[ ${1:-} == --record ]]; then export IBIS_RECORD=1; fi
+      "${PYTHON:-python3}" scripts/tried.py
+      "${PYTHON:-python3}" scripts/zotero.py cargo test --quiet --locked -p ibis-engine --lib what_the_zotero_app_answers
+      if [[ $suite == release ]]; then cargo test --quiet --locked -p ibis --test zotero_quick_copy -- --ignored; fi
+      cargo build --quiet --locked -p ibis
+      exec "${PYTHON:-python3}" scripts/lookups.py "${CARGO_TARGET_DIR:-target}/debug/ibis" ;;
     native) ;;
-    *) echo 'Expected rust, tests, scripts, native, main or release.' >&2; exit 2 ;;
+    *) echo 'Expected rust, tests, scripts, native, main, real or release.' >&2; exit 2 ;;
   esac
 fi
 

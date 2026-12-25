@@ -1432,6 +1432,9 @@ pub enum PickerIntent {
     },
     Move {
         step: i32,
+        /// The revision on screen when the arrow was pressed.
+        #[serde(default)]
+        shown: Option<u64>,
     },
     /// Read the screen again, with the highlighted citation formatted.
     Preview,

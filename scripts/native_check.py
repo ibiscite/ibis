@@ -359,6 +359,14 @@ def until(condition, description=None, seconds=15):
     return value
 
 
+def cites(app, citation, when):
+    text = app.cited()
+    # The text can be a person's own, from the clipboard. Only what this check itself can cite is said.
+    if text and not re.fullmatch(r"\((; |(Taylor, 2026|Vale, 2020|Okoro, 2021|Fen, 2021)(, p\. \d+)?)+\)", text):
+        text = "something else"
+    assert text == citation, f"{when} Return cited {text or 'nothing'}, not {citation}"
+
+
 def matches(app, look):
     """Return cites the row that is on screen, however fast a person types."""
     atlas, census = "Quartzite atlas", "A quartz census"
@@ -385,7 +393,7 @@ def matches(app, look):
             until(lambda: app.listed(atlas, census)[:1] == [census], "the whole word first")
             app.chosen(cited[census])
         app.press_return()
-        assert (text := app.cited()) == cited[census], f"Return cited {text}, not the first row shown"
+        cites(app, cited[census], "With the first row shown")
     # A row the person moved to stays, while they finish the word and add a page, another work, or both. Then without a pause.
     for start, rest, pause in (("quar", ", p. 23", True), ("quart", "z, p. 23", True), ("quart", "z, p. 23", False),
                                ("quart", "z p. 23", False), ("mineral, quart", "z, p. 23", False),
@@ -404,7 +412,7 @@ def matches(app, look):
             app.chosen(paged)
             look(app.picture)
         app.press_return()
-        assert (text := app.cited()) == paged, f"After {start!r} and {rest!r} Return cited {text}, not the chosen row"
+        cites(app, paged, f"After {start!r} and {rest!r}")
     # The chosen row also stays, with another work typed after it, once its page is corrected or the results are sorted another way.
     app.picker()
     app.typed("quart, p. 23")
@@ -415,7 +423,7 @@ def matches(app, look):
     app.typed("5; okoro")
     app.press_return()
     paged = f"(Okoro, 2021; {cited[second][1:-1]}, p. 25)"
-    assert (text := app.cited()) == paged, f"With its page corrected Return cited {text}, not the chosen row"
+    cites(app, paged, "With its page corrected")
     for order in ("picker-sort-by-year", "picker-sort-by-relevance"):  # The second time puts back what was there.
         app.picker()
         app.typed("mineral")
@@ -430,7 +438,7 @@ def matches(app, look):
         app.chosen(cited[second])
         app.typed("; okoro")
         app.press_return()
-        assert (text := app.cited()) == f"(Okoro, 2021; {cited[second][1:]}", f"After {say(order)} Return cited {text}, not the chosen row"
+        cites(app, f"(Okoro, 2021; {cited[second][1:]}", f"After {say(order)}")
     # Of two pasted keys Ibis has only one. Choosing a row for that one must not hide that the other is missing.
     app.picker()
     app.typed("@atlas @nobody2020")
@@ -439,7 +447,7 @@ def matches(app, look):
     app.typed("; okoro")
     app.told(say("picker-native-unmatched-segment", query="\u2068nobody2020\u2069"))  # The marks Fluent puts around a name.
     app.press_return()
-    assert not (text := app.cited(1.5)), f"With a key missing Return cited {text}"
+    assert not app.cited(1.5), "Return cited with a key missing"
     # Of two works that match equally well, Return right after typing cites the first or shows both, never the second.
     app.picker()
     app.typed("basalt")
@@ -620,9 +628,10 @@ class Try:
             self.report.update(result=status, reason=reason)
             if self.steps and self.steps[-1]["result"] != "pass":
                 self.steps[-1].update(result=status, reason=reason)
-            # A step has said its own error. Before the first one, nothing has.
-            why = "" if self.steps else f" ({type(error).__name__}: {error})"
-            print(f"{self.report['system']} {self.steps[-1]['id'] if self.steps else 'setup'}: {reason}{why}", file=sys.stderr)
+            if self.steps:  # The step has said what went wrong.
+                print(f"{self.report['system']} {self.steps[-1]['id']}: {reason}", file=sys.stderr)
+            else:
+                print(f"{self.report['system']} setup: {type(error).__name__}: {error}", file=sys.stderr)
         self.save()
         return {"pass": 0, "fail": 1, "unavailable": 2}[self.report["result"]]
 

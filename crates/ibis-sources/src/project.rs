@@ -12,10 +12,10 @@ use std::sync::Arc;
 use ibis_core::contract::{Fingerprint, LibraryObject, Record};
 use ibis_core::model::strip_markup;
 use ibis_core::same_paper::Description;
+use ibis_core::summary::issued_year;
 use ibis_os::panic_guard;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use crate::SourceError;
 use crate::bibtex::project::{self as scan, KeyScan};
@@ -315,11 +315,9 @@ pub fn another_work(one: &Record, other: &Record) -> bool {
     })
 }
 
+/// Only a DOI in its own field: one in the web address can be the book's or the preprint's.
 fn doi(record: &Record) -> Option<String> {
-    match ibis_core::identifier::parse_query(&field(record, "DOI")?)? {
-        identifier if identifier.kind == "doi" => Some(identifier.value),
-        _ => None,
-    }
+    ibis_core::identifier::public_doi(&field(record, "DOI")?)
 }
 
 fn observed_text(path: &Path) -> Result<Arc<String>, ProjectProblem> {
@@ -344,8 +342,9 @@ fn disagree(library: &Record, project: &Record) -> bool {
         return a != b;
     }
     let title = |record: &Record| field(record, "title").map(|title| plain(&title));
-    let different = |a: Option<String>, b: Option<String>| a.zip(b).is_some_and(|(a, b)| a != b);
-    different(title(library), title(project)) || different(year(library), year(project))
+    let year = |record: &Record| issued_year(record.csl.get("issued"));
+    title(library).zip(title(project)).is_some_and(|(a, b)| a != b)
+        || year(library).zip(year(project)).is_some_and(|(a, b)| a != b)
 }
 
 fn field(record: &Record, name: &str) -> Option<String> {
@@ -394,15 +393,6 @@ fn plain(text: &str) -> String {
         .filter(|c| c.is_alphanumeric())
         .flat_map(char::to_lowercase)
         .collect()
-}
-
-fn year(record: &Record) -> Option<String> {
-    let first = record.csl.get("issued")?.get("date-parts")?.get(0)?.get(0)?;
-    match first {
-        Value::Number(number) => Some(number.to_string()),
-        Value::String(text) if !text.is_empty() => Some(text.clone()),
-        _ => None,
-    }
 }
 
 /// Why an entry's original text cannot be copied, so a person can re-export it.
@@ -521,6 +511,7 @@ mod tests {
         for other in [
             "@book{taylor2026,title={Another book},year={2026}}",
             "@book{taylor2026,title={Synthetic signals},year={1999}}",
+            "@book{taylor2026,title={Synthetic signals},year={1999a}}",
         ] {
             assert_eq!(
                 check(other),

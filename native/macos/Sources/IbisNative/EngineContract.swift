@@ -1258,6 +1258,7 @@ enum CitationError: String, Codable, Hashable, Sendable {
     case ambiguousKey = "ambiguous-key"
     case conflictingKey = "conflicting-key"
     case invalidKey = "invalid-key"
+    case risName = "ris-name"
     case unsupportedOutput = "unsupported-output"
     case unsupportedTimestamp = "unsupported-timestamp"
     case invalidLocale = "invalid-locale"
@@ -4185,7 +4186,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case screenText(lines: [String])
     case zoteroRows(titles: [String])
     case highlight(item: ItemRef)
-    case move(step: Int64)
+    case move(shown: UInt64?, step: Int64)
     case preview
     case enter(clicked: ItemRef?, copy: Bool?, page: PickerEnterPage?, press: UInt64?, runAction: Bool, seen: ItemRef?, shown: UInt64?, variant: DeliveryVariant?)
     case add
@@ -4237,6 +4238,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case lines = "lines"
         case titles = "titles"
         case item = "item"
+        case shown = "shown"
         case step = "step"
         case clicked = "clicked"
         case copy = "copy"
@@ -4244,7 +4246,6 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case press = "press"
         case runAction = "run_action"
         case seen = "seen"
-        case shown = "shown"
         case variant = "variant"
         case action = "action"
         case occurrence = "occurrence"
@@ -4284,7 +4285,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "screen-text": self = .screenText(lines: try container.decode([String].self, forKey: .lines))
         case "zotero-rows": self = .zoteroRows(titles: try container.decode([String].self, forKey: .titles))
         case "highlight": self = .highlight(item: try container.decode(ItemRef.self, forKey: .item))
-        case "move": self = .move(step: try container.decode(Int64.self, forKey: .step))
+        case "move": self = .move(shown: try container.decodeIfPresent(UInt64.self, forKey: .shown), step: try container.decode(Int64.self, forKey: .step))
         case "preview": self = .preview
         case "enter": self = .enter(clicked: try container.decodeIfPresent(ItemRef.self, forKey: .clicked), copy: try container.decodeIfPresent(Bool.self, forKey: .copy), page: try container.decodeIfPresent(PickerEnterPage.self, forKey: .page), press: try container.decodeIfPresent(UInt64.self, forKey: .press), runAction: try container.decode(Bool.self, forKey: .runAction), seen: try container.decodeIfPresent(ItemRef.self, forKey: .seen), shown: try container.decodeIfPresent(UInt64.self, forKey: .shown), variant: try container.decodeIfPresent(DeliveryVariant.self, forKey: .variant))
         case "add": self = .add
@@ -4364,8 +4365,9 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case let .highlight(item):
             try container.encode("highlight", forKey: .intent)
             try container.encode(item, forKey: .item)
-        case let .move(step):
+        case let .move(shown, step):
             try container.encode("move", forKey: .intent)
+            try container.encodeIfPresent(shown, forKey: .shown)
             try container.encode(step, forKey: .step)
         case .preview:
             try container.encode("preview", forKey: .intent)
