@@ -2,11 +2,9 @@
 use super::*;
 use std::collections::BTreeSet;
 
-pub(super) fn source_findings(receipt: &CitationReceipt) -> bool {
-    receipt
-        .sources
-        .iter()
-        .any(|source| source.refresh_error.is_some() || source.warnings > 0)
+/// A library behind the citation could not be read again.
+pub(super) fn stale(receipt: &CitationReceipt) -> bool {
+    receipt.sources.iter().any(|source| source.refresh_error.is_some())
 }
 
 /// Only citation dependencies survive preparation; the old search index does not.

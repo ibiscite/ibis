@@ -260,6 +260,27 @@ fn ibis_read_gives_a_bib_pdf_attachments_pages_with_their_printed_labels() {
 
 #[cfg(unix)]
 #[test]
+fn a_citation_key_names_the_one_attachment_that_can_be_read() {
+    let library = Library::new();
+    let text = library.json(&["read", "atlas2026", "--pages", "3"]);
+    assert!(text.to_string().contains("brass lantern"), "{text}");
+    let found = library.json(&["find", "atlas2026", "brass lantern"]);
+    assert_eq!(found["data"]["passages"].as_array().unwrap().len(), 1, "{found}");
+    // With two to choose from, the person chooses.
+    std::fs::copy(
+        library.root.join("papers/atlas.pdf"),
+        library.root.join("papers/notes.pdf"),
+    )
+    .unwrap();
+    let (code, _, stderr) = library.run(&["read", "atlas2026"]);
+    assert_eq!(code, 3, "{stderr}");
+    assert!(stderr.contains("ibis attachments atlas2026 --file "), "{stderr}");
+    let (code, _, stderr) = library.run(&["read", "nobody"]);
+    assert_eq!(code, 4);
+    assert!(stderr.contains("no reference has the key 'nobody'"), "{stderr}");
+}
+
+#[test]
 fn a_linked_pdf_is_never_followed() {
     let library = Library::new();
     let papers = library.root.join("papers");

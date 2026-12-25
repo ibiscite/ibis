@@ -101,6 +101,16 @@ impl SourceHealth {
     pub fn is_ok(&self) -> bool {
         self.status == HealthStatus::Ok && self.findings.is_empty()
     }
+    /// The library itself could not be read again, so any answer may be out of
+    /// date. Broken entries leave an answer from the others as good as ever.
+    pub fn is_stale(&self) -> bool {
+        !self.is_ok()
+            && (self.findings.is_empty()
+                || self
+                    .findings
+                    .iter()
+                    .any(|finding| !matches!(finding, SourceFinding::SourceWarnings { .. })))
+    }
 }
 
 /// A result with the health of the sources it consulted.

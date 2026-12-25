@@ -37,6 +37,7 @@ pub(super) enum ToolProblem {
     AttachmentText,
     Highlights,
     Paused,
+    SavedThenOff,
     SearchDisabled,
     OutputsDisabled,
     Writes,
@@ -63,6 +64,7 @@ impl ToolProblem {
             | Self::Writes
             | Self::NoProject
             | Self::Paused
+            | Self::SavedThenOff
             | Self::SearchDisabled
             | Self::OutputsDisabled => (ErrorCode::SourceUnavailable, R::ReviewSettings),
             Self::StaleReference => (ErrorCode::NotFound, R::SearchReferences),

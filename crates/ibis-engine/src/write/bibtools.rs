@@ -421,9 +421,16 @@ fn key_findings(path: &Path, text: &str) -> Vec<Finding> {
     let Some(style) = KeyStyle::majority(loaded.snapshot.objects()) else {
         return Vec::new();
     };
-    keyed(&loaded)
+    let mut keyed = keyed(&loaded);
+    keyed.retain(|(_, fields)| KeyStyle::applies(fields));
+    let all = keyed.len();
+    keyed.retain(|(key, fields)| !style.matches(fields, key));
+    // The commonest pattern is only the file's own when most keys follow it.
+    if keyed.len() * 2 >= all {
+        return Vec::new();
+    }
+    keyed
         .into_iter()
-        .filter(|(key, fields)| KeyStyle::applies(fields) && !style.matches(fields, key))
         .map(|(key, fields)| Finding {
             code: FindingCode::KeyPattern,
             line: None,

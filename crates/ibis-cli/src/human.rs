@@ -527,14 +527,18 @@ pub(super) fn bib_report(result: &BibResult, out: Out) -> String {
                     .and_then(|code| code.as_str().map(str::to_owned))
                     .unwrap_or_default();
                 let place = finding.line.map(|line| format!("{line}:")).unwrap_or_default();
-                let mut line = format!("{place}\t{code}\t{}", field(finding.key.as_deref().unwrap_or_default()));
-                if let Some(name) = &finding.field {
-                    line.push_str(&format!("\t{}", field(name)));
-                }
-                if !finding.with.is_empty() {
-                    line.push_str(&format!("\t{}", field(&finding.with.join(", "))));
-                }
-                line
+                let words = cli(
+                    "cli-bib-finding",
+                    &[
+                        ("code", &code),
+                        ("field", &field(finding.field.as_deref().unwrap_or_default())),
+                        ("with", &field(&finding.with.join(", "))),
+                    ],
+                );
+                format!(
+                    "{place}\t{}\t{words}",
+                    field(finding.key.as_deref().unwrap_or_default())
+                )
             })
             .collect::<Vec<_>>()
             .join("\n"),

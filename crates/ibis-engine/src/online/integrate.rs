@@ -18,7 +18,7 @@ pub enum Destination {
     Bibtex {
         path: PathBuf,
     },
-    /// A Zotero library: the one named, else My Library.
+    /// A Zotero library: the one named, else My Library, never a group.
     Zotero {
         #[serde(default)]
         library: Option<LibraryId>,
@@ -48,6 +48,11 @@ pub struct AddRequest {
 #[serde(deny_unknown_fields)]
 pub struct AddUndo {
     addition: String,
+}
+impl AddUndo {
+    pub fn addition(&self) -> &str {
+        &self.addition
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
@@ -145,12 +150,15 @@ fn add_reference(engine: &Engine, request: AddRequest, cancel: &Cancellation) ->
     }
     let settings = engine.write_settings().map_err(EngineError::from)?;
     let (target, pdf) = match request.destination {
-        Destination::Zotero { library } => (
-            engine
-                .zotero_destination(&settings, library.as_ref())
-                .map_err(EngineError::from)?,
-            request.pdf.map(|path| attachment(&path, cancel)).transpose()?,
-        ),
+        Destination::Zotero { library } => {
+            let library = library
+                .map_or_else(|| engine.own_zotero(), Ok)
+                .map_err(EngineError::from)?;
+            let target = engine
+                .zotero_destination(&settings, Some(&library))
+                .map_err(EngineError::from)?;
+            (target, request.pdf.map(|path| attachment(&path, cancel)).transpose()?)
+        }
         Destination::Bibtex { path } => {
             let (path, _) = bibliography(&path)?;
             let file = write::bib::target(Chosen::saved(&path)).map_err(EngineError::from)?;

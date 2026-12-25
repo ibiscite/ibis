@@ -642,6 +642,38 @@
               "FILE"
             ]
           },
+          "reference": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "What to look up and add: a DOI or another reference `ibis lookup` takes",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": 1,
+            "last": false,
+            "long": null,
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "REFERENCE",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "REFERENCE"
+            ]
+          },
           "source": {
             "action": "Append",
             "allowHyphenValues": false,
@@ -702,6 +734,40 @@
             "short": null,
             "shortAliases": [],
             "spelling": "--to-zotero",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": []
+          },
+          "yes": {
+            "action": "SetTrue",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 0,
+              "min": 0
+            },
+            "conflicts": [
+              "confirm"
+            ],
+            "default": [
+              "false"
+            ],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Save the addition without asking",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "yes",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--yes",
             "terminator": null,
             "trailingVarArg": false,
             "valueNames": []
@@ -7434,7 +7500,7 @@
             "delimiter": null,
             "exclusive": false,
             "global": false,
-            "help": "The attachment's id, as ibis attachments prints it",
+            "help": "The reference's citation key, or an attachment's id from ibis attachments when it has several",
             "hidden": false,
             "ignoreCase": false,
             "index": 1,
@@ -12481,7 +12547,7 @@
             "delimiter": null,
             "exclusive": false,
             "global": false,
-            "help": "The attachment's id, as ibis attachments prints it",
+            "help": "The reference's citation key, or an attachment's id from ibis attachments when it has several",
             "hidden": false,
             "ignoreCase": false,
             "index": 1,
@@ -15055,7 +15121,7 @@
             "delimiter": null,
             "exclusive": false,
             "global": false,
-            "help": "The attachment's id, as ibis attachments prints it",
+            "help": "The reference's citation key, or an attachment's id from ibis attachments when it has several",
             "hidden": false,
             "ignoreCase": false,
             "index": 1,
@@ -15388,7 +15454,7 @@
             "delimiter": null,
             "exclusive": false,
             "global": false,
-            "help": "The attachment's id, as ibis attachments prints it",
+            "help": "The reference's citation key, or an attachment's id from ibis attachments when it has several",
             "hidden": false,
             "ignoreCase": false,
             "index": 1,
@@ -19177,6 +19243,38 @@
       "undo": {
         "aliases": [],
         "arguments": {
+          "addition": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "The addition to undo, as ibis add printed it",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": 1,
+            "last": false,
+            "long": null,
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": true,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "ADDITION",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "ADDITION"
+            ]
+          },
           "file": {
             "action": "Append",
             "allowHyphenValues": false,
@@ -19270,6 +19368,38 @@
             "valueNames": [
               "NAME[=LIBRARY]"
             ]
+          },
+          "yes": {
+            "action": "SetTrue",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 0,
+              "min": 0
+            },
+            "conflicts": [],
+            "default": [
+              "false"
+            ],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Remove the addition without asking",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "yes",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--yes",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": []
           },
           "zotero-group": {
             "action": "Append",

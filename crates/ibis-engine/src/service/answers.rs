@@ -10,7 +10,7 @@ use super::{
 use crate::Method;
 use crate::outputs::OutputsResult;
 use crate::request::*;
-use ibis_core::contract::{CitationRequest, CitationResult, CitationWarningCode, EngineError, ErrorCode, ExitCode};
+use ibis_core::contract::{CitationRequest, CitationResult, EngineError, ErrorCode, ExitCode};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -74,21 +74,24 @@ pub(crate) fn libraries(engine: &Engine, request: LibrariesRequest, cancel: &Can
     listed.value.zotero_web = web;
     listed.value.zotero_web_key_saved = key_saved;
     cancel.check()?;
-    checked(listed, ExitCode::Ok)
+    // Listing what is wrong with each library is this answer's own work.
+    let exit_code = if listed.source_health.is_ok() {
+        ExitCode::Ok
+    } else {
+        ExitCode::Findings
+    };
+    checked(listed, exit_code)
 }
 
 pub(crate) fn search(engine: &Engine, request: SearchRequest, cancel: &Cancellation) -> Answer<SearchResult> {
     let result = engine.search(&request, cancel)?;
-    let source_findings = !result.source_health.is_ok();
+    let stale = result.source_health.is_stale();
     DispatchResult {
+        // What nobody finds may be in an entry that could not be read.
+        source_findings: stale || (result.hits.is_empty() && !result.source_health.is_ok()),
         data: result,
-        exit_code: if source_findings {
-            ExitCode::Findings
-        } else {
-            ExitCode::Ok
-        },
+        exit_code: if stale { ExitCode::Findings } else { ExitCode::Ok },
         text: None,
-        source_findings,
     }
     .bounded()
 }
@@ -120,26 +123,15 @@ pub(crate) fn cite(engine: &Engine, request: CitationRequest, cancel: &Cancellat
 
 pub(crate) fn records(engine: &Engine, request: RecordsRequest, cancel: &Cancellation) -> Checked<CitationResult> {
     let count = request.items.as_ref().map_or(request.records.len(), Vec::len);
-    // No library is read, so no library's health bears on it. A field that
-    // could not be read as sent is a finding, as it is in a library file, so
-    // the citation never reads as clean.
-    let result = engine.cite_records(&request, cancel)?;
-    let unread = result
-        .warnings
-        .iter()
-        .any(|warning| warning.code == CitationWarningCode::SourceField);
-    let mut dispatched = DispatchResult::citation(
+    // No library is read, so no library's health bears on it.
+    DispatchResult::citation(
         health::Checked {
-            value: result,
+            value: engine.cite_records(&request, cancel)?,
             source_health: health::SourceHealth::of(std::iter::empty()),
         },
         count,
         &request.output,
-    )?;
-    if unread {
-        dispatched.exit_code = ExitCode::Findings;
-    }
-    Ok(dispatched)
+    )
 }
 
 pub(crate) fn project(engine: &Engine, request: ProjectRequest, cancel: &Cancellation) -> Checked<ProjectResult> {
@@ -387,18 +379,20 @@ pub(crate) fn call(engine: &Engine, request: CallRequest, cancel: &Cancellation)
     engine.reply(request.method, &request.params, cancel)
 }
 
-/// A result and its sources' health, as dispatch sends them.
+/// A result and its sources' health, as dispatch sends them. A broken entry
+/// elsewhere in the library bears only on an answer that has findings itself.
 fn checked<T: Serialize>(result: health::Checked<T>, exit_code: ExitCode) -> Checked<T> {
-    let source_findings = !result.source_health.is_ok();
+    let stale = result.source_health.is_stale();
+    let exit_code = if stale && exit_code == ExitCode::Ok {
+        ExitCode::Findings
+    } else {
+        exit_code
+    };
     DispatchResult {
+        source_findings: stale || (exit_code != ExitCode::Ok && !result.source_health.is_ok()),
         data: result,
-        exit_code: if source_findings && exit_code == ExitCode::Ok {
-            ExitCode::Findings
-        } else {
-            exit_code
-        },
+        exit_code,
         text: None,
-        source_findings,
     }
     .bounded()
 }

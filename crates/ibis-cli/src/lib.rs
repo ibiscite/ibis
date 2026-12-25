@@ -210,7 +210,7 @@ fn attachment_arg() -> Arg {
     Arg::new("attachment")
         .value_name("ATTACHMENT")
         .required(true)
-        .help("The attachment's id, as ibis attachments prints it")
+        .help("The reference's citation key, or an attachment's id from ibis attachments when it has several")
 }
 
 /// `--pages 3-5` or `--pages 3`: the first and last page, from 1.

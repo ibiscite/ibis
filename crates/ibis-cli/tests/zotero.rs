@@ -273,6 +273,43 @@ fn search_filters_and_zotero_links_work_through_cli_and_mcp() {
     );
 }
 
+/// The members of a group see what is added to it, so it is only ever named.
+#[test]
+fn an_addition_never_goes_to_a_group_unasked() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = Engine::with_zotero_port(server.port)
+        .unwrap()
+        .with_online_settings(folder.path().join("settings.json"));
+    assert_eq!(run(&engine, &["ibis", "--zotero-group", "7", "libraries"]).0, 0);
+    let atlas = "@book{x, title={Brass Atlas}, author={Fen, Rui}, year={2022}}";
+    let mut errors = vec![];
+    let code = ibis::run_with(
+        engine.clone(),
+        ["ibis", "add", atlas, "--to-zotero", "--yes"]
+            .iter()
+            .map(Into::into)
+            .collect(),
+        Cursor::new(vec![]),
+        vec![],
+        &mut errors,
+        ibis::OutputMode::Plain,
+    );
+    let errors = String::from_utf8(errors).unwrap();
+    assert_eq!(code, 2, "{errors}");
+    let group = &engine.libraries().unwrap().libraries[0];
+    assert!(!group.is_own_zotero());
+    assert!(errors.contains(group.id.as_str()), "{errors}");
+    let refused = engine
+        .dispatch(
+            ibis_engine::Method::AddLookup,
+            &serde_json::json!({"record":{"type":"book","title":"Brass Atlas"},"destination":{"kind":"zotero"}}),
+            &ibis_engine::Cancellation::default(),
+        )
+        .unwrap_err();
+    assert_eq!(refused.refusal, Some(ibis_engine::write::WriteProblem::NoTarget));
+}
+
 #[test]
 fn zotero_group_flags_choose_the_libraries_read() {
     let server = Server::new();

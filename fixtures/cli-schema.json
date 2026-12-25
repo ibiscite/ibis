@@ -9196,7 +9196,7 @@
               },
               {
                 "additionalProperties": false,
-                "description": "A Zotero library: the one named, else My Library.",
+                "description": "A Zotero library: the one named, else My Library, never a group.",
                 "properties": {
                   "kind": {
                     "const": "zotero",
