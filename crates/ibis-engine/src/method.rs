@@ -1099,7 +1099,8 @@ impl Deadline {
             Self::Change => 20_000,
             Self::Delivery => 10_000,
             Self::Ack => ibis_core::destination::PASTE_DEADLINE_MS + 500,
-            Self::HeldWrite => 30_000,
+            // One more citation can renumber a whole paper in Word.
+            Self::HeldWrite => 3 * 60_000,
             Self::Watch => 30_000,
             // The formatter itself stops a document that stands still.
             Self::Document => 15 * 60_000,
