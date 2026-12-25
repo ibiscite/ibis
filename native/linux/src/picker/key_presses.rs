@@ -237,7 +237,6 @@ impl Picker {
         else {
             return false;
         };
-        self.enqueue(Input::Edit(PickerIntent::Highlight { item: item.clone() }));
         self.submit(Some(item), DeliveryVariant::Primary);
         true
     }

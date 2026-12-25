@@ -1732,6 +1732,8 @@ pub struct PickerState {
     /// Rises with every reply, so a shell can drop one that arrives late.
     pub revision: u64,
     pub query: String,
+    /// This reply sets the search unless the person has typed since.
+    pub query_set: bool,
     /// The next key replaces this search: it came back with the picker, or from the selection.
     pub query_selected: bool,
     /// After `Dismiss`: how long the unfinished work stays, only in this engine. No update

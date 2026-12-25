@@ -15,7 +15,11 @@ public sealed partial class PickerWindow
             if (picker.Search.SelectionLength != picker.Search.Text.Length)
                 throw new InvalidOperationException("A restored search must be replaceable.");
             picker.SetSearchText("");
+            long undo = picker.BeginInput();
             picker.Search.Text = "vale";
+            picker.QueryChanged(picker.Search, null);
+            if (picker.SearchAfterUndo(undo, "vale") != "vale" || picker.SearchAfterUndo(picker.inputRevision, "vale") != "")
+                throw new InvalidOperationException("Only words typed after Undo follow the library switch.");
             picker.Search.Select(4, 0);
             picker.SetSearchText("vale", select: true);
             if (picker.Search.SelectionLength != 0 || picker.Search.SelectionStart != 4)

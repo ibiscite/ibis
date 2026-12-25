@@ -287,12 +287,12 @@ fn a_press_delivers_only_what_the_screen_it_names_showed() {
     // Commands answers a delivery with the delivery itself, not with another command to run.
     // Return copies here, so Commands has one row for both.
     act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
-    act(&mut picker, &engine, json!({"intent":"open-palette"}));
+    let commands = act(&mut picker, &engine, json!({"intent":"open-palette"}));
     let row = session::palette::command_id(PickerActionId::Deliver);
     let run = act(
         &mut picker,
         &engine,
-        json!({"intent":"enter","press":10,"copy":true,"clicked":row,"run_action":true}),
+        json!({"intent":"enter","press":10,"copy":true,"shown":commands.revision,"clicked":row,"run_action":true}),
     );
     assert_eq!(run.deliver.unwrap().intent, DeliveryIntent::Copy {});
     assert!(run.effect.is_none() && run.palette.is_none());
@@ -523,6 +523,7 @@ fn screen_text_searches_like_typing_and_empty_text_preserves_the_search() {
         &engine,
         json!({"intent":"screen-text", "lines":["Imaginary", "lanterns"]}),
     );
+    assert!(snipped.query_set && !typed.query_set);
     assert!(snipped.palette.is_none());
     assert_eq!(snipped.query, typed.query);
     assert_eq!(
@@ -532,6 +533,7 @@ fn screen_text_searches_like_typing_and_empty_text_preserves_the_search() {
     assert_eq!(snipped.screen.preview.unwrap().text, typed.screen.preview.unwrap().text);
 
     let empty = act(&mut picker, &engine, json!({"intent":"screen-text", "lines":[]}));
+    assert!(!empty.query_set);
     assert_eq!(empty.query, snipped.query);
     assert_eq!(
         empty.screen.sections[0].rows[0].id,
@@ -1992,21 +1994,9 @@ fn enter_delivers_only_a_decided_citation_or_the_row_on_screen() {
         json!({"intent":"enter","seen":shown,"run_action":false}),
     );
     assert!(state.deliver.is_some(), "the row on screen delivers");
-    let state = act(
-        &mut picker,
-        &engine,
-        json!({"intent":"enter","seen":other,"clicked":other,"run_action":false}),
-    );
-    assert!(
-        state.deliver.is_none(),
-        "a clicked row delivers only once it is the highlight"
-    );
-    act(&mut picker, &engine, json!({"intent":"highlight","item":other}));
-    let state = act(
-        &mut picker,
-        &engine,
-        json!({"intent":"enter","seen":other,"clicked":other,"run_action":false}),
-    );
+    let state = act(&mut picker, &engine, click(&tie, &other));
+    assert_eq!(state.highlight.as_ref(), Some(&other));
+    assert_eq!(state.citation[0].row.id, other);
     assert!(state.deliver.is_some());
 
     act(
@@ -5368,6 +5358,66 @@ fn down_moves_on_the_screen_it_was_pressed_on() {
     assert_eq!(state.citation[0].details.locator.as_ref().unwrap().value, "23");
 }
 
+fn click(shown: &PickerState, item: &ItemRef) -> serde_json::Value {
+    json!({"intent":"enter","shown":shown.revision,"clicked":item,"run_action":false,"press":7})
+}
+
+#[test]
+fn click_number_two_while_the_library_loads() {
+    let (_dir, engine) = keepers();
+    let mut picker = PickerSession::default();
+    let mut loading = ready_library();
+    loading.library.as_mut().unwrap().condition = PickerLibraryCondition::Loading;
+    picker.open(&engine, loading, scope("pandoc"), vec![], Language::English, None);
+    let shown = typed(&mut picker, &engine, "lantern");
+    let second = &titles(&shown)[1].0;
+    assert_ne!(shown.highlight.as_ref(), Some(second));
+    let held = act(&mut picker, &engine, click(&shown, second));
+    assert_eq!(held.highlight.as_ref(), Some(second));
+    assert!(held.deliver.is_none());
+    let ready = picker.complete_library(&engine, ready_library(), None);
+    assert_eq!(ready.deliver.unwrap().press, 7);
+    assert_eq!(&ready.citation[0].row.id, second);
+    let later = typed(&mut picker, &engine, "lantern, p. 23");
+    assert_eq!(&later.citation[0].row.id, second);
+    assert_eq!(later.citation[0].details.locator.as_ref().unwrap().value, "23");
+    assert!(later.deliver.is_none());
+}
+
+#[test]
+fn click_after_add_keeps_the_first_reference() {
+    let (_dir, engine) = two_books();
+    let (vale, fen) = ids(&engine);
+    let mut picker = with_recent(&engine, vec![vale.clone(), fen.clone()]);
+    typed(&mut picker, &engine, "vale");
+    let shelf = act(&mut picker, &engine, json!({"intent":"add"}));
+    let sent = act(&mut picker, &engine, click(&shelf, &fen));
+    assert!(sent.deliver.is_some());
+    assert_eq!(
+        sent.citation.iter().map(|entry| &entry.row.id).collect::<Vec<_>>(),
+        [&fen, &vale]
+    );
+}
+
+#[test]
+fn click_as_search_empties_follows_a_moved_row_and_ignores_a_missing_one() {
+    let (_dir, engine) = keepers();
+    let mut picker = session(&engine, "apa");
+    let rows = titles(&typed(&mut picker, &engine, "lantern"));
+    let mut picker = with_recent(&engine, vec![rows[2].0.clone(), rows[0].0.clone()]);
+    let shown = typed(&mut picker, &engine, "lantern");
+    let empty = typed(&mut picker, &engine, "");
+    assert_eq!(titles(&shown)[0], rows[0]);
+    assert_eq!(titles(&empty)[1], rows[0]);
+    assert!(!titles(&empty).contains(&rows[1]));
+    let gone = act(&mut picker, &engine, click(&shown, &rows[1].0));
+    assert!(gone.deliver.is_none());
+    assert_eq!(gone.highlight, empty.highlight);
+    let sent = act(&mut picker, &engine, click(&shown, &rows[0].0));
+    assert!(sent.deliver.is_some());
+    assert_eq!(sent.citation[0].row.id, rows[0].0);
+}
+
 #[test]
 fn two_arrows_on_one_screen_move_twice() {
     let (_dir, engine) = keepers();
@@ -5608,4 +5658,83 @@ fn details_tab_order_reaches_show_as_after_the_suffix() {
         serde_json::to_value(opened).unwrap()["details_tab_order"],
         json!(["locator-kind", "locator-value", "prefix", "suffix", "show-as"])
     );
+}
+
+#[test]
+fn only_the_reply_that_sets_the_search_replaces_it() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "pandoc");
+    let shown = typed(&mut picker, &engine, "bridges");
+    picker.defer_preview(true);
+    let fast = typed(&mut picker, &engine, "lanterns");
+    assert!(fast.screen.preview_pending);
+    let preview = picker.state(&engine);
+    let redraw = picker.act(&engine, PickerIntent::RefreshNotice {}).unwrap();
+    let down = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"move","step":1,"shown":shown.revision}),
+    );
+    let enter = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"enter","shown":shown.revision,"run_action":true}),
+    );
+    let page = typed(&mut picker, &engine, "lanterns, p. 23");
+    let add = picker.act(&engine, PickerIntent::Add).unwrap();
+    assert_eq!(add.citation[0].details.locator.as_ref().unwrap().value, "23");
+    let undo = picker.act(&engine, PickerIntent::Undo).unwrap();
+    let offer = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"suggest","source":"clipboard","text":"@vale2024"}),
+    );
+    assert!(offer.suggestion.is_some());
+    let taken = picker.act(&engine, PickerIntent::CiteSuggestion).unwrap();
+    assert!(taken.citation[0].added);
+    typed(&mut picker, &engine, "bridges");
+    let clear = picker.act(&engine, PickerIntent::ClearSearch).unwrap();
+    typed(&mut picker, &engine, "vale");
+    let start = picker.act(&engine, PickerIntent::StartOver).unwrap();
+
+    let mut loading = ready_library();
+    loading.library.as_mut().unwrap().condition = PickerLibraryCondition::Loading;
+    let switched = picker.open(&engine, loading, scope("pandoc"), vec![], Language::English, None);
+    typed(&mut picker, &engine, "lanterns");
+    let held = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"enter","press":4,"run_action":true}),
+    );
+    let ready = picker.complete_library(&engine, ready_library(), None);
+    assert_eq!(ready.deliver.as_ref().unwrap().press, 4);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    picker.set_library_undo(crate::settings::LibraryUndo {
+        token: 1,
+        shown_until: until,
+        until,
+    });
+    typed(&mut picker, &engine, "bridges");
+    let back = picker.act(&engine, PickerIntent::Undo).unwrap();
+    assert_eq!(picker.undone_library, Some(1));
+
+    for (name, reply, set, words) in [
+        ("changed list", fast, false, "lanterns"),
+        ("pushed preview", preview, false, "lanterns"),
+        ("redrawn list", redraw, false, "lanterns"),
+        ("down", down, false, "lanterns"),
+        ("return", enter, false, "lanterns"),
+        ("page", page, false, "lanterns, p. 23"),
+        ("add with page", add, true, ""),
+        ("undo citation", undo, false, ""),
+        ("suggestion", taken, false, ""),
+        ("clear", clear, true, ""),
+        ("start over", start, true, ""),
+        ("switch", switched, true, ""),
+        ("held return", held, false, "lanterns"),
+        ("library ready", ready, false, "lanterns"),
+        ("undo switch", back, false, "bridges"),
+    ] {
+        assert_eq!((reply.query_set, reply.query.as_str()), (set, words), "{name}");
+    }
 }

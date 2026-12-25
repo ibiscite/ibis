@@ -652,6 +652,7 @@ fn a_library_switch_is_undone_by_the_picker_notice_that_says_it() {
     picker.choose(&empty);
     for reload in [true, false] {
         let (opening, opened) = picker.open(reload);
+        assert!(opening.query_set);
         undoes(&opening);
         undoes(&opened.state);
         let screen = opened.state.screen.empty.expect("an empty library says so");
@@ -669,7 +670,9 @@ fn a_library_switch_is_undone_by_the_picker_notice_that_says_it() {
     undoes(&picker.open(false).1.state);
     // Undone in the middle of a search, the library from before starts with an empty one.
     picker.act(PickerIntent::Type { query: "delta".into() });
-    reopens(&picker.act(PickerIntent::Undo));
+    let undo = picker.act(PickerIntent::Undo);
+    assert!(!undo.query_set);
+    reopens(&undo);
     let (_, back) = picker.open(false);
     assert_eq!(back.libraries[0].file.as_deref(), Some(first.as_str()));
     assert_eq!(back.state.query, "");

@@ -208,12 +208,16 @@ impl Picker {
     /// The engine knows what each screen showed. It decides whether this
     /// delivers, now or once the library is read.
     pub(super) fn submit(self: &Rc<Self>, clicked: Option<ItemRef>, variant: DeliveryVariant) {
-        self.press(clicked, variant, variant == DeliveryVariant::Primary);
+        let run_action = variant == DeliveryVariant::Primary && (clicked.is_none() || self.palette.borrow().is_some());
+        self.press(clicked, variant, run_action);
     }
 
     pub(crate) fn press(self: &Rc<Self>, clicked: Option<ItemRef>, variant: DeliveryVariant, run_action: bool) {
         if self.composing.get() {
             return;
+        }
+        if clicked.is_some() {
+            self.cancel_return();
         }
         let press = self.input_revision.get();
         self.pressed.set(timing_start());
@@ -464,7 +468,11 @@ impl Picker {
                     self.copy_online_result();
                     continue;
                 }
-                Input::Press(press, _) if press != self.input_revision.get() || self.composing.get() => continue,
+                Input::Press(..) if self.composing.get() => continue,
+                // Later typing retires the delivery but keeps the row choice.
+                Input::Press(_, intent @ PickerIntent::Enter { clicked: Some(_), run_action: false, .. })
+                    if !self.practice.get() => Turn::Edit(intent),
+                Input::Press(press, _) if press != self.input_revision.get() => continue,
                 Input::Press(..) if self.practice.get() => {
                     if !self.practice_can_complete.get() {
                         continue;
@@ -583,7 +591,7 @@ impl Picker {
         if summoning && !picker.search_queued() && picker.search.text() != opened.state.query {
             if new_connection {
                 picker.search_changed();
-            } else {
+            } else if opened.state.query_set {
                 picker.apply_reply_query(&opened.state.query, opened.state.query_selected);
             }
         }
@@ -639,17 +647,6 @@ impl Picker {
         let resolving_enter = matches!(turn, Turn::Edit(PickerIntent::Enter { .. }));
         let picking = matches!(&turn, Turn::Search(_) | Turn::Move(..) | Turn::Highlight(_))
             || matches!(&turn, Turn::Edit(intent) if !intent.is_passive());
-        let sets_query = matches!(turn, Turn::Edit(_))
-            && !matches!(
-                turn,
-                Turn::Edit(
-                    PickerIntent::RefreshNotice {}
-                        | PickerIntent::NoticeInteraction { .. }
-                        | PickerIntent::SetKeepOpen { .. }
-                        | PickerIntent::ToggleKeepOpen {}
-                        | PickerIntent::ToggleLargerPicker {}
-                )
-            );
         let discovering = matches!(turn, Turn::Discover);
         let reading_settings = discovering || matches!(turn, Turn::ReadSettings | Turn::ResyncChanges);
         let copying_recent = matches!(turn, Turn::CopyRecent(..));
@@ -671,7 +668,6 @@ impl Picker {
             Turn::Deliver(_, id, _) => Some((id.clone(), stream.session.clone())),
             _ => None,
         };
-        let adding_practice = matches!(turn, Turn::Practice(PickerPracticeRequest::Add));
         let changing_preference = matches!(
             turn,
             Turn::SetPreference(..)
@@ -984,7 +980,7 @@ impl Picker {
                         state.effect = None;
                     }
                     picker.take_delivery(&mut state);
-                    if sets_query && current {
+                    if state.query_set && current {
                         picker.apply_reply_query(&state.query, state.query_selected);
                     }
                     picker.present_reply(*state, stream, rows_started.filter(|_| current));
@@ -1006,7 +1002,7 @@ impl Picker {
                         picker.next();
                         return;
                     }
-                    if adding_practice && picker.search_revision.get() == submitted_revision {
+                    if result.state.query_set && picker.search_revision.get() == submitted_revision {
                         picker.apply_reply_query(&result.state.query, false);
                     }
                     if picker.search.text() == result.state.query {

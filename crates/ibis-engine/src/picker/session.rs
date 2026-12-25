@@ -114,7 +114,7 @@ pub struct PickerSession {
     pub(super) has_last_citation: bool,
     scope: Option<PickerFormatScope>,
     held: Option<String>,
-    held_return: Option<enter::Press>,
+    held_return: Option<(enter::Press, Option<ItemRef>)>,
     /// Presses made on screens before this revision mean nothing any more.
     presses_from: u64,
     /// The last screen before the picker last closed.
@@ -344,7 +344,9 @@ impl PickerSession {
         if ready {
             self.resume_citation(engine, resume);
         }
-        self.refresh(engine)
+        let mut state = self.refresh(engine);
+        state.query_set = true;
+        state
     }
 
     /// Install the read into the live session. Search, presentation and
@@ -373,7 +375,8 @@ impl PickerSession {
             self.offer_clue(engine, source, &text, expires);
             state = self.state(engine);
         }
-        if let Some(press) = self.held_return.take()
+        if let Some((press, clicked)) = self.held_return.take()
+            && (clicked.is_none() || clicked == state.highlight)
             && self.opening.ready()
             // Never run a recovery button or command that just appeared.
             && matches!(state.screen.enter_action, Some(PickerEnterAction::Deliver))
@@ -1091,7 +1094,7 @@ impl PickerSession {
         self.query_offered && self.selected.as_deref() == Some(&self.query)
     }
 
-    pub(super) fn observe_input(&mut self, intent: &PickerIntent) {
+    pub(super) fn observe_input(&mut self, intent: &PickerIntent) -> Option<String> {
         self.early = self.early.filter(|_| intent.is_passive());
         if !intent.is_passive()
             && !matches!(
@@ -1109,6 +1112,8 @@ impl PickerSession {
             self.entered = matches!(intent, PickerIntent::Enter { .. }).then(Instant::now);
             self.not_taken = None;
         }
+        // Type echoes the field. Other actions can replace it, even by calling Type.
+        (!matches!(intent, PickerIntent::Type { .. })).then(|| self.query.clone())
     }
 
     pub(super) fn chooses_rows(intent: &PickerIntent) -> bool {
@@ -1131,8 +1136,10 @@ impl PickerSession {
     }
 
     pub fn act(&mut self, engine: &Engine, intent: PickerIntent) -> Result<PickerState, EngineError> {
-        self.observe_input(&intent);
-        self.apply_intent(engine, intent)
+        let before = self.observe_input(&intent);
+        let mut state = self.apply_intent(engine, intent)?;
+        state.query_set = before.is_some_and(|text| text != state.query);
+        Ok(state)
     }
 
     pub(super) fn apply_intent(&mut self, engine: &Engine, intent: PickerIntent) -> Result<PickerState, EngineError> {
@@ -1309,14 +1316,18 @@ impl PickerSession {
                 {
                     return Ok(self.state(engine));
                 }
-                if self.opening.loading()
-                    && self.palette_input().is_none()
-                    && clicked.is_none()
-                    && page.is_none()
-                    && variant != DeliveryVariant::ReferenceList
-                {
-                    self.held_return = Some(press);
-                    return Ok(self.state(engine));
+                if self.palette_input().is_none() && page.is_none() && variant != DeliveryVariant::ReferenceList {
+                    if let Some(item) = &clicked {
+                        if !self.rows().any(|row| row.id == *item) {
+                            return Ok(self.state(engine));
+                        }
+                        self.point_on_screens(item);
+                        self.pick(item.clone());
+                    }
+                    if self.opening.loading() {
+                        self.held_return = Some((press, clicked));
+                        return Ok(self.state(engine));
+                    }
                 }
                 return self.enter(engine, press, clicked, page, run_action);
             }
@@ -3022,6 +3033,7 @@ impl PickerSession {
             announcement: None,
             revision: self.revision,
             query: self.query.clone(),
+            query_set: false,
             query_selected: self.query_offered && !self.query.is_empty(),
             kept_seconds: (self.dismissed_at.is_some()).then_some(ibis_core::contract::PICKER_DRAFT_RETENTION_SECONDS),
             screen,

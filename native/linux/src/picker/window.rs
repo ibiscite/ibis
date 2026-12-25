@@ -893,7 +893,9 @@ impl Picker {
                 if (picker.double_click_sends.get() || picker.palette.borrow().is_some())
                     && let Some(item) = picker.row_id(row)
                 {
-                    picker.enqueue(Input::Edit(PickerIntent::Highlight { item: item.clone() }));
+                    if picker.practice.get() {
+                        picker.enqueue(Input::Edit(PickerIntent::Highlight { item: item.clone() }));
+                    }
                     picker.submit(Some(item), DeliveryVariant::Primary);
                 }
             }

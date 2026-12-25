@@ -278,10 +278,8 @@ public sealed partial class PickerWindow
         var visible = VisibleRows();
         if (number > visible.Count)
             return false;
-        var chosen = visible[number - 1].Row.Id;
-        if (shownState?.Highlight != chosen)
-            SubmitAct(new PickerIntentHighlight(chosen));
-        Press(clicked: chosen, runAction: true);
+        BeginInput();
+        Press(clicked: visible[number - 1].Row.Id);
         return true;
     }
     /// <summary>The reference rows wholly in view, top to bottom: the rows Alt+1 to 9 reach.</summary>
