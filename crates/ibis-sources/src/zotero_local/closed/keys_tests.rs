@@ -12,7 +12,7 @@ fn keys(snapshot: &ClosedSnapshot) -> Vec<Vec<String>> {
         .libraries
         .iter()
         .flat_map(|library| &library.items)
-        .map(|item| item.data.better_bibtex_keys.clone())
+        .map(|item| item.better_bibtex_keys.clone())
         .collect()
 }
 

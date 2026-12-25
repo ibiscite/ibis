@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::zotero::ZoteroItem;
 pub use ibis_core::contract::ZoteroTable;
 use ibis_core::contract::document::TextKind;
 use ibis_core::zotero::Library;
@@ -59,56 +60,6 @@ pub enum ClosedError {
     CloudOnly,
 }
 
-/// Neutral bibliographic data accepted by the single Zotero mapper (#1195).
-#[derive(Clone, Default, PartialEq, Eq)]
-pub struct RawItem {
-    pub key: String,
-    pub item_type: String,
-    pub creators: Vec<RawCreator>,
-    pub fields: BTreeMap<String, String>,
-    pub tags: Vec<String>,
-    pub collections: Vec<String>,
-    /// Keys Better BibTeX keeps outside Zotero's own fields (see [`crate::zotero_local::bbt`]).
-    pub better_bibtex_keys: Vec<String>,
-}
-
-#[derive(Clone, Default, PartialEq, Eq)]
-pub struct RawCreator {
-    pub creator_type: String,
-    pub first_name: String,
-    pub last_name: String,
-    pub name: String,
-    pub field_mode: u8,
-}
-
-/// Engine-private provenance; deliberately has no serialization implementation.
-#[derive(Clone, PartialEq, Eq)]
-pub struct SourceMetadata {
-    pub item_id: i64,
-    pub library_id: i64,
-    pub version: i64,
-    pub date_added: String,
-    pub date_modified: String,
-    /// Original text only where multipart decoding changed it. Unchanged text
-    /// remains in RawItem.fields; combine both to reconstruct stored strings.
-    pub stored_fields: BTreeMap<String, String>,
-    /// Exact non-text SQLite storage values, before JavaScript string coercion.
-    pub stored_values: BTreeMap<String, StoredValue>,
-}
-
-#[derive(Clone, PartialEq, Eq)]
-pub enum StoredValue {
-    Null,
-    Integer(i64),
-    RealBits(u64),
-}
-
-#[derive(Clone, PartialEq, Eq)]
-pub struct ClosedItem {
-    pub data: RawItem,
-    pub metadata: SourceMetadata,
-}
-
 #[derive(Clone, PartialEq, Eq)]
 pub struct ClosedLibrary {
     pub library_id: i64,
@@ -117,7 +68,7 @@ pub struct ClosedLibrary {
     /// The group's name as Zotero stored it; untrusted, and empty for the
     /// personal library or a name past the size limit.
     pub name: String,
-    pub items: Vec<ClosedItem>,
+    pub items: Vec<ZoteroItem>,
     pub collections: BTreeMap<String, super::CollectionData>,
 }
 
@@ -202,11 +153,6 @@ macro_rules! private_debug {
     )+};
 }
 private_debug!(
-    RawItem,
-    RawCreator,
-    SourceMetadata,
-    StoredValue,
-    ClosedItem,
     ClosedLibrary,
     ClosedSnapshot,
     ClosedWarning,

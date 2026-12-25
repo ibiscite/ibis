@@ -1,8 +1,8 @@
 //! Query only the private cached database.
 use super::{
-    ClosedAttachment, ClosedError, ClosedItem, ClosedLibrary, ClosedSnapshot, ClosedWarning, Control, IndexedCounts,
-    RawCreator, RawItem, SourceMetadata, StoredValue, ZoteroTable,
+    ClosedAttachment, ClosedError, ClosedLibrary, ClosedSnapshot, ClosedWarning, Control, IndexedCounts, ZoteroTable,
 };
+use crate::zotero::{ZoteroCreator, ZoteroItem};
 use crate::zotero_local::{CollectionData, Highlight, live::timestamp};
 use ibis_core::source::IdentityClaims;
 use ibis_core::zotero::Library;
@@ -101,7 +101,7 @@ pub(super) fn read(
             .join(","),
         None => "SELECT libraryID FROM libraries WHERE type IN ('user','group')".to_owned(),
     };
-    let mut items = BTreeMap::<i64, ClosedItem>::new();
+    let mut items = BTreeMap::<i64, (i64, ZoteroItem)>::new();
     let mut warnings = if version > TESTED_SCHEMA {
         vec![ClosedWarning::NewerThanTested]
     } else {
@@ -130,10 +130,10 @@ pub(super) fn read(
         {
             return Err(rusqlite::Error::InvalidQuery);
         }
-        if r.get::<_, bool>(7)? {
+        if r.get::<_, bool>(5)? {
             return Ok(());
         }
-        let item_type = budget.text(r, 4)?;
+        let item_type = budget.text(r, 3)?;
         if matches!(item_type.as_str(), "note" | "attachment" | "annotation") {
             return Ok(());
         }
@@ -143,23 +143,13 @@ pub(super) fn read(
         if items.len() >= MAX_ITEMS {
             return budget.limit();
         }
-        let item = ClosedItem {
-            data: RawItem {
-                key,
-                item_type,
-                ..RawItem::default()
-            },
-            metadata: SourceMetadata {
-                item_id: id,
-                library_id: library,
-                version: r.get(3)?,
-                date_added: budget.text(r, 5)?,
-                date_modified: budget.text(r, 6)?,
-                stored_fields: BTreeMap::new(),
-                stored_values: BTreeMap::new(),
-            },
+        let item = ZoteroItem {
+            key,
+            item_type,
+            fields: BTreeMap::from([("dateAdded".to_owned(), budget.text(r, 4)?)]),
+            ..ZoteroItem::default()
         };
-        if items.insert(id, item).is_some() {
+        if items.insert(id, (library, item)).is_some() {
             return Err(rusqlite::Error::InvalidQuery);
         }
         Ok(())
@@ -171,60 +161,37 @@ pub(super) fn read(
             skip_item(&mut items, id, &mut warnings, &budget)?;
             return Ok(());
         }
-        let Some(item) = items.get_mut(&id) else {
+        let Some((_, item)) = items.get_mut(&id) else {
             return Ok(());
         };
-        if item.data.fields.len()
-            + item
-                .metadata
-                .stored_values
-                .values()
-                .filter(|v| matches!(v, StoredValue::Null))
-                .count()
-            >= MAX_FIELDS
-        {
+        if item.fields.len() >= MAX_FIELDS {
             budget.discard(r, &[1], &[4])?;
             skip_item(&mut items, id, &mut warnings, &budget)?;
             return Ok(());
         }
         let field = budget.text(r, 1)?;
-        if item.data.fields.contains_key(&field) || item.metadata.stored_values.contains_key(&field) {
+        if item.fields.contains_key(&field) {
             return Err(rusqlite::Error::InvalidQuery);
         }
         if r.get::<_, Option<i64>>(3)?.is_none() {
             return Err(rusqlite::Error::InvalidQuery);
         }
-        let (stored, original) = budget.value(r, 2)?;
-        if let Some(original) = original {
-            budget.charge(field.len().saturating_add(128))?;
-            item.metadata.stored_values.insert(field.clone(), original);
-        }
-        let Some(stored) = stored else {
+        let Some(stored) = budget.value(r, 2)? else {
             return Ok(());
         };
         // Metadata cannot overwrite mapper envelope fields through flattening.
         if field.is_empty() || ["key", "itemType", "creators", "better_bibtex_keys"].contains(&field.as_str()) {
             return Err(rusqlite::Error::InvalidQuery);
         }
-        let decoded = if date_field(&item.data.item_type, &field) {
-            multipart(&stored)
-        } else {
-            &stored
-        };
-        let typed = if decoded != stored {
-            // Only changed text needs a second retained string. Unchanged
-            // source text is already preserved by the neutral mapper input.
-            budget.charge(decoded.len().saturating_add(field.len()).saturating_add(128))?;
-            let typed = decoded.to_owned();
-            item.metadata.stored_fields.insert(field.clone(), stored);
-            typed
+        let typed = if date_field(&item.item_type, &field) {
+            multipart(&stored).to_owned()
         } else {
             stored
         };
-        item.data.fields.insert(field, typed);
+        item.fields.insert(field, typed);
         Ok(())
     })?;
-    let mut creators = BTreeMap::<i64, BTreeMap<i64, RawCreator>>::new();
+    let mut creators = BTreeMap::<i64, BTreeMap<i64, ZoteroCreator>>::new();
     each(&db, &READ_SQL[3].replace("{library_ids}", &library_ids), &budget, |r| {
         let id = r.get(0)?;
         if !items.contains_key(&id) {
@@ -251,18 +218,18 @@ pub(super) fn read(
         }
         budget.charge(256)?;
         let creator = if mode == 1 {
-            RawCreator {
+            ZoteroCreator {
                 creator_type,
                 name: last,
                 field_mode: 1,
-                ..RawCreator::default()
+                ..ZoteroCreator::default()
             }
         } else {
-            RawCreator {
+            ZoteroCreator {
                 creator_type,
                 first_name: first,
                 last_name: last,
-                ..RawCreator::default()
+                ..ZoteroCreator::default()
             }
         };
         if creators.entry(id).or_default().insert(index, creator).is_some() {
@@ -277,10 +244,10 @@ pub(super) fn read(
         ),
         &budget,
         |r| {
-            if let Some(item) = items.get_mut(&r.get::<_, i64>(0)?) {
+            if let Some((_, item)) = items.get_mut(&r.get::<_, i64>(0)?) {
                 let name = budget.text(r, 1)?;
                 budget.charge(64)?;
-                item.data.tags.push(name);
+                item.tags.push(name);
             }
             Ok(())
         },
@@ -314,20 +281,20 @@ pub(super) fn read(
         ),
         &budget,
         |r| {
-            if let Some(item) = items.get_mut(&r.get::<_, i64>(0)?) {
+            if let Some((owner, item)) = items.get_mut(&r.get::<_, i64>(0)?) {
                 let library = r.get::<_, i64>(1)?;
                 let key = budget.text(r, 2)?;
-                if library == item.metadata.library_id
+                if library == *owner
                     && matches!(libraries.get(&library), Some(Membership::Included(library)) if library.collections.contains_key(&key))
                 {
                     budget.charge(64)?;
-                    item.data.collections.push(key);
+                    item.collections.push(key);
                 }
             }
             Ok(())
         },
     )?;
-    for (id, mut item) in items {
+    for (id, (library, mut item)) in items {
         if let Some(ordered) = creators.remove(&id) {
             if ordered
                 .keys()
@@ -336,9 +303,9 @@ pub(super) fn read(
             {
                 return Err(ClosedError::Damaged);
             }
-            item.data.creators = ordered.into_values().collect();
+            item.creators = ordered.into_values().collect();
         }
-        match libraries.get_mut(&item.metadata.library_id) {
+        match libraries.get_mut(&library) {
             Some(Membership::Included(library)) => library.items.push(item),
             _ => return Err(ClosedError::Damaged),
         }
@@ -781,16 +748,16 @@ fn owner(db: &Connection, settings: bool) -> Result<u64, ClosedError> {
 }
 
 fn skip_item(
-    items: &mut BTreeMap<i64, ClosedItem>,
+    items: &mut BTreeMap<i64, (i64, ZoteroItem)>,
     id: i64,
     warnings: &mut Vec<ClosedWarning>,
     budget: &Budget,
 ) -> rusqlite::Result<()> {
-    if let Some(item) = items.remove(&id) {
+    if let Some((library_id, item)) = items.remove(&id) {
         budget.charge(128)?;
         warnings.push(ClosedWarning::ItemTooLarge {
-            library_id: item.metadata.library_id,
-            key: item.data.key,
+            library_id,
+            key: item.key,
         });
     }
     Ok(())
@@ -834,7 +801,7 @@ fn configure(db: &mut Connection, control: &Control) -> Result<(), ClosedError> 
 
 const READ_SQL: [&str; 4] = [
     "SELECT L.libraryID,L.type,G.groupID,CASE WHEN typeof(G.name)='text' AND octet_length(G.name)<=1024 THEN G.name ELSE '' END FROM libraries L LEFT JOIN groups G USING(libraryID)",
-    "SELECT I.itemID,I.libraryID,I.key,I.version,T.typeName,I.dateAdded,I.dateModified,EXISTS(SELECT 1 FROM deletedItems D WHERE D.itemID=I.itemID) FROM items I LEFT JOIN itemTypesCombined T USING(itemTypeID)",
+    "SELECT I.itemID,I.libraryID,I.key,T.typeName,I.dateAdded,EXISTS(SELECT 1 FROM deletedItems D WHERE D.itemID=I.itemID) FROM items I LEFT JOIN itemTypesCombined T USING(itemTypeID)",
     "SELECT D.itemID,F.fieldName,CASE WHEN octet_length(V.value)>:max_value THEN NULL ELSE V.value END,V.valueID,octet_length(V.value) FROM items I JOIN itemTypesCombined T USING(itemTypeID) JOIN itemData D USING(itemID) LEFT JOIN fieldsCombined F USING(fieldID) LEFT JOIN itemDataValues V USING(valueID) WHERE I.libraryID IN ({library_ids}) AND T.typeName NOT IN ('note','attachment','annotation') AND NOT EXISTS(SELECT 1 FROM deletedItems X WHERE X.itemID=I.itemID)",
     "SELECT IC.itemID,CT.creatorType,CASE WHEN octet_length(C.firstName)>:max_value THEN NULL ELSE C.firstName END,CASE WHEN octet_length(C.lastName)>:max_value THEN NULL ELSE C.lastName END,C.fieldMode,IC.orderIndex,octet_length(C.firstName),octet_length(C.lastName) FROM items I JOIN itemTypesCombined T USING(itemTypeID) JOIN itemCreators IC USING(itemID) LEFT JOIN creators C USING(creatorID) LEFT JOIN creatorTypes CT USING(creatorTypeID) WHERE I.libraryID IN ({library_ids}) AND T.typeName NOT IN ('note','attachment','annotation') AND NOT EXISTS(SELECT 1 FROM deletedItems X WHERE X.itemID=I.itemID)",
 ];
@@ -1044,22 +1011,22 @@ impl Budget {
             self.limit()
         }
     }
-    fn value(&self, r: &Row<'_>, i: usize) -> rusqlite::Result<(Option<String>, Option<StoredValue>)> {
+    fn value(&self, r: &Row<'_>, i: usize) -> rusqlite::Result<Option<String>> {
         use rusqlite::types::ValueRef;
-        let (number, original) = match r.get_ref(i)? {
-            ValueRef::Text(_) => return self.text(r, i).map(|s| (Some(s), None)),
-            ValueRef::Integer(n) => (n as f64, StoredValue::Integer(n)),
-            ValueRef::Real(n) => (n, StoredValue::RealBits(n.to_bits())),
+        let number = match r.get_ref(i)? {
+            ValueRef::Text(_) => return self.text(r, i).map(Some),
+            ValueRef::Integer(n) => n as f64,
+            ValueRef::Real(n) => n,
             ValueRef::Null => {
                 self.charge(128)?;
-                return Ok((None, Some(StoredValue::Null)));
+                return Ok(None);
             }
             _ => return Err(rusqlite::Error::InvalidQuery),
         };
         let mut formatter = ryu_js::Buffer::new();
         let value = formatter.format(number);
         self.charge(value.len().saturating_add(128))?;
-        Ok((Some(value.to_owned()), Some(original)))
+        Ok(Some(value.to_owned()))
     }
     fn text(&self, r: &Row<'_>, i: usize) -> rusqlite::Result<String> {
         let value = r.get_ref(i)?.as_str()?;

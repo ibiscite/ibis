@@ -645,7 +645,7 @@ impl WebCopy {
         let mut items = Vec::with_capacity(self.items.len());
         for row in self.items.values() {
             match live::item_row(row.as_ref().clone()) {
-                Ok(live::ItemRow { item: Some(item), .. }) => items.push(crate::zotero::ZoteroItem::from(&item)),
+                Ok(live::ItemRow { item: Some(item), .. }) => items.push(item),
                 Ok(live::ItemRow {
                     item: None, warning, ..
                 }) => warnings.push(SourceWarning {

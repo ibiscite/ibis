@@ -23,14 +23,14 @@ pub(super) fn attach(source: &Source, snapshot: &mut ClosedSnapshot) {
     let mut items = BTreeMap::new();
     for (l, library) in snapshot.libraries.iter().enumerate() {
         for (i, item) in library.items.iter().enumerate() {
-            items.insert((library.library_id, item.data.key.clone()), (l, i));
+            items.insert((library.library_id, item.key.clone()), (l, i));
         }
     }
     for key in found {
         let Some(&(l, i)) = items.get(&(key.library_id, key.item_key)) else {
             continue;
         };
-        let item = &mut snapshot.libraries[l].items[i].data;
+        let item = &mut snapshot.libraries[l].items[i];
         if item.fields.get("citationKey").is_some_and(|own| !own.trim().is_empty()) {
             continue;
         }
