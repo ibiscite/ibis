@@ -663,7 +663,11 @@ fn a_changed_citation_keeps_the_rest_of_it_to_the_letter() {
     let same = |index: usize| kept(index, &cited[index].details);
     let new = |engine: &Engine| {
         let snapshot = engine.snapshot().unwrap();
-        let record = snapshot.objects().iter().find_map(|object| object.object.as_record()).unwrap();
+        let record = snapshot
+            .objects()
+            .iter()
+            .find_map(|object| object.object.as_record())
+            .unwrap();
         let (identity, data) = field_record(record).unwrap();
         CorrectedCite::New(PickerWordReference {
             identity,
@@ -702,14 +706,26 @@ fn a_changed_citation_keeps_the_rest_of_it_to_the_letter() {
         prefix: None,
         ..cited[0].details.clone()
     };
-    let written = answer(&nothing, &request(vec![kept(0, &details), same(1)])).edits[0].code.clone();
-    assert!(written.contains(&lost.replace(r#","prefix":"see ""#, "")) && written.contains(other), "{written}");
+    let written = answer(&nothing, &request(vec![kept(0, &details), same(1)])).edits[0]
+        .code
+        .clone();
+    assert!(
+        written.contains(&lost.replace(r#","prefix":"see ""#, "")) && written.contains(other),
+        "{written}"
+    );
 
-    for refused in [vec![], vec![same(0), same(0)], vec![same(0), CorrectedCite::Kept {
-        index: 2,
-        was: PickerDetails::default(),
-        now: PickerDetails::default(),
-    }]] {
+    for refused in [
+        vec![],
+        vec![same(0), same(0)],
+        vec![
+            same(0),
+            CorrectedCite::Kept {
+                index: 2,
+                was: PickerDetails::default(),
+                now: PickerDetails::default(),
+            },
+        ],
+    ] {
         let refused = nothing.document_fields(&request(refused), &Cancellation::default());
         assert_eq!(refused.unwrap_err().code, ErrorCode::BadInput);
     }

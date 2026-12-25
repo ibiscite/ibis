@@ -142,7 +142,7 @@ impl PickerSession {
                 .and_then(|(library, item)| library.get(&item));
             let row = here
                 .and_then(|object| super::row(object, self.language(), self.choices().details))
-                .or_else(|| super::row(outside.get(name)?, self.language(), self.choices().details))?;
+                .or_else(|| self.held_row(outside.get(name)?))?;
             references.push((row.id.clone(), cited.details.clone()));
             shown.push((row, cited.details.clone()));
         }
@@ -153,6 +153,16 @@ impl PickerSession {
             outside: Arc::new(outside),
         };
         Some((correction, shown))
+    }
+
+    /// One only the document has. The name Ibis gives it here is no citation key.
+    fn held_row(&self, held: &ibis_core::contract::SnapshotObject) -> Option<PickerRow> {
+        let mut row = super::row(held, self.language(), self.choices().details)?;
+        let name = row.citation_key.take();
+        if name.as_ref() == Some(&row.title) {
+            row.title = crate::catalogue::say(self.language(), "picker-native-untitled", &[]);
+        }
+        Some(row)
     }
 
     /// Only the document has this one, so it can't be cited a second time from here.
@@ -187,7 +197,8 @@ impl PickerSession {
                 // One removed and added again is still the document's.
                 let mut again = || {
                     let mut places = correction.references.iter().enumerate();
-                    let (place, _) = places.find(|(place, (item, _))| *item == entry.row.id && !used.contains(place))?;
+                    let (place, _) =
+                        places.find(|(place, (item, _))| *item == entry.row.id && !used.contains(place))?;
                     used.insert(place).then_some(place)
                 };
                 match place(entry).or_else(&mut again) {

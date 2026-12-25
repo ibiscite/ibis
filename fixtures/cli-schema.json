@@ -31480,7 +31480,7 @@
               },
               {
                 "additionalProperties": false,
-                "description": "Make an existing citation cite these, as the picker sent them back.",
+                "description": "Make an existing citation cite these. Each reference it has can be\nnamed once, and there must be one.",
                 "properties": {
                   "correct": {
                     "additionalProperties": false,

@@ -3847,6 +3847,20 @@ mod tests {
             }
         };
         unchanged(picker.answer_to());
+        // What only the document has shows no key of Ibis's own, and can't be cited once more.
+        assert!(shown.citation[0].row.citation_key.is_some());
+        assert_eq!(shown.citation[1].row.citation_key, None);
+        let occurrence = shown.citation[1].edit_target.occurrence.unwrap();
+        let again = picker.act(PickerIntent::Repeat { occurrence });
+        assert_eq!(titles(&again), whole);
+        assert!(
+            again
+                .screen
+                .notice
+                .unwrap()
+                .text
+                .starts_with("Your library doesn’t have")
+        );
 
         // The library is read again meanwhile, and has lost another one.
         rig.file(

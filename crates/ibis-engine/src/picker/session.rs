@@ -1336,9 +1336,12 @@ impl PickerSession {
             Repeat { occurrence } => {
                 if self.can_repeat(self.format().as_deref())
                     && let Some(entry) = self.added.iter().find(|entry| entry.occurrence == occurrence)
-                    && !self.only_in_document(&entry.row.id)
                 {
                     let row = entry.row.clone();
+                    if self.only_in_document(&row.id) {
+                        self.set_remark(crate::catalogue::say(self.language, "picker-only-in-document", &[]));
+                        return Ok(self.state(engine));
+                    }
                     let details = self.typed_details(&row.id);
                     self.save_undo();
                     self.stage(row, details);
