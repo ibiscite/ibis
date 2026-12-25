@@ -147,6 +147,10 @@ pub struct ZoteroLinkRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum ZoteroLinkTarget {
+    /// Open the reference's PDF at a printed page, as in the picker.
+    Printed {
+        printed: String,
+    },
     Reveal {},
     Pdf {
         /// The key of the PDF attachment. Omit when the reference has one PDF.

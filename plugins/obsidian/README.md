@@ -71,9 +71,7 @@ also:
   Typst citations, and a Pandoc filter that builds the bibliography.
 - **Reads PDFs with real page numbers.** Find words in a reference's PDF and
   cite the printed page, or quote the passage with its pages.
-- **Checks your sources.** Flags retracted works and dead links, finds
-  archived copies, and checks every citation in a pasted draft against your
-  library.
+- **Checks your citations.** Compares the keys in a draft with your library.
 - **Shares what you cite.** Export a document's sources as BibTeX, RIS,
   CSL-JSON or a reading list, or send a reading pack with the PDFs.
 - **Works with AI apps, on your terms.** Claude, ChatGPT, Codex, Cursor and
@@ -82,17 +80,12 @@ also:
 - **Feels at home on a Mac.** Shortcuts, Spotlight, the Services menu, a menu
   bar icon and Control Center.
 
-Most of this is in the Mac app today. Native Windows and Linux apps are
-coming, and the `ibis` command already runs on all three. See
-[all features](https://ibiscite.org/features/).
-
 ## What you need
 
-| Your computer | Install | What works |
-| --- | --- | --- |
-| Mac with Apple silicon | [Ibis](https://ibiscite.org/get/) 0.4.0 or later | Everything |
-| Intel Mac, Windows, Linux | [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) for now. New versions are coming soon. | Searching, inserting, hover cards and reference notes. The rest needs 0.4.0. |
-| iPhone, iPad, Android | Nothing more | Reading: citations and lists as a computer last showed them |
+On Mac, Windows or Linux, install [Ibis](https://ibiscite.org/get/) on the
+computer where you write. On iPhone, iPad and Android, sync the plugin and
+its settings with your vault to read citations and lists as the computer last
+showed them.
 
 Obsidian 1.8.7 or later. Your references can be in Zotero (with or without
 Better BibTeX), or in a BibTeX, BibLaTeX, CSL-JSON or RIS file.
@@ -128,7 +121,8 @@ Obsidian: it lists the vaults Obsidian knows,
 and turning one on installs the plugin there, turns it on and keeps it up to
 date. On the command line, `ibis obsidian setup --vault ~/Notes`,
 `ibis obsidian status`, `update` and `remove --vault FOLDER` do the same. Ibis
-looks inside no vault you did not set up. Or copy `main.js`, `manifest.json` and
+checks only vaults you choose. You can also set up or remove a synced copy.
+Removing Ibis keeps your notes and the plugin settings in `data.json`. Or copy `main.js`, `manifest.json` and
 `styles.css` into `.obsidian/plugins/ibis/` and turn on **Ibis** under
 Settings › Community plugins.
 
@@ -219,7 +213,25 @@ insert the list, choose the style, and copy the note.
 **Ibis: Copy note with formatted citations** copies the note as a reader
 would see it: citations in style, footnotes for footnote styles, and the
 reference list at its block or at the end. It pastes with italics into email,
-Google Docs or Word, and as Markdown into plain text.
+Google Docs or Word, and as Markdown into plain text. If a citation cannot
+be formatted, choose it from the list to go there. The clipboard stays as it was.
+
+### Open a reference
+
+Right-click a citation key or use **Open cited reference in Zotero or Ibis**.
+If two libraries use the key, choose the paper. For a PDF, Ibis uses the
+page in the citation. Without a PDF, Zotero selects the reference.
+
+### Insert highlights from Zotero
+
+Put the cursor on a key or search for a reference. In **Insert highlights
+from Zotero**, press Enter on a highlight to insert it. Use Shift+Enter to
+mark several, then Enter on the last one. The first row inserts all highlights
+whose quoted words are missing from the note.
+
+Each quotation has a citation and any comment follows in its own paragraph.
+If Zotero gives no page, Ibis tells you and leaves the page out. The words
+are yours to edit. Ibis never updates or removes them.
 
 ### Quote from a PDF
 

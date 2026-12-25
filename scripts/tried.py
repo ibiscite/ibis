@@ -5,7 +5,9 @@ GitHub has no Word, and a test build must not go out as if it had been tried the
 moves the app's mark, a git ref under refs/tried/, to the commit it ran on. `scripts/dev.sh check real` and every
 release list the marks, so whoever starts one sees what to try first."""
 import subprocess
+from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]  # The checkout under test, whatever folder it was started from.
 FOLDER = "refs/tried/"
 APPS = {  # The app, and the code only it runs. The core counts for all.
     "word-mac": ("Word on the Mac", ["plugins/word", "native/macos"]),
@@ -16,7 +18,8 @@ APPS = {  # The app, and the code only it runs. The core counts for all.
 
 
 def git(*command, **options):
-    return subprocess.run(["git", *command], capture_output=True, text=True, encoding="utf-8", **options)
+    return subprocess.run(["git", *command], cwd=ROOT, capture_output=True, text=True,
+                          encoding="utf-8", **options)
 
 
 def passed(app):
