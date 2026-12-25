@@ -63,7 +63,9 @@ def shown(root, label, role=None):
 
 
 def frame_for_installed_app(desktop, title):
-    window, pid = check.wait(lambda: window_for_installed_app(title), f"the installed app did not show {title!r}")
+    try: window, pid = check.wait(lambda: window_for_installed_app(title), f"the installed app did not show {title!r}")
+    except AssertionError:
+        check.output("import", "-window", "root", "/work/target/shot.png"); print("NAMES", [f.name for a in desktop for f in a], flush=True); raise
     check.output("xdotool", "windowactivate", "--sync", window)
     frame = check.wait(lambda: shown(desktop, title, pyatspi.ROLE_FRAME), f"{title!r} was absent from AT-SPI")
     return window, pid, frame
@@ -94,8 +96,8 @@ def quit_picker(pid):
                "quitting left the installed picker or relay running")
 
 
-def choose_library(desktop, frame, button_id, path):
-    check.click(frame, check.say(button_id))
+def choose_library(desktop, frame, press, button_id, path):
+    press(frame, check.say(button_id))
     title = check.say("picker-open-library")
     windows = check.wait(lambda: windows_named(title), "the native library dialog did not map")
     check.output("xdotool", "windowactivate", "--sync", windows[0])
@@ -133,14 +135,15 @@ def first_run(desktop, title, selection):
     invalid.write_text("title\nInvented reference\n", encoding="utf-8")
     window, _, welcome = launch(desktop, check.say("onboarding-title"))
     choose = "choice-library-file"
-    choose_library(desktop, welcome, choose, invalid)
+    choose_library(desktop, welcome, check.take_way, choose, invalid)
     # The engine appends repair advice to the catalogue sentence.
     check.wait(lambda: shows_text(welcome, check.say("reason-csv-template")),
                "Welcome did not report the invalid library")
-    choose_library(desktop, welcome, choose, selection)
-    check.wait(lambda: shown(welcome, selection.name), "Welcome did not accept the valid library")
+    choose_library(desktop, welcome, check.take_way, choose, selection)
+    check.wait(lambda: shown(welcome, selection.stem), "Welcome did not accept the valid library")
     check.output("import", "-window", window, str(Path(evidence) / "installed-welcome.png"))
     check.click(welcome, check.say("onboarding-card-close"))
+    check.wait(lambda: not welcome.getState().contains(pyatspi.STATE_SHOWING), "Welcome did not close")
     _, pid, _ = launch(desktop, title)
     quit_picker(pid)
     print("Welcome refused the invalid library and saved the valid one.", flush=True)
@@ -160,8 +163,8 @@ def paste_in_editor(expected):
                 windows = check.wait(lambda: windows_named("Invented editor"), "the blank editor did not open")
                 check.output("xdotool", "windowactivate", "--sync", windows[0])
                 check.key("ctrl+v")
-                check.wait(lambda: written.exists() and written.read_bytes() == expected,
-                           "manual paste did not deliver the citation to the blank editor")
+                check.wait(lambda: written.exists() and written.read_text() == expected.decode().join(check.SENTENCE),
+                           "manual paste did not deliver the citation to the editor")
             finally:
                 editor.terminate()
                 editor.wait(timeout=5)
@@ -186,7 +189,7 @@ def cite_from_picker(desktop, title):
     # A copy puts the picker away, as on the Mac and in check-picker.py.
     check.wait(lambda: not frame.getState().contains(pyatspi.STATE_SHOWING), "the copy left the picker open")
     paste_in_editor(expected)
-    print(f"Return copied {expected.decode()} and Ctrl+V delivered it to the blank editor.", flush=True)
+    print(f"Return copied {expected.decode()} and Ctrl+V delivered it into the sentence.", flush=True)
     # Opening it again shows the same picker with an empty search.
     _, again, frame = launch(desktop, title)
     assert again == pid, "opening again started a second picker"
@@ -200,7 +203,7 @@ def recover_missing_library(desktop, title, selection):
     _, pid, frame = launch(desktop, title)
     warning = check.say("picker-native-library-missing", name=selection.stem)
     check.wait(lambda: shown(frame, warning), "the missing saved library was not reported")
-    choose_library(desktop, frame, "picker-native-locate-file", fixture)
+    choose_library(desktop, frame, check.click, "picker-native-locate-file", fixture)
     check.wait(lambda: not shown(frame, warning), "the old library warning stayed visible")
     wait_for_search_focus(frame)
     quit_picker(pid)

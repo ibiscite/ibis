@@ -1147,6 +1147,8 @@ fn way_row(icon: &str, title: &str, line: &str) -> adw::ActionRow {
         .subtitle(line)
         .use_markup(false)
         .activatable(true)
+        // Return takes the way in focus, not the window's main button.
+        .receives_default(true)
         .build();
     row.add_prefix(&welcome::symbol_small(icon));
     row.add_suffix(&welcome::symbol_small("go-next-symbolic"));
