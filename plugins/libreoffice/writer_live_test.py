@@ -417,7 +417,7 @@ class WriterLiveTest(unittest.TestCase):
         before = self.writer.Writer(self.document).read()
         self.assertEqual(self.restyle(language="German (Germany)"), [])
         self.assertEqual(self.preferences, {"style": "APA", "language": "",
-                                            "include_url": False, "journal_abbreviations": False})
+                                            "include_url": False, "journal_abbreviations": True})
         for text in (self.mark().getString(), self.listed()):
             self.assertIn("o. J.", " ".join(text.split()))
         self.assertEqual(self.restyle(), [])
@@ -444,15 +444,15 @@ class WriterLiveTest(unittest.TestCase):
         self.assertEqual(self.restyle(include_url=True), [])
         self.assertIn(article["URL"], self.listed())
         self.assertIn(article["container-title"], self.listed())
-        self.assertEqual(self.restyle(journal_abbreviations=True), [])
+        self.assertEqual(self.restyle(journal_abbreviations=False), [])
         self.assertTrue(self.preferences["include_url"])
-        self.assertFalse(self.preferences["journal_abbreviations"])
-        self.assertIn(article["container-title-short"], self.listed())
-        self.assertNotIn(article["container-title"], self.listed())
+        self.assertTrue(self.preferences["journal_abbreviations"])
+        # APA prints whole journal names, whatever the choice.
+        self.assertIn(article["container-title"], self.listed())
         self.assertIn(article["URL"], self.listed())
         self.assertIn(other, prefs())
-        self.assertEqual(self.restyle(include_url=False, journal_abbreviations=False), [])
-        self.assertTrue(self.preferences["journal_abbreviations"])
+        self.assertEqual(self.restyle(include_url=False, journal_abbreviations=True), [])
+        self.assertFalse(self.preferences["journal_abbreviations"])
         self.assertEqual(prefs(), xml)
 
     def test_unchanged_apply_and_cancel_leave_even_pasted_fields_alone(self):

@@ -469,7 +469,8 @@ impl Remote {
             Ok(result) => result,
             Err(error) if error.kind() == std::io::ErrorKind::TimedOut => {
                 self.connection = None;
-                self.lost = true;
+                // A read that took too long changed nothing.
+                self.lost = !repeat;
                 Err(ErrorCode::TimedOut.into())
             }
             Err(_) => {
