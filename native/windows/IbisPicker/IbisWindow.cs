@@ -53,11 +53,16 @@ public sealed partial class IbisWindow : Window
             shortcut.Invoked += (_, args) => args.Handled = invoke();
             Root.KeyboardAccelerators.Add(shortcut);
         }
-        Shortcut((VirtualKey)0xBC, () =>
+        // Ctrl+comma. VirtualKey has no comma, and an accelerator with a key it lacks ends the app as the window shows.
+        Root.KeyDown += (_, args) =>
         {
-            ShowSettings?.Invoke();
-            return true;
-        });
+            if ((int)args.Key != 0xBC || !PickerKeys.IsDown(VirtualKey.Control) || PickerKeys.IsDown(VirtualKey.Shift)
+                || PickerKeys.IsDown(VirtualKey.Menu))
+                return;
+            args.Handled = true;
+            if (!args.KeyStatus.WasKeyDown)
+                ShowSettings?.Invoke();
+        };
         Shortcut(VirtualKey.F, () => ReferenceEquals(Navigation.SelectedItem, LibraryItem)
             && LibrarySearch.Focus(FocusState.Keyboard));
         Navigation.SelectionChanged += NavigationSelectionChanged;
