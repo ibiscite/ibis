@@ -1095,7 +1095,10 @@ impl Picker {
                 if key == gdk::Key::BackSpace {
                     if !picker.search.text().is_empty() {
                         picker.deleting.set(true);
-                    } else if !picker.deleting.get() && picker.remove_last() {
+                    } else if !picker.deleting.get() && picker.entries.borrow().iter().any(|entry| entry.added) {
+                        picker.enqueue(Input::Edit(PickerIntent::Backspace {
+                            shown: picker.revision.get(),
+                        }));
                         picker.held_key.set(Some(code));
                         return glib::Propagation::Stop;
                     }

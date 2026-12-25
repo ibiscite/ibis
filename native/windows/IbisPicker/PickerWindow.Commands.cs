@@ -540,18 +540,15 @@ public sealed partial class PickerWindow
     /// <summary>Keeps what was found, or what the open details say, and goes on searching.</summary>
     private void AddAndSearch()
     {
-        bool kept = editor?.Target.Item is { } open &&
-            shownState?.Citation.Any(entry => entry.Added && entry.Row.Id == open) == true;
+        var add = new PickerIntentAdd(editor?.Target.Item, shownState?.Revision);
         CloseDetails();
         Search.Focus(FocusState.Programmatic);
-        if (kept)
-            return;
         // Text can precede TextChanged. Queue it before Add, which decides against its matches.
         QueryChanged(Search, null);
         // Select synchronously so typing before the reply replaces the whole query.
         Search.SelectAll();
         searchSelectionIsSeeded = true;
-        SubmitAct(new PickerIntentAdd());
+        SubmitAct(add);
     }
 
     private void EscapePicker()
@@ -637,12 +634,11 @@ public sealed partial class PickerWindow
 
     private bool RemoveLastReference(KeyRoutedEventArgs args)
     {
-        if (InputPending || Search.Text.Length != 0 || shownState is not { Query.Length: 0 } state ||
-            state.Citation.LastOrDefault(entry => entry.Added) is not { } last)
+        if (Search.Text.Length != 0 || shownState is not { } state || !state.Citation.Any(entry => entry.Added))
             return false;
 
         if (!args.KeyStatus.WasKeyDown)
-            SubmitAct(new PickerIntentRemove(last.Row.Id, Occurrence: last.EditTarget.Occurrence));
+            SubmitAct(new PickerIntentBackspace(state.Revision));
         return true;
     }
 

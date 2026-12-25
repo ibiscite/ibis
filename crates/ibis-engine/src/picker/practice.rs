@@ -35,7 +35,10 @@ impl PickerPractice {
             PickerPracticeRequest::Type { query } => PickerIntent::Type { query },
             PickerPracticeRequest::Move { step } => PickerIntent::Move { step, shown: None },
             PickerPracticeRequest::Highlight { item } => PickerIntent::Highlight { item },
-            PickerPracticeRequest::Add => PickerIntent::Add,
+            PickerPracticeRequest::Add => PickerIntent::Add {
+                shown: None,
+                details: None,
+            },
             PickerPracticeRequest::Complete => {
                 let state = self.session.refresh(&self.engine);
                 return self.result(state, true);

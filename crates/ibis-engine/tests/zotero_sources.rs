@@ -516,7 +516,10 @@ mod picker {
             picker.act(PickerIntent::Type {
                 query: "harbour".into(),
             });
-            let draft = picker.act(PickerIntent::Add);
+            let draft = picker.act(PickerIntent::Add {
+                shown: None,
+                details: None,
+            });
             let previous = draft.citation[0].row.id.clone();
             let previous_details = ibis_core::contract::picker::PickerDetails {
                 locator: Some(ibis_core::contract::Locator {
@@ -692,7 +695,10 @@ mod picker {
             };
             assert!(picker.deliver(&found));
             picker.act(press);
-            let added = picker.act(PickerIntent::Add);
+            let added = picker.act(PickerIntent::Add {
+                shown: None,
+                details: None,
+            });
             assert_eq!(page(&added).as_deref(), Some("xxiv"));
             picker.act(PickerIntent::Dismiss);
             for file in std::fs::read_dir(shared.directory.path()).unwrap().flatten() {
@@ -1371,7 +1377,10 @@ fn a_stalled_or_refusing_zotero_never_delays_or_empties_the_opening() {
     shared.connect(|picker| {
         assert!(picker.open(false).0);
         assert_eq!(picker.search("atlas"), ["Invented atlas"]);
-        let cited = picker.act(PickerIntent::Add);
+        let cited = picker.act(PickerIntent::Add {
+            shown: None,
+            details: None,
+        });
         assert_eq!(cited.citation.len(), 1);
 
         // Zotero answers the inventory and then stalls on the new item.
@@ -1403,7 +1412,16 @@ fn a_stalled_or_refusing_zotero_never_delays_or_empties_the_opening() {
                 _ => shared.server.instance.store(2, Ordering::SeqCst),
             }
             assert_eq!(picker.search("harbour"), ["Invented harbour charts"]);
-            assert!(picker.act(PickerIntent::Add).screen.preview.is_some());
+            assert!(
+                picker
+                    .act(PickerIntent::Add {
+                        shown: None,
+                        details: None
+                    })
+                    .screen
+                    .preview
+                    .is_some()
+            );
             shared.server.requests.lock().unwrap().clear();
             let (ready, reopened) = picker.open(true);
             assert!(ready);
@@ -1461,7 +1479,10 @@ fn a_check_never_changes_the_rows_a_turn_acts_on() {
             [&shown[0].id],
             "the same rows"
         );
-        let added = picker.act(PickerIntent::Add);
+        let added = picker.act(PickerIntent::Add {
+            shown: None,
+            details: None,
+        });
         assert_eq!(added.citation.len(), 1);
         assert!(added.citation[0].row.id == shown[0].id);
         assert!(picker.deliver(&added), "copies what was shown");
@@ -1501,7 +1522,10 @@ fn a_failed_reload_keeps_the_last_read_until_zotero_recovers() {
         picker.inner.finish_check();
         assert!(picker.open(false).0);
         assert_eq!(picker.search("harbour"), ["Invented harbour charts"]);
-        let added = picker.act(PickerIntent::Add);
+        let added = picker.act(PickerIntent::Add {
+            shown: None,
+            details: None,
+        });
         assert!(picker.deliver(&added));
     });
 }
@@ -1565,7 +1589,16 @@ fn a_restarted_zotero_is_read_again_beside_the_picker_and_taken_up_without_a_cit
     shared.connect(|picker| {
         assert!(picker.open(false).0);
         picker.search("atlas");
-        assert!(picker.act(PickerIntent::Add).screen.preview.is_some());
+        assert!(
+            picker
+                .act(PickerIntent::Add {
+                    shown: None,
+                    details: None
+                })
+                .screen
+                .preview
+                .is_some()
+        );
         // Zotero restarted with a reference added meanwhile: only a whole read finds it.
         *shared.server.added.lock().unwrap() = Some(harbour());
         shared.server.instance.store(2, Ordering::SeqCst);
@@ -1626,7 +1659,10 @@ fn palette_opens_the_selected_zotero_reference_or_pdf_page() {
             ("harbour 17", "Invented harbour charts", "17"),
         ] {
             assert_eq!(picker.search(query), [title]);
-            picker.act(PickerIntent::Add);
+            picker.act(PickerIntent::Add {
+                shown: None,
+                details: None,
+            });
             assert_eq!(picker.search("atlas"), ["Invented atlas"]);
             let state = picker.act(PickerIntent::Type {
                 query: ">open at page".into(),
@@ -1648,7 +1684,16 @@ fn a_slow_first_read_answers_at_once_and_the_opening_arrives_once_read() {
     shared.connect(|picker| {
         assert!(picker.open(false).0);
         picker.search("atlas");
-        assert_eq!(picker.act(PickerIntent::Add).citation.len(), 1);
+        assert_eq!(
+            picker
+                .act(PickerIntent::Add {
+                    shown: None,
+                    details: None
+                })
+                .citation
+                .len(),
+            1
+        );
         picker.act(PickerIntent::Dismiss);
     });
     // Reload keeps the shared snapshot searchable while Zotero stalls.
