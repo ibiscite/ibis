@@ -2348,6 +2348,7 @@ mcp-error-quotation = quotation must be true or false.
 mcp-error-quotation-locator = a quotation needs its page or other locator; ask the person where in the source it is, then send it as locator.
 mcp-error-manuscript-path = Send the manuscript as text with its kind, or as the absolute path of a saved file.
 mcp-error-bib-path = Send the absolute path of a saved .bib file.
+mcp-error-target = Send only one of { $value }, path (absolute) or library. With none, every open library is checked.
 mcp-error-set = set must be a list of CSL-JSON objects, the records of a reference set.
 mcp-error-item = each item must be an object with a ref from search.
 mcp-error-locator = the locator isn’t readable; write it like "p. 12", "ch. 3" or "12-14".

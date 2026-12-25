@@ -16,11 +16,10 @@ pub(super) const TOOLS: &[Tool] = &[
             json!({
                 "type":"object",
                 "properties": {
-                    "identifier":{"type":"string","description":"DOI, arXiv ID, ISBN or PubMed ID."},
+                    "identifier":{"type":"string","description":"DOI, arXiv ID, ISBN or PubMed ID. Needed unless fields is given."},
                     "fields":{"type":"object","description":"Optional CSL-JSON metadata, with a title if no identifier resolves."},
-                    "library":{"type":"string","description":"A library ID from additions. Required if multiple writable libraries are open."}
+                    "library":{"type":"string","description":"A library id from additions. Needed when several libraries can be added to."}
                 },
-                "anyOf":[{"required":["identifier"]},{"required":["fields"]}],
                 "additionalProperties":false
             })
         },

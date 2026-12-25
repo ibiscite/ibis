@@ -2,6 +2,7 @@
 //! `check-manuscript`, and completion of their arguments from what Ibis ships:
 //! style ids from every official CSL style, and the manuscript kinds. Nothing
 //! here reads a library; the prompts send the agent to the tools for that.
+use super::resources::TTL_MS;
 use ibis_core::{contract::TextKind, model::is_hidden};
 use ibis_engine::Engine;
 use ibis_engine::request::StylesRequest;
@@ -38,7 +39,9 @@ fn list() -> Value {
 pub(super) fn answer(engine: &Engine, method: &str, params: &Value) -> Result<Value, &'static str> {
     match method {
         // Every prompt fits on one page, so no cursor is ever handed out.
-        "prompts/list" if params.get("cursor").is_none() => Ok(json!({"prompts": list()})),
+        "prompts/list" if params.get("cursor").is_none() => {
+            Ok(json!({"prompts": list(), "ttlMs": TTL_MS, "cacheScope": "public"}))
+        }
         "prompts/list" => Err("Invalid params: unknown cursor"),
         "prompts/get" => get(params),
         _ => complete(engine, params),

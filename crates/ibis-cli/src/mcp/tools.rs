@@ -131,36 +131,85 @@ mod online;
 mod reading;
 mod writing;
 
-/// Copy only the allowed scalar fields. A new engine argument must never
-/// silently become a capability of a restricted tool.
+/// Copy only the allowed fields. A new engine argument must never silently
+/// become a capability of a restricted tool.
 fn restricted(method: Method, fields: &[&str]) -> Value {
     let mut schema = method.params_schema();
     if let Some(properties) = schema["properties"].as_object_mut() {
         properties.retain(|name, _| fields.contains(&name.as_str()));
-        for property in properties.values_mut() {
-            // Optional arguments may be omitted. MCP clients send concrete values.
-            if let Some(kind) = property["type"]
-                .as_array()
-                .and_then(|types| types.iter().find(|kind| *kind != "null"))
-            {
-                property["type"] = kind.clone();
-            }
-            if property["default"].is_null()
-                && let Some(object) = property.as_object_mut()
-            {
-                object.remove("default");
-            }
-        }
-    }
-    if let Some(object) = schema.as_object_mut() {
-        object.remove("$defs");
     }
     schema
 }
 
+/// An input schema every AI app takes whole. Claude drops a tool whose schema
+/// has `anyOf`, `oneOf` or `allOf` at the top, and others refuse references
+/// and lists of types. So a tool says in words which arguments go together,
+/// and refuses the rest itself.
+fn plain_input(mut schema: Value) -> Value {
+    let definitions = schema.as_object_mut().and_then(|schema| schema.remove("$defs"));
+    plain(&mut schema, definitions.as_ref().unwrap_or(&Value::Null));
+    if let Some(schema) = schema.as_object_mut() {
+        // The tool's own description says what it takes.
+        schema.remove("description");
+    }
+    schema
+}
+
+/// One schema without references, null or generator's notes.
+fn plain(schema: &mut Value, definitions: &Value) {
+    let Some(fields) = schema.as_object_mut() else { return };
+    let referred = fields
+        .get("$ref")
+        .and_then(Value::as_str)
+        .and_then(|name| name.strip_prefix("#/$defs/"))
+        .and_then(|name| definitions.get(name));
+    // An optional argument is left out; a client never sends null for it.
+    let optional = match fields.get("anyOf").and_then(Value::as_array).map(Vec::as_slice) {
+        Some([kind, rest]) if rest["type"] == "null" => Some(kind),
+        _ => None,
+    };
+    if let Some(kind) = referred.or(optional) {
+        let mut kind = kind.clone();
+        if let Some(description) = fields.remove("description") {
+            kind["description"] = description;
+        }
+        *schema = kind;
+        return plain(schema, definitions);
+    }
+    for name in ["$schema", "title", "format"] {
+        // A property may be called title or format; only a keyword is text.
+        if fields.get(name).is_some_and(Value::is_string) {
+            fields.remove(name);
+        }
+    }
+    if fields.get("default").is_some_and(Value::is_null) {
+        fields.remove("default");
+    }
+    if let Some(kind) = fields
+        .get("type")
+        .and_then(Value::as_array)
+        .and_then(|kinds| kinds.iter().find(|kind| *kind != "null"))
+        .cloned()
+    {
+        fields.insert("type".into(), kind);
+    }
+    if let Some(Value::String(text)) = fields.get_mut("description") {
+        *text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    }
+    if let Some(properties) = fields.get_mut("properties").and_then(Value::as_object_mut) {
+        for property in properties.values_mut() {
+            plain(property, definitions);
+        }
+    }
+    if let Some(items) = fields.get_mut("items") {
+        plain(items, definitions);
+    }
+}
+
 /// One tool as tools/list describes it. `online`: Online actions is on, so
-/// `verify` may ask services outside the machine.
-fn entry(tool: &Tool, online: bool) -> Value {
+/// `verify` may ask services outside the machine. `searches`: the app may look
+/// in the library, so an online check may name one.
+fn entry(tool: &Tool, online: bool, searches: bool) -> Value {
     let writes = matches!(tool.answer, Answer::Adds(_) | Answer::ProposesOutput(_));
     let annotations = json!({
         "readOnlyHint": !writes && !matches!(tool.answer, Answer::Action(Method::IndexPdfs, _)),
@@ -169,11 +218,15 @@ fn entry(tool: &Tool, online: bool) -> Value {
         "openWorldHint": matches!(tool.answer, Answer::Adds(_))
             || matches!(tool.answer, Answer::Action(method, _) if online && method.network() == Network::OptIn),
     });
+    let mut input = plain_input((tool.input)());
+    if !searches && let Answer::Action(method, _) = tool.answer {
+        online::value_only(method, &mut input);
+    }
     let mut entry = json!({
         "name": tool.name,
         "title": tool.title,
         "description": ibis_engine::catalogue::text(tool.description, None, &[]).unwrap_or_else(|| tool.description.into()),
-        "inputSchema": (tool.input)(),
+        "inputSchema": input,
         "outputSchema": output_schema((tool.output)()),
         "annotations": annotations,
         // Claude Code keeps every whole answer in the conversation rather than in a file.
@@ -364,7 +417,17 @@ fn permissions<'a>(
         // Search is the door to the library. Without it an app gets only the
         // tools that work on what it sends itself, and the index's progress.
         match access {
-            AgentAccess::Online => (*online)?,
+            AgentAccess::Online => {
+                (*online)?;
+                if let Answer::Action(method, _) = tool.answer {
+                    if let Some(service) = online::service(method) {
+                        engine.check_online_service(service, cancel)?;
+                    }
+                    if online::reads_only_libraries(method) && !*search {
+                        return Err(Refusal::bad(ToolProblem::SearchDisabled, &[]));
+                    }
+                }
+            }
             AgentAccess::IndexStatus => {}
             _ if !*search => return Err(Refusal::bad(ToolProblem::SearchDisabled, &[])),
             AgentAccess::Attachments | AgentAccess::Highlights if !*reading => {
@@ -386,10 +449,11 @@ fn permissions<'a>(
 pub(super) fn offered_list(engine: &Engine, session: &Session, cancel: &Cancellation) -> Value {
     let allowed = permissions(engine, session, cancel);
     let online = engine.online_actions_enabled();
+    let searches = session.search_enabled();
     Value::Array(
         tools()
             .filter(|tool| allowed(tool).unwrap_or(false))
-            .map(|tool| entry(tool, online))
+            .map(|tool| entry(tool, online, searches))
             .collect(),
     )
 }
@@ -530,7 +594,7 @@ pub(super) fn tool_error(
 
 /// The engine a call works with: every tool gets its engine here. With search
 /// off, a tool that needs no search works only on what the app sends itself: it
-/// gets an engine without libraries, and a `target` is one given value.
+/// gets an engine without libraries, and an online check takes one given value.
 /// Whatever the engine passes on, it treats its paths as the app's.
 fn reach(engine: &Engine, searches: bool, tool: &Tool, arguments: &Value) -> Result<Engine, Refusal> {
     let online = matches!(tool.answer, Answer::Action(method, _)
@@ -539,15 +603,11 @@ fn reach(engine: &Engine, searches: bool, tool: &Tool, arguments: &Value) -> Res
     if !online || searches {
         return Ok(engine.for_ai_app());
     }
-    // As the engine reads it, so no other way to write a target gets past.
-    if let Some(target) = arguments.get("target") {
-        match serde_json::from_value(target.clone()) {
-            Ok(CheckScope::One { .. }) => {}
-            Ok(CheckScope::Library { .. } | CheckScope::Manuscript { .. } | CheckScope::Bib { .. }) => {
-                return Err(Refusal::bad(ToolProblem::SearchDisabled, &[]));
-            }
-            Err(_) => return Err(Refusal::bad(ToolProblem::Arguments, &[])),
-        }
+    if let Answer::Action(method, _) = tool.answer
+        && let Some(fields) = arguments.as_object()
+        && online::target(method, fields)?.is_some_and(|target| !matches!(target, CheckScope::One { .. }))
+    {
+        return Err(Refusal::bad(ToolProblem::SearchDisabled, &[]));
     }
     Ok(engine.without_libraries()?.for_ai_app())
 }
@@ -583,11 +643,13 @@ fn answer(
             let id = method.action().ok_or(EngineError::new(ErrorCode::Usage))?;
             // The libraries adapter only lists. It never accepts a source operation.
             let params = if method == Method::Libraries {
-                &Value::Null
+                Value::Null
+            } else if let Some(target) = online::target(method, fields)? {
+                json!({"target": target})
             } else {
-                arguments
+                arguments.clone()
             };
-            let result = engine.run_action(Surface::Public, id, params, cancel)?;
+            let result = engine.run_action(Surface::Public, id, &params, cancel)?;
             if id.spec().agent == Some(AgentAccess::Online) {
                 let mut text = result.text.unwrap_or_default();
                 if method == Method::Lookup {
@@ -694,13 +756,12 @@ fn search_input() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "query": {"type": "string", "minLength": 1, "description": "Ordinary words in any order, dates, quoted phrases or exact identifiers. Optional filters include a:author, #tag, in:collection, type:book, has:pdf and sort:-year."},
+            "query": {"type": "string", "minLength": 1, "description": "Needed unless tag or collection is given. Ordinary words in any order, dates, quoted phrases or exact identifiers. Optional filters include a:author, #tag, in:collection, type:book, has:pdf and sort:-year."},
             "tag": {"type": "string", "minLength": 1, "description": "A Zotero tag name."},
             "collection": {"type": "string", "minLength": 1, "description": "A Zotero collection name or key. For a shared key, use library/key from the collection matches."},
             "limit": {"type": "integer", "minimum": 1, "default": 10, "description": "Up to 25; more gives 25."},
             "shorthand": {"type": "boolean", "description": "Read \"see\" before and \"417\" after the words into cited_with."}
         },
-        "anyOf": [{"required": ["query"]}, {"required": ["tag"]}, {"required": ["collection"]}],
         "additionalProperties": false
     })
 }
@@ -1033,7 +1094,7 @@ fn cite_input() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "items": {"type": "array", "items": item, "minItems": 1, "description": "The references, in order."},
+            "items": {"type": "array", "items": item, "minItems": 1, "description": "The references, in order. Give items or records."},
             "records": {"type": "array", "items": {"type": "object"}, "minItems": 1, "description": "Instead of items: CSL-JSON objects with id and type."},
             "format": {"type": "string", "enum": citation_format_ids(), "description": "Citation key or text template format, instead of style."},
             "style": {"type": "string", "description": "A CSL style id, such as apa, ieee or one from styles. Default: apa."},
@@ -1043,7 +1104,6 @@ fn cite_input() -> Value {
             "strict": {"type": "boolean", "description": ibis_engine::catalogue::text("mcp-strict-help", None, &[]).unwrap_or_default()},
             "for_app": {"type": "string", "description": "A macOS bundle ID or Windows executable: use the output Ibis uses there."}
         },
-        "oneOf": [{"required": ["items"]}, {"required": ["records"]}],
         "additionalProperties": false
     })
 }
@@ -1473,9 +1533,37 @@ fn clients_can_resolve_every_tool_schema_reference() {
         }
     }
     for tool in tools() {
-        let description = entry(tool, true);
+        let description = entry(tool, true, true);
         for schema in [&description["inputSchema"], &description["outputSchema"]] {
             check(schema, schema);
+        }
+    }
+}
+
+/// Claude Code leaves out a tool whose input has one of these at its top, and
+/// other apps refuse them anywhere, so the person silently misses a tool.
+#[test]
+fn every_ai_app_takes_every_tools_input() {
+    fn check(name: &str, node: &Value) {
+        let fields = node.as_object().unwrap_or_else(|| panic!("{name}: {node}"));
+        for keyword in ["$ref", "$defs", "anyOf", "oneOf", "allOf", "not", "if"] {
+            assert!(!fields.contains_key(keyword), "{name}: {keyword}");
+        }
+        // A `type` list, or null, is only some apps' JSON Schema.
+        assert!(node["type"].is_string() && node["type"] != "null", "{name}: {node}");
+        for (property, node) in node["properties"].as_object().into_iter().flatten() {
+            check(&format!("{name}.{property}"), node);
+        }
+        if let Some(items) = fields.get("items") {
+            check(&format!("{name}[]"), items);
+        }
+    }
+    for tool in tools() {
+        for searches in [true, false] {
+            let input = entry(tool, true, searches)["inputSchema"].clone();
+            assert_eq!(input["type"], "object", "{}", tool.name);
+            assert_eq!(input["additionalProperties"], false, "{}", tool.name);
+            check(tool.name, &input);
         }
     }
 }
@@ -1505,7 +1593,7 @@ fn a_key_rebound_after_search_keeps_the_original_checked_identity() {
 #[ignore = "writes the generated tool list for gen.mjs"]
 fn write_tool_list() {
     let directory = std::env::var_os("IBIS_GEN_DIR").unwrap_or_else(|| panic!("set IBIS_GEN_DIR"));
-    let list = tools().map(|tool| entry(tool, true)).collect::<Vec<_>>();
+    let list = tools().map(|tool| entry(tool, true, true)).collect::<Vec<_>>();
     let text = serde_json::to_string_pretty(&list).unwrap_or_else(|e| panic!("{e}")) + "\n";
     std::fs::write(std::path::Path::new(&directory).join("mcp-tools.json"), text).unwrap_or_else(|e| panic!("{e}"));
 }

@@ -705,6 +705,18 @@ fn prompts_offer_cite_and_check_with_completed_arguments() {
         .map(|prompt| prompt["name"].as_str().unwrap())
         .collect();
     assert_eq!(names, ["cite", "check-manuscript"]);
+    // The 2026-07-28 revision requires both on everything a client may keep.
+    for (id, method) in [
+        (20, "server/discover"),
+        (21, "tools/list"),
+        (22, "prompts/list"),
+        (23, "resources/list"),
+        (24, "resources/templates/list"),
+    ] {
+        let kept = call(id, method, json!({}));
+        assert!(kept["result"]["ttlMs"].is_u64(), "{method}: {kept}");
+        assert!(kept["result"]["cacheScope"].is_string(), "{method}: {kept}");
+    }
 
     let got = call(
         3,
