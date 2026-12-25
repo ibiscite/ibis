@@ -2378,6 +2378,7 @@ public sealed partial record HomeJobState(
 [JsonDerivedType(typeof(HomeLibraryChangeAttachPdf), "attach-pdf")]
 [JsonDerivedType(typeof(HomeLibraryChangeReadIntake), "read-intake")]
 [JsonDerivedType(typeof(HomeLibraryChangeLookUpIntake), "look-up-intake")]
+[JsonDerivedType(typeof(HomeLibraryChangeReviewTitles), "review-titles")]
 [JsonDerivedType(typeof(HomeLibraryChangeSaveIntake), "save-intake")]
 public abstract partial record HomeLibraryChange;
 public sealed partial record HomeLibraryChangeSave(
@@ -2396,6 +2397,10 @@ public sealed partial record HomeLibraryChangeReadIntake(
 public sealed partial record HomeLibraryChangeLookUpIntake(
     [property: JsonPropertyName("picks"), JsonRequired] ulong[] Picks,
     [property: JsonPropertyName("revision"), JsonRequired] ulong Revision) : HomeLibraryChange;
+public sealed partial record HomeLibraryChangeReviewTitles(
+    [property: JsonPropertyName("picks"), JsonRequired] ulong[] Picks,
+    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
+    [property: JsonPropertyName("titles"), JsonRequired] string[] Titles) : HomeLibraryChange;
 public sealed partial record HomeLibraryChangeSaveIntake(
     [property: JsonPropertyName("picks"), JsonRequired] ulong[] Picks,
     [property: JsonPropertyName("revision"), JsonRequired] ulong Revision) : HomeLibraryChange;
@@ -2918,7 +2923,8 @@ public sealed partial record IntakeRow(
     [property: JsonPropertyName("reason"), JsonRequired] string Reason,
     [property: JsonPropertyName("state"), JsonRequired] IntakeState State,
     [property: JsonPropertyName("title"), JsonRequired] string Title,
-    [property: JsonPropertyName("existing")] ItemRef? Existing = null);
+    [property: JsonPropertyName("existing")] ItemRef? Existing = null,
+    [property: JsonPropertyName("title_prompt")] string? TitlePrompt = null);
 
 [JsonConverter(typeof(IntakeStateConverter))]
 public enum IntakeState { Selected, Available, Blocked }
@@ -4838,7 +4844,7 @@ public sealed partial record PickerRowFlag(
     [property: JsonPropertyName("action")] PickerRowCommand? Action = null);
 
 [JsonConverter(typeof(PickerRowFlagKindConverter))]
-public enum PickerRowFlagKind { Correction, DeadLink, Retraction }
+public enum PickerRowFlagKind { Correction, DeadLink, Unfinished, Retraction }
 
 internal sealed class PickerRowFlagKindConverter : JsonConverter<PickerRowFlagKind>
 {
@@ -4846,6 +4852,7 @@ internal sealed class PickerRowFlagKindConverter : JsonConverter<PickerRowFlagKi
     {
         "correction" => PickerRowFlagKind.Correction,
         "dead-link" => PickerRowFlagKind.DeadLink,
+        "unfinished" => PickerRowFlagKind.Unfinished,
         "retraction" => PickerRowFlagKind.Retraction,
         _ => null,
     };
@@ -4854,6 +4861,7 @@ internal sealed class PickerRowFlagKindConverter : JsonConverter<PickerRowFlagKi
     {
         PickerRowFlagKind.Correction => "correction",
         PickerRowFlagKind.DeadLink => "dead-link",
+        PickerRowFlagKind.Unfinished => "unfinished",
         PickerRowFlagKind.Retraction => "retraction",
         _ => throw new JsonException($"Unknown PickerRowFlagKind {value}"),
     };

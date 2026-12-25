@@ -3159,6 +3159,7 @@ struct IntakeRow: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case details = "details"
+        case existing = "existing"
         case reason = "reason"
         case state = "state"
         case title = "title"
