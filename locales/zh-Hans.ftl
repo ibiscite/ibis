@@ -807,7 +807,6 @@ palette-reveal-in-zotero = 在 Zotero 中显示
 palette-page-example = 选择一条带 PDF 的参考文献，然后输入 >open at page 42。
 palette-search-formats = 搜索格式
 palette-no-formats = 没有匹配的格式
-palette-words-choose-source = 文献库 文件 切换 更改 打开 library file bib zotero open switch change
 palette-words-peek = 详细信息 预览 快速查看 信息 details preview quick look info
 palette-words-settings = 偏好 选项 配置 设置 preferences options configure
 

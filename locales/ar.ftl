@@ -891,7 +891,6 @@ palette-reveal-in-zotero = اكشف في Zotero
 palette-page-example = اختر مرجع PDF، ثم اكتب ‎>open at page 42.
 palette-search-formats = ابحث في التنسيقات
 palette-no-formats = لا تنسيقات مطابقة
-palette-words-choose-source = مكتبة ملف افتح بدّل غيّر library file bib zotero open switch change
 palette-words-peek = تفاصيل معاينة نظرة معلومات details preview quick look info
 palette-words-settings = التفضيلات الخيارات الإعداد preferences options configure
 

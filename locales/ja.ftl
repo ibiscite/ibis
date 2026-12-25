@@ -1622,7 +1622,6 @@ picker-format-remember-app = このアプリ用に記憶
 picker-format-menu-remembered = このアプリ用に記憶した形式：{ $format }
 picker-format-options = 形式のオプション
 picker-format-back-to-references = 参考文献に戻る
-palette-words-choose-source = ライブラリ ファイル bib Zotero 開く 切り替え 変更
 palette-words-peek = 詳細 プレビュー クイックルック 情報
 palette-words-settings = 設定 オプション 構成
 reason-strict-citation = 厳密モードでは、情報の欠落や出典の問題がない、完全な引用が必要です。

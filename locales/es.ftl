@@ -1669,7 +1669,6 @@ picker-format-remember-app = Guardar para esta app
 picker-format-menu-remembered = Formato guardado para esta app: { $format }
 picker-format-options = Opciones de formato
 picker-format-back-to-references = Volver a las referencias
-palette-words-choose-source = biblioteca archivo bib Zotero abrir cambiar elegir
 palette-words-peek = detalles vista previa vista rápida información
 palette-words-settings = ajustes opciones preferencias configurar
 reason-strict-citation = El modo estricto requiere una cita completa sin pérdidas ni problemas de fuentes.

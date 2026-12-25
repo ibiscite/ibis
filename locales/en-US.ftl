@@ -2211,7 +2211,6 @@ picker-format-remember-app = Remember for this app
 picker-format-menu-remembered = Remembered for this app: { $format }
 picker-format-options = Format Options
 picker-format-back-to-references = Back to References
-palette-words-choose-source = library file bib zotero open switch change
 palette-words-peek = details preview quick look info
 palette-words-settings = preferences options configure
 reason-strict-citation = Strict mode requires a complete citation without losses or source problems.
