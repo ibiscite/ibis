@@ -161,6 +161,23 @@ pub struct CitationItem {
     pub expected_annotation_cite: Option<Fingerprint>,
 }
 
+impl CitationItem {
+    /// This reference and nothing else.
+    pub fn new(item: ItemRef) -> Self {
+        Self {
+            item,
+            expected_cite: None,
+            form: None,
+            locator: None,
+            prefix: Vec::new(),
+            suffix: Vec::new(),
+            suppress_author: false,
+            annotation: None,
+            expected_annotation_cite: None,
+        }
+    }
+}
+
 /// The CSL style a citation is written in when nothing names an output, for the
 /// command line, MCP and the picker alike: formatted text reads in any app.
 pub const DEFAULT_STYLE: &str = "apa";
@@ -621,20 +638,10 @@ mod tests {
     }
 
     fn item() -> CitationItem {
-        CitationItem {
-            item: ItemRef {
-                library: LibraryId::digest(b"synthetic-library"),
-                key: "work-1".into(),
-            },
-            expected_cite: None,
-            form: None,
-            locator: None,
-            prefix: vec![],
-            suffix: vec![],
-            suppress_author: false,
-            annotation: None,
-            expected_annotation_cite: None,
-        }
+        CitationItem::new(ItemRef {
+            library: LibraryId::digest(b"synthetic-library"),
+            key: "work-1".into(),
+        })
     }
 
     #[test]

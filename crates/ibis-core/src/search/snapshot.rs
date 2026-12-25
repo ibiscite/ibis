@@ -11,6 +11,7 @@ use crate::{
     contract::*,
     identifier,
     model::{Name, strip_markup},
+    same_paper::Description,
     scan::{Stopped, Work},
 };
 
@@ -30,6 +31,11 @@ pub struct RecordHit<'a> {
 /// Exact matches in paste order, with unmatched explicit citation keys.
 pub struct PastedList<'a> {
     pub hits: Vec<RecordHit<'a>>,
+    /// The hits that are one more copy of the paper an earlier hit of the same
+    /// identifier or key stands for.
+    pub repeated: Vec<&'a ItemRef>,
+    /// Whether the text names one thing only, however many references have it.
+    pub alone: bool,
     pub missing: Vec<String>,
     pub public_links: Vec<String>,
 }
@@ -440,8 +446,9 @@ impl SnapshotIndex {
                 pasted::Entry::Identifier { value, .. } => identifiers.entry(value.clone()).or_default().push(n),
             }
         }
-        let mut matches = vec![Vec::new(); parsed.entries.len()];
+        let mut matches: Vec<Vec<(usize, MatchField, bool)>> = vec![Vec::new(); parsed.entries.len()];
         let mut matched = vec![false; parsed.entries.len()];
+        let mut spelled = vec![false; parsed.entries.len()];
         // One snapshot pass, independent of the number of pasted entries.
         for (n, record) in self.entries.iter().enumerate() {
             if n % super::STOP_CHECK_INTERVAL == 0 && stop() {
@@ -450,11 +457,13 @@ impl SnapshotIndex {
             if !scope.allows(record) {
                 continue;
             }
-            let mut first = None;
-            let mut mark = |entry: usize, field| {
+            // The first entry that names it, or the first that spells its key exactly.
+            let mut first: Option<(usize, MatchField, bool)> = None;
+            let mut mark = |entry: usize, field, exact: bool| {
                 matched[entry] = true;
-                if first.is_none_or(|(previous, _)| entry < previous) {
-                    first = Some((entry, field));
+                spelled[entry] |= exact;
+                if first.is_none_or(|(previous, _, was)| (!exact, entry) < (!was, previous)) {
+                    first = Some((entry, field, exact));
                 }
             };
             if !keys.is_empty()
@@ -462,7 +471,8 @@ impl SnapshotIndex {
             {
                 for key in meta.lookup_keys() {
                     for &entry in keys.get(fold_key(key).as_str()).into_iter().flatten() {
-                        mark(entry, MatchField::Citekey);
+                        let exact = matches!(&parsed.entries[entry], pasted::Entry::Key { value, .. } if value == key);
+                        mark(entry, MatchField::Citekey, exact);
                     }
                 }
             }
@@ -475,13 +485,18 @@ impl SnapshotIndex {
                         } else {
                             MatchField::Identifier
                         },
+                        false,
                     );
                 }
             }
             // Retain each record only once, even if every pasted entry names it.
-            if let Some((entry, field)) = first {
-                matches[entry].push((n, field));
+            if let Some((entry, field, exact)) = first {
+                matches[entry].push((n, field, exact));
             }
+        }
+        // `vale2020` is not `Vale2020` where the library has both.
+        for (found, spelled) in matches.iter_mut().zip(spelled) {
+            found.retain(|(_, _, exact)| *exact || !spelled);
         }
         // Exact raw keys keep their interpretation even when followed by a
         // strict identifier. Only unmatched raw tokens may become identifiers;
@@ -508,6 +523,7 @@ impl SnapshotIndex {
             return self.resolve_list(parsed, scope, stop, false);
         }
         let mut hits = Vec::new();
+        let mut repeated = Vec::new();
         let mut missing = Vec::new();
         let mut public_links = Vec::new();
         let mut missing_keys = BTreeSet::new();
@@ -535,7 +551,8 @@ impl SnapshotIndex {
                     }
                 }
             }
-            for (n, field) in found {
+            repeated.extend(self.repeated(&found));
+            for (n, field, _) in found {
                 hits.push(RecordHit {
                     item: &self.snapshot.objects()[self.entries[n].position],
                     score: 3000,
@@ -548,9 +565,29 @@ impl SnapshotIndex {
         }
         Some(Some(PastedList {
             hits,
+            repeated,
+            alone: parsed.entries.len() == 1,
             missing,
             public_links,
         }))
+    }
+
+    /// Of the references one identifier or key names, those that are a paper named before them.
+    fn repeated(&self, found: &[(usize, MatchField, bool)]) -> Vec<&ItemRef> {
+        let mut papers: Vec<Description> = Vec::new();
+        let mut repeated = Vec::new();
+        for (n, ..) in found.iter().filter(|_| found.len() > 1) {
+            let object = &self.snapshot.objects()[self.entries[*n].position].object;
+            let Some(paper) = object.as_record().map(|record| Description::of(&record.csl)) else {
+                continue;
+            };
+            if papers.iter().any(|before| before.likely(&paper)) {
+                repeated.push(object.id());
+            } else {
+                papers.push(paper);
+            }
+        }
+        repeated
     }
     /// Scope and identifiers are applied before limits; cancelled searches return no partial list.
     pub fn search(

@@ -56,15 +56,8 @@ fn request(items: &[(ItemRef, Option<CitationForm>)], form: CitationForm, output
         items: items
             .iter()
             .map(|(item, form)| CitationItem {
-                item: item.clone(),
-                expected_cite: None,
                 form: *form,
-                locator: None,
-                prefix: vec![],
-                suffix: vec![],
-                suppress_author: false,
-                annotation: None,
-                expected_annotation_cite: None,
+                ..CitationItem::new(item.clone())
             })
             .collect(),
         form,

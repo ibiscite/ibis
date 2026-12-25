@@ -334,15 +334,8 @@ impl Engine {
         let items: Vec<CitationItem> = picks
             .iter()
             .map(|(_, pick)| CitationItem {
-                item: pick.object.id().clone(),
                 expected_cite: Some(pick.fingerprints.cite.clone()),
-                form: None,
-                locator: None,
-                prefix: vec![],
-                suffix: vec![],
-                suppress_author: false,
-                annotation: None,
-                expected_annotation_cite: None,
+                ..CitationItem::new(pick.object.id().clone())
             })
             .collect();
         let health::Checked {
@@ -1206,16 +1199,7 @@ fn pdf_stem(fields: &CitableFields) -> String {
         let name = fields.names(role).first()?;
         name.family.clone().or_else(|| name.literal.clone())
     });
-    let issued = fields.plain().get("issued");
-    let year = issued
-        .and_then(|issued| issued.get("date-parts")?.get(0)?.get(0)?.as_i64())
-        .map(|year| year.to_string())
-        .or_else(|| {
-            ["literal", "raw"].into_iter().find_map(|part| {
-                let text = issued?.get(part)?.as_str()?;
-                ibis_core::citable::literal_year(text).map(|(year, _)| year.to_string())
-            })
-        });
+    let year = ibis_core::summary::issued_year(fields.plain().get("issued")).map(|year| year.to_string());
     let title = fields.plain().get("title").and_then(Value::as_str);
     let head = [person, year].into_iter().flatten().collect::<Vec<_>>().join(" ");
     let stem = match (head.is_empty(), title) {

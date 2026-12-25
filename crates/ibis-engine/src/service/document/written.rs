@@ -70,15 +70,13 @@ impl Engine {
                 };
                 items.push((
                     CitationItem {
-                        item: selected.object.id().clone(),
                         expected_cite: Some(selected.fingerprints.cite.clone()),
                         form: cited.narrative.then_some(CitationForm::Narrative),
                         locator: cite.locator.clone(),
                         prefix,
                         suffix,
                         suppress_author: cite.suppress_author,
-                        annotation: None,
-                        expected_annotation_cite: None,
+                        ..CitationItem::new(selected.object.id().clone())
                     },
                     cite.key.as_str(),
                 ));

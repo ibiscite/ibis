@@ -23,17 +23,7 @@ fn sample() -> (Snapshot, CitationRequest) {
     })])
     .unwrap();
     let request = CitationRequest {
-        items: vec![CitationItem {
-            item: id,
-            expected_cite: None,
-            form: None,
-            locator: None,
-            prefix: vec![],
-            suffix: vec![],
-            suppress_author: false,
-            annotation: None,
-            expected_annotation_cite: None,
-        }],
+        items: vec![CitationItem::new(id)],
         form: CitationForm::Normal,
         keep_order: false,
         output: OutputSpec::Csl { style: "apa".into() },

@@ -175,20 +175,7 @@ impl Work {
             .cite(
                 &CitationRequest {
                     strict: false,
-                    items: items
-                        .into_iter()
-                        .map(|item| CitationItem {
-                            item,
-                            expected_cite: None,
-                            form: None,
-                            locator: None,
-                            prefix: Vec::new(),
-                            suffix: Vec::new(),
-                            suppress_author: false,
-                            annotation: None,
-                            expected_annotation_cite: None,
-                        })
-                        .collect(),
+                    items: items.into_iter().map(CitationItem::new).collect(),
                     form,
                     keep_order: true,
                     output,

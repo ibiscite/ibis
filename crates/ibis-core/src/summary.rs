@@ -97,10 +97,20 @@ fn author_named(name: Name, plain: fn(&str) -> String) -> Option<Author> {
     })
 }
 
-/// The year a date gives as a number: CSL `date-parts` (a number or digits),
-/// else an ISO-like `raw` or `literal` date ("2016", "2016-05-01"). Text such as
-/// "circa spring 1890s" has none. Search reads years through this.
+/// The year of a date as a number, for everything that compares, filters or
+/// names by year: "2016a" is of 2016, and "circa spring 1890s" has none.
 pub fn issued_year(issued: Option<&Value>) -> Option<i32> {
+    numeric_year(issued).or_else(|| {
+        ["raw", "literal"]
+            .into_iter()
+            .filter_map(|part| issued?.get(part)?.as_str())
+            .find_map(|text| crate::citable::literal_year(text).map(|(year, _)| year))
+    })
+}
+
+/// The year of a date that says no more than numbers: CSL `date-parts` (a number
+/// or digits), else an ISO-like `raw` or `literal` date ("2016", "2016-05-01").
+fn numeric_year(issued: Option<&Value>) -> Option<i32> {
     let issued = issued?;
     if let Some(year) = issued.pointer("/date-parts/0/0") {
         return match year {
@@ -117,7 +127,7 @@ pub fn issued_year(issued: Option<&Value>) -> Option<i32> {
 
 /// What a summary says for a date: its year, else its own text.
 fn date_text(issued: Option<&Value>, plain: fn(&str) -> String) -> Option<String> {
-    if let Some(year) = issued_year(issued) {
+    if let Some(year) = numeric_year(issued) {
         return Some(year.to_string());
     }
     literal_date_text(issued?.as_object()?, plain).map(|text| capped(&text, DATE_TEXT_LIMIT))
@@ -276,6 +286,7 @@ mod tests {
             (json!({"date-parts": [[2016, 5, 1]], "circa": true}), Some("2016")),
             (json!({"raw": "2016-05-01"}), Some("2016")),
             (json!({"literal": "2016"}), Some("2016")),
+            (json!({"literal": "2016a"}), Some("2016a")),
             (json!({"raw": "circa spring 1890s"}), Some("circa spring 1890s")),
             (json!({"literal": "<i>n.d.</i>  forthcoming"}), Some("n.d. forthcoming")),
             (
@@ -289,6 +300,19 @@ mod tests {
             assert_eq!(summary(json!({"issued": issued})).year.as_deref(), year, "{issued}");
         }
         assert_eq!(summary(json!({})).year, None);
+    }
+
+    #[test]
+    fn a_year_with_a_letter_compares_and_filters_as_that_year() {
+        for (issued, year) in [
+            (json!({"date-parts": [["2016"]]}), Some(2016)),
+            (json!({"literal": "2016a"}), Some(2016)),
+            (json!({"raw": "2016/05"}), Some(2016)),
+            (json!({"raw": "circa spring 1890s"}), None),
+            (json!({"literal": "in press"}), None),
+        ] {
+            assert_eq!(issued_year(Some(&issued)), year, "{issued}");
+        }
     }
 
     #[test]

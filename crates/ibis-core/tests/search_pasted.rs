@@ -177,6 +177,25 @@ fn citation_syntaxes_ignore_locators_and_preserve_paste_order() {
 }
 
 #[test]
+fn a_key_written_exactly_names_no_other_spelling() {
+    let index = index_with_keys(&["vale2020", "Vale2020", "b"]);
+    for (query, expected) in [
+        ("@vale2020 @b", vec!["vale2020", "b"]),
+        ("Vale2020, b", vec!["Vale2020", "b"]),
+        ("@Vale2020 @vale2020", vec!["Vale2020", "vale2020"]),
+        ("@VALE2020", vec!["Vale2020", "vale2020"]),
+    ] {
+        let list = index
+            .pasted_list_within(query, ALL_LIBRARIES, &|| false)
+            .unwrap()
+            .unwrap();
+        let keys: Vec<_> = list.hits.iter().map(|hit| hit.item.object.id().key.as_str()).collect();
+        assert_eq!(keys, expected, "{query}");
+        assert!(list.missing.is_empty(), "{query}");
+    }
+}
+
+#[test]
 fn plain_keys_and_identifiers_require_every_entry_to_match() {
     let index = index();
     for query in [

@@ -142,18 +142,8 @@ impl Parts {
             .map(folded)
             .unwrap_or_default();
         let plain = fields.plain();
-        let year = plain
-            .get("issued")
-            .and_then(|issued| {
-                issued
-                    .pointer("/date-parts/0/0")
-                    .and_then(Value::as_i64)
-                    .map(|year| year.to_string())
-                    .or_else(|| {
-                        let text = issued.get("literal").or_else(|| issued.get("raw"))?.as_str()?;
-                        ibis_core::citable::literal_year(text).map(|(year, _)| year.to_string())
-                    })
-            })
+        let year = ibis_core::summary::issued_year(plain.get("issued"))
+            .map(|year| year.to_string())
             .filter(|year| year.len() == 4)
             .unwrap_or_default();
         let words = plain

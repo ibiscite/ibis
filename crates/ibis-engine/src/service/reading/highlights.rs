@@ -148,18 +148,12 @@ impl Engine {
     ) -> Result<String, EngineError> {
         let mut citation = CitationRequest {
             items: vec![CitationItem {
-                item: item.clone(),
                 expected_cite,
                 locator: Some(Locator {
                     term: LocatorTerm::Page,
                     value: page,
                 }),
-                form: None,
-                prefix: vec![],
-                suffix: vec![],
-                suppress_author: false,
-                annotation: None,
-                expected_annotation_cite: None,
+                ..CitationItem::new(item.clone())
             }],
             output: OutputSpec::Csl {
                 style: style.unwrap_or("apa").to_owned(),

@@ -12,6 +12,7 @@ use ibis_core::contract::change::{EntryChange, EntryChangeKind, FieldChange};
 use ibis_core::contract::settings::OnlineService;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, ItemRef, LibraryObject, Record};
 use ibis_core::identifier::{isbn13, public_doi, record_doi};
+use ibis_core::summary::issued_year;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -397,7 +398,7 @@ pub(crate) fn identifiers(engine: &Engine, request: CheckOnlineRequest, cancel: 
         let doi = text(&fields, "DOI").filter(|raw| !raw.trim().is_empty());
         let wants_online = match doi {
             Some(raw) => public_doi(raw).is_some(),
-            None => text(&fields, "title").is_some() && year(&fields).is_some(),
+            None => text(&fields, "title").is_some() && issued_year(fields.get("issued")).is_some(),
         };
         if http.is_some() && online.is_none() && wants_online {
             not_checked += 1;
@@ -427,10 +428,10 @@ pub(crate) fn identifiers(engine: &Engine, request: CheckOnlineRequest, cancel: 
             },
             None => {
                 if let Some(http) = online
-                    && let (Some(title), Some(year)) = (text(&fields, "title"), year(&fields))
+                    && let (Some(title), Some(year)) = (text(&fields, "title"), issued_year(fields.get("issued")))
                 {
                     asked += 1;
-                    match missing_doi(http, title, year) {
+                    match missing_doi(http, title, year.into()) {
                         Ok(Some(doi)) => {
                             let reason = word("review-doi-found", &[("key", &key(record)), ("value", &doi)]);
                             changes.extend(suggest(record, Map::from_iter([("DOI".into(), json!(doi))]), reason));
@@ -461,13 +462,6 @@ fn cased(raw: &str, doi: &str) -> String {
         .filter_map(|(start, _)| raw.get(start..start + doi.len()))
         .find(|part| part.eq_ignore_ascii_case(doi))
         .map_or_else(|| doi.to_owned(), str::to_owned)
-}
-
-fn year(fields: &Map<String, Value>) -> Option<i64> {
-    fields.get("issued")?.pointer("/date-parts/0/0").and_then(|year| {
-        year.as_i64()
-            .or_else(|| year.as_str().and_then(|text| text.parse().ok()))
-    })
 }
 
 /// Suggest fuller author names from ORCID: for each work with a DOI, the

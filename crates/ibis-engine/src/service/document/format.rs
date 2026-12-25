@@ -225,15 +225,13 @@ impl Engine {
                         cluster.items.push(items.len());
                         places.push((index, item));
                         items.push(CitationItem {
-                            item: selected.object.id().clone(),
                             expected_cite: Some(selected.fingerprints.cite.clone()),
                             form: cited.narrative.then_some(CitationForm::Narrative),
                             locator: cite.locator.clone(),
                             prefix: affix(&cite.prefix, cited.scan)?,
                             suffix: suffix(cite, cited.scan)?,
                             suppress_author: cite.suppress_author,
-                            annotation: None,
-                            expected_annotation_cite: None,
+                            ..CitationItem::new(selected.object.id().clone())
                         });
                     }
                     Err(failure) => issues.push(FormatIssue {

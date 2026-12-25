@@ -12,7 +12,7 @@ use crate::online::{CheckOnlineRequest, CheckScope, OpenAccessStatus, SuggestedC
 use crate::picker::session::palette::Links;
 use crate::settings::LibrarySetting;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, LibraryObject};
-use ibis_core::same_paper::Description;
+use ibis_core::same_paper::{self, Description};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -300,35 +300,22 @@ impl Work {
         let Ok(snapshot) = self.engine.snapshot() else {
             return Vec::new();
         };
-        let mut alike: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        let mut libraries: BTreeMap<_, Vec<_>> = BTreeMap::new();
         for record in snapshot.objects().iter().filter_map(|row| row.object.as_record()) {
-            let description = Description::of(&record.csl);
-            if !description.title().is_empty() {
-                let place = (&record.id.library, description.title().to_vec());
-                alike.entry(place).or_default().push((record, description));
-            }
+            let work = (record, Description::of(&record.csl));
+            libraries.entry(&record.id.library).or_default().push(work);
         }
         let mut findings = Vec::new();
-        for mut rest in alike.into_values() {
-            while rest.len() > 1 {
-                let (first, described) = rest.remove(0);
-                let copies: Vec<_> = rest.extract_if(.., |(_, other)| described.likely(other)).collect();
-                if copies.is_empty() {
-                    continue;
-                }
-                let copies: Vec<_> = std::iter::once(first)
-                    .chain(copies.into_iter().map(|(record, _)| record))
-                    .collect();
-                let title = first.summary().title.unwrap_or_default();
-                let keys: Option<Vec<_>> = copies.iter().map(|record| record.citation_key().ok()?).collect();
-                let text = match keys {
-                    Some(keys) => self
-                        .words
-                        .with("home-twice-keys", &[("title", &title), ("keys", &keys.join(", "))]),
-                    None => self.words.with("home-twice", &[("title", &title)]),
-                };
-                findings.push(self.library_finding(HomeFindingKind::Duplicate, text, None));
-            }
+        for copies in libraries.into_values().flat_map(same_paper::copies) {
+            let title = copies[0].summary().title.unwrap_or_default();
+            let keys: Option<Vec<_>> = copies.iter().map(|record| record.citation_key().ok()?).collect();
+            let text = match keys {
+                Some(keys) => self
+                    .words
+                    .with("home-twice-keys", &[("title", &title), ("keys", &keys.join(", "))]),
+                None => self.words.with("home-twice", &[("title", &title)]),
+            };
+            findings.push(self.library_finding(HomeFindingKind::Duplicate, text, None));
         }
         findings
     }

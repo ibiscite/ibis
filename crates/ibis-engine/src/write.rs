@@ -1306,7 +1306,7 @@ impl Identity {
             .and_then(|name| name.get("family").or_else(|| name.get("literal")))
             .and_then(Value::as_str)
             .map(norm);
-        let year = get("issued").and_then(ibis_core::same_paper::year);
+        let year = ibis_core::summary::issued_year(get("issued")).map(|year| year.to_string());
         Self {
             ids,
             title: get("title").and_then(Value::as_str).map(norm).unwrap_or_default(),

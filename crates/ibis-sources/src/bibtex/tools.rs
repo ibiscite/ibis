@@ -11,7 +11,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use ibis_core::contract::LibraryId;
-use ibis_core::same_paper::Description;
+use ibis_core::same_paper::{self, Description};
 
 use super::edit::{BibFile, Entry};
 use super::lexer::{Part, field_spans, header_key, parse_string, split_blocks};
@@ -44,7 +44,7 @@ pub enum FindingCode {
     Malformed,
     DuplicateKey,
     DuplicateDoi,
-    /// The same title and year, with no DOI that tells them apart.
+    /// The same title, year and authors, and nothing that tells them apart.
     DuplicateTitle,
     MissingField,
     /// Capitals a style would lowercase, such as an acronym outside braces.
@@ -104,22 +104,6 @@ fn plain(parts: &[Part<'_>]) -> String {
             Part::Macro(name) => name.clone(),
         })
         .collect()
-}
-
-fn normal_doi(doi: &str) -> String {
-    let doi = doi.trim().to_lowercase();
-    [
-        "https://doi.org/",
-        "http://doi.org/",
-        "https://dx.doi.org/",
-        "http://dx.doi.org/",
-        "doi:",
-    ]
-    .iter()
-    .find_map(|prefix| doi.strip_prefix(prefix))
-    .unwrap_or(&doi)
-    .trim()
-    .to_owned()
 }
 
 /// Lowercase letters and digits, one space between words.
@@ -288,7 +272,7 @@ pub fn check(bytes: &[u8]) -> Vec<Finding> {
             None => findings.push(Finding::at(FindingCode::Malformed, block.line, header_key(block.body))),
         }
     }
-    duplicates(&entries, &mut findings);
+    duplicates(&text, &entries, &mut findings);
     for entry in &entries {
         let inherits = entry.get("crossref").is_some() || entry.get("xdata").is_some();
         for options in required(&entry.kind).iter().filter(|_| !inherits) {
@@ -317,47 +301,42 @@ pub fn check(bytes: &[u8]) -> Vec<Finding> {
     findings
 }
 
-fn duplicates(entries: &[Scanned], findings: &mut Vec<Finding>) {
-    let mut groups: BTreeMap<(FindingCode, String), Vec<&Scanned>> = BTreeMap::new();
+fn duplicates(text: &str, entries: &[Scanned], findings: &mut Vec<Finding>) {
+    let works = works(text);
+    let mut keys: BTreeMap<String, Vec<&Scanned>> = BTreeMap::new();
     for entry in entries {
-        groups
-            .entry((FindingCode::DuplicateKey, entry.key.to_lowercase()))
-            .or_default()
-            .push(entry);
-        if let Some(doi) = entry.get("doi").map(normal_doi) {
-            groups.entry((FindingCode::DuplicateDoi, doi)).or_default().push(entry);
-        }
-        if let Some(title) = entry.get("title").map(normal_words).filter(|title| !title.is_empty()) {
-            let year = entry.get("year").or(entry.get("date")).unwrap_or_default();
-            let year: String = year.chars().filter(char::is_ascii_digit).take(4).collect();
-            groups
-                .entry((FindingCode::DuplicateTitle, format!("{title}\u{0}{year}")))
-                .or_default()
-                .push(entry);
+        keys.entry(entry.key.to_lowercase()).or_default().push(entry);
+    }
+    let mut dois: BTreeMap<&str, Vec<&Scanned>> = BTreeMap::new();
+    let mut described = Vec::new();
+    for entry in entries {
+        // A repeated key is a finding of its own, and only its first entry is read.
+        let key = entry.key.to_lowercase();
+        if let Some(work) = works.get(&key).filter(|_| std::ptr::eq(keys[&key][0], entry)) {
+            // Chapters that take the DOI of their book are not one work.
+            let own = entry.get("doi").or(entry.get("url")).is_some();
+            let doi = work.doi().filter(|_| own);
+            if let Some(doi) = doi {
+                dois.entry(doi).or_default().push(entry);
+            }
+            described.push(((entry, doi), work.clone()));
         }
     }
-    for ((code, _), group) in groups {
+    let titles = same_paper::copies(described)
+        .into_iter()
+        // The same DOI throughout is already a finding.
+        .filter(|copies| copies.iter().any(|(_, doi)| doi.is_none()))
+        .map(|copies| copies.into_iter().map(|(entry, _)| entry).collect());
+    let groups = keys.into_values().map(|group| (FindingCode::DuplicateKey, group));
+    let groups = groups.chain(dois.into_values().map(|group| (FindingCode::DuplicateDoi, group)));
+    for (code, group) in groups.chain(titles.map(|group| (FindingCode::DuplicateTitle, group))) {
         let [first, rest @ ..] = group.as_slice() else { continue };
-        if rest.is_empty() {
-            continue;
+        if !rest.is_empty() {
+            findings.push(Finding {
+                with: rest.iter().map(|entry| entry.key.clone()).collect(),
+                ..Finding::at(code, rest[0].line, Some(&first.key))
+            });
         }
-        // Different DOIs mean different works, whatever their titles.
-        let dois: BTreeSet<_> = group
-            .iter()
-            .filter_map(|entry| entry.get("doi").map(normal_doi))
-            .collect();
-        // The same DOI or key throughout is already a duplicate of its own kind.
-        if code == FindingCode::DuplicateTitle
-            && (dois.len() > 1
-                || group.iter().all(|entry| entry.get("doi").is_some())
-                || rest.iter().all(|entry| entry.key.eq_ignore_ascii_case(&first.key)))
-        {
-            continue;
-        }
-        findings.push(Finding {
-            with: rest.iter().map(|entry| entry.key.clone()).collect(),
-            ..Finding::at(code, rest[0].line, Some(&first.key))
-        });
     }
 }
 
@@ -650,10 +629,10 @@ pub enum MergeProblem {
 
 /// What each entry of a file says of its work, by its lowercase key, with
 /// what it takes from `@string` definitions and from a parent.
-fn works(file: &BibFile<'_>) -> BTreeMap<String, Description> {
-    let library = LibraryId::digest(file.text().as_bytes());
-    let budget = super::Budget::for_input(file.text().len());
-    super::load_with_budget(&library, file.text(), budget, None)
+fn works(text: &str) -> BTreeMap<String, Description> {
+    let library = LibraryId::digest(text.as_bytes());
+    let budget = super::Budget::for_input(text.len());
+    super::load_with_budget(&library, text, budget, None)
         .records
         .iter()
         .filter_map(|record| {
@@ -697,7 +676,7 @@ pub fn merge(into: &BibFile<'_>, other: &BibFile<'_>) -> Result<Merged, MergePro
     let work = |works: &BTreeMap<String, Description>, entry: &Entry<'_>| {
         works.get(&entry.key.to_lowercase()).cloned().unwrap_or_default()
     };
-    let (ours, theirs) = (works(into), works(other));
+    let (ours, theirs) = (works(into.text()), works(other.text()));
     let mut known: Vec<(Description, String, String)> = into
         .entries()
         .iter()
@@ -845,6 +824,67 @@ mod tests {
             Some("title".into()),
             vec!["DNA".into(), "iPhone".into()]
         )));
+    }
+
+    #[test]
+    fn check_and_merge_agree_on_what_is_one_paper() {
+        let paper = |key: &str, title: &str, author: &str, more: &str| {
+            format!(
+                "@article{{{key}, title = {{{title}}}, author = {{{author}}}, journal = {{Tides}}, year = 2024{more}}}\n"
+            )
+        };
+        let shores = |key: &str, more: &str| paper(key, "Invented Shores", "Vale, Mira", more);
+        let titled = |key: &str, title: &str| paper(key, title, "Vale, Mira", "");
+        let doi = ", doi = {10.5555/shores_1}";
+        for (one, two, same) in [
+            (
+                shores("a", doi),
+                shores("b", ", doi = {doi.org/10.5555/Shores_1}"),
+                true,
+            ),
+            (shores("a", doi), shores("b", ", doi = {10.5555/shores\\_1}"), true),
+            (
+                shores("a", doi),
+                shores("b", ", url = {https://doi.org/10.5555/shores_1}"),
+                true,
+            ),
+            (
+                shores("a", doi),
+                shores("b", ", url = {https://doi.org/10.5555/two}"),
+                false,
+            ),
+            (shores("a", doi), shores("b", ""), true),
+            (titled("a", "Caf{\\'e} Shores"), titled("b", "Café Shores"), true),
+            (
+                titled("a", "The \\emph{Invented} Shores"),
+                titled("b", "The Invented Shores"),
+                true,
+            ),
+            (shores("a", ""), paper("b", "Invented Shores", "Fen, Tavi", ""), false),
+            (shores("a", ", volume = 3"), shores("b", ", volume = 4"), false),
+        ] {
+            let merged = merge(&read(&one), &read(&two)).unwrap();
+            assert_eq!(!merged.duplicates.is_empty(), same, "merge {one}{two}");
+            let named = check(format!("{one}{two}").as_bytes())
+                .iter()
+                .any(|finding| matches!(finding.code, FindingCode::DuplicateDoi | FindingCode::DuplicateTitle));
+            assert_eq!(named, same, "check {one}{two}");
+        }
+    }
+
+    #[test]
+    fn chapters_that_take_the_doi_of_their_book_are_not_doubles() {
+        let chapter = |key: &str, title: &str| format!("@inbook{{{key}, crossref = {{book}}, title = {{{title}}}}}\n");
+        let book = "@book{book, title = {Invented Tides}, editor = {Reed, Ana}, publisher = {Shore}, year = 2020, doi = {10.5555/tides}}";
+        let doubles = |second: &str| {
+            let file = chapter("one", "Low Water") + &chapter("two", second) + book;
+            let found = check(file.as_bytes()).into_iter().map(|finding| finding.code);
+            found
+                .filter(|code| matches!(code, FindingCode::DuplicateDoi | FindingCode::DuplicateTitle))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(doubles("High Water"), []);
+        assert_eq!(doubles("Low Water"), [FindingCode::DuplicateTitle]);
     }
 
     #[test]

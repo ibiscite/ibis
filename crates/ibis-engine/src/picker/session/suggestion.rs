@@ -160,15 +160,9 @@ fn citation(
         items: entries
             .iter()
             .map(|(row, details)| CitationItem {
-                item: row.id.clone(),
                 expected_cite: Some(row.cite.clone()),
                 locator: details.locator.clone(),
-                form: None,
-                prefix: RichText::default(),
-                suffix: RichText::default(),
-                suppress_author: false,
-                annotation: None,
-                expected_annotation_cite: None,
+                ..CitationItem::new(row.id.clone())
             })
             .collect(),
         form: CitationForm::Normal,

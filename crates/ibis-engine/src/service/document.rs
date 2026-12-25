@@ -1221,15 +1221,8 @@ impl Engine {
             .map(|found| {
                 cancel.check()?;
                 Ok(CitationItem {
-                    item: found.item.clone(),
                     expected_cite: Some(found.cite.clone()),
-                    form: None,
-                    locator: None,
-                    prefix: Vec::new(),
-                    suffix: Vec::new(),
-                    suppress_author: false,
-                    annotation: None,
-                    expected_annotation_cite: None,
+                    ..CitationItem::new(found.item.clone())
                 })
             })
             .collect::<Result<Vec<_>, EngineError>>()?;
