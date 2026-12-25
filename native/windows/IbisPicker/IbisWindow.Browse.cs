@@ -413,6 +413,7 @@ public sealed partial class IbisWindow
         LibraryDetails.IsChecked = libraryPane == LibraryPaneKind.Reference;
         LibraryDetails.IsEnabled = single is not null;
 
+        if (LibraryCommands.IsOpen) return; // Its entries must not change under the person; Closed draws them.
         var more = LibraryCommands.SecondaryCommands;
         more.Clear();
         var exports = new MenuFlyout();
@@ -454,7 +455,7 @@ public sealed partial class IbisWindow
         {
             var button = new AppBarButton { Label = label, Icon = new SymbolIcon(symbol), KeyboardAcceleratorTextOverride = keys };
             AutomationProperties.SetAutomationId(button, id);
-            button.Click += async (_, _) => await action();
+            button.Click += async (_, _) => await WhenFreeAsync(action);
             more.Add(button);
             return button;
         }

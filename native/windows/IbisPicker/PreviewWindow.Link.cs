@@ -181,7 +181,7 @@ public sealed partial class PreviewWindow
         }
 
         Draw(initial);
-        dialog.Opened += (_, _) => search.Focus(FocusState.Programmatic);
+        dialog.StartIn(search);
         dialog.Closing += (_, _) => Cancel();
         dialog.PrimaryButtonClick += (sender, args) =>
         {

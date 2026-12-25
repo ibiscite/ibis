@@ -1615,7 +1615,8 @@ export function mountPane(page, office, word, host, platform) {
   }));
 
   // The list follows the document: after a quiet moment once the selection
-  // moves, while the Document tab shows and Ibis is not writing.
+  // moves or a paragraph changes, as when the picker gives the document another
+  // style, while the Document tab shows and Ibis is not writing.
   let following = null;
   function follow() {
     clearTimeout(following);
@@ -1627,6 +1628,12 @@ export function mountPane(page, office, word, host, platform) {
   }
   office.context.document?.addHandlerAsync?.(office.EventType.DocumentSelectionChanged, follow);
   page.addEventListener("visibilitychange", follow);
+  if (!textOnly && office.context.requirements.isSetSupported("WordApi", "1.6")) {
+    void word.run(async (context) => {
+      context.document.onParagraphChanged.add(async () => follow());
+      await context.sync();
+    }).catch(() => {});
+  }
 
   const clueList = get("clue-results");
   const citeAll = get("cite-all");

@@ -19,7 +19,7 @@ public sealed partial class IbisWindow
     private void BindAction(ButtonBase button, HomeAction action)
     {
         Describe(button, action);
-        button.Click += async (_, _) => await InvokeAsync(action);
+        button.Click += async (_, _) => await WhenFreeAsync(() => InvokeAsync(action));
     }
 
     private async void ReviewAdditionsClicked(object sender, RoutedEventArgs args)

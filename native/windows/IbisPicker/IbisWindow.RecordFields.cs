@@ -110,7 +110,7 @@ public sealed partial class IbisWindow
             if (first is { } invalid)
                 invalid.DispatcherQueue.TryEnqueue(() => invalid.Focus(FocusState.Programmatic));
             else if (opening && values.Values.FirstOrDefault() is { } title)
-                dialog.Opened += (_, _) => title.Focus(FocusState.Programmatic);
+                dialog.StartIn(title);
 
             RecordDraft Draft() => new(type.SelectedIndex < 0 ? current.ItemType : current.Types[type.SelectedIndex].Id,
                 people.Items.Cast<ListViewItem>().Select(row => ((Func<RecordPerson>)row.Tag)()).ToArray(),

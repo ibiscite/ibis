@@ -43,6 +43,11 @@ public sealed partial class IbisWindow : Window
         RetryButton.Content = SettingsDeclaration.Text("tryAgain");
         Navigation.Loaded += WindowLoaded;
         Navigation.SelectionChanged += NavigationSelectionChanged;
+        LibraryCommands.Closed += (_, _) =>
+        {
+            DrawSelection();
+            RefreshControls();
+        };
         Closed += (_, _) =>
         {
             closing.Cancel();
@@ -357,9 +362,9 @@ public sealed partial class IbisWindow : Window
         {
             var item = new MenuFlyoutItem { Text = choice.Label };
             item.Click += (_, _) => DispatcherQueue.TryEnqueue(async () =>
-                await SaveAsync(choice.File, choice.Label, path => items is null
+                await WhenFreeAsync(() => SaveAsync(choice.File, choice.Label, path => items is null
                     ? new HomeWorkExportDocument(path, choice.Format, tools!.Path, StyleId(DocumentStyle))
-                    : new HomeWorkExportReferences(path, choice.Format, items, libraryStyle)));
+                    : new HomeWorkExportReferences(path, choice.Format, items, libraryStyle))));
             menu.Add(item);
         }
     }
@@ -553,6 +558,13 @@ public sealed partial class IbisWindow : Window
         RefreshControls();
     }
 
+    // More stays as it was opened while the list is read again. What is chosen there comes after that.
+    private async Task WhenFreeAsync(Func<Task> action)
+    {
+        while (busy && !closing.IsCancellationRequested) await Task.Delay(50);
+        if (!closing.IsCancellationRequested) await action();
+    }
+
     private async Task RunAsync(Func<PickerEngine, Task> operation)
     {
         if (busy || closing.IsCancellationRequested)
@@ -661,6 +673,7 @@ public sealed partial class IbisWindow : Window
             }
             if (controls.Exports.Length > 0)
             {
+                DocumentStyle.MaxWidth = 220 * textSize.TextScaleFactor;
                 DocumentStyle.Visibility = Visibility.Visible;
                 var menu = new MenuFlyout();
                 AddExports(menu.Items, controls.Exports, null);
@@ -753,7 +766,8 @@ public sealed partial class IbisWindow : Window
         LibraryHeader.Visibility = LibraryBrowser.Visibility = library ? Visibility.Visible : Visibility.Collapsed;
         LibraryDocuments.Visibility = documents ? Visibility.Visible : Visibility.Collapsed;
         LibraryScroll.Visibility = documents ? Visibility.Visible : Visibility.Collapsed;
-        LibraryCommands.IsEnabled = LibraryInspector.IsEnabled = LibraryKeepAll.IsEnabled = !busy;
+        LibraryInspector.IsEnabled = LibraryKeepAll.IsEnabled = !busy;
+        LibraryCommands.IsEnabled = !busy || LibraryCommands.IsOpen;
         LibraryStatus.Visibility = LibraryStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         DocumentHeader.Visibility = reading ? Visibility.Visible : Visibility.Collapsed;
         Findings.Visibility = reading && Findings.ItemsSource is not null ? Visibility.Visible : Visibility.Collapsed;
