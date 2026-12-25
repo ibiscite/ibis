@@ -663,3 +663,39 @@ fn a_command_that_names_no_library_needs_one_chosen_in_the_app() {
     home.settings(PROFILE, r#"{"schema_version":2}"#);
     assert_eq!(home.run(&["search", "atlas"]).0, 2);
 }
+
+#[test]
+fn doctor_lists_named_offline_sources() {
+    let home = Home::new();
+    home.choose(PROFILE, &home.library("chosen.bib"));
+    for (flag, value, kind) in [
+        ("--source", "endnote=Invented.enl", "adapter"),
+        ("--zotero-web", "user/475", "zotero-web"),
+    ] {
+        let (status, out, err) = home.run(&["doctor", flag, value, "--json"]);
+        assert_eq!(status, 0, "{err}");
+        let report: Value = serde_json::from_str(&out).unwrap();
+        let sources = report["data"]["sources"].as_array().unwrap();
+        assert_eq!(sources.len(), 1);
+        assert_eq!(sources[0]["kind"], kind);
+        assert_eq!(sources[0]["status"], "not-checked");
+    }
+}
+
+#[test]
+fn doctor_lists_saved_web_libraries() {
+    let home = Home::new();
+    home.settings(
+        PROFILE,
+        r#"{"schema_version":2,"library":{"zotero-web":[{"user":475},{"group":17}]}}"#,
+    );
+    let (status, out, err) = home.run(&["doctor", "--json"]);
+    assert_eq!(status, 0, "{err}");
+    let report: Value = serde_json::from_str(&out).unwrap();
+    let sources = report["data"]["sources"].as_array().unwrap();
+    assert_eq!(sources.len(), 2);
+    for source in sources {
+        assert_eq!(source["kind"], "zotero-web");
+        assert_eq!(source["status"], "not-checked");
+    }
+}

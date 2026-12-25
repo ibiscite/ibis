@@ -1065,7 +1065,16 @@ fn search(
         );
     }
     if !result.collections.is_empty() {
-        answer["collections"] = json!(result.collections);
+        answer["collections"] = json!(
+            result
+                .collections
+                .iter()
+                .map(|c| json!({
+                    "key":c.key,"library":c.library,"name":view::clean(&c.name),
+                    "parent":c.parent.as_deref().map(view::clean),"library_name":view::clean(&c.library_name)
+                }))
+                .collect::<Vec<_>>()
+        );
     }
     // What was read, in the cite tool's own item fields, for the reference it is cited with.
     if let Some(read) = &result.shorthand {
@@ -1857,4 +1866,37 @@ fn a_reading_permission_used_up_by_its_answer_does_not_withhold_it() {
     // Every other permission is asked for again: here online checks are off.
     let online = tools().find(|tool| tool.name == "lookup").unwrap();
     assert!(still_allowed(&engine, &session, online, true, &Cancellation::default()).is_err());
+}
+
+#[test]
+fn ambiguous_collection_text_is_clean() {
+    use ibis_core::contract::{Collection, ItemRef, LibraryId};
+    let id = |key: &str| ItemRef {
+        library: LibraryId::digest(b"invented"),
+        key: key.into(),
+    };
+    let parent = format!(
+        "<i>海</i> \u{e0061}<span class=\"nocase\">Two words</span> {}",
+        "X".repeat(5000)
+    );
+    let objects = [("parent", parent.as_str()), ("one", "Drafts"), ("two", "Drafts")].map(|(key, name)| {
+        LibraryObject::Collection(Collection {
+            id: id(key),
+            parent: (key != "parent").then(|| id("parent")),
+            name: name.into(),
+            items: vec![],
+        })
+    });
+    let engine = Engine::from_snapshot(std::sync::Arc::new(Snapshot::new(objects.into()).unwrap()));
+    let result = search(
+        &engine,
+        &super::Session::default(),
+        json!({"collection":"Drafts"}).as_object().unwrap(),
+        &Cancellation::default(),
+    )
+    .ok()
+    .unwrap();
+    let choices = result["collections"].as_array().unwrap();
+    assert_eq!(choices.len(), 2);
+    assert!(choices[0]["parent"] == view::clean(&parent));
 }

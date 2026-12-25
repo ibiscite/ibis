@@ -177,7 +177,6 @@ fn summary_reply(
             EntryResult::Refused { reason } => Some(entry_refusal(*reason)),
         },
         Reply::Outline(data) => Some(outline_summary(&data.value)),
-        Reply::Read(data) => Some(read_summary(&data.value)),
         Reply::FindIn(data) => Some(find_in_summary(&data.value)),
         Reply::Highlights(data) => Some(highlights_summary(&data.value)),
         Reply::Styles(data) => {
@@ -205,7 +204,8 @@ fn summary_reply(
             Some(lines.join("\n"))
         }
         // `ibis pack` writes its own report, naming the keys it was given.
-        Reply::Citation(_)
+        Reply::Read(_)
+        | Reply::Citation(_)
         | Reply::Quote(_)
         | Reply::PageImage(_)
         | Reply::Schema(_)
@@ -373,7 +373,7 @@ fn outline_summary(data: &ibis_engine::OutlineResult) -> String {
 }
 
 /// Attachment text as it reads, each page under its number, then how to go on.
-fn read_summary(data: &ibis_engine::ReadResult) -> String {
+pub(super) fn read_summary(data: &ibis_engine::ReadResult, libraries: &str) -> String {
     let mut parts = Vec::new();
     for page in &data.pages {
         let text: Vec<String> = page.text.lines().map(super::terminal_display).collect();
@@ -391,6 +391,7 @@ fn read_summary(data: &ibis_engine::ReadResult) -> String {
         if let Some(offset) = next.offset {
             command.push_str(&format!(" --offset {offset}"));
         }
+        command.push_str(libraries);
         parts.push(cli("cli-read-more", &[("command", &command)]));
     }
     parts.join("\n")
@@ -1480,6 +1481,19 @@ fn test_search(hits: Vec<ibis_engine::SearchHit>) -> Response {
 mod terminal_tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn more_text_keeps_library_options() {
+        let data = serde_json::from_value(
+            json!({"attachment":"invented","pages":[],"pages_known":true,"next":{"first_page":6}}),
+        )
+        .unwrap();
+        let text = read_summary(&data, " --file atlas.bib");
+        assert!(
+            text.contains("ibis read invented --pages 6-10 --file atlas.bib"),
+            "{text}"
+        );
+    }
 
     fn search_hit(key: &str, title: &str) -> ibis_engine::SearchHit {
         let record = Record {

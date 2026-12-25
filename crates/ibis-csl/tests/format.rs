@@ -1679,3 +1679,29 @@ fn styles_that_abbreviate_journals_use_the_medline_abbreviation_a_record_lacks()
     let full = formatter.format(&article(json!({})), &request).unwrap().text;
     assert!(full.contains("New England Journal of Medicine"), "{full}");
 }
+
+#[test]
+fn year_letters_ignore_attribute_quoting() {
+    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let formatter = Formatter::new().unwrap();
+    let records = library(&["Lamp", "Tide"].map(
+        |title| json!({"type":"book","title":title,"author":[{"family":"Fen"}],"issued":{"date-parts":[[2023]]}}),
+    ));
+    let xml = r#"<style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0"><info><title>Invented</title><id>invented</id><updated>2026-01-01T00:00:00+00:00</updated></info>
+    <citation disambiguate-add-year-suffix='true'><layout delimiter="; "><names variable="author"><name/></names><date variable="issued" prefix=" "><date-part name="year"/></date></layout></citation></style>"#;
+    let style = ibis_csl::ResolvedOutput::custom("invented", xml.into(), None, None).unwrap();
+    let request = selection(&records, "invented", false);
+    let result = formatter
+        .submit_resolved(
+            std::sync::Arc::new(records),
+            request,
+            &style,
+            ibis_core::citable::CitableFields::new,
+            ibis_csl::CitationRepresentations::Clipboard,
+        )
+        .unwrap()
+        .wait()
+        .unwrap();
+    assert_eq!(result.text, "Fen 2023; Fen 2023");
+    assert!(result.notices.contains(&Notice::YearSuffixWithheld));
+}

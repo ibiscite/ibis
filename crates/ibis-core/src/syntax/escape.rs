@@ -5,7 +5,7 @@ use crate::contract::{Locator, RichText};
 use super::Escaping;
 
 pub(crate) fn is_range(value: &str) -> bool {
-    value.contains(['-', '–', '—', ','])
+    value.contains(['-', '–', '—', ',', '&'])
 }
 
 pub(crate) fn normalize_dashes(value: &str, dash: &str) -> String {

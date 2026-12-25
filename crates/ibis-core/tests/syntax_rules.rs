@@ -231,3 +231,44 @@ fn typst_prefix_escapes_heading_and_list_markers() {
         assert_eq!(typst_prefix(prefix), format!("{escaped} @synthetic2024"));
     }
 }
+
+#[test]
+fn template_reports_missing_locator_fields() {
+    let mut case = seed();
+    case.request.items.truncate(1);
+    let template = ibis_core::template::Template::parse("name: Notes\nescape: plain\n\nNote ${locator-p}").unwrap();
+    for (term, value, lost) in [
+        (LocatorTerm::Page, "12", false),
+        (LocatorTerm::Page, "12-14", true),
+        (LocatorTerm::Chapter, "3", true),
+    ] {
+        case.request.items[0].locator = Some(Locator {
+            term,
+            value: value.into(),
+        });
+        let result = template
+            .cite(&case.library, &case.request, ibis_core::citable::CitableFields::new)
+            .unwrap();
+        assert_eq!(result.losses.iter().any(|loss| loss.field == LossField::Locator), lost);
+    }
+}
+
+#[test]
+fn ampersand_pages_take_the_plural() {
+    assert_eq!(text(CITE, &[pages("a", "12 & 15")]), r"\cite[pp.~12 \& 15]{a}");
+}
+
+#[test]
+fn template_page_range_accepts_an_em_dash() {
+    let mut case = seed();
+    case.request.items.truncate(1);
+    case.request.items[0].locator = pages("a", "12—14").locator;
+    let template = ibis_core::template::Template::parse("name: Notes\nescape: plain\n\npp=${locator-pp}").unwrap();
+    assert_eq!(
+        template
+            .cite(&case.library, &case.request, ibis_core::citable::CitableFields::new)
+            .unwrap()
+            .text,
+        "pp=12—14"
+    );
+}
