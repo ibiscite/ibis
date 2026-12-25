@@ -1088,7 +1088,6 @@ fn source_status(health: health::SourceHealth, language: Language) -> Vec<Picker
                     health::entries_to_check(language, count),
                     None,
                 ),
-                health::SourceFinding::Unknown => return None,
             };
             Some(PickerStatus {
                 kind: PickerStatusKind::Library,
@@ -1445,7 +1444,6 @@ fn citation_draft<'a>(
             id: row.id.clone(),
             cite: row.cite.clone(),
             locator: (!share).then(|| details.locator.clone()).flatten(),
-            locator_input: None,
             form: details.form.filter(|_| !share),
             prefix: (!share).then(|| details.prefix.clone()).flatten(),
             suffix: (!share).then(|| details.suffix.clone()).flatten(),
@@ -1460,7 +1458,6 @@ fn citation_draft<'a>(
         keep_order,
         input_language: None,
         output_locale: None,
-        sample: false,
     }
 }
 

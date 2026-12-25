@@ -575,12 +575,7 @@ struct SettingsRowView: View {
         case let .status(states):
             if let state = statusState(states) { status(state) }
         case let .action(button):
-            if case let .openLink(address) = row.binding, let url = URL(string: address) {
-                LabeledContent {
-                    Link(SettingsDeclaration.text(button), destination: url)
-                        .focused(focus, equals: row.id)
-                } label: { label }
-            } else if case let .action(key) = row.binding {
+            if case let .action(key) = row.binding {
                 actionRow(key, button: button)
                 .alert(PickerWords.text(.resetConfirm), isPresented: $confirmingReset) {
                     Button(PickerWords.text(.cancel), role: .cancel) {}
@@ -598,18 +593,11 @@ struct SettingsRowView: View {
 
     @ViewBuilder private func actionRow(_ key: SettingsButtonCommand, button: String) -> some View {
         let activate = { perform(key) }
-        if row.target != nil {
-            SettingsDisclosure(action: activate, value: nil) {
-                label
-            }
-            .modifier(revealFocus(activate: activate))
-        } else {
-            LabeledContent {
-                Button(SettingsDeclaration.text(button), action: activate)
-                    .modifier(revealFocus(activate: activate))
-            } label: {
-                label(row.id == .settingsFile ? model.file?.note ?? helpLine : helpLine)
-            }
+        LabeledContent {
+            Button(SettingsDeclaration.text(button), action: activate)
+                .modifier(revealFocus(activate: activate))
+        } label: {
+            label(row.id == .settingsFile ? model.file?.note ?? helpLine : helpLine)
         }
     }
 
@@ -647,7 +635,7 @@ struct SettingsRowView: View {
                     set: { model.change(key, .boolean($0)) })
         case .native(.loginItem):
             Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)
-        case .native, .action, .openLink, .pickerKey, .control, .detailLink:
+        case .native, .action, .pickerKey, .control, .detailLink:
             nil
         }
     }
@@ -750,7 +738,6 @@ struct SettingsRowView: View {
         case .repairIbis: model.maintain(.repair)
         case .removeIbis: model.maintain(.uninstall)
         case .reloadLibrary: reloadLibrary()
-        case .openPage: if let target = row.target { model.choose(target) }
         case .openLanguageSettings:
             // Language & Region, where Applications sets Ibis's own language.
             if let url = URL(string: "x-apple.systempreferences:com.apple.Localization-Settings.extension"),

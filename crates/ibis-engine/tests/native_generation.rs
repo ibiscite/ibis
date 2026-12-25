@@ -148,7 +148,7 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let design: BTreeMap<_, _> = Platform::ALL
         .into_iter()
-        .map(|platform| (platform.id(), ibis_engine::picker::design::Scale::of(platform).roles()))
+        .map(|platform| (platform.id(), ibis_engine::picker::design::roles(platform)))
         .collect();
     fs::write(directory.join("design.json"), serde_json::to_vec(&design)?)?;
     fs::write(

@@ -814,17 +814,20 @@ pub(super) fn deliver(
                 (false, reason)
             }
         };
-        let mut plan = if context.editor.is_some() && !matches!(request.intent, DeliveryIntent::Copy {}) {
-            editor_plan(context.language)
-        } else {
+        let make_plan = |reason, copy, shares| {
             plan(
                 context.language,
                 context.system,
                 context.target_label.map(str::to_owned),
                 reason,
                 copy,
-                context.shares_references,
+                shares,
             )
+        };
+        let mut plan = if context.editor.is_some() && !matches!(request.intent, DeliveryIntent::Copy {}) {
+            editor_plan(context.language)
+        } else {
+            make_plan(reason, copy, context.shares_references)
         };
         // Claim before even an engine-side effect (LyX, Writer).
         let word_fields = saved.is_none_or(|settings| settings.portable.word_fields());
@@ -917,26 +920,12 @@ pub(super) fn deliver(
             return Err(EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::NotTaken).into());
         }
         if destination_send.is_some() {
-            plan = self::plan(
-                context.language,
-                context.system,
-                context.target_label.map(str::to_owned),
-                None,
-                true,
-                false,
-            );
+            plan = make_plan(None, true, false);
         }
         // Word's own insertion checks that its document is still in front.
         if plan.action == DeliveryAction::Paste && word.is_none() && paste_left(context.until, Instant::now()).is_zero()
         {
-            plan = self::plan(
-                context.language,
-                context.system,
-                context.target_label.map(str::to_owned),
-                Some(CopyReason::PasteExpired),
-                false,
-                false,
-            );
+            plan = make_plan(Some(CopyReason::PasteExpired), false, false);
         }
         let give_back = plan.action == DeliveryAction::Paste
             && matches!(context.system, System::Macos | System::Windows)

@@ -2198,7 +2198,6 @@ picker-format-unpin = Unpin Format
 picker-format-remember-app = Make Default for This App
 picker-format-options = Format Options
 picker-format-back-to-references = Back to References
-palette-words-choose-source = library file bib zotero open switch change
 palette-words-peek = details preview quick look info
 palette-words-settings = preferences options configure
 reason-strict-citation = Strict mode requires a complete citation without losses or source problems.
@@ -2326,13 +2325,7 @@ app-settings-error-invalid = The settings file isn’t valid. Open Settings to r
 app-settings-error-newer = Settings were written by a newer version of Ibis. Update Ibis before changing them.
 app-settings-error-read-only = Settings are read-only. Make the settings file writable before trying again.
 
-app-command-page-missing = Reference { $number }: { $label } needs a page or range. Enter one after the label, or clear { $label }.
-app-command-page-invalid = Reference { $number }: { $label } needs a valid page or range after its label. Correct it, or clear { $label }.
-app-command-locator-missing = Reference { $number }: { $label } needs a value. Enter one after the label, or clear the locator.
-app-command-locator-invalid = Reference { $number }: { $label } needs a valid value. Correct it, or clear the locator.
 app-reference-number = Reference { $number }
-app-command-locator-conflict = Reference { $number }: a typed locator and a captured locator can’t be combined.
-app-command-bibliography-unsupported = This style can’t write these references: { $references }. Remove them from this list to continue.
 
 ## MCP validation facts.
 mcp-error-arguments = arguments must be an object.
@@ -2365,7 +2358,6 @@ mcp-note-problems = { $count ->
    *[other] { $library } has { $count } problems, so references may be missing or incomplete. The libraries tool lists them.
 }
 mcp-note-repeated-key = More than one entry has the key { $key }. Ibis uses the first, as LaTeX does. Tell the user.
-mcp-note-unknown = Something in a library needs checking. Ask the user to open Check Library in Ibis.
 mcp-error-target = Send only one of { $value }, path (absolute) or library. With none, every open library is checked.
 mcp-error-set = set must be a list of CSL-JSON objects, the records of a reference set.
 mcp-error-item = each item must be an object with a ref from search.

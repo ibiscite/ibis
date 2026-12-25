@@ -205,18 +205,7 @@ pub fn cite(
                     item: index,
                     code: *code,
                 }));
-                markers.push(DisplayNode {
-                    blocks: vec![],
-                    item: Some(index),
-                    content: vec![DisplayRun {
-                        text,
-                        italic: false,
-                        bold: false,
-                        script: Script::Normal,
-                        small_caps: false,
-                        underline: false,
-                    }],
-                });
+                markers.push(DisplayNode::plain(Some(index), text));
                 outcomes.push(ItemOutcome::Rendered { item: index });
             }
             Err(error) => outcomes.push(ItemOutcome::Refused { item: index, error }),
@@ -228,12 +217,7 @@ pub fn cite(
     let display = DisplayTree {
         nodes: if refused { vec![] } else { markers },
     };
-    let text: String = display
-        .nodes
-        .iter()
-        .flat_map(|node| &node.content)
-        .map(|run| run.text.as_str())
-        .collect();
+    let text = super::render::flatten(&display);
     if text.len() > MAX_OUTPUT_BYTES {
         return Err(CitationError::OutputTooLarge);
     }

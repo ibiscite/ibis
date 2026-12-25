@@ -1611,7 +1611,6 @@ picker-format-unpin = 形式の固定を解除
 picker-format-remember-app = このアプリのデフォルトに設定
 picker-format-options = 形式のオプション
 picker-format-back-to-references = 参考文献に戻る
-palette-words-choose-source = ライブラリ ファイル bib Zotero 開く 切り替え 変更
 palette-words-peek = 詳細 プレビュー クイックルック 情報
 palette-words-settings = 設定 オプション 構成
 reason-strict-citation = 厳密モードでは、情報の欠落や出典の問題がない、完全な引用が必要です。
@@ -1701,13 +1700,7 @@ app-settings-error-invalid = 設定ファイルが無効です。「設定」を
 app-settings-error-newer = 設定ファイルは新しいバージョンのIbisで作成されています。設定を変更するには、Ibisをアップデートしてください。
 app-settings-error-read-only = 設定ファイルは読み取り専用です。書き込みを許可してから、もう一度お試しください。
 
-app-command-page-missing = 参考文献{ $number }：{ $label }にはページ番号または範囲が必要です。ラベルの後に入力するか、{ $label }を消去してください。
-app-command-page-invalid = 参考文献{ $number }：{ $label }の後に有効なページ番号または範囲を入力してください。値を修正するか、{ $label }を消去してください。
-app-command-locator-missing = 参考文献{ $number }：{ $label }に値が必要です。ラベルの後に値を入力するか、引用箇所を消去してください。
-app-command-locator-invalid = 参考文献{ $number }：{ $label }に有効な値が必要です。値を修正するか、引用箇所を消去してください。
 app-reference-number = 参考文献{ $number }
-app-command-locator-conflict = 参考文献{ $number }：手入力した引用箇所と取り込んだ引用箇所を同時に指定することはできません。
-app-command-bibliography-unsupported = このスタイルでは次の参考文献を出力できません：{ $references }。続けるには、これらをリストから削除してください。
 
 ## MCP validation facts.
 

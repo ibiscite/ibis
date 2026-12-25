@@ -389,3 +389,12 @@ mod shared_library_tests;
 mod zotero_app;
 pub mod zotero_source;
 pub mod zotero_web;
+
+#[cfg(any(target_os = "macos", feature = "documents", test))]
+fn xml_character(reference: &quick_xml::events::BytesRef<'_>) -> Option<char> {
+    if reference.is_char_ref() {
+        return reference.resolve_char_ref().ok().flatten();
+    }
+    let name = std::str::from_utf8(reference.as_bytes()).ok()?;
+    quick_xml::escape::resolve_xml_entity(name)?.chars().next()
+}

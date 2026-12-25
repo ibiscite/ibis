@@ -3,14 +3,13 @@
 
 mod http;
 
-use crate::app_context::output;
 use crate::cayw::{self, CaywOutput, CaywPick, Refusal};
 use crate::events::Subscription;
 use crate::outputs::{self, OutputInfo};
 use crate::settings::{self, EditorEndpoint, Owner};
 use ibis_core::contract::events::Event;
 use ibis_core::contract::settings::SettingsEditorEndpoint;
-use ibis_core::contract::{CitationForm, EngineError};
+use ibis_core::contract::{CitationForm, EngineError, OutputSpec};
 use ibis_os::sync::MutexExt;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -294,12 +293,15 @@ fn pick_format(pick: &CaywPick, saved: &settings::Settings) -> Result<std::borro
     if matches!(pick.output, CaywOutput::Key(_)) && pick.csl.is_some() {
         return Err(Refusal::Option);
     }
-    let default = output::stored(saved.portable.output.as_deref());
+    let default = outputs::or_default(saved.portable.output.as_deref());
     let style = pick
         .csl
         .as_deref()
         .map(|style| style.strip_suffix(".csl").unwrap_or(style))
-        .unwrap_or_else(|| output::default_style(&default));
+        .unwrap_or_else(|| match &default.output {
+            OutputSpec::Csl { style } => style,
+            _ => outputs::DEFAULT_STYLE,
+        });
     let spec = pick.spec(style);
     outputs::named(&spec)
         .filter(|output| output.forms.contains(&pick.form))

@@ -1658,7 +1658,6 @@ picker-format-unpin = Dejar de fijar el formato
 picker-format-remember-app = Usar por omisión para esta app
 picker-format-options = Opciones de formato
 picker-format-back-to-references = Volver a las referencias
-palette-words-choose-source = biblioteca archivo bib Zotero abrir cambiar elegir
 palette-words-peek = detalles vista previa vista rápida información
 palette-words-settings = ajustes opciones preferencias configurar
 reason-strict-citation = El modo estricto requiere una cita completa sin pérdidas ni problemas de fuentes.
@@ -1748,13 +1747,7 @@ app-settings-error-invalid = El archivo de ajustes no es válido. Abre Ajustes p
 app-settings-error-newer = Los ajustes proceden de una versión más reciente de Ibis. Actualiza Ibis antes de cambiarlos.
 app-settings-error-read-only = Los ajustes son de solo lectura. Cambia los permisos del archivo de ajustes para poder escribir en él y vuelve a intentarlo.
 
-app-command-page-missing = Referencia { $number }: { $label } necesita una página o un intervalo. Escríbelo después de la etiqueta o borra { $label }.
-app-command-page-invalid = Referencia { $number }: después de la etiqueta { $label } debe haber una página o un intervalo válidos. Corrige el valor o borra { $label }.
-app-command-locator-missing = Referencia { $number }: { $label } necesita un valor. Escríbelo después de la etiqueta o borra el localizador.
-app-command-locator-invalid = Referencia { $number }: { $label } necesita un valor válido. Corrígelo o borra el localizador.
 app-reference-number = Referencia { $number }
-app-command-locator-conflict = Referencia { $number }: no se puede combinar un localizador introducido a mano con uno capturado.
-app-command-bibliography-unsupported = Este estilo no admite las siguientes referencias: { $references }. Quítalas de la lista para continuar.
 
 ## MCP validation facts.
 

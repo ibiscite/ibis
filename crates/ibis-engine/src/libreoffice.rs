@@ -7,12 +7,13 @@
 //! window by handing LibreOffice's own command line a script URL, which a
 //! running LibreOffice runs in place. The citation waits in a file only this
 //! person can read, which the add-on's `insert` takes once.
+use crate::service::now_ms as now;
 use ibis_core::contract::{ErrorCode, picker::PickerWordCitation};
 use ibis_os::atomic_file::{AtomicFile, create_private};
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
@@ -662,12 +663,6 @@ struct Request {
     until_ms: u64,
 }
 
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_millis() as u64)
-}
-
 /// Leaves `request` for Writer whole, readable by this person only. It never
 /// waits for the disk: a flush can outlast the time a citation has.
 fn leave(path: &Path, request: &impl Serialize) -> io::Result<()> {
@@ -1118,7 +1113,7 @@ mod tests {
     fn only_files_of_old_deliveries_are_removed() {
         let folder = tempfile::tempdir().unwrap();
         let token = "0123456789abcdef0123456789abcdef";
-        let old = SystemTime::now() - OLD * 2;
+        let old = std::time::SystemTime::now() - OLD * 2;
         let names = [
             format!("{token}.json"),
             format!("{token}.taken"),

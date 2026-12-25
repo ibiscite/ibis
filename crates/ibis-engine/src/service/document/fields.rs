@@ -31,7 +31,7 @@ use ibis_core::citable::CitableFields;
 use ibis_core::contract::picker::{PickerDetails, PickerWordReference};
 use ibis_core::contract::{
     CitationError, CitationForm, CitationItem, DisplayRun, EngineError, ErrorCode, ItemRef, LibraryId, LibraryObject,
-    Locator, LocatorTerm, Script, TextRun,
+    Locator, LocatorTerm, Script,
 };
 use ibis_csl::DocumentOptions;
 use schemars::JsonSchema;
@@ -246,6 +246,18 @@ fn bibliography_kept(json: &Value, text: &str) -> Option<KeptReason> {
 }
 
 impl Field {
+    fn edit_code(&self, code: String) -> FieldEdit {
+        FieldEdit {
+            id: self.id.clone(),
+            expect: self.code.clone(),
+            code,
+            paragraphs: Vec::new(),
+            text: self.text.clone(),
+            indent: None,
+            code_only: true,
+        }
+    }
+
     fn sets_locator(&self) -> bool {
         match &self.set {
             Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_)) => true,
@@ -1095,15 +1107,7 @@ fn refresh(
                     // the next refresh would take an older one back.
                     with_fresh_data(&mut json, &fresh);
                     if convert || Read::parse(&field.code).is_some_and(|read| !read.same(&json)) {
-                        edits.push(FieldEdit {
-                            id: field.id.clone(),
-                            expect: field.code.clone(),
-                            code: citation_code(request.app, &json, &suffix)?,
-                            paragraphs: Vec::new(),
-                            text: field.text.clone(),
-                            indent: None,
-                            code_only: true,
-                        });
+                        edits.push(field.edit_code(citation_code(request.app, &json, &suffix)?));
                     }
                     continue;
                 }
@@ -1159,15 +1163,7 @@ fn refresh(
                 // Its entries can be looked at while the list itself is kept.
                 if protected.is_some_and(|reason| reason != KeptReason::Edited || !looks) {
                     if convert {
-                        edits.push(FieldEdit {
-                            id: field.id.clone(),
-                            expect: field.code.clone(),
-                            code: bibliography_code(request.app, &json, &suffix)?,
-                            paragraphs: Vec::new(),
-                            text: field.text.clone(),
-                            indent: None,
-                            code_only: true,
-                        });
+                        edits.push(field.edit_code(bibliography_code(request.app, &json, &suffix)?));
                     }
                     continue;
                 }
@@ -1724,17 +1720,7 @@ impl Field {
     pub fn carry(app: FieldsApp, prefs: Option<&str>, fields: &[Self]) -> (Option<String>, Vec<FieldEdit>) {
         let edits = fields
             .iter()
-            .filter_map(|field| {
-                Some(FieldEdit {
-                    id: field.id.clone(),
-                    expect: field.code.clone(),
-                    code: rewrap(app, &field.code)?,
-                    paragraphs: Vec::new(),
-                    text: field.text.clone(),
-                    indent: None,
-                    code_only: true,
-                })
-            })
+            .filter_map(|field| Some(field.edit_code(rewrap(app, &field.code)?)))
             .collect();
         let prefs = prefs.map(|xml| Prefs::read(xml, app, None).map_or_else(|| xml.to_owned(), |prefs| prefs.xml));
         (prefs, edits)
@@ -1824,8 +1810,8 @@ fn read_cite(
     let item = CitationItem {
         form: flag("author-only").then_some(CitationForm::AuthorOnly),
         locator,
-        prefix: runs(text("prefix")),
-        suffix: runs(text("suffix")),
+        prefix: super::format::plain(text("prefix")),
+        suffix: super::format::plain(text("suffix")),
         suppress_author: flag("suppress-author"),
         ..CitationItem::new(ibis_core::contract::ItemRef {
             library: library.clone(),
@@ -1871,18 +1857,6 @@ fn plain_run(text: &str) -> DisplayRun {
         small_caps: false,
         underline: false,
     }
-}
-
-fn runs(text: &str) -> Vec<TextRun> {
-    if text.is_empty() {
-        return Vec::new();
-    }
-    vec![TextRun {
-        text: text.into(),
-        italic: false,
-        bold: false,
-        script: Script::Normal,
-    }]
 }
 
 /// The CSL locator label Zotero writes for a term.

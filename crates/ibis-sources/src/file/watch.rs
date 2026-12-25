@@ -65,54 +65,35 @@ pub(super) fn rearm(
     let mut desired = required.clone();
     desired.extend(anchors.iter().cloned());
     let mut healthy = true;
-    for directory in anchors.iter().chain(required.iter()) {
-        if !reset && registered.contains(directory) {
-            continue;
-        }
+    let obsolete: Vec<_> = registered.difference(&desired).cloned().collect();
+    for directory in anchors.iter().chain(&required).chain(&obsolete) {
+        let wanted = desired.contains(directory);
         // Reissue even for the same spelling: the kernel registration may
         // have died with a deleted directory. Remove first because FSEvents
         // otherwise accumulates duplicate paths. The following stable read
         // closes this registration gap before publishing any candidate.
         if registered.contains(directory) {
-            match watcher.unwatch(directory) {
-                Ok(()) => {
-                    registered.remove(directory);
-                }
-                Err(error)
-                    if matches!(
-                        error.kind,
-                        notify::ErrorKind::WatchNotFound | notify::ErrorKind::PathNotFound
-                    ) =>
-                {
-                    registered.remove(directory);
-                }
-                Err(_) => {
-                    healthy = false;
-                    continue;
-                }
+            if wanted && !reset {
+                continue;
             }
+            if let Err(error) = watcher.unwatch(directory)
+                && !matches!(
+                    error.kind,
+                    notify::ErrorKind::WatchNotFound | notify::ErrorKind::PathNotFound
+                )
+            {
+                healthy = false;
+                continue;
+            }
+            registered.remove(directory);
+        }
+        if !wanted {
+            continue;
         }
         if watcher.watch(directory, RecursiveMode::NonRecursive).is_ok() {
             registered.insert(directory.clone());
         } else {
             healthy = false;
-        }
-    }
-    let obsolete: Vec<_> = registered.difference(&desired).cloned().collect();
-    for old in obsolete {
-        match watcher.unwatch(&old) {
-            Ok(()) => {
-                registered.remove(&old);
-            }
-            Err(error)
-                if matches!(
-                    error.kind,
-                    notify::ErrorKind::WatchNotFound | notify::ErrorKind::PathNotFound
-                ) =>
-            {
-                registered.remove(&old);
-            }
-            Err(_) => healthy = false,
         }
     }
     if healthy {

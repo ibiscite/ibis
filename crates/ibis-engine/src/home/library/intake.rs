@@ -132,19 +132,10 @@ struct Decided {
     leads: Vec<Lead>,
     files: Vec<PathBuf>,
     origin: Origin,
-    ticked: bool,
-    /// Left out with the row for the works not listed.
-    unlisted: bool,
-}
-impl Decided {
-    fn kept(&self) -> Kept {
-        Kept {
-            ticked: self.ticked,
-            unlisted: self.unlisted,
-        }
-    }
+    kept: Kept,
 }
 /// What of it a row takes on when the inputs are read again.
+#[derive(Clone, Copy)]
 struct Kept {
     ticked: bool,
     unlisted: bool,
@@ -176,7 +167,7 @@ struct Candidate {
 }
 impl Candidate {
     fn unfinished(&self) -> bool {
-        online::lookup_input::identifier_title(&field(&self.record, "title"))
+        online::lookup_input::identifier_title(field(&self.record, "title"))
     }
 
     /// Everything it came from that can be looked up.
@@ -1189,13 +1180,13 @@ impl Earlier {
                     && let Some(place) = claim(&self, c, from)
                 {
                     self.taken[place] = true;
-                    *one = Some(self.works[place].kept());
+                    *one = Some(self.works[place].kept);
                 }
             }
         }
         for (from, one) in origins.iter().zip(&mut decisions).filter(|(_, one)| one.is_none()) {
-            let unticked = from.iter().find(|&&place| !self.works[place].ticked);
-            *one = unticked.or(from.first()).map(|&place| self.works[place].kept());
+            let unticked = from.iter().find(|&&place| !self.works[place].kept.ticked);
+            *one = unticked.or(from.first()).map(|&place| self.works[place].kept);
         }
         decisions
     }
@@ -1256,8 +1247,10 @@ impl Proposal {
                 leads: c.leads().collect(),
                 files: c.files.iter().map(|file| file.path.clone()).collect(),
                 origin: c.origin,
-                ticked: picks.contains(&index),
-                unlisted,
+                kept: Kept {
+                    ticked: picks.contains(&index),
+                    unlisted,
+                },
             }
         };
         let mut works: Vec<_> = (0..self.listed).map(|index| decided(index, false)).collect();

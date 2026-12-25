@@ -3,7 +3,7 @@
 
 use std::path::Path;
 use std::time::{Duration, Instant};
-use std::{fmt, fs, io, thread};
+use std::{fs, io, thread};
 
 /// Longer than a scanner keeps a file, short enough to wait for with no window open.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -14,12 +14,6 @@ pub struct Refused {
     pub error: io::Error,
     /// The app that has a file in the folder open, when Windows can name it. Never a program run from the folder.
     pub holder: Option<String>,
-}
-
-impl fmt::Display for Refused {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.error.fmt(formatter)
-    }
 }
 
 /// Move `from` to `to`, waiting out a program that has a file in it open.

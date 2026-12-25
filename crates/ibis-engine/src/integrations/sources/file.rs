@@ -13,21 +13,7 @@ impl Source for Module {
 }
 
 impl Module {
-    pub(crate) fn watch(
-        &self,
-        path: &Path,
-        observation: Option<SourceSnapshot>,
-        model: Snapshot,
-        changed: ChangeSink,
-    ) -> Result<SourceWatch, SourceError> {
-        SourceWatch::with_library(path, observation, model, changed)
-    }
-}
-
-impl Reader<Choice<'_>> for Module {
-    type Output = Read;
-    type Error = SourceError;
-    fn read(&self, cx: Context<'_>, choice: Choice<'_>) -> Result<Read, SourceError> {
+    pub(crate) fn read(&self, cx: Context<'_>, choice: Choice<'_>) -> Result<Read, SourceError> {
         let cancelled = || cx.cancel.is_cancelled();
         if cancelled() {
             return Err(SourceError::Cancelled);
