@@ -2,8 +2,9 @@
 //! National Library of Medicine), for styles that print abbreviated journal
 //! titles (Vancouver, AMA, NLM and many more) when a reference has no
 //! abbreviation of its own, as Zotero does with its MEDLINE list. A reference's
-//! own abbreviation always wins, and a title that names journals with different
-//! abbreviations is not in the list, so nothing is guessed.
+//! own abbreviation always wins. A title alone gets only a short form of itself,
+//! never another journal's name; any other title is not in the list, and the
+//! style prints it in full.
 //! `scripts/nlm-journals.mjs` writes the file; only the block a lookup needs is
 //! unpacked, and the last one is kept.
 use std::io::Read;
@@ -125,6 +126,17 @@ mod tests {
         );
         assert_eq!(medline_abbreviation("", "1932-6203").as_deref(), Some("PLoS One"));
         assert_eq!(medline_abbreviation("Unlisted invented journal", "").as_deref(), None);
+        // The magazine Scientific American Mind is also called Mind.
+        assert_eq!(medline_abbreviation("Mind", ""), None);
+        assert_eq!(
+            medline_abbreviation("Mind", "1555-2284").as_deref(),
+            Some("Sci Am Mind")
+        );
+        // Several journals have this title, and only one is in Millwood.
+        assert_eq!(
+            medline_abbreviation("Health Affairs", "").as_deref(),
+            Some("Health Aff")
+        );
         // Every block opens and is in order.
         let blocks = BLOCKS.as_ref().unwrap();
         assert!(blocks.windows(2).all(|pair| pair[0].first < pair[1].first));
@@ -132,5 +144,28 @@ mod tests {
             let text = block_text(index, block.frame).unwrap();
             assert!(text.starts_with(&format!("{}\t", block.first)));
         }
+    }
+
+    /// Over the whole list: each word printed starts as a word of the title does,
+    /// in the title's order.
+    #[test]
+    fn a_title_never_gets_another_journals_name() {
+        let mut titles = 0;
+        for (index, block) in BLOCKS.as_ref().unwrap().iter().enumerate() {
+            let text = block_text(index, block.frame).unwrap();
+            for (title, short) in text.lines().filter_map(|line| line.split_once('\t')) {
+                // Accents and other scripts are the script's work.
+                if title.starts_with('#') || !title.is_ascii() || !short.is_ascii() {
+                    continue;
+                }
+                titles += 1;
+                let mut words = title.split(' ');
+                let own = key(short)
+                    .split(' ')
+                    .all(|part| words.any(|word| word.as_bytes()[0] == part.as_bytes()[0]));
+                assert!(own, "{title}: {short}");
+            }
+        }
+        assert!(titles > 50_000);
     }
 }
