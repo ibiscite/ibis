@@ -313,8 +313,7 @@ struct PreviewClient: Sendable {
         return value
     }
 
-    /// Nil when a click lands on blank paper.
-    func select(_ drag: PreviewCanvasDrag, in doc: PreviewDocumentHandle) async throws -> PreviewSelection? {
+    func select(_ drag: PreviewCanvasDrag, in doc: PreviewDocumentHandle) async throws -> PreviewSelection {
         func point(_ value: PreviewCanvasPoint) -> PreviewWirePoint {
             PreviewWirePoint(page: UInt64(value.page), x: Int64(PreviewPlace.units(value.point.x)),
                              y: Int64(PreviewPlace.units(value.point.y)))
@@ -329,9 +328,16 @@ struct PreviewClient: Sendable {
         switch try await requestPreviewSelect(params, document: doc) {
         case .selection(let value):
             return PreviewSelection(id: value.id, text: value.text, rectsByPage: value.rectsByPage, pages: value.pages)
-        case .empty: return nil
+        case .empty: throw PreviewClientError.emptySelection
         default: throw PreviewClientError.invalidReply
         }
+    }
+
+    func clearSelection(in doc: PreviewDocumentHandle) async throws {
+        let params = PreviewWireActRequest(action: .clearSelection, doc: doc.id, page: nil, pages: nil,
+                                           printPages: nil, selection: nil)
+        guard case .empty = try await requestPreviewAct(params, document: doc)
+        else { throw PreviewClientError.invalidReply }
     }
 
     func act(_ action: PreviewAction, page: Int, field: PreviewWirePageField? = nil, selection: UInt64?,
@@ -353,6 +359,7 @@ struct PreviewClient: Sendable {
 }
 
 enum PreviewClientError: Error {
+    case emptySelection
     case invalidReply
     case invalidTile
 }
