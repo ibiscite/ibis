@@ -220,13 +220,23 @@ pub(crate) fn unwatched(what: &str, error: &notify::Error) {
 pub(crate) struct Poll(#[expect(dead_code, reason = "held")] Arc<()>);
 
 /// Call `changed` whenever `look` sees something else.
-pub(crate) fn poll<T: PartialEq + Send + 'static>(
+fn poll<T: PartialEq + Send + 'static>(
     look: impl Fn() -> T + Send + 'static,
     changed: impl Fn() + Send + 'static,
 ) -> Option<Poll> {
+    let mut before = look();
+    regularly(move || {
+        let now = look();
+        if before != now {
+            before = now;
+            changed();
+        }
+    })
+}
+
+pub(crate) fn regularly(mut look: impl FnMut() + Send + 'static) -> Option<Poll> {
     let held = Arc::new(());
     let wanted = Arc::downgrade(&held);
-    let mut before = look();
     std::thread::Builder::new()
         .name("ibis-poll".into())
         .spawn(move || {
@@ -235,11 +245,7 @@ pub(crate) fn poll<T: PartialEq + Send + 'static>(
                 if wanted.strong_count() == 0 {
                     return;
                 }
-                let now = look();
-                if before != now {
-                    before = now;
-                    changed();
-                }
+                look();
             }
         })
         .ok()?;

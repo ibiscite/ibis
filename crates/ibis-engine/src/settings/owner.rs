@@ -482,6 +482,8 @@ impl Owner {
             .spawn(move || {
                 // Retry a missed copy from the latest primary, never a stale snapshot.
                 let mut retry = matches!(&seen, Fingerprint::Bytes(bytes) if names_folder(bytes));
+                // A fixed time, so that regular turns don't put the retry off forever.
+                let mut due = None;
                 loop {
                     let job = if retry {
                         let delay = if cfg!(test) {
@@ -489,11 +491,13 @@ impl Owner {
                         } else {
                             Duration::from_secs(30)
                         };
-                        match jobs.recv_timeout(delay) {
+                        let due_at = *due.get_or_insert_with(|| Instant::now() + delay);
+                        match jobs.recv_timeout(due_at.saturating_duration_since(Instant::now())) {
                             Ok(job) => job,
                             Err(mpsc::RecvTimeoutError::Disconnected) => break,
                             Err(mpsc::RecvTimeoutError::Timeout) => {
                                 retry = settings::read_regular_bytes(&file).is_ok_and(keep_in_folder);
+                                due = None;
                                 continue;
                             }
                         }
@@ -507,6 +511,7 @@ impl Owner {
                     let completed = attempt(|| (job.work)(&file, job.receipt)).unwrap_or_default();
                     if let Some(commit) = completed.written.last() {
                         retry = keep_in_folder(commit.bytes.clone());
+                        due = None;
                     }
                     for commit in completed.written {
                         observe_read(
@@ -589,20 +594,17 @@ impl Owner {
             .as_mut()
             .is_some_and(|watcher| rebind(&files, &folder, &mut target_folders, watcher, &tracked));
         let watched = watcher.is_some();
-        let poll = if covered {
-            None
-        } else {
-            let jobs = Arc::downgrade(&self.jobs);
-            let files = files.clone();
-            // The contents, since an edit can keep both the size and the time.
-            let look = move || files.each_ref().map(|file| std::fs::read(file).ok());
-            let changed = move || {
-                if let Some(jobs) = jobs.upgrade() {
+        let queue = Arc::downgrade(&self.jobs);
+        // An empty turn compares the file with what the queue last read.
+        let start_poll = move || {
+            let queue = queue.clone();
+            crate::picker::watches::regularly(move || {
+                if let Some(jobs) = queue.upgrade() {
                     enqueue(&jobs, Box::new(|_, _| Completion::default()));
                 }
-            };
-            Some(crate::picker::watches::poll(look, changed)?)
+            })
         };
+        let poll = if covered { None } else { Some(start_poll()?) };
         {
             let mut state = self.watch.recover_lock();
             state.edited = Some(Arc::new(edited));
@@ -628,7 +630,11 @@ impl Owner {
                     while events.try_recv().is_ok() {}
                     let mut state = state.recover_lock();
                     let Some(watcher) = state.watcher.as_mut() else { return };
-                    rebind(&files, &folder, &mut target_folders, watcher, &tracked);
+                    if rebind(&files, &folder, &mut target_folders, watcher, &tracked) {
+                        state.poll = None;
+                    } else if state.poll.is_none() {
+                        state.poll = start_poll();
+                    }
                     if enqueue(&jobs, Box::new(|_, _| Completion::default())).is_none() {
                         return;
                     }
@@ -1011,7 +1017,7 @@ fn busy() -> SettingsError {
         "settings did not answer in time",
     ))
 }
-/// False while the folder of a linked settings file has no watcher.
+/// False while a linked settings file can't be found, or its folder has no watcher.
 fn rebind(
     files: &[PathBuf],
     folder: &Path,
@@ -1020,13 +1026,18 @@ fn rebind(
     tracked: &Mutex<BTreeSet<PathBuf>>,
 ) -> bool {
     use notify::Watcher;
+    let mut covered = true;
     let targets: Vec<_> = files
         .iter()
         .filter_map(|path| {
             std::fs::canonicalize(path).ok().or_else(|| {
                 // Keep observing a symlink's target name while an editor replaces it.
                 let linked = path.parent()?.join(std::fs::read_link(path).ok()?);
-                Some(std::fs::canonicalize(linked.parent()?).ok()?.join(linked.file_name()?))
+                let found = std::fs::canonicalize(linked.parent()?)
+                    .ok()
+                    .and_then(|parent| Some(parent.join(linked.file_name()?)));
+                covered &= found.is_some();
+                found
             })
         })
         .collect();
@@ -1042,7 +1053,6 @@ fn rebind(
         let _ = watcher.unwatch(previous);
     }
     target_folders.retain(|previous| desired.contains(previous));
-    let mut covered = true;
     for added in desired {
         if target_folders.contains(&added) {
             continue;
@@ -1346,6 +1356,28 @@ mod tests {
         let mut saved = owner.read().settings;
         saved.portable.density = Some(Density::Comfortable);
         replace(owner.path(), &serde_json::to_vec(&saved).unwrap());
+        assert_ne!(changes.settings.wait(initial, Duration::from_secs(20), None), initial);
+        assert_eq!(owner.view().settings.portable.density, Some(Density::Comfortable));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_settings_file_is_noticed_when_its_missing_folder_comes_back() {
+        let directory = tempfile::tempdir().unwrap();
+        let away = directory.path().join("away");
+        let profile = directory.path().join("profile");
+        std::fs::create_dir(&profile).unwrap();
+        let path = profile.join("settings.json");
+        std::os::unix::fs::symlink(away.join("settings.json"), &path).unwrap();
+        let owner = Owner::open(path);
+        let _watching = owner.watch(|_, _| {}).unwrap();
+        assert_eq!(done(owner.submit(|_| Ok::<_, SettingsError>(()))).map(|_| ()), Some(()));
+        let changes = owner.changes();
+        let initial = changes.settings.wait(0, Duration::ZERO, None);
+        std::fs::create_dir(&away).unwrap();
+        let mut saved = owner.read().settings;
+        saved.portable.density = Some(Density::Comfortable);
+        std::fs::write(away.join("settings.json"), serde_json::to_vec(&saved).unwrap()).unwrap();
         assert_ne!(changes.settings.wait(initial, Duration::from_secs(20), None), initial);
         assert_eq!(owner.view().settings.portable.density, Some(Density::Comfortable));
     }
