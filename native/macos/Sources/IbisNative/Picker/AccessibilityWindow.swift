@@ -13,6 +13,27 @@ enum AccessibilityWindow {
         }
     }
 
+    /// Word makes a document's text readable only once something asks for the parts around it, and takes two
+    /// seconds for it. Asked when Word comes to the front, it can say where the caret is when the picker opens.
+    static func readyText(of app: NSRunningApplication) {
+        guard isWord(app), AXIsProcessTrusted() else { return }
+        let word = AXUIElementCreateApplication(app.processIdentifier)
+        DispatchQueue.global(qos: .utility).async {
+            AXUIElementSetMessagingTimeout(word, wordPatience)
+            var value: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(word, kAXFocusedUIElementAttribute as CFString, &value) == .success else { return }
+            // Window, its pane, the scroll area, the pages.
+            for _ in 0..<4 {
+                guard let part = value, CFGetTypeID(part) == AXUIElementGetTypeID() else { return }
+                var parts: CFTypeRef?
+                guard AXUIElementCopyAttributeValue(part as! AXUIElement, kAXChildrenAttribute as CFString, &parts) == .success else { return }
+                value = (parts as? [AXUIElement])?.first
+            }
+        }
+    }
+
+    private static func isWord(_ app: NSRunningApplication) -> Bool { app.bundleIdentifier?.lowercased() == "com.microsoft.word" }
+
     /// How long an app may take to answer one question, in seconds.
     private static let patience: Float = 0.06
     /// Word answers late while it works on a long document or after a citation.
@@ -41,8 +62,7 @@ enum AccessibilityWindow {
         private let binding: Binding
 
         init?(_ app: NSRunningApplication) {
-            guard app.bundleIdentifier?.lowercased() == "com.microsoft.word",
-                  let window = AccessibilityWindow.focusedWindow(of: app, patience: wordPatience) else { return nil }
+            guard AccessibilityWindow.isWord(app), let window = AccessibilityWindow.focusedWindow(of: app, patience: wordPatience) else { return nil }
             let path = AccessibilityWindow.documentURL(window, patience: wordPatience)?.path
             let title = AccessibilityWindow.title(window, patience: wordPatience).flatMap { $0.isEmpty ? nil : $0 }
             guard path != nil || title?.isEmpty == false else { return nil }
@@ -145,7 +165,10 @@ enum AccessibilityWindow {
         guard AXUIElementCopyAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, &selected) == .success,
               let selected, CFGetTypeID(selected) == AXValueGetTypeID(),
               AXValueGetValue(selected as! AXValue, .cfRange, &range),
-              range.location >= 0, range.length >= 0 else { return nil }
+              range.location >= 0, range.length >= 0 else {
+            readyText(of: app)
+            return nil
+        }
         // A selection of several lines counts by its last: the citation goes after it. The letter after the caret
         // is on its line. TextEdit answers for the caret itself with the line above.
         let end = range.location + range.length

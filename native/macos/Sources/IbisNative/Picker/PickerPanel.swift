@@ -132,11 +132,10 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         observers.append(NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak store] notification in
-            let pid = (notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?
-                .processIdentifier
-            MainActor.assumeIsolated {
-                if let pid { store?.pasteTargetActivated(pid) }
-            }
+            guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            AccessibilityWindow.readyText(of: app)
+            let pid = app.processIdentifier
+            MainActor.assumeIsolated { store?.pasteTargetActivated(pid) }
         })
         NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
             .sink { [weak self] _ in self?.screensChanged() }
@@ -453,7 +452,8 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     private func present(_ app: NSRunningApplication?, focus: UInt32, identity: String?, choice: PasteChoice?,
                          wordDestination: AccessibilityWindow.WordDestination? = nil, takeFocus: Bool) {
         // Middle stands for the default until the shared setting names this place.
-        let writing = choice?.enabled == true && store.pickerPlacement == .centre ? PickerPlacement.writing(in: app) : nil
+        let writes = choice?.enabled == true || wordDestination != nil
+        let writing = writes && store.pickerPlacement == .centre ? PickerPlacement.writing(in: app) : nil
         let screen = writing.flatMap { writing in
             NSScreen.screens.first { $0.frame.contains(CGPoint(x: writing.line.midX, y: writing.line.midY)) }
         }
