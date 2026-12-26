@@ -92,7 +92,7 @@ fn find(key: &str) -> Option<String> {
 
 /// The MEDLINE abbreviation of the journal with one of `issns`, or else
 /// titled `title`.
-pub(super) fn medline_abbreviation(title: &str, issns: &str) -> Option<String> {
+pub fn medline_abbreviation(title: &str, issns: &str) -> Option<String> {
     issns
         .split(|c: char| !(c.is_ascii_digit() || matches!(c, '-' | 'X' | 'x')))
         .filter_map(|issn| {

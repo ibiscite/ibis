@@ -345,6 +345,7 @@ kbd {
 .match fluent-checkbox { margin-block-start: 2px; }
 .match fluent-button { margin-block-start: -4px; }
 .clue-says { margin-block-start: 4px; overflow-wrap: anywhere; }
+.clue-detail { white-space: normal; overflow-wrap: anywhere; }
 .clue-reference { display: flex; align-items: baseline; gap: 8px; }
 .clue-locator {
   flex: none;

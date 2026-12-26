@@ -6,7 +6,7 @@
 //
 // A field is `b<n>` (the nth field of the main text), `n<note>.<n>` (in a
 // footnote) or `e<note>.<n>` (in an endnote), counted from 1 as Word counts.
-import { checkUnchanged, editText, isBibliography, joinPrefs, PLACEHOLDER, PREF, prefPieces, scanStale, WordActionError } from "./client.mjs";
+import { changedWords, checkUnchanged, editText, isBibliography, joinPrefs, PLACEHOLDER, PREF, prefPieces, scanStale, typedEdits, WordActionError } from "./client.mjs";
 
 // Word for Windows gives a new Addin field no result, so text written into it
 // lands after the field. A field from Open XML keeps an empty result to fill.
@@ -322,13 +322,45 @@ async function revisionOf(texts, found, clues) {
 // Word's search reads `^` as the start of a code.
 const literal = (text) => text.replaceAll("^", "^^");
 
+const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+const PLACEHOLDERS = { tab: "\t", noBreakHyphen: "\u001e", softHyphen: "\u001f", br: "\v" };
+
+function textRuns(xml) {
+  const body = xml.match(/<w:body\b[^>]*>([\s\S]*)<\/w:body>/)?.[1] ?? "";
+  return [...body.matchAll(/<w:r(?:\s[^>]*)?>([\s\S]*?)<\/w:r>/g)].flatMap(([, run]) => {
+    const look = run.match(/<w:rPr\b[^>]*>([\s\S]*?)<\/w:rPr>/)?.[1] ?? "";
+    const text = [...run.replace(/<w:rPr\b[^>]*>[\s\S]*?<\/w:rPr>/, "")
+      .matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>|<w:(tab|noBreakHyphen|softHyphen|br)\b[^>]*>/g)]
+      .map(([, words, mark]) => (mark ? PLACEHOLDERS[mark] : words.replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi,
+        (whole, decimal, hex, name) => (name ? ENTITIES[name] ?? whole : String.fromCodePoint(decimal ? Number(decimal) : parseInt(hex, 16))))))
+      .join("");
+    return text ? [{ text, look }] : [];
+  });
+}
+
+// Direct formatting is lost even when every run has it. Deleted text
+// may occupy no visible characters, so a revision makes offsets unsafe.
+function localFormatting(xml, text) {
+  if (/<w:(?:ins|del|delText|moveFrom|moveTo)\b/.test(xml)) return "revised";
+  const paragraph = xml.match(/<w:pPr\b[^>]*>([\s\S]*?)<\/w:pPr>/)?.[1];
+  if (paragraph && /<w:rPr\b[^>]*>[\s\S]*?<w:(?:b|i|bCs|iCs)\b/.test(paragraph)) return [{ start: 0, end: text.length }];
+  const runs = textRuns(xml);
+  if (runs.map((run) => run.text).join("") !== text) return null;
+  let end = 0;
+  return runs.flatMap(({ text, look }) => {
+    const start = end;
+    end += text.length;
+    return /<w:(?!(?:lang|noProof)\b)/.test(look) ? [{ start, end }] : [];
+  });
+}
+
 /**
  * Where the main text has each citation that is only text, as the engine's
  * `typed-citations` names them from `paragraphs`. Null for one within a field,
  * which is live already, and for one `lost`: Word doesn't find it as often as
  * the text has it, so it can't be told from another.
  */
-async function locateTyped(context, ask, writing = false) {
+async function locateTyped(context, ask, writing = false, preview) {
   const found = await locate(context);
   const paragraphs = found.body.paragraphs;
   paragraphs.load("items/text");
@@ -342,11 +374,14 @@ async function locateTyped(context, ask, writing = false) {
   });
   await context.sync();
   const local = found.all.filter(({ story }) => story === found.body);
+  const looks = new Map();
   const probes = citations.map(({ paragraph, cite, nth }, at) => {
     // Word takes a straight quote for a curly one.
     const same = hits[at].items.filter((range) => range.text === cite);
     if (same.length !== texts[paragraph].split(cite).length - 1) return null;
     const range = same[nth];
+    if (!range) return null;
+    if (!preview && !looks.has(paragraph)) looks.set(paragraph, paragraphs.items[paragraph].getOoxml());
     return {
       range, fields: local.map(({ result }) => result.compareLocationWith(range)),
       notes: found.notes.map(({ reference }) => reference.compareLocationWith(range)),
@@ -354,9 +389,22 @@ async function locateTyped(context, ask, writing = false) {
   });
   if (writing) reloadFields(found.fields);
   await context.sync();
+  for (const [paragraph, xml] of looks) looks.set(paragraph, localFormatting(xml.value, texts[paragraph]));
   const story = { body: found.body, number: 0 };
+  const places = probes.map((probe, index) => {
+    if (!probe) return "lost";
+    if (!outsideFields(probe)) return "live";
+    if (preview) return preview[index];
+    const { paragraph, cite, nth } = citations[index];
+    const spans = looks.get(paragraph);
+    if (!spans) return "lost";
+    if (spans === "revised") return spans;
+    let from = 0;
+    for (let i = 0; i <= nth; i++) from = texts[paragraph].indexOf(cite, i ? from + cite.length : 0);
+    return spans.some(({ start, end }) => start < from + cite.length && end > from) ? "formatted" : "text";
+  });
   const clues = probes.map((probe, index) => {
-    if (!probe || !outsideFields(probe)) return null;
+    if (places[index] !== "text") return null;
     const { range, fields, notes } = probe;
     return {
       range, text: citations[index].cite, story,
@@ -364,7 +412,6 @@ async function locateTyped(context, ask, writing = false) {
       footnotes: notes.filter((place, at) => precedes(place) && found.notes[at].kind === "n").length,
     };
   });
-  const places = probes.map((probe, at) => clues[at] ? "text" : probe ? "live" : "lost");
   return { found, clues, citations, places, revision: await revisionOf(texts, found, clues) };
 }
 
@@ -490,8 +537,8 @@ function writeEdits(context, found, answer, byId, newById, decided, track) {
 }
 
 // Placeholders, or the typed citations a scan found, where they are now.
-const relocate = (context, { citations }, writing) => citations
-  ? locateTyped(context, async () => citations, writing)
+const relocate = (context, { citations, places }, writing) => citations
+  ? locateTyped(context, async () => citations, writing, writing ? undefined : places)
   : locateClues(context, writing);
 
 function plan(found, clues, selected, notes) {
@@ -1084,6 +1131,12 @@ export function document(context, placement) {
       check(current);
       const ordered = plan(current.found, current.clues, selected, notes);
       const answer = await format(ordered);
+      // The library may have changed since the preview. Check the very
+      // edits we will write before queuing any changes in Word.
+      if (scan.citations) {
+        const changes = changedWords(selected, typedEdits(selected, answer), scan.count ?? 0);
+        if (changes) return changes;
+      }
       const fonts = await ownFonts(context, selected.map(({ index }) => current.clues[index].range));
       const now = await relocate(context, scan, true);
       check(now);

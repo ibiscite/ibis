@@ -57,6 +57,7 @@ pub use catalog::{Curated, LocaleEntry, Release, StyleEntry, StylePage, curated,
 use ibis_core::citable::FieldProjection;
 use ibis_core::contract::{CitationForm, CitationRequest, CitationResult, Snapshot};
 pub use input::CitationRepresentations;
+pub use journals::medline_abbreviation;
 pub use service::{CancellationToken, FormatTask};
 use std::sync::Arc;
 use std::time::Duration;

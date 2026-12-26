@@ -752,6 +752,16 @@ export const scanStale = ({ citations }) => new WordActionError(citations ? "act
 export const citeClues = (doc, scan, selected, ibis, newStyle) =>
   formatClues(doc, scan, selected, ibis, newStyle, (notes, format) => doc.replaceClues(scan, selected, notes, format));
 
+// Without the previous text's digest the engine cannot detect a hand-edited list.
+function hasBibliographyDigest(code) {
+  try {
+    const data = JSON.parse(code.slice(code.indexOf("{"), code.lastIndexOf("}") + 1));
+    return typeof data.ibisText === "string" && data.ibisText.length > 0;
+  } catch {
+    return false;
+  }
+}
+
 async function formatClues(doc, scan, selected, ibis, newStyle, use) {
   const app = doc.app ?? "word";
   const snapshot = await doc.read();
@@ -760,9 +770,15 @@ async function formatClues(doc, scan, selected, ibis, newStyle, use) {
   if (notes && scan.citations) throw new WordActionError("actionTypedNotes");
   return use(notes, (ordered) => {
     if (!unchanged(snapshot, { prefs: ordered.prefs, fields: ordered.original })) throw scanStale(scan);
-    return ask(ibis, request(app, ordered, style, Object.fromEntries(
+    const params = request(app, ordered, style, Object.fromEntries(
       selected.map(({ index, references }) => [`clue-${index}`, { citation: references }]),
-    )));
+    ));
+    if (scan.citations) {
+      for (const field of params.fields) {
+        if (isBibliography(field) && !hasBibliographyDigest(field.code)) field.held = true;
+      }
+    }
+    return ask(ibis, params);
   });
 }
 
@@ -772,28 +788,32 @@ async function formatClues(doc, scan, selected, ibis, newStyle, use) {
  * the other words where only those are in the way.
  */
 export async function findTyped(doc, lookup, ibis, newStyle) {
-  // Only a paragraph with a year can matter, and a whole book is more than one request holds.
-  const scan = await doc.typed(async (texts) =>
-    (await lookup({ paragraphs: texts.map((text) => /\d{4}/.test(text) ? text : "") })).citations);
+  // Keep yearless list entries and quotation boundaries across paragraphs.
+  const scan = await doc.typed(async (paragraphs) => (await lookup({ paragraphs })).citations);
   const typed = scan.citations.map((citation, index) => ({
     ...citation, index, place: scan.places[index],
     sure: scan.places[index] === "text" && citation.references.every(({ doubt }) => !doubt),
   })).filter(({ place }) => place !== "live");
   // One that stays text can change what the others say, as `2020a` without its `2020b`.
+  let count = 0;
   for (;;) {
     const sure = typed.filter((citation) => citation.sure);
     if (!sure.length) break;
-    const says = await typedWords(doc, scan, sure.map((citation) => chosen(citation)), ibis, newStyle);
+    const { words: says, count: changed } = await typedWords(doc, scan, sure.map((citation) => chosen(citation)), ibis, newStyle);
     const other = sure.filter(({ index, cite }) => !sameWords(says.get(index), cite));
     for (const citation of other) Object.assign(citation, { sure: false, says: says.get(citation.index) });
-    if (!other.length) break;
+    if (!other.length) {
+      count = changed;
+      break;
+    }
   }
-  return { scan, typed };
+  return { scan, typed, count };
 }
 
 /** A typed citation with the work picked for each reference, as `citeClues` takes it. */
 export const chosen = ({ index, references }, picks = []) => ({
   index,
+  identities: references.map(({ candidates }, at) => candidates[picks[at] ?? 0].identity),
   references: references.map(({ candidates, locator, prefix, suppress_author }, at) => ({
     item: { by: "id", value: candidates[picks[at] ?? 0].item },
     locator: locator ?? null,
@@ -806,11 +826,33 @@ export const chosen = ({ index, references }, picks = []) => ({
 export async function typedWords(doc, scan, selected, ibis, newStyle) {
   const answer = await formatClues(doc, scan, selected, ibis, newStyle,
     (notes, format) => doc.tryClues(scan, selected, notes, format));
-  return new Map(selected.map(({ index }) => {
-    const edit = answer.edits.find(({ id }) => id === `clue-${index}`);
+  return typedEdits(selected, answer);
+}
+
+export function typedEdits(selected, answer) {
+  const edits = new Map(answer.edits.map((edit) => [edit.id, edit]));
+  if (edits.size !== answer.edits.length) throw new WordActionError("actionCluesNotFormatted");
+  const words = new Map();
+  for (const { index, identities } of selected) {
+    const edit = edits.get(`clue-${index}`);
     if (!edit) throw new WordActionError("actionCluesNotFormatted");
-    return [index, editText(edit)];
-  }));
+    const items = citationData(edit)?.citationItems;
+    if (!Array.isArray(items) || items.length !== identities.length || items.some(({ itemData }, at) => {
+      if (!itemData || !identities[at]) return true;
+      const { DOI, title, author, editor, issued } = itemData;
+      const identity = [DOI, title, (author ?? editor)?.[0], issued?.["date-parts"]?.[0]?.[0] ?? issued];
+      return JSON.stringify(identity) !== JSON.stringify(identities[at]);
+    })) throw new WordActionError("actionTypedWorkChanged");
+    words.set(index, editText(edit));
+  }
+  return { words, count: answer.edits.length - selected.length };
+}
+
+export function changedWords(selected, { words, count }, expected) {
+  const other = new Map(selected.filter(({ index, says }) => !sameWords(words.get(index), says))
+    .map(({ index }) => [index, words.get(index)]));
+  if (count !== expected) return { other, count };
+  if (other.size) return { other };
 }
 
 /**
@@ -818,12 +860,12 @@ export async function typedWords(doc, scan, selected, ibis, newStyle) {
  * person. Where the style would write others, nothing is written and those
  * come back instead.
  */
-export async function repairTyped(doc, scan, selected, ibis, newStyle) {
-  const words = await typedWords(doc, scan, selected, ibis, newStyle);
-  const other = selected.filter(({ index, says }) => !sameWords(words.get(index), says));
-  if (other.length) return { other: new Map(other.map(({ index }) => [index, words.get(index)])) };
-  await citeClues(doc, scan, selected, ibis, newStyle);
-  return { repaired: selected.length };
+export async function repairTyped(doc, scan, selected, ibis, newStyle, count = 0) {
+  const preview = await typedWords(doc, scan, selected, ibis, newStyle);
+  const changes = changedWords(selected, preview, count);
+  if (changes) return changes;
+  const result = await citeClues(doc, { ...scan, count }, selected, ibis, newStyle);
+  return result.other ? result : { repaired: selected.length };
 }
 
 /** The same words to a reader: a space or dash of another kind is no other word. */
