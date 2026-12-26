@@ -110,8 +110,16 @@ pub(super) fn plan(bib: &Path, text: &str, found: &BTreeMap<String, OpenAccess>)
 }
 
 /// `text` to look for file names in: an entry may name one that is missing now.
+/// After it, each attached file's path as it is read, since a `file:` link
+/// writes a space as `%20`.
 pub(super) fn names(text: &str) -> String {
-    text.replace('\\', "").to_lowercase()
+    let mut names = text.replace('\\', "");
+    let attached = BibFile::read(text).ok().and_then(|file| tools::attached_paths(&file));
+    for path in attached.into_iter().flatten() {
+        names.push('\n');
+        names.push_str(&path);
+    }
+    names.to_lowercase()
 }
 
 /// Each PDF's entry and its path from the library's folder, as a field writes it.

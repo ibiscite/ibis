@@ -542,10 +542,14 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         std::fs::write(folder.path().join("scan.pdf"), "atlas").unwrap();
         // Another of Lee's papers, whose PDF has not synced yet.
-        let text = format!("{LEE}\n@misc{{lee, title = {{Notes}}, file = {{Lee 2026 - An Invented Atlas.pdf}}}}\n");
-        let (after, renamed) = plan(&folder.path().join("refs.bib"), &text);
-        assert_eq!(renamed[0].to, "Lee 2026 - An Invented Atlas 2.pdf");
-        assert_eq!(after.matches("{Lee 2026 - An Invented Atlas.pdf}").count(), 1);
+        let root = if cfg!(windows) { "C:/" } else { "" };
+        let link = format!("file:///{root}elsewhere/Lee%202026%20-%20An%20Invented%20Atlas.pdf");
+        for named in ["Lee 2026 - An Invented Atlas.pdf", &link] {
+            let text = format!("{LEE}\n@misc{{lee, title = {{Notes}}, file = {{{named}}}}}\n");
+            let (after, renamed) = plan(&folder.path().join("refs.bib"), &text);
+            assert_eq!(renamed[0].to, "Lee 2026 - An Invented Atlas 2.pdf", "{named}");
+            assert!(after.contains(named));
+        }
     }
 
     /// A file by each of its traits; `day` tells it from another at its name.
