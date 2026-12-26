@@ -146,7 +146,7 @@ fn another_process_that_keeps_the_lock_is_not_waited_for_and_retry_preserves_its
 fn an_app_binding_limit_cannot_publish_settings_that_the_next_launch_refuses() {
     let (_directory, path) = fixture::file();
     fixture::edit(&path, |settings| {
-        settings.portable.density = Some(ibis_core::contract::settings::Density::Compact);
+        settings.portable.density = Some(ibis_core::contract::settings::Density::Small);
     })
     .unwrap();
     let before = std::fs::read(&path).unwrap();

@@ -355,6 +355,16 @@ picker-matched-highlight =
         [one-page] 高亮，第 { $pages } 页
        *[pages] 高亮，第 { $pages } 页
     }
+picker-sentence-place =
+    { $field ->
+        [abstract] 摘要中
+        [note] 笔记中
+        [highlight] 高亮
+        [page] 高亮，第 { $page } 页
+       *[attachment] PDF 中
+    }
+picker-add-page = 添加页码
+picker-add-page-description = 为此引用添加页码
 picker-recent-heading =
     { $state ->
         [cited] 最近在此引用
@@ -669,7 +679,7 @@ picker-native-open-source = 打开来源
 picker-native-text-larger = 放大文字
 picker-native-text-smaller = 缩小文字
 picker-native-text-reset = 默认文字大小
-picker-native-density = 行密度
+picker-native-density = 行大小
 picker-native-search-from-screen = 从屏幕搜索
 picker-native-snip-no-text = 该区域中没有找到文本。
 picker-native-ocr-language = 请在 Windows 设置中安装适用于你的语言的文字识别功能，或手动输入搜索词。
@@ -979,7 +989,7 @@ settings-reset-all-confirm = 要重置所有设置吗？
 settings-reset-all-confirm-line = 你的偏好设置将恢复为默认值。你可以在八秒内撤销重置。
 settings-reset-all-confirm-button = 重置
 settings-reset-all-done = 已重置所有设置。
-settings-density-words = 行 间距 紧凑 舒适 列表 大小 rows spacing compact comfortable list size
+settings-density-words = 行 小 中 大 大小 间距 紧凑 列表 rows size spacing compact
 settings-citing = 引用
 settings-more = 更多选项
 settings-library-source = 来源
@@ -1306,9 +1316,11 @@ general-login-needs-approval = macOS 正在等待你的批准。请在{ general-
 general-login-refused = 系统不允许 { $name } 更改此项。你可以在{ general-login-place }中更改。
 general-login-unreadable = { $name } 无法检查自己是否会在你{ general-login-when }时启动。请在{ general-login-place }中查看。
 general-placement = Ibis 的打开位置
-general-placement-description = 在你正在使用的显示器上，除非你已将 Ibis 移到那里。
-general-placement-words = 位置 屏幕 显示器 角落 中央 打开 position screen display corner centre center opens
-general-placement-centre = 中央
+general-placement-description = 如果应用不向 Ibis 显示你正在写的句子，则在中间打开。
+general-placement-words = 位置 屏幕 显示器 角落 中央 打开 position screen display corner centre center opens 句子 侧边
+general-placement-sentence = 在你的句子下方
+general-placement-centre = 中间
+general-placement-side = 侧边
 general-placement-top-left = 左上角
 general-placement-top-right = 右上角
 general-placement-bottom-left = 左下角
@@ -1326,9 +1338,10 @@ general-paste-guide-why =
         [macos] 为了安全地粘贴，Ibis 需要辅助功能权限来检查哪个窗口正在接收键盘输入，并需要按 ⌘V 的权限。它绝不会读取你输入的内容。
        *[other] 为了直接粘贴，Ibis 会检查哪个窗口正在接收键盘输入并按 Ctrl+V。它绝不会读取你输入的内容。
     }
-general-rows-description = 舒适行为每条参考文献显示两行；紧凑行只显示一行，可容纳更多。
-general-density-compact = 紧凑
-general-density-comfortable = 舒适
+general-rows-description = 小行显示一行，中行显示两行，大行再加上论文中的一句话。
+general-density-small = 小
+general-density-medium = 中
+general-density-large = 大
 general-small-surprises-label = 小惊喜
 general-small-surprises-description = 达到里程碑时显示一条简短提示。
 general-show-tips-label = 显示提示

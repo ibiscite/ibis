@@ -959,6 +959,37 @@ fn picker_web_date_keeps_numeric_and_string_circa_flags() {
 }
 
 #[test]
+fn a_row_says_as_much_as_its_size_allows() {
+    use ibis_core::contract::settings::Density;
+    let (_dir, engine) = library(vec![
+        json!({
+            "id":"shore", "type":"article-journal", "title":"Shorelines", "container-title":"Quays",
+            "author":[{"family":"Vale"}], "issued":{"date-parts":[[2024]]},
+            "abstract":"<p>Abstract: Tides, <i>e.g.</i> in Fen, move sand. More follows.</p>"
+        }),
+        json!({"id":"fen", "type":"book", "title":"Shoreless", "abstract":" "}),
+    ]);
+    let snapshot = engine.snapshot().unwrap();
+    let shown = |key: &str, size| {
+        let object = snapshot
+            .objects()
+            .iter()
+            .find(|object| object.object.id().key.contains(key));
+        let details = RowDetails {
+            size,
+            ..RowDetails::default()
+        };
+        let row = super::row(object.unwrap(), Language::English, details).unwrap();
+        (row.bylines.first().cloned().unwrap_or_default(), row.about)
+    };
+    let about = Some("Tides, e.g. in Fen, move sand.".to_owned());
+    assert_eq!(shown("shore", Density::Small), ("Vale".into(), None));
+    assert_eq!(shown("shore", Density::Medium), ("Vale · Quays".into(), None));
+    assert_eq!(shown("shore", Density::Large), ("Vale · Quays".into(), about));
+    assert_eq!(shown("fen", Density::Large).1, None);
+}
+
+#[test]
 fn picker_title_keeps_comparisons_and_drops_formatting() {
     let (_dir, engine) = library(vec![json!({"id":"shore","type":"book",
         "title":"<span class = \"nocase\">X</span> <i>Sea birds</i> <I >海鳥</I> p < 0.05"})]);
@@ -1002,6 +1033,30 @@ fn search_explains_unexpected_matches_without_labelling_ordinary_rows() {
         reasons("peregrinations", Language::English),
         ["Matched in the abstract"]
     );
+    let said = |query| {
+        let row = find(&engine, query, &[], Language::English)
+            .sections
+            .remove(0)
+            .rows
+            .remove(0);
+        let words = row.sentence.map_or(Vec::new(), |sentence| sentence.words);
+        words
+            .into_iter()
+            .map(|words| (words.text, words.found))
+            .collect::<Vec<_>>()
+    };
+    let words = |text: &str, found| (text.to_owned(), found);
+    assert_eq!(
+        said("peregrin"),
+        [
+            words("A fictional catalogue of ", false),
+            words("peregrinations", true),
+            words(".", false)
+        ]
+    );
+    for query in ["lanterns", "pernoctation", "lantrns"] {
+        assert_eq!(said(query), [], "{query}: the title leads");
+    }
     assert_eq!(reasons("lantrns", Language::English), ["Spelling match"]);
     assert_eq!(
         reasons("pernoctation unobtainium", Language::English),
@@ -1721,6 +1776,45 @@ fn a_search_after_citing_a_page_looks_past_that_page() {
     let state = act(&mut picker, &engine, json!({"intent":"type","query":"vale"}));
     let at = picker.peek_location(state.revision, &state.highlight.unwrap()).unwrap();
     assert_eq!((at.printed.as_deref(), at.words.as_deref()), (Some("12"), Some("vale")));
+}
+
+#[test]
+fn a_missing_page_has_a_word_to_press_that_is_never_delivered() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    let line = |state: &PickerState| {
+        let add = state.screen.add_page.as_ref()?;
+        let text = |runs: &[citation::DisplayRun]| runs.iter().map(|run| run.text.as_str()).collect::<String>();
+        Some(format!("{}{}{}", text(&add.before), add.label, text(&add.after)))
+    };
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"vale"}));
+    assert_eq!(line(&state).as_deref(), Some("(Vale, 2024, add page)"));
+    assert_eq!(state.screen.preview.as_ref().unwrap().text, "(Vale, 2024)");
+    let target = &state.screen.add_page.as_ref().unwrap().target;
+    assert!(*target == state.citation[0].edit_target);
+
+    let paged = act(&mut picker, &engine, json!({"intent":"type","query":"vale 12"}));
+    assert_eq!(line(&paged), None);
+    let added = act(&mut picker, &engine, json!({"intent":"add"}));
+    assert_eq!(line(&added), None);
+    // The word belongs to the reference being cited now, whatever pages the others have.
+    let both = act(&mut picker, &engine, json!({"intent":"type","query":"fen"}));
+    let shown = line(&both).unwrap();
+    assert!(shown.contains("(Fen, 2023, add page; Vale, 2024, p. 12)"), "{shown}");
+    let target = &both.screen.add_page.as_ref().unwrap().target;
+    let marked = both.citation.iter().find(|entry| entry.edit_target == *target);
+    assert_eq!(marked.unwrap().row.title, "Invented bridges");
+
+    for (format, expected) in [
+        ("pandoc", Some("[@vale2024, add page]")),
+        // Its line shows the reference entry, which has no page.
+        ("ieee", None),
+        ("bibtex", None),
+    ] {
+        let mut picker = session(&engine, format);
+        let state = act(&mut picker, &engine, json!({"intent":"type","query":"vale"}));
+        assert_eq!(line(&state).as_deref(), expected, "{format}");
+    }
 }
 
 #[test]
@@ -5550,7 +5644,8 @@ fn a_search_before_the_words_in_pdfs_runs_again_with_them() {
         let folder = data.join("storage/PDFILE01");
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("invented.pdf"), b"%PDF-1.7\n").unwrap();
-        std::fs::write(folder.join(".zotero-ft-cache"), "Marbled gannets").unwrap();
+        let text = "Two harbours. Marbled gannets nest late. An end.";
+        std::fs::write(folder.join(".zotero-ft-cache"), text).unwrap();
         let open = json!({"action":"open-zotero","profile":"Invented library"});
         engine
             .dispatch(crate::Method::Libraries, &open, &Cancellation::default())
@@ -5588,7 +5683,25 @@ fn a_search_before_the_words_in_pdfs_runs_again_with_them() {
         }
         if !used {
             let state = late.first().unwrap_or(&typed);
-            assert_eq!(state.screen.sections[0].rows.len(), 1, "{query}");
+            let [row] = &state.screen.sections[0].rows[..] else {
+                panic!("{query}")
+            };
+            if query == "marbled gannets" {
+                let sentence = row.sentence.as_ref().unwrap();
+                let words = sentence.words.iter().map(|words| (words.text.as_str(), words.found));
+                assert_eq!(
+                    words.collect::<Vec<_>>(),
+                    [("Marbled gannets", true), (" nest late.", false)]
+                );
+                assert_eq!(sentence.place, "In the PDF");
+                let request = PickerPeekRequest {
+                    item: row.id.clone(),
+                    revision: state.revision,
+                    include_pdf: None,
+                };
+                let peek = session.peek(&engine, request).unwrap();
+                assert!(peek.sentence.as_ref() == Some(sentence), "Peek shows the same words");
+            }
         }
     }
 }

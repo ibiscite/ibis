@@ -1,6 +1,8 @@
 //! What the native picker and the engine say to each other.
 //! Shells decode these replies and send these requests; the engine answers
 //! them. Each type reads back what it writes.
+use super::citation::DisplayRun;
+use super::preview::PreviewWords;
 use super::settings::{Appearance, Density, OpeningPlacement, PickerSize, SearchIcon, TextSize, ZoteroPresence};
 use super::{CitationForm, DisplayTree, Fingerprint, ItemRef, Language, LibraryKind, Locator, LocatorTerm};
 use crate::destination::{AppPaste, CopyReason, FormatFrom, FormatKind};
@@ -260,6 +262,10 @@ pub struct PickerPeekRequest {
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerPeek {
+    /// The sentence the search found the reference by. Peek then shows it alone, with where it
+    /// stands, and the page is one press away.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sentence: Option<PickerSentence>,
     /// The citation is rendering. The scoped Peek change carries the result.
     pub pending: bool,
     pub heading: String,
@@ -504,12 +510,28 @@ pub struct PickerRow {
     pub bylines: Vec<String>,
     /// Localized explanations of the current query match, most important first.
     pub match_reasons: Vec<String>,
+    /// Given when the reference was found by what it says: it leads the row, and its place stands
+    /// where the match reasons would.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sentence: Option<PickerSentence>,
+    /// The first sentence of the abstract, which large rows show below the byline when the row has
+    /// no `sentence`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
     /// The screen action represented by this row when searching commands.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub command: Option<PickerActionId>,
     /// What the last recent online check found that needs a look before citing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flag: Option<PickerRowFlag>,
+}
+
+/// The sentence that has the typed words.
+#[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PickerSentence {
+    pub words: Vec<PreviewWords>,
+    /// Where it stands, such as "Highlight, p. 12".
+    pub place: String,
 }
 
 /// One reason to check a reference: the card shown while its row is selected.
@@ -1006,6 +1028,9 @@ pub struct PickerScreen {
     /// reviewed addition is saved.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shown_preview: Option<PickerShownPreview>,
+    /// The previewed reference has no page yet: draw these parts in place of the preview's display.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub add_page: Option<PickerAddPage>,
     pub addition: Option<PickerAddition>,
     pub tokens: Vec<PickerCitationToken>,
     pub row_menus: Vec<PickerRowMenu>,
@@ -1034,6 +1059,51 @@ pub struct PickerScreen {
     pub format_name: String,
     pub format_accessibility_label: String,
     pub delivery_plan: DeliveryPlan,
+}
+
+/// A place on screen in the shell's own units, from its top left corner down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerBox {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+/// Asked as the picker opens, before its window shows.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerPlaceRequest {
+    pub placement: OpeningPlacement,
+    pub size: PickerSize,
+    /// What windows may use of the display the person works on.
+    pub area: PickerBox,
+    /// The lines of the sentence being written, or the line of the cursor. Absent when the app or
+    /// the system does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sentence: Option<PickerBox>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct PickerPlace {
+    /// The picker's window. It keeps this size while it is open.
+    pub frame: PickerBox,
+    /// Where it was put: a sentence nobody told Ibis about gives the centre.
+    pub placement: OpeningPlacement,
+}
+
+/// The previewed citation with a word to press where its page will stand. The word is never
+/// delivered: Return sends the preview as it is.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct PickerAddPage {
+    pub before: Vec<DisplayRun>,
+    /// Pressing it opens the page field of `target`, as the Page command does.
+    pub label: String,
+    pub after: Vec<DisplayRun>,
+    /// What a screen reader says for the word.
+    pub description: String,
+    pub target: PickerEditTarget,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

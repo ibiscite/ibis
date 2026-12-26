@@ -4,13 +4,17 @@
 use super::{MatchField, normalize, push_apart};
 use crate::{
     contract::{ItemRef, LibraryId},
-    model::strip_markup,
+    model::reading_text,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 const MAX_MARK_BYTES: usize = 16 * 1024 * 1024;
 const MAX_DOCUMENT_BYTES: usize = 2 * 1024 * 1024;
+/// How much text goes between two places where the folded text and the text as it reads meet.
+const PIECE: usize = 600;
+/// How much of the text around a piece is read with it, more than a sentence that is shown whole.
+const AROUND: usize = 800;
 
 #[derive(Clone, Default)]
 pub struct SearchContent {
@@ -33,6 +37,8 @@ pub(super) struct Marks {
 pub(super) struct Mark {
     /// The marked words, then the comment, two spaces apart.
     pub text: String,
+    /// The same as they read, a line each.
+    pub read: String,
     /// The page as the PDF or the person numbers it.
     pub page: Option<String>,
 }
@@ -61,16 +67,87 @@ impl HighlightPages {
 
 #[derive(Clone, Default)]
 pub(super) struct Document {
-    notes: String,
-    attachments: String,
+    notes: Text,
+    attachments: Text,
+}
+
+/// Text folded for the search, and as it reads, to show a sentence of it.
+#[derive(Clone, Default)]
+pub(super) struct Text {
+    folded: String,
+    read: String,
+    /// Where each piece begins in both.
+    pieces: Vec<(usize, usize)>,
+}
+
+impl Text {
+    /// Add one text, apart from those before it, as far as there is room for its folded words. The
+    /// room it took, and whether all of it is here.
+    fn add(&mut self, text: &str, room: usize) -> (usize, bool) {
+        let before = self.folded.len();
+        let mut apart = "  ";
+        let mut rest = text;
+        while !rest.is_empty() {
+            let from = fit(rest, PIECE.min(rest.len())).len();
+            let divides = |c: char| c.is_whitespace() || matches!(c, '。' | '、' | '，');
+            let end = rest[from..]
+                .char_indices()
+                .find(|(_, c)| divides(*c))
+                .map_or(rest.len(), |(at, c)| from + at + c.len_utf8());
+            let (piece, after) = rest.split_at(end);
+            rest = after;
+            let folded = normalize(piece);
+            if folded.is_empty() {
+                self.read.push_str(piece);
+                continue;
+            }
+            let left = (before + room).saturating_sub(self.folded.len() + apart.len());
+            let kept = fit(&folded, left.min(folded.len()));
+            if kept.is_empty() {
+                return (self.folded.len() - before, false);
+            }
+            self.folded.push_str(apart);
+            if apart == "  " {
+                self.read.push_str("\n\n");
+            }
+            self.pieces.push((self.folded.len(), self.read.len()));
+            self.folded.push_str(kept);
+            self.read.push_str(piece);
+            if kept.len() < folded.len() {
+                return (self.folded.len() - before, false);
+            }
+            apart = " ";
+        }
+        (self.folded.len() - before, true)
+    }
+
+    /// The text around the piece that has the folded word at `at`, as it reads.
+    pub fn around(&self, at: usize) -> &str {
+        let piece = self
+            .pieces
+            .partition_point(|(folded, _)| *folded <= at)
+            .saturating_sub(1);
+        let start = |piece: usize| self.pieces.get(piece).map_or(self.read.len(), |(_, read)| *read);
+        let from = fit(&self.read, start(piece).saturating_sub(AROUND)).len();
+        let to = fit(&self.read, (start(piece + 1) + AROUND).min(self.read.len())).len();
+        &self.read[from..to]
+    }
+
+    pub fn folded(&self) -> &str {
+        &self.folded
+    }
 }
 
 impl Document {
     pub fn text(&self, field: MatchField) -> &str {
+        self.words(field).map_or("", Text::folded)
+    }
+
+    pub fn words(&self, field: MatchField) -> Option<&Text> {
         match field {
-            MatchField::Note => &self.notes,
-            MatchField::Attachment => &self.attachments,
-            _ => "",
+            MatchField::Note => Some(&self.notes),
+            MatchField::Attachment => Some(&self.attachments),
+            _ => None,
         }
     }
 }
@@ -99,7 +176,7 @@ impl TextAccess<'_> {
 
 impl SearchContent {
     pub fn add_note(&mut self, parent: ItemRef, text: &str) {
-        self.add(parent, MatchField::Note, &strip_markup(text));
+        self.add(parent, MatchField::Note, &reading_text(text));
     }
 
     /// False when the search budget left some of this attachment out.
@@ -124,6 +201,7 @@ impl SearchContent {
         self.mark_bytes += bytes;
         marks.list.push(Mark {
             text: words,
+            read: [text.trim(), comment.trim()].join("\n").trim().into(),
             page: page.map(str::to_owned),
         });
     }
@@ -145,23 +223,20 @@ impl SearchContent {
         if room == 0 {
             return text.is_empty();
         }
-        let max = room.min(MAX_DOCUMENT_BYTES).min(text.len());
-        let normalized = normalize(fit(text, max));
-        if normalized.is_empty() {
-            return max == text.len();
-        }
-        let complete = max == text.len() && normalized.len() <= room;
-        let max = room.min(normalized.len());
+        let max = MAX_DOCUMENT_BYTES.min(text.len());
         let document = self.texts.entry(parent).or_default();
-        let field = if field == MatchField::Note {
+        let words = if field == MatchField::Note {
             &mut document.notes
         } else {
             &mut document.attachments
         };
-        let before = field.len();
-        push_apart(field, fit(&normalized, max));
-        self.bytes += field.len() - before;
-        complete
+        let (bytes, complete) = words.add(fit(text, max), room + 2);
+        self.bytes += bytes;
+        complete && max == text.len()
+    }
+
+    pub(super) fn document(&self, id: &ItemRef) -> Option<&Document> {
+        self.texts.get(id)
     }
 
     pub(super) fn documents(&self) -> impl Iterator<Item = (&ItemRef, &Document)> {

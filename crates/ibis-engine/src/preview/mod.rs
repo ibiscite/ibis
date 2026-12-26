@@ -9,7 +9,7 @@ pub(crate) mod shell;
 
 use crate::{Cancellation, Engine, TextAvailability, request::ItemSelector};
 use ibis_core::contract::{EngineError, Fingerprint, ItemRef};
-use ibis_core::search::{Passage, PassagePlace, PassageSearch};
+use ibis_core::search::{Passage, PassageSearch};
 use ibis_os::sync::MutexExt;
 use ibis_sources::pdf::render::{MAX_WORDS_PAGES, OPEN_TIME, Renderer, Reply, Request};
 use ibis_sources::zotero_local::{AnnotationPlace, ItemAnnotation};
@@ -27,6 +27,7 @@ pub use ibis_sources::pdf::render::{
 };
 pub use jobs::{PreviewJob, PreviewResponse, PreviewSession, PreviewView};
 pub(crate) use links::told;
+pub(crate) use shell::{opening, said};
 
 /// Manual widths are in logical points. A fitted page can already be outside
 /// the manual range, so reaching a limit must never reverse a zoom command.
@@ -333,7 +334,7 @@ impl Shared {
         let found = passage.map(|passage| {
             // The page already cited is the one, if it has the words.
             let on = at.and_then(|n| match renderer.call(Request::Text(n), &stopped).ok()?.reply {
-                Reply::Text(text) => Some(shell::passage_hit(n, &text, &passage.place(&text.text)?)),
+                Reply::Text(text) => shell::passage_hit(n, &text, passage),
                 _ => None,
             });
             if on.is_some() {
@@ -387,7 +388,7 @@ fn seek(
     }
     let (best, pages, whole) = search.end();
     let hit = best.and_then(|n| match renderer.call(Request::Text(n), stopped).ok()?.reply {
-        Reply::Text(text) => Some(shell::passage_hit(n, &text, &passage.place(&text.text)?)),
+        Reply::Text(text) => shell::passage_hit(n, &text, passage),
         _ => None,
     });
     let pages = if hit.is_some() { pages } else { 0 };

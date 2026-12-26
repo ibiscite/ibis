@@ -796,7 +796,7 @@ maintenance-step-ai-remove = Take Ibis out of { $target }
 maintenance-step-ai-repair = Update Ibis in { $target }
 maintenance-step-cache-remove = Delete downloaded data Ibis can fetch again
 maintenance-step-failed = { $step }: didn’t finish. { $detail }
-settings-density-words = rows spacing compact comfortable list size
+settings-density-words = rows small medium large size spacing compact list
 settings-about = About Ibis
 
 settings-citing = Citing
@@ -988,9 +988,11 @@ general-login-refused = The system didn’t let { $name } change this. You can c
 general-login-unreadable = { $name } couldn’t check whether it starts when you { general-login-when }. Look in { general-login-place }.
 
 general-placement = Where Ibis opens
-general-placement-description = On the display you’re working on, unless you’ve moved Ibis there.
-general-placement-words = position screen display corner centre center opens
-general-placement-centre = Center
+general-placement-description = In the middle where an app doesn’t show Ibis which sentence you’re writing.
+general-placement-words = position screen display corner side sentence cursor centre center middle opens
+general-placement-sentence = Under Your Sentence
+general-placement-centre = Middle
+general-placement-side = Side
 general-placement-top-left = Top Left
 general-placement-top-right = Top Right
 general-placement-bottom-left = Bottom Left
@@ -1011,9 +1013,10 @@ general-paste-guide-why =
     }
 general-paste-open = Open System Settings
 
-general-rows-description = Comfortable rows show two lines for each reference; compact rows show one, so more fit.
-general-density-compact = Compact
-general-density-comfortable = Comfortable
+general-rows-description = Small rows show one line, medium rows two, and large rows add a sentence from the paper.
+general-density-small = Small
+general-density-medium = Medium
+general-density-large = Large
 
 shortcuts-description = Click the shortcut, then type a new one. Esc cancels.
 shortcuts-record = Type a shortcut…
@@ -1517,6 +1520,18 @@ picker-matched-highlight =
         [one-page] Highlight, p. { $pages }
        *[pages] Highlight, pp. { $pages }
     }
+# Where the sentence shown for a found reference stands. $field is abstract, note, highlight, page or attachment.
+picker-sentence-place =
+    { $field ->
+        [abstract] In the abstract
+        [note] In a note
+        [highlight] Highlight
+        [page] Highlight, p. { $page }
+       *[attachment] In the PDF
+    }
+# Stands in the previewed citation where its page will go, and is pressed to type the page.
+picker-add-page = add page
+picker-add-page-description = Add a page to this citation
 # The list's heading when it shows recent references; $state is cited or added.
 picker-recent-heading =
     { $state ->
@@ -3110,7 +3125,7 @@ picker-native-open-source = Open Source
 picker-native-text-larger = Larger Text
 picker-native-text-smaller = Smaller Text
 picker-native-text-reset = Default Text Size
-picker-native-density = Row density
+picker-native-density = Row size
 # macOS and Windows: search the library for text recognized on screen.
 picker-native-search-from-screen = Search from Screen
 picker-native-snip-no-text = No text found in that area.

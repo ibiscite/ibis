@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 mod actions;
+mod add_page;
 mod announcements;
 pub mod assistant;
 pub(crate) mod commands;
@@ -487,6 +488,8 @@ pub struct RowDetails {
     pub citekey: bool,
     pub doi: bool,
     pub tags: bool,
+    /// Small rows leave the venue out. Large ones say what the paper is about.
+    pub size: settings_contract::Density,
 }
 
 impl Default for RowDetails {
@@ -498,6 +501,7 @@ impl Default for RowDetails {
             citekey: settings::DEFAULTS.row_citekey,
             doi: settings::DEFAULTS.row_doi,
             tags: settings::DEFAULTS.row_tags,
+            size: settings::DEFAULTS.density,
         }
     }
 }
@@ -750,7 +754,11 @@ pub(crate) fn row(item: &SnapshotObject, language: Language, details: RowDetails
     }
     .filter(|_| details.year);
     // A web page's site stands where a venue would, so the venue switch hides both.
-    let (venue, site) = if details.venue { (venue, site) } else { (None, None) };
+    let (venue, site) = if details.venue && details.size != settings_contract::Density::Small {
+        (venue, site)
+    } else {
+        (None, None)
+    };
     let authors = if details.authors {
         summary.authors.as_slice()
     } else {
@@ -801,7 +809,11 @@ pub(crate) fn row(item: &SnapshotObject, language: Language, details: RowDetails
             (!key.is_empty()).then(|| key.to_owned())
         })
         .unwrap_or_else(|| crate::catalogue::say(language, "picker-native-untitled", &[]));
+    let about = (details.size == settings_contract::Density::Large)
+        .then(|| crate::preview::opening(csl.get("abstract")?.as_str()?))
+        .flatten();
     Some(PickerRow {
+        about,
         id: record.id.clone(),
         cite: item.fingerprints.cite.clone(),
         title,
@@ -818,6 +830,7 @@ pub(crate) fn row(item: &SnapshotObject, language: Language, details: RowDetails
         full_byline,
         bylines,
         match_reasons: Vec::new(),
+        sentence: None,
         command: None,
         flag: None,
     })
@@ -841,11 +854,28 @@ fn search_row(
         hidden,
         language,
     );
+    row.sentence = hit.said.as_ref().map(|said| sentence(said, language));
     if let LibraryObject::Record(record) = &hit.item.object {
         let retracted = zotero.is_some_and(|zotero| zotero.retracted(&record.id));
         row.flag = flag(status, record, retracted, language).map(|(flag, _)| flag);
     }
     Some(row)
+}
+
+fn sentence(said: &ibis_core::search::Said, language: Language) -> PickerSentence {
+    use ibis_core::search::MatchField;
+    let field = match (said.field, &said.page) {
+        (MatchField::Highlight, Some(_)) => "page",
+        (MatchField::Highlight, None) => "highlight",
+        (MatchField::Note, _) => "note",
+        (MatchField::Abstract, _) => "abstract",
+        _ => "attachment",
+    };
+    let args = [("field", field), ("page", said.page.as_deref().unwrap_or(""))];
+    PickerSentence {
+        words: crate::preview::said(said),
+        place: crate::catalogue::say(language, "picker-sentence-place", &args),
+    }
 }
 
 /// The flag the last recent online check puts on `record`, and the page its
@@ -1205,6 +1235,7 @@ pub(crate) fn search(
                 sort,
                 context,
                 only,
+                sentences: true,
                 ..Default::default()
             },
         )

@@ -10,7 +10,7 @@ use super::contract::{
     PreviewPageReply, PreviewPageRequest as PageRequest, PreviewPlaceRequest as Place, PreviewPoint as Point,
     PreviewRecovery, PreviewReply as Reply, PreviewSelectRequest as Select, PreviewSelection,
     PreviewSelectionMode as Mode, PreviewSelectionPage, PreviewTargetRequest as Target, PreviewTile,
-    PreviewTileRequest as TileRequest,
+    PreviewTileRequest as TileRequest, PreviewWords,
 };
 use super::*;
 use crate::picker::session::palette::Links;
@@ -20,7 +20,7 @@ use ibis_core::contract::{
     picker::{PickerPdfPlaceRequest, PickerPrintedPage},
 };
 use ibis_core::locator::read_field;
-use ibis_core::search::PageWords;
+use ibis_core::search::{PageWords, Said};
 use ibis_sources::pdf::citable_label;
 use serde_json::Value;
 use std::{
@@ -1743,22 +1743,174 @@ pub(super) fn quote_hit(page: u32, text: &PageText, quote: &str) -> Option<Previ
         place: before(page, &rects),
         rects,
         snippet: hit.quote,
+        sentence: None,
     })
 }
 
 /// Where a search's words are on a page, to mark them there.
-pub(super) fn passage_hit(page: u32, text: &PageText, place: &PassagePlace) -> PreviewHit {
+pub(super) fn passage_hit(page: u32, text: &PageText, passage: &Passage) -> Option<PreviewHit> {
+    let place = passage.place(&text.text)?;
     let rects: Vec<_> = place
         .found
         .iter()
         .flat_map(|found| text_rects(text, found.start, found.end))
         .collect();
     let snippet = |range: &std::ops::Range<usize>| PageWords::selection(&text.text, range.clone());
-    PreviewHit {
+    let words = sentence(&text.text, &place.found, &passage.mentions(&text.text));
+    Some(PreviewHit {
         place: before(page, &rects),
         rects,
         snippet: place.found.iter().map(snippet).collect::<Vec<String>>().join(" … "),
+        sentence: Some(words).filter(|words| !words.is_empty()),
+    })
+}
+
+/// The most characters of one sentence to show, and how many of them come before the found words
+/// when it is longer.
+const SENTENCE: usize = 240;
+const LEAD: usize = 80;
+
+/// Words that end with a full stop in the middle of a sentence, as papers use them.
+const SHORT: [&str; 16] = [
+    "al", "ca", "cf", "ch", "dr", "ed", "eq", "eqs", "fig", "figs", "no", "pp", "prof", "st", "vol", "vs",
+];
+
+/// Where the sentences of a page are. "Vale et al. The", "Fig. 3A" and "J. Marsh" end none.
+fn sentences(text: &str) -> Vec<std::ops::Range<usize>> {
+    let mut sentences: Vec<std::ops::Range<usize>> = Vec::new();
+    for (start, piece) in text.split_sentence_bound_indices() {
+        let end = start + piece.trim_end().len();
+        match sentences.last_mut() {
+            Some(last) if goes_on(&text[last.clone()]) && !text[last.end..start].contains('\n') => last.end = end,
+            _ => sentences.push(start..end),
+        }
     }
+    sentences
+}
+
+fn goes_on(piece: &str) -> bool {
+    let Some(word) = piece
+        .strip_suffix('.')
+        .and_then(|piece| piece.rsplit(|c: char| !c.is_alphabetic()).next())
+    else {
+        return false;
+    };
+    // "e.g. Norway" and "i.e. Norway"
+    let latin = ["e.g.", "i.e."].iter().any(|short| piece.ends_with(short));
+    let mut letters = word.chars();
+    let initial = letters.next().is_some_and(char::is_uppercase) && letters.next().is_none();
+    latin || initial || SHORT.contains(&word.to_lowercase().as_str())
+}
+
+/// The sentences the found words are in, as they read, with every searched word in them marked. Two
+/// at the most; a long one is cut between words.
+fn sentence(raw: &str, found: &[std::ops::Range<usize>], mentions: &[std::ops::Range<usize>]) -> Vec<PreviewWords> {
+    let page = PageWords::new(raw);
+    let text = page.text.as_str();
+    let bytes = |chars: &[std::ops::Range<usize>]| -> Vec<std::ops::Range<usize>> {
+        let places = chars.iter().map(|chars| page.bytes(chars));
+        places.filter(|at| !at.is_empty()).collect()
+    };
+    let (found, mentions) = (bytes(found), bytes(mentions));
+    let back = |from: usize, count: usize| text[..from].char_indices().rev().nth(count).map_or(0, |(at, _)| at);
+    let ahead = |from: usize, count: usize| {
+        text[from..]
+            .char_indices()
+            .nth(count)
+            .map_or(text.len(), |(at, _)| from + at)
+    };
+    let mut words: Vec<PreviewWords> = Vec::new();
+    let mut add = |text: &str, found: bool| match words.last_mut() {
+        _ if text.is_empty() => (),
+        Some(last) if last.found == found => last.text.push_str(&text.replace('\n', " ")),
+        _ => words.push(PreviewWords {
+            text: text.replace('\n', " "),
+            found,
+        }),
+    };
+    let mut shown = 0;
+    for whole in sentences(text) {
+        let inside: Vec<_> = found
+            .iter()
+            .map(|at| at.start.max(whole.start)..at.end.min(whole.end))
+            .filter(|at| at.start < at.end)
+            .collect();
+        let Some(first) = inside.first().cloned() else { continue };
+        if shown == 2 {
+            break;
+        }
+        let long = text[whole.clone()].chars().count() > SENTENCE;
+        let mut cut = whole.clone();
+        if long {
+            let lead = back(first.start, LEAD).max(whole.start);
+            if lead > whole.start {
+                cut.start = text[lead..first.start]
+                    .find(' ')
+                    .map_or(first.start, |at| lead + at + 1);
+            }
+            let end = ahead(cut.start, SENTENCE).min(whole.end);
+            if end < whole.end {
+                cut.end = text[first.end.min(end)..end]
+                    .rfind(' ')
+                    .map_or(end, |at| first.end.min(end) + at);
+            }
+        }
+        if shown > 0 {
+            add(" ", false);
+        }
+        if cut.start > whole.start {
+            add("… ", false);
+        }
+        let mut at = cut.start;
+        let mut marks = inside;
+        marks.extend(mentions.iter().cloned());
+        marks.sort_by_key(|mark| mark.start);
+        for found in marks
+            .iter()
+            .filter(|found| found.end <= cut.end && found.start >= cut.start)
+        {
+            if found.end <= at {
+                continue;
+            }
+            add(&text[at.min(found.start)..found.start], false);
+            add(&text[found.start.max(at)..found.end], true);
+            at = found.end.max(at);
+        }
+        add(&text[at..cut.end], false);
+        if cut.end < whole.end {
+            add(" …", false);
+        }
+        shown += 1;
+    }
+    words
+}
+
+/// The sentence that a search found a reference by.
+pub(crate) fn said(said: &Said) -> Vec<PreviewWords> {
+    sentence(&said.text, &said.place.found, &said.mentions)
+}
+
+/// The first sentence of an abstract.
+pub(crate) fn opening(text: &str) -> Option<String> {
+    let text = ibis_core::model::reading_text(text);
+    let heading = "abstract";
+    let body = match text.get(..heading.len()) {
+        Some(first) if first.eq_ignore_ascii_case(heading) => text[heading.len()..]
+            .strip_prefix(|c: char| !c.is_alphanumeric())
+            .map_or(&text[..], str::trim_start),
+        _ => &text[..],
+    };
+    // Enough for one sentence: the rest of a long abstract is not read.
+    let start = body
+        .char_indices()
+        .nth(4 * SENTENCE)
+        .map_or(body, |(end, _)| &body[..end]);
+    let first = start
+        .split(char::is_whitespace)
+        .next()
+        .filter(|word| !word.is_empty())?;
+    let words = sentence(start, std::slice::from_ref(&(0..first.chars().count())), &[]);
+    Some(words.into_iter().map(|words| words.text).collect()).filter(|text: &String| !text.is_empty())
 }
 
 /// What to say about the page a search's words opened. Nothing when it is the only one.
@@ -1822,6 +1974,7 @@ fn find_page(query: &str, page: u32, words: &PageText, hits: &mut Vec<PreviewHit
                 place: before(page, &rects),
                 rects,
                 snippet: hit.quote,
+                sentence: None,
             });
         }
     }
@@ -2395,6 +2548,78 @@ mod tests {
             act(&mut view, json!({"doc":1,"action":"cite","page":1}))
                 .unwrap()
                 .contains("41")
+        );
+    }
+
+    #[test]
+    fn the_sentence_with_the_found_words_reads_as_one() {
+        let places = |raw: &str, words: &[&str]| -> Vec<_> {
+            let place = |word: &&str| {
+                let at = raw[..raw.find(word).unwrap()].chars().count();
+                at..at + word.chars().count()
+            };
+            words.iter().map(place).collect()
+        };
+        let read = |words: Vec<PreviewWords>| -> String {
+            let read = |words: PreviewWords| {
+                if words.found {
+                    format!("[{}]", words.text)
+                } else {
+                    words.text
+                }
+            };
+            words.into_iter().map(read).collect()
+        };
+        let shown = |raw: &str, words: &[&str]| read(sentence(raw, &places(raw, words), &[]));
+        // Lines and a divided word join, and only its own sentence is shown.
+        assert_eq!(
+            shown(
+                "It was calm. The tidal chan-\nnels moved after a storm. We left.",
+                &["tidal", "storm"]
+            ),
+            "The [tidal] channels moved after a [storm]."
+        );
+        // Words apart on the page bring their own sentences.
+        assert_eq!(
+            shown(
+                "Reeds held the bank. Nothing moved. Storms cut the shore.",
+                &["Reeds", "shore"]
+            ),
+            "[Reeds] held the bank. Storms cut the [shore]."
+        );
+        // A word that another field explains is marked there, but brings no sentence of its own.
+        let page = "Reeds held the bank after storms. Later storms cut the shore.";
+        assert_eq!(
+            read(sentence(
+                page,
+                &places(page, &["bank"]),
+                &places(page, &["storms", "shore"])
+            )),
+            "Reeds held the [bank] after [storms]."
+        );
+        // A page without punctuation is cut between words.
+        let long = format!("{}tidal {}", "word ".repeat(80), "more ".repeat(80));
+        let cut = shown(&long, &["tidal"]);
+        assert!(
+            cut.starts_with("… word ") && cut.contains(" [tidal] more ") && cut.ends_with("more …"),
+            "{cut}"
+        );
+        assert!(cut.chars().count() < SENTENCE + 10, "{cut}");
+        assert_eq!(shown("Größe der Flut. Ende.", &["Flut"]), "Größe der [Flut].");
+        // A shortened word ends no sentence.
+        assert_eq!(
+            shown(
+                "We agree. Vale et al. The banks in Fig. 3A held, as J. Marsh wrote. Then ice.",
+                &["banks"]
+            ),
+            "Vale et al. The [banks] in Fig. 3A held, as J. Marsh wrote."
+        );
+        assert_eq!(
+            shown(
+                "It rained. Readers by a west window (e.g. Norway; Vale et al. 2016) read for lon-\nger. Dusk came.",
+                &["west window", "lon"]
+            ),
+            "Readers by a [west window] (e.g. Norway; Vale et al. 2016) read for [lon]ger."
         );
     }
 

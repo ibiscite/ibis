@@ -562,7 +562,7 @@ settings-reset-all-confirm = すべての設定をリセットしますか？
 settings-reset-all-confirm-line = 設定がデフォルトに戻ります。8秒以内なら取り消せます。
 settings-reset-all-confirm-button = リセット
 settings-reset-all-done = すべての設定をリセットしました。
-settings-density-words = 行 間隔 コンパクト ゆったり リスト サイズ
+settings-density-words = 行 小 中 大 大きさ サイズ 間隔 コンパクト リスト
 settings-about = Ibisについて
 
 settings-citing = 引用
@@ -712,9 +712,11 @@ general-login-refused = システムにより、{ $name } はこの設定を変�
 general-login-unreadable = { general-login-when }ときに起動するかどうかを { $name } で確認できませんでした。{ general-login-place }で確認してください。
 
 general-placement = Ibisを開く位置
-general-placement-description = 作業中のディスプレイにIbisが開きます。そのディスプレイでIbisを移動したことがある場合は、前回の位置に開きます。
-general-placement-words = 位置 画面 ディスプレイ 角 中央 起動
+general-placement-description = 書いている文をアプリがIbisに示さない場合は、中央に開きます。
+general-placement-words = 位置 画面 ディスプレイ 角 中央 起動 文 横
+general-placement-sentence = 書いている文の下
 general-placement-centre = 中央
+general-placement-side = 横
 general-placement-top-left = 左上
 general-placement-top-right = 右上
 general-placement-bottom-left = 左下
@@ -735,9 +737,10 @@ general-paste-guide-why =
     }
 general-paste-open = システム設定を開く
 
-general-rows-description = 「ゆったり」では参考文献1件を2行で表示します。「コンパクト」では1行で表示するため、一度に多くの結果が表示されます。
-general-density-compact = コンパクト
-general-density-comfortable = ゆったり
+general-rows-description = 「小」は1行、「中」は2行で表示し、「大」は論文の一文を加えます。
+general-density-small = 小
+general-density-medium = 中
+general-density-large = 大
 
 shortcuts-description = ショートカットをクリックして、新しいキーを入力します。Escキーでキャンセルできます。
 shortcuts-record = ショートカットを入力…
@@ -1099,6 +1102,16 @@ picker-matched-highlight =
         [one-page] ハイライト、{ $pages }ページ
        *[pages] ハイライト、{ $pages }ページ
     }
+picker-sentence-place =
+    { $field ->
+        [abstract] 要旨
+        [note] メモ
+        [highlight] ハイライト
+        [page] ハイライト、{ $page }ページ
+       *[attachment] PDF内
+    }
+picker-add-page = ページを追加
+picker-add-page-description = この引用にページを追加
 # The list's heading when it shows recent references; $state is cited or added.
 picker-recent-heading =
     { $state ->
@@ -1946,7 +1959,7 @@ picker-native-open-source = 出典を開く
 picker-native-text-larger = 文字を大きくする
 picker-native-text-smaller = 文字を小さくする
 picker-native-text-reset = デフォルトの文字サイズ
-picker-native-density = 行の間隔
+picker-native-density = 行の大きさ
 # macOS and Windows: search the library for text recognized on screen.
 picker-native-search-from-screen = 画面から検索
 picker-native-snip-no-text = 指定した範囲にテキストが見つかりませんでした。

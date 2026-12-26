@@ -42,6 +42,8 @@ struct PickerPlacement {
                        placement: OpeningPlacement = .centre) -> CGRect {
         self.display = display
         dragAnchor = nil
+        // The engine's `picker/place` knows the place under a sentence. Without one, this is it.
+        let placement = placement == .sentence ? OpeningPlacement.centre : placement
         opening = placement
         let area = Self.inset(display.visible, by: inset)
         let size = Self.fitted(size, in: area.size)
@@ -97,7 +99,8 @@ struct PickerPlacement {
         let spare = CGSize(width: visible.width - size.width, height: visible.height - size.height)
         let inset = CGSize(width: min(margin, spare.width / 2), height: min(margin, spare.height / 2))
         let (x, y): (CGFloat, CGFloat) = switch placement {
-        case .centre: (spare.width / 2, spare.height / 2)
+        case .centre, .sentence: (spare.width / 2, spare.height / 2)
+        case .side: (spare.width - inset.width, spare.height / 2)
         case .topLeft: (inset.width, spare.height - inset.height)
         case .topRight: (spare.width - inset.width, spare.height - inset.height)
         case .bottomLeft: (inset.width, inset.height)

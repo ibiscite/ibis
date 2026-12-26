@@ -10,7 +10,7 @@ final class SettingsSearchTests: XCTestCase {
         try fixture.identifyDaemon()
         let client = fixture.client()
         // Settings nobody has changed have no backup to write.
-        _ = try await client.setPreference(.density, .string("compact"))
+        _ = try await client.setPreference(.density, .string("small"))
         let model = SettingsModel(engine: client) { _ in }
         let file = fixture.root.appendingPathComponent("Invented settings.json")
         model.backup(file, importing: true)
@@ -146,16 +146,16 @@ final class SettingsSearchTests: XCTestCase {
         try fixture.identifyDaemon()
         let client = fixture.client()
         let file = fixture.root.appendingPathComponent("Invented settings.json")
-        _ = try await client.setPreference(.density, .string("compact"))
+        _ = try await client.setPreference(.density, .string("small"))
         _ = try await client.backupSettings(file, importing: false)
-        _ = try await client.setPreference(.density, .string("comfortable"))
+        _ = try await client.setPreference(.density, .string("medium"))
         let model = SettingsModel(engine: client) { _ in }
 
         model.backup(file, importing: true)
         try await eventually { !model.busy && model.resetUndo != nil }
-        XCTAssertEqual(model.saved?.preferences.density, .compact)
+        XCTAssertEqual(model.saved?.preferences.density, .small)
         model.undoReset()
-        try await eventually { !model.busy && model.saved?.preferences.density == .comfortable }
+        try await eventually { !model.busy && model.saved?.preferences.density == .medium }
         XCTAssertNil(model.resetUndo)
 
         model.backup(file, importing: true)
@@ -168,7 +168,7 @@ final class SettingsSearchTests: XCTestCase {
         } catch {
             let latest = try await client.readSettings()
             XCTAssertEqual(latest.preferences.textSize, .larger)
-            XCTAssertEqual(latest.preferences.density, .compact)
+            XCTAssertEqual(latest.preferences.density, .small)
         }
     }
 }

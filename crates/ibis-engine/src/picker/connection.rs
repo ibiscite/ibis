@@ -615,6 +615,7 @@ impl<'a> Connection<'a> {
                 }
                 Ok(reply)
             }),
+            ShellMethod::Place => answer::<shell_methods::Place>(params, |request| Ok(super::layout::place(&request))),
             ShellMethod::Drag => {
                 answer::<shell_methods::Drag>(params, |request| self.session.drag(&self.engine, request))
             }

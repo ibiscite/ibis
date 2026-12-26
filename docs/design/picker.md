@@ -18,9 +18,12 @@ the list.
 
 ## Results
 
-- **Rows.** Title first, then one byline: people, venue, date and why it matched. The engine sends the people and venue as ordered alternatives, so a row fits whole parts: up to two names, or the first surname and "et al." from three. The tooltip and screen readers get every name, the kind and the citation key. The type icon stays in place through hover and selection; a reference in the citation shows a check. Settings › Citing › Result Details chooses which parts show. Density changes the rows only.
+- **Rows.** Title first, then one byline: people, venue, date and why it matched. The engine sends the people and venue as ordered alternatives, so a row fits whole parts: up to two names, or the first surname and "et al." from three. The tooltip and screen readers get every name, the kind and the citation key. The type icon stays in place through hover and selection; a reference in the citation shows a check. Settings › Citing › Result Details chooses which parts show.
+- **Row size** has three steps in Settings. Small is one line: the title with the people and date. Medium, the default, is the title over its byline. Large adds the first sentence of the abstract, or the sentence the reference was found by.
 - **One record summary.** Rows, `ibis search`, `ibis show` and agents read a record's title, authors, year and container from one engine summary, so a record shows the same year everywhere. The year is the date's year, else the source's own date text ("circa spring 1890s").
 - **Why it matched** shows when it helps: "Closest match", "Spelling match" or the field that matched. A match in the title or authors needs no reason.
+- **Found by what it says.** When the words are in the abstract, a note, a highlight or the PDF, the sentence that has them leads the row with the words marked, and where it stands ("Highlight, p. 12") takes the place of the reason. The title follows. Words that stand far apart in a PDF show no sentence, because nothing says they belong together.
+- **A missing page** shows as "add page" in the citation line, where the style writes its page. Pressing it opens the page field. The words are never delivered, and a style that leaves pages out shows none.
 - **Marks.** A retraction, correction, expression of concern or dead link shows a mark on the row.
 - **Hover** only tints a row and shows its buttons. A click highlights, so reaching across rows never changes what is copied. Double-click delivers what the citation shows, when that is on in Settings.
 - **List scrolling.** Only the keyboard scrolls the highlight into view, and only as far as needed to show the whole row. Hover never scrolls. A clicked result stays under the pointer.
@@ -140,6 +143,13 @@ type with, such as Ctrl+Alt on Windows and Linux.
 - **Dropping a file** (Mac): a library file opens as the library, and a PDF is looked up.
 - Ibis never opens by itself, and hidden Ibis does no polling.
 - Windows copies instead of typing into apps run as administrator. Other limits are in [compatibility](../compatibility.md#platforms-tested-and-targeted).
+
+## Where it opens
+
+The picker opens under the sentence being written: below it, else above, shorter where there
+is little room, else beside it, and never on it. In an app or on a system that does not say
+where that is, it opens in the middle. Settings also offers the middle, a side and the corners.
+One rule in the engine, `picker/place`, decides for every system.
 
 ## Native macOS app
 
