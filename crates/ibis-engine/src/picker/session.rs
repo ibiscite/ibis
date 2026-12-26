@@ -2322,7 +2322,12 @@ impl PickerSession {
         let found = self.found.as_ref()?;
         let language = self.language;
         let current = found.segments.last().filter(|segment| !segment.complete);
-        let mut parts: Vec<_> = found.hint.iter().cloned().collect();
+        let mut parts: Vec<_> = found
+            .hint
+            .iter()
+            .filter(|_| found.empty_search.is_none())
+            .cloned()
+            .collect();
         // A page the citation does not take must not read as if it did.
         if self.typed_again().any(|(entry, typed)| !self.has_room(entry, &typed)) {
             let key = if self.can_repeat(self.format().as_deref()) {
@@ -2975,6 +2980,13 @@ impl PickerSession {
             size: self.choices.picker_size,
         }
         .screen();
+        if let Some(empty) = screen.empty.as_mut()
+            && matches!(empty.kind, PickerEmptyKind::NoMatches)
+            && let Some(message) = self.found.as_ref().and_then(|found| found.empty_search.as_ref())
+        {
+            empty.title.clone_from(message);
+            empty.detail = None;
+        }
         self.notice_prompt = notice.as_ref().and_then(|notice| notice.prompt);
         let mut sections = self
             .found

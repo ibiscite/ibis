@@ -237,51 +237,28 @@ fn run(words: &[Word], from: usize, phrase: &[String]) -> Option<Range<usize>> {
     Some(from..at)
 }
 
-/// PDFium writes U+0002 or U+FFFE for a hyphen that only divides a line.
-fn divides(c: char) -> bool {
-    matches!(c, '\u{2}' | '\u{AD}' | '\u{FFFE}')
-}
-
 fn words(text: &str) -> Vec<Word> {
-    let mut words: Vec<Word> = Vec::new();
-    let mut current = String::new();
-    // What stands between the last word and this one.
-    let mut gap = String::new();
+    let page = super::PageWords::new(text);
+    let mut words: Vec<Word> = vec![];
+    let divides = |c: char| !(c.is_alphanumeric() || is_combining_mark(c) || is_optional_mark(c) || c == '\u{0640}');
     let mut start = 0;
-    let end = text.chars().count();
-    for (index, c) in text.chars().chain([' ']).enumerate() {
-        if c.is_alphanumeric() || is_combining_mark(c) || is_optional_mark(c) || c == '\u{0640}' {
-            if current.is_empty() {
-                start = index;
+    for part in page.text.split_inclusive(divides) {
+        let body = part.trim_end_matches(divides);
+        let at = start..start + body.len();
+        for word in normalize(body).split_whitespace() {
+            if let Some((gap, _)) = page.text[..start].char_indices().next_back()
+                && page.broken(gap)
+                && let Some(last) = words.last_mut()
+            {
+                last.joined = Some(format!("{}{word}", last.text));
             }
-            current.push(c);
-            continue;
+            words.push(Word {
+                text: word.into(),
+                at: page.source(at.clone()),
+                joined: None,
+            });
         }
-        if !current.is_empty() {
-            let folded = normalize(&current);
-            current.clear();
-            let mut first = true;
-            for word in folded.split(' ').filter(|word| !word.is_empty()) {
-                let hyphen = gap.trim_matches(char::is_whitespace);
-                let broken = !hyphen.is_empty()
-                    && (hyphen.chars().all(divides)
-                        || matches!(hyphen, "-" | "\u{2010}") && gap.contains(['\n', '\r']) && gap.starts_with(hyphen));
-                if first
-                    && broken
-                    && let Some(last) = words.last_mut()
-                {
-                    last.joined = Some(format!("{}{word}", last.text));
-                }
-                first = false;
-                words.push(Word {
-                    text: word.to_owned(),
-                    at: start..index.min(end),
-                    joined: None,
-                });
-            }
-            gap.clear();
-        }
-        gap.push(c);
+        start += part.len();
     }
     words
 }

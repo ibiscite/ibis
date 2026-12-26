@@ -16,6 +16,8 @@ use crate::identifier::{self, Identifier};
 use crate::model::{Name, is_cjk_char};
 
 mod content;
+mod page;
+pub use page::PageWords;
 mod passage;
 mod pasted;
 pub mod query;

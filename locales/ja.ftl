@@ -1230,6 +1230,7 @@ picker-word-refused =
     { $reason ->
         [automation] 挿入されませんでした。macOSでIbisによるWordの制御がまだ許可されていません。「プライバシーとセキュリティ」›「オートメーション」で、Ibisの下にあるMicrosoft Wordをオンにしてください。
         [not-in-front] 挿入されませんでした。Wordが最前面ではなくなりました。書類をクリックして、もう一度お試しください。
+        [no-answer] 挿入されませんでした。Wordが応答しませんでした。少し待ってから、もう一度お試しください。
         [no-document] 挿入されませんでした。Wordで書類が開かれていません。
         [changed] 挿入されませんでした。Ibisの処理中に書類が変更されました。もう一度お試しください。
         [selection] 挿入されませんでした。ここには引用を追加できません。本文をクリックして、もう一度お試しください。
@@ -1972,6 +1973,7 @@ picker-allow-paste = ペーストをオンにする…
 picker-native-secure-input-shortcut = 「セキュアキーボード入力」がオンになっています。ショートカットを使用できない場合があります。
 picker-native-access-title = { $app } にペーストを許可
 picker-native-access-why = { $app } が元のアプリで ⌘V を押すには、アクセシビリティへのアクセスが必要です。入力した内容は読み取りません。
+picker-native-access-readd = { $app } がすでにオンの場合は、リストで選択し、マイナスボタン（−）をクリックしてから、もう一度追加してください。
 picker-native-move-earlier = 前に移動
 picker-native-main-menu = メインメニュー
 picker-native-move-later = 後ろに移動
@@ -3431,7 +3433,7 @@ cli-check-cites-everything = \nocite{"{"}*{"}"} は文献リスト全体を引�
 cli-check-quote-not-found = 引用元のテキストに引用文がありません
 cli-check-quote-on-other-page = 指定ページに引用文はありません。該当ページ：{ $pages }
 cli-check-quote-page-unknown = 文献内に引用文はありますが、印刷ページ番号が不明のため引用ページは未確認です
-cli-check-quote-unchecked = 引用文献にテキストを読み取れる添付ファイルがありません
+cli-check-quote-unchecked = 引用を確認できませんでした。添付ファイルのテキストを読み取れませんでした。この文献に対して ibis attachments を実行し、ライブラリのフォルダ外にファイルがあるか確認してください。
 cli-check-quote-without-locator = 引用文にページなどの位置指定がありません
 cli-citation-language = 注意：{ $language } で書き出しました。
 cli-library-stale-note = （前回の読み取り結果、更新失敗）
@@ -3698,3 +3700,36 @@ intake-saved = 保存した参考文献：{ $count }
 intake-save-to = { $library }に保存
 intake-zotero-limit = IbisがZoteroに一度に保存できる参考文献は{ $count }件までです。選択を減らしてください。
 intake-skipped = このデバイスで読み込めないファイルやフォルダをスキップしました。
+
+search-unread-still-reading = PDF { $count } 件（読み込み中）
+search-unread-too-large = PDF { $count } 件（サイズ超過）
+search-unread-could-not-open = PDF { $count } 件（開けませんでした）
+search-unread-outside-library = PDF { $count } 件（ライブラリフォルダの外）
+search-unread-switched-off = PDF { $count } 件（読み込みがオフ）
+search-unread-line = 検索対象外のファイルは { $reasons } です。
+search-no-matches-reading = まだ一致する結果はありません。 { $coverage }
+search-no-matches-partial = 検索した範囲に一致する結果はありません。 { $coverage }
+
+home-check-bib-case-duplicate = 文献目録に大文字と小文字だけが異なるキーがあります（{ $key } と { $current }）
+home-check-bib-not-closed = 文献目録の { $line } 行目の項目が閉じられていません
+cli-check-bib-case-duplicate = 文献目録に大文字と小文字だけが異なるキーがあります（{ $key } と { $current }）
+cli-check-bib-not-closed = 文献目録の { $line } 行目の項目が閉じられていません
+bib-export-untitled = 無題の文献
+
+document-style-back = 元に戻すには、もう一度 { $style } を選択してください。
+
+home-pack-ris-date-shortened = References.ris では「{ $title }」の出版日を短縮または省略しました。
+
+cli-share-ris-dates-shortened = RIS では { $keys } の出版日を短縮または省略しました。
+
+home-check-open-library = 開いているライブラリと照合しました。
+
+home-check-bib-failed = { $files } を開けなかったため、開いているライブラリを使いました。
+home-check-bibliography = { $files } と照合しました。
+check-unread-files = { $count } · 読み込んでいない挿入ファイル：{ $files }。
+
+loss-publication-date = 出版日
+
+source-warning-key-case = 大文字と小文字だけが異なる引用キーがあります。Ibis は両方の文献を保持しました。
+
+home-export-short-dates = RIS では { $count } 件の文献の出版日を短縮または省略しました。

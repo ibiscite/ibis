@@ -48,7 +48,12 @@ fn invented_pages<'a>(
                 if index > 0 {
                     operations.push(Operation::new("Td", vec![0.into(), (-14).into()]));
                 }
-                operations.push(Operation::new("Tj", vec![Object::string_literal(line)]));
+                operations.push(Operation::new(
+                    "Tj",
+                    vec![Object::string_literal(
+                        encoding_rs::WINDOWS_1252.encode(line).0.into_owned(),
+                    )],
+                ));
             }
             operations.push(Operation::new("ET", vec![]));
             (operations, Object::Reference(resources))

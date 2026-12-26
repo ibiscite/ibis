@@ -115,7 +115,13 @@ impl Work {
 
     pub(super) fn check(&self, document: HomeDocument, allow_online: bool) -> Result<HomeResult, String> {
         self.phase("home-checking")?;
-        let (result, links, cited) = self
+        let crate::service::DocumentCheck {
+            result,
+            online: links,
+            citations: cited,
+            additions_file,
+            failed,
+        } = self
             .engine
             .check_with_links(Path::new(&document.path), &self.cancel)
             .map_err(|error| self.words.error(error))?;
@@ -157,7 +163,7 @@ impl Work {
         } else {
             self.words.counted("home-library-references", &[("count", references)])
         };
-        let additions = additions(Path::new(&document.path), &read.findings);
+        let additions = additions(additions_file.as_deref(), &read.findings);
         let mut findings = self.findings(&document, read.findings, additions.as_ref(), true);
         if let Some(links) = &links {
             for object in links.snapshot.objects() {
@@ -194,6 +200,7 @@ impl Work {
                 findings.push(self.finding(&document, text, place, HomeFindingKind::Identifier));
             }
         }
+        let checked_snapshot = links.as_ref().map(|links| links.snapshot.clone());
         let mut caveat = (!read.complete).then(|| self.words.get("home-incomplete-check"));
         if read.complete
             && let Some(links) = links
@@ -232,6 +239,39 @@ impl Work {
                 }));
             }
         }
+        let mut notes = Vec::new();
+        if !failed.is_empty() {
+            let path_parent = path.parent().unwrap_or(path);
+            let files = failed
+                .iter()
+                .map(|path| path.strip_prefix(path_parent).unwrap_or(path).display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            notes.push(self.words.with("home-check-bib-failed", &[("files", &files)]));
+        }
+        if !read.bibliography.is_empty() {
+            notes.push(
+                self.words
+                    .with("home-check-bibliography", &[("files", &read.bibliography.join(", "))]),
+            );
+        } else if failed.is_empty() {
+            notes.push(self.words.get("home-check-open-library"));
+        }
+        if !read.unread_files.is_empty() {
+            let files = read.unread_files.join(", ");
+            notes.push(
+                crate::catalogue::count_with(
+                    self.words.0,
+                    "check-unread-files",
+                    read.unread_files.len(),
+                    &[("files", &files)],
+                )
+                .unwrap_or_else(|| "check-unread-files".to_owned()),
+            );
+        }
+        if let Some(caveat) = caveat {
+            notes.push(caveat);
+        }
         // Later checks can contribute earlier evidence. Keep ties in scan
         // order, with findings that have no document location at the end.
         findings.sort_by_key(|row| row.place.as_ref().map_or((usize::MAX, 0), |p| (p.line, p.column)));
@@ -256,7 +296,10 @@ impl Work {
             "home-checked",
             &[("citations", read.citations), ("findings", findings.len())],
         );
-        let snapshot = self.engine.snapshot().map_err(|error| self.words.error(error))?;
+        let snapshot = match checked_snapshot {
+            Some(snapshot) => snapshot,
+            None => self.engine.snapshot().map_err(|error| self.words.error(error))?,
+        };
         let citations = cited
             .into_iter()
             .map(|cited| HomeCitation {
@@ -301,7 +344,7 @@ impl Work {
         }
         report.tools = Some(Box::new(tools));
         report.citations = citations;
-        report.note = caveat;
+        report.note = (!notes.is_empty()).then(|| notes.join(" "));
         if let Some((file, entries)) = additions
             && ChangePresentation::for_file(entries.len(), false) == ChangePresentation::Batch
         {
@@ -405,8 +448,12 @@ impl Work {
         self.phase("home-exporting")?;
         let output = export_output(format, selected, saved);
         let list = matches!(output, OutputSpec::Csl { .. });
-        let result = self
+        let own = self
             .engine
+            .own_bibliography_engine(Path::new(&document.path), &self.cancel)
+            .map_err(|error| self.words.error(error))?;
+        let engine = own.engine.as_ref().unwrap_or(&self.engine);
+        let result = engine
             .export_document(
                 &ExportRequest {
                     output_locale: saved.portable.citation_locale.clone(),
@@ -435,7 +482,7 @@ impl Work {
                     written = true;
                 }
                 let full = read.settled()
-                    && records.is_some_and(|records| {
+                    && records.as_ref().is_some_and(|records| {
                         records
                             .outcomes
                             .iter()
@@ -448,6 +495,10 @@ impl Work {
                 } else {
                     "home-export-partial"
                 });
+                let summary = match records.filter(|_| written) {
+                    Some(records) => export_summary(self.words, summary, &records),
+                    None => summary,
+                };
                 Ok(report(
                     summary,
                     self.findings(&document, read.findings, None, false),
@@ -507,7 +558,7 @@ impl Work {
                                 (self.words.get("home-check-marker"), HomeFindingKind::Document)
                             }
                             FormatIssueKind::Key { key, problem } => {
-                                (self.words.finding(problem, &key, None), finding_kind(problem))
+                                (self.words.finding(problem, &key, None, None), finding_kind(problem))
                             }
                             FormatIssueKind::Citation { key, .. } | FormatIssueKind::LocatorNotPrinted { key } => (
                                 self.words.with("home-check-review", &[("key", &key)]),
@@ -602,6 +653,7 @@ impl Work {
                     finding.problem,
                     finding.key.as_deref().unwrap_or_default(),
                     finding.current.as_deref(),
+                    finding.line,
                 );
                 if let Some(help) = &finding.help {
                     text = self.words.missing_help(text, help);
@@ -708,7 +760,7 @@ fn excerpt(line: &str, at: usize, length: usize) -> String {
 /// The manuscript's own `.bib` and, for each key it cites that neither an
 /// open library nor that file holds, the one reference the key's words
 /// clearly name. A likely typo is fixed in the manuscript instead.
-fn additions(document: &Path, findings: &[Finding]) -> Option<(std::path::PathBuf, Vec<CitedAs>)> {
+fn additions(bibliography: Option<&Path>, findings: &[Finding]) -> Option<(std::path::PathBuf, Vec<CitedAs>)> {
     let wanted: Vec<(&str, &crate::MissingHelp)> = findings
         .iter()
         .filter(|finding| finding.problem == DocumentProblem::Missing)
@@ -720,7 +772,7 @@ fn additions(document: &Path, findings: &[Finding]) -> Option<(std::path::PathBu
     }
     // The person opened this document, so the file it names is theirs too,
     // wherever that is. The review shows its real place before any change.
-    let file = PathBuf::from(Chosen::file(crate::own_bibliography(document).first()?).ok()?);
+    let file = PathBuf::from(Chosen::file(bibliography?).ok()?);
     let text = std::fs::read_to_string(&file).ok()?;
     let bib = ibis_sources::bibtex_edit::BibFile::read(&text).ok()?;
     let mut additions: Vec<CitedAs> = Vec::new();
@@ -736,6 +788,19 @@ fn additions(document: &Path, findings: &[Finding]) -> Option<(std::path::PathBu
         }
     }
     (!additions.is_empty()).then_some((file, additions))
+}
+
+pub(super) fn export_summary(words: Words, mut summary: String, records: &CitationResult) -> String {
+    let count = records
+        .losses
+        .iter()
+        .filter(|loss| loss.field == ibis_core::contract::LossField::PublicationDate)
+        .count();
+    if count > 0 {
+        summary.push(' ');
+        summary.push_str(&words.counted("home-export-short-dates", &[("count", count)]));
+    }
+    summary
 }
 
 pub(super) fn report(message: String, findings: Vec<HomeFinding>, saved: Option<String>) -> HomeResult {
@@ -824,7 +889,14 @@ pub(super) fn export_text(format: HomeExportFormat, result: &CitationResult) -> 
 fn finding_kind(problem: DocumentProblem) -> HomeFindingKind {
     use DocumentProblem::*;
     match problem {
-        TooLong | Unclosed | WithoutKey | TwoKeys | Locator | CitesEverything => HomeFindingKind::Document,
+        TooLong
+        | Unclosed
+        | WithoutKey
+        | TwoKeys
+        | Locator
+        | CitesEverything
+        | BibliographyCaseDuplicate
+        | BibliographyNotClosed => HomeFindingKind::Document,
         QuoteNotFound | QuoteOnOtherPage | QuotePageUnknown | QuoteUnchecked | QuoteWithoutLocator => {
             HomeFindingKind::Quote
         }
@@ -843,7 +915,13 @@ impl Words {
         }
     }
 
-    pub(crate) fn finding(self, problem: DocumentProblem, key: &str, current: Option<&str>) -> String {
+    pub(crate) fn finding(
+        self,
+        problem: DocumentProblem,
+        key: &str,
+        current: Option<&str>,
+        line: Option<usize>,
+    ) -> String {
         use DocumentProblem::*;
         let id = match problem {
             Unclosed | WithoutKey | TwoKeys | Locator | InvalidScan => "home-check-marker",
@@ -855,9 +933,15 @@ impl Words {
             Renamed => "home-check-renamed",
             CitesEverything => "home-check-everything",
             QuoteWithoutLocator => "home-check-quote-page",
+            BibliographyCaseDuplicate => "home-check-bib-case-duplicate",
+            BibliographyNotClosed => "home-check-bib-not-closed",
             _ => "home-check-review",
         };
-        self.with(id, &[("key", key), ("current", current.unwrap_or_default())])
+        let line = line.map(|line| line.to_string()).unwrap_or_default();
+        self.with(
+            id,
+            &[("key", key), ("current", current.unwrap_or_default()), ("line", &line)],
+        )
     }
 
     /// A missing key's finding, with the likely typo and the work its words name.

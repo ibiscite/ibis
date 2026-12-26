@@ -13,9 +13,9 @@
 //! never from the file's page number.
 use super::*;
 use crate::request::{FindInRequest, OutlineRequest, ReadRequest};
+use ibis_core::search::PageWords;
 use ibis_sources::pdf::{PdfReader, Refusal};
 use ibis_sources::reading::{Body, DocumentText, SourceAttachment, TextState};
-use unicode_normalization::UnicodeNormalization;
 
 mod owner;
 mod preview;
@@ -473,11 +473,18 @@ impl Engine {
         let state = self.state()?;
         let owner = self.owner(&state, parent)?;
         let mut read = false;
+        let mut skipped = false;
         let mut pages = Vec::new();
         for listed in self.listed(&state, &owner, parent)? {
             cancel.check()?;
             let text = match self.text(&owner, parent, &listed, cancel) {
-                Err(failure) if failure.code == ErrorCode::ResourceLimit => continue,
+                Err(failure)
+                    if failure.code == ErrorCode::ResourceLimit
+                        || failure.reason == Some(ErrorReason::AttachmentOutsideLibrary) =>
+                {
+                    skipped = true;
+                    continue;
+                }
                 text => text?,
             };
             if let TextState::Text(text) = text {
@@ -485,10 +492,10 @@ impl Engine {
                 pages.extend(quote_pages(&text, quote, cancel)?);
             }
         }
-        Ok(match (read, pages.is_empty()) {
-            (false, _) => QuoteFound::Unread,
+        Ok(match (read && !skipped, pages.is_empty()) {
+            (false, true) => QuoteFound::Unread,
             (true, true) => QuoteFound::NotFound,
-            (true, false) => QuoteFound::Found(pages),
+            (_, false) => QuoteFound::Found(pages),
         })
     }
 
@@ -773,7 +780,7 @@ fn passage_key(state: &State, parent: &SnapshotObject) -> Option<String> {
 }
 
 fn passage_query(query: &str) -> Result<String, EngineError> {
-    let folded = fold(&quote::normalize(query)).0;
+    let folded = PageWords::query(query);
     if folded.trim().is_empty() || query.chars().count() > MAX_QUERY_CHARS {
         return Err(error(ErrorCode::BadInput));
     }
@@ -1068,20 +1075,6 @@ fn parse_id<'a>(state: &State, id: &'a str) -> Result<(SnapshotObject, &'a str),
     Ok((parent.clone(), slot))
 }
 
-/// Text an agent or a terminal may be shown: no hidden or control characters
-/// but line breaks and tabs.
-fn clean(text: &str) -> String {
-    text.replace("\r\n", "\n")
-        .chars()
-        .map(|character| match character {
-            '\r' => '\n',
-            '\u{c}' => ' ',
-            other => other,
-        })
-        .filter(|character| !ibis_core::model::is_hidden(*character))
-        .collect()
-}
-
 /// The largest char boundary of `text` at or before `at`.
 fn floor(text: &str, at: usize) -> usize {
     let mut at = at.min(text.len());
@@ -1108,7 +1101,7 @@ fn read_pages(text: &DocumentText, request: &ReadRequest) -> Result<(Vec<PageTex
             let page = PageText {
                 pdf_page: None,
                 cite_page: None,
-                text: clean(&whole[start..end]),
+                text: PageWords::lines(whole[start..end].chars()),
                 cut: false,
             };
             let next = (end < whole.len()).then_some(ReadNext {
@@ -1148,7 +1141,7 @@ fn read_pages(text: &DocumentText, request: &ReadRequest) -> Result<(Vec<PageTex
             read.push(PageText {
                 pdf_page: Some(number),
                 cite_page: text.cite_page(number),
-                text: clean(rest),
+                text: PageWords::lines(rest.chars()),
                 cut: false,
             });
             continue;
@@ -1159,7 +1152,7 @@ fn read_pages(text: &DocumentText, request: &ReadRequest) -> Result<(Vec<PageTex
             read.push(PageText {
                 pdf_page: Some(number),
                 cite_page: text.cite_page(number),
-                text: clean(&page[start..end]),
+                text: PageWords::lines(page[start..end].chars()),
                 cut: true,
             });
             next = Some(ReadNext {
@@ -1183,22 +1176,32 @@ fn read_pages(text: &DocumentText, request: &ReadRequest) -> Result<(Vec<PageTex
     Ok((read, next))
 }
 
-/// The first passages of `text` that hold `query`, already folded, and
-/// whether they are all there are.
-fn find_passages(text: &DocumentText, query: &str, cancel: &Cancellation) -> Result<(Vec<Passage>, bool), EngineError> {
-    let pages: Vec<(Option<u32>, &str)> = match &text.body {
+fn bodies(text: &DocumentText) -> Vec<(Option<u32>, &str)> {
+    match &text.body {
         Body::Pages(pages) => pages
             .iter()
             .enumerate()
             .map(|(index, page)| (u32::try_from(index + 1).ok(), page.as_str()))
             .collect(),
         Body::Whole(whole) => vec![(None, whole.as_str())],
-    };
+    }
+}
+
+/// The first passages of `text` that hold `query`, already folded, and
+/// whether they are all there are.
+fn find_passages(text: &DocumentText, query: &str, cancel: &Cancellation) -> Result<(Vec<Passage>, bool), EngineError> {
     let mut passages = Vec::new();
-    for (page, body) in pages {
+    for (page, body) in bodies(text) {
         cancel.check()?;
-        let body = quote::normalize(body);
-        for (start, end) in matches(&body, query) {
+        let words = PageWords::new(body);
+        let mut covered = 0;
+        for hit in words.matches(query) {
+            let (start, end) = (hit.bytes.start, hit.bytes.end);
+            if start < covered {
+                continue;
+            }
+            let (from, to) = passage_bounds(&words.text, start, end);
+            covered = to;
             if passages.len() == MAX_PASSAGES {
                 return Ok((passages, false));
             }
@@ -1206,8 +1209,8 @@ fn find_passages(text: &DocumentText, query: &str, cancel: &Cancellation) -> Res
                 pdf_page: page,
                 pdf_page_index: page.map(|page| page - 1),
                 cite_page: page.and_then(|page| text.cite_page(page)),
-                text: passage(&body, start, end),
-                quote: body[start..end].to_owned(),
+                text: passage(&words.text, from, to).replace("\n\n", " ").replace('\n', " "),
+                quote: hit.quote,
             });
         }
     }
@@ -1217,7 +1220,7 @@ fn find_passages(text: &DocumentText, query: &str, cancel: &Cancellation) -> Res
 /// Where a quotation is in a reference's attachments.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum QuoteFound {
-    /// No attachment's text could be read.
+    /// At least one necessary attachment could not be checked.
     Unread,
     NotFound,
     /// Each place it starts: its printed page, or `None` where the file's
@@ -1225,176 +1228,48 @@ pub(super) enum QuoteFound {
     Found(Vec<Option<String>>),
 }
 
-/// The printed pages a quotation starts on in `text`. The words match as
-/// `find` matches them, and also across typographic quotes, apostrophes,
-/// dashes and a word hyphenated at a line break; an ellipsis (`…`, `...`,
-/// `[…]`) stands for words left out, so the parts around it must follow in
-/// order.
+/// Printed pages where a quote starts. An ellipsis can omit words even across pages.
 fn quote_pages(text: &DocumentText, quote: &str, cancel: &Cancellation) -> Result<Vec<Option<String>>, EngineError> {
-    let parts: Vec<String> = typographic(quote)
-        .replace("[...]", "\u{1}")
-        .replace("...", "\u{1}")
-        .split('\u{1}')
-        .map(|part| fold(part.trim().trim_start_matches(['[', '(']).trim_end_matches([']', ')'])).0)
-        .map(|part| part.trim().to_owned())
+    let query = PageWords::query(quote).replace("[...]", "...");
+    let parts: Vec<_> = query
+        .split("...")
+        .map(|part| part.trim().trim_start_matches(['[', '(']).trim_end_matches([']', ')']))
+        .map(str::trim)
         .filter(|part| part.chars().any(char::is_alphanumeric))
         .collect();
     let Some((first, rest)) = parts.split_first() else {
         return Ok(Vec::new());
     };
-    let pages: Vec<(Option<u32>, &str)> = match &text.body {
-        Body::Pages(pages) => pages
-            .iter()
-            .enumerate()
-            .map(|(index, page)| (u32::try_from(index + 1).ok(), page.as_str()))
-            .collect(),
-        Body::Whole(whole) => vec![(None, whole.as_str())],
-    };
-    let mut found = Vec::new();
-    for joined in [false, true] {
+    let mut whole = String::new();
+    let mut starts = Vec::new();
+    let mut at = 0;
+    for (page, body) in bodies(text) {
         cancel.check()?;
-        // Each page normalized, then the pages as one text, so a quotation
-        // may run across a page break.
-        let mut whole = String::new();
-        let mut starts = Vec::new();
-        for (page, body) in &pages {
-            starts.push((whole.len(), *page));
-            let body = typographic(body);
-            whole.push_str(&if joined { dehyphenated(&body) } else { body });
-            whole.push('\n');
-        }
-        let (folded, origins) = fold(&whole);
-        for (at, _) in folded.match_indices(first.as_str()) {
-            let mut after = at + first.len();
-            let follows = rest.iter().all(|part| {
-                folded[after..]
-                    .find(part.as_str())
-                    .inspect(|found| after += found + part.len())
-                    .is_some()
-            });
-            if !follows {
-                continue;
-            }
-            let origin = origins[at] as usize;
-            let page = starts
-                .iter()
-                .rev()
-                .find(|(start, _)| *start <= origin)
-                .and_then(|(_, page)| *page);
-            let label = page.and_then(|page| text.cite_page(page));
+        starts.push((at, page));
+        whole.push_str(body);
+        whole.push('\n');
+        at += body.chars().count() + 1;
+    }
+    let words = PageWords::new(&whole);
+    let mut found = Vec::new();
+    for hit in words.matches(first) {
+        cancel.check()?;
+        let mut after = hit.chars.end;
+        if rest.iter().all(|part| {
+            words
+                .matches_from(part, after)
+                .next()
+                .inspect(|m| after = m.chars.end)
+                .is_some()
+        }) {
+            let index = starts.partition_point(|&(start, _)| start <= hit.chars.start) - 1;
+            let label = starts[index].1.and_then(|page| text.cite_page(page));
             if !found.contains(&label) {
                 found.push(label);
             }
         }
     }
     Ok(found)
-}
-
-/// Typographic quotes, apostrophes and dashes as their plain forms, and an
-/// ellipsis as three dots.
-fn typographic(text: &str) -> String {
-    text.chars()
-        .flat_map(|c| match c {
-            '\u{2018}' | '\u{2019}' | '\u{201b}' | '\u{2032}' | '\u{02bc}' => vec!['\''],
-            '\u{201c}' | '\u{201d}' | '\u{201e}' | '\u{201f}' | '\u{2033}' | '\u{ab}' | '\u{bb}' => vec!['"'],
-            '\u{2010}'..='\u{2015}' | '\u{2212}' => vec!['-'],
-            '\u{2026}' => vec!['.', '.', '.'],
-            c => vec![c],
-        })
-        .collect()
-}
-
-/// A word hyphenated at a line break, as one word.
-fn dehyphenated(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut lines = text.split('\n').peekable();
-    let mut joined = false;
-    while let Some(line) = lines.next() {
-        out.push_str(if joined {
-            line.trim_start_matches([' ', '\t'])
-        } else {
-            line
-        });
-        let Some(next) = lines.peek() else { break };
-        let stem = out
-            .trim_end_matches([' ', '\t', '\r'])
-            .strip_suffix(['-', '\u{2010}', '\u{ad}']);
-        joined = stem.is_some_and(|stem| stem.chars().next_back().is_some_and(char::is_alphabetic))
-            && next
-                .trim_start_matches([' ', '\t'])
-                .chars()
-                .next()
-                .is_some_and(char::is_lowercase);
-        if let Some(stem) = stem.filter(|_| joined) {
-            out.truncate(stem.len());
-        } else {
-            out.push('\n');
-        }
-    }
-    out
-}
-
-/// Compatibility-normalized lowercase text with each run of white space one
-/// space, and for each byte of that the byte of `text` it came from.
-fn fold(text: &str) -> (String, Vec<u32>) {
-    let mut folded = String::with_capacity(text.len());
-    let mut origins = Vec::with_capacity(text.len());
-    let mut space = false;
-    for (at, character) in text.char_indices() {
-        let at = u32::try_from(at).unwrap_or(u32::MAX);
-        if character.is_whitespace() || ibis_core::model::is_hidden(character) {
-            if !space && character.is_whitespace() {
-                folded.push(' ');
-                origins.push(at);
-                space = true;
-            }
-            continue;
-        }
-        space = false;
-        for lower in std::iter::once(character).nfkc().flat_map(char::to_lowercase) {
-            let before = folded.len();
-            folded.push(lower);
-            origins.extend(std::iter::repeat_n(at, folded.len() - before));
-        }
-    }
-    (folded, origins)
-}
-
-/// Where `query`, already folded, appears in `text`, without overlapping
-/// passages: byte ranges of `text`.
-fn matches(text: &str, query: &str) -> Vec<(usize, usize)> {
-    let (folded, origins) = fold(text);
-    let mut found: Vec<(usize, usize)> = Vec::new();
-    let mut covered = 0;
-    for (start, end) in matched_ranges(text, query, &folded, &origins) {
-        if start < covered {
-            continue;
-        }
-        covered = passage_bounds(text, start, end).1;
-        found.push((start, end));
-        if found.len() > MAX_PASSAGES {
-            break;
-        }
-    }
-    found
-}
-
-/// Source ranges of matches, keeping complete characters across case folding.
-fn matched_ranges<'a>(
-    text: &'a str,
-    query: &'a str,
-    folded: &'a str,
-    origins: &'a [u32],
-) -> impl Iterator<Item = (usize, usize)> + 'a {
-    folded.match_indices(query).filter_map(move |(at, _)| {
-        let last = at + query.len() - 1;
-        if (at > 0 && origins[at - 1] == origins[at]) || origins.get(last + 1) == origins.get(last) {
-            return None;
-        }
-        let start = origins[at] as usize;
-        let last = origins[last] as usize;
-        Some((start, last + text[last..].chars().next()?.len_utf8()))
-    })
 }
 
 /// About [`PASSAGE_CHARS`] characters of `text` around `start..end`.
@@ -1414,8 +1289,7 @@ fn passage_bounds(text: &str, start: usize, end: usize) -> (usize, usize) {
     (from, to.max(end))
 }
 
-fn passage(text: &str, start: usize, end: usize) -> String {
-    let (from, to) = passage_bounds(text, start, end);
+fn passage(text: &str, from: usize, to: usize) -> String {
     let words = text[from..to].trim();
     format!(
         "{}{words}{}",
