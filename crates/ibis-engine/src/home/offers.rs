@@ -62,12 +62,14 @@ pub(crate) enum Target {
 /// Write `to` for `from` on `line` of the manuscript `original` names.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Rename {
+    pub problem: crate::DocumentProblem,
     pub path: String,
     pub line: usize,
     pub from: String,
     pub to: String,
     pub shown: HomeLineChange,
     pub original: Fingerprint,
+    pub work: Fingerprint,
 }
 
 impl Target {
@@ -237,8 +239,17 @@ impl Change {
             (BibResult::Undone { pdfs }, None) => HomeChangeResult::Undone {
                 message: words.pdfs_stay(&pdfs),
             },
-            (BibResult::Refused { refusal, line, .. }, _) => HomeChangeResult::Refused {
-                message: words.refused(refusal, line),
+            (
+                BibResult::Refused {
+                    refusal,
+                    line,
+                    files,
+                    pdfs,
+                    ..
+                },
+                _,
+            ) => HomeChangeResult::Refused {
+                message: words.refused(refusal, line, &files, &pdfs),
             },
             _ => HomeChangeResult::Refused {
                 message: words.get("picker-native-request-failed"),

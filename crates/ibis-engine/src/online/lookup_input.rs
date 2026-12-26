@@ -153,7 +153,7 @@ pub(crate) fn sent_identifier(id: &Identifier) -> String {
 }
 
 fn consent(query: &str, to: &[To]) -> String {
-    serde_json::to_string(&(query, to)).expect("strings serialize")
+    json!([query, to]).to_string()
 }
 
 pub(super) fn leaves(text: &str) -> Option<(String, Vec<To>)> {
@@ -598,13 +598,21 @@ pub(crate) fn local_pdf_reference(
         _ => None,
     };
     let (item, attached) = match told {
-        Some(Ok(row)) => (Some(row.object.id().clone()), true),
+        // Ibis was told whose it is. That puts no file in the reference.
+        Some(Ok(row)) => {
+            let item = row.object.id().clone();
+            let owners = engine.pdf_owners(&path, bytes, None, cancel)?;
+            let attached = owners.hold(&item);
+            (Some(item), attached)
+        }
         Some(Err(_)) => (None, false),
         None => {
             let owners = engine.pdf_owners(&path, bytes, Some(&said), cancel)?;
             // Adding refuses a likely one by the same rule, so it is offered as the one to cite.
             let likely = || (owners.all.len() == 1).then(|| &owners.all[0].item);
-            (owners.certain().or_else(likely).cloned(), owners.certain().is_some())
+            let item = owners.certain().or_else(likely).cloned();
+            let attached = item.as_ref().is_some_and(|item| owners.hold(item));
+            (item, attached)
         }
     };
     let snapshot = engine.snapshot()?;

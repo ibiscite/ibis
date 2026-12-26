@@ -1190,3 +1190,36 @@ fn a_field_choice_is_never_reused_as_a_key() {
     assert_eq!(pair.read("draft.md"), "[@x:note]");
     assert_eq!(pair.read("ours.bib"), ours);
 }
+
+#[test]
+fn a_key_is_written_as_each_manuscript_needs_it_and_undo_restores_every_byte() {
+    let ours = "@book{o'brien,title={Mist},doi={10.5555/mist}}\n@book{fen,title={Clouds}}";
+    let pair = Pair::new(ours, "@book{fen,title={Mist},doi={10.5555/mist}}");
+    let drafts = [
+        (
+            "draft.md",
+            "\u{feff}Café [@fen, p. 2; @oak].\r\n\r\n[@fen]\r\n",
+            "\u{feff}Café [@{o'brien}, p. 2; @oak].\r\n\r\n[@{o'brien}]\r\n",
+        ),
+        (
+            "paper.typ",
+            "@fen[p. 2] #cite(<fen>) @oak\n",
+            "#cite(label(\"o'brien\"), supplement: [p. 2]) #cite(label(\"o'brien\")) @oak\n",
+        ),
+    ];
+    for (name, before, after) in drafts {
+        pair.write(name, before);
+        let result = pair.json(&["--document", name, "--change-text", "--yes"]);
+        assert_eq!(result["review"]["text"]["count"], 2, "{name}");
+        assert_eq!(pair.read(name), after);
+        let token = result["undos"][0]["token"].as_str().unwrap();
+        assert!(pair.run(&["undo", name, token]).status.success(), "{name}");
+        assert_eq!(pair.read(name), before);
+    }
+    // A supplement with code cannot move into another call.
+    let paper = "@fen[#here()]\n";
+    pair.write("paper.typ", paper);
+    let refusal = pair.refused(&["--document", "paper.typ", "--change-text"]);
+    assert!(refusal["message"].as_str().unwrap().contains("paper.typ:1"));
+    assert_eq!(pair.read("paper.typ"), paper);
+}
