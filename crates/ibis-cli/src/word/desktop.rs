@@ -287,23 +287,11 @@ mod mac {
         /// beside the new ones, and a citation that moved beside itself. So
         /// what Ibis rewrites is not tracked, as in Zotero. Tracking goes on
         /// again even after a script that Word stopped.
-        fn untracked<T>(&mut self, work: impl FnOnce(&mut Self) -> Result<T, Problem>) -> Result<T, Problem> {
-            let tracked = self.track(None)?;
-            // Word can still carry out a request that Ibis stopped waiting for.
-            let off = if tracked {
-                self.track(Some(false)).map(drop)
-            } else {
-                Ok(())
-            };
-            let went_off = tracked && matches!(off, Ok(()) | Err(Problem::ChangeUnconfirmed));
-            let done = off.and_then(|()| work(self));
-            if (tracked || done.is_err()) && self.track(Some(tracked)).is_err() && went_off {
-                return Err(Problem::TrackingOff);
-            }
-            done
+        fn untracked<T>(&self, work: impl FnOnce(&Self) -> Result<T, Problem>) -> Result<T, Problem> {
+            with_tracking(self.track(None)?, |on| self.track(Some(on)).map(drop), || work(self))
         }
 
-        /// Runs a script that starts from [`EDITABLE`] on this document.
+        /// Pass the bound name and both paths to the script.
         fn on_document(
             &self,
             time: Duration,
@@ -319,11 +307,29 @@ mod mac {
         }
     }
 
+    fn with_tracking<T>(
+        tracked: bool,
+        mut set: impl FnMut(bool) -> Result<(), Problem>,
+        work: impl FnOnce() -> Result<T, Problem>,
+    ) -> Result<T, Problem> {
+        let off = if tracked { set(false) } else { Ok(()) };
+        let done = off.and_then(|()| work());
+        // Even a failed readback can follow a successful write.
+        if tracked {
+            set(true).map_err(|_| Problem::TrackingOff)?;
+        } else if done.is_err() {
+            // A move can temporarily track a citation that was a tracked insertion.
+            let _ = set(false);
+        }
+        done
+    }
+
     /// How long a script may take that changes so many citations and pieces.
     fn time_for(changes: usize) -> Duration {
         SCRIPT_TIMEOUT.saturating_add(EACH_TIME.saturating_mul(u32::try_from(changes).unwrap_or(u32::MAX)))
     }
 
+    #[cfg(test)]
     fn osascript(source: &str, args: &[&str], kind: ScriptKind) -> Result<String, Problem> {
         osascript_within(SCRIPT_TIMEOUT, source, args, kind)
     }
@@ -425,11 +431,29 @@ on shownText(v)
 end shownText"#;
 
     const BOUND_DOCUMENT: &str = r#"
-on checkBoundDocument(d, expectedPath)
-  if expectedPath is "" then return
-  tell application "Microsoft Word" to set observedPath to full name of d
+on requireSame(actual, wanted, failureNumber)
   considering case, diacriticals, hyphens, punctuation and white space
-    if observedPath is expectedPath then return
+    if actual is not wanted then error number failureNumber
+  end considering
+end requireSame
+
+property boundFile : missing value
+on checkFront(d)
+  tell application "Microsoft Word"
+    my requireSame(full name of d as text, my boundFile, -2700)
+    my requireSame(full name of active document as text, my boundFile, -2700)
+  end tell
+end checkFront
+
+on checkBoundDocument(d, docName, expectedPath, expectedFile)
+  set my boundFile to expectedFile
+  tell application "Microsoft Word"
+    my requireSame(name of d, docName, -128)
+    set observedPath to full name of d as text
+  end tell
+  my requireSame(observedPath, expectedFile, -128)
+  considering case, diacriticals, hyphens, punctuation and white space
+    if expectedPath is "" or observedPath is expectedPath then return
     set expectedAlias to ((POSIX file expectedPath) as alias) as text
     if observedPath is not expectedAlias then error number -600
   end considering
@@ -487,34 +511,47 @@ on writePreferences(d, pieces)
   end tell
 end writePreferences"#;
 
-    // Word undoes result and code separately. AutoTextList starts empty,
-    // so backing out the citation never reveals a generated date.
+    // A single Undo removes the field, with no generated date in between.
     const INSERT_FIELD: &str = r#"
-on insertField(d, code, inNote)
+on insertField(d, code, p, inNote)
+  repeat while code starts with " "
+    set code to text 2 thru -1 of code
+  end repeat
+  repeat while code ends with " "
+    set code to text 1 thru -2 of code
+  end repeat
   tell application "Microsoft Word"
-    if inNote is "1" then
-      set newNote to make new footnote at d
-      set content of text object of newNote to ""
-      make new field at text object of newNote with properties {field type:field auto text list}
+    set pointRange to create range d start p end p
+    if inNote then
+      my checkFront(d)
+      set newNote to make new footnote at pointRange
       set j to entry_index of newNote
-      set content of field code of field 1 of text object of footnote j of d to code
-      return "n" & j & ".1"
+      set holder to text object of footnote j of d
+      if (start of content of note reference of footnote j of d) is not p or (count of fields of holder) is not 0 then error number -2700
+      if my shownText(content of holder) is not "" then error number -2700
+      set pointRange to collapse range holder direction collapse start
     end if
-    set p to selection start of selection
-    make new field at text object of selection with properties {field type:field auto text list}
-    set lo to p - 1
-    if lo < 0 then set lo to 0
-    set fieldZone to create range d start lo end (p + 2)
-    repeat with k from 1 to (count of fields of fieldZone)
-      if (start of content of field code of field k of fieldZone) is (p + 1) then
-        set i to entry_index of (field k of fieldZone)
-        if (start of content of field code of field i of d) is not (p + 1) then error number -1728
-        set content of field code of field i of d to code
-        return "b" & i
-      end if
-    end repeat
-    error number -1728
+    set here to start of content of pointRange
+    if here is not (end of content of pointRange) then error number -2700
+    create new field text range pointRange field type field empty field text code without preserve formatting
+    if inNote then
+      set holder to text object of footnote j of d
+      if (start of content of note reference of footnote j of d) is not p or (count of fields of holder) is not 1 then error number -2700
+      set made to field 1 of holder
+      set placed to "n" & j & ".1"
+    else
+      set fieldZone to create range d start p end (end of content of text object of d)
+      if (start of content of field code of field 1 of fieldZone) is not (p + 1) then error number -2700
+      set i to entry_index of field 1 of fieldZone
+      set made to field i of d
+      set placed to "b" & i
+    end if
+    if (start of content of field code of made) is not (here + 1) or field type of made is not field addin then error number -2700
+    set madeCode to content of field code of made
+    if my shownText(content of result range of made) is not "" then error number -2700
   end tell
+  my requireSame(madeCode, " " & code & "  ", -2700)
+  return placed
 end insertField"#;
 
     /// The document a change was planned for, still in front and editable.
@@ -523,9 +560,9 @@ on editableDocument(argv)
   set {docName, expectedPath, expectedFile} to items 1 thru 3 of argv
   tell application "Microsoft Word"
     if (count of documents) is 0 then error number -600
-    set d to active document
-    if name of d is not docName or (full name of d as text) is not expectedFile then error number -128
-    my checkBoundDocument(d, expectedPath)
+    set d to document docName
+    my checkBoundDocument(d, docName, expectedPath, expectedFile)
+    my checkFront(d)
     if read only of d or protection type of d is not no document protection then error number 9002
     return d
   end tell
@@ -611,23 +648,27 @@ on run argv
   return ""
 end run
 
+on trackInsertion(d, shouldTrack)
+  my checkFront(d)
+  tell application "Microsoft Word" to set track revisions of d to shouldTrack
+end trackInsertion
+
 on moveToNote(d, n, gapText, said)
   tell application "Microsoft Word"
     set code to content of field code of field n of d
-    my checkUnchanged(code, said)
+    my requireSame(code, said, -128)
     set shown to my shownText(content of result range of field n of d)
     set p to (start of content of field code of field n of d) - 1
     set q to (end of content of result range of field n of d) + 1
-    select (create range d start q end q)
     -- One that is a tracked insertion stays one: with a new mark untracked,
     -- rejecting the insertion would leave an empty note behind.
     set inserted to my trackedAs(create range d start p end q, p, q, false)
-    if inserted then set track revisions of d to true
-    set placed to my insertField(d, code, "1")
+    if inserted then my trackInsertion(d, true)
+    set placed to my insertField(d, code, q, true)
     set AppleScript's text item delimiters to "."
     set j to (text 2 thru -1 of (text item 1 of placed)) as integer
     my showAs(result range of field 1 of text object of footnote j of d, result range of field n of d, shown)
-    if inserted then set track revisions of d to false
+    if inserted then my trackInsertion(d, false)
     -- Where it is now: words typed before it meanwhile have moved it.
     set p to (start of content of field code of field n of d) - 1
     delete field n of d
@@ -650,19 +691,13 @@ on showAs(target, source, shown)
   end tell
 end showAs
 
-on checkUnchanged(nowText, said)
-  considering case, diacriticals, hyphens, punctuation and white space
-    if nowText is not said then error number -128
-  end considering
-end checkUnchanged
-
 on moveToText(d, kind, j, said, citations)
   tell application "Microsoft Word"
     set holder to my noteOf(d, kind, j)
-    my checkUnchanged(my noteState(holder), said)
+    my requireSame(my noteState(holder), said, -128)
     set begun to start of content of note reference of holder
     set inserted to my trackedAs(note reference of holder, begun, begun + 1, false)
-    if inserted then set track revisions of d to true
+    if inserted then my trackInsertion(d, true)
     repeat with i from 1 to (count of citations) by 2
       set gapText to item i of citations
       set n to (item (i + 1) of citations) as integer
@@ -670,19 +705,21 @@ on moveToText(d, kind, j, said, citations)
       set shown to my shownText(content of result range of field n of text object of holder)
       -- The mark moves on with each citation put in front of it.
       set p to start of content of note reference of holder
-      select (create range d start p end p)
-      if gapText is not "" then type text selection text gapText
-      set placed to my insertField(d, code, "0")
+      if gapText is not "" then
+        insert text gapText at (create range d start p end p)
+        set p to start of content of note reference of holder
+      end if
+      set placed to my insertField(d, code, p, false)
       my showAs(result range of field ((text 2 thru -1 of placed) as integer) of d, result range of field n of text object of my noteOf(d, kind, j), shown)
       set holder to my noteOf(d, kind, j)
     end repeat
-    if inserted then set track revisions of d to false
+    if inserted then my trackInsertion(d, false)
     set p to start of content of note reference of holder
     -- Text put beside a mark can take on its raised look.
     set superscript of font object of (create range d start begun end p) to false
     -- Words added to the note meanwhile stay, and the person hears of it.
     try
-      my checkUnchanged(my noteState(holder), said)
+      my requireSame(my noteState(holder), said, -128)
     on error
       error number -2700
     end try
@@ -694,16 +731,17 @@ end moveToText"#;
     // its place, or that someone wrote in meanwhile, stays.
     const REMOVE: &str = r#"
 on run argv
-  set {docName, which, code, expectedPath, gapText} to argv
+  set {docName, expectedPath, expectedFile, which, code, gapText} to argv
   tell application "Microsoft Word"
     set d to document docName
-    my checkBoundDocument(d, expectedPath)
+    my checkBoundDocument(d, docName, expectedPath, expectedFile)
     if which starts with "b" then
       set i to (text 2 thru -1 of which) as integer
       if i > (count of fields of d) then return ""
       set shown to content of result range of field i of d
       if shown is missing value then set shown to ""
-      if content of field code of field i of d is code and shown is "" then
+      my requireSame(content of field code of field i of d, code, -128)
+      if shown is "" then
         set p to (start of content of field code of field i of d) - 1
         delete field i of d
         if gapText is not "" and p is not less than (length of gapText) then
@@ -718,7 +756,7 @@ on run argv
       if j > (count of footnotes of d) then return ""
       set holder to text object of footnote j of d
       if (count of fields of holder) is not 1 then return ""
-      if content of field code of field 1 of holder is not code then return ""
+      my requireSame(content of field code of field 1 of holder, code, -128)
       set noteText to content of holder
       set shown to content of result range of field 1 of holder
       if noteText is missing value then set noteText to ""
@@ -815,9 +853,8 @@ on checkField{index}(d, expect, oldText)
       error number -128
     end try
   end tell
-  considering case, diacriticals, hyphens and punctuation
-    if nowCode is not expect or nowText is not oldText then error number -128
-  end considering
+  my requireSame(nowCode, expect, -128)
+  my requireSame(nowText, oldText, -128)
 end checkField{index}
 
 on writeField{index}(d, args)
@@ -827,7 +864,7 @@ on writeField{index}(d, args)
       set content of field code of {field} to code
       return
     end if
-    if codeOnly is "2" or expect ends with " {{}}" or expect ends with " {{}} " then
+    if codeOnly is "2" or expect ends with " {{}}" or expect ends with " {{}} " or expect ends with " {{}}  " then
       -- A new citation is never seen without its reference.
       set content of field code of {field} to code
       set content of result range of {field} to txt
@@ -858,15 +895,16 @@ on writeField{index}(d, args)
         set {{a, b, flags}} to text items of (contents of s)
         -- Word keeps no reference to a part of a field's result, but the
         -- selection can cover one in any story, footnotes included.
+        my checkFront(d)
         select (result range of {field})
-        set selection start of selection to base + a
-        set selection end of selection to base + b
-        if flags contains "i" then set italic of font object of selection to true
-        if flags contains "b" then set bold of font object of selection to true
-        if flags contains "c" then set small caps of font object of selection to true
-        if flags contains "u" then set underline of font object of selection to underline single
-        if flags contains "p" then set superscript of font object of selection to true
-        if flags contains "s" then set subscript of font object of selection to true
+        set selection start of selection of active window of d to base + a
+        set selection end of selection of active window of d to base + b
+        if flags contains "i" then set italic of font object of selection of active window of d to true
+        if flags contains "b" then set bold of font object of selection of active window of d to true
+        if flags contains "c" then set small caps of font object of selection of active window of d to true
+        if flags contains "u" then set underline of font object of selection of active window of d to underline single
+        if flags contains "p" then set superscript of font object of selection of active window of d to true
+        if flags contains "s" then set subscript of font object of selection of active window of d to true
       end if
     end repeat
     if spans is not "" then{caret}
@@ -907,6 +945,11 @@ end writeField{index}"#
             self.place(bibliography)
         }
 
+        fn placeholder_code(&self, code: &str) -> String {
+            // Create New Field adds one more trailing space than Word's code setter.
+            format!("{code} ")
+        }
+
         fn placeholder(&mut self, insert: WordInsertion) -> Result<String, Problem> {
             self.check_foreground()?;
             let (start, end, at) = self.selection.take().ok_or(Problem::Changed)?;
@@ -920,11 +963,11 @@ end writeField{index}"#
         }
 
         fn remove(&mut self, id: &str, code: &str) -> Result<(), Problem> {
-            let name = self.name.clone().ok_or(Problem::NoDocument)?;
             self.untracked(|word| {
-                osascript(
+                word.on_document(
+                    SCRIPT_TIMEOUT,
                     &format!("{BOUND_DOCUMENT}{REMOVE}"),
-                    &[&name, id, code, &word.expected_path, &word.space],
+                    &[id.into(), code.into(), word.space.clone()],
                     ScriptKind::Change,
                 )
                 .map(drop)
@@ -997,9 +1040,9 @@ on run argv
   set argv to text items of body
   set {docName, expectedPath, expectedFile, prefCount} to items 1 thru 4 of argv
   tell application "Microsoft Word"
-    set d to active document
-    if name of d is not docName or (full name of d as text) is not expectedFile then error number -128
-    my checkBoundDocument(d, expectedPath)
+    set d to document docName
+    my checkBoundDocument(d, docName, expectedPath, expectedFile)
+    my checkFront(d)
   end tell
   my applyFields(d, argv)
   -- Last, because Undo does not bring the preferences back.
@@ -1068,18 +1111,61 @@ end run"#,
         }
     }
 
+    #[test]
+    fn a_failed_tracking_readback_still_needs_confirmed_restoration() {
+        for restored in [true, false] {
+            let mut calls = Vec::new();
+            let failed = Problem::Word(Some(-1728));
+            let result = with_tracking(
+                true,
+                |on| {
+                    calls.push(on);
+                    if on && restored { Ok(()) } else { Err(failed.clone()) }
+                },
+                || Ok(()),
+            );
+            assert_eq!(calls, [false, true]);
+            assert_eq!(result, Err(if restored { failed } else { Problem::TrackingOff }));
+        }
+    }
+
     #[cfg(test)]
     #[test]
     fn undo_leaves_an_empty_field_in_body_and_notes() {
-        assert_eq!(INSERT_FIELD.matches("field type:field auto text list").count(), 2);
-        assert_eq!(Word::front(None, None).unwrap().shown(), Some(""));
+        assert!(INSERT_FIELD.contains("field type field empty field text code without preserve formatting"));
+        assert!(!INSERT_FIELD.contains("set content of field code"));
+        let word = Word::front(None, None).unwrap();
+        assert_eq!(word.shown(), Some(""));
+        assert_eq!(
+            word.placeholder_code(super::super::document::PLACEHOLDER),
+            " ADDIN ZOTERO_ITEM CSL_CITATION {}  "
+        );
         assert_eq!(REMOVE.matches("shown is \"\"").count(), 2);
+    }
+
+    #[test]
+    fn apple_script_checks_the_bound_name_strictly() {
+        let (check, _) = BOUND_DOCUMENT.split_once("property boundFile").unwrap();
+        let script = format!(
+            "{check}\non run argv\n  my requireSame(item 1 of argv, item 2 of argv, -128)\n  return \"\"\nend run"
+        );
+        for (expected, actual) in [("Disk:Papers:Draft.docx", "Disk:papers:Draft.docx"), ("a b", "ab")] {
+            assert_eq!(
+                osascript(&script, &[expected, actual], ScriptKind::Read),
+                Err(Problem::Changed)
+            );
+        }
     }
 
     #[cfg(test)]
     #[test]
     fn insertion_only_claims_the_field_at_the_caret() {
-        assert!(INSERT_FIELD.contains("start of content of field code of field k of fieldZone) is (p + 1)"));
+        assert!(INSERT_FIELD.contains("start of content of field code of field 1 of fieldZone) is not (p + 1)"));
+        assert!(INSERT_FIELD.contains("start of content of field code of made) is not (here + 1)"));
+        assert!(!CONVERT.contains("selection"));
+        let handler = edit_handler(0, "n1.1").unwrap();
+        assert!(!handler.contains("of selection to"));
+        assert!(handler.contains("font object of selection of active window of d"));
     }
 
     #[cfg(test)]

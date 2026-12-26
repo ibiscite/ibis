@@ -1234,6 +1234,20 @@ fn insertion_time() {
 }
 
 #[test]
+fn a_move_cannot_authorize_writing_a_newly_held_field() {
+    let mut paper = cited(&engine());
+    let before = paper.read().unwrap();
+    paper.noted[0] = true;
+    let mut moved = paper.read().unwrap();
+    assert!(before.follow(&moved, FieldsAnswer::default()).is_ok());
+    moved.fields[0].held = true;
+    assert!(matches!(
+        before.follow(&moved, FieldsAnswer::default()),
+        Err(Problem::Changed)
+    ));
+}
+
+#[test]
 fn only_field_numbers_and_the_new_placeholder_can_change() {
     let mut projected = Snapshot::new("paper".into(), vec![], vec![]);
     for id in ["b1", "pending"] {

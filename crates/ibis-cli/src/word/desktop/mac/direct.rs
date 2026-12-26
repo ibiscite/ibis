@@ -67,11 +67,14 @@ impl Bound {
         prop(b"sele", &prop(b"1004", &self.doc()?)?)
     }
     fn check_path(&self, s: &Sender, d: &Desc) -> Result<()> {
-        if !self.path.is_empty() {
-            let path = s.shown(b"1501", d)?;
-            if path != self.path && hfs(&self.path).as_ref() != Some(&path) {
-                return Err(Problem::NoDocument);
-            }
+        self.check_file(&s.shown(b"1501", d)?)
+    }
+    fn check_file(&self, path: &str) -> Result<()> {
+        if path != self.file {
+            return Err(Problem::Switched);
+        }
+        if !self.path.is_empty() && path != self.path && hfs(&self.path).as_deref() != Some(path) {
+            return Err(Problem::NoDocument);
         }
         Ok(())
     }
@@ -391,6 +394,9 @@ impl Word {
                     s.set(b"1410", &d, &boolean(value))?;
                 }
                 let now = s.flag(b"1410", &d)?;
+                if on.is_some() {
+                    b.check_path(s, &d)?;
+                }
                 if on.is_some_and(|value| value != now) {
                     return Err(Problem::ChangeUnconfirmed);
                 }
@@ -525,119 +531,140 @@ impl Word {
     }
 }
 
-const AUTO_TEXT_LIST: u32 = 0x02470059;
 fn at_caret(p: i32, local: i32, global: i32) -> bool {
     local == global && p.checked_add(1) == Some(local)
 }
+
+fn advance(p: i32, text: &str) -> Result<i32> {
+    let units = i32::try_from(text.encode_utf16().count()).map_err(|_| Problem::Changed)?;
+    p.checked_add(units).ok_or(Problem::Changed)
+}
+
 impl Sender {
-    fn make_field(&self, at: &Desc) -> Result<()> {
-        // Undo clears the code and result separately. AutoTextList starts empty.
-        let properties = record(b"wFtP", &choice(AUTO_TEXT_LIST));
+    fn make_field(&self, at: &Desc, code: &str) -> Result<()> {
+        // One Undo removes the whole field. Never set the code by an index Undo can redirect.
         self.event(
-            b"core",
-            b"crel",
-            &[(b"kocl", &class(FIELD)), (b"insh", at), (b"prdt", &properties)],
+            b"sWRD",
+            b"2492",
+            &[
+                (b"w122", at),
+                (b"wFtP", &choice(0x0246ffff)),
+                (b"2477", &string(code.trim())),
+                (b"wPrF", &boolean(false)),
+            ],
         )
         .map(drop)
     }
+
+    fn verify_field(&self, field: &Desc, p: i32, local: i32, code: &str) -> Result<i32> {
+        let c = prop(b"2469", field)?;
+        let result = prop(b"2475", field)?;
+        if !at_caret(p, local, self.position(START, &c)?)
+            || self.value(b"wFtP", field)?.enumCodeValue() != 0x02470051
+            || self.shown(CONTENT, &c)? != code
+            || !self.shown(CONTENT, &result)?.is_empty()
+        {
+            return Err(Problem::ChangeUnconfirmed);
+        }
+        Ok(self.position(END, &result)? + 1)
+    }
+
     fn select_point(&self, d: &Desc, p: i32) -> Result<()> {
         self.event(b"misc", b"slct", &[(b"----", &self.range(d, p, p)?)])
             .map(drop)
     }
-    fn type_text(&self, sel: &Desc, text: &str) -> Result<()> {
-        self.event(b"sWRD", b"3023", &[(b"----", sel), (b"5418", &string(text))])
-            .map(drop)
-    }
-    /// What Ibis just made is still empty. After an Undo the same place can
-    /// hold a note or a field that was there before.
-    fn blank(&self, made: &Desc) -> Result<()> {
-        if self
-            .shown(CONTENT, made)?
-            .trim_matches(|c: char| c.is_whitespace() || c.is_control())
-            .is_empty()
-        {
-            Ok(())
-        } else {
-            Err(Problem::ChangeUnconfirmed)
+
+    fn insert_text(&self, d: &Desc, p: i32, text: &str) -> Result<i32> {
+        let end = advance(p, text)?;
+        if !text.is_empty() {
+            self.event(
+                b"sWRD",
+                b"wITR",
+                &[(b"5418", &string(text)), (b"insh", &self.range(d, p, p)?)],
+            )?;
         }
+        Ok(end)
     }
+
+    fn insert_paragraph(&self, d: &Desc, p: i32) -> Result<i32> {
+        self.event(b"sWRD", b"wIPg", &[(b"insh", &self.range(d, p, p)?)])?;
+        advance(p, "\r")
+    }
+
     fn style(&self, p: &Desc, id: i16) -> Result<()> {
         if !(-10..=-1).contains(&id) {
             return Err(Problem::Engine);
         }
         self.set(b"1695", p, &choice(0x02470000 | u32::from(id as u16)))
     }
-    fn insert(&self, d: &Desc, sel: &Desc, code: &str, footnote: bool) -> Result<String> {
+
+    fn insert(&self, d: &Desc, p: i32, code: &str, footnote: bool) -> Result<(String, i32)> {
+        let point = self.range(d, p, p)?;
         if footnote {
             let note = self
-                .event(b"core", b"crel", &[(b"kocl", &class(NOTES[0])), (b"insh", d)])?
+                .event(b"core", b"crel", &[(b"kocl", &class(NOTES[0])), (b"insh", &point)])?
                 .ok_or(Problem::ChangeUnconfirmed)?;
-            let body = prop(TEXT, &note)?;
-            self.blank(&body)?;
-            self.set(CONTENT, &body, &string(""))?;
-            self.make_field(&body)?;
             let j = self.position(b"MSix", &note)?;
             let note = item(NOTES[0], j, d)?;
-            let field = item(FIELD, 1, &prop(TEXT, &note)?)?;
-            let c = prop(b"2469", &field)?;
-            self.blank(&c)?;
-            self.set(CONTENT, &c, &string(code))?;
-            // Word leaves the cursor before the number, and writing goes on behind it.
-            // The citation already stands, so a refusal here is no failed insertion.
-            let _ = prop(b"2342", &note)
-                .and_then(|mark| self.position(END, &mark))
-                .and_then(|q| self.select_point(d, q));
-            return Ok(format!("n{j}.1"));
-        }
-        let p = self.position(b"2903", sel)?;
-        self.make_field(&prop(TEXT, sel)?)?;
-        let zone = self.range(d, (p - 1).max(0), p + 2)?;
-        for k in 1..=self.count(FIELD, &zone)? {
-            let f = item(FIELD, k, &zone)?;
-            let local = self.position(START, &prop(b"2469", &f)?)?;
-            if local != p + 1 {
-                continue;
+            let mark = prop(b"2342", &note)?;
+            let body = prop(TEXT, &note)?;
+            if self.position(START, &mark)? != p
+                || self.count(FIELD, &body)? != 0
+                || !self
+                    .shown(CONTENT, &body)?
+                    .trim_matches(|c: char| c.is_whitespace() || c.is_control())
+                    .is_empty()
+            {
+                return Err(Problem::ChangeUnconfirmed);
             }
-            let i = self.position(b"MSix", &f)?;
-            let c = prop(b"2469", &item(FIELD, i, d)?)?;
-            if !at_caret(p, local, self.position(START, &c)?) {
-                break;
+            let at = self
+                .event(b"sTXT", b"1737", &[(b"----", &body), (b"5417", &choice(0x02140001))])?
+                .ok_or(Problem::ChangeUnconfirmed)?;
+            let start = self.position(START, &at)?;
+            self.make_field(&at, code)?;
+            if self.position(START, &mark)? != p || self.count(FIELD, &body)? != 1 {
+                return Err(Problem::ChangeUnconfirmed);
             }
-            self.blank(&c)?;
-            self.set(CONTENT, &c, &string(code))?;
-            return Ok(format!("b{i}"));
+            self.verify_field(&item(FIELD, 1, &body)?, start, start + 1, code)?;
+            return Ok((format!("n{j}.1"), self.position(END, &mark)?));
         }
-        Err(Problem::ChangeUnconfirmed)
+        self.make_field(&point, code)?;
+        let zone = self.range(d, p, self.position(END, &prop(TEXT, d)?)?)?;
+        let f = item(FIELD, 1, &zone)?;
+        let local = self.position(START, &prop(b"2469", &f)?)?;
+        let i = self.position(b"MSix", &f)?;
+        let end = self.verify_field(&item(FIELD, i, d)?, p, local, code)?;
+        Ok((format!("b{i}"), end))
     }
 }
 impl Bound {
-    fn apply(&self, s: &Sender, steps: Vec<WordStep>) -> Result<String> {
+    fn apply(&self, s: &Sender, mut pos: i32, steps: Vec<WordStep>) -> Result<String> {
         let d = self.doc()?;
-        let sel = self.selection()?;
         for step in steps {
             if s.front()? != self.file {
                 return Err(Problem::ChangeUnconfirmed);
             }
             match step {
                 WordStep::ParagraphAfter => {
-                    let p = item(b"cpar", 1, &prop(TEXT, &sel)?)?;
-                    let pos = s.position(END, &prop(TEXT, &p)?)? - 1;
-                    s.select_point(&d, pos)?;
-                    s.event(b"sWRD", b"3026", &[(b"----", &sel)])?;
+                    let p = s.paragraph(&d, pos)?;
+                    pos = s.insert_paragraph(&d, s.position(END, &prop(TEXT, &p)?)? - 1)?;
                 }
                 WordStep::ParagraphBefore { text, style } => {
-                    let p = item(b"cpar", 1, &prop(TEXT, &sel)?)?;
-                    let pos = s.position(START, &prop(TEXT, &p)?)?;
-                    s.select_point(&d, pos)?;
-                    if !text.is_empty() {
-                        s.type_text(&sel, &text)?;
-                    }
-                    s.event(b"sWRD", b"3026", &[(b"----", &sel)])?;
-                    s.style(&s.paragraph(&d, pos)?, style)?;
+                    let p = s.paragraph(&d, pos)?;
+                    let start = s.position(START, &prop(TEXT, &p)?)?;
+                    pos = s.insert_paragraph(&d, s.insert_text(&d, start, &text)?)?;
+                    s.style(&s.paragraph(&d, start)?, style)?;
                 }
-                WordStep::SetStyle { id } => s.style(&item(b"cpar", 1, &prop(TEXT, &sel)?)?, id)?,
-                WordStep::InsertText { text } => s.type_text(&sel, &text)?,
-                WordStep::InsertField { code, footnote } => return s.insert(&d, &sel, &code, footnote),
+                WordStep::SetStyle { id } => s.style(&s.paragraph(&d, pos)?, id)?,
+                WordStep::InsertText { text } => pos = s.insert_text(&d, pos, &text)?,
+                WordStep::InsertField { code, footnote } => {
+                    let (id, end) = s.insert(&d, pos, &code, footnote)?;
+                    // The citation already stands if the cursor can't be moved.
+                    if s.front().is_ok_and(|file| file == self.file) {
+                        let _ = s.select_point(&d, end);
+                    }
+                    return Ok(id);
+                }
             }
         }
         Err(Problem::ChangeUnconfirmed)
@@ -653,15 +680,7 @@ impl Word {
             if b.coordinates(s)? != (start, end) || s.front()? != b.file {
                 return Err(Problem::Changed);
             }
-            if start != end {
-                // Typing replaces what is selected, so nothing may be.
-                s.select_point(&b.doc()?, end)?;
-                let sel = b.selection()?;
-                if (s.position(b"2903", &sel)?, s.position(b"2905", &sel)?) != (end, end) {
-                    return Err(Problem::Changed);
-                }
-            }
-            b.apply(s, steps).map_err(|error| match error {
+            b.apply(s, end, steps).map_err(|error| match error {
                 Problem::Switched | Problem::Changed | Problem::Engine => Problem::ChangeUnconfirmed,
                 other => other,
             })
@@ -676,6 +695,18 @@ impl Word {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn restoration_checks_the_full_name_even_without_a_picker_path() {
+        let b = Bound {
+            name: "Draft.docx".into(),
+            file: "Disk:Papers:Draft.docx".into(),
+            path: String::new(),
+            title: String::new(),
+        };
+        assert!(b.check_file(&b.file).is_ok());
+        assert_eq!(b.check_file("Disk:Other:Draft.docx"), Err(Problem::Switched));
+        assert_eq!(b.check_file("Disk:papers:Draft.docx"), Err(Problem::Switched));
+    }
     #[test]
     fn a_moved_paragraph_or_a_changed_count_invalidates_the_burst() {
         let mut facts = Survey::default();
@@ -704,7 +735,13 @@ mod tests {
         assert!(at_caret(2, 3, 3));
         assert!(!at_caret(2, 3, 4));
         assert!(!at_caret(2, 4, 4));
-        assert_eq!(AUTO_TEXT_LIST, 0x02470059);
+    }
+    #[test]
+    fn a_range_advances_by_word_positions() {
+        assert_eq!(advance(7, ""), Ok(7));
+        assert_eq!(advance(7, " "), Ok(8));
+        assert_eq!(advance(7, "A🌿\r"), Ok(11));
+        assert_eq!(advance(i32::MAX, " "), Err(Problem::Changed));
     }
     #[test]
     fn snapshot_counts_notes_without_fields_and_joins_preferences() {

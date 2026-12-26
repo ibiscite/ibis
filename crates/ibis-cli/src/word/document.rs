@@ -111,8 +111,9 @@ impl Snapshot {
         }
         let same = moved.prefs == self.prefs
             && moved.fields.len() == self.fields.len()
-            && (self.fields.iter().zip(&moved.fields))
-                .all(|(before, now)| before.code.trim() == now.code.trim() && before.text == now.text);
+            && (self.fields.iter().zip(&moved.fields)).all(|(before, now)| {
+                before.code.trim() == now.code.trim() && before.text == now.text && before.held == now.held
+            });
         if !same {
             return Err(Problem::Changed);
         }
@@ -493,6 +494,10 @@ pub(crate) trait Document {
     fn capture_placement(&mut self, _bibliography: bool) -> Result<(), Problem> {
         Ok(())
     }
+    /// The exact code the host will return, including its padding.
+    fn placeholder_code(&self, code: &str) -> String {
+        code.into()
+    }
     /// Adds an empty field with `insert`'s code at the end of the selection and
     /// returns its id. A bibliography with a heading gets its own paragraph
     /// under it, unless one the person wrote is just above.
@@ -782,9 +787,10 @@ fn run_steps(
         Command::Bibliography => (BIBLIOGRAPHY, FieldSet::Bibliography),
     };
     let code = match app {
-        FieldsApp::Word => code,
-        FieldsApp::Libreoffice | FieldsApp::GoogleDocs => code.trim().trim_start_matches("ADDIN "),
+        FieldsApp::Word => document.placeholder_code(code),
+        FieldsApp::Libreoffice | FieldsApp::GoogleDocs => code.trim().trim_start_matches("ADDIN ").into(),
     };
+    let code = code.as_str();
     // Resolve the new references, and hear any refusal, before Word can change
     // the selection or add a space. When the new citation lands at the end as
     // projected, reuse this answer instead of formatting again.
@@ -841,9 +847,13 @@ fn run_steps(
         {
             return Err(Problem::Changed);
         }
-        // Words typed into the new field meanwhile are the person's.
-        let typed = |field: &DocField| field.id == id && document.shown().is_some_and(|shown| field.text != shown);
-        if next.fields.iter().any(typed) {
+        // A field changed since creation no longer belongs to Ibis.
+        if let Some(shown) = document.shown()
+            && next
+                .fields
+                .iter()
+                .any(|field| field.id == id && (field.text != shown || field.code != code))
+        {
             return Err(Problem::Changed);
         }
         let answer = match planned.and_then(|planned| projected.reuse(&next, &id, app, code, planned)) {
