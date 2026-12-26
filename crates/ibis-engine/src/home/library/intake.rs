@@ -824,6 +824,10 @@ impl Read<'_> {
             return;
         };
         let mut fields = crate::write::pdf_fields(&details);
+        // What the person typed stands, whatever is found online later.
+        if let Some(title) = self.proposal.inputs.named.get(&file.hash) {
+            fields.insert("title".into(), json!(title));
+        }
         let typed = details.container.is_some();
         let arxiv = |id| format!("arXiv:{id}");
         let stated = details.doi.or(details.arxiv.map(arxiv));
@@ -874,9 +878,6 @@ impl Read<'_> {
             for (k, v) in found.csl.iter() {
                 fields.entry(k).or_insert_with(|| v.clone());
             }
-        }
-        if let Some(title) = self.proposal.inputs.named.get(&file.hash) {
-            fields.entry("title").or_insert_with(|| json!(title));
         }
         self.offer(local_record(fields.into()), None, vec![file], Origin::Pdf, note);
     }

@@ -844,11 +844,20 @@ impl Engine {
         let scanned = checker.scan_manuscript_with_links(path, true, cancel)?;
         let online = scanned.as_ref().ok().map(Scanned::online);
         let citations = scanned.as_ref().map(Scanned::citations).unwrap_or_default();
-        let help_from = own.is_some().then(|| self.state()).transpose()?;
+        let whole = failed.is_empty();
+        let help_from = (own.is_some() && whole).then(|| self.state()).transpose()?;
         let mut result = checker
             .checked_with_help(scanned, None, false, false, None, help_from.as_deref(), cancel)?
             .value;
         result.note_unread_bibliography(&failed);
+        if !whole && let CheckResult::Checked(checked) = &mut result {
+            // Every key can be in the file that didn't open: none is a typo of another.
+            let none = checked.read.bibliography.is_empty();
+            checked.read.findings.retain_mut(|finding| {
+                finding.help = None;
+                !(none && finding.problem == Problem::Missing)
+            });
+        }
         Ok(DocumentCheck {
             result,
             online,

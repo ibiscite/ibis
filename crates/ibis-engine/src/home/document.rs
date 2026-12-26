@@ -269,7 +269,7 @@ impl Work {
                 self.words
                     .with("home-check-bibliography", &[("files", &read.bibliography.join(", "))]),
             );
-        } else {
+        } else if read.unread_bibliography.is_empty() {
             notes.push(self.words.get("home-check-open-library"));
         }
         if !read.unread_files.is_empty() {
@@ -340,7 +340,7 @@ impl Work {
         let HomeResult::Report { mut report } = report(summary, findings, None) else {
             unreachable!()
         };
-        if read.complete && !read.cites_everything && read.citations > 0 {
+        if read.complete && !read.cites_everything && read.citations > 0 && read.unread_bibliography.is_empty() {
             use ibis_core::contract::diagnostics::ZoteroRead;
             let libraries = self.engine.libraries().map_err(|error| self.words.error(error))?;
             for info in libraries.libraries {

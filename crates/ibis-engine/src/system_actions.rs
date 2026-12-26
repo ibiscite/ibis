@@ -291,10 +291,18 @@ pub(crate) fn perform(
         }
         SystemAction::DocumentBibliography { path, style } => {
             let output = format(style.as_deref(), true, saved)?;
-            let exported = engine.export_document(
+            let document = local_path(path)?;
+            let own = engine.own_bibliography_engine(&document, &cancel)?;
+            if !own.failed.is_empty() {
+                return Err(EngineError::because(
+                    ErrorCode::BadInput,
+                    ErrorReason::DocumentCitations,
+                ));
+            }
+            let exported = own.engine.as_ref().unwrap_or(&engine).export_document(
                 &ExportRequest {
                     output_locale: saved.portable.citation_locale.clone(),
-                    document: local_path(path)?,
+                    document,
                     output,
                     destination: None,
                 },
@@ -1378,6 +1386,19 @@ mod tests {
         };
         let bibliography = citation.text.to_lowercase();
         assert!(bibliography.contains("invented bridges") && bibliography.contains("invented lanterns"));
+        let named = "---\nbibliography: chapter.bib\n---\nA citation [@lantern].\n";
+        fs::write(&document, named).unwrap();
+        assert_eq!(export().err().unwrap().reason, Some(ErrorReason::DocumentCitations));
+        let own = "@book{lantern, title={The chapter's own lantern}, year={2020}}";
+        fs::write(document.with_file_name("chapter.bib"), own).unwrap();
+        let Ok(SystemActionResult::Citation { citation }) = export() else {
+            panic!("expected the document's own bibliography")
+        };
+        assert!(
+            citation.text.to_lowercase().contains("own lantern"),
+            "{}",
+            citation.text
+        );
         fs::write(document.clone(), "A missing reference [@missing].\n").unwrap();
         assert_eq!(export().err().unwrap().reason, Some(ErrorReason::DocumentCitations));
     }

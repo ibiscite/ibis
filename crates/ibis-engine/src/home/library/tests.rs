@@ -1351,6 +1351,35 @@ fn a_pdf_that_says_no_title_asks_for_one_and_keeps_its_file() {
 }
 
 #[test]
+fn a_title_the_person_typed_stands_when_the_paper_is_found_online() {
+    let mut page = Page::new("");
+    let (http, _requests) = catalogue();
+    page.work.engine.online_test_http = Some(Arc::new(http));
+    page.settings(json!({"online_actions":true,"online_services":["crossref"]}));
+    read_papers(page.dir.path(), &mut page.work);
+    let scan = paper(page.dir.path(), "scan", "", "10.5555/reeds");
+    let shown = page.review(ReadIntake {
+        paths: vec![scan],
+        text: String::new(),
+    });
+    let titled = page.review(ReviewTitles {
+        revision: shown.revision,
+        picks: vec![0],
+        titles: vec!["My own name for it".into()],
+    });
+    let found = page.review(LookUpIntake {
+        revision: titled.revision,
+        picks: vec![0],
+    });
+    assert_eq!(found.rows[0].title, "My own name for it");
+    assert!(
+        json!(found.rows[0].details).to_string().contains("Book"),
+        "{}",
+        json!(found.rows)
+    );
+}
+
+#[test]
 fn intake_offline_keeps_what_was_given_and_reads_a_case_here() {
     let page = Page::new("");
     page.settings(json!({"online_actions":false}));
