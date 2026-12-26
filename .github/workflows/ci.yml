@@ -155,7 +155,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
       - if: matrix.part == 'rust'
-        run: python3 scripts/why.py scripts/dev.sh check rust
+        run: python3 scripts/why.py scripts/dev.sh check rust --profile quick
       # The suite has no licence, so it is fetched and never kept in the repository.
       - name: Test citations against the CSL project's own suite
         if: matrix.part == 'rust'

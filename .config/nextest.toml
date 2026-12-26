@@ -1,3 +1,61 @@
 # A test that hangs fails after four minutes instead of holding the run for good.
 [profile.default]
 slow-timeout = { period = "60s", terminate-after = 4 }
+
+# Quick check has four processors. Keep them busy while one test waits.
+[profile.quick]
+test-threads = 5
+
+[test-groups.work]
+max-threads = 4
+
+[test-groups.waiting]
+max-threads = 1
+
+[[profile.quick.overrides]]
+filter = 'binary(=daemon) & test(=a_stalled_word_write_expires_unknown_without_a_second_grant)'
+test-group = "waiting"
+priority = 100
+
+# These tests wait for a deadline or ask for a slow disk.
+[[profile.quick.overrides]]
+filter = '''binary(=daemon) & (
+    test(=a_partial_or_dripping_ack_cannot_extend_the_grant) |
+    test(=a_listening_daemon_in_transition_is_not_replaced_at_the_connection_deadline) |
+    test(=a_library_chosen_again_while_another_is_written_stays_the_kept_one) |
+    test(=a_citation_arrives_in_time_while_a_small_bib_is_slow_to_save) |
+    test(=a_citation_arrives_in_time_while_the_list_of_additions_is_slow_to_save) |
+    test(=a_key_that_names_another_work_in_the_bib_is_never_written_or_changed) |
+    test(=a_project_that_adds_nothing_still_warns_about_a_key_of_another_work) |
+    test(=a_project_given_another_bib_while_its_old_one_is_read_is_asked_about_first) |
+    test(=a_project_whose_settings_cannot_be_read_while_its_old_bib_is_read_is_asked_about_first) |
+    test(=undo_takes_back_only_what_its_own_project_added) |
+    test(=stopped::an_edit_of_the_settings_file_during_a_save_is_never_replaced)
+)'''
+test-group = "waiting"
+priority = 10
+
+# The plugin tests run Writer or the engine. Start the longest first.
+[[profile.quick.overrides]]
+filter = 'test(=plugins::writer_leaves_what_a_person_wrote_alone)'
+priority = 100
+
+[[profile.quick.overrides]]
+filter = 'test(=plugins::google_docs) | test(=plugins::word)'
+priority = 90
+
+[[profile.quick.overrides]]
+filter = 'test(=plugins::obsidian) | test(/^plugins::libreoffice_/)'
+priority = 80
+
+# Each save runs four workers under strace. Allow at most two such tests at once.
+[[profile.quick.overrides]]
+filter = '''binary(=daemon) & test(/^stopped::/) &
+    !test(=stopped::an_edit_of_the_settings_file_during_a_save_is_never_replaced) &
+    !test(=stopped::a_backup_put_back_by_a_daemon_that_stops)'''
+threads-required = 2
+
+# Nextest takes the first matching group. Everything else uses the four work slots.
+[[profile.quick.overrides]]
+filter = 'all()'
+test-group = "work"
