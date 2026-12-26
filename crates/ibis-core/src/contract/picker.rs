@@ -261,6 +261,10 @@ pub struct PickerPeekRequest {
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerPeek {
+    /// The sentence the search found the reference by. Peek then shows it alone, with where it
+    /// stands, and the page is one press away.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sentence: Option<PickerSentence>,
     /// The citation is rendering. The scoped Peek change carries the result.
     pub pending: bool,
     pub heading: String,

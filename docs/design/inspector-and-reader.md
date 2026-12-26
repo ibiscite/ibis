@@ -25,6 +25,9 @@ and inside the frame on GNOME. It hides while the format list or citation detail
 are open. Settings › Citing can keep it open with the picker on the Mac and
 Windows.
 
+A reference found by what it says is shown by that sentence alone, with where it
+stands. It answers one thing: is this the right passage? The page is one press away.
+
 ### PDF in Mac Peek
 
 Peek opened with ⌘Y, or by a click on the page, gives the PDF the keyboard once it

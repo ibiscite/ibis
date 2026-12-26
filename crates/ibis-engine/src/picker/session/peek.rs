@@ -61,7 +61,10 @@ impl PickerSession {
                 &[("key", key), ("sources", &sources)],
             ))
         });
+        let listed = self.rows().find(|listed| listed.id == row.id);
+        let sentence = listed.and_then(|listed| listed.sentence.clone());
         let mut peek = PickerPeek {
+            sentence,
             pending: false,
             heading: row.kind_label.clone(),
             citation: None,

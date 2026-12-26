@@ -5624,6 +5624,13 @@ fn a_search_before_the_words_in_pdfs_runs_again_with_them() {
                     [("Marbled gannets", true), (" nest late.", false)]
                 );
                 assert_eq!(sentence.place, "In the PDF");
+                let request = PickerPeekRequest {
+                    item: row.id.clone(),
+                    revision: state.revision,
+                    include_pdf: None,
+                };
+                let peek = session.peek(&engine, request).unwrap();
+                assert!(peek.sentence.as_ref() == Some(sentence), "Peek shows the same words");
             }
         }
     }
