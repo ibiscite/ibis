@@ -24,7 +24,7 @@ impl Engine {
         request: &QuoteRequest,
         cancel: &Cancellation,
     ) -> Result<health::Checked<QuoteResult>, EngineError> {
-        let words = normalize(&request.quote);
+        let words = PageWords::new(&request.quote).text;
         if words.is_empty() || request.quote.chars().count() > 1024 {
             return Err(error(ErrorCode::BadInput));
         }
@@ -130,27 +130,15 @@ fn locate_across(
         return Err(no_such_pages());
     };
     cancel.check()?;
-    let before = normalize(before);
-    // One text, so a word hyphenated across the page break is joined again.
-    let joined = normalize(&format!("{before}\n{}", normalize(after)));
-    // Where the first page's text ends: at the space between pages, or before the hyphen that went.
-    let boundary = if joined.starts_with(before.as_str()) {
-        before.len()
-    } else {
-        before.char_indices().next_back().map_or(0, |(at, _)| at)
-    };
-    let query = fold(words).0;
-    let (folded, origins) = fold(&joined);
-    let mut crossing = matched_ranges(&joined, &query, &folded, &origins)
-        .filter(|&(start, end)| start < boundary && end > boundary)
-        .map(|(start, end)| &joined[start..end]);
-    if let Some(found) = crossing.next() {
-        let quote = if found == words {
-            found
-        } else {
-            crossing.find(|text| *text == words).unwrap_or(found)
-        };
-        return Ok((first, quote.to_owned(), true));
+    let boundary = before.chars().count();
+    let joined = PageWords::new(&format!("{before}\n{after}"));
+    let query = PageWords::query(words);
+    if let Some(found) = joined
+        .matches(&query)
+        .filter(|m| m.chars.start < boundary && m.chars.end > boundary + 1)
+        .min_by_key(|m| m.quote != words)
+    {
+        return Ok((first, found.quote, true));
     }
     let next = first.checked_add(1).ok_or_else(no_such_pages)?;
     let (page, quote) =
@@ -176,46 +164,22 @@ fn locate(
     } else {
         pages.len()
     };
-    let query = fold(words).0;
+    let query = PageWords::query(words);
     let mut found = None;
     for (index, body) in pages.iter().enumerate().take(end).skip(start) {
         cancel.check()?;
-        let body = normalize(body);
-        let (folded, origins) = fold(&body);
-        let mut matches = matched_ranges(&body, &query, &folded, &origins).map(|(start, end)| &body[start..end]);
-        let Some(first) = matches.next() else { continue };
+        let page = PageWords::new(body);
+        let Some(hit) = page.matches(&query).min_by_key(|m| m.quote != words) else {
+            continue;
+        };
         if found.is_some() {
             return Err(EngineError::because(
                 ErrorCode::BadInput,
                 ErrorReason::QuoteMultiplePages,
             ));
         }
-        let quote = if first == words {
-            first
-        } else {
-            matches.find(|text| *text == words).unwrap_or(first)
-        };
         let page = u32::try_from(index + 1).map_err(|_| error(ErrorCode::ResourceLimit))?;
-        found = Some((page, quote.to_owned()));
+        found = Some((page, hit.quote));
     }
     found.ok_or_else(|| EngineError::because(ErrorCode::NotFound, ErrorReason::QuoteNotFound))
-}
-
-/// Normalize line wrapping and presentation ligatures while keeping the source's case and punctuation.
-pub(super) fn normalize(text: &str) -> String {
-    let text = clean(text);
-    let mut normalized = String::with_capacity(text.len());
-    for (index, word) in dehyphenated(&text).split_whitespace().enumerate() {
-        if index != 0 {
-            normalized.push(' ');
-        }
-        for character in word.chars() {
-            if ('\u{fb00}'..='\u{fb06}').contains(&character) {
-                normalized.extend(std::iter::once(character).nfkc());
-            } else {
-                normalized.push(character);
-            }
-        }
-    }
-    normalized
 }

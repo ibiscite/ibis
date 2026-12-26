@@ -702,7 +702,7 @@ export function mountPane(page, office, word, host, platform) {
     };
   }
 
-  function report({ written, kept, listKept, stale, unresolved, outdated, damaged, warning }) {
+  function report({ written, kept, listKept, stale, unresolved, outdated, damaged, warning, styleBack }) {
     // One is swapped, and the next one still stops the document.
     if (damaged !== undefined) {
       return tell(fill("refusalNamed", { message: words.refusals["unreadable-field"], citation: damaged }), "warning");
@@ -721,6 +721,14 @@ export function mountPane(page, office, word, host, platform) {
     const warn = warning || outdated || unresolved || kept.length;
     if (written && !warn) return tell("");
     tell(parts.join(" "), warn ? "warning" : "info");
+    for (const { id, correction, original } of kept) {
+      if (!correction || !original) continue;
+      const update = button("subtle", words.updateCitation, () => void perform(update,
+        () => write("revise", { field: id, original, references: correction.correct.cites })));
+      update.setAttribute("aria-label", `${words.updateCitation} ${original.text}`);
+      get("status-text").append(" ", update);
+    }
+    if (styleBack) get("status-text").append(" ", styleBack);
   }
 
   // The same after a change of the whole document's look, which the person
@@ -729,7 +737,8 @@ export function mountPane(page, office, word, host, platform) {
     report(result);
     const { kept, unresolved, outdated, unprinted, warning } = result;
     if (warning || kept.length || unresolved || outdated) return;
-    tell(unprinted ? `${done} ${words.unprinted}` : done, unprinted ? "warning" : "info");
+    const message = [done, unprinted && !result.styleBack && words.unprinted, result.styleBack].filter(Boolean).join(" ");
+    tell(message, unprinted ? "warning" : "info");
   }
 
   // Remove a preparatory quotation when the citation is refused before its write starts.

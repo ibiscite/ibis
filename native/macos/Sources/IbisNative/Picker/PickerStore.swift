@@ -1695,8 +1695,8 @@ final class PickerStore: ObservableObject {
             }
             do {
                 let result = try await engine.deliver(request, started: pressStarted, wordDestination: { [weak self] in
-                    guard self?.delivery == attempt else { return nil }
-                    return wordDestination?.active
+                    guard self?.delivery == attempt else { return .elsewhere }
+                    return wordDestination?.answer ?? .elsewhere
                 }, write: { [weak self] grant in
                     guard let self, self.delivery == attempt, self.opening != nil, !self.composingText,
                           self.inputs == submitted,

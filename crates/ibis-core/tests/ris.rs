@@ -33,9 +33,10 @@ fn a_keyless_article_writes_only_approved_fields_to_a_single_crlf_record() {
         "note": "private note",
         "publisher": "~synthetic/private.pdf"
     }));
-    let bytes = ris::record(&article).unwrap();
+    let written = ris::record(&article).unwrap();
+    assert!(!written.date_shortened);
     assert_eq!(
-        bytes,
+        written.text,
         concat!(
             "TY  - JOUR\r\n",
             "TI  - Invented café observations ER  - fake TY  - BOOK\r\n",
@@ -75,7 +76,7 @@ fn the_kind_controls_the_container_tags_and_named_roles_stay_distinct() {
         "ISBN": "978-0-00-000000-2",
         "issued": {"date-parts": [[2025]]},
     }));
-    let section = ris::record(&chapter).unwrap();
+    let section = ris::record(&chapter).unwrap().text;
     for line in [
         "TY  - CHAP",
         "AU  - Quill, Ada",
@@ -95,7 +96,7 @@ fn the_kind_controls_the_container_tags_and_named_roles_stay_distinct() {
         "event-title": "Imaginary Hydrology Meeting",
         "container-title": "Proceedings of Imaginary Hydrology",
     }));
-    let paper = ris::record(&conference).unwrap();
+    let paper = ris::record(&conference).unwrap().text;
     assert!(paper.starts_with("TY  - CPAPER\r\n"));
     assert!(paper.contains("\r\nT2  - Imaginary Hydrology Meeting\r\n"));
     assert!(paper.contains("\r\nC3  - Proceedings of Imaginary Hydrology\r\n"));
@@ -105,11 +106,11 @@ fn the_kind_controls_the_container_tags_and_named_roles_stay_distinct() {
         "collection-title": "Invented Maps",
         "number-of-pages": 320
     }));
-    let book = ris::record(&book).unwrap();
+    let book = ris::record(&book).unwrap().text;
     assert_eq!(book, "TY  - BOOK\r\nT2  - Invented Maps\r\nSP  - 320\r\nER  - \r\n");
 
     for (kind, tag) in [("article-magazine", "MGZN"), ("article-newspaper", "NEWS")] {
-        let article = ris::record(&fields(json!({"type":kind}))).unwrap();
+        let article = ris::record(&fields(json!({"type":kind}))).unwrap().text;
         assert!(article.starts_with(&format!("TY  - {tag}\r\n")));
     }
 }
@@ -124,8 +125,9 @@ fn dates_keep_their_roles_and_only_state_known_precision() {
         "accessed": {"date-parts": [[2026, 1, 5]]}
     }));
     let page = ris::record(&complete).unwrap();
+    assert!(!page.date_shortened);
     assert_eq!(
-        page,
+        page.text,
         concat!(
             "TY  - ELEC\r\n",
             "TI  - Invented monitoring station\r\n",
@@ -136,19 +138,45 @@ fn dates_keep_their_roles_and_only_state_known_precision() {
             "ER  - \r\n",
         )
     );
+}
 
+#[test]
+fn ranged_seasonal_approximate_and_text_dates_keep_what_ris_allows_and_report_omissions() {
     for issued in [
         json!({"date-parts": [[2023], [2024]]}),
         json!({"date-parts": [[2023]], "circa": true}),
-        json!({"date-parts": [[2023, 14]]}),
-        json!({"literal": "forthcoming"}),
+        json!({"date-parts": [[2023, 21]]}),
+        json!({"date-parts": [[2023]], "season": "Spring"}),
     ] {
-        let incomplete = fields(json!({
-            "type": "webpage",
-            "issued": issued,
-            "accessed": {"date-parts": [[2026, 1]]}
-        }));
-        assert_eq!(ris::record(&incomplete).unwrap(), "TY  - ELEC\r\nER  - \r\n");
+        let written = ris::record(&fields(json!({"type": "webpage", "issued": issued}))).unwrap();
+        assert_eq!(written.text, "TY  - ELEC\r\nPY  - 2023\r\nER  - \r\n");
+        assert!(written.date_shortened);
+    }
+
+    let text_with_year = ris::record(&fields(json!({
+        "type": "webpage",
+        "issued": {"literal": "Spring 2023"}
+    })))
+    .unwrap();
+    assert_eq!(text_with_year.text, "TY  - ELEC\r\nPY  - 2023\r\nER  - \r\n");
+    assert!(text_with_year.date_shortened);
+
+    let text_only = ris::record(&fields(json!({
+        "type": "webpage",
+        "issued": {"literal": "forthcoming"}
+    })))
+    .unwrap();
+    assert_eq!(text_only.text, "TY  - ELEC\r\nER  - \r\n");
+    assert!(text_only.date_shortened);
+
+    for record in [
+        json!({"type": "webpage", "issued": {"date-parts": [[-44]]}}),
+        json!({"type": "webpage", "accessed": {"date-parts": [[2026, 1]]}}),
+    ] {
+        let issued = record.get("issued").is_some();
+        let omitted = ris::record(&fields(record)).unwrap();
+        assert_eq!(omitted.text, "TY  - ELEC\r\nER  - \r\n");
+        assert_eq!(omitted.date_shortened, issued);
     }
 }
 
@@ -168,10 +196,34 @@ fn an_ambiguous_comma_in_a_contributors_name_reports_an_omission() {
 }
 
 #[test]
-fn unmapped_or_missing_types_report_an_omission_instead_of_changing_kind() {
-    for kind in [json!("presentation"), json!("unrecognized"), Value::Null] {
-        let fields = fields(json!({"type": kind, "title": "Still in the reading list"}));
-        assert_eq!(ris::record(&fields), Err(ris::ExportError::UnsupportedType));
+fn standard_types_use_their_ris_tags_and_unknown_types_fall_back_to_gen() {
+    for (record, tag) in [
+        (json!({"type": "software"}), "COMP"),
+        (json!({"type": "dataset"}), "DATA"),
+        (json!({"type": "patent"}), "PAT"),
+        (json!({"type": "post-weblog"}), "BLOG"),
+        (json!({"type": "motion_picture"}), "VIDEO"),
+        (json!({"type": "broadcast", "medium": "Video"}), "VIDEO"),
+        (json!({"type": "broadcast"}), "SOUND"),
+        (json!({"type": "song"}), "SOUND"),
+        (json!({"type": "legal_case"}), "CASE"),
+        (json!({"type": "legislation"}), "STAT"),
+        (json!({"type": "regulation"}), "STAT"),
+        (json!({"type": "treaty"}), "STAT"),
+        (json!({"type": "bill"}), "BILL"),
+        (json!({"type": "hearing"}), "HEAR"),
+        (json!({"type": "entry-encyclopedia"}), "ENCYC"),
+        (json!({"type": "entry-dictionary"}), "DICT"),
+        (json!({"type": "presentation"}), "GEN"),
+        (json!({"type": "unrecognized"}), "GEN"),
+        (json!({"type": Value::Null}), "GEN"),
+    ] {
+        let written = ris::record(&fields(record)).unwrap();
+        assert!(
+            written.text.starts_with(&format!("TY  - {tag}\r\n")),
+            "expected {tag}, got {}",
+            written.text
+        );
     }
 }
 
@@ -181,7 +233,7 @@ fn a_preprint_exports_as_generic_ris_with_its_repository_and_identifier() {
         "type":"article", "title":"Invented preprint", "author":[{"family":"Vale","given":"Ada"}],
         "container-title":"Invented Archive", "publisher":"arXiv", "number":"arXiv:9999.12345", "DOI":"10.48550/arXiv.9999.12345"
     }));
-    let text = ris::record(&preprint).unwrap();
+    let text = ris::record(&preprint).unwrap().text;
     assert_eq!(
         text,
         concat!(

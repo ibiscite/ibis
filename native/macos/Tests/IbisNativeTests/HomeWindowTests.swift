@@ -239,7 +239,7 @@ final class HomeWindowTests: XCTestCase {
 
         requests.removeAll()
         store.shareShown()
-        XCTAssertEqual(store.packSource, .document(path: manuscript.path))
+        XCTAssertEqual(store.packSource, .checkedDocument(path: manuscript.path))
         XCTAssertTrue(requests.isEmpty, "Sharing the checked document should not reopen it.")
         store.sharing = false
         XCTAssertTrue(store.open(missing))

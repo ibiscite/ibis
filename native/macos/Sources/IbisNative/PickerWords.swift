@@ -5,6 +5,7 @@ import Foundation
 enum PickerWord {
     case about
     case aboutMission
+    case accessReadd
     case accessTitle
     case accessWhy
     case actionsTitle
@@ -952,6 +953,7 @@ enum PickerWords {
         .ar: [
             .about: "حول Ibis",
             .aboutMission: "اختصار واحد للاستشهاد من مكتبتك في أي تطبيق.",
+            .accessReadd: "إذا كان \u{2068}{IBIS_VALUE}\u{2069} مفعّلًا بالفعل، فحدّده في القائمة وانقر على زر الطرح (−)، ثم أضفه من جديد.",
             .accessTitle: "اسمح لـ \u{2068}{IBIS_VALUE}\u{2069} باللصق",
             .accessWhy: "يحتاج \u{2068}{IBIS_VALUE}\u{2069} إلى إذن تسهيلات الاستخدام ليضغط ⌘V في التطبيق الذي أتيت منه. لا يقرأ أبدًا ما تكتبه.",
             .actionsTitle: "الأوامر",
@@ -1835,6 +1837,7 @@ enum PickerWords {
         .enUS: [
             .about: "About Ibis",
             .aboutMission: "One shortcut to cite from your library in any app.",
+            .accessReadd: "If \u{2068}{IBIS_VALUE}\u{2069} is already on, select it in the list, click the minus button (−), then add it again.",
             .accessTitle: "Allow \u{2068}{IBIS_VALUE}\u{2069} to paste",
             .accessWhy: "\u{2068}{IBIS_VALUE}\u{2069} needs Accessibility access to press ⌘V in the app you came from. It never reads what you type.",
             .actionsTitle: "Commands",
@@ -2718,6 +2721,7 @@ enum PickerWords {
         .es: [
             .about: "Acerca de Ibis",
             .aboutMission: "Un atajo para citar desde tu biblioteca en cualquier app.",
+            .accessReadd: "Si \u{2068}{IBIS_VALUE}\u{2069} ya está activado, selecciónalo en la lista, haz clic en el botón menos (−) y vuelve a añadirlo.",
             .accessTitle: "Permitir que \u{2068}{IBIS_VALUE}\u{2069} pegue",
             .accessWhy: "\u{2068}{IBIS_VALUE}\u{2069} necesita permiso de Accesibilidad para pulsar ⌘V en la app desde la que lo abriste. Nunca lee lo que escribes.",
             .actionsTitle: "Comandos",
@@ -3601,6 +3605,7 @@ enum PickerWords {
         .ja: [
             .about: "Ibisについて",
             .aboutMission: "1つのショートカットで、どのアプリからでもライブラリの参考文献を引用できます。",
+            .accessReadd: "\u{2068}{IBIS_VALUE}\u{2069} がすでにオンの場合は、リストで選択し、マイナスボタン（−）をクリックしてから、もう一度追加してください。",
             .accessTitle: "\u{2068}{IBIS_VALUE}\u{2069} にペーストを許可",
             .accessWhy: "\u{2068}{IBIS_VALUE}\u{2069} が元のアプリで ⌘V を押すには、アクセシビリティへのアクセスが必要です。入力した内容は読み取りません。",
             .actionsTitle: "コマンド",
@@ -4484,6 +4489,7 @@ enum PickerWords {
         .zhHans: [
             .about: "关于 Ibis",
             .aboutMission: "一个快捷键，在任意应用中从你的文献库引用。",
+            .accessReadd: "如果 \u{2068}{IBIS_VALUE}\u{2069} 已开启，请在列表中选中它，点按减号按钮（−），然后重新添加。",
             .accessTitle: "允许 \u{2068}{IBIS_VALUE}\u{2069} 粘贴",
             .accessWhy: "\u{2068}{IBIS_VALUE}\u{2069} 需要辅助功能权限，才能在你来自的应用中按 ⌘V。它绝不会读取你输入的内容。",
             .actionsTitle: "命令",

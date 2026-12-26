@@ -272,7 +272,7 @@ fn find_in_ignores_case_and_line_breaks_and_gives_short_one_line_passages() {
     let filler = "word ".repeat(200);
     let page = format!("{filler}a Brass\n  LANTERN glows {filler}");
     let text = paged(&["Nothing here.", &page]);
-    let query = fold("brass lantern").0;
+    let query = PageWords::query("brass lantern");
     let (passages, complete) = find_passages(&text, &query, &Cancellation::default()).unwrap();
     assert!(complete);
     assert_eq!(passages.len(), 1);
@@ -626,6 +626,10 @@ fn a_file_outside_the_library_folder_is_listed_beside_the_others() {
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
     let engine = engine.with_pdf_reader(ibis_sources::pdf::PdfReader::new(program));
     let found = outline(&engine, "atlas").unwrap();
+    let (parent, _) = parse_id(&engine.state().unwrap(), &found.attachments[0].id).unwrap();
+    let check = |q| engine.find_quote(&parent, q, &Cancellation::default()).unwrap();
+    assert!(matches!(check("Invented lantern"), QuoteFound::Found(_)));
+    assert_eq!(check("other"), QuoteFound::Unread);
     let texts: Vec<_> = found.attachments.iter().map(|attachment| attachment.text).collect();
     assert_eq!(texts, [TextAvailability::Available, TextAvailability::OutsideLibrary]);
 }
@@ -747,4 +751,27 @@ fn a_bib_librarys_web_page_and_text_notes_are_read_and_searchable() {
     assert_eq!(passages(0, "lanterns & tides"), 1);
     assert_eq!(passages(0, "hidden"), 0);
     assert_eq!(passages(1, "field notes"), 1);
+}
+
+#[test]
+fn page_words_return_the_matching_spelling() {
+    let pages = include_str!("../../../../fixtures/page-words.txt")
+        .trim()
+        .split("\n\n")
+        .collect::<Vec<_>>();
+    let text = paged(&pages);
+    let cancel = Cancellation::default();
+    for (query, expected) in [
+        (
+            "author's claim about \"quiet lanterns\"",
+            "author’s claim about “quiet lanterns”",
+        ),
+        ("well-known", "well-known"),
+        ("wellknown", "wellknown"),
+        ("representative", "representative"),
+    ] {
+        let (hits, _) = find_passages(&text, &passage_query(query).unwrap(), &cancel).unwrap();
+        assert_eq!(hits[0].quote, expected);
+        assert!(!quote_pages(&text, query, &cancel).unwrap().is_empty());
+    }
 }

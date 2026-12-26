@@ -85,7 +85,7 @@ fn a_manuscript_is_checked_line_by_line_and_fails_the_build_on_findings() {
         "5:31\tokafor2018\tThe quotation is cited without a page or other locator\n\
          5:49\tghost\tNo open library has this reference\n\
          Citations read: 4. Keys: 3. Problems: 2.\n\
-         Read Pandoc citation markers such as [@key, p. 12].\n"
+         Read Pandoc citation markers such as [@key, p. 12].\nChecked against refs.bib.\n"
     );
 
     let (status, stdout, stderr) = project.run(&["check", "draft.md", "--quotes"]);
@@ -94,10 +94,10 @@ fn a_manuscript_is_checked_line_by_line_and_fails_the_build_on_findings() {
         stdout,
         "3:46\tatlas2026\tThe quotation isn’t on the cited page; it is on 2\n\
          5:31\tokafor2018\tThe quotation is cited without a page or other locator\n\
-         5:31\tokafor2018\tThe cited reference has no attachment whose text could be read\n\
+         5:31\tokafor2018\tQuotation not checked. Attachment text was unavailable. Run ibis attachments on this reference to check for files outside the library folder.\n\
          5:49\tghost\tNo open library has this reference\n\
          Citations read: 4. Keys: 3. Problems: 4.\n\
-         Read Pandoc citation markers such as [@key, p. 12].\n"
+         Read Pandoc citation markers such as [@key, p. 12].\nChecked against refs.bib.\n"
     );
     // The manuscript's text and the attachment's never reach the report.
     assert!(!stdout.contains("door") && !stdout.contains("Invented page"));
@@ -127,7 +127,7 @@ fn a_manuscript_is_checked_line_by_line_and_fails_the_build_on_findings() {
         (status, stdout.as_str()),
         (
             0,
-            "Citations read: 2. Keys: 2. Problems: 0.\nRead Pandoc citation markers such as [@key, p. 12].\n"
+            "Citations read: 2. Keys: 2. Problems: 0.\nRead Pandoc citation markers such as [@key, p. 12].\nChecked against refs.bib.\n"
         ),
         "{stderr}"
     );
@@ -145,7 +145,7 @@ fn a_reference_set_locks_the_cited_records_for_co_authors() {
         (status, stdout.as_str()),
         (
             0,
-            "Citations read: 2. Keys: 2. Problems: 0.\nRead Pandoc citation markers such as [@key, p. 12].\n"
+            "Citations read: 2. Keys: 2. Problems: 0.\nRead Pandoc citation markers such as [@key, p. 12].\nChecked against refs.bib.\n"
         ),
         "{stderr}"
     );
@@ -158,7 +158,7 @@ fn a_reference_set_locks_the_cited_records_for_co_authors() {
         stdout,
         "1:21\tokafor2018\tThe record changed since the reference set was written\n\
          Citations read: 2. Keys: 2. Problems: 1.\n\
-         Read Pandoc citation markers such as [@key, p. 12].\n"
+         Read Pandoc citation markers such as [@key, p. 12].\nChecked against refs.bib.\n"
     );
 
     let (status, stdout, _) = project.run(&["check", "draft.md", "--set", "missing.json"]);
@@ -185,7 +185,7 @@ fn a_following_page_or_typst_supplement_is_read_and_nocite_is_named() {
         (status, stdout.as_str()),
         (
             0,
-            "Citations read: 1. Keys: 1. Problems: 0.\nRead Pandoc citation markers such as [@key, p. 12].\n"
+            "Citations read: 1. Keys: 1. Problems: 0.\nRead Pandoc citation markers such as [@key, p. 12].\nChecked against refs.bib.\n"
         ),
         "{stderr}"
     );
@@ -201,7 +201,7 @@ fn a_following_page_or_typst_supplement_is_read_and_nocite_is_named() {
             0,
             "Citations read: 1. Keys: 1. Problems: 0.\n\
              Read LaTeX citation commands such as \\cite.\n\
-             \\nocite{*} cites the whole bibliography; only the keys cited by name were checked.\n"
+             \\nocite{*} cites the whole bibliography; only the keys cited by name were checked.\nChecked against refs.bib.\n"
         )
     );
 }
@@ -247,4 +247,22 @@ fn verify_reads_a_reference_list_named_by_its_file() {
     let (status, _, stderr) = project.run(&["verify", "draft.docx"]);
     assert_ne!(status, 0);
     assert!(stderr.contains("ibis check draft.docx"), "{stderr}");
+}
+
+#[test]
+fn outside_pdf_leaves_other_quotations_checked() {
+    let project = Project::new();
+    let outside = Project::new();
+    project.write("refs.bib",&format!("@book{{atlas2026,title={{Atlas}},file={{papers/atlas.pdf}}}}\n@book{{okafor2018,title={{Seas}},file={{{}}}}}",outside.home.path().join("papers/atlas.pdf").display()));
+    project.write(
+        "draft.md",
+        "Lee finds “a brass lantern” [@okafor2018, p. 2].\n\nLee finds “a brass lantern” [@atlas2026, p. 1].",
+    );
+    let (status, stdout, stderr) = project.run(&["check", "draft.md", "--quotes"]);
+    assert_eq!(status, 1, "{stdout}{stderr}");
+    assert!(
+        stdout.contains("okafor2018\tQuotation not checked")
+            && stdout.contains("atlas2026\tThe quotation isn’t on the cited page"),
+        "{stdout}"
+    );
 }

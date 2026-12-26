@@ -50,6 +50,8 @@ pub(super) fn check_output() -> Value {
             "keys": {"type": "integer"},
             "complete": {"type": "boolean", "description": "The whole text was read; a text read in part never settles."},
             "cites_everything": {"type": "boolean", "description": "\\nocite{*} cites the whole bibliography; only keys cited by name were checked."},
+            "bibliography": {"type": "array", "items": {"type": "string"}, "description": "Open bibliography files used, filenames only."},
+            "unread_files": {"type": "array", "items": {"type": "string"}},
             "findings": {
                 "type": "array",
                 "items": {
@@ -58,6 +60,7 @@ pub(super) fn check_output() -> Value {
                         "place": {"type": "object", "properties": {"line": {"type": "integer"}, "column": {"type": "integer"}}},
                         "key": {"type": "string"},
                         "current": {"type": "string", "description": "For a renamed key, the key to use now."},
+                        "line": {"type": "integer", "description": "For a bibliography problem, the 1-based line in the bibliography."},
                         "problem": {"type": "string"}
                     },
                     "required": ["problem"]
@@ -148,6 +151,12 @@ pub(super) fn check(
             if more > 0 {
                 answer["more"] = json!(more);
             }
+            if !read.bibliography.is_empty() {
+                answer["bibliography"] = json!(read.bibliography);
+            }
+            if !read.unread_files.is_empty() {
+                answer["unread_files"] = json!(read.unread_files.iter().take(MAX_FINDINGS).collect::<Vec<_>>());
+            }
             if !set_offers.is_empty() {
                 answer["set_offers"] = json!(
                     set_offers
@@ -222,8 +231,19 @@ pub(super) fn check_bib(
     };
     let shown: Vec<_> = findings
         .iter()
-        .filter(|finding| finding.key.as_deref().is_none_or(keylike))
         .take(MAX_FINDINGS)
+        .map(|finding| {
+            let mut value = json!(finding);
+            if finding.key.as_deref().is_some_and(|key| !keylike(key))
+                && let Some(value) = value.as_object_mut()
+            {
+                value.remove("key");
+            }
+            if let Some(others) = value.get_mut("with").and_then(Value::as_array_mut) {
+                others.retain(|other| other.as_str().is_some_and(keylike));
+            }
+            value
+        })
         .collect();
     let mut answer = json!({"findings": shown, "provenance": PROVENANCE});
     if findings.len() > shown.len() {

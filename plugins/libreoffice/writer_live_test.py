@@ -856,7 +856,8 @@ class WriterLiveTest(unittest.TestCase):
         page = {"locator": {"term": "page", "value": "41"}}
         self.type("Claim.")
         self.cite({**VALE, **page})
-        self.restyle("Nature")
+        told, = self.restyle("Nature")
+        self.assertIn("APA", told)
         kept = {"kept": {"index": 0, "was": page, "now": page}}
         self.assertEqual(self.correct(self.ask_to_edit(), kept, {"new": FEN}), [])
         self.assertEqual(self.items()[0]["locator"], "41")

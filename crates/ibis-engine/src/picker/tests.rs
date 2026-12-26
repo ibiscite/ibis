@@ -3304,6 +3304,7 @@ fn a_word_receipt_gives_words_own_reason_and_never_advises_fixed_text() {
     let reasons = [
         Automation,
         NotInFront,
+        NoAnswer,
         NoDocument,
         Changed,
         Selection,
@@ -5702,6 +5703,20 @@ fn a_bare_record_id_is_not_a_citation_key() {
     )
     .unwrap();
     assert_eq!(found.sections[0].rows[0].citation_key, None);
+}
+
+#[test]
+fn unread_pdf_only_explains_a_miss_after_reading_finishes() {
+    let dir = tempfile::tempdir().unwrap();
+    let bib = dir.path().join("coast.bib");
+    std::fs::write(&bib, "@book{wharf,title={Quiet harbor},file={wharf.pdf}}").unwrap();
+    let engine = Engine::new().unwrap().without_file_watches();
+    engine.open_file_id(&bib, &Cancellation::default()).unwrap();
+    assert!(find(&engine, "harbor", &[], Language::English).hint.is_none());
+    let mut picker = session(&engine, "pandoc");
+    let missed = act(&mut picker, &engine, json!({"intent":"type","query":"sundial"}));
+    let empty = missed.screen.empty.unwrap();
+    assert!(empty.title.contains("reading switched off"), "{}", empty.title);
 }
 
 fn ordered_books() -> (tempfile::TempDir, Engine, PickerSession) {

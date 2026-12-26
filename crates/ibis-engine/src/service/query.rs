@@ -150,7 +150,11 @@ pub(super) fn read<'a, 'q>(
 
 impl Engine {
     /// Which of the Library window's rows `text` finds, best first.
-    pub(crate) fn find_rows(&self, text: &str, rows: &HashSet<&ItemRef>) -> Result<Vec<ItemRef>, EngineError> {
+    pub(crate) fn find_rows(
+        &self,
+        text: &str,
+        rows: &HashSet<&ItemRef>,
+    ) -> Result<(Vec<ItemRef>, Vec<crate::UnreadPdfs>), EngineError> {
         let state = self.state()?;
         let index = &state.index;
         let scope = SearchScope {
@@ -158,21 +162,34 @@ impl Engine {
             items: Some(rows),
         };
         let found = read(self, &state, index, text, scope, &Cancellation::default())?;
+        let scope = SearchScope {
+            items: found.allowed.as_ref().or(scope.items),
+            ..scope
+        };
+        let (content, unread) = self.search_content(&state, scope, Default::default());
         let hits = match found.pasted {
             _ if !found.jumped.is_empty() => found.jumped,
             Some(list) => list.hits,
             None => {
-                let scope = SearchScope {
-                    items: found.allowed.as_ref().or(scope.items),
-                    ..scope
-                };
                 index
-                    .search_parsed(&found.parsed, rows.len(), scope, SearchOptions::default(), &|| false)
+                    .search_parsed(
+                        &found.parsed,
+                        rows.len(),
+                        scope,
+                        SearchOptions {
+                            content: content.as_deref(),
+                            ..Default::default()
+                        },
+                        &|| false,
+                    )
                     .ok_or(ErrorCode::Cancelled)?
                     .0
             }
         };
-        Ok(hits.into_iter().map(|hit| hit.item.object.id().clone()).collect())
+        Ok((
+            hits.into_iter().map(|hit| hit.item.object.id().clone()).collect(),
+            unread,
+        ))
     }
 }
 

@@ -57,17 +57,42 @@ enum AccessibilityWindow {
 
         func stopReading() { binding.reader?.stop() }
 
-        var active: Binding? {
-            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
-                  let current = AccessibilityWindow.focusedWindow(of: app, patience: wordPatience), CFEqual(current, window) else { return nil }
+        enum Answer: Sendable {
+            case inFront(Binding)
+            /// Another app, window or document is in front.
+            case elsewhere
+            /// Word is in front and too busy to say which document it shows.
+            case silent
+        }
+
+        var active: Binding? { if case let .inFront(binding) = answer { binding } else { nil } }
+
+        var answer: Answer {
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else { return .elsewhere }
+            let element = AXUIElementCreateApplication(app.processIdentifier)
+            let (focused, late) = AccessibilityWindow.ask(element, kAXFocusedWindowAttribute)
+            if late { return .silent }
+            guard let focused, CFEqual(focused, window) else { return .elsewhere }
             if let path = binding.path {
-                guard AccessibilityWindow.documentURL(current, patience: wordPatience)?.path == path else { return nil }
+                let (value, late) = AccessibilityWindow.ask(window, kAXDocumentAttribute)
+                if late { return .silent }
+                guard AccessibilityWindow.fileURL(value)?.path == path else { return .elsewhere }
             }
             if let title = binding.title {
-                guard AccessibilityWindow.title(current, patience: wordPatience) == title else { return nil }
+                let (value, late) = AccessibilityWindow.ask(window, kAXTitleAttribute)
+                if late { return .silent }
+                guard value as? String == title else { return .elsewhere }
             }
-            return binding
+            return .inFront(binding)
         }
+    }
+
+    /// What Word says about itself, and whether it was too busy to answer.
+    private static func ask(_ element: AXUIElement, _ attribute: String) -> (value: CFTypeRef?, late: Bool) {
+        AXUIElementSetMessagingTimeout(element, wordPatience)
+        var value: CFTypeRef?
+        let result = AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
+        return (result == .success ? value : nil, result == .cannotComplete)
     }
 
     static func documentURL(_ app: NSRunningApplication) -> URL? {
@@ -77,8 +102,12 @@ enum AccessibilityWindow {
     private static func documentURL(_ window: AXUIElement, patience: Float = patience) -> URL? {
         AXUIElementSetMessagingTimeout(window, patience)
         var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(window, kAXDocumentAttribute as CFString, &value) == .success,
-              let path = value as? String, let url = URL(string: path),
+        guard AXUIElementCopyAttributeValue(window, kAXDocumentAttribute as CFString, &value) == .success else { return nil }
+        return fileURL(value)
+    }
+
+    private static func fileURL(_ value: CFTypeRef?) -> URL? {
+        guard let path = value as? String, let url = URL(string: path),
               url.isFileURL, !url.lastPathComponent.isEmpty else { return nil }
         return url.standardizedFileURL
     }

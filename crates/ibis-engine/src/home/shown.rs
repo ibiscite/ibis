@@ -82,8 +82,13 @@ impl Work {
                 ..
             } => (items, None),
             OpenReference { item } => (std::slice::from_mut(item), None),
+            // Nothing was shown that could be out of date.
             Share {
                 source: HomePackSource::Document { path },
+                ..
+            } if self.checked.as_ref().is_none_or(|doc| doc.path != *path) => return Ok(()),
+            Share {
+                source: HomePackSource::CheckedDocument { path } | HomePackSource::Document { path },
                 ..
             }
             | ExportDocument { path, .. }
@@ -91,6 +96,8 @@ impl Work {
             _ => return Ok(()),
         };
         let mut cited = vec![];
+        // The library the check read: a manuscript's own bibliography, or else the open one.
+        let mut own = None;
         if let Some(path) = path {
             let doc = self
                 .checked
@@ -114,8 +121,14 @@ impl Work {
                 return Err(changed());
             }
             cited.clone_from(&doc.items);
+            own = self
+                .engine
+                .own_bibliography_engine(Path::new(&doc.path), &self.cancel)
+                .map_err(|e| self.words.error(e))?
+                .engine;
         }
-        let snapshot = self.engine.snapshot().map_err(|e| self.words.error(e))?;
+        let engine = own.as_ref().unwrap_or(&self.engine);
+        let snapshot = engine.snapshot().map_err(|e| self.words.error(e))?;
         for id in items.iter_mut().chain(&mut cited) {
             let known = if from_picker {
                 self.picked.work(id, source).or_else(|| self.shown.work(id, source))

@@ -149,6 +149,7 @@ fn walk(
     let mut events = Events::new(xml);
     let mut stack: Vec<Vec<u8>> = Vec::new();
     let mut boxes = 0_usize;
+    let mut hidden = 0_usize;
     let mut run: Vec<Child> = Vec::new();
     let mut hidden_run = false;
     let mut capture: Option<(Capture, bool)> = None;
@@ -208,7 +209,13 @@ fn walk(
             Event::Start(element) => {
                 match name {
                     b"w:p" => {
-                        let index = frames.open(if boxes > 0 { Part::TextBox } else { part })?;
+                        let index = frames.open(if hidden > 0 {
+                            Part::Hidden
+                        } else if boxes > 0 {
+                            Part::TextBox
+                        } else {
+                            part
+                        })?;
                         if plan.is_some_and(|plan| plan.edits.bibliography.at == Some(index)) {
                             swallow = Some(Swallow {
                                 depth: stack.len(),
@@ -219,7 +226,11 @@ fn walk(
                     }
                     b"w:txbxContent" => boxes += 1,
                     // Word shows the choice; the fallback repeats it for older readers.
-                    b"mc:Fallback" => frames.opaque(true),
+                    // Track Changes keeps moved-away runs under w:moveFrom.
+                    b"mc:Fallback" | b"w:moveFrom" => {
+                        hidden += 1;
+                        frames.opaque(true);
+                    }
                     b"w:r" => run.clear(),
                     b"w:rPr" if parent == Some(b"w:r") => {
                         let retained = swallow.as_ref().map_or(stack.len() - 1, |s| s.depth);
@@ -325,7 +336,13 @@ fn walk(
                     }
                 }
                 b"w:p" => {
-                    frames.open(if boxes > 0 { Part::TextBox } else { part })?;
+                    frames.open(if hidden > 0 {
+                        Part::Hidden
+                    } else if boxes > 0 {
+                        Part::TextBox
+                    } else {
+                        part
+                    })?;
                     frames.close();
                 }
                 name => {
@@ -361,7 +378,10 @@ fn walk(
                         frames.opaque(false);
                         hidden_run = false;
                     }
-                    b"mc:Fallback" => frames.opaque(false),
+                    b"mc:Fallback" | b"w:moveFrom" => {
+                        hidden = hidden.saturating_sub(1);
+                        frames.opaque(false);
+                    }
                     b"w:body" => {
                         if let (Some(plan), Some((_, writer))) = (plan, &mut out)
                             && plan.edits.bibliography.at.is_none()

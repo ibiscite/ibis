@@ -915,6 +915,8 @@ pub enum WordRefusal {
     Automation,
     /// Word was not in front any more, or another document was.
     NotInFront,
+    /// Word was in front but too busy to say which document it shows.
+    NoAnswer,
     NoDocument,
     /// The document changed between reading and writing.
     Changed,

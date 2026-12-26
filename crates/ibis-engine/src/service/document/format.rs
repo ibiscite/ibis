@@ -61,7 +61,9 @@ impl FormatResult {
                         let place = &problem.place;
                         let detail = match &problem.issue {
                             Issue::Document(_) => word("home-check-marker"),
-                            Issue::Key { key, problem } => crate::home::Words(language).finding(*problem, key, None),
+                            Issue::Key { key, problem } => {
+                                crate::home::Words(language).finding(*problem, key, None, None)
+                            }
                             Issue::Citation { key, .. } | Issue::LocatorNotPrinted { key } => {
                                 crate::catalogue::text_in(language, "home-check-review", None, &[("key", key)])
                                     .unwrap_or_default()

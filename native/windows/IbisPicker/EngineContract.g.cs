@@ -2630,10 +2630,13 @@ public sealed partial record HomePackOptions(
     [property: JsonPropertyName("style")] string? Style = null);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "source", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(HomePackSourceCheckedDocument), "checked-document")]
 [JsonDerivedType(typeof(HomePackSourceDraft), "draft")]
 [JsonDerivedType(typeof(HomePackSourceDocument), "document")]
 [JsonDerivedType(typeof(HomePackSourceSelection), "selection")]
 public abstract partial record HomePackSource;
+public sealed partial record HomePackSourceCheckedDocument(
+    [property: JsonPropertyName("path"), JsonRequired] string Path) : HomePackSource;
 public sealed partial record HomePackSourceDraft(
     [property: JsonPropertyName("items"), JsonRequired] ItemRef[] Items) : HomePackSource;
 public sealed partial record HomePackSourceDocument(
@@ -7838,7 +7841,7 @@ public sealed partial record WordInsertionUnconfirmed : WordInsertion;
 public sealed partial record WordInsertionTrackingOff : WordInsertion;
 
 [JsonConverter(typeof(WordRefusalConverter))]
-public enum WordRefusal { NoDocument, Automation, NotInFront, Changed, Selection, Protected, Zotero, Unreadable, Reference, AnotherWork, Citation, Locator, Style, TooLarge, Failed }
+public enum WordRefusal { NoDocument, Automation, NotInFront, NoAnswer, Changed, Selection, Protected, Zotero, Unreadable, Reference, AnotherWork, Citation, Locator, Style, TooLarge, Failed }
 
 internal sealed class WordRefusalConverter : JsonConverter<WordRefusal>
 {
@@ -7847,6 +7850,7 @@ internal sealed class WordRefusalConverter : JsonConverter<WordRefusal>
         "no-document" => WordRefusal.NoDocument,
         "automation" => WordRefusal.Automation,
         "not-in-front" => WordRefusal.NotInFront,
+        "no-answer" => WordRefusal.NoAnswer,
         "changed" => WordRefusal.Changed,
         "selection" => WordRefusal.Selection,
         "protected" => WordRefusal.Protected,
@@ -7867,6 +7871,7 @@ internal sealed class WordRefusalConverter : JsonConverter<WordRefusal>
         WordRefusal.NoDocument => "no-document",
         WordRefusal.Automation => "automation",
         WordRefusal.NotInFront => "not-in-front",
+        WordRefusal.NoAnswer => "no-answer",
         WordRefusal.Changed => "changed",
         WordRefusal.Selection => "selection",
         WordRefusal.Protected => "protected",

@@ -161,7 +161,8 @@ impl Work {
             return Err(self.words.get("home-export-empty"));
         }
         self.write_new(&destination, export_text(format, &references).as_bytes())?;
-        Ok(report(self.words.get("home-exported"), Vec::new(), Some(destination)))
+        let summary = super::document::export_summary(self.words, self.words.get("home-exported"), &references);
+        Ok(report(summary, Vec::new(), Some(destination)))
     }
 
     fn cite(
@@ -212,13 +213,24 @@ impl Work {
             .map_err(|_| self.words.get("picker-native-request-failed"))?;
         let path = stage.path().join(&filename);
         let mut review = crate::service::PackReview::default();
-        if document.is_some()
-            && let Some(checked) = &self.checked
+        // Only this document's own check says what the pack may hold.
+        if let Some(checked) = &self.checked
+            && document.as_deref() == Some(std::path::Path::new(&checked.path))
         {
             review.expected = Some((checked.fingerprint.clone(), checked.items.clone()));
         }
-        let pack = self
-            .engine
+        let own = match document.as_deref() {
+            Some(path) => {
+                self.engine
+                    .own_bibliography_engine(path, &self.cancel)
+                    .map_err(|error| self.words.error(error))?
+                    .engine
+            }
+            None => None,
+        };
+        let pack = own
+            .as_ref()
+            .unwrap_or(&self.engine)
             .share_with_review(
                 &ShareRequest {
                     items,
@@ -262,6 +274,9 @@ impl Work {
                 self.words
                     .with("home-pack-excluded", &[("file", file), ("title", &title)]),
             );
+        }
+        for title in review.ris_dates_shortened {
+            exclusions.push(self.words.with("home-pack-ris-date-shortened", &[("title", &title)]));
         }
         for (id, titles) in [
             ("home-pack-no-files", review.missing),
@@ -308,7 +323,7 @@ impl Work {
         let path = crate::service::destination_path(absolute(destination, self.words)?)
             .map_err(|error| self.words.error(error))?;
         let file_error = |error| self.words.error(crate::write::not_created(error));
-        let staged = AtomicFile::new(&path, bytes).map_err(file_error)?;
+        let staged = AtomicFile::export(&path, bytes).map_err(file_error)?;
         self.cancel.check().map_err(|error| self.words.error(error))?;
         staged.create().map_err(file_error)
     }

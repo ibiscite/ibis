@@ -127,13 +127,31 @@ const CROSS_REFERENCES: [&str; 20] = [
     "sol", "rem", "eq", "sec",
 ];
 
-fn cross_reference(key: &str) -> bool {
+pub fn cross_reference(key: &str) -> bool {
     key.split_once('-').is_some_and(|(head, tail)| {
         !tail.is_empty()
             && CROSS_REFERENCES
                 .iter()
                 .any(|prefix| head.eq_ignore_ascii_case(prefix) && head[1..] == prefix[1..])
     })
+}
+
+fn push_unread(out: &mut Vec<String>, raw: &str, latex: bool) {
+    let path = raw.trim();
+    if path.is_empty()
+        || path.len() > 1024
+        || path.chars().any(char::is_control)
+        || (latex && path.contains('\\'))
+        || path
+            .as_bytes()
+            .windows(2)
+            .any(|pair| matches!(pair, [b'#', b'1'..=b'9']))
+    {
+        return;
+    }
+    if !out.iter().any(|existing| existing == path) {
+        out.push(path.to_owned());
+    }
 }
 
 /// Blanks the front matter `text` starts with up to `end`, except the values
@@ -291,6 +309,7 @@ fn markdown(
 ) {
     // Pandoc citations never cross a paragraph, so a damaged one stops only its own.
     for (start, block) in paragraphs(text) {
+        quarto_includes(block, &mut out.unread_files);
         for found in marker::read(block, work) {
             match found {
                 Found::Marker(mut found) => {
@@ -324,6 +343,39 @@ fn markdown(
     }
 }
 
+/// Quarto include shortcodes (`{{< include path >}}`) inside a masked paragraph.
+fn quarto_includes(block: &str, out: &mut Vec<String>) {
+    let mut at = 0;
+    while let Some(offset) = block[at..].find("{{<") {
+        let from = at + offset;
+        if block[..from].ends_with('{') {
+            at = from + 3;
+            continue;
+        }
+        let body_start = from + 3;
+        let Some(close) = block[body_start..].find(">}}") else {
+            break;
+        };
+        let body = block[body_start..body_start + close].trim();
+        if let Some(rest) = body.strip_prefix("include")
+            && let Some(arg) = rest.strip_prefix(|c: char| c.is_ascii_whitespace())
+        {
+            let arg = arg.trim();
+            let path = if let Some(quoted) = arg.strip_prefix('"') {
+                quoted.split_once('"').map(|(path, _)| path)
+            } else if let Some(quoted) = arg.strip_prefix('\'') {
+                quoted.split_once('\'').map(|(path, _)| path)
+            } else {
+                arg.split_whitespace().next()
+            };
+            if let Some(path) = path {
+                push_unread(out, path, false);
+            }
+        }
+        at = body_start + close + 3;
+    }
+}
+
 /// Runs of non-blank lines, with their byte offsets.
 fn paragraphs(text: &str) -> Vec<(usize, &str)> {
     let mut out = Vec::new();
@@ -348,6 +400,15 @@ fn paragraphs(text: &str) -> Vec<(usize, &str)> {
 
 /// Environments whose body is never prose.
 const VERBATIM: [&str; 6] = ["verbatim", "verbatim*", "lstlisting", "minted", "comment", "Verbatim"];
+
+/// Active LaTeX only, for reading the bibliography commands under the same
+/// comment, verbatim and end-of-document rules as the citation reader.
+pub fn active_latex(text: &str) -> Option<String> {
+    mask_latex(
+        text,
+        &mut Work::new(text.len().max(marker::MAX_MARKER_BYTES), &|| false),
+    )
+}
 
 fn mask_latex(text: &str, work: &mut Work<'_>) -> Option<String> {
     let mut bytes = text.as_bytes().to_vec();
@@ -388,6 +449,13 @@ fn mask_latex(text: &str, work: &mut Work<'_>) -> Option<String> {
             work.spend(end - i);
             blank(&mut bytes, i..end);
             at = end;
+        } else if rest
+            .strip_prefix("end")
+            .is_some_and(|after| after.trim_start_matches([' ', '\t']).starts_with("{document}"))
+        {
+            let len = bytes.len();
+            blank(&mut bytes, i..len);
+            break;
         } else {
             // An escaped character, `\%` included, is literal text.
             at = i + 1 + rest.chars().next().map_or(0, char::len_utf8);
@@ -469,6 +537,8 @@ const TEX_NARRATIVE: [&str; 7] = [
     "Textcites",
     "citeauthor",
 ];
+/// Commands that pull in another file.
+const TEX_INCLUDE: [&str; 3] = ["input", "include", "subfile"];
 
 /// One optional `open … close` group at the start of `rest`, consumed:
 /// `None` when there is none, `Some(None)` when it runs to the end unclosed,
@@ -494,8 +564,44 @@ fn latex(
         let name = &text[start + 1..start + 1 + name_len];
         let multi = TEX_MULTI.contains(&name);
         let volume = TEX_VOLUME.contains(&name);
-        if name_len == 0 || !(multi || volume || TEX_SINGLE.contains(&name)) {
+        let include = TEX_INCLUDE.contains(&name);
+        if name_len == 0 || !(multi || volume || include || TEX_SINGLE.contains(&name)) {
             at = start + 1 + name_len.max(1).min(text.len() - start - 1);
+            continue;
+        }
+        if include {
+            let mut rest = &text[start + 1 + name_len..];
+            let after = work.trim_start(rest);
+            let path = if let Some(open) = after.strip_prefix('{') {
+                let (body, next) = group(open, '{', '}', false, work);
+                if body.len() == open.len() {
+                    None
+                } else {
+                    rest = next;
+                    Some(body.trim())
+                }
+            } else if name == "input" {
+                let same_line = rest.trim_start_matches([' ', '\t']);
+                let end = same_line
+                    .find(|c: char| c.is_whitespace() || matches!(c, '{' | '}' | '\\'))
+                    .unwrap_or(same_line.len());
+                let token = &same_line[..end];
+                if !token.is_empty() && !same_line.starts_with('\\') {
+                    rest = &same_line[end..];
+                    Some(token)
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            if work.check().is_err() {
+                return;
+            }
+            if let Some(path) = path {
+                push_unread(&mut out.unread_files, path, true);
+            }
+            at = text.len() - rest.len();
             continue;
         }
         let mut rest = &text[start + 1 + name_len..];
@@ -883,6 +989,16 @@ fn typst_text(
                 at = start + 1;
                 continue;
             }
+            if let Some(after) = rest.strip_prefix("#include")
+                && !after.chars().next().is_some_and(label_char)
+            {
+                let (path, next) = typst_include(after);
+                if let Some(path) = path {
+                    push_unread(&mut out.unread_files, &path, false);
+                }
+                at = start + "#include".len() + (after.len() - next.len());
+                continue;
+            }
             match rest.starts_with("#cite(").then(|| typst(rest, work)).flatten() {
                 Some(read) => {
                     // One key's `supplement: [p. 12]` is its locator.
@@ -958,6 +1074,49 @@ fn typst_text(
             return;
         }
     }
+}
+
+fn typst_include(after: &str) -> (Option<String>, &str) {
+    let trimmed = after.trim_start_matches([' ', '\t']);
+    if let Some(inside) = trimmed.strip_prefix('(') {
+        let Some((path, rest)) = typst_string(inside.trim_start()) else {
+            return (None, after);
+        };
+        let rest = rest.trim_start();
+        let next = rest.strip_prefix(')').unwrap_or(rest);
+        (Some(path), next)
+    } else {
+        match typst_string(trimmed) {
+            Some((path, next)) => (Some(path), next),
+            None => (None, after),
+        }
+    }
+}
+
+fn typst_string(text: &str) -> Option<(String, &str)> {
+    let rest = text.strip_prefix('"')?;
+    let mut out = String::new();
+    let mut chars = rest.char_indices();
+    while let Some((i, c)) = chars.next() {
+        match c {
+            '\\' => {
+                let (_, escaped) = chars.next()?;
+                match escaped {
+                    '"' | '\\' => out.push(escaped),
+                    'n' => out.push('\n'),
+                    'r' => out.push('\r'),
+                    't' => out.push('\t'),
+                    _ => {
+                        out.push('\\');
+                        out.push(escaped);
+                    }
+                }
+            }
+            '"' => return Some((out, &rest[i + 1..])),
+            _ => out.push(c),
+        }
+    }
+    None
 }
 
 /// The locator a Typst supplement `[p. 12]` at the start of `text` gives:
