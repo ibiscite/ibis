@@ -160,7 +160,7 @@ fn document_bibliographies_validate_editor_lists_as_well_as_authors() {
             .unwrap()
             .wait_document(|_, _| ())
             .unwrap(),
-        ibis_csl::DocumentAnswer::Refused(vec![(0, CitationError::UnsupportedForm)])
+        ibis_csl::DocumentAnswer::Refused(vec![(0, CitationError::IncompleteNames)])
     );
 }
 

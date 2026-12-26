@@ -2274,6 +2274,11 @@ problem-missing-details = This reference has no details to cite yet. Add them in
     .cli = Add a title or author to its entry, then cite it again.
     .agent = A formatted citation needs bibliographic details from its library.
     .app = Add a title or author to it in its library.
+problem-incomplete-names = The names of this reference end with “and others”, so Ibis can’t write them all.
+    .named = The names of { $reference } end with “and others”, so Ibis can’t write them all.
+    .cli = Put every name in its entry, then cite it again.
+    .agent = Its entry needs every name. A key syntax can still cite it.
+    .app = Put every name in your library, then cite it again.
 
 problem-ambiguous-key = Several references share this citation key.
     .named = Several references share the citation key of { $reference }.
