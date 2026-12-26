@@ -144,6 +144,13 @@ type with, such as Ctrl+Alt on Windows and Linux.
 - Ibis never opens by itself, and hidden Ibis does no polling.
 - Windows copies instead of typing into apps run as administrator. Other limits are in [compatibility](../compatibility.md#platforms-tested-and-targeted).
 
+## Where it opens
+
+The picker opens under the sentence being written: below it, else above, shorter where there
+is little room, else beside it, and never on it. In an app or on a system that does not say
+where that is, it opens in the middle. Settings also offers the middle, a side and the corners.
+One rule in the engine, `picker/place`, decides for every system.
+
 ## Native macOS app
 
 - Search, titles, card words and hints share one text column. The search mark, row and card symbols and the citation's beak share one icon column. Clear, row actions and dismiss buttons share a trailing column. Text Size scales all of them together.

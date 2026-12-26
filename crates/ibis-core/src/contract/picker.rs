@@ -1061,6 +1061,38 @@ pub struct PickerScreen {
     pub delivery_plan: DeliveryPlan,
 }
 
+/// A place on screen in the shell's own units, from its top left corner down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerBox {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+/// Asked as the picker opens, before its window shows.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerPlaceRequest {
+    pub placement: OpeningPlacement,
+    pub size: PickerSize,
+    /// What windows may use of the display the person works on.
+    pub area: PickerBox,
+    /// The lines of the sentence being written, or the line of the cursor. Absent when the app or
+    /// the system does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sentence: Option<PickerBox>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct PickerPlace {
+    /// The picker's window. It keeps this size while it is open.
+    pub frame: PickerBox,
+    /// Where it was put: a sentence nobody told Ibis about gives the centre.
+    pub placement: OpeningPlacement,
+}
+
 /// The previewed citation with a word to press where its page will stand. The word is never
 /// delivered: Return sends the preview as it is.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]

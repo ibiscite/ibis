@@ -2601,7 +2601,7 @@ mod tests {
     }
 
     #[test]
-    fn where_ibis_opens_is_a_mac_choice_and_centre_stays_unwritten() {
+    fn where_ibis_opens_is_a_mac_choice_and_its_default_stays_unwritten() {
         use crate::settings::declaration::{Binding, Control, PageId, Platform, compile};
         use ibis_core::contract::Language;
         use ibis_core::contract::settings::OpeningPlacement;
@@ -2627,10 +2627,18 @@ mod tests {
         let Control::Choice { options, default, .. } = row.control else {
             panic!("Where Ibis opens is a choice");
         };
-        assert_eq!(default, "centre");
+        assert_eq!(default, "sentence");
         assert_eq!(
             options.iter().map(|option| option.id).collect::<Vec<_>>(),
-            ["centre", "top-left", "top-right", "bottom-left", "bottom-right"]
+            [
+                "sentence",
+                "centre",
+                "side",
+                "top-left",
+                "top-right",
+                "bottom-left",
+                "bottom-right"
+            ]
         );
         // Only the Mac picker places itself by this choice so far.
         assert!(offered(Platform::Windows).is_none());
@@ -2657,19 +2665,19 @@ mod tests {
             )
         };
         let saved = || -> serde_json::Value { serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap() };
-        assert_eq!(read(), OpeningPlacement::Centre);
+        assert_eq!(read(), OpeningPlacement::Sentence);
         assert!(!path.exists());
 
         set("top-left").unwrap();
         assert_eq!(saved()["picker_placement"], "top-left");
 
-        // Centre is the default, so choosing it again leaves the file without the key.
+        // Choosing the default again leaves the file without the key.
         assert_eq!(
-            set("centre").unwrap().preferences.picker_placement,
-            OpeningPlacement::Centre
+            set("sentence").unwrap().preferences.picker_placement,
+            OpeningPlacement::Sentence
         );
         assert!(saved().get("picker_placement").is_none());
-        assert_eq!(read(), OpeningPlacement::Centre);
+        assert_eq!(read(), OpeningPlacement::Sentence);
         assert_eq!(set("middle").err().map(|error| error.code), Some(ErrorCode::BadInput));
         assert!(saved().get("picker_placement").is_none());
     }
