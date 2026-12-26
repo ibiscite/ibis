@@ -123,7 +123,7 @@ func press(_ element: AXUIElement) -> Bool {
 
 let pickerTitle = "Ibis, citation picker"
 let menuButtons: Set<String> = [kAXMenuButtonRole, kAXPopUpButtonRole]
-let keyCodes: [String: CGKeyCode] = ["a": 0, "s": 1, "f": 3, "g": 5, "z": 6, "x": 7, "v": 9, "q": 12, "w": 13, "y": 16,
+let keyCodes: [String: CGKeyCode] = ["a": 0, "s": 1, "f": 3, "g": 5, "z": 6, "x": 7, "v": 9, "q": 12, "w": 13, "y": 16, "k": 40,
                                      "return": 36, "delete": 51, "escape": 53, "down": 125]
 
 func post(_ code: CGKeyCode, _ flags: CGEventFlags, unicode: [UniChar] = [], to target: pid_t? = nil) {
