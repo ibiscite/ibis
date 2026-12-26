@@ -611,7 +611,7 @@ public sealed partial class PreviewWindow
             (int)Math.Clamp((where.Y - PageTop(number)) / DipPerMillipoint, 0, PageHeight(number) / DipPerMillipoint));
     }
 
-    private int selectionTurn;
+    private readonly ReaderSelection passage = new();
     /// The passage is still being read, or was refused.
     private bool selectionBlocked;
     private bool selectionRefused;
@@ -690,59 +690,54 @@ public sealed partial class PreviewWindow
 
     private void SelectionCancelled(object sender, PointerRoutedEventArgs args) => CancelDrag();
 
-    /// Reading what was just selected; false when it failed or another selection took its place.
-    private Task<bool> selecting = Task.FromResult(true);
-
     private void ForgetSelection()
     {
-        selectionTurn++;
+        passage.Clear();
         selection = null;
-        selecting = Task.FromResult(true);
     }
 
-    private void SelectionFinished(object sender, PointerRoutedEventArgs args)
+    private async void SelectionFinished(object sender, PointerRoutedEventArgs args)
     {
         if (selectionOrigin is not { } from || document is not { } opened)
             return;
         CancelDrag();
         Strip.ReleasePointerCapture(args.Pointer);
         var to = PointOnPaper(args, selectionMode is PreviewWireSelectionMode.Region ? from.Page : null);
-        int selectedTurn = selectionTurn;
         var mode = selectionMode;
-        bool clicked = mode is PreviewWireSelectionMode.Word or PreviewWireSelectionMode.Line;
         args.Handled = true;
-        selecting = ReadSelection();
-
-        async Task<bool> ReadSelection()
+        string? reason = null;
+        selection = null;
+        passage.Start(from, to, mode, ReadSelection);
+        if (passage.Reading is { } reading)
         {
-            try
+            int turn = passage.Turn;
+            selectionBlocked = true;
+            FillPages(true);
+            var selected = await reading;
+            if (turn != passage.Turn || lifetime.IsCancellationRequested || !opened.SameHandle(document))
+                return;
+            if (selected is null)
             {
-                selection = null;
-                if (clicked || from.Page != to.Page || Math.Abs(from.X - to.X) + Math.Abs(from.Y - to.Y) >= 3000)
-                {
-                    selectionBlocked = true;
-                    FillPages(true);
-                    var selected = await engine.Select(opened.Doc, from, to, mode, lifetime.Token);
-                    if (selectedTurn != selectionTurn || lifetime.IsCancellationRequested)
-                        return false;
-                    selection = selected;
-                }
-                DrawMarks();
-                _ = Remember();
-                return true;
+                selectionRefused = true;
+                selectionNotice = reason ?? Word("preview-error-scan");
+                SetNotice(selectionNotice);
+                UpdateActions();
+                return;
             }
-            catch (OperationCanceledException) { }
+            selection = selected;
+        }
+        DrawMarks();
+        _ = Remember();
+
+        async Task<WinPreviewSelection?> ReadSelection()
+        {
+            try { return await engine.Select(opened.Doc, from, to, mode, lifetime.Token); }
+            catch (OperationCanceledException) { return null; }
             catch (Exception error) when (error is PreviewFailure || PickerWindow.IsEngineError(error))
             {
-                if (selectedTurn == selectionTurn && !lifetime.IsCancellationRequested)
-                {
-                    selectionRefused = true;
-                    selectionNotice = error is PreviewFailure failure ? failure.Message : Word("requestFailed");
-                    SetNotice(selectionNotice);
-                    UpdateActions();
-                }
+                reason = error is PreviewFailure failure ? failure.Message : Word("requestFailed");
+                return null;
             }
-            return false;
         }
     }
 
@@ -917,13 +912,21 @@ public sealed partial class PreviewWindow
         try
         {
             bool ofSelection = action is "copy" or "copy-with-citation" or "cite" or "share";
+            int turn = passage.Turn;
+            ulong? selectionId = null;
             // Without the passage these mean the page or the whole PDF, which is not what was asked.
-            if (ofSelection && (!await selecting || !opened.SameHandle(document)))
-                return;
+            if (ofSelection)
+            {
+                if (selectionOrigin is not null) return;
+                var result = await passage.ForAction();
+                // A refused passage says why where it was read.
+                if (turn != passage.Turn || !result.Ready || !opened.SameHandle(document) || token.IsCancellationRequested)
+                    return;
+                selectionId = result.Id;
+            }
             uint physical = place.Page;
-            ulong? selectionId = ofSelection ? selection?.Id : null;
             var reply = await engine.ActionReply(opened.Doc, action, physical, asShown ? null : new(pages.Text, filledPages), selectionId, token);
-            if (token.IsCancellationRequested || !opened.SameHandle(document))
+            if (token.IsCancellationRequested || !opened.SameHandle(document) || (ofSelection && turn != passage.Turn))
                 return;
             if (reply is PreviewWireReplyLinked linked && linked.Doc == opened.Doc)
             {
@@ -1090,9 +1093,20 @@ public sealed partial class PreviewWindow
             if (Copying.Put(populate)) dialog.Hide();
             else label.Text = Word("requestFailed");
         };
-        if (await ReviewShare(dialog, name, populate) == ContentDialogResult.Secondary &&
-            LibraryFilePicker.SaveCopy(this, name) is { } destination)
-            File.Copy(path, destination, overwrite: true);
+        if (await ReviewShare(dialog, name, populate) != ContentDialogResult.Secondary)
+            return;
+        try
+        {
+            if (LibraryFilePicker.SaveCopy(this, name) is { } destination)
+                await ReaderShare.SaveCopy(path, destination.Path, () => destination.Confirm(lifetime.Token), lifetime.Token);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or Win32Exception)
+        {
+            // Use the system's explanation without the random staging filename.
+            string message = (uint)error.HResult >> 16 == 0x8007
+                ? new Win32Exception(error.HResult & 0xffff).Message : error.Message;
+            ShowProblem($"{Word("preview-save-as")} {message}");
+        }
     }
 
     private async Task<ContentDialogResult> ReviewShare(ContentDialog dialog, string title, Action<DataPackage> populate)

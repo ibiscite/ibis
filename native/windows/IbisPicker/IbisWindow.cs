@@ -405,8 +405,8 @@ public sealed partial class IbisWindow : Window
             var item = new MenuFlyoutItem { Text = choice.Label };
             item.Click += (_, _) => DispatcherQueue.TryEnqueue(async () =>
                 await WhenFreeAsync(() => SaveAsync(choice.File, choice.Label, (path, replace) => items is null
-                    ? new HomeWorkExportDocument(path, choice.Format, tools!.Path, StyleId(DocumentStyle), replace)
-                    : new HomeWorkExportReferences(path, choice.Format, items, libraryStyle, replace))));
+                    ? new HomeWorkExportDocument(path, choice.Format, tools!.Path, Replace: replace, Style: StyleId(DocumentStyle))
+                    : new HomeWorkExportReferences(path, choice.Format, items, Replace: replace, Style: libraryStyle))));
             menu.Add(item);
         }
     }
@@ -417,13 +417,14 @@ public sealed partial class IbisWindow : Window
             return;
         try
         {
-            if (LibraryFilePicker.SaveNew(this, file.Extension, label, file.Basename, label, askToReplace: true) is not { } path)
+            if (LibraryFilePicker.SaveExport(this, file, label) is not { } destination)
                 return;
-            // The dialog asked before it gave the name of a file that is there.
-            bool replace = File.Exists(path);
             await RunAsync(async client =>
             {
-                if (await JobAsync(client, request(path, replace)) is not HomeResultReport result)
+                await client.EnsureSubscribedAsync(closing.Token);
+                if (destination.Confirm(closing.Token) is not { } target)
+                    return;
+                if (await JobAsync(client, request(target.Path, target.Replace)) is not HomeResultReport result)
                     return;
                 var report = result.Report;
                 SaveReceipt.Title = report.Message;
@@ -713,7 +714,7 @@ public sealed partial class IbisWindow : Window
             {
                 var finish = new AppBarButton { Label = words.FinishDocument };
                 finish.Click += async (_, _) => await SaveAsync(file, words.FinishDocument,
-                    (path, replace) => new HomeWorkFinishDocument(path, controls.Path, StyleId(DocumentStyle), replace));
+                    (path, replace) => new HomeWorkFinishDocument(path, controls.Path, Replace: replace, Style: StyleId(DocumentStyle)));
                 DocumentActions.SecondaryCommands.Add(finish);
             }
         }
@@ -804,7 +805,7 @@ public sealed partial class IbisWindow : Window
         Findings.IsEnabled = !busy;
         foreach (var button in ReviewControls.Children.OfType<Button>())
             button.IsEnabled = tools?.Review.Primary.Kind != ReviewKind.Bibliography || documentList is not null;
-        DocumentShare.IsEnabled = tools?.Pack is HomePackSourceDocument;
+        DocumentShare.IsEnabled = tools?.Pack is not null;
         DocumentActions.IsEnabled = !busy;
         Activity.Visibility = busy && slow ? Visibility.Visible : Visibility.Collapsed;
         Progress.IsActive = busy;

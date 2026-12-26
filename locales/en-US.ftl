@@ -4086,6 +4086,7 @@ preview-error-slow = This PDF took too long to open
 preview-error-unavailable = Ibis couldn’t open this PDF
 preview-error-page = Couldn’t draw this page
 preview-error-image = Part of this page is too large to draw
+preview-error-share-space = There isn’t enough disk space to share this file. Free some space and try again.
 preview-inferred = Inferred
 preview-choose-file = Choose PDF…
 preview-copied = Copied

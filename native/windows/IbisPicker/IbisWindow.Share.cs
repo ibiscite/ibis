@@ -20,7 +20,7 @@ public sealed partial class IbisWindow
 
     private void DocumentShareClicked(object sender, RoutedEventArgs args)
     {
-        if (tools?.Pack is HomePackSourceDocument source)
+        if (tools?.Pack is { } source)
             ShowShare(source, null, StyleId(DocumentStyle));
     }
 
@@ -347,13 +347,15 @@ public sealed partial class IbisWindow
                 }
                 else
                 {
-                    if (LibraryFilePicker.SaveShare(this, words.SaveAs, handoff.Files) is not { } target ||
-                        !ReferenceEquals(ready, answer) || closed || closing.IsCancellationRequested) return;
-                    // The dialog asked before it gave the name of a file that is there.
-                    bool replace = File.Exists(target.Path);
                     SetSending(true);
+                    if (LibraryFilePicker.SaveShare(this, words.SaveAs, handoff.Files, closing.Token) is not { } target ||
+                        !ReferenceEquals(ready, answer) || closed || closing.IsCancellationRequested)
+                    {
+                        SetSending(false);
+                        return;
+                    }
                     var saved = await client.HomeSaveShareAsync(
-                        new(target.Path, client.InterfaceLanguage, target.File.Path, replace, file), closing.Token);
+                        new(target.Path, client.InterfaceLanguage, target.File.Path, target.Replace, file), closing.Token);
                     if (saved.Problem is { } problem)
                     {
                         SetSending(false);

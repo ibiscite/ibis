@@ -36,6 +36,9 @@ if (SnipResult.Token(snip, "current") is not null)
 CheckTaggedReplies();
 await CheckPickerReplies();
 CheckHighContrastEvents();
+await CheckReaderSelection();
+await CheckReaderSave();
+if (OperatingSystem.IsWindows()) CheckReplacementConsent();
 await CheckReaderShare();
 if (args is ["--reader-share"])
     return;
@@ -182,7 +185,7 @@ try
         throw new Exception("Wrong document reference.");
     var choice = tools.Exports.Single(option => option.Format == HomeExportFormat.ReadingListMarkdown);
     string output = Path.Combine(home.FullName, $"{choice.File.Basename}.{choice.File.Extension}");
-    if ((await engine.RunHomeAsync(new HomeWorkExportDocument(output, choice.Format, manuscript, "apa"), token, file)).Result
+    if ((await engine.RunHomeAsync(new HomeWorkExportDocument(output, choice.Format, manuscript, Replace: false, Style: "apa"), token, file)).Result
         is not HomeResultReport { Report.Saved: var saved } || saved != output || !File.Exists(output))
         throw new Exception("Missing reading list.");
 
@@ -292,6 +295,167 @@ static void CheckHighContrastEvents()
     catch (System.Runtime.InteropServices.COMException error) when (error.HResult == unexpected)
     {
     }
+}
+
+static async Task CheckReaderSelection()
+{
+    var passage = new ReaderSelection();
+    var point = new WinPreviewPoint(1, 0, 0);
+    var end = point with { X = 4000 };
+    var words = new WinPreviewSelection(7, "Lantern", [], "1");
+    foreach (var mode in new[] { PreviewWireSelectionMode.Text, PreviewWireSelectionMode.Word, PreviewWireSelectionMode.Line })
+    {
+        var to = mode == PreviewWireSelectionMode.Text ? end : point;
+        var read = new TaskCompletionSource<WinPreviewSelection?>();
+        passage.Start(point, to, mode, () => read.Task);
+        var share = passage.ForAction();
+        if (share.IsCompleted) throw new Exception($"Share did not wait for {mode}.");
+        read.SetResult(null);
+        if ((await share).Ready || (await passage.ForAction()).Ready)
+            throw new Exception($"An empty {mode} became the PDF.");
+        passage.Start(point, to, mode, () => Task.FromResult<WinPreviewSelection?>(words with { Text = " " }));
+        if ((await passage.ForAction()).Ready) throw new Exception($"Shared blank {mode}.");
+        read = new TaskCompletionSource<WinPreviewSelection?>();
+        passage.Start(point, to, mode, () => read.Task);
+        share = passage.ForAction();
+        read.SetResult(words);
+        if (await share != (true, words.Id)) throw new Exception($"Lost {mode}.");
+    }
+    foreach (bool clear in new[] { false, true })
+    {
+        var old = new TaskCompletionSource<WinPreviewSelection?>();
+        passage.Start(point, end, PreviewWireSelectionMode.Text, () => old.Task);
+        var share = passage.ForAction();
+        passage.Start(point, clear ? point : end, PreviewWireSelectionMode.Text,
+            () => Task.FromResult<WinPreviewSelection?>(words with { Id = 8 }));
+        old.SetResult(words);
+        if ((await share).Ready || await passage.ForAction() != (true, clear ? (ulong?)null : 8UL))
+            throw new Exception("A late selection displaced the current one.");
+    }
+    passage.Start(point, end, PreviewWireSelectionMode.Region,
+        () => Task.FromResult<WinPreviewSelection?>(words with { Text = "" }));
+    if (await passage.ForAction() != (true, words.Id)) throw new Exception("Lost an image region.");
+}
+
+static async Task CheckReaderSave()
+{
+    var folder = Directory.CreateTempSubdirectory("ibis-reader-save-");
+    string source = Path.Combine(folder.FullName, "source.pdf");
+    string path = Path.Combine(folder.FullName, "copy.pdf");
+    Task Save(bool replace) => ReaderShare.SaveCopy(source, path, () => (path, replace), CancellationToken.None);
+    async Task Refuse(bool replace)
+    {
+        try { await Save(replace); }
+        catch (Exception error) when (error is UnauthorizedAccessException or IOException) { return; }
+        throw new Exception("Reader replaced a protected file.");
+    }
+    try
+    {
+        File.WriteAllText(source, "first");
+        await Save(false);
+        File.WriteAllText(source, "second");
+        await ReaderShare.SaveCopy(source, path, () => null, CancellationToken.None);
+        await Refuse(false);
+        if (OperatingSystem.IsWindows())
+        {
+            File.SetAttributes(path, FileAttributes.ReadOnly);
+            try { await Refuse(true); }
+            finally { File.SetAttributes(path, FileAttributes.Normal); }
+            using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
+                await Refuse(true);
+        }
+        if (File.ReadAllText(path) != "first" || folder.GetFiles().Length != 2)
+            throw new Exception("Failed save damaged the old copy or left a temporary file.");
+        var elsewhere = folder.CreateSubdirectory("elsewhere");
+        string changed = Path.Combine(elsewhere.FullName, "renamed.pdf");
+        int checks = 0;
+        await ReaderShare.SaveCopy(source, path, () =>
+        {
+            checks++;
+            return (changed, false);
+        }, CancellationToken.None);
+        if (checks != 2 || File.ReadAllText(path) != "first" || File.ReadAllText(changed) != "second" ||
+            folder.GetFiles().Length != 2 || elsewhere.GetFiles().Length != 1)
+            throw new Exception("Reader did not stage and check the new destination.");
+        await Save(true);
+        if (File.ReadAllText(path) != "second") throw new Exception("Reader copy was not replaced.");
+        path = Path.Combine(folder.FullName, "gone", "copy.pdf");
+        await Refuse(false);
+    }
+    finally { folder.Delete(true); }
+}
+
+static void CheckReplacementConsent()
+{
+    var folder = Directory.CreateTempSubdirectory("ibis-replace-");
+    string path = Path.Combine(folder.FullName, "copy.pdf");
+    string other = Path.Combine(folder.FullName, "other.pdf");
+    try
+    {
+        var token = CancellationToken.None;
+        void MustAskAgain(Action change, bool existing = true)
+        {
+            int dialogs = 0;
+            var destination = SaveDestination.Choose((previous, overwrite) =>
+            {
+                if (++dialogs == 1)
+                {
+                    if (existing) overwrite(path);
+                    return path;
+                }
+                if (previous != path) throw new Exception("Lost the chosen folder or name.");
+                return null;
+            });
+            change();
+            if (destination?.Confirm(token) is not null || dialogs != 2)
+                throw new Exception("Consent followed the name to a changed file.");
+        }
+        if (SaveDestination.Choose((previous, _) => previous is null ? path : null)?.Confirm(token) != (path, false))
+            throw new Exception("An absent file allowed replacement.");
+        MustAskAgain(() => File.WriteAllText(path, "A"), existing: false);
+        File.WriteAllText(other, "B");
+        File.SetLastWriteTimeUtc(other, File.GetLastWriteTimeUtc(path));
+        MustAskAgain(() => File.Move(other, path, overwrite: true));
+        var written = File.GetLastWriteTimeUtc(path);
+        MustAskAgain(() => { File.AppendAllText(path, "C"); File.SetLastWriteTimeUtc(path, written); });
+        MustAskAgain(() => File.SetLastWriteTimeUtc(path, written.AddMinutes(1)));
+        MustAskAgain(() => File.Delete(path));
+
+        // Windows can ask more than once in one dialog, or return a new name after No.
+        File.WriteAllText(other, "D");
+        var renamed = SaveDestination.Choose((previous, overwrite) =>
+        {
+            if (previous is not null) return null;
+            overwrite(other);
+            return path;
+        });
+        if (renamed?.Confirm(token) != (path, false)) throw new Exception("Consent followed a declined name.");
+        File.WriteAllText(path, "E");
+        int attempts = 0;
+        var retry = SaveDestination.Choose((previous, overwrite) =>
+        {
+            if (++attempts > 2) throw new Exception("Asked again about an unchanged file.");
+            overwrite(path);
+            if (previous is null) return path;
+            overwrite(other);
+            return other;
+        });
+        File.AppendAllText(path, "F");
+        if (retry?.Confirm(token) != (other, true) || attempts != 2)
+            throw new Exception("Lost the replacement approved in the reopened dialog.");
+
+        attempts = 0;
+        var vanished = SaveDestination.Choose((previous, overwrite) =>
+        {
+            if (++attempts > 2) return null;
+            if (previous is null) overwrite(path);
+            return path;
+        });
+        File.Delete(path);
+        if (vanished?.Confirm(token) != (path, false) || attempts != 2)
+            throw new Exception("A new dialog inherited an earlier overwrite decision.");
+    }
+    finally { folder.Delete(true); }
 }
 
 static async Task CheckReaderShare()

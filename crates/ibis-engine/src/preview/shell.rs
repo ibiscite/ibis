@@ -16,7 +16,7 @@ use super::*;
 use crate::picker::session::palette::Links;
 use crate::{ShellMethod, catalogue, chosen};
 use ibis_core::contract::{
-    CitationForm, CitationItem, CitationRequest, ErrorCode, Locator, LocatorTerm, OutputSpec,
+    CitationForm, CitationItem, CitationRequest, ErrorCode, ErrorReason, Locator, LocatorTerm, OutputSpec,
     picker::{PickerPdfPlaceRequest, PickerPrintedPage},
 };
 use ibis_core::locator::read_field;
@@ -1553,11 +1553,7 @@ impl View {
         save: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
     ) -> Result<Reply, EngineError> {
         let name = format!("Selection.{extension}");
-        let path = crate::service::reading::stage_export(&name, save)?;
-        Ok(effect(Effect::File {
-            path: path.to_str().ok_or_else(unavailable)?.into(),
-            name,
-        }))
+        staged_file(crate::service::reading::stage_export(&name, save))
     }
 
     /// The link no longer holds, so the next Cite asks.
@@ -1618,15 +1614,8 @@ impl View {
                     };
                 }
                 if matches!(act.action, Action::Share) {
-                    let path = crate::service::reading::stage_share(engine, &info.source, &info.revision)?;
-                    return ready(effect(Effect::File {
-                        name: path
-                            .file_name()
-                            .and_then(|s| s.to_str())
-                            .ok_or_else(unavailable)?
-                            .into(),
-                        path: path.to_str().ok_or_else(unavailable)?.into(),
-                    }));
+                    let copy = crate::service::reading::stage_share(engine, &info.source, &info.revision);
+                    return staged_file(copy).map(link::Turn::Ready);
                 }
                 return ready(match std::fs::canonicalize(&info.source.path) {
                     Ok(path) => match url::Url::from_file_path(path) {
@@ -1796,6 +1785,24 @@ fn refused(problem: &str) -> Reply {
     effect(Effect::Page {
         problem: word(problem, &[]),
     })
+}
+
+fn staged_file(result: Result<PathBuf, EngineError>) -> Result<Reply, EngineError> {
+    let path = match result {
+        Ok(path) => path,
+        Err(error) if error.reason == Some(ErrorReason::DestinationUnwritable) => {
+            return Ok(failed_action("preview-error-share-space"));
+        }
+        Err(error) => return Err(error),
+    };
+    Ok(effect(Effect::File {
+        name: path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .ok_or_else(unavailable)?
+            .into(),
+        path: path.to_str().ok_or_else(unavailable)?.into(),
+    }))
 }
 
 fn failed_action(key: &str) -> Reply {

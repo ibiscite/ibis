@@ -12,35 +12,65 @@ internal static partial class LibraryFilePicker
 {
     private const int Cancelled = unchecked((int)0x800704C7);
 
-    private sealed record NewFile(string Title, string Name, string Format, bool AskToReplace = false,
-        HomeShareFile[]? Types = null)
+    private sealed record NewFile(string Title, string Name, string Format, HomeShareFile[]? Types = null)
     {
         public int SelectedType { get; set; }
     }
 
-    internal static string? SaveNew(Window owner, string extension, string title, string filename, string format,
-        bool askToReplace = false) =>
-        PickFiles(owner, [extension], null, true, null, new NewFile(title, filename, format, askToReplace)).SingleOrDefault();
+    internal static string? SaveNew(Window owner, string extension, string title, string filename, string format) =>
+        PickFiles(owner, [extension], null, true, null, new NewFile(title, filename, format)).SingleOrDefault();
 
-    /// Where to save one of the kinds the sheet offers. The dialog asks before replacing a file, and the engine
-    /// never replaces a library.
-    internal static (HomeShareFile File, string Path)? SaveShare(Window owner, string title, HomeShareFile[] files)
+    private sealed unsafe class SaveEvents(Action<string> overwrite) : IFileDialogEvents
     {
-        string[] extensions = files.Select(file => Path.GetExtension(file.Filename).TrimStart('.')).ToArray();
-        var suggestion = new NewFile(title, files[0].Filename, files[0].Label, AskToReplace: true, Types: files);
-        var path = PickFiles(owner, extensions, null, true, null, suggestion).SingleOrDefault();
-        return path is null ? null : (files[suggestion.SelectedType], path);
+        internal (string? Path, Exception Error)? Failure { get; private set; }
+
+        public void OnOverwrite(IFileDialog dialog, IShellItem item, FDE_OVERWRITE_RESPONSE* response)
+        {
+            *response = FDE_OVERWRITE_RESPONSE.FDEOR_DEFAULT;
+            // Report a failed inspection after Show, without throwing through the COM callback.
+            Failure = null;
+            string? path = null;
+            try
+            {
+                path = FilePath(item);
+                overwrite(path);
+            }
+            catch (Exception error) when (PickerWindow.IsShellError(error)) { Failure = (path, error); }
+        }
+
+        public void OnFileOk(IFileDialog dialog) { }
+        public void OnFolderChanging(IFileDialog dialog, IShellItem folder) { }
+        public void OnFolderChange(IFileDialog dialog) { }
+        public void OnSelectionChange(IFileDialog dialog) { }
+        public void OnShareViolation(IFileDialog dialog, IShellItem item, FDE_SHAREVIOLATION_RESPONSE* response) =>
+            *response = FDE_SHAREVIOLATION_RESPONSE.FDESVR_DEFAULT;
+        public void OnTypeChange(IFileDialog dialog) { }
     }
 
-    /// Where to save a copy of a file, suggesting `filename`. The dialog asks
-    /// before replacing a file there.
-    internal static string? SaveCopy(Window owner, string filename)
+    private static SaveDestination? Save(Window owner, string[] extensions, NewFile suggestion) =>
+        SaveDestination.Choose((previous, overwrite) =>
+            PickFiles(owner, extensions, previous, true, null, suggestion, overwrite: overwrite).SingleOrDefault());
+
+    internal static SaveDestination? SaveExport(Window owner, HomeSave file, string label) =>
+        Save(owner, [file.Extension], new NewFile(label, file.Basename, label));
+
+    /// Where to save one of the kinds the sheet offers.
+    internal static (HomeShareFile File, string Path, bool Replace)? SaveShare(Window owner, string title,
+        HomeShareFile[] files, CancellationToken token)
+    {
+        string[] extensions = files.Select(file => Path.GetExtension(file.Filename).TrimStart('.')).ToArray();
+        var suggestion = new NewFile(title, files[0].Filename, files[0].Label, Types: files);
+        return Save(owner, extensions, suggestion)?.Confirm(token) is { } target
+            ? (files[suggestion.SelectedType], target.Path, target.Replace) : null;
+    }
+
+    /// Where to save a copy of a file, suggesting `filename`.
+    internal static SaveDestination? SaveCopy(Window owner, string filename)
     {
         string extension = Path.GetExtension(filename).TrimStart('.');
         if (extension.Length == 0)
             extension = "pdf";
-        return PickFiles(owner, [extension], null, true, null,
-            new NewFile("", filename, extension.ToUpperInvariant(), AskToReplace: true)).SingleOrDefault();
+        return Save(owner, [extension], new NewFile("", filename, extension.ToUpperInvariant()));
     }
 
     internal static string? Pick(Window owner, string[] extensions, string? missing, bool save = false, string? button = null) =>
@@ -50,8 +80,8 @@ internal static partial class LibraryFilePicker
         PickFiles(owner, extensions, null, false, button, multiple: true);
 
     // The Common Item Dialog lets recovery start at an arbitrary folder on Windows App SDK 1.8.
-    private static string[] PickFiles(Window owner, string[] extensions, string? missing, bool save, string? button,
-        NewFile? newFile = null, bool multiple = false)
+    private static string[] PickFiles(Window owner, string[] extensions, string? initialPath, bool save, string? button,
+        NewFile? newFile = null, bool multiple = false, Action<string>? overwrite = null)
     {
         var dialog = save ? (IFileDialog)new FileSaveDialog() : (IFileDialog)new FileOpenDialog();
         try
@@ -62,14 +92,12 @@ internal static partial class LibraryFilePicker
                 options |= FOS_ALLOWMULTISELECT;
             if (newFile is not null)
             {
-                // The engine creates the file and reports an existing destination,
-                // unless the dialog itself asks before replacing one.
-                options = newFile.AskToReplace
-                    ? options | FOS_NOTESTFILECREATE | FOS_OVERWRITEPROMPT
-                    : (options | FOS_NOTESTFILECREATE) & ~FOS_OVERWRITEPROMPT;
+                // A new library is always created exclusively.
+                options |= FOS_NOTESTFILECREATE;
+                options = overwrite is null ? options & ~FOS_OVERWRITEPROMPT : options | FOS_OVERWRITEPROMPT;
                 if (newFile.Title.Length != 0)
                     dialog.SetTitle(newFile.Title);
-                dialog.SetFileName(newFile.Name);
+                dialog.SetFileName(initialPath is null ? newFile.Name : Path.GetFileName(initialPath));
             }
             else
                 dialog.SetOkButtonLabel(button ?? SettingsDeclaration.Text("openLibrary"));
@@ -79,13 +107,13 @@ internal static partial class LibraryFilePicker
             if (newFile?.Types is { } types)
             {
                 SetShareFilters(dialog, types, patterns);
-                dialog.SetFileTypeIndex(1);
+                dialog.SetFileTypeIndex((uint)newFile.SelectedType + 1);
             }
             else SetFilter(dialog, newFile is null ? patternLabel : $"{newFile.Format} ({patternLabel})", string.Join(";", patterns));
             if (save)
-                dialog.SetDefaultExtension(extensions[0]);
+                dialog.SetDefaultExtension(extensions[newFile?.SelectedType ?? 0]);
 
-            string? folder = missing is null ? null : Path.GetDirectoryName(missing);
+            string? folder = Path.GetDirectoryName(initialPath);
             while (folder is not null && !Directory.Exists(folder))
                 folder = Path.GetDirectoryName(folder);
 
@@ -108,7 +136,18 @@ internal static partial class LibraryFilePicker
                 }
             }
 
-            int result = dialog.Show((HWND)WinRT.Interop.WindowNative.GetWindowHandle(owner));
+            var window = (HWND)WinRT.Interop.WindowNative.GetWindowHandle(owner);
+            SaveEvents? events = null;
+            int result;
+            if (overwrite is null)
+                result = dialog.Show(window);
+            else
+            {
+                events = new SaveEvents(overwrite);
+                dialog.Advise(events, out uint cookie);
+                try { result = dialog.Show(window); }
+                finally { dialog.Unadvise(cookie); }
+            }
             if (result == Cancelled)
                 return [];
             Marshal.ThrowExceptionForHR(result);
@@ -121,7 +160,10 @@ internal static partial class LibraryFilePicker
                     newFile.SelectedType = (int)index - 1;
                 }
                 dialog.GetResult(out var selection);
-                return [ReadPath(selection)];
+                string path = ReadPath(selection);
+                if (events?.Failure is { } failure && (failure.Path is null || failure.Path == path))
+                    throw failure.Error;
+                return [path];
             }
             ((IFileOpenDialog)dialog).GetResults(out var results);
             try
@@ -197,23 +239,17 @@ internal static partial class LibraryFilePicker
         }
     }
 
-    private static unsafe string ReadPath(IShellItem item)
+    private static string ReadPath(IShellItem item)
     {
-        try
-        {
-            item.GetDisplayName(SIGDN.SIGDN_FILESYSPATH, out var path);
-            try
-            {
-                return path.ToString();
-            }
-            finally
-            {
-                Marshal.FreeCoTaskMem((nint)path.Value);
-            }
-        }
-        finally
-        {
-            Marshal.ReleaseComObject(item);
-        }
+        try { return FilePath(item); }
+        finally { Marshal.ReleaseComObject(item); }
+    }
+
+    // The item passed to OnOverwrite belongs to the dialog.
+    private static unsafe string FilePath(IShellItem item)
+    {
+        item.GetDisplayName(SIGDN.SIGDN_FILESYSPATH, out var path);
+        try { return path.ToString(); }
+        finally { Marshal.FreeCoTaskMem((nint)path.Value); }
     }
 }
