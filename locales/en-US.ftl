@@ -4160,6 +4160,7 @@ intake-folder = Choose Folder…
 intake-changed = A file or your library changed. Ibis read it again. Review the updated list before saving.
 intake-pending = Not looked up yet
 intake-no-title = This reference doesn’t have a title.
+intake-pdf-untitled = Ibis found no title in this PDF. Type its title to save it.
 intake-folder-empty = Ibis couldn’t find any readable references or PDFs in this folder.
 intake-unreadable = Ibis couldn’t read this entry. Check its format and punctuation.
 intake-limit = Ibis couldn’t read everything. Try fewer files or smaller files.
@@ -4222,6 +4223,7 @@ cli-share-ris-dates-shortened = RIS shortened or omitted the publication date fo
 home-check-open-library = Checked against the open library.
 
 check-unread-bibliography = Didn’t check { $files }. Missing keys may be there.
+home-bib-unopened = Your document names { $files }, but Ibis couldn’t open it. Nothing was shared or exported, because another list could have other papers under the same keys. Put the file back or correct its name in the document, then try again.
 
 loss-publication-date = the publication date
 

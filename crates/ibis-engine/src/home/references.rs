@@ -224,12 +224,7 @@ impl Work {
         }
         let own = match document.as_deref() {
             // Read again, the bibliography could hold another work under a key that was compared.
-            Some(path) if !self.compared => {
-                self.engine
-                    .own_bibliography_engine(path, &self.cancel)
-                    .map_err(|error| self.words.error(error))?
-                    .engine
-            }
+            Some(path) if !self.compared => self.named_bibliography(path)?,
             _ => None,
         };
         let pack = own

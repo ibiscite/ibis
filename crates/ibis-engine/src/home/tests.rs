@@ -503,6 +503,61 @@ fn excluded_files_hold_the_staged_pack_until_this_review_is_acknowledged() {
 }
 
 #[test]
+fn a_document_whose_own_list_is_missing_hands_out_no_other_paper() {
+    let mut fixture = Fixture::new();
+    let path = fixture.path("chapter.tex");
+    let citing = r"\addbibresource{chapter.bib} Read \cite{lantern2026} and \cite{lantern2025}.";
+    fs::write(&path, citing).unwrap();
+    let own = "@book{lantern2026, title={The Chapter's Own Lantern}, author={Fen, Bo}, year={2020}}\n\
+        @book{lantern2025, title={The Chapter's Own Harbour}, author={Fen, Bo}, year={2021}}";
+    fs::write(fixture.path("chapter.bib"), own).unwrap();
+    fixture.report(HomeWork::OpenDocument { path: path.clone() });
+    fs::remove_file(fixture.path("chapter.bib")).unwrap();
+    let destination = fixture.path("cited.bib");
+    let share = HomeWork::Share {
+        source: HomePackSource::Document { path: path.clone() },
+        options: HomePackOptions {
+            folder: true,
+            reference_files: true,
+            ..Default::default()
+        },
+    };
+    let export = HomeWork::ExportDocument {
+        path: path.clone(),
+        format: HomeExportFormat::Bibtex,
+        style: None,
+        destination: destination.clone(),
+        replace: false,
+    };
+    for work in [share.clone(), export.clone()] {
+        let job = fixture.run(work);
+        assert!(job.result.is_none());
+        assert!(job.status.contains("chapter.bib"), "{}", job.status);
+    }
+    assert!(!Path::new(&destination).exists());
+    let report = fixture.report(HomeWork::OpenDocument { path: path.clone() });
+    // Neither found in the open library nor called missing, and no key to change to.
+    assert!(report.findings.is_empty(), "{:?}", report.findings.len());
+    assert!(report.actions.is_empty() && report.batch.is_none());
+    assert!(report.citations.iter().all(|cited| cited.items.is_empty()));
+    assert!(report.tools.as_ref().is_none_or(|tools| tools.items.is_empty()));
+    assert!(report.note.as_ref().unwrap().contains("chapter.bib"));
+    assert!(!report.note.as_ref().unwrap().contains("open library"));
+
+    fs::write(fixture.path("chapter.bib"), own).unwrap();
+    fixture.report(HomeWork::OpenDocument { path });
+    let job = fixture.run(share);
+    let Some(HomeResult::Pack { pack }) = job.result else {
+        panic!("{}", job.status)
+    };
+    assert_eq!(pack.titles, ["The Chapter's Own Lantern", "The Chapter's Own Harbour"]);
+    let staged = Path::new(&pack.handoff.as_ref().unwrap().path).parent().unwrap();
+    fs::remove_dir_all(staged).unwrap();
+    fixture.report(export);
+    assert!(fs::read_to_string(&destination).unwrap().contains("Own Lantern"));
+}
+
+#[test]
 fn an_unwritten_ris_date_names_the_reference_in_the_pack_review() {
     let mut fixture = Fixture::new();
     fixture.library = fixture.path("invented.csljson").into();
@@ -1304,16 +1359,6 @@ fn undo_of_a_corrected_key_outlives_the_window() {
     ));
     assert_eq!(fs::read_to_string(&fixture.library).unwrap(), tidy);
     assert!(offered(&mut second).is_none());
-}
-
-#[test]
-fn when_no_bibliography_opens_the_window_still_checks_the_open_library() {
-    let mut fixture = Fixture::new();
-    let path = fixture.path("missing.tex");
-    fs::write(&path, r"\cite{lantern2026}\bibliography{gone}").unwrap();
-    let report = fixture.report(HomeWork::CheckDocumentLocal { path });
-    assert!(!report.citations[0].works.is_empty());
-    assert!(report.note.unwrap().contains("gone.bib"));
 }
 
 #[test]
