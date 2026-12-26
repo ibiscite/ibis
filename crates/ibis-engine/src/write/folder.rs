@@ -286,7 +286,7 @@ pub(crate) fn csl(details: &PdfDetails) -> Map<String, Value> {
     if !details.authors.is_empty() {
         fields.insert(
             "author".into(),
-            details.authors.iter().map(|name| person(name)).collect(),
+            details.authors.iter().map(|name| crate::online::person(name)).collect(),
         );
     }
     if let Some(issued) = &details.issued {
@@ -298,18 +298,6 @@ pub(crate) fn csl(details: &PdfDetails) -> Map<String, Value> {
         fields.insert("issued".into(), json!({ "date-parts": [parts] }));
     }
     fields
-}
-
-/// A name as the PDF wrote it, in CSL's parts: `Family, Given`, or the last
-/// word as the family name; one word stays whole.
-fn person(name: &str) -> Value {
-    if let Some((family, given)) = name.split_once(',') {
-        return json!({ "family": family.trim(), "given": given.trim() });
-    }
-    match name.rsplit_once(' ') {
-        Some((given, family)) => json!({ "family": family, "given": given }),
-        None => json!({ "literal": name }),
-    }
 }
 
 /// The fields a key is made from: the PDF's own, or, when it says nothing a
