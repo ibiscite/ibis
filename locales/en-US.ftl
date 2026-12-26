@@ -4146,3 +4146,5 @@ home-export-short-dates = { $count ->
     [one] RIS shortened or omitted one publication date.
    *[other] RIS shortened or omitted { $count } publication dates.
 }
+home-document-changed = The document changed. Check it again.
+home-reference-changed = “{ $title }” changed in your library. Choose it again.

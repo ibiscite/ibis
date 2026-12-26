@@ -221,11 +221,28 @@ kbd {
 .shelf-actions { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
 .shelf-actions > [appearance="primary"] { margin-inline-start: auto; }
 .shelf-actions > .count { align-self: center; }
-#insert-form { display: grid; gap: 8px; }
+#insert-form, .document-shelf {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-block-size: 60%;
+  min-block-size: 0;
+}
+#insert-form > :not(.citation-fields), .document-shelf > :not(details) { flex: none; }
+.citation-fields, .document-shelf details { overflow: auto; min-block-size: 0; }
+@media (max-height: 400px) {
+  #insert-form, .document-shelf { max-block-size: 72%; gap: 4px; padding-block: 4px; }
+  .search-band { padding-block: 4px; }
+  main > [role="status"] { max-block-size: 20%; overflow: auto; }
+}
+.citation-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 /* Fluent's dropdown control is never narrower than 160px. */
 .locator { display: grid; grid-template-columns: 160px minmax(56px, 1fr); gap: 8px; align-items: center; }
+@media (max-width: 280px) {
+  .locator, .citation-fields .options { grid-template-columns: minmax(0, 1fr); }
+  .shelf { padding: 4px 8px; }
+}
 .locator-term, .locator-value { min-inline-size: 0; }
-#insert, #reference-list { grid-column: 1 / -1; }
 #tabs[hidden], #reference-list[hidden] { display: none; }
 .options {
   grid-column: 1 / -1;
@@ -234,8 +251,8 @@ kbd {
   gap: 8px;
 }
 .checkbox-row { grid-column: 1 / -1; display: flex; align-items: center; gap: 4px; }
-.cite-actions { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.basket { display: grid; gap: 4px; margin-block-end: 12px; }
+.cite-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.basket { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin-block-end: 12px; }
 .basket h3 {
   margin: 0;
   color: var(--colorNeutralForeground2);
@@ -293,11 +310,10 @@ kbd {
 .reference-actions .remove { margin-inline-start: auto; }
 .reference + .reference { border-block-start: 1px solid var(--colorNeutralStroke2); }
 .editor-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; }
-.document-shelf { display: grid; gap: 8px; }
 #bibliography { inline-size: 100%; }
 .document-shelf summary { cursor: pointer; padding-block: var(--spacingVerticalS); }
 .preferences [data-word="languagePreview"]:empty { display: none; }
-.preferences { display: grid; gap: 12px; padding-block-end: 4px; }
+.preferences { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding-block-end: 4px; }
 .unlink-area[hidden] { display: none; }
 /* Unlink sits apart, below a divider: it cannot be undone from the pane. */
 .unlink-area { display: grid; justify-items: start; padding-block-start: 8px; border-block-start: 1px solid var(--colorNeutralStroke2); }

@@ -18,6 +18,9 @@ impl Histories {
 
 /// Recent references, confirmed citations and formats for one settings profile.
 pub(super) struct History {
+    /// The works the window showed, and those collected in the picker, which it may keep for longer.
+    pub(super) shown: crate::home::Shown,
+    pub(super) picked: crate::home::Shown,
     pub(super) refs: SessionReferences,
     citations: Mutex<CitationHistory>,
     pub(super) formats: Mutex<Vec<String>>,
@@ -48,6 +51,8 @@ impl History {
             let _ = crate::recents::clear_disabled(path);
         }
         let history = Self {
+            shown: Default::default(),
+            picked: Default::default(),
             refs,
             citations: Mutex::new(CitationHistory {
                 enabled,

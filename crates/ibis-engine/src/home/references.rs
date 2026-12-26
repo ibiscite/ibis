@@ -213,6 +213,11 @@ impl Work {
             .map_err(|_| self.words.get("picker-native-request-failed"))?;
         let path = stage.path().join(&filename);
         let mut review = crate::service::PackReview::default();
+        if document.is_some()
+            && let Some(checked) = &self.checked
+        {
+            review.expected = Some((checked.fingerprint.clone(), checked.items.clone()));
+        }
         let own = match document.as_deref() {
             Some(path) => {
                 self.engine
@@ -242,7 +247,15 @@ impl Work {
                 &self.cancel,
                 Some(&mut review),
             )
-            .map_err(|error| self.words.error(error))?
+            .map_err(|error| {
+                if review.expected.is_some()
+                    && error.reason == Some(ibis_core::contract::ErrorReason::DocumentCitations)
+                {
+                    self.words.get("home-document-changed")
+                } else {
+                    self.words.error(error)
+                }
+            })?
             .value;
         let mut exclusions = Vec::new();
         for key in review.unresolved {

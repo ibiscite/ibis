@@ -9,6 +9,8 @@ mod offers;
 mod pack_scope;
 mod references;
 mod review;
+mod shown;
+pub(crate) use shown::Shown;
 
 pub(crate) use checked_documents::CheckedDocuments;
 pub(crate) use library::Beside;
@@ -177,6 +179,7 @@ impl Session {
         source: Option<&settings::LibrarySetting>,
         problem: Option<EngineError>,
     ) -> Result<HomeLibraryOverview, EngineError> {
+        self.browse.shown.library(source);
         let mut overview = work.library_overview(source, problem);
         overview.actions = self
             .state
@@ -204,6 +207,8 @@ impl Session {
 
 #[derive(Default)]
 pub(crate) struct Session {
+    /// What the picker collected, to share from the window.
+    pub(crate) picked: Shown,
     pub(crate) browse: library::Browse,
     pub(crate) checked_documents: CheckedDocuments,
     /// Where a citation copied here is noted as cited.
@@ -419,6 +424,10 @@ impl Session {
         }
         let engine = engine()?.with_online_settings(settings.clone());
         let work = Work {
+            shown: self.browse.shown.clone(),
+            picked: self.picked.clone(),
+            checked: state.memory.document.as_ref().and_then(|d| d.checked.clone()),
+            fingerprint: Default::default(),
             intake: self.intake.clone(),
             last: self.browse.last.clone(),
             revision: id,
@@ -426,12 +435,8 @@ impl Session {
             targets: Default::default(),
             checked_path: Default::default(),
             manuscript: Default::default(),
-            // A finding, its preview and its apply use the same library snapshot.
-            engine: if checks_document {
-                engine.without_file_watches()
-            } else {
-                engine
-            },
+            // Verification and output must read one publication.
+            engine: engine.without_file_watches(),
             settings,
             words,
             cancel: job.cancel.clone(),
@@ -548,6 +553,10 @@ impl Session {
 type Manuscript = (String, Fingerprint, Vec<std::ops::Range<usize>>);
 
 struct Work {
+    shown: Shown,
+    picked: Shown,
+    checked: Option<shown::Checked>,
+    fingerprint: std::cell::OnceCell<Fingerprint>,
     intake: library::intake::Pending,
     last: library::Last,
     checked_path: std::cell::Cell<Option<String>>,
@@ -567,6 +576,10 @@ struct Work {
 impl Work {
     fn local(settings: &Path, words: Words, engine: Engine) -> Self {
         Self {
+            shown: Default::default(),
+            picked: Default::default(),
+            checked: None,
+            fingerprint: Default::default(),
             intake: Default::default(),
             last: Default::default(),
             revision: 0,
@@ -610,6 +623,13 @@ impl Work {
 
     fn bind(self, report: &HomeReport, library: bool) -> Offers {
         Offers {
+            checked: report.tools.as_ref().and_then(|tools| {
+                Some(shown::Checked {
+                    path: tools.path.clone(),
+                    fingerprint: self.fingerprint.into_inner()?,
+                    items: tools.items.clone(),
+                })
+            }),
             revision: self.offers,
             targets: self.targets.into_inner(),
             saves: report
@@ -645,7 +665,7 @@ impl Work {
         let loaded = settings::load(&self.settings);
         let defaults = settings::Settings::default();
         let saved = loaded.cites().unwrap_or(&defaults);
-        let work = request.work;
+        let mut work = request.work;
         let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;
         if !matches!(work, ChooseDocument { .. }) && !matches!(target, Some(Target::Archive { .. })) {
             self.phase("home-loading-library")?;
@@ -670,6 +690,13 @@ impl Work {
                 return Err(self.words.error(error));
             }
         }
+        if matches!(
+            work,
+            CheckDocument { .. } | CheckDocumentLocal { .. } | OpenDocument { .. }
+        ) {
+            self.shown.library(source.as_ref());
+        }
+        self.verify(&mut work, source.as_ref())?;
         match work {
             LibraryChange { change } => self.change_library(change),
             ChooseDocument { path } => Ok(HomeResult::Document {

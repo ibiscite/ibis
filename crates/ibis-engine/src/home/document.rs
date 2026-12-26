@@ -131,6 +131,9 @@ impl Work {
             };
             return Err(self.words.document_refusal(reason));
         };
+        if let Some(hash) = links.as_ref().and_then(|l| l.fingerprint.clone()) {
+            let _ = self.fingerprint.set(hash);
+        }
         let read = checked.read;
         // Only a complete Office scan whose markers resolve can be formatted.
         // A DOI or link warning added below does not block a static copy.
@@ -300,6 +303,11 @@ impl Work {
             Some(snapshot) => snapshot,
             None => self.engine.snapshot().map_err(|error| self.words.error(error))?,
         };
+        for item in &tools.items {
+            if let Some(record) = snapshot.get(item).and_then(|r| r.object.as_record()) {
+                self.shown.record(record);
+            }
+        }
         let citations = cited
             .into_iter()
             .map(|cited| HomeCitation {

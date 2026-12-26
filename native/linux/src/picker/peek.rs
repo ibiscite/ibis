@@ -60,7 +60,11 @@ impl Picker {
 
     pub(super) fn close_peek(&self) -> bool {
         self.peek_enabled.set(false);
-        self.hide_peek()
+        let closed = self.hide_peek();
+        if closed {
+            self.search.grab_focus_without_selecting();
+        }
+        closed
     }
 
     pub(super) fn hide_peek(&self) -> bool {
@@ -112,7 +116,6 @@ impl Picker {
         if let Some(key) = &row.citation_key {
             let key = line(key, &["dim-label", "monospace"]);
             key.set_selectable(true);
-            key.set_can_focus(false);
             card.append(&key);
         }
         let preview = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_TIGHT);
@@ -126,7 +129,10 @@ impl Picker {
         self.peek.replace(Some(id.clone()));
         self.peek_pane.set_child(Some(&card));
         self.peek_pane.vadjustment().set_value(0.0);
-        self.peek_pane.set_visible(true);
+        if !self.peek_pane.get_visible() {
+            self.peek_pane.set_visible(true);
+            self.search.grab_focus_without_selecting();
+        }
         self.fit_frame();
         self.enqueue(Input::Peek(id.clone(), self.revision.get()));
         let expand = Rc::downgrade(self);
@@ -173,7 +179,6 @@ impl Picker {
             head(&shown.label);
             let text = line("", &[]);
             text.set_selectable(true);
-            text.set_can_focus(false);
             match display_markup(&shown.display, &shown.text) {
                 Some(markup) => text.set_markup(&markup),
                 None => text.set_text(&shown.text),

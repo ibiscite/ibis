@@ -420,6 +420,7 @@ const PAGE_ROWS: usize = 300;
 /// or detail request only builds the rows it shows.
 #[derive(Default)]
 pub(crate) struct Browse {
+    pub(crate) shown: super::Shown,
     pub(super) libraries: BTreeMap<LibraryId, Connected>,
     pub(super) problem: Option<String>,
     /// The library is still being read.
@@ -460,6 +461,7 @@ impl Browse {
         beside: Beside<'_>,
     ) -> Result<HomeLibraryView, EngineError> {
         let Self {
+            shown,
             libraries,
             problem,
             reading,
@@ -605,6 +607,7 @@ impl Browse {
             .as_ref()
             .filter(|_| libraries.values().any(|one| one.kind == LibraryKind::Zotero));
         let row = |record: &Record, full: bool| {
+            shown.record(record);
             let (title, author, year) = summary(record);
             let has_pdf = pdfs.contains(&record.id);
             let key = record.citation_key().ok().flatten().unwrap_or_default().to_owned();
