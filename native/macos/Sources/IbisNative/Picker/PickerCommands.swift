@@ -135,7 +135,7 @@ extension PickerStore {
 
     /// Run the highlighted command, or the row the person explicitly activated.
     func runPalette(row: ItemRef? = nil) -> Bool {
-        guard inPalette else { return false }
+        guard inPalette || row != nil else { return false }
         if let row {
             guard state?.query == query, rows.contains(where: { $0.id == row }) else { return true }
         }

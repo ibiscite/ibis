@@ -1998,7 +1998,7 @@ fn enter_delivers_only_a_decided_citation_or_the_row_on_screen() {
     );
     assert!(state.deliver.is_some());
 
-    act(&mut picker, &engine, json!({"intent":"type","query":">settings"}));
+    commands(&mut picker, &engine, "settings");
     let state = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
     assert!(state.deliver.is_none(), "Return runs the highlighted command instead");
     assert!(state.palette.is_none() && state.effect.is_some());
@@ -2380,7 +2380,7 @@ fn picker_screen_does_not_offer_paste_without_a_citation() {
     );
     assert_eq!(
         empty.detail.as_deref().map(crate::catalogue::unmarked).as_deref(),
-        Some("Nothing in “references” matches. Look it up, or try fewer words.")
+        Some("Nothing in “references” matches. Looking it up online sends “zzznevermatched”.")
     );
     assert!(matches!(empty.secondary.unwrap().id, PickerActionId::ClearSearch));
     let deliver = missed
@@ -2391,6 +2391,69 @@ fn picker_screen_does_not_offer_paste_without_a_citation() {
         .unwrap();
     assert!(!deliver.enabled);
     assert_eq!(deliver.refusal.as_ref().unwrap().cause, PickerProblemKind::NoSelection);
+}
+
+#[test]
+fn the_whole_text_a_lookup_sends_shows_before_anyone_presses() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    let long = "zebras of the northern marsh and the slow return of their invented quiet herds";
+    let doi = "10.5555/zzz.never.matched";
+    for (typed, sent) in [
+        (long.to_owned(), long),
+        // A search's own places and tags stay here.
+        (format!("{long} #private in:Secret"), long),
+        (doi.to_owned(), doi),
+        // An identifier goes in its plain form, without the address it was copied as.
+        (format!("https://doi.org/{}", doi.to_uppercase()), doi),
+        ("ISBN 978-0-306-40615-7".to_owned(), "9780306406157"),
+        (
+            "Vale, M., & Okafor, T. (2020). Zebras of the quiet marsh. Journal of Invented Birds, 4, 1-9.".to_owned(),
+            "Zebras of the quiet marsh vale 2020",
+        ),
+    ] {
+        let missed = act(&mut picker, &engine, json!({"intent":"type","query":typed}));
+        let empty = missed.screen.empty.unwrap();
+        let lookup = empty.primary.unwrap();
+        assert_eq!(
+            (lookup.id, lookup.label.as_str()),
+            (PickerActionId::LookupOnline, "Look Up Online")
+        );
+        assert_eq!(
+            empty.detail.as_deref().map(crate::catalogue::unmarked).unwrap(),
+            format!("Nothing in “references” matches. Looking it up online sends “{sent}”.")
+        );
+    }
+
+    // When a filter hides the match, the lookup is still offered, so the line stays.
+    let hidden = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"type","query":"lanterns #elsewhere"}),
+    );
+    let empty = hidden.screen.empty.unwrap();
+    assert_eq!(empty.secondary.unwrap().id, PickerActionId::LookupOnline);
+    assert_eq!(
+        empty.detail.as_deref().map(crate::catalogue::unmarked).unwrap(),
+        "1 reference matches without that filter. Looking it up online sends “lanterns”."
+    );
+
+    // An entry is read here: nothing leaves, so nothing is named.
+    let entry = "@book{zz, title={Zebras}, author={Vale, Mira}, year={2020}}";
+    let missed = act(&mut picker, &engine, json!({"intent":"type","query":entry}));
+    let detail = missed.screen.empty.unwrap().detail.unwrap();
+    assert!(!detail.contains("Zebras"), "{detail}");
+
+    // While online actions are off, the question names it, and only the question.
+    act(&mut picker, &engine, json!({"intent":"type","query":long}));
+    let asked = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"online","command":"lookup-online"}),
+    );
+    let notice = crate::catalogue::unmarked(&asked.screen.notice.unwrap().text);
+    assert!(notice.contains(&format!("“{long}”")), "{notice}");
+    assert!(!asked.screen.empty.unwrap().detail.unwrap().contains(long));
 }
 
 #[test]
@@ -2413,23 +2476,6 @@ fn no_matches_offers_search_without_a_leading_minus() {
 fn picker_primary_button_follows_return_across_screens() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "apa");
-    let press_return = |picker: &mut PickerSession, state: &PickerState| {
-        picker
-            .act(
-                &engine,
-                PickerIntent::Enter {
-                    press: None,
-                    shown: Some(state.revision),
-                    variant: Default::default(),
-                    copy: false,
-                    seen: state.highlight.clone(),
-                    clicked: None,
-                    page: None,
-                    run_action: true,
-                },
-            )
-            .unwrap()
-    };
     // The shells gate accent by enter_action. An empty card's first button
     // or an available command can exist without being the primary button.
     let primary_count = |screen: &PickerScreen| {
@@ -2462,23 +2508,23 @@ fn picker_primary_button_follows_return_across_screens() {
     assert!(none.screen.empty.as_ref().unwrap().primary.is_some());
     assert!(matches!(none.screen.enter_action, Some(PickerEnterAction::Recovery)));
     assert_eq!(primary_count(&none.screen), 1);
-    let idle = press_return(&mut picker, &none);
+    let idle = press_return(&mut picker, &engine, &none);
     assert!(idle.deliver.is_none() && idle.effect.is_none());
 
     let results = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
     assert!(matches!(results.screen.enter_action, Some(PickerEnterAction::Deliver)));
     assert_eq!(primary_count(&results.screen), 1);
-    let delivered = press_return(&mut picker, &results);
+    let delivered = press_return(&mut picker, &engine, &results);
     assert!(delivered.deliver.is_some() && delivered.effect.is_none());
 
-    let palette = act(&mut picker, &engine, json!({"intent":"type","query":">settings"}));
+    let palette = commands(&mut picker, &engine, "settings");
     assert!(matches!(
         palette.screen.enter_action,
         Some(PickerEnterAction::RunPalette)
     ));
     assert!(!palette.screen.show_action_row);
     assert_eq!(primary_count(&palette.screen), 0);
-    let command = press_return(&mut picker, &palette);
+    let command = press_return(&mut picker, &engine, &palette);
     assert!(command.deliver.is_none() && command.effect.is_some());
 
     let blocked = picker.open(
@@ -2493,7 +2539,7 @@ fn picker_primary_button_follows_return_across_screens() {
     assert!(!blocked.screen.show_action_row);
     assert_eq!(primary_count(&blocked.screen), 1);
     let action = blocked.screen.empty.as_ref().unwrap().primary.as_ref().unwrap().id;
-    let recovered = press_return(&mut picker, &blocked);
+    let recovered = press_return(&mut picker, &engine, &blocked);
     assert!(recovered.deliver.is_none());
     assert_eq!(recovered.effect, Some(PickerEffect::Run { action }));
 }
@@ -3595,7 +3641,7 @@ fn power_search_agrees_with_the_picker_and_discovers_fields_and_actions() {
 
     let mut picker = session(&engine, "pandoc");
     act(&mut picker, &engine, json!({"intent":"type","query":"lantern2019"}));
-    let state = act(&mut picker, &engine, json!({"intent":"type","query":">open reference"}));
+    let state = commands(&mut picker, &engine, "open reference");
     let command = state.palette.unwrap();
     assert_eq!(command.action, Some(PickerActionId::OpenReference));
     assert_eq!(state.citation[0].row.id, item("lantern2019"));
@@ -3604,7 +3650,7 @@ fn power_search_agrees_with_the_picker_and_discovers_fields_and_actions() {
         &engine,
         json!({"intent":"enter","run_action":true,"clicked":item("lantern2019")}),
     );
-    assert_eq!(stale.query, ">open reference");
+    assert_eq!(stale.query, "open reference");
     assert!(stale.effect.is_none());
     let state = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
     assert_eq!(state.query, "lantern2019");
@@ -3620,7 +3666,7 @@ fn power_search_agrees_with_the_picker_and_discovers_fields_and_actions() {
             page: None
         })
     );
-    let state = act(&mut picker, &engine, json!({"intent":"type","query":">details"}));
+    let state = commands(&mut picker, &engine, "details");
     assert!(
         state.screen.sections[0]
             .rows
@@ -3631,13 +3677,9 @@ fn power_search_agrees_with_the_picker_and_discovers_fields_and_actions() {
     assert!(state.reads_as.unwrap_or_default().contains("Amber Lantern"));
     assert_eq!(state.query, "lantern2019");
     assert!(state.palette.is_none());
-    let state = act(&mut picker, &engine, json!({"intent":"type","query":">settings"}));
+    let state = commands(&mut picker, &engine, "settings");
     assert_eq!(state.palette.unwrap().action, Some(PickerActionId::Settings));
-    let state = act(
-        &mut picker,
-        &engine,
-        json!({"intent":"type","query":">nothing matches this"}),
-    );
+    let state = commands(&mut picker, &engine, "nothing matches this");
     assert!(state.palette.unwrap().action.is_none());
 }
 
@@ -3826,11 +3868,7 @@ fn bibliography_delivery_palette_requires_a_supported_shell_and_preview_entry() 
         };
         assert_eq!(enabled(&selected), Some(has_entry));
 
-        let palette = act(
-            &mut picker,
-            &engine,
-            json!({"intent":"type","query":">deliver bibliography entry"}),
-        );
+        let palette = commands(&mut picker, &engine, "deliver bibliography entry");
         let supported = matches!(crate::SYSTEM, System::Macos | System::Windows | System::Linux);
         assert_eq!(enabled(&palette), supported.then_some(has_entry));
         if supported && has_entry {
@@ -3932,8 +3970,8 @@ fn palette_opens_from_the_key_and_the_optional_prefix() {
     assert_eq!(closed.query, result.query);
     assert_eq!(closed.highlight, result.highlight);
 
-    let prefix = act(&mut picker, &engine, json!({"intent":"type","query":">settings"}));
-    assert!(prefix.palette.is_some());
+    let named = act(&mut picker, &engine, json!({"intent":"type","query":"settings"}));
+    assert!(commands_shown(&named).contains(&PickerActionId::Settings));
     picker.set_choices(
         &engine,
         PickerChoices {
@@ -3941,8 +3979,8 @@ fn palette_opens_from_the_key_and_the_optional_prefix() {
             ..PickerChoices::default()
         },
     );
-    let prefix = act(&mut picker, &engine, json!({"intent":"type","query":">settings"}));
-    assert!(prefix.palette.is_none());
+    let hidden = act(&mut picker, &engine, json!({"intent":"type","query":"settings"}));
+    assert!(commands_shown(&hidden).is_empty());
 }
 
 #[test]
@@ -3987,7 +4025,7 @@ fn browsing_commands_groups_them_by_job_and_typing_ranks_one_list() {
         names.len(),
         "no command stands twice under one name: {names:?}"
     );
-    let typed = act(&mut picker, &engine, json!({"intent":"type","query":">settings"}));
+    let typed = commands(&mut picker, &engine, "settings");
     assert_eq!(typed.screen.sections.len(), 1);
     assert!(typed.screen.sections[0].title.is_none());
 }
@@ -4322,7 +4360,7 @@ fn open_reference_resolves_a_pasted_identifier_without_a_library_hit_or_online_l
         ("invented unmatched title", None),
     ] {
         act(&mut picker, &engine, json!({"intent":"type","query":query}));
-        let state = act(&mut picker, &engine, json!({"intent":"type","query":">open reference"}));
+        let state = commands(&mut picker, &engine, "open reference");
         assert_eq!(
             // The Mac's own Open "references.bib" also matches these words.
             state
@@ -4429,7 +4467,7 @@ fn reference_actions_copy_each_export_format_and_open_the_doi() {
         assert_eq!(content.rtf.is_none(), plain);
     }
     let shelf = act(&mut picker, &engine, json!({"intent":"add"}));
-    let commands = act(&mut picker, &engine, json!({"intent":"type","query":">open reference"}));
+    let commands = commands(&mut picker, &engine, "open reference");
     let result = act(
         &mut picker,
         &engine,
@@ -5783,14 +5821,14 @@ fn down_without_a_matching_row_shows_the_choice_before_return_cites_it() {
 fn down_cannot_run_a_command_that_was_not_on_screen() {
     let (_dir, engine) = keepers();
     let mut picker = session(&engine, "apa");
-    let shown = typed(&mut picker, &engine, ">zzzzzz");
+    let shown = commands(&mut picker, &engine, "zzzzzz");
     assert!(shown.highlight.is_none());
     // A command typed out runs at once, however fast Return follows.
-    typed(&mut picker, &engine, ">reload");
+    commands(&mut picker, &engine, "reload");
     let enter = |revision: u64| json!({"intent":"enter","shown":revision,"run_action":true});
     assert!(act(&mut picker, &engine, enter(shown.revision)).effect.is_some());
-    let shown = typed(&mut picker, &engine, ">zzzzzz");
-    typed(&mut picker, &engine, ">reload");
+    let shown = commands(&mut picker, &engine, "zzzzzz");
+    commands(&mut picker, &engine, "reload");
     act(
         &mut picker,
         &engine,
@@ -6173,4 +6211,199 @@ fn a_number_in_a_doi_is_still_a_typed_page() {
         );
         assert_eq!(state.screen.preview.unwrap().text, format!("(Vale, 2024, p. {page})"));
     }
+}
+
+/// The command panel, with `query` typed in it.
+fn commands(picker: &mut PickerSession, engine: &Engine, query: &str) -> PickerState {
+    act(picker, engine, json!({"intent":"open-palette"}));
+    act(picker, engine, json!({"intent":"type","query":query}))
+}
+
+/// Return on the screen that `state` showed.
+fn press_return(picker: &mut PickerSession, engine: &Engine, state: &PickerState) -> PickerState {
+    act(
+        picker,
+        engine,
+        json!({"intent":"enter","shown":state.revision,"seen":state.highlight,"run_action":true}),
+    )
+}
+
+fn commands_shown(state: &PickerState) -> Vec<PickerActionId> {
+    let rows = state.screen.sections.iter().flat_map(|section| &section.rows);
+    rows.filter_map(|row| row.command).collect()
+}
+
+/// References whose titles use the words that name commands.
+fn titles_like_commands() -> (tempfile::TempDir, Engine) {
+    let book = |id: &str, title: &str| {
+        json!({"id":id,"citation-key":id,"title":title,"type":"book",
+            "author":[{"family":"Vale","given":"Mira"}],"issued":{"date-parts":[[2021]]}})
+    };
+    library(vec![
+        book("export", "Exporting the Marsh"),
+        book("share", "Share of the Harbour"),
+        book("settings", "Settings of a Quiet Valley"),
+        book("undo", "Undoing Knots"),
+    ])
+}
+
+#[test]
+fn a_word_in_a_title_finds_the_paper_and_its_command_waits_below() {
+    let (_dir, engine) = titles_like_commands();
+    let mut picker = session(&engine, "apa");
+    for (word, key) in [
+        ("settings", "settings"),
+        ("export", "export"),
+        ("share", "share"),
+        ("undo", "undo"),
+    ] {
+        let state = act(&mut picker, &engine, json!({"intent":"type","query":word}));
+        assert_eq!(state.highlight.as_ref().unwrap().key, format!("record:{key}"), "{word}");
+        let rows: Vec<_> = state.screen.sections.iter().flat_map(|section| &section.rows).collect();
+        assert!(rows[0].command.is_none(), "{word}: the paper comes first");
+        let first = rows.iter().position(|row| row.command.is_some()).unwrap_or(rows.len());
+        assert!(rows[first..].iter().all(|row| row.command.is_some()), "{word}");
+        assert!(rows.len() - first <= 3, "{word}");
+        assert!(
+            matches!(state.screen.enter_action, Some(PickerEnterAction::Deliver)),
+            "{word}"
+        );
+    }
+
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"settings"}));
+    assert_eq!(commands_shown(&state), [PickerActionId::Settings]);
+    let cited = press_return(&mut picker, &engine, &state);
+    assert!(
+        cited.deliver.is_some() && cited.effect.is_none(),
+        "Return cites the paper"
+    );
+}
+
+#[test]
+fn a_command_below_runs_once_the_person_moves_to_it() {
+    let (_dir, engine) = titles_like_commands();
+    let mut picker = session(&engine, "apa");
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"settings"}));
+    let paper = state.highlight.clone();
+    let moved = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"move","step":1,"shown":state.revision}),
+    );
+    assert_ne!(moved.highlight, paper);
+    assert!(matches!(moved.screen.enter_action, Some(PickerEnterAction::RunPalette)));
+    assert!(
+        moved.citation.iter().all(|entry| entry.added),
+        "no paper is offered beside it"
+    );
+    let mut other = session(&engine, "apa");
+    act(&mut other, &engine, json!({"intent":"type","query":"settings"}));
+    act(
+        &mut other,
+        &engine,
+        json!({"intent":"highlight","item":moved.highlight}),
+    );
+    let added = act(&mut other, &engine, json!({"intent":"add"}));
+    assert!(added.citation.is_empty(), "nor added by its key");
+
+    // Up goes back to the paper, and Return cites it again.
+    let back = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"move","step":-1,"shown":moved.revision}),
+    );
+    assert_eq!(back.highlight, paper);
+    assert!(press_return(&mut picker, &engine, &back).deliver.is_some());
+
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"settings"}));
+    let moved = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"move","step":1,"shown":state.revision}),
+    );
+    let ran = press_return(&mut picker, &engine, &moved);
+    assert!(ran.deliver.is_none());
+    assert_eq!(
+        ran.effect,
+        Some(PickerEffect::Run {
+            action: PickerActionId::Settings
+        })
+    );
+    assert_eq!(ran.query, "", "the word named the command, so it is done");
+}
+
+#[test]
+fn a_click_runs_a_command_below_and_a_library_update_keeps_the_mark() {
+    let (_dir, engine) = titles_like_commands();
+    let mut picker = session(&engine, "apa");
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"settings"}));
+    let moved = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"move","step":1,"shown":state.revision}),
+    );
+    picker.set_choices(
+        &engine,
+        PickerChoices {
+            details: RowDetails {
+                authors: !RowDetails::default().authors,
+                ..RowDetails::default()
+            },
+            ..PickerChoices::default()
+        },
+    );
+    assert_eq!(picker.state(&engine).highlight, moved.highlight);
+    let typed = act(&mut picker, &engine, json!({"intent":"type","query":"setting"}));
+    assert_eq!(typed.highlight, state.highlight, "typing on returns to the papers");
+    let ran = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"enter","run_action":true,"clicked":moved.highlight,"shown":typed.revision}),
+    );
+    assert!(ran.deliver.is_none() && ran.effect.is_some());
+}
+
+#[test]
+fn a_command_is_marked_only_when_no_paper_fits_and_runs_only_once_seen() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    let papers = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"settings"}));
+    assert!(matches!(state.screen.enter_action, Some(PickerEnterAction::RunPalette)));
+    assert!(state.screen.empty.is_none(), "the command is the answer");
+    // Return was pressed while the papers still stood there.
+    let early = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"enter","run_action":true,"shown":papers.revision,"seen":papers.highlight}),
+    );
+    assert!(early.deliver.is_none() && early.effect.is_none());
+    assert!(press_return(&mut picker, &engine, &early).effect.is_some());
+
+    // Two letters, a filter or a word that names nothing bring no command.
+    for query in ["se", "author:settings", "settings of nowhere"] {
+        let state = act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        assert!(commands_shown(&state).is_empty(), "{query}");
+    }
+}
+
+#[test]
+fn the_panel_starts_with_the_marked_paper_and_keeps_the_list_behind() {
+    let (_dir, engine) = titles_like_commands();
+    let mut picker = session(&engine, "apa");
+    let list = act(&mut picker, &engine, json!({"intent":"type","query":"vale"}));
+    let open = act(&mut picker, &engine, json!({"intent":"open-palette"}));
+    let panel = open.palette.unwrap();
+    assert_eq!(panel.marked, list.highlight);
+    let title = |state: &[PickerSection]| -> Vec<_> {
+        state
+            .iter()
+            .flat_map(|section| &section.rows)
+            .map(|row| row.title.clone())
+            .collect()
+    };
+    let behind = title(&panel.behind);
+    assert_eq!(behind, title(&list.screen.sections), "the list behind doesn't change");
+    assert_eq!(panel.about.as_ref(), behind.first());
+    assert_eq!(open.screen.sections[0].title.as_deref(), Some("This reference"));
 }

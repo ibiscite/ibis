@@ -34,7 +34,8 @@ struct PickerStateCard: View {
                 .accessibilityAddTraits(.isHeader)
             if let line {
                 // Primary ink: secondary text on glass within glass falls below 4.5:1.
-                Text(line).macTextStyle(.subheadline).lineLimit(2)
+                // Room for the whole text a lookup would send.
+                Text(line).macTextStyle(.subheadline).lineLimit(8)
                     .fixedSize(horizontal: false, vertical: true)
                     .help(line)
             }

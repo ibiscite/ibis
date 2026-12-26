@@ -1,8 +1,9 @@
 use super::*;
-use crate::picker::commands::{Keywords, Link, Run, command};
+use crate::picker::commands::{Command, Keywords, Link, Run, Target, command};
 
 use crate::request::{ItemSelector, ZoteroLinkRequest, ZoteroLinkTarget};
 use ibis_core::search::normalize;
+use ibis_core::search::query::filter_tokens;
 use std::num::NonZeroU32;
 
 impl PickerSession {
@@ -23,10 +24,17 @@ impl PickerSession {
         else {
             return Ok(self.state(engine));
         };
-        let selected = self.reference_target().map(|row| row.id.clone());
-        self.close_palette(engine)?;
-        if self.reference_target().map(|row| &row.id) != selected.as_ref() {
-            return Ok(self.state(engine));
+        if self.palette_open {
+            let selected = self.reference_target().map(|row| row.id.clone());
+            self.close_palette(engine)?;
+            if self.reference_target().map(|row| &row.id) != selected.as_ref() {
+                return Ok(self.state(engine));
+            }
+        } else {
+            // The words named the command, so they are done.
+            self.query.clear();
+            self.last_search.clear();
+            self.search(engine)?;
         }
         if let Run::Deliver(variant) = crate::picker::commands::command(action).run {
             // The reference was on screen before Commands covered it, and is still the one.
@@ -34,7 +42,7 @@ impl PickerSession {
             return self.enter(engine, press, None, None, false);
         }
 
-        let dismiss = action == Action::DismissNotice && self.online.notice(self.language, &[]).is_some();
+        let dismiss = action == Action::DismissNotice && self.online.notices_something();
         let Some(intent) = intent.or_else(|| dismiss.then_some(Intent::DismissOnlineResult)) else {
             self.palette_feedback = match action {
                 Action::Peek | Action::Page => self.reference_target().map(|row| row.title.clone()),
@@ -68,6 +76,94 @@ impl PickerSession {
         self.palette_feedback = Some(crate::catalogue::say(self.language, feedback, &[]));
         state.reads_as.clone_from(&self.palette_feedback);
         Ok(state)
+    }
+
+    pub(super) fn leave_palette(&mut self) {
+        self.palette_open = false;
+        self.palette_rows.clear();
+        self.palette_commands.clear();
+        self.palette_highlight = None;
+    }
+
+    /// The rows for `actions`, and what each enabled one does.
+    pub(super) fn list_commands(
+        &mut self,
+        actions: &[&PickerAction],
+        links: &Links,
+        target: Option<&ItemRef>,
+    ) -> Vec<PickerRow> {
+        let rows: Vec<_> = actions.iter().map(|action| row(action)).collect();
+        self.palette_rows = rows.iter().map(|row| row.id.clone()).collect();
+        self.palette_commands = rows
+            .iter()
+            .zip(actions)
+            .filter(|(_, action)| action.enabled)
+            .map(|(row, action)| {
+                // A command that names a link opens it; any other runs as its key would.
+                let effect = match links.for_action(action.id) {
+                    (Some(uri), page) => PickerEffect::Open { uri, page },
+                    (None, _) => PickerEffect::Run { action: action.id },
+                };
+                let cmd = command(action.id);
+                let intent = match cmd.run {
+                    Run::Connection(_) => None,
+                    _ if cmd.via_palette => cmd.intent(target, None),
+                    _ => action.intent.as_deref().cloned(),
+                };
+                (row.id.clone(), (action.id, effect, intent))
+            })
+            .collect();
+        rows
+    }
+
+    /// The commands whose name was typed, for below the papers. One is marked only
+    /// when the person moved to it or no paper fits.
+    pub(super) fn commands_below(&mut self, screen: &PickerScreen, language: Language) -> Option<PickerSection> {
+        let found = self.found.as_ref();
+        let listens = self.choices.commands_in_search
+            && self.opening.ready()
+            && !self.practice
+            && !self.word_pane()
+            && !self.online.has_lookup()
+            && found.is_none_or(|found| found.hidden.is_none())
+            && filter_tokens(&self.query).next().is_none();
+        let actions = if listens {
+            named(screen, &self.query, !self.added.is_empty(), language)
+        } else {
+            Vec::new()
+        };
+        let rows = self.list_commands(&actions, &Links::default(), None);
+        self.palette_highlight = self
+            .palette_highlight
+            .take()
+            .filter(|id| self.palette_rows.contains(id))
+            .or_else(|| {
+                let first = self.palette_rows.first()?;
+                self.rows().next().is_none().then(|| first.clone())
+            });
+        (!rows.is_empty()).then(|| PickerSection {
+            heading: true,
+            kind: PickerSectionKind::Best,
+            title: Some(crate::catalogue::say(language, "palette-actions-title", &[])),
+            rows,
+        })
+    }
+
+    /// The papers' sections as the list shows them.
+    pub(super) fn headed(&self, mut sections: Vec<PickerSection>) -> Vec<PickerSection> {
+        // The citation card holds what is chosen; the list keeps only what isn't.
+        for section in &mut sections {
+            section.rows.retain(|row| self.visible_result(&row.id));
+        }
+        sections.retain(|section| !section.rows.is_empty());
+        // A lone list of matches needs no heading; any other list has one.
+        let several = sections.len() > 1;
+        for section in &mut sections {
+            section.heading = section.title.is_some()
+                || several
+                || !matches!(section.kind, PickerSectionKind::Best | PickerSectionKind::Closest);
+        }
+        sections
     }
 
     /// Says that `action` is on its way outside the picker.
@@ -182,6 +278,63 @@ pub(super) fn page_input(input: &str) -> (&str, Option<NonZeroU32>) {
     (input, None)
 }
 
+fn keywords(cmd: &Command, language: Language) -> String {
+    normalize(&match cmd.keywords {
+        Keywords::Literal(text) => text.to_owned(),
+        Keywords::Lookup => crate::method::Method::Lookup.as_str().to_owned(),
+        Keywords::Words(key) => crate::catalogue::say(language, key, &[]),
+    })
+}
+
+/// The few commands that `typed` names, each word by its beginning. What acts on the
+/// marked paper is left out: the words that name the command didn't choose that paper.
+/// So is what cites or shares, until `chosen` says that the citation holds something.
+fn named<'a>(screen: &'a PickerScreen, typed: &str, chosen: bool, language: Language) -> Vec<&'a PickerAction> {
+    use PickerActionId::*;
+    const MOST: usize = 3;
+    let typed = normalize(typed);
+    let terms: Vec<_> = typed.split_whitespace().collect();
+    if typed.len() < 3 {
+        return Vec::new();
+    }
+    let says = |text: &str| {
+        terms.iter().all(|term| {
+            text.split_whitespace().any(|word| word.starts_with(term))
+                // Not every script puts spaces between words.
+                || !term.is_ascii() && text.contains(term)
+        })
+    };
+    let mut named: Vec<_> = screen
+        .actions
+        .iter()
+        .filter(|action| {
+            let cmd = command(action.id);
+            action.enabled
+                && cmd.palette
+                && !about_reference(cmd)
+                && !matches!(action.id, ClearSearch | FocusFooter)
+                && (chosen
+                    || !matches!(cmd.run, Run::Deliver(_)) && !matches!(action.id, CitationDetails | ShareReferences))
+        })
+        .filter_map(|action| {
+            let label = normalize(&action.label);
+            let rank = if label.starts_with(&typed) {
+                0
+            } else if says(&label) {
+                1
+            } else if says(&keywords(command(action.id), language)) {
+                2
+            } else {
+                return None;
+            };
+            Some((rank, action))
+        })
+        .collect();
+    named.sort_by_key(|(rank, _)| *rank);
+    named.dedup_by(|(_, next), (_, kept)| next.label == kept.label);
+    named.into_iter().take(MOST).map(|(_, action)| action).collect()
+}
+
 pub(super) fn actions<'a>(screen: &'a PickerScreen, input: &str, language: Language) -> Vec<&'a PickerAction> {
     let terms = normalize(input);
     let page_terms = normalize(page_input(input).0);
@@ -205,13 +358,8 @@ pub(super) fn actions<'a>(screen: &'a PickerScreen, input: &str, language: Langu
             if input.is_empty() && !action.enabled {
                 return None;
             }
-            let keywords = match cmd.keywords {
-                Keywords::Literal(text) => text.to_owned(),
-                Keywords::Lookup => crate::method::Method::Lookup.as_str().to_owned(),
-                Keywords::Words(key) => crate::catalogue::say(language, key, &[]),
-            };
             let label = normalize(&action.label);
-            let keywords = normalize(&keywords);
+            let keywords = keywords(cmd, language);
             let terms = if matches!(cmd.run, Run::Link(Link::Page)) {
                 &page_terms
             } else {
@@ -227,22 +375,28 @@ pub(super) fn actions<'a>(screen: &'a PickerScreen, input: &str, language: Langu
     actions.sort_by_key(|(rank, _)| *rank);
     let mut actions: Vec<_> = actions.into_iter().map(|(_, action)| action).collect();
     if input.trim().is_empty() {
-        // Browsing, every command stands under its job's heading, the groups in the
-        // order they first appear. Cite and copy lead the citation's group.
+        // Browsing, every command stands under its job's heading: the marked reference
+        // first, then the groups in the order they first appear. Cite and copy lead theirs.
         let groups: Vec<_> = actions.iter().map(|action| heading(action, language)).collect();
         let rank = |group: &str| groups.iter().position(|first| first == group);
-        actions.sort_by_cached_key(|action| (rank(&heading(action, language)), !command(action.id).primary));
+        actions.sort_by_cached_key(|action| {
+            let cmd = command(action.id);
+            (!about_reference(cmd), rank(&heading(action, language)), !cmd.primary)
+        });
     }
     actions
 }
 
-/// The palette's sections: one per command group while browsing, so each job
-/// has its heading; one ranked list while the person types.
-/// The heading a command stands under while browsing. Commands the shells keep
-/// ungrouped (they route their keys apart) still get one: cite and copy finish
-/// this citation; the rest act on the highlighted reference.
+fn about_reference(cmd: &Command) -> bool {
+    matches!(cmd.target, Target::Reference | Target::Occurrence)
+}
+
+/// The heading a command stands under while browsing. What acts on the marked
+/// reference stands together. Commands the shells keep ungrouped (they route
+/// their keys apart) still get one: cite and copy finish this citation.
 fn heading(action: &PickerAction, language: Language) -> String {
-    action.group.clone().unwrap_or_else(|| {
+    let group = action.group.clone().filter(|_| !about_reference(command(action.id)));
+    group.unwrap_or_else(|| {
         crate::catalogue::say(
             language,
             if command(action.id).primary {
@@ -255,6 +409,8 @@ fn heading(action: &PickerAction, language: Language) -> String {
     })
 }
 
+/// The palette's sections: one per command group while browsing, so each job
+/// has its heading; one ranked list while the person types.
 pub(super) fn sections(
     actions: &[&PickerAction],
     rows: Vec<PickerRow>,
