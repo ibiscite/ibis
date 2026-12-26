@@ -23,7 +23,7 @@ struct HomeSharing: Identifiable {
     fileprivate(set) var uploadReport: HomeReport?
 
     /// An upload cannot be stopped, so its sheet stays to say how it ended.
-    var uploading: Bool { uploaded && uploadReport == nil && problem == nil }
+    fileprivate(set) var uploading = false
     var ready: HomeShareHandoff? { current ? share?.handoff : nil }
     /// What is chosen now has no answer: the last preview would be about something else.
     var refused: String? { current ? nil : problem }
@@ -161,6 +161,7 @@ extension HomeStore {
         guard !busy, let sharing, !sharing.uploaded, let confirmation = offer.confirmation,
               sharing.ready?.uploads.contains(offer) == true else { return }
         self.sharing?.uploaded = true
+        self.sharing?.uploading = true
         run(.upload(confirmation: confirmation))
     }
 
@@ -170,6 +171,7 @@ extension HomeStore {
     }
 
     func uploadEnded(_ report: HomeReport?, problem: String?) {
+        sharing?.uploading = false
         sharing?.uploadReport = report
         sharing?.problem = problem
     }
