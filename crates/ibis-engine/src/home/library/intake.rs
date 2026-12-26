@@ -45,6 +45,8 @@ pub(super) struct Inputs {
     ticked: Option<BTreeSet<Lead>>,
     /// What was found already, by what was asked for it. Never asked twice.
     found: BTreeMap<String, Record>,
+    /// What was asked for by words alone. What was found for it is a best guess.
+    guessed: BTreeSet<String>,
 }
 
 /// What a row came from that can be looked up. A file is its bytes: one that
@@ -95,6 +97,7 @@ impl Inputs {
             online: false,
             ticked: None,
             found: BTreeMap::new(),
+            guessed: BTreeSet::new(),
         })
     }
 }
@@ -190,6 +193,8 @@ struct Read<'a> {
     /// Something was left out, whether or not its row is among those listed.
     cut: bool,
     look_up: bool,
+    /// Lines whose best guess the person sees for the first time now.
+    fresh_guesses: BTreeSet<String>,
     retry: bool,
     attached: BTreeSet<PathBuf>,
     /// The first work with each PDF.
@@ -388,6 +393,7 @@ impl Work {
             limited: false,
             cut: false,
             look_up: false,
+            fresh_guesses: BTreeSet::new(),
             retry: false,
             attached: Default::default(),
             pdfs: HashMap::new(),
@@ -887,13 +893,21 @@ impl Read<'_> {
             related: None,
         };
         let (engine, cancel) = (&self.work.engine, &self.work.cancel);
+        let mut guess = false;
         let found = if self.proposal.inputs.online {
-            online::lookup_input::record(engine, &request, cancel)
+            online::lookup_input::look_up(engine, &request, cancel).map(|found| match found {
+                online::lookup_input::Found::Named(value, _) => Some(value),
+                online::lookup_input::Found::Offered(works) => {
+                    guess = true;
+                    works.into_iter().next().map(|work| work.record)
+                }
+            })
         } else {
-            online::lookup_input::named(engine, &request, cancel).transpose()?
+            let named = online::lookup_input::named(engine, &request, cancel).transpose()?;
+            named.map(|(value, _)| Some(value))
         };
         let record = found
-            .and_then(|(value, _)| online::lookup_snapshot(&value))
+            .and_then(|value| online::lookup_snapshot(&value.ok_or(ErrorCode::NotFound)?))
             .and_then(|snapshot| {
                 snapshot.objects()[0]
                     .object
@@ -904,6 +918,10 @@ impl Read<'_> {
             .map_err(|error| self.work.words.error(error));
         if let Ok(record) = &record {
             self.proposal.inputs.found.insert(input.to_owned(), record.clone());
+            if guess {
+                self.proposal.inputs.guessed.insert(input.to_owned());
+                self.fresh_guesses.insert(input.to_owned());
+            }
         }
         Some(record)
     }
@@ -1001,7 +1019,11 @@ impl Read<'_> {
                 if c.repeat {
                     reasons.push(words.get("intake-repeat"));
                 }
-                if c.repeat || c.met == Met::Alike {
+                let guess = c.lines.iter().any(|line| self.proposal.inputs.guessed.contains(line));
+                if guess {
+                    reasons.push(words.get("intake-guess"));
+                }
+                if c.repeat || c.met == Met::Alike || guess {
                     (need, state) = (Need::Decision, IntakeState::Available);
                 }
             }
@@ -1010,6 +1032,8 @@ impl Read<'_> {
             if state != IntakeState::Blocked
                 && existing.is_none()
                 && !left_out
+                // The person ticked the words, not the work that was found for them.
+                && !c.lines.iter().any(|line| self.fresh_guesses.contains(line))
                 && let Some(before) = before
             {
                 state = if before.ticked {
@@ -1283,6 +1307,7 @@ impl Proposal {
             record.csl.insert("title".into(), json!(title));
             for line in &c.lines {
                 inputs.found.insert(line.clone(), record.clone());
+                inputs.guessed.remove(line);
             }
         }
         Ok((inputs, decided))

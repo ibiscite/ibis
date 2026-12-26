@@ -2394,15 +2394,17 @@ fn picker_screen_does_not_offer_paste_without_a_citation() {
 }
 
 #[test]
-fn the_whole_text_a_lookup_sends_shows_before_anyone_presses() {
+fn the_very_words_a_lookup_sends_show_before_anyone_presses() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "apa");
     let long = "zebras of the northern marsh and the slow return of their invented quiet herds";
+    // The words that name a work, at most six.
+    let words = "zebras northern marsh return invented quiet";
     let doi = "10.5555/zzz.never.matched";
     for (typed, sent) in [
-        (long.to_owned(), long),
+        (long.to_owned(), words),
         // A search's own places and tags stay here.
-        (format!("{long} #private in:Secret"), long),
+        (format!("{long} #private in:Secret"), words),
         (doi.to_owned(), doi),
         // An identifier goes in its plain form, without the address it was copied as.
         (format!("https://doi.org/{}", doi.to_uppercase()), doi),
@@ -2452,8 +2454,8 @@ fn the_whole_text_a_lookup_sends_shows_before_anyone_presses() {
         json!({"intent":"online","command":"lookup-online"}),
     );
     let notice = crate::catalogue::unmarked(&asked.screen.notice.unwrap().text);
-    assert!(notice.contains(&format!("“{long}”")), "{notice}");
-    assert!(!asked.screen.empty.unwrap().detail.unwrap().contains(long));
+    assert!(notice.contains(&format!("“{words}”")), "{notice}");
+    assert!(!asked.screen.empty.unwrap().detail.unwrap().contains(words));
 }
 
 #[test]

@@ -121,6 +121,14 @@ pub(super) fn add_lookup<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
             let Response::Engine(Reply::Lookup(found)) = found.data else {
                 return Err(EngineError::new(ErrorCode::Internal).into());
             };
+            // Found by words, it is a guess, and nothing may save a guess.
+            if !found.choices.is_empty() {
+                let works = ibis_engine::online::offered(&found.choices);
+                return Err(Failure::new(
+                    ErrorCode::Usage,
+                    cli("cli-add-choose", &[("works", &works)]),
+                ));
+            }
             found.record
         }
     };

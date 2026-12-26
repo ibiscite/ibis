@@ -2495,6 +2495,8 @@ import-preflight-placeholder = مفتاح الاستشهاد هذا عنصر ن�
 import-preflight-too-large = هذا المدخل أكبر من أن يُقرأ
 # Lines of `ibis retraction-check`, after adding a reference and on flagged search results. $updates lists the updates.
 online-doi-no-updates = { $doi } — لا يذكر Crossref أي سحب أو تصحيح.
+online-lookup-choices = هذه الأعمال تطابق كلماتك. ابحث عن العمل الذي تقصده بمعرّفه:
+    { $works }
 online-doi-not-found = { $doi } — لا سجل لهذا DOI في Crossref.
 online-doi-unavailable = { $doi } — تعذّر على Ibis التحقق من هذا DOI في Crossref.
 online-doi-invalid = { $doi } — هذا ليس DOI صالحًا.
@@ -2866,6 +2868,7 @@ picker-online-free-copy = ابحث عن نسخة مجانية
 picker-online-held = موجود في { $library }
 picker-online-held-unnamed = موجود في مكتبتك
 picker-online-not-held = ليس في مكتباتك بعد
+picker-online-choose = نتائج من الإنترنت. اختر المرجع الذي تقصده.
 picker-word-done = اكتمل في Word.
 picker-word-not-done = لم ينفّذ Word العملية.
 picker-native-cite-selection = استشهد بالتحديد
@@ -3871,6 +3874,7 @@ intake-summary = الجديدة: { $new }. الموجودة في مكتبتك: {
 intake-no-pdf = ملفات PDF التي تعذّر فتحها: { $count }.
 intake-existing = موجود في مكتبتك
 intake-alike = يشبه مرجعًا موجودًا لديك
+intake-guess = عُثر عليه بكلماته. تأكد من أنه المرجع الصحيح
 intake-new = مرجع جديد
 intake-rest = { $count ->
     [zero] لا مراجع أخرى

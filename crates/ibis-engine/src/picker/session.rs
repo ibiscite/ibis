@@ -2676,7 +2676,9 @@ impl PickerSession {
         let shows_citation = preview.as_ref().is_some_and(|preview| {
             !preview.ticket.is_empty() && !preview.content_hash.is_empty() && !preview.text.is_empty()
         });
-        let can_deliver = shows_citation && !gets_key;
+        // One of several works found is not cited before the person chooses it.
+        let unchosen = entries.iter().any(|entry| self.online.awaits_choice(&entry.row.id));
+        let can_deliver = shows_citation && !gets_key && !unchosen;
         // Return saves the reviewed addition and cites it, in the format the person chose.
         let saves_and_cites = shows_citation
             && !self.practice
@@ -2685,7 +2687,7 @@ impl PickerSession {
             && format == raw_format
             && entries.iter().any(|entry| self.lookup_item(&entry.row.id));
         // A pending citation is offered as deliverable: Return waits for it.
-        let offers_delivery = can_deliver || pending;
+        let offers_delivery = can_deliver || pending && !unchosen;
         let input = self.palette_input().map(str::to_owned);
         let shares = self.shares_references();
         let mut delivery_plan = if self.is_editor() {
@@ -3178,10 +3180,13 @@ impl PickerSession {
             }
         }
         screen.sections = sections;
-        let keyed = preview.as_ref().filter(|_| gets_key).map(|preview| PickerShownPreview {
-            text: preview.text.clone(),
-            display: preview.display.clone(),
-        });
+        let keyed = preview
+            .as_ref()
+            .filter(|_| gets_key || unchosen)
+            .map(|preview| PickerShownPreview {
+                text: preview.text.clone(),
+                display: preview.display.clone(),
+            });
         screen.preview = (can_deliver && screen.show_action_row).then_some(preview).flatten();
         screen.preview_pending = pending && screen.show_action_row;
         if let Some(shown) = &screen.preview {

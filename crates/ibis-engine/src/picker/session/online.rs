@@ -4,7 +4,7 @@ use super::*;
 use crate::method::methods;
 use crate::online::{
     AddRequest, AddUndo, Added, AdditionPreview, ArchiveRequest, CheckOnlineRequest, CheckScope, Destination,
-    LookupRequest, UndoRequest,
+    LookupChoice, LookupRequest, LookupResult, UndoRequest,
 };
 use crate::picker::RowDetails;
 use crate::picker::commands::{self, Run, command};
@@ -17,6 +17,7 @@ use std::sync::Arc;
 #[derive(Default)]
 pub(super) struct Online {
     lookup: Option<Lookup>,
+    offered: Option<Offered>,
     confirmation: Option<String>,
     /// Text from another app or Add Reference, waiting for Look Up Online.
     waiting: Option<String>,
@@ -80,9 +81,62 @@ struct Lookup {
     saved: bool,
 }
 
+/// The works a search by words found, best first. None is looked at as the one meant,
+/// so none can be cited or saved, until the person chooses it.
+struct Offered {
+    query: String,
+    works: Vec<OfferedWork>,
+    snapshot: Option<Arc<Snapshot>>,
+}
+
+struct OfferedWork {
+    work: LookupChoice,
+    /// Its row: the reference a library already has, or the one in the snapshot.
+    item: ItemRef,
+    held: bool,
+}
+
+impl Offered {
+    fn new(engine: &Engine, query: String, choices: Vec<LookupChoice>) -> Result<Self, EngineError> {
+        let library = engine.snapshot().ok();
+        let mut objects = Vec::new();
+        let mut works: Vec<OfferedWork> = Vec::new();
+        for work in choices {
+            let held = held(library.as_deref(), &work.record);
+            let (item, held) = if let Some(item) = held {
+                (item, true)
+            } else {
+                let read = crate::online::lookup_snapshot(&work.record)?;
+                let object = read.objects().first().ok_or_else(crate::online::input)?.object.clone();
+                let item = object.id().clone();
+                objects.push(object);
+                (item, false)
+            };
+            // Two of them can be one reference of the person's own.
+            if works.iter().all(|before| before.item != item) {
+                works.push(OfferedWork { work, item, held });
+            }
+        }
+        Ok(Self {
+            query,
+            works,
+            snapshot: (!objects.is_empty())
+                .then(|| Snapshot::new(objects).map(Arc::new).map_err(|_| crate::online::input()))
+                .transpose()?,
+        })
+    }
+}
+
+/// Whether the person already has this work, by the same rule a save uses, so the result
+/// says so before they think of adding it.
+fn held(library: Option<&Snapshot>, record: &serde_json::Value) -> Option<ItemRef> {
+    crate::write::held(library?.objects(), record.as_object()?).map(|record| record.id)
+}
+
 impl Online {
     pub(super) fn reset(&mut self) {
         self.lookup = None;
+        self.offered = None;
         self.pdf = None;
         self.pdf_lookup = None;
         self.dismiss();
@@ -125,7 +179,9 @@ impl Online {
     }
 
     pub(super) fn lookup(&self) -> Option<&Arc<Snapshot>> {
-        let lookup = self.lookup.as_ref()?;
+        let Some(lookup) = &self.lookup else {
+            return self.offered.as_ref()?.snapshot.as_ref();
+        };
         let written = self.review.as_ref().and_then(|review| review.written.as_ref());
         written.or(lookup.snapshot.as_ref())
     }
@@ -147,7 +203,16 @@ impl Online {
     }
 
     pub(super) fn has_lookup(&self) -> bool {
-        self.lookup.is_some()
+        self.lookup.is_some() || self.offered.is_some()
+    }
+
+    /// Whether this row is one of several works found, and the person has yet to choose.
+    pub(super) fn awaits_choice(&self, item: &ItemRef) -> bool {
+        self.lookup.is_none()
+            && self
+                .offered
+                .as_ref()
+                .is_some_and(|offered| offered.works.iter().any(|work| work.item == *item))
     }
 
     /// Whether text waits for Look Up Online.
@@ -268,7 +333,10 @@ impl Online {
         snapshot: &Snapshot,
         library: Option<&str>,
     ) {
-        let Some(lookup) = &self.lookup else { return };
+        let Some(lookup) = &self.lookup else {
+            self.supply_offered(query, found, language, details, snapshot);
+            return;
+        };
         if lookup.identifier != query.trim() {
             return;
         }
@@ -309,6 +377,46 @@ impl Online {
         found.status.retain(|status| status.kind != PickerStatusKind::Citation);
         found.hint = None;
         found.count_label = catalogue::count_in(language, "picker-result-count", 1);
+    }
+
+    fn supply_offered(
+        &self,
+        query: &str,
+        found: &mut PickerSearchResult,
+        language: Language,
+        details: RowDetails,
+        snapshot: &Snapshot,
+    ) {
+        let Some(offered) = self.offered.as_ref().filter(|offered| offered.query == query.trim()) else {
+            return;
+        };
+        let rows: Vec<_> = (offered.works.iter())
+            .filter_map(|work| {
+                let read = if work.held {
+                    Some(snapshot)
+                } else {
+                    offered.snapshot.as_deref()
+                };
+                super::super::row(read?.get(&work.item)?, language, details)
+            })
+            .collect();
+        found.count_label = catalogue::count_in(language, "picker-result-count", rows.len());
+        found.segments = vec![super::super::PickerSegment {
+            row: rows.first().cloned(),
+            complete: false,
+            locator: None,
+            prefix: None,
+            list: None,
+            unresolved: false,
+        }];
+        found.sections = vec![PickerSection {
+            heading: true,
+            kind: PickerSectionKind::Best,
+            title: Some(catalogue::say(language, "picker-online-choose", &[])),
+            rows,
+        }];
+        found.status.retain(|status| status.kind != PickerStatusKind::Citation);
+        found.hint = None;
     }
 }
 
@@ -453,7 +561,7 @@ impl PickerSession {
             .as_ref()
             .is_some_and(|lookup| !lookup.saved && !lookup.existing);
         let facts = commands::OnlineFacts {
-            lookup: inputs.lookup.is_some() && self.online.lookup.is_none(),
+            lookup: inputs.lookup.is_some() && !self.online.has_lookup(),
             consent: self.awaiting_lookup_consent(),
             doi: inputs.doi.is_some(),
             url: inputs.url.is_some(),
@@ -619,6 +727,48 @@ impl PickerSession {
 
     pub(super) fn cancel_lookup_preview(&mut self, engine: &Engine) -> Result<(), EngineError> {
         self.online.cancel_preview();
+        // Not this one: the others are there to choose from again.
+        if self.online.offered.is_some() {
+            self.online.lookup = None;
+        }
+        self.search(engine)
+    }
+
+    /// The person chose one of the works found. From here it is like a work an
+    /// identifier named: what saving it writes shows next.
+    pub(super) fn choose_work(&mut self, engine: &Engine, item: &ItemRef) -> Result<(), EngineError> {
+        let offered = self.online.offered.as_ref();
+        let chosen = offered.and_then(|offered| Some((offered, offered.works.iter().find(|work| work.item == *item)?)));
+        let (offered, chosen) = chosen.ok_or_else(crate::online::input)?;
+        let (query, work) = (offered.query.clone(), chosen.work.clone());
+        let cancel = Cancellation::default();
+        let result = crate::online::preview_lookup(engine, work.record, work.open_pdf, None, &cancel)?;
+        self.take_lookup(engine, query, result, &cancel)
+    }
+
+    /// Show a looked-up work, and what saving it writes unless a library has it.
+    fn take_lookup(
+        &mut self,
+        engine: &Engine,
+        identifier: String,
+        result: LookupResult,
+        cancel: &Cancellation,
+    ) -> Result<(), EngineError> {
+        let held = held(engine.snapshot().ok().as_deref(), &result.record);
+        self.online.lookup = Some(Lookup {
+            identifier,
+            snapshot: match held {
+                Some(_) => None,
+                None => Some(crate::online::lookup_snapshot(&result.record)?),
+            },
+            record: result.record,
+            citation: result.citation,
+            open_pdf: result.open_pdf,
+            existing: held.is_some(),
+            item: held,
+            saved: false,
+        });
+        self.review_addition(engine, cancel);
         self.search(engine)
     }
 
@@ -765,31 +915,16 @@ impl PickerSession {
                 };
                 let result = engine.call::<methods::Lookup>(request, cancel)?;
                 self.online.pdf_lookup = None;
-                // Whether the person already has this work, by the same rule a save uses, so the
-                // result says so before they think of adding it.
-                let held = engine
-                    .snapshot()
-                    .ok()
-                    .zip(result.data.record.as_object())
-                    .and_then(|(library, fields)| crate::write::held(library.objects(), fields))
-                    .map(|record| record.id);
-                let snapshot = match held {
-                    Some(_) => None,
-                    None => Some(crate::online::lookup_snapshot(&result.data.record)?),
-                };
-                let left_out = (held.as_ref()).and_then(|item| self.pdf_left_out(engine, &item.library));
-                self.online.lookup = Some(Lookup {
-                    identifier,
-                    record: result.data.record,
-                    snapshot,
-                    citation: result.data.citation,
-                    open_pdf: result.data.open_pdf,
-                    existing: held.is_some(),
-                    item: held,
-                    saved: false,
-                });
-                self.review_addition(engine, cancel);
-                self.search(engine)?;
+                let result = result.data;
+                if result.choices.is_empty() {
+                    self.take_lookup(engine, identifier, result, cancel)?;
+                } else {
+                    self.online.offered = Some(Offered::new(engine, identifier, result.choices)?);
+                    self.search(engine)?;
+                }
+                let held = self.online.lookup.as_ref().filter(|lookup| lookup.existing);
+                let held = held.and_then(|lookup| lookup.item.as_ref());
+                let left_out = held.and_then(|item| self.pdf_left_out(engine, &item.library));
                 (left_out, false)
             }
             RetractionCheck => {

@@ -296,11 +296,6 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
             "",
             r#"{"id":"https://openalex.org/W42","title":"Invented open lanterns","type":"article","publication_date":"2026-04-02","primary_location":{"source":{"display_name":"Invented Lights","type":"journal"}},"authorships":[{"author":{"display_name":"Bo Vale"}}]}"#,
         ),
-        "/works" if target.contains("raw_author_name.search") => (
-            "200 OK",
-            "",
-            r#"{"results":[{"id":"https://openalex.org/W43","title":"Invented open lanterns","type":"article","publication_date":"2019-01-02","primary_location":{"source":{"display_name":"Invented Lights","type":"journal"}},"authorships":[{"author":{"display_name":"Rui Fen"}}]}]}"#,
-        ),
         "/works/https://doi.org/10.5555/lanterns" => (
             "200 OK",
             "",
@@ -310,6 +305,17 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
             "200 OK",
             "",
             r#"{"meta":{"count":1},"results":[{"id":"https://openalex.org/W3"}]}"#,
+        ),
+        "/" if target.contains("has+mirrors") => (
+            "200 OK",
+            "",
+            r#"{"results":[{"id":"https://openalex.org/W1","title":"Invented mirrors"},{"id":"https://openalex.org/W2","title":"Invented mirrors"}]}"#,
+        ),
+        "/" if target.contains("has+zzqxv") => ("200 OK", "", r#"{"results":[]}"#),
+        "/" => (
+            "200 OK",
+            "",
+            r#"{"results":[{"id":"https://openalex.org/W42","doi":"https://doi.org/10.5555/open-lanterns","title":"Invented open lanterns","type":"article","publication_date":"2026-04-02","cited_by_count":9,"primary_location":{"source":{"display_name":"Invented Lights","type":"journal"}},"best_oa_location":{"pdf_url":"https://example.invalid/lanterns.pdf"},"authorships":[{"author":{"display_name":"Bo Vale"}}]},{"id":"https://openalex.org/W43","title":"Invented open lanterns","type":"article","publication_date":"2019-01-02","cited_by_count":3,"primary_location":{"source":{"display_name":"Invented Lights","type":"journal"}},"authorships":[{"author":{"display_name":"Rui Fen"}}]},{"id":"https://openalex.org/W44","title":"Unrelated tides","cited_by_count":90000,"authorships":[{"author":{"display_name":"Mira Moss"}}]}]}"#,
         ),
         "/works" if target.contains("search=Invented+mirrors") => (
             "200 OK",
@@ -692,7 +698,8 @@ fn text_from_elsewhere_shows_what_it_sends_and_only_an_identifier_goes_at_once()
     assert_eq!(notice.command, Some(PickerActionId::LookupOnline));
     assert!(asked().is_empty());
     let found = session.act(&engine, press()).unwrap();
-    assert!(found.screen.addition.is_some() && !asked().is_empty());
+    assert_eq!(found.screen.sections[0].rows[0].title, "Invented mirrors");
+    assert!(!asked().is_empty());
 
     // Nothing here matches: the card says it, once.
     let mut session = open();
@@ -809,7 +816,7 @@ fn a_lookup_goes_only_after_its_own_line_was_on_screen() {
         .act(&engine, PickerIntent::Type { query: other.into() })
         .unwrap();
     let state = session.act(&engine, look_up(other)).unwrap();
-    assert!(says(&state, other) && !asked());
+    assert!(says(&state, "mirrors quay") && !asked());
     session.act(&engine, look_up(other)).unwrap();
     assert!(asked());
 }
@@ -1291,11 +1298,7 @@ fn a_publisher_link_and_title_send_only_the_doi_or_submitted_text() {
     let requests = server.requests.lock().unwrap();
     assert_eq!(requests.len(), 3);
     assert_eq!(requests[0].line, "GET /10.5555/lanterns HTTP/1.1\r\n");
-    assert!(
-        requests[2]
-            .line
-            .starts_with("GET /works?search=Invented+open+lanterns&")
-    );
+    assert!(requests[2].line.starts_with("GET /?oql=get+works+where+"));
     assert!(!requests[2].line.contains("mailto"));
     assert!(!requests[2].line.contains("api_key"));
 }
@@ -1352,7 +1355,9 @@ fn a_lookup_sends_no_collection_tag_or_key_from_any_door() {
     assert_eq!(requests.len(), 2);
     for request in requests.iter() {
         assert!(
-            request.line.contains("search=Invented+open+lanterns&"),
+            ["Invented", "open", "lanterns"]
+                .iter()
+                .all(|word| request.line.contains(&format!("title+has+{word}%29"))),
             "{}",
             request.line
         );
@@ -2626,27 +2631,98 @@ fn verification_system_proxy_bypasses_only_named_hosts_and_never_retries_a_denia
 }
 
 #[test]
-fn a_search_word_the_top_work_leaves_out_is_asked_for_again_as_an_author() {
+fn words_offer_the_works_that_fit_in_one_question_and_never_just_one() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), true);
-    let found = dispatch(
-        &engine,
-        Method::Lookup,
-        json!({"identifier":"Invented open lanterns Fen"}),
-    );
-    assert_eq!(found["record"]["id"], "https://openalex.org/W43");
-    let requests = server.requests.lock().unwrap();
-    assert_eq!(requests.len(), 2);
+    let look_up = |text: &str| engine.dispatch(Method::Lookup, &json!({"identifier":text}), &Cancellation::default());
+    let asked = || std::mem::take(&mut *server.requests.lock().unwrap());
+
+    // An author's name counts like a word of the title, and a slip is forgiven.
+    let found = look_up("Invented open lantrens Fen").unwrap();
+    let choices = found.data["choices"].as_array().unwrap();
+    let ids: Vec<_> = choices
+        .iter()
+        .map(|choice| choice["record"]["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["https://openalex.org/W43", "10.5555/open-lanterns"]);
+    assert_eq!(found.data["record"], choices[0]["record"]);
+    let text = crate::catalogue::unmarked(&found.text.unwrap());
     assert!(
-        requests[1].line.contains("raw_author_name.search%3AFen"),
-        "{}",
-        requests[1].line
+        text.contains("1. Invented open lanterns (Fen, 2019) https://openalex.org/W43"),
+        "{text}"
     );
     assert!(
-        requests[1].line.contains("title.search%3AInvented+open+lanterns"),
+        text.contains("2. Invented open lanterns (Vale, 2026) 10.5555/open-lanterns"),
+        "{text}"
+    );
+    assert_eq!(asked().len(), 1);
+
+    // A work that shares nothing with the words is no answer, however often it is cited.
+    let missed = look_up("zzqxv blorpt").unwrap_err();
+    assert_eq!(missed.reason, Some(ErrorReason::OnlineNotFound));
+    // One of two words may be misspelt, which takes a second question. No third.
+    assert_eq!(asked().len(), 2);
+
+    // An identifier names one work: nothing to choose.
+    let named = look_up("W42").unwrap();
+    assert!(named.data.get("choices").is_none());
+}
+
+#[test]
+fn a_work_found_by_words_is_cited_or_saved_only_once_chosen() {
+    use ibis_core::contract::picker::*;
+
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let path = folder.path().join("invented.bib");
+    let before = "@book{atlas, title={Quiet atlas}, author={Moss, Mira}, year={2020}}\n";
+    std::fs::write(&path, before).unwrap();
+    engine.open_file(&path, &Cancellation::default()).unwrap();
+    let mut session = over_a_file(&path, |_| {}, &engine);
+    let mut act = |intent: Value| session.act(&engine, serde_json::from_value(intent).unwrap()).unwrap();
+    let enter = |state: &PickerState| json!({"intent":"enter","run_action":true,"shown":state.revision});
+
+    let typed = act(json!({"intent":"type","query":"Invented open lanterns"}));
+    let found = act(enter(&typed));
+    let section = &found.screen.sections[0];
+    assert_eq!(section.title.as_deref(), Some("Found online. Choose the one you mean."));
+    let years: Vec<_> = section.rows.iter().map(|row| row.year.as_deref().unwrap()).collect();
+    assert_eq!(years, ["2026", "2019"]);
+    // Nothing says that one of them is the work: no citation to insert, nothing to save.
+    assert!(found.screen.enter_action.is_none() && found.screen.preview.is_none() && found.screen.addition.is_none());
+    // A second press of the same Return was made before the list was there.
+    let queued = act(enter(&typed));
+    assert!(queued.deliver.is_none() && queued.screen.addition.is_none());
+
+    // Return chooses the marked one. It shows what saving writes, and writes nothing yet.
+    let second = act(json!({"intent":"move","step":1,"shown":queued.revision}));
+    let chosen = act(enter(&second));
+    assert!(chosen.deliver.is_none());
+    let review = chosen.screen.addition.unwrap().review.unwrap();
+    assert!(
+        review.contents.contains("2019") && review.contents.contains("Fen"),
         "{}",
-        requests[1].line
+        review.contents
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+
+    // Not that one: the list is back, and a click chooses as well.
+    let back = act(json!({"intent":"cancel-lookup-preview"}));
+    assert_eq!(back.screen.sections[0].rows.len(), 2);
+    assert!(back.screen.addition.is_none());
+    let first = &back.screen.sections[0].rows[0].id;
+    let clicked = act(json!({"intent":"enter","run_action":false,"shown":back.revision,"clicked":first}));
+    assert!(clicked.deliver.is_none());
+    let review = clicked.screen.addition.unwrap().review.unwrap();
+    assert!(review.contents.contains("Vale"), "{}", review.contents);
+    let saved = act(json!({"intent":"confirm-lookup","confirm":review.confirm}));
+    assert!(saved.screen.preview.is_some());
+    assert!(
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("Invented open lanterns")
     );
 }
 
@@ -3107,7 +3183,7 @@ fn cancelled_lookup_cannot_send_another_request() {
     let http = engine.online_http(&cancel).unwrap();
     cancel.cancel();
     assert_eq!(
-        lookup_openalex::first(&http, "Lanterns").unwrap_err().code,
+        lookup_openalex::having(&http, &["Lanterns"]).err().unwrap().code,
         ErrorCode::Cancelled
     );
     assert!(server.requests.lock().unwrap().is_empty());

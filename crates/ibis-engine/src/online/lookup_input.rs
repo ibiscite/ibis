@@ -1,6 +1,6 @@
 //! Classify a single reference before deciding what, if anything, goes online.
 use super::{
-    LookupRequest, http, input, legal, lookup_arxiv, lookup_crossref, lookup_open_library, lookup_openalex,
+    LookupRequest, find, http, input, legal, lookup_arxiv, lookup_crossref, lookup_open_library, lookup_openalex,
     lookup_pubmed, lookup_websites, lookup_wikidata, normalize_record, path, place, software,
 };
 use crate::service::reading::Said;
@@ -134,7 +134,7 @@ pub(crate) fn sent(text: &str) -> Option<String> {
     if let Some(reference) = crate::service::verification::sent_for_reference(&text) {
         return Some(reference);
     }
-    searchable(&text).ok().map(|()| text)
+    searchable(&text).ok().map(|()| find::asked(&text).join(" "))
 }
 
 /// Whether a lookup of `text` waits until the person has seen what it sends. An
@@ -243,13 +243,16 @@ pub(crate) fn named(
     route?.read(engine, cancel).map(Some)
 }
 
-pub(crate) fn record(
-    engine: &Engine,
-    request: &LookupRequest,
-    cancel: &Cancellation,
-) -> Result<(Value, Option<String>), EngineError> {
-    if let Some(found) = named(engine, request, cancel)? {
-        return Ok(found);
+/// What a lookup found: the one work an identifier or a whole reference names, or
+/// the works a search by words offers, the best first, for a person to choose from.
+pub(crate) enum Found {
+    Named(Value, Option<String>),
+    Offered(Vec<find::Work>),
+}
+
+pub(crate) fn look_up(engine: &Engine, request: &LookupRequest, cancel: &Cancellation) -> Result<Found, EngineError> {
+    if let Some((record, open_pdf)) = named(engine, request, cancel)? {
+        return Ok(Found::Named(record, open_pdf));
     }
     let text = &*outgoing(&request.identifier);
     // Several references: one lookup saves one record, so none is guessed.
@@ -259,10 +262,11 @@ pub(crate) fn record(
     // A whole reference, as pasted from a reference list: its DOI, or the one
     // work with its title, author and year. Never the first search hit.
     if let Some(found) = crate::service::verification::pasted_reference(engine, text, cancel) {
-        return found.map(|record| (record, None));
+        return found.map(|record| Found::Named(record, None));
     }
     searchable(text)?;
-    lookup_openalex::first(&engine.online_http(cancel)?, text)
+    let works = lookup_openalex::having(&engine.online_http(cancel)?, &find::asked(text))?;
+    find::best(text, works).map(Found::Offered)
 }
 
 /// Classify registry URLs before generic web pages and DOI-bearing publisher
@@ -540,7 +544,7 @@ fn a_path_is_never_sent_whichever_system_it_is_from() {
             style: None,
         };
         // Online actions are off, so whatever is about to be sent says that instead.
-        record(&engine, &request, &Cancellation::default()).unwrap_err()
+        look_up(&engine, &request, &Cancellation::default()).err().unwrap()
     };
     for path in [
         r"C:\Users\ada\thesis\CITATION.cff",
