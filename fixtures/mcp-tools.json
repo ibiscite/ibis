@@ -438,7 +438,7 @@
             "additionalProperties": false,
             "properties": {
               "locator": {
-                "description": "Such as \"p. 12\", \"ch. 3\" or \"12-14\".",
+                "description": "Such as \"p. 12\", \"12-14\" or \"section 7.1.5\".",
                 "type": "string"
               },
               "omit_author": {

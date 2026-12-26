@@ -2470,7 +2470,7 @@ cli-records-help = stdin must hold one JSON array of CSL-JSON records; see: ibis
 cli-id-help = --id must be a reference’s id, the JSON that ibis search --json prints.
 cli-key-option-owner = --{ $flag } must follow the key it belongs to.
 cli-key-option-repeated = --{ $flag } is given twice for '{ $key }'.
-cli-locator-unreadable = --locator '{ $locator }' isn’t a locator Ibis reads; write it like "p. 12", "ch. 3" or "12-14".
+cli-locator-unreadable = --locator '{ $locator }' isn’t a locator Ibis reads; write it like "p. 12", "12-14" or "section 7.1.5".
 cli-method-unknown = there is no method '{ $method }'; choose one of: { $names }
 cli-style-unknown = there is no style '{ $style }'; list the styles with: ibis styles
 cli-verify-not-text = '{ $path }' isn’t a text file; to check a Word or OpenDocument manuscript, use: ibis check { $path }
@@ -2908,6 +2908,9 @@ picker-citation-missing =
         [one] 1 paper isn’t in the open library.
        *[other] { $count } papers aren’t in the open library.
     }
+# One line under the preview. $what is loss-locator, such as “the page or location”.
+picker-left-out-numbered = This style cites by number, so you get the full reference here, without { $what }.
+picker-left-out-year-letters = Two of these works share author and year. Take the letters, such as 2026a and 2026b, from your document’s reference list.
 picker-chosen-references = Chosen references
 picker-chosen-count = { $count } chosen
 picker-keyboard-help = Keyboard Shortcuts

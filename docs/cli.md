@@ -387,7 +387,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--form FORM` | Citation form [default: normal] |
 | `--keep-order` | Keep the keys in the order given where a style would sort them |
 | `--locale LOCALE` | Language for --style output, such as de-DE; default the style's own. List them with: ibis styles --locales |
-| `--locator LOCATOR` | Pinpoint the key before it, such as "p. 12", "ch. 3" or "12-14" |
+| `--locator LOCATOR` | Pinpoint the key before it, such as "p. 12", "12-14" or "section 7.1.5" |
 | `--prefix TEXT` | Text before the key before it, such as "see" |
 | `--suffix TEXT` | Text after the key before it |
 | `--omit-author` | Leave out the author of the key before it |
