@@ -223,13 +223,14 @@ impl Work {
             review.expected = Some((checked.fingerprint.clone(), checked.items()));
         }
         let own = match document.as_deref() {
-            Some(path) => {
+            // Read again, the bibliography could hold another work under a key that was compared.
+            Some(path) if !self.compared => {
                 self.engine
                     .own_bibliography_engine(path, &self.cancel)
                     .map_err(|error| self.words.error(error))?
                     .engine
             }
-            None => None,
+            _ => None,
         };
         let pack = own
             .as_ref()

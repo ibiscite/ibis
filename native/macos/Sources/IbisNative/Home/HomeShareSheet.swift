@@ -22,6 +22,8 @@ struct HomeSharing: Identifiable {
     fileprivate(set) var uploaded = false
     fileprivate(set) var uploadReport: HomeReport?
 
+    /// An upload cannot be stopped, so its sheet stays to say how it ended.
+    var uploading: Bool { uploaded && uploadReport == nil && problem == nil }
     var ready: HomeShareHandoff? { current ? share?.handoff : nil }
     /// What is chosen now has no answer: the last preview would be about something else.
     var refused: String? { current ? nil : problem }
@@ -67,11 +69,14 @@ extension HomeStore {
 
     /// Every choice asks again, and stops the one still being prepared.
     func chooseShare(_ change: (inout HomeSharing) -> Void) {
-        guard var next = sharing else { return }
+        guard var next = sharing, !next.uploading else { return }
         change(&next)
         guard next.choice != sharing?.choice else { return }
         next.current = false
         next.problem = nil
+        // What was uploaded was another file.
+        next.uploaded = false
+        next.uploadReport = nil
         next.again = busy
         sharing = next
         if busy { cancel() } else { prepareShare() }
@@ -101,7 +106,7 @@ extension HomeStore {
     struct SharingProblem: Error { let text: String }
 
     func copyShare() {
-        guard let handoff = sharing?.ready, let text = handoff.text, let words = model?.share.words else { return }
+        guard sharing?.uploading == false, let handoff = sharing?.ready, let text = handoff.text, let words = model?.share.words else { return }
         guard write(text, html: handoff.html, rtf: handoff.rtf, token: ibis_native_begin(false)) else {
             sharing?.problem = PickerWords.text(.requestFailed)
             return
@@ -122,10 +127,14 @@ extension HomeStore {
         }
         panel.beginSheetModal(for: window.attachedSheet ?? window) { [weak self] response in
             guard let self, response == .OK, let destination = panel.url else { return }
-            let file = files.first { ($0.filename as NSString).pathExtension == destination.pathExtension } ?? first
+            let kind = destination.pathExtension.lowercased()
+            let file = files.first { ($0.filename as NSString).pathExtension == kind }
+                ?? zip(files, types).first { $0.1 != nil && $0.1 == panel.currentContentType }?.0 ?? first
             do {
-                try Self.copyPack(URL(fileURLWithPath: file.path), to: destination)
-                guard sharing?.id == sheet else { return }
+                // The panel asked before it replaced a file. One that appears later was never asked about.
+                try Self.copyPack(URL(fileURLWithPath: file.path), to: destination,
+                                  replacing: FileManager.default.fileExists(atPath: destination.path))
+                guard sharing?.id == sheet, sharing?.uploading == false else { return }
                 sharing = nil
                 reveal(destination.path)
             } catch where sharing?.id == sheet {
@@ -136,6 +145,8 @@ extension HomeStore {
 
     /// The system's share menu gets the preview's own rendering: formatted text, web addresses or the file.
     static func shareItems(_ handoff: HomeShareHandoff, as way: HomeShareAs?) -> [Any] {
+        // Text too long to hand over at once goes as its file.
+        guard handoff.text != nil else { return handoff.files.first.map { [URL(fileURLWithPath: $0.path)] } ?? [] }
         switch way {
         case .links: return handoff.text?.split(separator: "\n").compactMap { URL(string: String($0)) } ?? []
         case .bibliography, .citation, nil:
@@ -153,12 +164,17 @@ extension HomeStore {
         run(.upload(confirmation: confirmation))
     }
 
+    func shareFailed(_ sheet: UUID?) {
+        guard let sheet, sharing?.id == sheet else { return }
+        sharing?.problem = PickerWords.text(.requestFailed)
+    }
+
     func uploadEnded(_ report: HomeReport?, problem: String?) {
         sharing?.uploadReport = report
         sharing?.problem = problem
     }
 
-    nonisolated static func copyPack(_ source: URL, to destination: URL) throws {
+    nonisolated static func copyPack(_ source: URL, to destination: URL, replacing: Bool = true) throws {
         let files = FileManager.default
         guard try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
             // A folder never replaces an existing item.
@@ -166,7 +182,13 @@ extension HomeStore {
         }
         let staged = destination.deletingLastPathComponent().appendingPathComponent("." + UUID().uuidString)
         try files.copyItem(at: source, to: staged)
-        guard rename(staged.path, destination.path) == 0 else {
+        var moved = replacing ? rename(staged.path, destination.path)
+            : renamex_np(staged.path, destination.path, UInt32(RENAME_EXCL))
+        // Some network volumes know no exclusive move.
+        if moved != 0, errno == ENOTSUP, !files.fileExists(atPath: destination.path) {
+            moved = rename(staged.path, destination.path)
+        }
+        guard moved == 0 else {
             let code = errno
             try? files.removeItem(at: staged)
             throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
@@ -187,7 +209,7 @@ struct HomeShareSheet: View {
             VStack(spacing: 0) {
                 if let share = sharing.share {
                     Form {
-                        options(sharing, share)
+                        options(sharing, share).disabled(sharing.uploading)
                         preview(sharing, share)
                         uploads(sharing)
                     }
@@ -205,6 +227,7 @@ struct HomeShareSheet: View {
             }
             // One size for every choice, so the main button never moves.
             .frame(width: MacLayout.shareSize.width, height: MacLayout.shareSize.height)
+            .interactiveDismissDisabled(sharing.uploading)
             .task(id: sharing.current || sharing.problem != nil) {
                 slow = false
                 guard !sharing.current, sharing.problem == nil else { return }
@@ -273,7 +296,8 @@ struct HomeShareSheet: View {
                 if let more = share.more { Text(more).foregroundStyle(supportingInk) }
             }
             .monospaced(share.choice.way == .referenceFile)
-            .textSelection(.enabled)
+            // Copying from the preview is handing it over too.
+            .modifier(Selectable(on: sharing.ready != nil))
             .frame(maxWidth: .infinity, alignment: .leading)
             .opacity(slow ? 0.5 : 1)
             if let detail = share.detail {
@@ -347,6 +371,8 @@ struct HomeShareSheet: View {
                 HomeShareButton(label: words.share) { [weak store] in
                     guard let sharing = store?.sharing, let handoff = sharing.ready else { return [] }
                     return HomeStore.shareItems(handoff, as: sharing.share?.choice.way)
+                } failed: { [weak store, id = sharing.id] in
+                    store?.shareFailed(id)
                 }
                 .fixedSize()
                 .disabled(sharing.ready == nil)
@@ -356,10 +382,11 @@ struct HomeShareSheet: View {
                     Button(words.copy, action: store.copyShare).disabled(sharing.ready == nil)
                 }
             }
-            if slow { ProgressView().controlSize(.small) }
+            if slow || sharing.uploading { ProgressView().controlSize(.small) }
             Spacer()
             Button(words.cancel) { store.sharing = nil }
                 .keyboardShortcut(.cancelAction)
+                .disabled(sharing.uploading)
             if asks {
                 // Return must not agree to something that was not read.
                 Button(words.continueWithout, action: store.acknowledgeShare)
@@ -369,7 +396,7 @@ struct HomeShareSheet: View {
                 Button(saves ? words.saveAs : words.copy, action: saves ? store.saveShare : store.copyShare)
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(sharing.ready == nil)
+                    .disabled(sharing.ready == nil || sharing.uploading)
             }
         }
         .padding(DesignTokens.gapSection)
@@ -406,6 +433,14 @@ enum SharePreview {
     }
 }
 
+private struct Selectable: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        if on { content.textSelection(.enabled) } else { content.textSelection(.disabled) }
+    }
+}
+
 /// The file as Finder draws it: drag it into Mail, Messages or a folder.
 private struct ShareFile: View {
     let url: URL
@@ -424,6 +459,7 @@ private struct ShareFile: View {
 private struct HomeShareButton: NSViewRepresentable {
     let label: String
     let items: () -> [Any]
+    let failed: () -> Void
     @Environment(\.isEnabled) private var enabled
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -440,15 +476,17 @@ private struct HomeShareButton: NSViewRepresentable {
         button.title = label
         button.isEnabled = enabled
         context.coordinator.items = items
+        context.coordinator.failed = failed
     }
 
     @MainActor final class Coordinator: NSObject {
         var items: () -> [Any] = { [] }
+        var failed: () -> Void = {}
         private let picker = FileSharingPicker()
 
         @objc func show(_ sender: NSButton) {
             let items = items()
-            if !items.isEmpty { picker.show(items, relativeTo: sender.bounds, of: sender) }
+            if !items.isEmpty { picker.show(items, relativeTo: sender.bounds, of: sender, onFailure: failed) }
         }
     }
 }

@@ -442,6 +442,7 @@ impl Session {
             shown: self.browse.shown.clone(),
             picked: self.picked.clone(),
             checked: state.memory.document.as_ref().and_then(|d| d.checked.clone()),
+            compared: false,
             fingerprint: Default::default(),
             works: Default::default(),
             intake: self.intake.clone(),
@@ -581,6 +582,8 @@ struct Work {
     shown: Shown,
     picked: Shown,
     checked: Option<shown::Checked>,
+    /// The engine holds the bibliography whose entries were just compared.
+    compared: bool,
     /// Of the document's text, with how many of its citations the library lacks.
     fingerprint: std::cell::OnceCell<(Fingerprint, usize)>,
     /// The works the document cites, as this check read them.
@@ -609,6 +612,7 @@ impl Work {
             shown: Default::default(),
             picked: Default::default(),
             checked: None,
+            compared: false,
             fingerprint: Default::default(),
             works: Default::default(),
             intake: Default::default(),
