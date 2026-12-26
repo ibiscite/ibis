@@ -1299,6 +1299,19 @@ test("edit citation is offered only with the cursor in a citation", () => {
   assert.equal(onCitation(line, line.indexOf("x]")), false);
 });
 
+test("only a real key makes the rest of a bracket a citation", () => {
+  const { keyAt, keysIn, onCitation } = IbisPlugin;
+  for (const prefix of ["mail a@b.test", "literal \\@fake", "literal \\\\\\@{fake}", "mail a@b.test \\[\\@fake\\]"]) {
+    const line = `[${prefix}; @dale2025, p. 2]`;
+    assert.equal(onCitation(line, 2), true);
+    assert.deepEqual(keysIn(line), ["dale2025"]);
+    assert.equal(onCitation(`[${prefix}]`, 2), false, prefix);
+  }
+  assert.equal(onCitation("[see \\\\@dale2025]", 2), true);
+  const adjacent = "[\\@fake-@dale2025]";
+  assert.equal(keyAt(adjacent, adjacent.indexOf("dale"))?.key, "dale2025");
+});
+
 test("a note's properties are not its citations, and hover finds the citation under a rendered one", () => {
   const { withoutProperties, keysIn, citationSpan } = IbisPlugin;
   const note = "---\ndoi: \"10.1/x\"\nauthor: \"@me\"\n---\nSee [@vale2024, p. 4; @fen2023] and @fen2023 or @dale2025.";
@@ -1745,15 +1758,126 @@ test("opening a shared key asks and uses the selected id and locator", needsIbis
   assert.deepEqual(links, [{ item: { by: "id", value: charts.id }, target: { kind: "printed", printed: "23" } }]);
 });
 
-test("highlights keep the words, skip notes and already quoted text, and cite only known pages", needsIbis, async t => {
+async function passagePicker(t, command, answers) {
   const { plugin } = await modal({ file: references });
   const editor = editorWith("[@dale2025]", { line: 0, ch: 3 });
   editor.getLine = line => editor.value.split("\n")[line];
   editor.replaceRange = (text, from) => editor.apply([{ from, to: from, text }]);
   const call = plugin.engine.call.bind(plugin.engine);
+  plugin.engine.call = async (method, params) => answers[method]?.(params) ?? call(method, params);
+  let dialog;
+  t.mock.method(Modal.prototype, "open", function () { dialog = this; });
+  async function open() {
+    dialog = null;
+    await plugin.commands.find(c => c.id === command).editorCallback(editor);
+    return dialog;
+  }
+  return { plugin, editor, open };
+}
+
+test("PDF words stay literal and only the added citation is active", needsIbis, async t => {
+  const passage = { quote: "# [@other] *bold* _word_ `code` [a](b) [[wiki]] <tag> $x$\r\nend", cite_page: "42" };
+  const { plugin, editor, open } = await passagePicker(t, "quote-from-pdf", {
+    attachments: () => ({ attachments: [{ media_type: "application/pdf", text: "available", id: "invented" }] }),
+    quote: () => passage,
+  });
+  const dialog = await open();
+  await dialog.onChooseSuggestion(passage);
+  const added = editor.value.slice("[@dale2025] ".length);
+  assert.equal(added, "“\\# \\[\\@other\\] \\*bold\\* \\_word\\_ \\`code\\` \\[a\\](b) \\[\\[wiki\\]\\] \\<tag\\> \\$x\\$ end” [@dale2025, p. 42]");
+  assert.deepEqual(IbisPlugin.keysIn(added), ["dale2025"]);
+  assert.equal(IbisPlugin.onCitation(added, added.indexOf("other")), false);
+  assert.deepEqual((await IbisPlugin.cited(plugin, added)).rows.map(row => row.key), ["dale2025"]);
+  const mixed = "[mail a@b.test \\[\\@fake\\]; @dale2025, p. 3]";
+  editor.value = mixed;
+  editor.selection.ch = mixed.indexOf("dale");
+  await (await open()).onChooseSuggestion(passage);
+  assert.equal(editor.value, mixed + " " + added);
+});
+
+test("insert all highlights keeps equal words by source, page and comment exactly once", needsIbis, async t => {
+  const mark = { kind: "highlight", text: "- Same words", page: "12", comment: "First" };
+  const highlights = [mark, { ...mark, page: "42", comment: "Second" }, { ...mark, page: "42" }, mark];
+  const { editor, open } = await passagePicker(t, "insert-highlights", {
+    highlights: () => ({ highlights }),
+  });
+  const other = ["[@taylor2026, p. 12]", "[[@taylor2026]]", "@taylor2026"]
+    .map(cite => `“\\- Same words” ${cite}\n\nFirst`).join("\n\n");
+  editor.value = "[@dale2025]\n\n" + other;
+  async function insertAll() {
+    const dialog = await open();
+    await dialog.onChooseSuggestion(dialog.getSuggestions("")[0]);
+  }
+  const first = "“\\- Same words” [@dale2025, p. 12]";
+  const second = "“\\- Same words” [@dale2025, p. 42]";
+  await insertAll();
+  const expected = ["[@dale2025]", first, "First", second, "Second", second, "First", other].join("\n\n");
+  assert.equal(editor.value, expected);
+  await insertAll();
+  assert.equal(editor.value, expected);
+  assert.match(notices.pop(), /already in this note/);
+  // A new highlight without a comment is distinct from the one with "First".
+  highlights.push({ ...mark, comment: null });
+  await insertAll();
+  assert.equal(editor.value, expected.replace(first, first + "\n\n" + first));
+});
+
+test("insert all leaves edited and older quotations alone", needsIbis, async t => {
+  const mark = { kind: "highlight", text: "- *Same* [@words]", page: "12", comment: "First" };
+  const highlights = [mark];
+  const { editor, open } = await passagePicker(t, "insert-highlights", {
+    highlights: () => ({ highlights }),
+  });
+  async function insertAll() {
+    const dialog = await open();
+    await dialog.onChooseSuggestion(dialog.getSuggestions("")[0]);
+  }
+  await insertAll();
+  const original = editor.value;
+  const quote = "“\\- \\*Same\\* \\[\\@words\\]”";
+  const line = quote + " [@dale2025, p. 12]";
+  assert.equal(original, "[@dale2025]\n\n" + line + "\n\nFirst");
+  for (const [name, edited] of Object.entries({
+    style: original.replace(line, quote + " (Dale, 2025)"),
+    page: original.replace("12", "17"),
+    sentence: original.replace(line, "She writes " + quote + " here."),
+    list: original.replace(line, "- " + line),
+    callout: original.replace(line, "> [!quote]\n> " + line),
+    blockquote: original.replace(line, "> " + line),
+    removed: original.replace("\n\nFirst", ""),
+    comment: original.replace("First", "Revised"),
+    unescaped: original.replace(quote, "“" + mark.text + "”"),
+    dash: original.replace("\\-", "-"),
+    crlf: original.replaceAll("\n", "\r\n"),
+  })) {
+    await t.test(name, async () => {
+      editor.value = edited;
+      await insertAll();
+      assert.equal(editor.value, edited);
+      assert.match(notices.pop(), /already in this note|selects highlights/);
+    });
+  }
+  // An edited quotation might be either page. Still insert unrelated new words.
+  editor.value = "[@dale2025]\n\n" + quote;
+  highlights.push({ ...mark, page: "42" }, { ...mark, text: "Other" });
+  await insertAll();
+  assert.equal(editor.value, "[@dale2025]\n\n“Other” [@dale2025, p. 12]\n\nFirst\n\n" + quote);
+  assert.match(notices.pop(), /selects highlights/);
+
+  // Editing one page to match the other leaves two copies of the same block.
+  highlights.pop();
+  editor.value = "[@dale2025]";
+  await insertAll();
+  const edited = editor.value.replace("42", "12");
+  editor.value = edited;
+  await insertAll();
+  assert.equal(editor.value, edited);
+  assert.match(notices.pop(), /selects highlights/);
+});
+
+test("highlights keep the words, skip notes and already quoted text, and cite only known pages", needsIbis, async t => {
   const pages = [];
-  plugin.engine.call = async (method, params) => {
-    if (method !== "highlights") return call(method, params);
+  function highlights(params) {
     pages.push(params.from);
     return params.from === 0 ? { highlights: [
       { kind: "highlight", text: "* [@fake]  end", page: "2", comment: "My words" },
@@ -1762,24 +1886,22 @@ test("highlights keep the words, skip notes and already quoted text, and cite on
       { kind: "highlight", text: "Two\r\nlines", page: "iv" },
       { kind: "highlight", text: "No label", page: null },
     ] };
-  };
-  let dialog;
-  t.mock.method(Modal.prototype, "open", function () { dialog = this; });
-  const open = () => plugin.commands.find(c => c.id === "insert-highlights").editorCallback(editor);
-  await open();
+  }
+  const { plugin, editor, open } = await passagePicker(t, "insert-highlights", { highlights });
+  let dialog = await open();
   assert.deepEqual(pages, [0, 2]);
   const rows = dialog.getSuggestions("");
   assert.equal(rows.length, 4);
   await dialog.onChooseSuggestion(rows[1]);
   assert.equal(editor.value, "[@dale2025]\n\n“\\* \\[\\@fake\\]  end” [@dale2025, p. 2]\n\nMy words");
-  await open();
+  dialog = await open();
   await dialog.onChooseSuggestion(dialog.getSuggestions("")[0]);
   assert.equal(editor.value.match(/@fake/g).length, 1);
   assert.match(editor.value, /“Two lines” \[@dale2025, p\. iv\]\n\n“No label” \[@dale2025\]/);
   assert.deepEqual((await IbisPlugin.cited(plugin, editor.value)).rows.map(row => row.key), ["dale2025"]);
   assert.match(notices.pop(), /no page/);
   editor.value = "[@dale2025]";
-  await open();
+  dialog = await open();
   const values = dialog.getSuggestions("");
   dialog.chooser = { values, selectedItem: 1 };
   dialog.keys.get("Shift+Enter")({ preventDefault() {} });
@@ -1788,7 +1910,7 @@ test("highlights keep the words, skip notes and already quoted text, and cite on
   assert.doesNotMatch(editor.value, /No label/);
   // Typed words or ticked rows are what goes in, never everything.
   editor.value = "[@dale2025]";
-  await open();
+  dialog = await open();
   assert.deepEqual(dialog.getSuggestions("lines").map(row => row.page), ["iv"]);
   dialog.chooser = { values: dialog.getSuggestions(""), selectedItem: 2 };
   dialog.keys.get("Shift+Enter")({ preventDefault() {} });

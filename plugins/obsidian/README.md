@@ -227,7 +227,11 @@ page in the citation. Without a PDF, Zotero selects the reference.
 Put the cursor on a key or search for a reference. In **Insert highlights
 from Zotero**, press Enter on a highlight to insert it. Use Shift+Enter to
 mark several, then Enter on the last one. The first row inserts all highlights
-whose quoted words are missing from the note.
+missing from the note. Ibis checks the quoted words, citation and comment
+together, so you can quote the same words from different sources or pages.
+If you’ve edited a quotation’s citation or comment and Ibis can’t tell which
+highlight you used, it shows you the words and leaves them alone. You can
+still select individual highlights to insert.
 
 Each quotation has a citation and any comment follows in its own paragraph.
 If Zotero gives no page, Ibis tells you and leaves the page out. The words
