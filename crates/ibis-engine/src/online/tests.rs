@@ -2291,7 +2291,7 @@ fn every_identifier_of_a_reference_is_asked_about_before_it_is_not_found() {
     };
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
-    let mut engine = server.engine(folder.path(), true);
+    let engine = server.engine(folder.path(), true);
     let request = crate::VerifyRequest {
         text: "Vale, B. (2026). Invented preprint. arXiv:9999.12345\n\
                Vale, B. (2026). Invented preprint. CoRR, abs/9999.12345v2.\n\

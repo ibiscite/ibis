@@ -2718,6 +2718,12 @@ impl PickerSession {
             && !shares
             && !self.is_editor()
             && super::delivery::only_keys_refused(self.delivery_refusal());
+        let prepared = preview.as_ref().and_then(|preview| {
+            engine
+                .citations()
+                .prepared(SessionId::PICKER, &preview.ticket, &preview.content_hash)
+                .ok()
+        });
         // Not formatted yet, it already says what it will say then. Return looks again.
         let editable = if pending {
             use ibis_core::contract::CitationForm::{Normal, YearOnly};
@@ -2725,14 +2731,8 @@ impl PickerSession {
             let style = format.as_deref().and_then(outputs::find);
             style.is_some_and(|style| matches!(style.output, OutputSpec::Csl { .. })) && entries.iter().all(fields)
         } else {
-            preview
+            prepared
                 .as_ref()
-                .and_then(|preview| {
-                    engine
-                        .citations()
-                        .prepared(SessionId::PICKER, &preview.ticket, &preview.content_hash)
-                        .ok()
-                })
                 .is_some_and(|citation| citation.word_citation().is_some())
         };
         (self.promises_editable, self.writer_takes_it) = (false, false);
@@ -2903,8 +2903,11 @@ impl PickerSession {
                     resumed: self.notices.resumed(now).filter(|_| self.missing.is_empty()),
                     remark: self.notices.remark(now).or_else(|| {
                         // It stands as long as it is true: these won't be in what Return inserts.
-                        let count = (!self.missing.is_empty()).then_some(self.missing.len())?;
-                        catalogue::count_in(language, "picker-citation-missing", count).map(notice::remark)
+                        (!self.missing.is_empty())
+                            .then(|| catalogue::count_in(language, "picker-citation-missing", self.missing.len()))
+                            .flatten()
+                            .or_else(|| notice::left_out(language, prepared.as_deref()?, self.promises_editable))
+                            .map(notice::remark)
                     }),
                     assistant,
                     offers,
