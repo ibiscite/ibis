@@ -243,7 +243,7 @@ impl Places {
             Part::Hidden
         } else if self.comments > 0 {
             Part::Comment
-        } else if self.shapes > 0 {
+        } else if self.shapes > 0 && part != Part::Header {
             Part::TextBox
         } else if self.notes > 0 {
             Part::Note

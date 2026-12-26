@@ -1,10 +1,11 @@
 use super::PickerStatus;
 use crate::settings::LibraryUndo;
-use ibis_core::contract::Language;
+use crate::{PreparedCitation, catalogue};
 use ibis_core::contract::picker::{
     DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerActionId, PickerFix, PickerNotice, PickerNoticeAction,
     PickerNoticeKind, PickerProblemKind, ProjectOpenReference, ProjectReferenceDecision,
 };
+use ibis_core::contract::{Language, Loss, LossField, Notice};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::{Duration, Instant};
@@ -402,6 +403,37 @@ pub(super) fn ai_additions(language: Language, count: usize) -> Option<PickerNot
         command: Some(PickerActionId::ReviewAiAdditions),
         ..remark(crate::catalogue::count_in(language, "ai-add-to-confirm", count)?)
     })
+}
+
+/// Why the preview lacks something the person typed, or has the same year
+/// twice, in one line. `live` is a citation Word keeps up to date: the document
+/// gives it its number and its year letter, so neither is missing there.
+pub(super) fn left_out(language: Language, citation: &PreparedCitation, live: bool) -> Option<String> {
+    let result = citation.result();
+    let numbered = result.notices.contains(&Notice::ReferenceEntry);
+    let typed = |loss: &&Loss| {
+        matches!(
+            loss.field,
+            LossField::Locator | LossField::Prefix | LossField::Suffix | LossField::AuthorSuppression
+        )
+    };
+    if let Some(loss) = result.losses.iter().find(typed).filter(|_| !(live && numbered)) {
+        let what = catalogue::say(language, &catalogue::id("loss", loss.field), &[]);
+        if numbered && loss.field == LossField::Locator {
+            return Some(catalogue::say(language, "picker-left-out-numbered", &[("what", &what)]));
+        }
+        let several = citation.items().len() > 1;
+        let reference = loss.item.filter(|_| several).and_then(|item| citation.item_label(item));
+        return match &reference {
+            Some(reference) => {
+                let args = [("what", what.as_str()), ("reference", reference)];
+                catalogue::text_in(language, "app-loss", Some("named"), &args)
+            }
+            None => Some(catalogue::say(language, "app-loss", &[("what", &what)])),
+        };
+    }
+    (!live && result.notices.contains(&Notice::YearSuffixWithheld))
+        .then(|| catalogue::say(language, "picker-left-out-year-letters", &[]))
 }
 
 pub(super) fn remark(text: String) -> PickerNotice {

@@ -1,4 +1,4 @@
-use super::software::{doi_in, endpoint, issued, person, put, software, text};
+use super::software::{doi_in, endpoint, issued, name_ok, person, put, software, text};
 use super::*;
 
 pub(super) const SOURCE: Catalogue = Catalogue {
@@ -7,13 +7,78 @@ pub(super) const SOURCE: Catalogue = Catalogue {
     access: Access::Software { parse, read },
 };
 
+/// `pypi:NAME`, or `pypi:NAME==VERSION` as a requirements file pins it.
 fn parse(text: &str) -> Option<String> {
-    super::software::package(text, "pypi:")
+    let asked = super::software::after(text, "pypi:")?;
+    let (name, version) = asked.split_once("==").unwrap_or((asked, "1"));
+    (name_ok(name) && version_ok(version)).then(|| asked.to_owned())
 }
 
-fn read(http: &Http, name: &str) -> Result<Value, EngineError> {
-    let url = endpoint(http, "https://pypi.org/pypi/", &[name, "json"])?;
-    project(&metadata(http, &url, JSON)?, name)
+/// Letters, digits and what [PEP 440](https://peps.python.org/pep-0440/) puts between them.
+fn version_ok(version: &str) -> bool {
+    let known = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '!' | '+' | '-' | '_');
+    version.len() <= 64 && version.starts_with(|c: char| c.is_ascii_alphanumeric()) && version.chars().all(known)
+}
+
+fn read(http: &Http, asked: &str) -> Result<Value, EngineError> {
+    let of = |name: &str, version: &str| {
+        let url = endpoint(http, "https://pypi.org/pypi/", &[name, version, "json"])?;
+        project(&metadata(http, &url, JSON)?, asked)
+    };
+    if let Some((name, version)) = asked.split_once("==") {
+        return of(name, version);
+    }
+    let url = endpoint(http, "https://pypi.org/pypi/", &[asked, "json"])?;
+    match metadata(http, &url, JSON) {
+        // Every file of every release, megabytes for a package such as NumPy.
+        Err(error) if error.code == ErrorCode::ResourceLimit => of(asked, &latest(http, asked)?),
+        all => project(&all?, asked),
+    }
+}
+
+/// The newest version in the package's feed of releases, a final one if any is.
+fn latest(http: &Http, name: &str) -> Result<String, EngineError> {
+    #[derive(Deserialize)]
+    struct Feed {
+        channel: Channel,
+    }
+    #[derive(Deserialize)]
+    struct Channel {
+        #[serde(default)]
+        item: Vec<Item>,
+    }
+    #[derive(Deserialize)]
+    struct Item {
+        title: String,
+    }
+    let url = endpoint(http, "https://pypi.org/rss/project/", &[name, "releases.xml"])?;
+    let response = http.get(&url, "application/rss+xml, text/xml;q=0.9, */*;q=0.1")?;
+    if !response.status().is_success() {
+        return Err(service());
+    }
+    let feed: Feed = quick_xml::de::from_reader(&*super::http::body(response)?).map_err(|_| service())?;
+    let versions = feed.channel.item.into_iter().map(|item| item.title);
+    newest(versions.filter(|version| version_ok(version)).collect()).ok_or_else(service)
+}
+
+/// The highest final version: a repair of an older one can be out later. With
+/// none in the list, the last one out, which the feed names first.
+fn newest(versions: Vec<String>) -> Option<String> {
+    let numbers = |version: &String| -> Option<Vec<u32>> {
+        let (release, post) = version.split_once(".post").unwrap_or((version, "0"));
+        let mut numbers: Vec<u32> = release
+            .split('.')
+            .map(|part| part.parse().ok())
+            .collect::<Option<_>>()?;
+        numbers.resize(8, 0);
+        numbers.push(post.parse().ok()?);
+        Some(numbers)
+    };
+    let last = versions.first().cloned();
+    let finals = versions
+        .into_iter()
+        .filter_map(|version| Some((numbers(&version)?, version)));
+    finals.max().map(|(_, version)| version).or(last)
 }
 
 /// A CSL item from `https://pypi.org/pypi/NAME/json`.
@@ -74,6 +139,18 @@ fn project(json: &Value, name: &str) -> Result<Value, EngineError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_newest_final_version_wins_over_a_later_repair_of_an_old_one() {
+        let of = |versions: &[&str]| newest(versions.iter().map(|&version| version.to_owned()).collect());
+        assert_eq!(of(&["3.0rc1", "1.26.5", "2.10.0", "2.9.1"]).as_deref(), Some("2.10.0"));
+        assert_eq!(of(&["1.0.post1", "1.0"]).as_deref(), Some("1.0.post1"));
+        assert_eq!(of(&["0.2b1", "0.1b1"]).as_deref(), Some("0.2b1"));
+        assert_eq!(parse("pypi:lantern-kit==1.4.2").as_deref(), Some("lantern-kit==1.4.2"));
+        for text in ["pypi:lantern-kit==", "pypi:lantern-kit==../x", "pypi:lantern-kit>=1"] {
+            assert!(parse(text).is_none(), "{text}");
+        }
+    }
 
     #[test]
     fn reads_pypi() {

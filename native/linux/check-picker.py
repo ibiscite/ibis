@@ -1236,9 +1236,8 @@ class LibraryPage:
         frame = wait(self.reader, "the Reader did not show the PDF")
         output("xdotool", "windowactivate", "--sync", output("xdotool", "search", "--onlyvisible", "--name", f"^{frame.name}$"))
         click(frame, say("preview-window"))
-        # Each page has a part by this name too, so look for the one in the menu.
-        beside = wait(lambda: named(frame, say("preview-print")), "the Reader's commands did not open")
-        click(beside.parent, say("preview-page-text"))
+        # Each page has a part by this name too.
+        click(frame, say("preview-page-text"), item=True)
 
         def shown():
             dialogs = (node for node in walk(self.reader()) if node.getRole() in (pyatspi.ROLE_DIALOG, pyatspi.ROLE_ALERT))

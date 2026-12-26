@@ -1755,6 +1755,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case onlineOffline = "online-offline"
     case onlineLimited = "online-limited"
     case onlinePath = "online-path"
+    case onlineUnknownPrefix = "online-unknown-prefix"
     case referenceGone = "reference-gone"
     case uploadSignIn = "upload-sign-in"
     case noLibraryChosen = "no-library-chosen"
@@ -5531,6 +5532,7 @@ struct PickerWordReference: Codable, Hashable, Sendable {
 }
 
 struct Place: Codable, Hashable, Sendable {
+    let aside: Bool?
     let column: UInt64
     let line: UInt64
 }

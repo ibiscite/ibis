@@ -426,14 +426,19 @@ static void CheckPreviewReplies()
         throw new Exception("A new handoff must cancel the active prompt immediately and run once.");
 
     var zoom = new PreviewScale();
-    if (zoom.FitWidth(400, 800) != 0.5f || zoom.FitWidth(1200, 800) != 1.5f ||
-        zoom.FitWidth(100, 800) != 0.25f || zoom.FitWidth(4000, 800) != 4f)
-        throw new Exception("Fit Width must follow the available width within the zoom limits.");
-
-    zoom.ObserveZoom(4);
+    if (!zoom.FitsWidth)
+        throw new Exception("A page must fit its window from the start.");
+    if (zoom.FitWidth(432, 800) != 0.5f || zoom.FitWidth(1500, 425) != 2f || zoom.FitWidth(100, 800) != 0.25f)
+        throw new Exception("Fit Width must leave a margin and stop at the largest page.");
+    zoom.FitWidth(832, 800);
+    zoom.ObserveZoom(0.4f, settled: false);
+    zoom.ObserveZoom(1, settled: true);
+    if (!zoom.FitsWidth || zoom.Arriving)
+        throw new Exception("A size on the way to the fitted one is nobody's zoom.");
+    zoom.ObserveZoom(1, settled: true);
     if (!zoom.FitsWidth)
         throw new Exception("Scrolling at the fitted zoom must keep Fit Width active.");
-    zoom.ObserveZoom(2);
+    zoom.ObserveZoom(2, settled: false);
     if (zoom.FitsWidth)
         throw new Exception("A pinch must stop Fit Width.");
     zoom.FitWidth(600, 800);

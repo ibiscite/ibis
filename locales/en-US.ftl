@@ -104,6 +104,7 @@ reason-online-limited = The online service asked Ibis to slow down. Wait a minut
 reason-online-doi-registry = Ibis doesn’t support this DOI registry. Try searching by title.
 reason-online-not-found = Ibis couldn’t find a reference for that lookup.
 reason-online-input = Enter a public URL, supported identifier or legal citation, title, search phrase, or one BibTeX, RIS, or CSL-JSON reference.
+reason-online-unknown-prefix = Ibis can’t look up this kind of identifier. If it is a title, put a space after the colon.
 reason-online-path = This looks like the path of a file, and Ibis never sends one online. If it is a title, write it without slashes or backslashes.
 reason-online-pdf = Ibis couldn’t read this local PDF. Check that it is downloaded and can be opened.
 reason-online-zotero = Zotero couldn’t save the reference. Open Zotero and try again.
@@ -1706,10 +1707,14 @@ verify-not-checked = Not checked
 verify-asked = Looked in: { $sources }
 verify-source-library = the library
 verify-source-doi = DOI registries
+verify-source-arxiv = arXiv
+verify-source-pubmed = PubMed
+verify-source-open-library = Open Library
 verify-source-crossref = Crossref
 verify-source-openalex = OpenAlex
 verify-source-court-listener = CourtListener
 verify-mismatch = Mismatch
+verify-identifier-not-tried = Ibis can’t look up one of its identifiers
 verify-fix = Fix
 verify-fixed = Fixed
 verify-add = Add
@@ -1719,7 +1724,10 @@ verify-copy-corrected = Copy Corrected Text ({ $count })
 verify-copied = Copied
 verify-ambiguous = Several references match
 verify-year = Year differs
+verify-year-letter = Only the document’s own reference list says which work this letter means
 verify-doi = DOI differs
+verify-identifier = Another identifier here belongs to a different work
+verify-version-not-checked = arXiv didn’t answer for this version, only for { $number }
 verify-title = Title differs
 verify-author = First author differs
 verify-page = Page is outside the reference’s range
@@ -1962,6 +1970,7 @@ home-share-action = Share…
 # Where a citation is. Word and OpenDocument count paragraphs; text files count lines.
 home-place-paragraph = Paragraph { $line }
 home-place-line = Line { $line }
+home-place-aside = In a note or text box
 home-review-changes = Review Changes
 home-tidy-file = Tidy References File…
 home-rename-files = Rename Attached Files…
@@ -2405,7 +2414,7 @@ mcp-note-repeated-key = More than one entry has the key { $key }. Ibis uses the 
 mcp-error-target = Send only one of { $value }, path (absolute) or library. With none, every open library is checked.
 mcp-error-set = set must be a list of CSL-JSON objects, the records of a reference set.
 mcp-error-item = each item must be an object with a ref from search.
-mcp-error-locator = the locator isn’t readable; write it like "p. 12", "ch. 3" or "12-14".
+mcp-error-locator = the locator isn’t readable; write it like "p. 12", "12-14" or "section 7.1.5".
 mcp-error-omit-author = omit_author must be true or false.
 mcp-error-empty-output = This output produced no text for these items; try another form, format or style.
 mcp-error-limit = limit must be a whole number, 1 or more; at most { $limit } results are returned.
@@ -2479,7 +2488,7 @@ cli-records-help = stdin must hold one JSON array of CSL-JSON records; see: ibis
 cli-id-help = --id must be a reference’s id, the JSON that ibis search --json prints.
 cli-key-option-owner = --{ $flag } must follow the key it belongs to.
 cli-key-option-repeated = --{ $flag } is given twice for '{ $key }'.
-cli-locator-unreadable = --locator '{ $locator }' isn’t a locator Ibis reads; write it like "p. 12", "ch. 3" or "12-14".
+cli-locator-unreadable = --locator '{ $locator }' isn’t a locator Ibis reads; write it like "p. 12", "12-14" or "section 7.1.5".
 cli-method-unknown = there is no method '{ $method }'; choose one of: { $names }
 cli-style-unknown = there is no style '{ $style }'; list the styles with: ibis styles
 cli-verify-not-text = '{ $path }' isn’t a text file; to check a Word or OpenDocument manuscript, use: ibis check { $path }
@@ -2741,6 +2750,7 @@ document-unmatched =
         [0] Ibis couldn’t match these references and kept their saved details: { $titles }.
        *[other] Ibis couldn’t match these references and kept their saved details: { $titles } and { $more } more.
     }
+cli-check-aside = note
 cli-check-markers-pandoc = Read Pandoc citation markers such as [@key, p. 12].
 cli-check-markers-office = Read live citations, and Pandoc citation markers such as [@key, p. 12].
 cli-check-markers-latex = Read LaTeX citation commands such as \cite.
@@ -2920,6 +2930,9 @@ picker-citation-missing =
         [one] 1 paper isn’t in the open library.
        *[other] { $count } papers aren’t in the open library.
     }
+# One line under the preview. $what is loss-locator, such as “the page or location”.
+picker-left-out-numbered = This style cites by number, so you get the full reference here, without { $what }.
+picker-left-out-year-letters = Two of these works share author and year. Take the letters, such as 2026a and 2026b, from your document’s reference list.
 picker-chosen-references = Chosen references
 picker-chosen-count = { $count } chosen
 picker-keyboard-help = Keyboard Shortcuts

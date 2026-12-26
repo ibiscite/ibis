@@ -3001,6 +3001,53 @@ fn preview_warns_in_words_without_blocking_a_citation() {
 }
 
 #[test]
+fn one_line_under_the_preview_says_why_a_page_or_a_year_letter_is_missing() {
+    let work = |id: &str, title: &str| {
+        json!({"id":id, "citation-key":id, "title":title, "type":"article-journal",
+            "author":[{"family":"Moss","given":"Tern"}], "issued":{"date-parts":[[2020]]}})
+    };
+    let (_dir, engine) = library(vec![
+        work("moss2020a", "Invented lanterns"),
+        work("moss2020b", "Invented mirrors"),
+    ]);
+    // The marks that keep a word's direction are not drawn.
+    let line = |state: &PickerState| {
+        let notice = state.screen.notice.as_ref()?;
+        Some(notice.text.replace(['\u{2068}', '\u{2069}'], ""))
+    };
+    let said = |format: &str, query: &str| {
+        let mut picker = session(&engine, format);
+        line(&act(&mut picker, &engine, json!({"intent":"type","query":query})))
+    };
+    // A numbered style shows the reference entry, which has no place for the page.
+    assert_eq!(
+        said("ieee", "lanterns p. 12").unwrap(),
+        "This style cites by number, so you get the full reference here, without the page or location."
+    );
+    // Nothing is said where nothing is missing.
+    for (format, query) in [
+        ("ieee", "lanterns"),
+        ("apa", "lanterns p. 12"),
+        ("pandoc", "lanterns p. 12"),
+    ] {
+        assert_eq!(said(format, query), None, "{format} {query}");
+    }
+
+    let mut picker = session(&engine, "apa");
+    for query in ["lanterns", "mirrors"] {
+        act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        act(&mut picker, &engine, json!({"intent":"add"}));
+    }
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":""}));
+    assert_eq!(state.screen.preview.as_ref().unwrap().text, "(Moss, 2020, 2020)");
+    assert!(
+        line(&state)
+            .unwrap()
+            .starts_with("Two of these works share author and year.")
+    );
+}
+
+#[test]
 fn a_paste_that_needs_permission_offers_to_turn_on_pasting() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/bibtex/picker-library-warning.bib");
     let engine = Engine::new().unwrap().without_file_watches();
