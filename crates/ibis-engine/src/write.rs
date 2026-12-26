@@ -1248,7 +1248,7 @@ fn resolve(
 ) -> Result<(Map<String, Value>, Option<Unverified>), WriteError> {
     let identity = Identity::new(&fields);
     let id = explicit
-        .map(identifier::parse_lookup)
+        .map(identifier::parse_asked)
         .unwrap_or_else(|| identity.ids.iter().find(|id| authority(id)).cloned());
     let id_given = id.is_some();
     let reason = match id {
@@ -1258,7 +1258,7 @@ fn resolve(
             Ok(Value::Object(record)) => {
                 let canonical = CitableFields::new(record).plain().clone();
                 let looked_up = Identity::new(&canonical);
-                if !looked_up.ids.contains(&id) {
+                if !looked_up.ids.contains(&id.of_work()) {
                     Unverified::NoMatch
                 } else if !looked_up.title.is_empty() && !identity.title.is_empty() && identity.title != looked_up.title
                 {
