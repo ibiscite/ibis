@@ -88,7 +88,9 @@ impl Work {
                     // Something changed since the review: show it again as it is now.
                     let (mut inputs, decided) = self.again(revision, &picks)?;
                     inputs.send_nothing();
-                    read(inputs, Some("intake-changed"), decided)
+                    let mut why = vec![self.words.get("intake-changed")];
+                    why.extend(self.words.pdfs_stay(error.pdfs()));
+                    read(inputs, Some(why.join(" ")), decided)
                 }
                 Err(error) => Err(self.words.problem(error.into())),
                 Ok(saved) => saved,

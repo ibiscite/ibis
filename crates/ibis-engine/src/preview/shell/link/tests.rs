@@ -1734,3 +1734,43 @@ fn a_window_goes_over_to_the_pickers_library_once_that_has_the_reference() {
     copied(view.act(Act::new(1, Action::Cite), &mut f.context()).unwrap());
     assert_eq!(view.info.as_ref().unwrap().source.title.as_deref(), Some("Right Title"));
 }
+
+/// What the person told the reader puts no file in the reference, so a drop
+/// into the picker still says that the PDF wasn’t added.
+#[cfg(unix)]
+#[test]
+fn a_pdf_the_reader_was_told_about_is_attached_only_when_the_reference_has_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut f = Fixture::new("@book{a,title={Reed Lamps}}");
+    let mut view = f.view();
+    f.begin(&mut view);
+    f.search(&mut view, "Reed");
+    f.confirm(&mut view);
+    let said = Said {
+        pages: 1,
+        info: Default::default(),
+        xmp: Default::default(),
+        text: vec![],
+    };
+    let answer = serde_json::to_string(&ibis_sources::pdf::Answer::Details(Box::new(said))).unwrap();
+    let program = f.root.path().join("reader");
+    fs::write(&program, format!("#!/bin/sh\ncat >/dev/null\necho '{answer}'\n")).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+    f.engine = f.engine.with_pdf_reader(ibis_sources::pdf::PdfReader::new(program));
+    let cancel = Cancellation::default();
+    let dropped = || {
+        let local = crate::online::local_pdf_reference(&f.engine, &f.file, &cancel).unwrap();
+        (local.existing.unwrap().csl["title"].clone(), local.attached)
+    };
+    assert_eq!(dropped(), ("Reed Lamps".into(), false));
+
+    // A library that can't be read doesn't hide that another one has it.
+    let gone = f.root.path().join("gone.bib");
+    fs::write(&gone, "@book{b,title={Tide Tables}}").unwrap();
+    f.engine.open_file_id(&gone, &cancel).unwrap();
+    fs::remove_file(&gone).unwrap();
+    let library = f.root.path().join("voyages.bib");
+    fs::write(&library, "@book{a,title={Reed Lamps},file={loose.pdf}}").unwrap();
+    f.engine.open_file_id(&library, &cancel).unwrap();
+    assert_eq!(dropped(), ("Reed Lamps".into(), true));
+}

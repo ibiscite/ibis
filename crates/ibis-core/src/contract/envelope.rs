@@ -396,6 +396,9 @@ pub struct ErrorDetail {
     /// The line of the library file that is in the way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<std::num::NonZeroU32>,
+    /// The library was not changed, and the PDFs saved for it stay beside it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pdfs_stay: bool,
 }
 
 /// The fact that prevents a strict citation, retained for every client.
