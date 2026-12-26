@@ -5,7 +5,7 @@
 to read the document, place an empty field, write fields or take one out.
 Everything one command changes is one step in Edit › Undo."""
 
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 import json
 import os
 import secrets
@@ -113,6 +113,56 @@ def frames(stream):
         yield json.loads(stream.read(size))
 
 
+def send(process, message):
+    body = json.dumps(message, ensure_ascii=False).encode()
+    if len(body) > MAX_FRAME:
+        raise ValueError
+    process.stdin.write(f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
+    process.stdin.flush()
+
+
+# At most one idle helper. A second window never borrows a pipe in use.
+idle = []
+idle_lock = threading.Lock()
+
+
+def finish(process):
+    with suppress(OSError):
+        process.stdin.close()
+    process.stdout.close()
+    return process.wait()
+
+
+def borrow(ibis):
+    with idle_lock:
+        if not idle:
+            return None
+        path, process, timer = idle.pop()
+        timer.cancel()
+    if path == ibis and process.poll() is None:
+        return process
+    finish(process)
+    return None
+
+
+def park(ibis, process):
+    def expire():
+        with idle_lock:
+            if not idle or idle[0][2] is not timer:
+                return
+            idle.pop()
+        finish(process)
+
+    with idle_lock:
+        if idle:
+            return False
+        timer = threading.Timer(DEADLINE, expire)
+        timer.daemon = True
+        idle.append((ibis, process, timer))
+        timer.start()
+        return True
+
+
 class Step(unohelper.Base, XUndoManagerListener):
     """One step in Edit › Undo. What stops partway goes back as a whole."""
 
@@ -157,8 +207,7 @@ def run(writer, command, *args, title="", moved=None, **asked):
         "selected": writer.selected,
         "places": writer.places,
         "convert": writer.convert,
-        "preceding": writer.preceding,
-        "following": writer.following,
+        "beside": writer.beside,
         "placeholder": writer.placeholder,
         "remove": writer.remove,
         "write": writer.apply,
@@ -171,9 +220,11 @@ def run(writer, command, *args, title="", moved=None, **asked):
     done, failed = None, None
     step = None
     try:
-        process = subprocess.Popen(
-            [ibis, "libreoffice", "edit", command, *args], stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **hidden())
+        process = borrow(ibis) if command == "insert" else None
+        if process is None:
+            process = subprocess.Popen(
+                [ibis, "libreoffice", "edit", command], stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **hidden())
     except OSError:
         return None, "no-ibis"
 
@@ -184,6 +235,8 @@ def run(writer, command, *args, title="", moved=None, **asked):
 
     watchdog = wait()
     try:
+        if command == "insert":
+            send(process, args[0])
         for message in frames(process.stdout):
             watchdog.cancel()  # The person may take their time with a question.
             if "moved" in message:
@@ -205,30 +258,25 @@ def run(writer, command, *args, title="", moved=None, **asked):
                     reply = {"error": type(error).__name__}
                 if name in asked:
                     writer.survey = None  # The document may be another by now.
-                body = json.dumps(reply, ensure_ascii=False).encode()
-                if len(body) > MAX_FRAME:
-                    raise ValueError
-                process.stdin.write(f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
-                process.stdin.flush()
+                send(process, reply)
             elif "failed" in message:
                 failed = message["failed"]
             elif "done" in message:
                 done = {**message["done"], "corrected": message.get("corrected")}
-            watchdog = wait()
             if "done" in message:
+                if command != "insert":
+                    watchdog = wait()
                 break
+            watchdog = wait()
         else:
             failed = failed or "failed"
     except Exception:
         failed = "failed"
         process.kill()
     finally:
-        try:
-            process.stdin.close()
-        except OSError:
-            pass
-        if process.wait() != 0 and failed is None:
-            failed = "failed"
+        if command != "insert" or failed or not park(ibis, process):
+            if finish(process) != 0 and failed is None:
+                failed = "failed"
         watchdog.cancel()
         if step:
             failed = step.end(failed)

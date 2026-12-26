@@ -2435,3 +2435,49 @@ fn going_back_names_only_an_existing_different_style() {
     request.fields.clear();
     assert!(answer(&engine, &request).style_back.is_none());
 }
+
+#[test]
+fn writer_insertions_match_a_fresh_document_after_each_change() {
+    let library = format!(
+        "{LIBRARY}
+@book{{vale2, author = {{Vale, Avery}}, title = {{Amber}}, year = {{2024}}}}
+@book{{vale3, author = {{Vale, Robin}}, title = {{Harbours}}, year = {{2024}}}}"
+    );
+    for style in ["apa", "ieee", "chicago-notes-bibliography"] {
+        let (engine, _folder) = open(Some(&library));
+        let mut request = word_fixture("apa");
+        request.app = FieldsApp::Libreoffice;
+        request.style = Some(style.into());
+        request.prefs = None;
+        request.fields = vec![field("list", 0, Some(FieldSet::Bibliography))];
+        for (i, key) in ["vale2024", "vale2024", "fen2023", "vale2", "vale3", "vale2024"]
+            .iter()
+            .enumerate()
+        {
+            let at = if i == 2 { 0 } else { i };
+            request.fields.insert(
+                at,
+                field(&i.to_string(), 0, Some(FieldSet::Citation(vec![cite(key, None)]))),
+            );
+            if style.starts_with("chicago") {
+                for (index, each) in request.fields[..=i].iter_mut().enumerate() {
+                    each.note = index as u32 + 1;
+                }
+            }
+            let changed = answer(&engine, &request);
+            if i == 1 {
+                assert!(changed.edits.iter().all(|edit| edit.id != "0"));
+            }
+            apply(&mut request, &changed);
+            let (fresh, _dir) = open(None);
+            let mut rebuilt = request.clone();
+            for each in &mut rebuilt.fields {
+                each.set = Some(FieldSet::Restore);
+            }
+            let full = answer(&fresh, &rebuilt);
+            assert_eq!(full.edits.len(), rebuilt.fields.len());
+            apply(&mut rebuilt, &full);
+            assert_eq!(request.fields, rebuilt.fields, "{style} {i}");
+        }
+    }
+}

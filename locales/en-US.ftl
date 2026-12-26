@@ -1647,7 +1647,7 @@ picker-word-inserted = Inserted an editable citation in Word.
 picker-word-insert-failed = Not inserted. Word couldn’t add the citation. It’s still in the picker.
 picker-damaged-kept = Citation { $position } “{ $text }” couldn’t be read and was left unchanged — check it before refreshing.
 picker-insert-unknown = Ibis couldn’t confirm the insertion — check the document before trying again.
-picker-writer-damaged = Ibis couldn’t read citation { $position } “{ $text }” — repair it in Writer and try again.
+picker-writer-damaged = Ibis couldn’t read citation { $position } “{ $text }” and left it unchanged. Save a copy, delete that citation in Writer, then cite the reference again and update the citations.
 picker-damaged-citation = Ibis couldn’t read citation { $position } “{ $text }” — repair it with Swap in the Word pane and try again.
 # Why nothing was written into Word; $reason is one of the engine's codes.
 picker-word-refused =
@@ -3311,6 +3311,7 @@ libreoffice-addon-unlink-body = Every citation and the bibliography become plain
 libreoffice-addon-left-out = Left out: { $entry }
 libreoffice-addon-no-ibis = Ibis isn’t installed, or this add-on can’t find it. Install Ibis from ibiscite.org, then try again.
 libreoffice-addon-no-picker = Ibis couldn’t open its picker. Open Ibis, then press its shortcut.
+libreoffice-addon-refusal-unreadable-field = Ibis couldn’t read this field. Save a copy before replacing it in Writer.
 libreoffice-addon-failed = Ibis couldn’t finish. Nothing was changed.
 libreoffice-addon-selection = Put the cursor in the main text or a footnote, then try again.
 libreoffice-addon-not-in-citation = Put the cursor in a citation, then try again.

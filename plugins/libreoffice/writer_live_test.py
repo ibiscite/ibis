@@ -64,7 +64,8 @@ class WriterLiveTest(unittest.TestCase):
         os.environ.update(IBIS_CONFIG_DIR=str(cls.folder / "ibis"), IBIS_TEST_PROFILE="1")
         # `setup` writes the add-on, words and all, and hands it to a program that ignores it.
         subprocess.run([IBIS, "libreoffice", "setup"], check=True, stdout=subprocess.DEVNULL,
-                       env={**os.environ, "IBIS_LIBREOFFICE_PROGRAM": "/bin/true"})
+                       env={**os.environ, "IBIS_LIBREOFFICE_PROGRAM": "/bin/true",
+                            "IBIS_LIBREOFFICE_PROFILE": str(cls.folder / "office")})
         oxt = next((cls.folder / "ibis").rglob("ibis.oxt"))
         cls.requests = oxt.parent / "libreoffice"
         cls.requests.mkdir(mode=0o700, exist_ok=True)
@@ -985,6 +986,52 @@ class WriterLiveTest(unittest.TestCase):
 
     def names(self):
         return self.document.getReferenceMarks().getElementNames()
+
+    def test_damaged_citation_in_a_paper(self):
+        for n in range(30):
+            self.type(f" Claim {n}.")
+            self.assertEqual(self.cite(reference(f"River{n}, Robin", f"Island {n}", 2020)), [])
+            self.assertEqual(self.answer, "Arrived")
+
+        def snapshot():
+            return self.writer.Writer(self.document).read(), self.body.getString()
+
+        def rename(old, new):
+            writer = self.writer.Writer(self.document)
+            mark = self.document.getReferenceMarks().getByName(old)
+            cursor = self.body.createTextCursorByRange(mark.getAnchor())
+            writer.loosen(mark)
+            writer.attach(cursor, new, False)
+
+        from writer_adapter_test import island_style
+        file = island_style(self.folder / "ibis" / "styles")
+        for style in ("APA", "IEEE", "Island Notes"):
+            self.assertEqual(self.restyle(style), [])
+            if style == "Island Notes":
+                file.unlink()
+            paper, _ = snapshot()
+            self.assertEqual(len(paper["fields"]), 30)
+            field = paper["fields"][16]
+            code = field["code"]
+            for broken in ("ZOTERO_ITEM CSL_CIT RNDdamaged", 'ZOTERO_ITEM CSL_CITATION {"citationItems":[{"id":"unknown"}]}',
+                           "ZOTERO_ITEM CSL_CITATION {bad}"):
+                with self.subTest(style=style, broken=broken):
+                    rename(code, broken)
+                    before = snapshot()
+                    told, = self.command("refresh")
+                    self.assertIn("17", told)
+                    self.assertIn(field["text"], told)
+                    self.assertNotIn("Swap", told)
+                    if style == "Island Notes":
+                        self.assertIn(style, told)
+                        self.assertIn(".csl", told)
+                    self.assertEqual(snapshot(), before)
+                    rename(broken, code)
+            if style == "Island Notes":
+                island_style(file.parent)
+                self.addCleanup(file.unlink)
+            self.assertEqual(self.command("refresh"), [])
+            self.assertEqual(snapshot()[0], paper)
 
     def test_a_table_takes_citations_in_the_order_of_the_text(self):
         self.type("Claim.")

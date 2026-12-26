@@ -3,12 +3,16 @@
 from contextlib import contextmanager
 from copy import deepcopy
 import faulthandler
+import hashlib
 import json
 import os
 from pathlib import Path
 import runpy
+import subprocess
 import sys
 from types import SimpleNamespace
+from tempfile import TemporaryDirectory
+import time
 import unittest
 from unittest.mock import MagicMock, Mock, patch
 
@@ -34,9 +38,27 @@ class WriterAdapterTest(unittest.TestCase):
         self.document.isReadonly.return_value = False
         self.writer.read()
 
-    def test_refresh_and_bibliography_show_the_missing_style(self):
-        words = {"step-refresh": "Refresh", "step-bibliography": "Bibliography",
-                 "refusal-unknown-style": "Add the file in Settings › Citing."}
+    def test_apply_uses_the_marks_it_checked_and_only_trims_the_edit(self):
+        old, new = Mock(), Mock()
+        self.writer.fields = Mock(return_value=[({"id": "b1", "code": "old"}, old),
+                                                ({"id": "b2", "code": "new"}, new)])
+        self.writer.read()
+        self.writer.fields.reset_mock()
+        self.writer.trim = Mock(return_value=new)
+        self.writer.write = Mock()
+        self.writer.apply(None, [{"id": "b2", "expect": "new", "code": "changed"}])
+        self.writer.fields.assert_called_once_with()
+        self.writer.trim.assert_called_once_with({"id": "b2", "code": "new"}, new)
+
+    def test_cursor_follows_the_new_mark_without_another_survey(self):
+        self.writer.fields = Mock(return_value=[])
+        marks = self.document.getReferenceMarks()
+        self.writer.after("ZOTERO_ITEM CSL_CITATION {} RND1")
+        self.writer.fields.assert_not_called()
+        self.view.gotoRange.assert_called_once_with(marks.getByName.return_value.getAnchor().getEnd(), False)
+
+    def test_refresh_and_bibliography_show_the_engine_message(self):
+        words = {"step-refresh": "Refresh", "step-bibliography": "Bibliography", "failed": "Failure"}
         build = SimpleNamespace(IBIS="ibis", WORDS=words, MAX_FRAME=64 << 20)
         with patch.dict(sys.modules, ibis_build=build):
             menu = runpy.run_path(str(python / "ibis.py"))
@@ -45,9 +67,9 @@ class WriterAdapterTest(unittest.TestCase):
                 say = Mock()
                 with patch.dict(menu["edit"].__globals__, writer_document=Mock(), ibis_command=Mock(),
                                 working=MagicMock(), Writer=MagicMock(), from_word=Mock(return_value=False),
-                                remember=Mock(), say=say, run=Mock(return_value=(None, "refusal-unknown-style:Lab Notes"))):
+                                remember=Mock(), say=say, run=Mock(return_value=(None, "message:Lab Notes"))):
                     menu[action]()
-                say.assert_called_once_with("Lab Notes\nAdd the file in Settings › Citing.")
+                say.assert_called_once_with("Lab Notes")
 
     def test_changed_selection_with_same_end_is_refused(self):
         self.view.getStart.return_value = 3
@@ -81,6 +103,16 @@ CITATION = {"citationID": "invented", "properties": {}, "schema": "invented", "c
     "id": 1, "uris": ["urn:ibis:invented"], "itemData": {
         "id": 1, "type": "book", "title": "Lanterns", "publisher": "Invented",
         "author": [{"family": "Vale", "given": "Avery"}], "issued": {"date-parts": [["2024"]]}}}]}
+
+
+def island_style(styles):
+    xml = ('<style xmlns="http://purl.org/net/xbiblio/csl" version="1.0" class="in-text">'
+           '<info><title>Island Notes</title><id>urn:example:islands</id></info>'
+           '<citation><layout><text variable="title"/></layout></citation></style>')
+    styles.mkdir(exist_ok=True)
+    file = styles / ("custom-" + hashlib.sha256(xml.encode()).hexdigest()[:32] + ".csl")
+    file.write_text(xml)
+    return file
 
 
 class Stopped(Exception):
@@ -182,6 +214,84 @@ class StoppedEditTest(unittest.TestCase):
         with patch.dict(sys.modules, ibis_build=build):
             self.addon = runpy.run_path(str(python / "pythonpath" / "ibis_session.py"))["run"].__globals__
 
+        folder = Path(self.enterContext(TemporaryDirectory())).resolve()
+        self.enterContext(patch.dict(os.environ, IBIS_CONFIG_DIR=str(folder), IBIS_TEST_PROFILE="1"))
+        profile = "com.ibiscite.ibis.native" if sys.platform == "darwin" else "com.ibiscite.ibis.nightly"
+        self.requests = folder / profile / "libreoffice"
+        self.requests.mkdir(parents=True, mode=0o700)
+        self.styles = folder / "styles"
+
+    def test_insertions_share_one_helper_until_it_stops(self):
+        paper = Paper()
+        paper.fields.clear()
+
+        def place(name, **_):
+            paper.change()
+            paper.fields.append([name + f" RNDnew{len(paper.fields)}", "", False])
+            return f"b{len(paper.fields)}"
+
+        writer = Mock(wraps=paper, document=paper, placeholder=place, beside=lambda: [" ", ""],
+                      after=lambda code: None, selected=None, remove=None)
+
+        def insert(n):
+            token = str(n).zfill(32)
+            path = self.requests / f"{token}.json"
+            path.touch(mode=0o600)
+            data = {**CITATION["citationItems"][0]["itemData"], "title": f"Island {n}"}
+            identity = "urn:ibis:" + hashlib.sha256(data["title"].encode()).hexdigest()
+            data["id"] = identity
+            reference = {"identity": identity, "item_data": json.dumps(data)}
+            path.write_text(json.dumps({"token": token, "until_ms": int(time.time() * 1000) + 4900,
+                                        "citation": {"style": "ieee", "references": [reference]}}))
+            self.assertIsNone(self.addon["run"](writer, "insert", token)[1])
+            self.assertEqual(json.loads(path.read_text()), "Arrived")
+
+        with patch("subprocess.Popen", wraps=subprocess.Popen) as start:
+            insert(1)
+            insert(2)
+            self.assertEqual(start.call_count, 1)
+            helper = self.addon["idle"][0][1]
+            helper.kill()
+            helper.wait()
+            insert(3)
+            self.assertEqual(start.call_count, 2)
+            self.assertEqual([text for _, text, _ in paper.fields], ["[1]", "[2]", "[3]"])
+            self.assertEqual(self.addon["run"](writer, "insert", "0" * 32), (None, "no-citation"))
+
+    def test_refresh_names_the_damaged_citation_and_missing_style(self):
+        file = island_style(self.styles)
+        for style in ("apa", "ieee", "island notes"):
+            paper = Paper()
+            paper.fields.clear()
+            for n in range(30):
+                data = deepcopy(CITATION)
+                data["citationID"] = f"island{n}"
+                item = data["citationItems"][0]
+                item["uris"] = [f"urn:ibis:island{n}"]
+                item["itemData"]["title"] = f"Island {n}"
+                paper.fields.append(["ZOTERO_ITEM CSL_CITATION " + json.dumps(data) + f" RNDisland{n}", "", False])
+            self.assertIsNone(self.restyle(paper, style))
+            writer = Mock(wraps=paper, document=paper, selected=None, beside=None, placeholder=None, remove=None, after=None)
+            code, text, _ = paper.fields[16]
+            self.assertTrue(text)
+            if style == "island notes":
+                file.unlink()
+                self.assertIn("Island Notes", self.addon["run"](writer, "refresh")[1])
+            for broken in (code[:40], "ZOTERO_ITEM CSL_CITATION {} RNDisland16",
+                           'ZOTERO_ITEM CSL_CITATION {"citationItems":[{"id":"unknown"}]}',
+                           'ZOTERO_ITEM CSL_CITATION {bad}'):
+                with self.subTest(style=style, broken=broken):
+                    paper.fields[16][0] = broken
+                    before = paper.state()
+                    _, failed = self.addon["run"](writer, "refresh")
+                    self.assertEqual(paper.state(), before)
+                    self.assertIn("17", failed)
+                    self.assertIn(text, failed)
+                    self.assertNotIn("Swap", failed)
+                    if style == "island notes":
+                        self.assertIn("Island Notes", failed)
+                        self.assertIn(".csl", failed)
+
     def restyle(self, paper, style, answers=None):
         """Restyles; `ibis` dies after `answers` messages. Returns what stopped it."""
         def frames(stream, frames=self.addon["frames"]):
@@ -195,7 +305,7 @@ class StoppedEditTest(unittest.TestCase):
             return {**selected, "style": chosen}
 
         # What a restyle never asks for.
-        unused = dict.fromkeys(["selected", "preceding", "following", "placeholder", "remove", "after"])
+        unused = dict.fromkeys(["selected", "beside", "placeholder", "remove", "after"])
         writer = Mock(wraps=paper, document=paper, **unused)
         with patch.dict(self.addon, frames=frames):
             return self.addon["run"](writer, "restyle", title="Restyle", dialog=dialog)[1]
