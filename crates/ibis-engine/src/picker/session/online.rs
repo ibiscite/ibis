@@ -400,7 +400,7 @@ impl PickerSession {
             lookup: if self.online.pdf.is_some() {
                 self.online.pdf_lookup.as_ref().map(|_| query.to_owned())
             } else {
-                crate::online::accepts_text(query).then_some(query.to_owned())
+                crate::online::accepts_text(&crate::online::outgoing(query)).then_some(query.to_owned())
             },
             doi,
             url,

@@ -28,9 +28,7 @@ impl Engine {
         let mut choices = BTreeMap::new();
         let mut add = |label: &str, value: &str| {
             if !label.is_empty() && !value.contains(['"', '“', '”']) && normalize(label).starts_with(&needle) {
-                choices
-                    .entry(label.to_owned())
-                    .or_insert_with(|| format!("{head}{prefix}\"{value}\" "));
+                choices.entry(label.to_owned()).or_insert_with(|| value.to_owned());
             }
         };
         if prefix == "lib:" {
@@ -63,9 +61,88 @@ impl Engine {
             choices
                 .into_iter()
                 .take(5)
-                .map(|(label, query)| PickerScopeSuggestion { label, query })
+                .map(|(label, value)| {
+                    // The name reads better than an id, where it can mean only this one.
+                    let clear = match prefix {
+                        "in:" => collections(state.index.snapshot(), &label, None).len() == 1,
+                        "lib:" => self.libraries_named(&state, &label).len() == 1,
+                        _ => true,
+                    };
+                    let value = if clear && !label.contains(['"', '“', '”']) {
+                        &label
+                    } else {
+                        &value
+                    };
+                    let query = format!("{head}{prefix}\"{value}\" ");
+                    PickerScopeSuggestion { label, query }
+                })
                 .collect()
         })
+    }
+}
+
+/// What a place in a filter is called.
+#[derive(PartialEq, Eq)]
+pub(crate) enum FilterName {
+    Named(String),
+    /// Several places have this name, or it is only a part of one.
+    AsTyped,
+    Unknown,
+}
+
+impl FilterName {
+    fn of<'a>(mut names: impl Iterator<Item = &'a str>) -> Self {
+        match (names.next(), names.next()) {
+            (Some(name), None) => Self::Named(name.to_owned()),
+            (Some(_), Some(_)) => Self::AsTyped,
+            (None, _) => Self::Unknown,
+        }
+    }
+
+    pub(crate) fn shown(self, typed: &str) -> String {
+        match self {
+            Self::Named(name) => name,
+            Self::AsTyped | Self::Unknown => typed.to_owned(),
+        }
+    }
+}
+
+impl Engine {
+    pub(crate) fn collection_name(&self, value: &str) -> FilterName {
+        let Ok(state) = self.state() else {
+            return FilterName::AsTyped;
+        };
+        FilterName::of(
+            collections(state.index.snapshot(), value, None)
+                .into_iter()
+                .map(|collection| collection.name.as_str()),
+        )
+    }
+
+    pub(crate) fn library_filter_name(&self, value: &str) -> FilterName {
+        let Ok(state) = self.state() else {
+            return FilterName::AsTyped;
+        };
+        let named = self.libraries_named(&state, value);
+        FilterName::of(named.iter().map(|(_, name)| name.as_str()))
+    }
+
+    /// The libraries `lib:` means, with their names.
+    fn libraries_named<'a>(&self, state: &'a State, value: &str) -> Vec<(&'a LibraryId, String)> {
+        let needle = normalize(value);
+        let sources = self.shared.sources.recover_lock();
+        state
+            .libraries
+            .values()
+            .filter_map(|info| {
+                let name = library_name(info, sources.file_path(&info.id).as_deref());
+                let meant = info.id.as_str() == value
+                    || !needle.is_empty()
+                        && (normalize(&name).contains(&needle)
+                            || info.zotero == Some(super::ZoteroLibrary::User) && "my library".contains(&needle));
+                meant.then_some((&info.id, name))
+            })
+            .collect()
     }
 }
 
@@ -215,19 +292,8 @@ fn filter_items<'a>(
                 );
             }
             Filter::Library(value) => {
-                let needle = normalize(value);
-                let ids: HashSet<_> = {
-                    let sources = engine.shared.sources.recover_lock();
-                    let named = state.libraries.values().filter(|info| {
-                        let name = library_name(info, sources.file_path(&info.id).as_deref());
-                        info.id.as_str() == value
-                            || !needle.is_empty()
-                                && (normalize(&name).contains(&needle)
-                                    || info.zotero == Some(super::ZoteroLibrary::User)
-                                        && "my library".contains(&needle))
-                    });
-                    named.map(|info| &info.id).collect()
-                };
+                let named = engine.libraries_named(state, value);
+                let ids: HashSet<_> = named.iter().map(|(id, _)| *id).collect();
                 let known = snapshot.objects().iter().map(|item| item.object.id());
                 items.extend(known.filter(|id| ids.contains(&id.library)));
             }

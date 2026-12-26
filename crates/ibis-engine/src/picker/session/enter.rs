@@ -36,6 +36,8 @@ enum Offer {
     /// Save the reviewed addition, and cite it as this where it can follow at once.
     Confirm(Fingerprint, Option<Cited>),
     Recover(PickerActionId),
+    /// Search again as this, without the filters that hide every match.
+    Lift(String),
 }
 
 /// What Return would cite: the text, and the references behind it, which can
@@ -66,7 +68,10 @@ impl Offer {
             }
             PickerEnterAction::Recovery => {
                 let primary = screen.empty.as_ref()?.primary.as_ref()?;
-                Some(Self::Recover(primary.id))
+                Some(match primary.intent.as_deref() {
+                    Some(PickerIntent::Type { query }) => Self::Lift(query.clone()),
+                    _ => Self::Recover(primary.id),
+                })
             }
             PickerEnterAction::RunPalette => None,
         }
@@ -330,7 +335,7 @@ impl PickerSession {
         // Return on a lookup or a review meant that one. It never cites what took its place.
         if matches!(
             press.offer,
-            Some(Offer::Recover(PickerActionId::LookupOnline) | Offer::Confirm(..))
+            Some(Offer::Recover(PickerActionId::LookupOnline) | Offer::Confirm(..) | Offer::Lift(_))
         ) && Offer::of(&state) != press.offer
         {
             return Ok(state);
@@ -372,6 +377,11 @@ impl PickerSession {
                 Some(Offer::Recover(PickerActionId::LookupOnline)) => {
                     self.run_online(engine, PickerActionId::LookupOnline)?;
                     let state = self.state(engine);
+                    self.retire_presses(&state);
+                    return Ok(state);
+                }
+                Some(Offer::Lift(query)) => {
+                    let state = self.apply_intent(engine, PickerIntent::Type { query })?;
                     self.retire_presses(&state);
                     return Ok(state);
                 }

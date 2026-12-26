@@ -580,6 +580,36 @@ public sealed partial class PickerWindow
         }
     }
 
+    /// <summary>The finished filters of the search, each with a cross that takes it away.</summary>
+    private void ShowFilters(PickerFilter[] filters, string query)
+    {
+        // The keys go back to the search before the button that has them goes away.
+        if (Filters.Children.OfType<Button>().Any(b => b.FocusState != FocusState.Unfocused))
+            Search.Focus(FocusState.Programmatic);
+        Filters.Children.Clear();
+        FilterRow.Visibility = filters.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        FilterRow.Margin = ReadsAs.Margin;
+        foreach (var filter in filters)
+        {
+            var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapTight };
+            content.Children.Add(new TextBlock { Text = filter.Label });
+            content.Children.Add(new FontIcon { Glyph = "\uE711", FontSize = 12 });
+            var button = new Button { Content = content, Tag = new PickerIntentRemoveFilter(query, filter.Start) };
+            AutomationProperties.SetName(button, filter.Remove);
+            ToolTipService.SetToolTip(button, filter.Remove);
+            button.Click += (_, _) => TakeFilter(button);
+            Filters.Children.Add(button);
+        }
+    }
+
+    private void TakeFilter(Button button)
+    {
+        if (composing || Search.Text != inputQuery || button.Tag is not PickerIntentRemoveFilter take)
+            return;
+        Search.Focus(FocusState.Programmatic);
+        SubmitAct(take);
+    }
+
     private void TakeScope(Button button)
     {
         if (composing || Search.Text != inputQuery || button.Tag is not PickerIntentCompleteScope take)

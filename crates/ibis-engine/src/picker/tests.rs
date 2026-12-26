@@ -3976,12 +3976,12 @@ fn every_native_picker_completes_scopes_from_the_screen_it_showed() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("北.csljson");
     std::fs::write(&file, r#"[{"id":"vale","type":"book","title":"Lantern"}]"#).unwrap();
-    let second = engine.open_file_id(&file, &Cancellation::default()).unwrap();
+    engine.open_file_id(&file, &Cancellation::default()).unwrap();
     let mut picker = session(&engine, "apa");
     for (query, label, completed, count) in [
         ("vale #ni", "Night Shift", r#"vale #"Night Shift" "#.to_owned(), 1),
-        ("in:東", "東京", r#"in:"invented/LEAF0001" "#.to_owned(), 1),
-        ("lib:", "北.csljson", format!(r#"lib:"{}" "#, second.as_str()), 2),
+        ("in:東", "東京", r#"in:"東京" "#.to_owned(), 1),
+        ("lib:", "北.csljson", r#"lib:"北.csljson" "#.to_owned(), 2),
     ] {
         let state = act(&mut picker, &engine, json!({"intent":"type","query":query}));
         assert!(state.screen.filters.is_empty() && state.screen.empty.is_none() && state.reads_as.is_none());
@@ -4012,7 +4012,7 @@ fn filter_chips_remove_the_exact_token_and_sort_keeps_the_citation_choice() {
             "issued":{"date-parts":[[2020]]},"date-added":"2025-01-01"}),
     ]);
     let mut picker = session(&engine, "apa");
-    let query = r#"author:"Mira Vale" lantern type:book"#;
+    let query = r#"author:"Mira Vale" lantern type:book "#;
     let filtered = act(&mut picker, &engine, json!({"intent":"type","query":query}));
     assert_eq!(filtered.screen.filters.len(), 2);
     let start = filtered.screen.filters[0].start;
@@ -4027,7 +4027,8 @@ fn filter_chips_remove_the_exact_token_and_sort_keeps_the_citation_choice() {
         &engine,
         json!({"intent":"remove-filter","query":query,"start":start}),
     );
-    assert_eq!(removed.query, "lantern type:book");
+    assert_eq!(removed.query, "lantern type:book ");
+    assert_eq!(removed.screen.filters.len(), 1);
     let year = act(&mut picker, &engine, json!({"intent":"sort","sort":"year"}));
     let first = &year.screen.sections[0].rows[0].id;
     assert!(year.screen.sections[0].rows[0].title.ends_with("New"));

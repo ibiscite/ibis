@@ -4074,6 +4074,7 @@ internal sealed class PickerEscapeStepConverter : JsonConverter<PickerEscapeStep
 
 public sealed partial record PickerFilter(
     [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("remove"), JsonRequired] string Remove,
     [property: JsonPropertyName("start"), JsonRequired] ulong Start);
 
 [JsonConverter(typeof(PickerFixConverter))]
