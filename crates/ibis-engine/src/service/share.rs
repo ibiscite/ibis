@@ -503,6 +503,7 @@ impl Engine {
         let preview = list
             .plain
             .lines()
+            .filter(|line| !line.trim().is_empty())
             .take(list.items.len().min(3))
             .map(str::to_owned)
             .collect();
