@@ -1209,6 +1209,11 @@ impl PickerSession {
                     self.notice_tip = None;
                 }
             }
+            // The field shows a command now, so a key must not send the search behind it.
+            Online {
+                command: PickerActionId::LookupOnline,
+                ..
+            } if self.palette_input().is_some() => {}
             Online { command, sends } if command != PickerActionId::SaveCitationKeys => {
                 self.run_online(engine, command, sends.as_deref())?
             }
@@ -2981,6 +2986,7 @@ impl PickerSession {
             target_app: self.opening.target_app.as_ref().map(|app| app.id.as_str()),
             query: &self.query,
             sends: sends.as_deref(),
+            question: self.question(),
             has_rows: input.is_some() || self.rows().next().is_some(),
             hidden: self.found.as_ref().and_then(|found| found.hidden.as_ref()),
             palette: input.is_some(),

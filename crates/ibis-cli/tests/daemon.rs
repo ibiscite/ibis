@@ -1778,6 +1778,22 @@ fn a_dropped_pdf_is_reviewed_saved_citable_and_undone_in_one_picker_connection()
     let notice = requested["screen"]["notice"]["text"].as_str().unwrap();
     assert!(notice.contains("10.5555/synthetic.pdf") && !notice.contains("unmatched.pdf"));
 
+    // The question for one text stood when another took its place: the press answers the
+    // first, so it sends nothing and leaves lookups off.
+    let ask = |text: &str| json!({"intent":"lookup-text","text":text});
+    let enable = |state: &Value| {
+        let mut actions = state["screen"]["actions"].as_array().unwrap().iter();
+        let action = actions.find(|action| action["id"] == "enable-online-lookup").unwrap();
+        action["intent"].clone()
+    };
+    let older = enable(&engine.call("picker/act", ask("invented marsh lanterns")));
+    assert_eq!(older["sends"], "invented marsh lanterns");
+    let private = engine.call("picker/act", ask("a private diary"));
+    let kept = engine.call("picker/act", older);
+    assert_eq!(kept["screen"]["notice"], private["screen"]["notice"]);
+    let still = engine.call("picker/act", ask("invented marsh lanterns"));
+    assert_eq!(still["screen"]["notice"]["command"], "enable-online-lookup");
+
     let ris = "TY  - BOOK\r\nTI  - Invented Observatory\r\nAU  - Vale, Ada\r\nER  -";
     engine.call("picker/act", json!({"intent":"type","query":ris}));
     let asks = engine.call("picker/act", json!({"intent":"online","command":"lookup-online"}));
