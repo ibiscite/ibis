@@ -2046,11 +2046,7 @@
             "record": {},
             "related": {}
           },
-          "required": [
-            "id",
-            "record",
-            "citation"
-          ]
+          "required": null
         },
         {
           "properties": {

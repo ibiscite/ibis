@@ -1231,7 +1231,7 @@ URL to look it up.
 
 Search text can fit several works, so it answers with up to five, the best fit
 first, each with the identifier that names it; with `--json` they are in
-`choices`, and `record` is only the first of them. Each word may stand in the
+`choices`, and there is no `record`: none is the answer until you choose. Each word may stand in the
 title or be an author's name, a misspelt word is forgiven, and a year may be one
 off. OpenAlex gets the words that name a work, at most six, and a year only
 beside one or two words. Ibis puts its answers in order on this computer.

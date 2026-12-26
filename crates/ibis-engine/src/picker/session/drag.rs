@@ -11,13 +11,10 @@ impl PickerSession {
             || self.practice
             || self.asked_from_outside()
             || self.palette_input().is_some()
-            || request
-                .item
-                .as_ref()
-                .is_some_and(|item| self.online.awaits_choice(item))
             || request.item.is_none()
-                && (self.pending().iter())
-                    .any(|entry| self.online.gets_key(&entry.row.id) || self.online.awaits_choice(&entry.row.id))
+                && (self.pending().iter()).any(|entry| {
+                    self.online.gets_key(&entry.row.id) || !entry.added && self.online.awaits_choice(&entry.row.id)
+                })
         {
             return Err(ErrorCode::BadInput.into());
         }
@@ -40,6 +37,9 @@ impl PickerSession {
     }
 
     pub(super) fn copy_row(&self, engine: &Engine, row: &PickerRow) -> Result<PickerDragResult, EngineError> {
+        if self.online.awaits_choice(&row.id) {
+            return Err(ErrorCode::BadInput.into());
+        }
         let (entries, _) = self.pending_decided();
         let mut matches = entries.iter().filter(|entry| entry.row.id == row.id);
         let defaults = PickerDetails::default();

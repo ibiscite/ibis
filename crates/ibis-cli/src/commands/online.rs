@@ -122,14 +122,14 @@ pub(super) fn add_lookup<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
                 return Err(EngineError::new(ErrorCode::Internal).into());
             };
             // Found by words, it is a guess, and nothing may save a guess.
-            if !found.choices.is_empty() {
+            let Some(work) = found.found else {
                 let works = ibis_engine::online::offered(&found.choices);
                 return Err(Failure::new(
                     ErrorCode::Usage,
                     cli("cli-add-choose", &[("works", &works)]),
                 ));
-            }
-            found.record
+            };
+            work.record
         }
     };
     if args.get_flag("to-zotero") && !args.contains_id("library") {

@@ -889,7 +889,7 @@ impl<'a> Connection<'a> {
                     &Cancellation::default(),
                 )?;
                 Ok(ibis_core::contract::settings::WelcomeLookupResult {
-                    citation: answer.data.citation,
+                    citation: answer.data.found.ok_or_else(crate::online::not_found)?.citation,
                 })
             }),
             ShellMethod::Diagnostics => {
