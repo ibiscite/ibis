@@ -50,7 +50,7 @@ pub(crate) fn search_works(
     }
 }
 
-pub(super) fn person(name: &str) -> Value {
+pub(crate) fn person(name: &str) -> Value {
     let name = name.trim();
     if matches!(
         name.split_whitespace()
@@ -81,7 +81,17 @@ pub(super) fn person(name: &str) -> Value {
         {
             return json!({"family":rest, "given":format!("{given} {initial}.")});
         }
-        json!({"family":family, "given":given})
+        // `Jan van der Quill` is van der Quill, as Zotero writes it.
+        let start = (given.char_indices().rev())
+            .filter(|&(at, _)| at == 0 || given[..at].ends_with(' '))
+            .take_while(|(_, first)| first.is_lowercase())
+            .last();
+        match start {
+            Some((at, _)) if at > 0 => {
+                json!({"family":family, "given":given[..at].trim_end(), "non-dropping-particle":&given[at..]})
+            }
+            _ => json!({"family":family, "given":given}),
+        }
     } else {
         json!({"literal":name})
     }
@@ -89,6 +99,17 @@ pub(super) fn person(name: &str) -> Value {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_small_word_before_the_family_name_belongs_to_it() {
+        let parts = |name: &str| {
+            let person = super::person(name);
+            ["given", "non-dropping-particle", "family"].map(|part| person[part].as_str().unwrap_or("").to_owned())
+        };
+        assert_eq!(parts("Jan van der Quill"), ["Jan", "van der", "Quill"]);
+        assert_eq!(parts("Ada B. Vale"), ["Ada B.", "", "Vale"]);
+        assert_eq!(parts("ada de Vale"), ["ada de", "", "Vale"]);
+    }
+
     #[test]
     fn group_authors_keep_their_full_names() {
         for name in [
