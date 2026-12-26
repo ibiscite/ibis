@@ -472,8 +472,7 @@ impl ScreenInput<'_> {
             Some(PickerEnterAction::Recovery)
         } else if (ready || self.practice) && (self.can_deliver || self.practice) {
             Some(PickerEnterAction::Deliver)
-        } else if !self.held
-            && self.entries.is_empty()
+        } else if self.entries.is_empty()
             && !self.online.contains(&EnableOnlineLookup)
             && empty.as_ref().is_some_and(|empty| {
                 matches!(empty.kind, PickerEmptyKind::NoMatches)
