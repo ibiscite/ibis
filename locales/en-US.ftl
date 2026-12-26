@@ -2163,6 +2163,7 @@ picker-online-held = Already in { $library }
 picker-online-held-unnamed = Already in your library
 picker-online-not-held = Not in your libraries yet
 picker-online-saved-bibtex = Reference saved to BibTeX.
+picker-online-saved-bibtex-pdf = Reference and PDF saved to BibTeX.
 picker-online-saved-zotero = Reference saved to Zotero.
 picker-online-saved-pdf = Reference and PDF saved to Zotero.
 picker-online-pdf-failed = Reference saved to Zotero. Zotero didn’t attach the PDF.

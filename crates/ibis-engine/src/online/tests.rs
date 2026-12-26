@@ -1196,6 +1196,56 @@ fn a_changed_bibtex_preview_requires_confirmation_again_and_undo_checks_its_byte
 }
 
 #[test]
+fn undo_leaves_a_pdf_that_was_written_in_or_that_an_entry_still_names() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), false);
+    let path = folder.path().join("invented.bib");
+    let pdf = folder.path().join("dropped.pdf");
+    std::fs::write(&path, "").unwrap();
+    std::fs::write(&pdf, b"%PDF-1.7\ninvented\n").unwrap();
+    let add = json!({
+        "record": {"type":"book","title":"Invented lanterns","author":[{"family":"Vale","given":"Ada"}]},
+        "destination": {"kind":"bibtex","path":path},
+        "pdf": pdf,
+    });
+    let undo = |added: &Value| {
+        engine.dispatch(
+            Method::UndoLookup,
+            &json!({"undo": added["undo"]}),
+            &Cancellation::default(),
+        )
+    };
+    let copy = || {
+        std::fs::read_dir(folder.path().join("PDFs"))
+            .unwrap()
+            .next()
+            .map(|file| file.unwrap().path())
+    };
+
+    let added = confirm(&server, &engine, add.clone());
+    assert_eq!(added["attachment_saved"], true);
+    let kept = copy().unwrap();
+    std::fs::write(&kept, b"%PDF-1.7\ninvented\nwith my notes\n").unwrap();
+    let written = std::fs::read_to_string(&path).unwrap();
+    assert!(undo(&added).is_err());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), written);
+    std::fs::copy(&pdf, &kept).unwrap();
+    undo(&added).unwrap();
+    assert!(std::fs::read_to_string(&path).unwrap().is_empty() && copy().is_none());
+
+    // Under another key the entry is the person's, and so is its PDF.
+    let added = confirm(&server, &engine, add);
+    let renamed = std::fs::read_to_string(&path)
+        .unwrap()
+        .replacen(added["key"].as_str().unwrap(), "mine", 1);
+    std::fs::write(&path, &renamed).unwrap();
+    let _ = undo(&added);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), renamed);
+    assert_eq!(copy(), Some(kept));
+}
+
+#[test]
 fn undo_preserves_a_later_append_after_an_unterminated_comment() {
     let folder = tempfile::tempdir().unwrap();
     let server = Server::new();

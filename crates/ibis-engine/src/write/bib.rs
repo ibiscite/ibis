@@ -265,6 +265,7 @@ pub(crate) fn remove_appended(
         offset,
         length,
         appended,
+        ..
     } = receipt
     else {
         return Err(WriteProblem::Invalid.into());
