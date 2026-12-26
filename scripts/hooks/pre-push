@@ -1,11 +1,24 @@
 #!/usr/bin/env bash
-# Before a push: put formatting and lock files right, which takes seconds. A push
-# never builds: several branches on one computer would build at once.
+# Before a push: refuse commits that would make a private email address public, then put
+# formatting and lock files right, which takes seconds. A push never builds: several branches
+# on one computer would build at once.
 # scripts/dev.sh turns this hook on.
 set -euo pipefail
-pushed=
-while read -r _ commit _; do [[ $commit =~ ^0+$ ]] || pushed=1; done
-[[ $pushed ]] || exit 0
+pushed=()
+while read -r _ commit _; do [[ $commit =~ ^0+$ ]] || pushed+=("$commit"); done
+[[ ${#pushed[@]} -gt 0 ]] || exit 0
+# Only in the project's own repository: what someone signs in their fork is theirs to choose.
+if [[ ${2:-} == *[:/]ibiscite/* ]]; then
+  private=$(git log --format='%h %ae %ce' "${pushed[@]}" --not --remotes | awk '
+    function ours(address) { return address ~ /@(ibiscite\.org|users\.noreply\.github\.com)$/ || address ~ /^noreply@(anthropic|github)\.com$/ }
+    !ours($2) || !ours($3) { print $1 }')
+  if [[ $private ]]; then
+    echo "Not pushed: these commits carry an email address that isn't the project's:" $private >&2
+    echo 'Set it with "git config user.email NAME@ibiscite.org", then write them again:' >&2
+    echo '  git rebase -r origin/main --exec "git commit --amend --no-edit --reset-author"' >&2
+    exit 1
+  fi
+fi
 # Git's own variables would point the tests' repositories at this one.
 unset $(git rev-parse --local-env-vars)
 exec bash scripts/dev.sh verify --push

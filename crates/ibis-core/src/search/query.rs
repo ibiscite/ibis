@@ -488,3 +488,46 @@ pub fn picker_filter_tokens(query: &str) -> impl Iterator<Item = (usize, &str)> 
         valid.then_some((token.as_ptr() as usize - query.as_ptr() as usize, token))
     })
 }
+
+/// A search as the world outside the library may read it: who, what, where published and
+/// which year, as plain words. Every other field stays here, also half typed or not valid.
+/// Lines stay lines, so that a pasted list still reads as one.
+pub fn public_words(query: &str) -> String {
+    query.split('\n').map(public_line).collect::<Vec<_>>().join("\n")
+}
+
+fn public_line(query: &str) -> String {
+    let mut fielded = false;
+    let mut words = Vec::new();
+    for token in split(query, char::is_whitespace).filter(|token| !token.is_empty()) {
+        let (field, value, _) = field(token.strip_prefix('-').unwrap_or(token));
+        let plain = value.replace(is_quote, "");
+        let plain = plain.trim();
+        let open = !token.chars().filter(|&ch| is_quote(ch)).count().is_multiple_of(2);
+        match field.map(|field| field.kind) {
+            // A title can hold such a word, as in "In: Proceedings".
+            Some(_) if plain.is_empty() => words.push(token.to_owned()),
+            Some(kind) => {
+                fielded = true;
+                let public = match kind {
+                    FieldKind::Text(MatchField::Author | MatchField::Title | MatchField::Container) => true,
+                    FieldKind::Year => {
+                        matches!(Years::parse(plain.trim_end_matches([',', ';'])), Some(Years::Range(from, to)) if from == to)
+                    }
+                    _ => false,
+                };
+                if public && !token.starts_with('-') {
+                    words.push(plain.to_owned());
+                }
+            }
+            // An open quote runs to the end, over any filter behind it.
+            None if open => {
+                let inner = public_line(&token.replacen(is_quote, " ", 1));
+                fielded |= inner != token.replacen(is_quote, " ", 1);
+                words.push(inner.trim().to_owned());
+            }
+            None => words.push(token.to_owned()),
+        }
+    }
+    if fielded { words.join(" ") } else { query.to_owned() }
+}

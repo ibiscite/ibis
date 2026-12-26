@@ -1471,6 +1471,16 @@ fn open_libraries_using(
         && let Some(document) = commands::chosen(check, "document")?
     {
         files.extend(ibis_engine::own_bibliography(&document));
+        if let Some(missing) = files.iter().find(|file| !file.is_file()) {
+            let shown = |path: &Path| human::field(&path.display().to_string());
+            return Err(Failure::new(
+                ErrorCode::NotFound,
+                cli(
+                    "cli-own-bibliography-missing",
+                    &[("document", &shown(&document)), ("path", &shown(missing))],
+                ),
+            ));
+        }
         named = !files.is_empty();
     }
     // Named libraries replace the app's; servers read the app's only when asked. A
