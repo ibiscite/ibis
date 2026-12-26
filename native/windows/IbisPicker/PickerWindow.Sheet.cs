@@ -64,10 +64,11 @@ public sealed partial class PickerWindow
         NoticePlace.Opacity = mark ? 0 : 1;
         NoticePlace.IsHitTestVisible = !mark;
         bool inSheet = !mark && SheetBody.Visibility == Visibility.Visible && PreviewStrip.Visibility == Visibility.Visible;
-        var place = inSheet ? SheetHost : NoticePlace;
-        if (NoticeBar.Parent != place)
+        var (place, other) = inSheet ? (SheetHost, NoticePlace) : (NoticePlace, SheetHost);
+        // Its Parent is unknown until the window has been shown, so the two places say where it is.
+        if (!place.Children.Contains(NoticeBar))
         {
-            (NoticeBar.Parent as Panel)?.Children.Remove(NoticeBar);
+            other.Children.Remove(NoticeBar);
             place.Children.Add(NoticeBar);
             NoticeBar.VerticalAlignment = inSheet ? VerticalAlignment.Center : VerticalAlignment.Stretch;
             NoticeBar.Margin = (Thickness)Application.Current.Resources[inSheet ? "GapTightVerticalInset" : "PickerNoticeInset"];
