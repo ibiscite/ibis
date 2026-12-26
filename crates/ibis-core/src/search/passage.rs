@@ -224,7 +224,12 @@ fn run(words: &[Word], from: usize, phrase: &[String]) -> Option<Range<usize>> {
     let mut at = from;
     for wanted in phrase {
         let word = words.get(at)?;
-        at += if word.text.starts_with(wanted.as_str()) {
+        at += if super::needs_whole_word(wanted) {
+            if word.text != *wanted || word.joined.is_some() {
+                return None;
+            }
+            1
+        } else if word.text.starts_with(wanted.as_str()) {
             1
         } else if word.joined.as_ref()?.starts_with(wanted.as_str()) {
             2
@@ -316,6 +321,22 @@ mod tests {
         assert!(!typed.beats(&typed.clone()));
         assert_eq!(shallow.place("only shallow water"), None);
         assert_eq!(shallow.place(""), None);
+    }
+
+    #[test]
+    fn a_single_letter_or_digit_must_be_a_word_on_the_chosen_page() {
+        for (query, misleading) in [
+            ("lantern 3", "lantern 30"),
+            ("a harbour", "another harbour"),
+            ("a harbour", "a-\nnother harbour"),
+            ("a harbour", "a-\nNother harbour"),
+        ] {
+            let passage = passage(query, &query.split_whitespace().collect::<Vec<_>>());
+            let mut search = PassageSearch::new(&passage);
+            search.read(1, misleading);
+            search.read(2, query);
+            assert_eq!(search.end(), (Some(2), 1, true), "{misleading}");
+        }
     }
 
     #[test]

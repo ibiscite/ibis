@@ -777,6 +777,37 @@ fn page_words_return_the_matching_spelling() {
 }
 
 #[test]
+fn closing_punctuation_cannot_shorten_a_measurement_or_word() {
+    for (source, quote) in [
+        ("30", "3"),
+        ("30", "3."),
+        ("3.45", "3.4."),
+        ("3.4", "3."),
+        ("3,4", "3;"),
+        ("lanterns", "lantern,"),
+    ] {
+        let text = whole(&format!("We measured {source} today."));
+        let found = |end| {
+            !quote_pages(&text, &format!("We measured {end}"), &Cancellation::default())
+                .unwrap()
+                .is_empty()
+        };
+        assert!(!found(quote), "{quote} in {source}");
+        assert!(found(&format!("{source}.")));
+    }
+}
+
+#[test]
+fn a_frequent_word_does_not_extend_an_editorial_gap() {
+    let text = whole(&"the ".repeat(10_000));
+    assert!(
+        quote_pages(&text, "the [original] harbour measurements", &Cancellation::default())
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
 fn editorial_brackets_keep_the_surrounding_words() {
     let text = paged(&["The tide shows a difference of 3.4 cm at water. A mark [red] stays."]);
     let found = |query| !quote_pages(&text, query, &Cancellation::default()).unwrap().is_empty();
@@ -805,7 +836,17 @@ fn editorial_brackets_keep_the_surrounding_words() {
     ] {
         assert!(!found(query), "{query}");
     }
+    for gap in [120, 121] {
+        let text = whole(&format!("the tide {} at water", "水".repeat(gap - 2)));
+        let pages = quote_pages(&text, "the tide [now] at water", &Cancellation::default()).unwrap();
+        assert_eq!(!pages.is_empty(), gap == 120);
+    }
     let distant = paged(&[&format!("the tide {} at water", "far ".repeat(300))]);
+    assert!(
+        !quote_pages(&distant, "the tide [sic] ... at water", &Cancellation::default())
+            .unwrap()
+            .is_empty()
+    );
     assert!(
         quote_pages(&distant, "the tide [now] at water", &Cancellation::default())
             .unwrap()

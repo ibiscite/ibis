@@ -1528,7 +1528,7 @@ fn author_year<'a>(text: &'a str, before: Option<&'a str>) -> Option<(&'a str, u
         if name.is_empty() {
             // "He et al. (2016)" names "He", not "al.".
             let before = before?.trim_end();
-            let head = before.strip_suffix(" et al.").unwrap_or(before);
+            let head = without_et_al(before);
             let last = head.split_whitespace().next_back()?;
             let mut start = head.len() - last.len();
             let prefix = head[..start].trim_end();
@@ -1564,7 +1564,14 @@ fn coauthors(text: &str) -> Vec<String> {
     authors
 }
 
+fn without_et_al(text: &str) -> &str {
+    text.strip_suffix("et al.")
+        .filter(|head| head.ends_with(char::is_whitespace))
+        .map_or(text, str::trim_end)
+}
+
 fn author_name(text: &str) -> Option<String> {
+    let text = without_et_al(text);
     // The first author ends at whichever comes first, so "He, K., Ren, S.,
     // & Sun, J." gives "He" and "Fen and Vale, R." gives "Fen".
     let end = [" et al.", " and ", " & ", ","]
@@ -1888,6 +1895,23 @@ mod tests {
         assert!(work("", "vale", 0, "").can_be(&tides));
         assert!(!work("", "fen", 2020, "").can_be(&tides));
         assert!(!work("", "vale", 2020, "10.5555/reeds").can_be(&work("Coastal tides", "vale", 2020, "10.5555/tides")));
+    }
+
+    #[test]
+    fn narrative_surnames_survive_extra_space() {
+        for name in [
+            "李  et al.",
+            "李\u{a0} et al.",
+            "李\u{a0}et al.",
+            "Été  et al.",
+            "李  and Vale",
+            "李\u{a0} & Vale",
+        ] {
+            let before = format!("See {name}\u{a0}");
+            let (read, ..) = author_year("2015", Some(&before)).unwrap();
+            assert_eq!(read, name);
+            assert_eq!(author_name(read), author_name(name.split_whitespace().next().unwrap()));
+        }
     }
 
     #[test]

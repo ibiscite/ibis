@@ -535,6 +535,15 @@ fn cited_blocks_need_clear_boundaries() {
         let read = scan(kind, text, &|| false);
         assert_eq!(read.citations[0].quote.as_deref(), Some("The tide turns"), "{text}");
     }
+    for text in [
+        "> “The tide turns” [@ebb]",
+        "> Vale wrote “The tide turns”\u{a0} [@ebb]",
+        "> «The tide\n> turns» [@ebb]",
+    ] {
+        let read = scan(Markdown, text, &|| false);
+        assert_eq!(read.citations.len(), 1);
+        assert_eq!(read.citations[0].quote.as_deref(), Some("The tide turns"), "{text}");
+    }
     let edited = scan(Typst, "#quote(block: true)[The tide[s] @ebb]", &|| false);
     assert_eq!(edited.citations[0].quote.as_deref(), Some("The tide[s]"));
     // Plain Office paragraphs still look only for quotation marks.
@@ -542,7 +551,8 @@ fn cited_blocks_need_clear_boundaries() {
     assert_eq!(quote_before(plain, plain.len(), Markdown), None);
     for (kind, text) in [
         (Markdown, "> The tide turns\n\n[@ebb]"),
-        (Markdown, "> “The tide turns” [@ebb]"),
+        (Markdown, "> “The tide turns” in my view [@ebb]"),
+        (Markdown, "> [!NOTE]\n> “The tide turns” [@ebb]"),
         (Markdown, "> **Note:** The tide turns [@ebb]"),
         (Markdown, "> [!NOTE]\n> The tide turns [@ebb]"),
         (Quarto, "> The tide [@ebb] turns"),

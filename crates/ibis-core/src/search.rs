@@ -1411,6 +1411,10 @@ fn matching(
     Some(records)
 }
 
+fn needs_whole_word(word: &str) -> bool {
+    word.chars().nth(1).is_none() && !word.starts_with(is_cjk_char)
+}
+
 /// Whether the words of a note, a highlight or a PDF hold `term`: at the start
 /// of a word, or for one letter or digit as a whole word, so a sentence copied
 /// from a PDF is found with its "a" and its "3.4". Chinese, Japanese and Korean
@@ -1425,10 +1429,11 @@ fn in_text(term: &Term, text: &str) -> bool {
         });
     }
     let cjk = term.chars.first().copied().is_some_and(is_cjk_char);
+    let whole = needs_whole_word(&term.text);
     occurrences(&term.finder, bytes).any(|at| {
         let starts = at == 0 || bytes[at - 1] == b' ';
         let ends = || bytes.get(at + term.text.len()).is_none_or(|&next| next == b' ');
-        cjk || starts && (term.chars.len() > 1 || ends())
+        cjk || starts && (!whole || ends())
     })
 }
 

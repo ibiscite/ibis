@@ -47,6 +47,7 @@ enum ReplyTo {
     Highlights,
     Find {
         query: String,
+        from: u32,
         end: u32,
     },
     GoTo(String),
@@ -430,7 +431,7 @@ impl Shell {
                         end,
                         text: true,
                     },
-                    ReplyTo::Find { query, end },
+                    ReplyTo::Find { query, from, end },
                 )
             }
             ShellMethod::PreviewGoTo => {
@@ -1025,36 +1026,10 @@ impl Shell {
                     value: PreviewHighlights { highlights },
                 })
             }
-            (ReplyTo::Find { query, end }, PreviewResult::Inspected(pages)) => {
+            (ReplyTo::Find { query, from, end }, PreviewResult::Inspected(pages)) => {
                 let count = view.info.as_ref().ok_or(ErrorCode::NotFound)?.pages;
-                let mut hits = Vec::new();
-                let mut coverage = view
-                    .find
-                    .take()
-                    .filter(|(last, coverage)| last == &query && coverage.pages + pages.len() as u32 == end)
-                    .map(|(_, coverage)| coverage)
-                    .unwrap_or_default();
-                for (info, text) in pages {
-                    coverage.page(text.as_ref().map(|words| words.text.as_str()));
-                    if let Some(text) = text.as_ref() {
-                        find_page(&query, info.page, text, &mut hits);
-                    }
-                    view.keep(info);
-                }
-                coverage.matched |= !hits.is_empty();
-                let notice = if end == count && coverage.pages == count {
-                    coverage.notice()
-                } else {
-                    view.find = Some((query, coverage));
-                    None
-                };
                 Ok(Reply::Hits {
-                    value: PreviewHits {
-                        hits,
-                        notice,
-                        searched_pages: end,
-                        done: end == count,
-                    },
+                    value: view.find_batch(query, from, end, count, pages),
                 })
             }
             (ReplyTo::Select(select), PreviewResult::Inspected(pages)) => {
@@ -1278,6 +1253,47 @@ impl View {
             choices: choices.collect(),
         };
         PreviewGoTo::Choose { value }
+    }
+
+    fn find_batch(
+        &mut self,
+        query: String,
+        from: u32,
+        end: u32,
+        count: u32,
+        pages: Vec<(PageInfo, Option<PageText>)>,
+    ) -> PreviewHits {
+        let mut hits = Vec::new();
+        let mut coverage = self
+            .find
+            .take()
+            .filter(|(last, coverage)| last == &query && coverage.pages == from)
+            .map(|(_, coverage)| coverage)
+            .unwrap_or_default();
+        // Inspect omits pages whose metadata could not be read.
+        for _ in pages.len() as u32..end - from {
+            coverage.page(None);
+        }
+        for (info, text) in pages {
+            coverage.page(text.as_ref().map(|words| words.text.as_str()));
+            if let Some(text) = text.as_ref() {
+                find_page(&query, info.page, text, &mut hits);
+            }
+            self.keep(info);
+        }
+        coverage.matched |= !hits.is_empty();
+        let notice = if end == count && coverage.pages == count {
+            coverage.notice()
+        } else {
+            self.find = Some((query, coverage));
+            None
+        };
+        PreviewHits {
+            hits,
+            notice,
+            searched_pages: end,
+            done: end == count,
+        }
     }
 
     /// Keeps a page that was read. A label it shares changes how those pages show.
@@ -2153,6 +2169,38 @@ mod tests {
         source.stamp = stamp;
         source.identity = Fingerprint::of_bytes(b"other attachment");
         assert_ne!(key, source.handle_key(&revision, None));
+    }
+
+    #[test]
+    fn failed_page_metadata_counts_in_every_find_batch() {
+        for failed in [1, 2] {
+            let mut view = View::default();
+            for page in 1..=2 {
+                let info = PageInfo {
+                    page,
+                    width: 600,
+                    height: 800,
+                    rotation: 0,
+                    label: None,
+                };
+                let text = PageText {
+                    text: "A searchable page about the tide.".into(),
+                    chars: vec![],
+                    runs: vec![],
+                };
+                let pages = if page == failed {
+                    vec![]
+                } else {
+                    vec![(info, Some(text))]
+                };
+                let hits = view.find_batch("lantern".into(), page - 1, page, 2, pages);
+                assert_eq!(hits.done, page == 2);
+                assert_eq!(
+                    hits.notice.as_deref(),
+                    hits.done.then_some("No matches. Couldn’t search 1 page")
+                );
+            }
+        }
     }
 
     #[test]
