@@ -235,7 +235,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             },
             tryPractice: { [weak self] in
                 guard let self, !updates.restarting, !panel.pickerIsOpen else { return }
-                panel.summonPractice(welcomeWindow?.setup.practiceWords, output: welcomeWindow?.setup.output)
+                panel.summonPractice()
             },
             applied: { [weak self] saved in
                 guard let self else { return }
@@ -247,10 +247,11 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             }
         )
         store.practiceProgress = { [weak window] progress in window?.practiceProgress(progress) }
-        store.practiceCompleted = { [weak self, weak window] citation, items in
-            guard let self, let window, window.window?.isVisible == true else { return }
-            window.completePractice(citation, items, store: store) { [weak self] in
-                self?.panel.dismiss(forDelivery: true)
+        store.practiceCompleted = { [weak self, weak window] citation in
+            guard let self, window?.practiceLanded(citation) == true else { return }
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(450))
+                self?.panel.dismiss()
             }
         }
         welcomeWindow = window
@@ -1067,9 +1068,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     @objc private func toggle() {
         guard !updates.restarting else { return }
         toggleCount += 1
-        // While Welcome asks for a citation, the shortcut opens the isolated sample picker.
+        // On Welcome's practice step the shortcut opens the isolated sample picker.
         if let welcomeWindow, welcomeWindow.answersShortcut {
-            panel.summonPractice(welcomeWindow.setup.practiceWords, output: welcomeWindow.setup.output)
+            panel.summonPractice()
             return
         }
         // In the Demo, the shortcut opens the demo's own picker over its document.

@@ -3,49 +3,33 @@
 ## Welcome window
 
 Welcome opens by itself while no library is chosen. Help › **Welcome to Ibis**
-opens it again. `declaration::onboarding` declares its opening, the places to
-write, the moments, their words and keys, and the setup rows. Each app draws
-them. The Mac shows the introduction below. Windows and GNOME still use the
-four steps in `steps`.
+opens it again. The engine declares the pages, actions, practice events and
+keys in `declaration::onboarding`. The Mac uses the two pages below. Windows
+and GNOME still use the four steps.
 
-**The opening** says one thing at a time and asks nothing: papers from many
-fields, one key, the paper you meant, then the same paper cited in a shared
-draft, a Word chapter, LaTeX, Markdown and a message. **Skip** goes to the
-question it ends with: **Where do you write?** The answer is a page the person
-recognises. Point at it, use the arrow keys, or press its name in the dock.
+1. **Welcome to Ibis.** Under **Where are your references?**, show the
+   engine's sources and up to two discovered libraries in order. **More
+   Sources** holds other discoveries, previous Zotero and zotero.org.
+   Choosing a row keeps it in place and adds a check and status. A library
+   outside the list gets the first row. **Continue** works without a choice.
+   **Not Now** closes the window.
+2. **Make your first citation.** Open the sample picker with the live shortcut
+   or **Open Ibis**, type “Shannon” and press Return. Tick only the events
+   that happened. The citation completes the sentence on the paper. Announce
+   it once. **That's all it takes** explains how to open Ibis in a document.
+   The three lines now show the keys for citing several papers, looking at a
+   paper and finding a command. **Try Again** opens a fresh practice session.
+   **Skip** and **Done** finish.
 
-The chosen page then grows into the desk, and everything happens on it:
+**Before you write** stays below the paper. Offer the shortcut recorder,
+Open at Login and setup for installed editors that need it. When installation
+is unknown, one row opens Settings › Editors. Welcome leaves writing formats,
+online actions, history and learning alone.
 
-1. **Cite without leaving your sentence.** The caret waits in an unfinished
-   sentence. The bar says the next key, following what really happened: open,
-   type “Shannon”, press Return. The citation lands as that place holds it, so
-   LaTeX gets `\cite{shannon1948}`.
-2. **Now cite the exact page.** The same, with “Turing 433”.
-3. **From two citations to a bibliography.** The whole page changes style at
-   once. A file with keys shows itself and the finished paper instead.
-4. **Where are your references?** The engine's sources and up to two found
-   libraries, in order. **More Sources** holds the rest. Choosing a row keeps
-   it in place with a check and status. Until something is chosen the button
-   says **Not Now** and doesn't stand out.
-5. **Ready when you are.** The shortcut, paste access, Open at Login and the
-   setup of the chosen place only.
-
-Rules:
-
-- One floating bar holds every control and changes to what the moment needs.
-  Nothing else floats. The page and the rows are paper, not glass.
-- The practice page keeps the type of the place: Word and a finished paper
-  serif, Google Docs and mail sans, keys monospaced.
-- Return goes on from every moment. Back undoes a skip and keeps practice.
-  **Skip** in practice goes to the references. Escape and closing keep the
-  moment and what was done. **Done** starts over next time.
-- **Done** saves the place's way of citing only the first time. Seeing the
-  introduction again changes no setting.
-- With Reduce Motion or VoiceOver the opening goes straight to its question.
-  A landed citation is announced once, in its sentence.
-- The window opens at 900 × 620. In a smaller one the pages shrink to stay
-  whole above the dock, the papers beside the rows leave, and a page that no
-  longer fits scrolls under its bar. The bar never moves.
+Center one column up to 560 wide in a resizable 760 × 540 window. Keep the
+footer fixed. Only the middle scrolls when larger text or a smaller window
+requires it. Back preserves practice. Escape and closing keep the page and
+progress. Finishing resets the tour and keeps saved settings.
 
 **Found on This Computer** offers recent JabRef libraries and
 [JabRef, Mendeley and EndNote files](../compatibility.md#jabref-mendeley-and-endnote-files)

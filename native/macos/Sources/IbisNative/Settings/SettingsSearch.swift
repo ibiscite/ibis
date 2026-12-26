@@ -19,12 +19,6 @@ extension SettingsDeclaration {
         let words = text(id)
         return value.map { words.replacingOccurrences(of: "{IBIS_VALUE}", with: $0) } ?? words
     }
-
-    /// The words on either side of the value, for a value drawn as more than text.
-    static func parts(_ words: String) -> (before: String, after: String) {
-        let parts = words.split(separator: "{IBIS_VALUE}", maxSplits: 1, omittingEmptySubsequences: false)
-        return (String(parts[0]), parts.count > 1 ? String(parts[1]) : "")
-    }
 }
 
 /// The features of this build. The engine already leaves out rows the Mac does not have.

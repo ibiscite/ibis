@@ -82,12 +82,10 @@ fn picker(s: &mut Session<'_>, file: &str) -> Value {
         .request::<Practice>(json!({"action":"type","query":"shannon"}))
         .unwrap();
     assert_eq!(practice["preview"]["text"], "(Shannon, 1948)");
-    let landed = s.run(ShellMethod::Practice, json!({"action":"complete"}));
-    assert_eq!(landed["completed"], practice["preview"]["text"]);
-    let sheet = s
-        .request::<PracticePaper>(json!({"citations":[landed["cited"]],"output":"ieee"}))
-        .unwrap();
-    assert_eq!(sheet["citations"], json!(["[1]"]));
+    assert_eq!(
+        s.run(ShellMethod::Practice, json!({"action":"complete"}))["completed"],
+        practice["preview"]["text"]
+    );
 
     let opened = s
         .request::<Open>(json!({"language":language,"app":"com.apple.TextEdit","file":file,

@@ -46,13 +46,10 @@ layout! {
     SETTINGS_SIDEBAR = 200 => Linux,
     SETTINGS_MAC_SIDEBAR = 240 => Mac,
     SETTINGS_SIDEBAR_BREAKPOINT = 680 => MacAndLinux,
-    // The introduction's stage: a page the person recognises, with the desk around it.
-    WELCOME_STAGE_WIDTH = 900 => Mac,
-    WELCOME_STAGE_HEIGHT = 620 => Mac,
-    WELCOME_WIDTH = 760 => WindowsAndLinux,
-    WELCOME_HEIGHT = 540 => WindowsAndLinux,
-    WELCOME_SIDE_PERCENT = 38 => WindowsAndLinux,
-    WELCOME_MARK = 44 => WindowsAndLinux,
+    WELCOME_WIDTH = 760 => All,
+    WELCOME_HEIGHT = 540 => All,
+    WELCOME_SIDE_PERCENT = 38 => All,
+    WELCOME_MARK = 44 => All,
     SHEET_HEIGHT = 440 => Mac,
     // A PDF's page fits the width it has, less this on each side, up to the largest width.
     // It fits again whenever its window or sidebar changes, until the person zooms.

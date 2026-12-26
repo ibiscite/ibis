@@ -297,9 +297,9 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         peek.covers = inlinePeek
     }
 
-    func summonPractice(_ words: String? = nil, output: String? = nil) {
+    func summonPractice() {
         place(on: NSScreen.main)
-        store.presentPractice(words, output: output)
+        store.presentPractice()
         show()
     }
 

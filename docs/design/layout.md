@@ -32,7 +32,7 @@ space to the field and its error.
 | Picker | 640 wide on the Mac, 680 on Windows and GNOME; 432 high |
 | Compact and Large picker | 560 wide on the Mac and 600 elsewhere; 760 × 600 |
 | Settings | 760 × 540 (840 wide on Windows), minimum 320 × 240; the sidebar folds below 680 |
-| Welcome | 900 × 620 on the Mac, 760 × 540 on Windows and GNOME |
+| Welcome | 760 × 540 |
 
 ## Picker
 
@@ -83,8 +83,7 @@ reveals the row, opens its group and puts focus on the control. The pages are in
 
 ## Welcome
 
-The Mac follows [the introduction](choice-screens.md#welcome-window). Windows and GNOME:
-show the current step, its explanation and its controls in reading order, the
+Show the current step, its explanation and its controls in reading order, the
 explanation on one side and the controls on the other, both starting at the top.
 The title then stays in place from step to step, and what a choice reveals appears
 below it, so the choice stays under the pointer. Only one chosen app's setup shows at

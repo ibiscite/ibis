@@ -123,26 +123,31 @@ struct HelpItem: Hashable, Sendable {
 }
 struct Onboarding: Hashable, Sendable {
     let back: String
+    let beforeWriting: String
+    let birdSize: Int
     let choicesTitle: String
     let choose: String
     let cite: String
     let citeUnset: String
+    let columnWidth: Int
     let demo: Demo
+    let editorsLabel: String
+    let editorsPage: SettingsPageId
     let foundLimit: Int
     let home: String
+    let instructions: [OnboardingInstruction]
+    let landed: OnboardingStep
     let libraryLater: String
     let libraryNone: String
     let libraryTitle: String
-    let moments: [OnboardingMoment]
+    let login: SettingsRow
     let moreSources: String
     let moves: [OnboardingTip]
     let movesTitle: String
-    let opening: OnboardingOpening
-    let places: [OnboardingPlace]
+    let nextMoves: [OnboardingTip]
+    let pages: [OnboardingStep]
     let previewTitle: String
-    let ready: [SettingsRow]
     let recommended: SettingsRecommended
-    let references: String
     let secondarySources: [SettingsLibrarySourceId]
     let shortcut: SettingsRow
     let steps: [OnboardingStep]
@@ -160,71 +165,6 @@ struct OnboardingInstruction: Hashable, Sendable {
     let event: PracticeProgress
     let key: String?
     let title: String
-    let withoutShortcut: String?
-}
-struct OnboardingLanded: Hashable, Sendable {
-    let line: String?
-    let next: String
-}
-struct OnboardingMail: Hashable, Sendable {
-    let people: String
-    let subject: String
-    let to: String
-    let topic: String
-}
-struct OnboardingMoment: Hashable, Sendable {
-    let id: OnboardingMomentId
-    let instructions: [OnboardingInstruction]
-    let landed: OnboardingLanded?
-    let line: String?
-    let next: String
-    let sentence: String?
-    let skip: String?
-    let title: String
-}
-enum OnboardingMomentId: String, Hashable, Sendable {
-    case cite = "cite"
-    case page = "page"
-    case style = "style"
-    case library = "library"
-    case ready = "ready"
-}
-struct OnboardingOpening: Hashable, Sendable {
-    let everywhere: String
-    let found: String
-    let heading: String
-    let idea: String
-    let kept: String
-    let mail: OnboardingMail
-    let question: String
-    let shelf: [OnboardingPaper]
-    let skip: String
-}
-struct OnboardingPaper: Hashable, Sendable {
-    let author: String
-    let chosen: Bool
-    let title: String
-    let year: String
-}
-struct OnboardingPlace: Hashable, Sendable {
-    let citation: String
-    let document: String
-    let finished: String?
-    let id: OnboardingPlaceId
-    let line: String
-    let output: String
-    let setup: [SettingsRow]
-    let styles: [OnboardingStyle]
-    let title: String
-    let writing: WritingPlace
-}
-enum OnboardingPlaceId: String, Hashable, Sendable {
-    case googleDocs = "google-docs"
-    case word = "word"
-    case latex = "latex"
-    case markdown = "markdown"
-    case anywhere = "anywhere"
-    case libreOffice = "libre-office"
 }
 struct OnboardingStep: Hashable, Sendable {
     let id: OnboardingStepId
@@ -238,10 +178,6 @@ enum OnboardingStepId: String, Hashable, Sendable {
     case practice = "practice"
     case writing = "writing"
     case settings = "settings"
-}
-struct OnboardingStyle: Hashable, Sendable {
-    let output: String
-    let title: String
 }
 struct OnboardingTip: Hashable, Sendable {
     let command: PickerActionId
@@ -2608,10 +2544,13 @@ enum SettingsDeclaration {
 
     static let onboarding = Onboarding(
         back: "onboarding-back",
+        beforeWriting: "welcome-before-writing",
+        birdSize: 64,
         choicesTitle: "settings-welcome-choices-title",
         choose: "settings-welcome-choose",
         cite: "settings-welcome-cite",
         citeUnset: "settings-welcome-cite-unset",
+        columnWidth: 560,
         demo: Demo(
             chooseLibraryCopy: "demo-choose-library-copy",
             cite: "demo-cite",
@@ -2865,101 +2804,38 @@ enum SettingsDeclaration {
             tourTitle: "demo-tour-title",
             wordUnavailable: "demo-word-unavailable"
         ),
+        editorsLabel: "welcome-editors",
+        editorsPage: .editors,
         foundLimit: 2,
         home: "settings-welcome-home-mac",
+        instructions: [
+            OnboardingInstruction(event: .opened, key: nil, title: "welcome-press"),
+            OnboardingInstruction(event: .typed, key: "Shannon", title: "welcome-type"),
+            OnboardingInstruction(event: .submitted, key: "↩", title: "welcome-press")
+        ],
+        landed: OnboardingStep(
+            id: .practice,
+            line: "welcome-real-mac",
+            next: "settings-welcome-finish",
+            other: "settings-welcome-try-again",
+            title: "welcome-landed"
+        ),
         libraryLater: "settings-welcome-library-later",
         libraryNone: "settings-welcome-library-none",
         libraryTitle: "settings-welcome-library-title",
-        moments: [
-            OnboardingMoment(
-                id: .cite,
-                instructions: [
-                    OnboardingInstruction(
-                        event: .opened,
-                        key: nil,
-                        title: "welcome-cite-open",
-                        withoutShortcut: "welcome-cite-open-without"
-                    ),
-                    OnboardingInstruction(
-                        event: .typed,
-                        key: "Shannon",
-                        title: "welcome-type",
-                        withoutShortcut: nil
-                    ),
-                    OnboardingInstruction(
-                        event: .submitted,
-                        key: "↩",
-                        title: "welcome-press",
-                        withoutShortcut: nil
-                    )
-                ],
-                landed: OnboardingLanded(line: nil, next: "welcome-cite-next"),
-                line: nil,
-                next: "app-tray-open",
-                sentence: "welcome-cite-sentence",
-                skip: "welcome-skip",
-                title: "welcome-idea"
-            ),
-            OnboardingMoment(
-                id: .page,
-                instructions: [
-                    OnboardingInstruction(
-                        event: .opened,
-                        key: nil,
-                        title: "welcome-page-open",
-                        withoutShortcut: "welcome-page-open-without"
-                    ),
-                    OnboardingInstruction(
-                        event: .typed,
-                        key: "Turing 433",
-                        title: "welcome-type",
-                        withoutShortcut: nil
-                    ),
-                    OnboardingInstruction(
-                        event: .submitted,
-                        key: "↩",
-                        title: "welcome-press",
-                        withoutShortcut: nil
-                    )
-                ],
-                landed: OnboardingLanded(line: "welcome-page-landed-line", next: "onboarding-next"),
-                line: nil,
-                next: "app-tray-open",
-                sentence: "welcome-page-sentence",
-                skip: "welcome-skip",
-                title: "welcome-page-title"
-            ),
-            OnboardingMoment(
-                id: .style,
-                instructions: [],
-                landed: nil,
-                line: nil,
-                next: "welcome-set-up",
-                sentence: nil,
-                skip: nil,
-                title: "welcome-style-title"
-            ),
-            OnboardingMoment(
-                id: .library,
-                instructions: [],
-                landed: nil,
-                line: "welcome-library-line",
-                next: "onboarding-next",
-                sentence: nil,
-                skip: "welcome-not-now",
-                title: "settings-welcome-choices-title"
-            ),
-            OnboardingMoment(
-                id: .ready,
-                instructions: [],
-                landed: nil,
-                line: "welcome-real-mac",
-                next: "settings-welcome-finish",
-                sentence: nil,
-                skip: nil,
-                title: "welcome-ready-title"
-            )
-        ],
+        login: SettingsRow(
+            binding: .native(key: .loginItem),
+            capability: .loginItem,
+            control: .toggle(default: false),
+            enabledWhen: nil,
+            help: "general-login-description",
+            helpLine: "general-login-description",
+            id: .loginItem,
+            label: "general-login-label",
+            searchWords: ["settings-startup-words"],
+            settingsKey: nil,
+            target: nil
+        ),
         moreSources: "welcome-more-sources",
         moves: [
             OnboardingTip(
@@ -2988,273 +2864,43 @@ enum SettingsDeclaration {
             )
         ],
         movesTitle: "settings-welcome-moves-title",
-        opening: OnboardingOpening(
-            everywhere: "welcome-everywhere",
-            found: "welcome-found",
-            heading: "welcome-heading",
-            idea: "welcome-idea",
-            kept: "welcome-kept",
-            mail: OnboardingMail(
-                people: "welcome-mail-people",
-                subject: "welcome-mail-subject",
-                to: "welcome-mail-to",
-                topic: "welcome-mail-topic"
+        nextMoves: [
+            OnboardingTip(
+                command: .toggle,
+                keys: "⇧↩",
+                line: "settings-welcome-tip-several-line",
+                title: "settings-welcome-tip-several"
             ),
-            question: "settings-welcome-writing-title",
-            shelf: [
-                OnboardingPaper(
-                    author: "Charles Darwin",
-                    chosen: false,
-                    title: "On the Origin of Species",
-                    year: "1859"
-                ),
-                OnboardingPaper(
-                    author: "Albert Einstein",
-                    chosen: false,
-                    title: "On the Electrodynamics of Moving Bodies",
-                    year: "1905"
-                ),
-                OnboardingPaper(
-                    author: "Mark S. Granovetter",
-                    chosen: false,
-                    title: "The Strength of Weak Ties",
-                    year: "1973"
-                ),
-                OnboardingPaper(
-                    author: "Alan M. Turing",
-                    chosen: false,
-                    title: "Computing Machinery and Intelligence",
-                    year: "1950"
-                ),
-                OnboardingPaper(
-                    author: "Thomas S. Kuhn",
-                    chosen: false,
-                    title: "The Structure of Scientific Revolutions",
-                    year: "1962"
-                ),
-                OnboardingPaper(
-                    author: "Kahneman & Tversky",
-                    chosen: false,
-                    title: "Prospect Theory: An Analysis of Decision under Risk",
-                    year: "1979"
-                ),
-                OnboardingPaper(
-                    author: "Watson & Crick",
-                    chosen: false,
-                    title: "Molecular Structure of Nucleic Acids",
-                    year: "1953"
-                ),
-                OnboardingPaper(
-                    author: "Vaswani et al.",
-                    chosen: false,
-                    title: "Attention Is All You Need",
-                    year: "2017"
-                ),
-                OnboardingPaper(
-                    author: "Hodgkin & Huxley",
-                    chosen: false,
-                    title: "A Quantitative Description of Membrane Current",
-                    year: "1952"
-                ),
-                OnboardingPaper(
-                    author: "Claude E. Shannon",
-                    chosen: true,
-                    title: "A Mathematical Theory of Communication",
-                    year: "1948"
-                )
-            ],
-            skip: "welcome-skip"
-        ),
-        places: [
-            OnboardingPlace(
-                citation: "(Shannon, 1948)",
-                document: "welcome-document-docs",
-                finished: nil,
-                id: .googleDocs,
-                line: "settings-welcome-writing-anywhere-line",
-                output: "apa",
-                setup: [],
-                styles: [
-                    OnboardingStyle(output: "apa", title: "welcome-style-apa"),
-                    OnboardingStyle(output: "ieee", title: "welcome-style-ieee"),
-                    OnboardingStyle(output: "chicago-author-date", title: "welcome-style-chicago")
-                ],
-                title: "settings-welcome-writing-google-docs",
-                writing: .googleDocs
+            OnboardingTip(
+                command: .peek,
+                keys: "⌘Y",
+                line: "settings-welcome-tip-peek-line",
+                title: "welcome-look"
             ),
-            OnboardingPlace(
-                citation: "(Shannon, 1948)",
-                document: "welcome-document-word",
-                finished: nil,
-                id: .word,
-                line: "settings-welcome-writing-word-line",
-                output: "apa",
-                setup: [
-                    SettingsRow(
-                        binding: .control,
-                        capability: .wordPane,
-                        control: .integration(app: .word),
-                        enabledWhen: nil,
-                        help: "settings-word-help",
-                        helpLine: "settings-word-line",
-                        id: .wordPane,
-                        label: "settings-word",
-                        searchWords: ["settings-word-words"],
-                        settingsKey: nil,
-                        target: nil
-                    )
-                ],
-                styles: [
-                    OnboardingStyle(output: "apa", title: "welcome-style-apa"),
-                    OnboardingStyle(output: "ieee", title: "welcome-style-ieee"),
-                    OnboardingStyle(output: "chicago-author-date", title: "welcome-style-chicago")
-                ],
-                title: "welcome-place-word",
-                writing: .word
+            OnboardingTip(
+                command: .actions,
+                keys: "⌘K",
+                line: "settings-welcome-tip-commands-line",
+                title: "welcome-commands"
+            )
+        ],
+        pages: [
+            OnboardingStep(
+                id: .library,
+                line: "settings-welcome-library-line",
+                next: "onboarding-next",
+                other: "welcome-not-now",
+                title: "onboarding-title"
             ),
-            OnboardingPlace(
-                citation: "\\cite{shannon1948}",
-                document: "welcome-document-latex",
-                finished: "welcome-document-latex-finished",
-                id: .latex,
-                line: "settings-welcome-writing-latex-line",
-                output: "cite",
-                setup: [],
-                styles: [
-                    OnboardingStyle(output: "cite", title: "welcome-style-file"),
-                    OnboardingStyle(output: "apa", title: "welcome-style-finished")
-                ],
-                title: "welcome-place-latex",
-                writing: .latex
-            ),
-            OnboardingPlace(
-                citation: "[@shannon1948]",
-                document: "welcome-document-markdown",
-                finished: "welcome-document-markdown-finished",
-                id: .markdown,
-                line: "settings-welcome-writing-markdown-line",
-                output: "pandoc",
-                setup: [
-                    SettingsRow(
-                        binding: .control,
-                        capability: .always,
-                        control: .integration(app: .obsidian),
-                        enabledWhen: nil,
-                        help: "settings-obsidian-help",
-                        helpLine: "settings-obsidian-footer",
-                        id: .obsidianVaults,
-                        label: "settings-obsidian",
-                        searchWords: ["settings-obsidian-words"],
-                        settingsKey: nil,
-                        target: nil
-                    )
-                ],
-                styles: [
-                    OnboardingStyle(output: "pandoc", title: "welcome-style-file"),
-                    OnboardingStyle(output: "apa", title: "welcome-style-finished")
-                ],
-                title: "welcome-place-markdown",
-                writing: .markdown
-            ),
-            OnboardingPlace(
-                citation: "(Shannon, 1948)",
-                document: "welcome-document-mail",
-                finished: nil,
-                id: .anywhere,
-                line: "settings-welcome-writing-anywhere-line",
-                output: "apa",
-                setup: [],
-                styles: [
-                    OnboardingStyle(output: "apa", title: "welcome-style-apa"),
-                    OnboardingStyle(output: "ieee", title: "welcome-style-ieee"),
-                    OnboardingStyle(output: "chicago-author-date", title: "welcome-style-chicago")
-                ],
-                title: "welcome-place-anywhere",
-                writing: .anywhere
-            ),
-            OnboardingPlace(
-                citation: "(Shannon, 1948)",
-                document: "welcome-document-word",
-                finished: nil,
-                id: .libreOffice,
-                line: "settings-welcome-writing-word-line",
-                output: "apa",
-                setup: [
-                    SettingsRow(
-                        binding: .control,
-                        capability: .always,
-                        control: .integration(app: .libreOffice),
-                        enabledWhen: nil,
-                        help: "settings-libreoffice-help",
-                        helpLine: "settings-libreoffice-line",
-                        id: .connectionLibreOffice,
-                        label: "settings-libreoffice",
-                        searchWords: ["settings-libreoffice-words"],
-                        settingsKey: nil,
-                        target: nil
-                    )
-                ],
-                styles: [
-                    OnboardingStyle(output: "apa", title: "welcome-style-apa"),
-                    OnboardingStyle(output: "ieee", title: "welcome-style-ieee"),
-                    OnboardingStyle(output: "chicago-author-date", title: "welcome-style-chicago")
-                ],
-                title: "settings-libreoffice",
-                writing: .word
+            OnboardingStep(
+                id: .practice,
+                line: "welcome-practice-line",
+                next: "app-tray-open",
+                other: "welcome-skip",
+                title: "welcome-practice-title"
             )
         ],
         previewTitle: "settings-welcome-preview-title",
-        ready: [
-            SettingsRow(
-                binding: .native(key: .openingShortcut),
-                capability: .always,
-                control: .shortcut(recordable: true, unavailable: nil),
-                enabledWhen: nil,
-                help: "shortcuts-description",
-                helpLine: "settings-shortcut-line",
-                id: .shortcut,
-                label: "picker-native-open",
-                searchWords: ["settings-shortcut-words", "shortcuts-use-default"],
-                settingsKey: nil,
-                target: nil
-            ),
-            SettingsRow(
-                binding: .native(key: .pasteAccess),
-                capability: .pastePermission,
-                control: .status(
-                    states: [
-                        SettingsStatusState(action: nil, id: "allowed", text: "picker-native-settings-paste-ready"),
-                        SettingsStatusState(
-                            action: SettingsStatusAction(id: .allowPaste, label: "general-paste-open"),
-                            id: "needed",
-                            text: "picker-native-settings-paste-access-needed"
-                        ),
-                        SettingsStatusState(action: nil, id: "copying", text: "picker-native-paste-copy-mode")
-                    ]
-                ),
-                enabledWhen: nil,
-                help: "general-paste-guide-why",
-                helpLine: "settings-paste-access-line",
-                id: .pasteAccess,
-                label: "picker-native-settings-paste-access",
-                searchWords: ["settings-paste-words", "settings-permission-words"],
-                settingsKey: nil,
-                target: nil
-            ),
-            SettingsRow(
-                binding: .native(key: .loginItem),
-                capability: .loginItem,
-                control: .toggle(default: false),
-                enabledWhen: nil,
-                help: "general-login-description",
-                helpLine: "general-login-description",
-                id: .loginItem,
-                label: "general-login-label",
-                searchWords: ["settings-startup-words"],
-                settingsKey: nil,
-                target: nil
-            )
-        ],
         recommended: SettingsRecommended(
             allOn: "recommended-all-on",
             except: "recommended-except",
@@ -3315,7 +2961,6 @@ enum SettingsDeclaration {
             title: "recommended-title",
             turnsOn: "recommended-turns-on"
         ),
-        references: "picker-references",
         secondarySources: [.previousZotero, .zoteroWeb],
         shortcut: SettingsRow(
             binding: .native(key: .openingShortcut),
@@ -3746,7 +3391,6 @@ enum SettingsDeclaration {
         "picker-online-retraction": .pickerOnlineRetraction,
         "picker-order-kept": .pickerOrderKept,
         "picker-order-style": .pickerOrderStyle,
-        "picker-references": .pickerReferences,
         "picker-reload-library": .pickerReloadLibrary,
         "picker-reopen-last": .pickerReopenLast,
         "picker-row-quick-look-pdf": .pickerRowQuickLookPdf,
@@ -4089,49 +3733,18 @@ enum SettingsDeclaration {
         "shortcuts-description": .shortcutsDescription,
         "shortcuts-use-default": .shortcutsUseDefault,
         "verify-command": .verifyCommand,
-        "welcome-cite-next": .welcomeCiteNext,
-        "welcome-cite-open": .welcomeCiteOpen,
-        "welcome-cite-open-without": .welcomeCiteOpenWithout,
-        "welcome-cite-sentence": .welcomeCiteSentence,
-        "welcome-document-docs": .welcomeDocumentDocs,
-        "welcome-document-latex": .welcomeDocumentLatex,
-        "welcome-document-latex-finished": .welcomeDocumentLatexFinished,
-        "welcome-document-mail": .welcomeDocumentMail,
-        "welcome-document-markdown": .welcomeDocumentMarkdown,
-        "welcome-document-markdown-finished": .welcomeDocumentMarkdownFinished,
-        "welcome-document-word": .welcomeDocumentWord,
-        "welcome-everywhere": .welcomeEverywhere,
-        "welcome-found": .welcomeFound,
-        "welcome-heading": .welcomeHeading,
-        "welcome-idea": .welcomeIdea,
-        "welcome-kept": .welcomeKept,
-        "welcome-library-line": .welcomeLibraryLine,
-        "welcome-mail-people": .welcomeMailPeople,
-        "welcome-mail-subject": .welcomeMailSubject,
-        "welcome-mail-to": .welcomeMailTo,
-        "welcome-mail-topic": .welcomeMailTopic,
+        "welcome-before-writing": .welcomeBeforeWriting,
+        "welcome-commands": .welcomeCommands,
+        "welcome-editors": .welcomeEditors,
+        "welcome-landed": .welcomeLanded,
+        "welcome-look": .welcomeLook,
         "welcome-more-sources": .welcomeMoreSources,
         "welcome-not-now": .welcomeNotNow,
-        "welcome-page-landed-line": .welcomePageLandedLine,
-        "welcome-page-open": .welcomePageOpen,
-        "welcome-page-open-without": .welcomePageOpenWithout,
-        "welcome-page-sentence": .welcomePageSentence,
-        "welcome-page-title": .welcomePageTitle,
-        "welcome-place-anywhere": .welcomePlaceAnywhere,
-        "welcome-place-latex": .welcomePlaceLatex,
-        "welcome-place-markdown": .welcomePlaceMarkdown,
-        "welcome-place-word": .welcomePlaceWord,
+        "welcome-practice-line": .welcomePracticeLine,
+        "welcome-practice-title": .welcomePracticeTitle,
         "welcome-press": .welcomePress,
-        "welcome-ready-title": .welcomeReadyTitle,
         "welcome-real-mac": .welcomeRealMac,
-        "welcome-set-up": .welcomeSetUp,
         "welcome-skip": .welcomeSkip,
-        "welcome-style-apa": .welcomeStyleApa,
-        "welcome-style-chicago": .welcomeStyleChicago,
-        "welcome-style-file": .welcomeStyleFile,
-        "welcome-style-finished": .welcomeStyleFinished,
-        "welcome-style-ieee": .welcomeStyleIeee,
-        "welcome-style-title": .welcomeStyleTitle,
         "welcome-type": .welcomeType,
         "preview-actual-size": .previewActualSize,
         "preview-back": .previewBack,

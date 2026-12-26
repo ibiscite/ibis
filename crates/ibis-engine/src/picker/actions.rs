@@ -13,7 +13,6 @@ pub(super) struct ScreenInput<'a> {
     pub library_problem: Option<&'a PickerStatus>,
     pub library_problem_detail: Option<&'a str>,
     pub practice: bool,
-    pub practice_words: &'a str,
     pub presentation: &'a PickerPresentation,
     pub delivery_plan: DeliveryPlan,
     pub reference_list: Option<(usize, DeliveryPlan)>,
@@ -61,8 +60,7 @@ pub(super) struct ScreenInput<'a> {
 impl ScreenInput<'_> {
     pub fn screen(&self) -> PickerScreen {
         let lang = self.language;
-        let say = |id, args: &[(&str, &str)]| crate::catalogue::say(lang, id, args);
-        let w = |id| say(id, &[]);
+        let w = |id| crate::catalogue::say(lang, id, &[]);
         let mac = cfg!(target_os = "macos");
         let open_source = self.library.map(|library| {
             let name = if library.kind == LibraryKind::Zotero {
@@ -305,12 +303,12 @@ impl ScreenInput<'_> {
                 _ if self.practice => (
                     E::PracticeSearch,
                     w("picker-sample-card-title"),
-                    Some(match (self.entries.is_empty(), mac) {
-                        (true, true) => say("picker-sample-card-line-mac", &[("words", self.practice_words)]),
-                        (true, false) => say("picker-sample-card-line", &[("words", self.practice_words)]),
-                        (false, true) => w("picker-sample-card-more-mac"),
-                        (false, false) => w("picker-sample-card-more"),
-                    }),
+                    Some(w(match (self.entries.is_empty(), mac) {
+                        (true, true) => "picker-sample-card-line-mac",
+                        (true, false) => "picker-sample-card-line",
+                        (false, true) => "picker-sample-card-more-mac",
+                        (false, false) => "picker-sample-card-more",
+                    })),
                     Some(ChooseLibrary),
                     None,
                 ),

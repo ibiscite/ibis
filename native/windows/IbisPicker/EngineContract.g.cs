@@ -18,7 +18,7 @@ internal sealed class EngineMethod<TParams, TReply>(string name, bool resend, in
 }
 
 [JsonConverter(typeof(ActionIdConverter))]
-public enum ActionId { Libraries, Search, Show, ZoteroLink, Cite, Lookup, Add, Undo, RetractionCheck, DeadLinkCheck, ArchiveLink, OpenAccess, CheckIdentifiers, SuggestNames, Records, Project, Bib, Authorities, Trials, Check, Verify, ImportPreview, Format, ReferenceSet, Entry, Attachments, Read, Find, Index, IndexStatus, Quote, Highlights, PageImage, Pack, ExportBib, Fields, Placement, Clues, Styles, Outputs, LibraryOpen, PickerPracticeOpen, PickerPractice, PickerPracticePaper, PickerFormat, PickerFormatMenu, PickerFormatPreview, PickerWhyFormat, PickerPeek, PickerDrag, PreviewOpen, PreviewPage, PreviewOutline, PreviewText, PreviewFind, PreviewGoTo, PreviewSelect, PreviewAct, PreviewPlace, PreviewHighlights, PreviewClose, PickerChangeFormat, PickerForms, PickerDeliver, BibRun, PickerProjectUndo, PickerProjectDecide, SettingsRead, SettingsChange, SettingsAi, SettingsAiChange, SystemAction, SystemReferenceChange, SystemSpotlightChange, SystemIntegration, SystemMaintenance, SettingsSearch, SettingsDetail, SettingsFile, AppUpdates, SettingsLicences, SettingsImport, SettingsExport, WelcomeLookup, DiagnosticsReport, AppFeedback, HomeModel, HomeRecord, HomeBrowse, HomeOverview, HomeStart }
+public enum ActionId { Libraries, Search, Show, ZoteroLink, Cite, Lookup, Add, Undo, RetractionCheck, DeadLinkCheck, ArchiveLink, OpenAccess, CheckIdentifiers, SuggestNames, Records, Project, Bib, Authorities, Trials, Check, Verify, ImportPreview, Format, ReferenceSet, Entry, Attachments, Read, Find, Index, IndexStatus, Quote, Highlights, PageImage, Pack, ExportBib, Fields, Placement, Clues, Styles, Outputs, LibraryOpen, PickerPracticeOpen, PickerPractice, PickerFormat, PickerFormatMenu, PickerFormatPreview, PickerWhyFormat, PickerPeek, PickerDrag, PreviewOpen, PreviewPage, PreviewOutline, PreviewText, PreviewFind, PreviewGoTo, PreviewSelect, PreviewAct, PreviewPlace, PreviewHighlights, PreviewClose, PickerChangeFormat, PickerForms, PickerDeliver, BibRun, PickerProjectUndo, PickerProjectDecide, SettingsRead, SettingsChange, SettingsAi, SettingsAiChange, SystemAction, SystemReferenceChange, SystemSpotlightChange, SystemIntegration, SystemMaintenance, SettingsSearch, SettingsDetail, SettingsFile, AppUpdates, SettingsLicences, SettingsImport, SettingsExport, WelcomeLookup, DiagnosticsReport, AppFeedback, HomeModel, HomeRecord, HomeBrowse, HomeOverview, HomeStart }
 
 internal sealed class ActionIdConverter : JsonConverter<ActionId>
 {
@@ -67,7 +67,6 @@ internal sealed class ActionIdConverter : JsonConverter<ActionId>
         "library/open" => ActionId.LibraryOpen,
         "picker/practice-open" => ActionId.PickerPracticeOpen,
         "picker/practice" => ActionId.PickerPractice,
-        "picker/practice-paper" => ActionId.PickerPracticePaper,
         "picker/format" => ActionId.PickerFormat,
         "picker/format-menu" => ActionId.PickerFormatMenu,
         "picker/format-preview" => ActionId.PickerFormatPreview,
@@ -163,7 +162,6 @@ internal sealed class ActionIdConverter : JsonConverter<ActionId>
         ActionId.LibraryOpen => "library/open",
         ActionId.PickerPracticeOpen => "picker/practice-open",
         ActionId.PickerPractice => "picker/practice",
-        ActionId.PickerPracticePaper => "picker/practice-paper",
         ActionId.PickerFormat => "picker/format",
         ActionId.PickerFormatMenu => "picker/format-menu",
         ActionId.PickerFormatPreview => "picker/format-preview",
@@ -244,9 +242,6 @@ internal static class EngineMethods
     /// <summary>The practice's typing, moves and completion.</summary>
     internal static EngineMethod<PickerPracticeRequest, PickerPracticeResult> PickerPractice { get; } =
         new(ActionIdConverter.Wire(ActionId.PickerPractice), false, 20000, EngineContractJson.Default.PickerPracticeRequest, EngineContractJson.Default.PickerPracticeResult);
-    /// <summary>The practice sheet's citations and reference list in one output.</summary>
-    internal static EngineMethod<PickerPracticePaperRequest, PickerPracticePaper> PickerPracticePaper { get; } =
-        new(ActionIdConverter.Wire(ActionId.PickerPracticePaper), true, 10000, EngineContractJson.Default.PickerPracticePaperRequest, EngineContractJson.Default.PickerPracticePaper);
     /// <summary>One intent to the picker session.</summary>
     internal static EngineMethod<PickerIntent, PickerState> PickerAct { get; } =
         new("picker/act", false, 20000, EngineContractJson.Default.PickerIntent, EngineContractJson.Default.PickerState);
@@ -425,7 +420,7 @@ internal static class EngineMethods
     internal static EngineMethod<HomeJobRequest, HomeJobState> HomeCancel { get; } =
         new("home/cancel", false, 20000, EngineContractJson.Default.HomeJobRequest, EngineContractJson.Default.HomeJobState);
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "library/watch", "picker/practice-open", "picker/practice", "picker/practice-paper", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/go-to", "preview/select", "preview/act", "preview/link", "preview/place", "preview/highlights", "preview/close", "preview/cancel", "preview/keys", "preview/words", "picker/change-format", "picker/forms", "picker/deliver", "write/lookup", "picker/delivery-receipt", "bib/run", "picker/project-undo", "picker/project-decide", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/record", "home/browse", "home/overview", "home/start", "home/cancel"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/go-to", "preview/select", "preview/act", "preview/link", "preview/place", "preview/highlights", "preview/close", "preview/cancel", "preview/keys", "preview/words", "picker/change-format", "picker/forms", "picker/deliver", "write/lookup", "picker/delivery-receipt", "bib/run", "picker/project-undo", "picker/project-decide", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/record", "home/browse", "home/overview", "home/start", "home/cancel"];
 }
 
 /// <summary>How long a shell waits for a command that is no picker method, in milliseconds.</summary>
@@ -492,8 +487,6 @@ internal static class EngineRequests
         client.CallAsync(EngineMethods.PickerPracticeOpen, request, cancellation);
     internal static Task<PickerPracticeResult> PickerPracticeAsync(this PickerEngine client, PickerPracticeRequest request, CancellationToken cancellation) =>
         client.CallAsync(EngineMethods.PickerPractice, request, cancellation);
-    internal static Task<PickerPracticePaper> PickerPracticePaperAsync(this PickerEngine client, PickerPracticePaperRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PickerPracticePaper, request, cancellation);
     internal static Task<PickerState> PickerActAsync(this PickerEngine client, PickerIntent request, CancellationToken cancellation) =>
         client.CallAsync(EngineMethods.PickerAct, request, cancellation);
     internal static Task<PickerState> PickerFormatAsync(this PickerEngine client, PickerFormatRequest request, CancellationToken cancellation) =>
@@ -692,8 +685,6 @@ public sealed partial record DeliveryReceipt
 [JsonSerializable(typeof(PickerPeek))]
 [JsonSerializable(typeof(PickerPeekRequest))]
 [JsonSerializable(typeof(PickerPracticeOpenRequest))]
-[JsonSerializable(typeof(PickerPracticePaper))]
-[JsonSerializable(typeof(PickerPracticePaperRequest))]
 [JsonSerializable(typeof(PickerPracticeRequest))]
 [JsonSerializable(typeof(PickerPracticeResult))]
 [JsonSerializable(typeof(PickerState))]
@@ -1219,17 +1210,6 @@ internal sealed class CitationFormConverter : JsonConverter<CitationForm>
         writer.WriteStringValue(Wire(value));
 }
 
-public sealed partial record CitationItem(
-    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
-    [property: JsonPropertyName("annotation")] ItemRef? Annotation = null,
-    [property: JsonPropertyName("expected_annotation_cite")] string? ExpectedAnnotationCite = null,
-    [property: JsonPropertyName("expected_cite")] string? ExpectedCite = null,
-    [property: JsonPropertyName("form")] CitationForm? Form = null,
-    [property: JsonPropertyName("locator")] Locator? Locator = null,
-    [property: JsonPropertyName("prefix")] TextRun[]? Prefix = null,
-    [property: JsonPropertyName("suffix")] TextRun[]? Suffix = null,
-    [property: JsonPropertyName("suppress_author")] bool? SuppressAuthor = null);
-
 public sealed partial record CitationReview(
     [property: JsonPropertyName("copy"), JsonRequired] CitationCopy Copy,
     [property: JsonPropertyName("report"), JsonRequired] string Report,
@@ -1695,10 +1675,6 @@ public sealed partial record DisplayRun(
 
 public sealed partial record DisplayTree(
     [property: JsonPropertyName("nodes"), JsonRequired] DisplayNode[] Nodes);
-
-public sealed partial record DocumentEntry(
-    [property: JsonPropertyName("content"), JsonRequired] DisplayRun[] Content,
-    [property: JsonPropertyName("margin"), JsonRequired] DisplayRun[] Margin);
 
 [JsonConverter(typeof(DropPlaceConverter))]
 public enum DropPlace { Picker, Library, Window }
@@ -4837,17 +4813,7 @@ public sealed partial record PickerPeekText(
     [property: JsonPropertyName("rtf")] string? Rtf = null);
 
 public sealed partial record PickerPracticeOpenRequest(
-    [property: JsonPropertyName("language"), JsonRequired] Language Language,
-    [property: JsonPropertyName("output")] string? Output = null,
-    [property: JsonPropertyName("words")] string? Words = null);
-
-public sealed partial record PickerPracticePaper(
-    [property: JsonPropertyName("citations"), JsonRequired] string[] Citations,
-    [property: JsonPropertyName("references"), JsonRequired] DocumentEntry[] References);
-
-public sealed partial record PickerPracticePaperRequest(
-    [property: JsonPropertyName("citations"), JsonRequired] CitationItem[][] Citations,
-    [property: JsonPropertyName("output"), JsonRequired] string Output);
+    [property: JsonPropertyName("language"), JsonRequired] Language Language);
 
 public sealed partial record PickerPracticePreview(
     [property: JsonPropertyName("display"), JsonRequired] DisplayTree Display,
@@ -4870,7 +4836,6 @@ public sealed partial record PickerPracticeRequestAdd : PickerPracticeRequest;
 public sealed partial record PickerPracticeRequestComplete : PickerPracticeRequest;
 
 public sealed partial record PickerPracticeResult(
-    [property: JsonPropertyName("cited"), JsonRequired] CitationItem[] Cited,
     [property: JsonPropertyName("state"), JsonRequired] PickerState State,
     [property: JsonPropertyName("completed")] string? Completed = null,
     [property: JsonPropertyName("preview")] PickerPracticePreview? Preview = null);
@@ -7814,12 +7779,6 @@ public sealed partial record SystemReferenceChangeAuthorizeZoteroAdds : SystemRe
 public sealed partial record SystemReferenceChanged(
     [property: JsonPropertyName("completed"), JsonRequired] bool Completed,
     [property: JsonPropertyName("review")] CitationReview? Review = null);
-
-public sealed partial record TextRun(
-    [property: JsonPropertyName("text"), JsonRequired] string Text,
-    [property: JsonPropertyName("bold")] bool? Bold = null,
-    [property: JsonPropertyName("italic")] bool? Italic = null,
-    [property: JsonPropertyName("script")] Script? Script = null);
 
 [JsonConverter(typeof(TextSizeConverter))]
 public enum TextSize { Smaller, Default, Larger }

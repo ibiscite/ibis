@@ -364,9 +364,9 @@ final class EngineClient: @unchecked Sendable {
 
     /// A practice opening is safe to retry. The sample lives on that connection,
     /// so subsequent turns fail on a lost link and never recreate or replay it.
-    func openPractice(_ language: Language, words: String? = nil, output: String? = nil) async throws -> PickerPracticeResult {
+    func openPractice(_ language: Language) async throws -> PickerPracticeResult {
         try await onQueue {
-            let opened = try self.read(PickerPracticeOpenMethod.self, PickerPracticeOpenRequest(language: language, output: output, words: words),
+            let opened = try self.read(PickerPracticeOpenMethod.self, PickerPracticeOpenRequest(language: language),
                                        restoring: false)
             self.endHome()
             self.loading?.continuation.finish(throwing: LinkError.changed)

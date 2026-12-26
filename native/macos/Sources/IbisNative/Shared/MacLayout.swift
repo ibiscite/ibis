@@ -11,7 +11,7 @@ enum MacLayout {
     /// The bird in About.
     static let aboutMark = appIconWidth + 2 * DesignTokens.gapRelated
     /// Welcome's preferred opening size.
-    static let welcomeSize = CGSize(width: CGFloat(LayoutTokens.welcomeStageWidth), height: CGFloat(LayoutTokens.welcomeStageHeight))
+    static let welcomeSize = CGSize(width: CGFloat(LayoutTokens.welcomeWidth), height: CGFloat(LayoutTokens.welcomeHeight))
     /// The bird's own colour, for Welcome's illustrations.
     static let welcomeInk = Color.ibisInk
     /// Sheets in the Ibis window: Review Changes, Share, Add Reference.

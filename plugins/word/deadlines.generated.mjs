@@ -50,7 +50,6 @@ export const deadlineMs = {
   "library/watch": 30000,
   "picker/practice-open": 10000,
   "picker/practice": 20000,
-  "picker/practice-paper": 10000,
   "picker/act": 20000,
   "picker/format": 10000,
   "picker/format-menu": 10000,
