@@ -4,8 +4,8 @@
 //   node scripts/gen.mjs --check   # fail, naming each one, if any is stale; the
 //                                  # current ones go to target/generated
 //   node scripts/gen.mjs --native  # write the native shell bindings
-// Each crate writes its own files from an ignored test into one temporary
-// folder. This script places them and builds the client bindings and Settings
+// Ignored tests write files into one temporary folder.
+// This script places them and builds the client bindings and Settings
 // declarations from those files.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -20,11 +20,10 @@ import { fieldName, swiftBindings, swiftWords, systemWords } from "./gen-swift.m
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
-// Building the whole workspace, as every check does, keeps one set of Cargo
-// features. Naming one crate would compile the outside packages again.
+// Use the same default members as Quick check so Cargo can reuse its test programs.
 const writers = {
-  all: [["--lib", "--test", "all", "--test", "native_generation"],
-    ["engine_contract::write_schema_snapshot", "mcp::tools::write_tool_list", "generated::write_generated", "write_native_inputs"]],
+  all: [["--lib", "--test", "native_generation"],
+    ["write_schema_snapshot", "mcp::tools::write_tool_list", "generated::write_generated", "write_native_inputs"]],
   native: [["--test", "native_generation"], ["write_native_inputs"]],
 };
 
@@ -344,7 +343,7 @@ function run(check, target) {
   const folder = mkdtempSync(join(scratch, "ibis-gen-"));
   try {
     const [selection, tests] = writers[target];
-    execFileSync("cargo", ["test", "-q", "--locked", "--workspace", ...selection, "--", "--ignored", "--exact", ...tests], {
+    execFileSync("cargo", ["test", "-q", "--locked", ...selection, "--", "--ignored", "--exact", ...tests], {
       cwd: root,
       // A pseudo-language is for looking at the app, never for its files.
       env: { ...process.env, IBIS_GEN_DIR: folder, IBIS_PSEUDO_LANGUAGE: undefined },
