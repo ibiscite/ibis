@@ -10,7 +10,10 @@ use ibis_core::contract::{
 };
 use ibis_core::destination::AppId;
 use ibis_os::atomic_file::AtomicFile;
-use std::{fs, io, path::PathBuf, time::Duration};
+use std::path::{Path, PathBuf};
+use std::{fs, io, time::Duration};
+
+pub(super) const ORIGIN: &str = ".origin";
 
 /// Removes staged packs older than a day and returns their folder, which it does not create.
 pub(crate) fn clear_old_packs() -> io::Result<PathBuf> {
@@ -188,11 +191,13 @@ impl Work {
             .map_err(|error| self.words.error(error))
     }
 
-    pub(super) fn stage(&self) -> Result<tempfile::TempDir, String> {
+    pub(super) fn stage(&self, document: Option<&Path>) -> Result<tempfile::TempDir, String> {
         clear_old_packs()
             .and_then(|root| {
                 ibis_os::paths::private_folder(&root)?;
-                tempfile::Builder::new().prefix("ibis-pack-").tempdir_in(root)
+                let stage = tempfile::Builder::new().prefix("ibis-pack-").tempdir_in(root)?;
+                fs::write(stage.path().join(ORIGIN), serde_json::to_vec(&document)?)?;
+                Ok(stage)
             })
             .map_err(|_| self.words.get("picker-native-request-failed"))
     }
@@ -213,7 +218,7 @@ impl Work {
         if !choice.folder {
             filename.push_str(".zip");
         }
-        let stage = self.stage()?;
+        let stage = self.stage(document.as_deref())?;
         let path = stage.path().join(&filename);
         let mut review = crate::service::PackReview::default();
         // Only this document's own check says what the pack may hold.

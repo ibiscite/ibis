@@ -39,6 +39,78 @@ pub(crate) struct Bibliography {
 }
 
 impl crate::Engine {
+    /// Includes can name more inputs even though their citations were not checked.
+    pub(crate) fn document_inputs(
+        &self,
+        document: &Path,
+        cancel: &Cancellation,
+    ) -> Result<(Vec<PathBuf>, bool), EngineError> {
+        let Some(kind) = TextKind::of(document) else {
+            return Ok(Default::default());
+        };
+        let root = document.parent().unwrap_or(Path::new(""));
+        let mut files = Vec::new();
+        let mut unread = false;
+        let mut pending = vec![document.to_owned()];
+        let mut seen = std::collections::BTreeSet::new();
+        let mut left = MAX_TEXT_BYTES;
+        let stop = super::stop(cancel);
+        while let Some(path) = pending.pop() {
+            cancel.check()?;
+            if !seen.insert(path.clone()) {
+                continue;
+            }
+            if seen.len() > 64 {
+                unread = true;
+                break;
+            }
+            let text = ibis_sources::document::read_text(&path, left as u64, stop.clone());
+            cancel.check()?;
+            let Ok(text) = text else {
+                if path == document {
+                    return Err(EngineError::because(
+                        ErrorCode::BadInput,
+                        ErrorReason::DocumentCitations,
+                    ));
+                }
+                unread = true;
+                continue;
+            };
+            left -= text.len();
+            let folder = if kind == TextKind::Typst {
+                path.parent().unwrap_or(root)
+            } else {
+                root
+            };
+            let names = named(kind, &text, folder);
+            unread |= names.iter().any(Result::is_err);
+            files.extend(names.into_iter().flatten());
+            let scan = self
+                .documents
+                .as_ref()
+                .and_then(|reader| reader.scan_text(kind, &text, &*stop).ok());
+            cancel.check()?;
+            let Some(scan) = scan else {
+                unread = true;
+                continue;
+            };
+            unread |= !scan.complete();
+            for name in scan.unread_files {
+                let mut include = if kind == TextKind::Typst && name.starts_with('/') {
+                    root.join(name.trim_start_matches('/'))
+                } else {
+                    folder.join(name)
+                };
+                if kind == TextKind::Latex && include.extension().is_none() {
+                    include.set_extension("tex");
+                }
+                files.push(include.clone());
+                pending.push(include);
+            }
+        }
+        Ok((files, unread))
+    }
+
     /// Exporting or sharing still needs the whole bibliography.
     pub(crate) fn own_bibliography_engine(
         &self,
