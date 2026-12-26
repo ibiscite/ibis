@@ -23,7 +23,7 @@ What was drawn and tried from October to 26 December 2026: a picture of each opt
 - [The first rounds](themes/rounds.md): 9
 - [Keys, website, looks and other apps](themes/others.md): 6
 - [Real screens from November and December](themes/screens.md): 4
-- [The plans in full](themes/plans.md): 15
+- [The plans in full](themes/plans.md): 16
 - [Older versions of the questions](themes/older.md): 9
 
 ## Chosen, not built yet
