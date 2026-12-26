@@ -1089,9 +1089,10 @@ fn write(
         new_target(path)?;
         let staged =
             ibis_os::atomic_file::AtomicFile::new(path, after.as_bytes()).map_err(|_| WriteProblem::NotWritten)?;
-        let undo = bib::created(path, staged.staged_path(), after)?;
-        staged.create().map_err(|_| WriteProblem::NotWritten)?;
-        return Ok(undo);
+        let known = |object: &Path| {
+            bib::created(path, object, after).map_err(|_| std::io::Error::from(std::io::ErrorKind::NotFound))
+        };
+        return Ok(staged.create_known(known).map_err(|_| WriteProblem::NotWritten)?);
     }
     let target = bib::target(Chosen::saved(path))?;
     match alongside {
