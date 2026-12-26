@@ -161,7 +161,7 @@ public sealed partial class PickerWindow
     {
         if (result is null || root is not FrameworkElement row ||
             row.FindName("RowTitle") is not TextBlock title || row.FindName("RowSentence") is not TextBlock sentence ||
-            row.FindName("RowAbout") is not TextBlock about || row.FindName("CommandTools") is not StackPanel commands)
+            row.FindName("RowAbout") is not TextBlock about || row.FindName("CommandTools") is not FrameworkElement commands)
             return;
 
         commands.Visibility = result.IsCommand ? Visibility.Visible : Visibility.Collapsed;
