@@ -1372,3 +1372,37 @@ fn a_citation_is_offered_again_only_whole_and_only_with_history_on() {
     let saved = std::fs::read_to_string(rig.settings.with_file_name("recents.json")).unwrap_or_default();
     assert!(!saved.contains("cited"), "{saved}");
 }
+
+#[test]
+fn a_page_is_offered_only_where_the_citations_made_here_have_pages() {
+    let rig = Switching::new();
+    coast(&rig, json!({}));
+    let mut picker = rig.picker();
+    in_apa(&mut picker);
+    let offers = |state: &PickerState| state.screen.add_page.is_some();
+    let mut cite = |query: &str| {
+        over(&mut picker, Some('a'));
+        let state = type_in(&mut picker, query);
+        let offered = offers(&state);
+        deliver(&mut picker, &state);
+        offered
+    };
+    assert!(!cite("vale"), "a citation without a page is complete");
+    assert!(!cite("moss"));
+    assert!(!cite("fen 13"), "it has one");
+    assert!(!cite("vale"), "one citation of three has a page");
+    assert!(!cite("moss 12"));
+    // The older two without a page still count, and they are two of four.
+    assert!(cite("fen"), "half of them have one");
+    // To make one again is not to be asked about it.
+    let state = over(&mut picker, Some('a'));
+    assert_eq!(listed(&state)[0], "(Fen, 2021)");
+    assert!(!offers(&state));
+    // Another document is another habit.
+    over(&mut picker, Some('b'));
+    assert!(!offers(&type_in(&mut picker, "vale")));
+
+    coast(&rig, json!({"always_add_page":true}));
+    over(&mut picker, Some('b'));
+    assert!(offers(&type_in(&mut picker, "vale")));
+}

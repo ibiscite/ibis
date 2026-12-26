@@ -78,6 +78,7 @@ struct CachedPreview {
     format: String,
     keep_order: bool,
     result: Result<RenderedPreview, PickerStatus>,
+    wants_page: bool,
     add_page: Option<PickerAddPage>,
 }
 
@@ -2090,6 +2091,21 @@ impl PickerSession {
             && (typed.prefix.is_none() || own.prefix.is_none() || own.prefix == typed.prefix)
     }
 
+    /// Whether the reference being cited likely wants a page. Most citations are complete without
+    /// one, so the picker offers it only for a quotation, or where the citations made so far have
+    /// pages, unless the person always wants it offered.
+    fn wants_page(&self, entries: &[PickerEntry]) -> bool {
+        let quoted = || {
+            let found = self.found.as_ref()?;
+            Some(found.quoted.contains(&entries.last()?.row.id))
+        };
+        let works = || self.opening.cited.iter().flat_map(|cited| &cited.items);
+        let paged = works().filter(|kept| kept.details.locator.is_some()).count();
+        let likely = quoted() == Some(true) || paged > 0 && 2 * paged >= works().count();
+        // One that was made without a page is repeated without.
+        self.choices.always_add_page || likely && self.marked_again().is_none()
+    }
+
     /// The page the row's highlight gives, unless a page was typed for it.
     fn proposed_page(&self, item: &ItemRef) -> Option<&Locator> {
         self.found
@@ -2576,8 +2592,10 @@ impl PickerSession {
                 )
             }
             Some(format) if !entries.is_empty() && !self.blocked() => {
+                let wants_page = self.wants_page(&entries);
                 let unchanged = self.rendered.as_ref().is_some_and(|cached| {
                     cached.format == *format
+                        && cached.wants_page == wants_page
                         && cached.keep_order == keep_order
                         && cached.entries.len() == entries.len()
                         && cached.entries.iter().zip(&entries).all(|(before, after)| {
@@ -2612,7 +2630,7 @@ impl PickerSession {
                         language,
                         outside.as_ref(),
                     );
-                    let add_page = result.as_ref().ok().and_then(|result| {
+                    let add_page = result.as_ref().ok().filter(|_| wants_page).and_then(|result| {
                         super::add_page::find(engine, &entries, draft, &result.shown, language, outside.as_ref())
                     });
                     let result = result.map_err(|problem| match problem.cause {
@@ -2624,6 +2642,7 @@ impl PickerSession {
                         format: format.clone(),
                         keep_order,
                         result,
+                        wants_page,
                         add_page,
                     });
                 }

@@ -4969,6 +4969,7 @@ struct PickerRow: Codable, Hashable, Sendable {
     let authorCount: UInt64
     let authors: [String]
     let bylines: [String]
+    let citation: DisplayTree?
     let citationKey: String?
     let cite: String
     let command: PickerActionId?
@@ -4991,6 +4992,7 @@ struct PickerRow: Codable, Hashable, Sendable {
         case authorCount = "author_count"
         case authors = "authors"
         case bylines = "bylines"
+        case citation = "citation"
         case citationKey = "citation_key"
         case cite = "cite"
         case command = "command"
@@ -7492,6 +7494,7 @@ enum SettingsPreference: String, Codable, Hashable, Sendable {
     case rowTags = "row_tags"
     case doubleClickSends = "double_click_sends"
     case commandsInSearch = "commands_in_search"
+    case alwaysAddPage = "always_add_page"
     case showItemType = "show_item_type"
     case pickerSize = "picker_size"
     case rememberSearch = "remember_search"
@@ -7510,6 +7513,7 @@ enum SettingsPreference: String, Codable, Hashable, Sendable {
 
 struct SettingsPreferences: Codable, Hashable, Sendable {
     let accent: Accent
+    let alwaysAddPage: Bool
     let appearance: Appearance
     let bibliographyFormat: BibliographyFormat
     let commandsInSearch: Bool
@@ -7544,6 +7548,7 @@ struct SettingsPreferences: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case accent = "accent"
+        case alwaysAddPage = "always_add_page"
         case appearance = "appearance"
         case bibliographyFormat = "bibliography_format"
         case commandsInSearch = "commands_in_search"
@@ -7726,6 +7731,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case citationLocale = "citation-locale"
     case doubleClickSends = "double-click-sends"
     case commandsInSearch = "commands-in-search"
+    case alwaysAddPage = "always-add-page"
     case showItemType = "show-item-type"
     case pickerSize = "picker-size"
     case rememberSearch = "remember-search"

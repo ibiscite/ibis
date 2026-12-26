@@ -1192,6 +1192,19 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
+                            binding: .preference(key: .alwaysAddPage),
+                            capability: .always,
+                            control: .toggle(default: false),
+                            enabledWhen: nil,
+                            help: "settings-always-add-page-line",
+                            helpLine: "settings-always-add-page-line",
+                            id: .alwaysAddPage,
+                            label: "settings-always-add-page",
+                            searchWords: ["settings-always-add-page-words"],
+                            settingsKey: "always_add_page",
+                            target: nil
+                        ),
+                        SettingsRow(
                             binding: .preference(key: .previewPanel),
                             capability: .previewPanel,
                             control: .toggle(default: false),
@@ -2425,7 +2438,8 @@ enum SettingsDeclaration {
     static let rowTags = pages[2].groups[2].rows[6]
     static let doubleClickSends = pages[2].groups[3].rows[0]
     static let commandsInSearch = pages[2].groups[3].rows[1]
-    static let previewPanel = pages[2].groups[3].rows[2]
+    static let alwaysAddPage = pages[2].groups[3].rows[2]
+    static let previewPanel = pages[2].groups[3].rows[3]
     static let giveBackClipboard = pages[2].groups[4].rows[0]
     static let bibliographyFormat = pages[2].groups[4].rows[1]
     static let pinnedStyles = pages[2].groups[4].rows[2]
@@ -3324,6 +3338,9 @@ enum SettingsDeclaration {
         "settings-accent-line": .settingsAccentLine,
         "settings-ai-access": .settingsAiAccess,
         "settings-ai-apps": .settingsAiApps,
+        "settings-always-add-page": .settingsAlwaysAddPage,
+        "settings-always-add-page-line": .settingsAlwaysAddPageLine,
+        "settings-always-add-page-words": .settingsAlwaysAddPageWords,
         "settings-app-delivery-line": .settingsAppDeliveryLine,
         "settings-app-formats-line": .settingsAppFormatsLine,
         "settings-appearance-words": .settingsAppearanceWords,

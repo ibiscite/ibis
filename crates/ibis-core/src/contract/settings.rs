@@ -41,6 +41,7 @@ macro_rules! settings_rows {
             CitationLocale,
             DoubleClickSends,
             CommandsInSearch,
+    AlwaysAddPage,
             ShowItemType,
             PickerSize,
             RememberSearch,
@@ -315,6 +316,9 @@ macro_rules! preference_table {
             CommandsInSearch commands_in_search: bool(true) {
                 "settings-commands-in-search", "settings-commands-in-search-line",
                 ["settings-commands-in-search-words"], Always },
+            AlwaysAddPage always_add_page: bool(false) {
+                "settings-always-add-page", "settings-always-add-page-line",
+                ["settings-always-add-page-words"], Always },
             ShowItemType show_item_type: bool(true) {
                 "settings-item-type", "settings-item-type-line",
                 ["settings-item-type-words"], Always },

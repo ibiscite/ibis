@@ -422,6 +422,8 @@ pub(crate) struct PickerSearchResult {
     pub words: String,
     /// The page a row's highlight gives, for rows found only by one.
     pub pages: HashMap<ItemRef, Locator>,
+    /// The rows whose text has the searched words as a quotation.
+    pub quoted: Vec<ItemRef>,
     /// With no match for the search as typed: what its filters hide.
     pub hidden: Option<filters::Hidden>,
 }
@@ -456,6 +458,8 @@ pub struct PickerChoices {
     pub picker_size: settings_contract::PickerSize,
     pub details: RowDetails,
     pub commands_in_search: bool,
+    /// Offer "add page" in every citation without a page, not only where one is likely wanted.
+    pub always_add_page: bool,
     pub remember_search: bool,
     pub citation_locale: Option<String>,
     /// A copied reference leaves its italics behind.
@@ -472,6 +476,7 @@ impl Default for PickerChoices {
             picker_size: Default::default(),
             details: RowDetails::default(),
             commands_in_search: settings::DEFAULTS.commands_in_search,
+            always_add_page: settings::DEFAULTS.always_add_page,
             remember_search: settings::DEFAULTS.remember_search,
             citation_locale: None,
             plain_references: false,
@@ -864,6 +869,20 @@ fn search_row(
         row.flag = flag(status, record, retracted, language).map(|(flag, _)| flag);
     }
     Some(row)
+}
+
+/// Several words that stand together on a page as they were typed or selected: fewer are a subject.
+fn is_quotation(said: &ibis_core::search::Said) -> bool {
+    use ibis_core::search::{MatchField, PassageFit};
+    const WORDS: usize = 4;
+    let found = said.place.found.iter();
+    let words = found.map(|at| {
+        let words: String = said.text.chars().skip(at.start).take(at.len()).collect();
+        words.split_whitespace().count()
+    });
+    matches!(said.field, MatchField::Highlight | MatchField::Attachment)
+        && said.place.fit != PassageFit::Apart
+        && words.sum::<usize>() >= WORDS
 }
 
 fn sentence(said: &ibis_core::search::Said, language: Language) -> PickerSentence {
@@ -1355,6 +1374,7 @@ pub(crate) fn search(
     let mut hint = None;
     let mut words = query.to_owned();
     let mut pages: HashMap<ItemRef, Locator> = HashMap::new();
+    let mut quoted = Vec::new();
     let mut hidden = None;
     let (sections, total, health) = if query.trim().is_empty() {
         let (snapshot, libraries) = engine.health()?;
@@ -1436,6 +1456,11 @@ pub(crate) fn search(
                 Some((hit.item.object.id().clone(), page_locator(page)?))
             }));
         }
+        let quotes = result
+            .hits
+            .iter()
+            .filter(|hit| hit.said.as_ref().is_some_and(is_quotation));
+        quoted.extend(quotes.map(|hit| hit.item.object.id().clone()));
         let flags = engine.online_status();
         let zotero = engine.zotero_reading_now();
         let rows = result
@@ -1485,6 +1510,7 @@ pub(crate) fn search(
         segments,
         words,
         pages,
+        quoted,
         hidden,
     })
 }

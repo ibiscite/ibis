@@ -1779,9 +1779,47 @@ fn a_search_after_citing_a_page_looks_past_that_page() {
 }
 
 #[test]
+fn only_a_quotation_is_taken_for_one() {
+    use ibis_core::search::{MatchField, PassageFit, PassagePlace, Said};
+    let quotes = |field, fit, words: usize| {
+        let text = "Gulls nest late in the rain.";
+        let end = text.match_indices(' ').nth(words - 1).map_or(text.len(), |(at, _)| at);
+        is_quotation(&Said {
+            field,
+            page: None,
+            text: text.into(),
+            place: PassagePlace {
+                fit,
+                spread: 0,
+                found: std::iter::once(0..end).collect(),
+            },
+            mentions: Vec::new(),
+        })
+    };
+    use PassageFit::{Apart, Together, Typed};
+    assert!(quotes(MatchField::Attachment, Typed, 4));
+    // With the author's name typed beside them.
+    assert!(quotes(MatchField::Highlight, Together, 5));
+    // Three words, words that stand apart, and what the abstract or a note says.
+    assert!(!quotes(MatchField::Attachment, Typed, 3));
+    assert!(!quotes(MatchField::Attachment, Apart, 5));
+    assert!(!quotes(MatchField::Abstract, Typed, 5));
+    assert!(!quotes(MatchField::Note, Typed, 5));
+}
+
+#[test]
 fn a_missing_page_has_a_word_to_press_that_is_never_delivered() {
     let (_dir, engine) = two_books();
-    let mut picker = session(&engine, "apa");
+    let session = |format: &str| {
+        let mut picker = session(&engine, format);
+        let choices = PickerChoices {
+            always_add_page: true,
+            ..PickerChoices::default()
+        };
+        picker.set_choices(&engine, choices);
+        picker
+    };
+    let mut picker = session("apa");
     let line = |state: &PickerState| {
         let add = state.screen.add_page.as_ref()?;
         let text = |runs: &[citation::DisplayRun]| runs.iter().map(|run| run.text.as_str()).collect::<String>();
@@ -1811,7 +1849,7 @@ fn a_missing_page_has_a_word_to_press_that_is_never_delivered() {
         ("ieee", None),
         ("bibtex", None),
     ] {
-        let mut picker = session(&engine, format);
+        let mut picker = session(format);
         let state = act(&mut picker, &engine, json!({"intent":"type","query":"vale"}));
         assert_eq!(line(&state).as_deref(), expected, "{format}");
     }

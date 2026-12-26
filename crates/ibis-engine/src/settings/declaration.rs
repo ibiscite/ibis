@@ -852,6 +852,7 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                     vec![
                         row(Preference::DoubleClickSends),
                         row(Preference::CommandsInSearch),
+                        row(Preference::AlwaysAddPage),
                         row(Preference::PreviewPanel),
                     ],
                 ),

@@ -708,6 +708,7 @@ impl Portable {
             text_size: self.text_size(),
             picker_size: self.picker_size(),
             commands_in_search: self.commands_in_search(),
+            always_add_page: self.always_add_page(),
             remember_search: self.remember_search(),
             citation_locale: self.citation_locale.clone(),
             plain_references: self.bibliography_format() == BibliographyFormat::PlainText,
