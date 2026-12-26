@@ -2623,6 +2623,7 @@ cli-output-unwritten = the output couldn’t be written; check where it is sent 
 cli-file-busy = it is being written or can’t be read right now; try again in a moment.
 cli-file-too-large = it is larger than Ibis reads, or too many files are open at once; split the library or open fewer files.
 cli-file-missing = there is no file at that path; check the spelling or give the full path.
+cli-own-bibliography-missing = { $document } names { $path } as its bibliography, but there is no file at that path. Check the name, or choose another library with --file or --app-libraries
 cli-file-is-folder = it is a folder; give the library file inside it.
 cli-file-permission = this program isn’t allowed to read it; check its permissions, or run it outside the sandbox.
 cli-zotero-unavailable = no local Zotero library was found or it couldn’t be read; check that Zotero is installed and has been opened once, or use --file.
