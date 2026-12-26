@@ -1402,12 +1402,12 @@ fn write(
                         .map(|bytes| Fingerprint::of_bytes(&bytes))
                     };
                     if current.as_ref() != Some(expected) {
-                        return Err(WriteProblem::Changed);
+                        return Err(WriteProblem::Changed.into());
                     }
                 }
                 Ok(())
             };
-            bib::replace_while(store, &target, before, after, &check, cancel)
+            bib::replace_while(store, &target, before, after, check, cancel)
         }
         Alongside::Renamed([]) => bib::replace(store, &target, before, after, cancel),
         Alongside::Renamed(_) => {
