@@ -9,7 +9,9 @@ tools, and Ubuntu needs `libgtk-4-dev` and `libadwaita-1-dev` (or `nix develop`)
 
 ## Develop
 
-Start here: take one line from [TODO](TODO.md), which is in order, and follow
+Start here: [where Ibis stands](https://github.com/ibiscite/ibis/issues/3373) lists the open
+work. What is settled is in [decisions](docs/decisions.md), and what cost others an hour in
+[working notes](docs/working-notes.md). Take one issue and follow
 [one change, from idea to merged](.agents/skills/one-change/SKILL.md). Each change
 goes in by itself, the same day. Public bug reports go to
 [GitHub Issues](https://github.com/ibiscite/ibis/issues).
