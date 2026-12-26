@@ -2073,6 +2073,8 @@ settings-monochrome-menu-bar-line = Shows the Ibis icon in one color, like the s
 settings-monochrome-menu-bar-words = menu bar tray icon colour color monochrome black white template
 # Lines of `ibis retraction-check`, after adding a reference and on flagged search results. $updates lists the updates.
 online-doi-no-updates = { $doi } — Crossref lists no retraction or correction.
+online-lookup-choices = These works fit your words. Look up the one you mean by its identifier:
+    { $works }
 online-doi-not-found = { $doi } — Crossref has no record of this DOI.
 online-doi-unavailable = { $doi } — Ibis couldn’t check this DOI with Crossref.
 online-doi-invalid = { $doi } — This isn’t a valid DOI.
@@ -2138,9 +2140,10 @@ palette-word = This Word document
 picker-online-lookup = Look Up Online
 picker-online-enable-lookup = Turn On and Look Up
 picker-online-confirm-lookup = Turn on Online actions to add references? Online lookup sends the submitted identifier, URL, or search text. Ibis reads pasted legal citations on this device.
-picker-online-sends = Looking it up online sends “{ $query }”.
-picker-online-confirm-sends = Turn on Online actions to add references? This lookup sends “{ $query }”.
-picker-online-confirm-pdf = Look online for { $id }? Ibis sends the identifier from the PDF.
+picker-online-sends = Looking it up online sends “{ $query }” to { $to }.
+picker-online-confirm-sends = Turn on Online actions to add references? This lookup sends “{ $query }” to { $to }.
+picker-online-confirm-pdf = Look online for { $query }? Ibis sends the identifier from the PDF to { $to }.
+picker-online-longer = { $start }… and { $count } more characters
 picker-online-save-to-stage = Save this reference to add it to a draft.
 # A search result's flag from the last online check, shown as a card while the row is selected.
 picker-flag-unfinished = Unfinished reference
@@ -2178,6 +2181,7 @@ picker-online-cite-existing = Cite Existing
 picker-online-held = Already in { $library }
 picker-online-held-unnamed = Already in your library
 picker-online-not-held = Not in your libraries yet
+picker-online-choose = Found online. Choose the one you mean.
 picker-online-saved-bibtex = Reference saved to BibTeX.
 picker-online-saved-bibtex-pdf = Reference and PDF saved to BibTeX.
 picker-online-saved-zotero = Reference saved to Zotero.
@@ -2468,6 +2472,8 @@ cli-attachment-not-found = no open library holds that attachment, or its referen
 cli-add-what = say what to add, such as a DOI, or send a CSL-JSON record on stdin. See: ibis add --help
 cli-add-undo = To undo: ibis undo { $addition }
 cli-add-group = only group libraries are open, and their members would see it. Name one with --library: { $ids }
+cli-add-choose = several works fit these words. Add the one you mean by its identifier:
+    { $works }
 cli-undo-ask = Remove “{ $title }” from { $name }? [y/N]
 cli-undo-say-yes = this would remove “{ $title }” from { $name }. Add --yes to remove it.
 cli-undo-kept = Nothing was removed.
@@ -4196,6 +4202,7 @@ intake-no-pdf = PDFs Ibis couldn’t open: { $count }.
 intake-existing-pdf = Your library already has this PDF in “{ $title }”. Select this row to add it anyway.
 intake-existing = Already in your library
 intake-alike = Looks like one you already have
+intake-guess = Found by its words. Check that it’s the right one
 intake-new = New reference
 intake-rest = { $count ->
     [one] { $count } more reference
