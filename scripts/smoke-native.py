@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 
+from build_turn import turn
 from kept_clipboard import kept_clipboard
 from native_check import Try, Unavailable, library as library_steps, say, until
 
@@ -128,8 +129,9 @@ class MacOS:
         self.helper_path = folder / "journey-helper"
         source = Path(__file__).resolve().parent / "macos-journey.swift"
         try:
-            subprocess.run(["swiftc", "-O", str(source), "-o", str(self.helper_path)], check=True,
-                           capture_output=True, timeout=300)
+            with turn() as env:
+                subprocess.run(["swiftc", "-O", str(source), "-o", str(self.helper_path)], check=True,
+                               capture_output=True, timeout=300, env=env)
         except (subprocess.SubprocessError, OSError):
             raise Unavailable("The macOS journey helper could not be built") from None
         if not self.helper("trusted")["accessibility"]:

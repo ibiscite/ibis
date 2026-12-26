@@ -150,14 +150,14 @@ if [[ "$mode" == package ]]; then
   link_sdk+=(-Xlinker -sectcreate -Xlinker __TEXT -Xlinker __ibis_build -Xlinker "$build_mark")
 fi
 export IBIS_NATIVE_RUST_ARCHIVE="$rust_bin/libibis_native_ffi.a"
-export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-3}"
+if [[ ${CI+x} ]]; then export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-3}"; fi
 
 if [[ "$replay_shell_replies" == false ]]; then
   # The optional arrays are empty for the repo build (including Bash 3.2).
   # The bundled licence inventory reads workspace metadata offline. A build
   # of just these two packages does not fetch all of that metadata on its own.
   if [[ $mode != package ]]; then cargo fetch --locked; fi
-  cargo build --locked -p ibis -p ibis-native-ffi ${rust_build[@]+"${rust_build[@]}"}
+  bash scripts/serial.sh cargo build --locked -p ibis -p ibis-native-ffi ${rust_build[@]+"${rust_build[@]}"}
   # SwiftPM treats both files as linker flags, so it cannot see their contents
   # change. Remove only what links them, the app and the test bundle, so those
   # relink and the compiled Swift is kept.
@@ -175,11 +175,11 @@ fi
 if [[ "$mode" == test ]]; then
   if [[ "$replay_shell_replies" == false ]]; then
     unset IBIS_SHELL_REPLIES_DIR
-    cargo test --locked -p ibis-native-ffi
+    bash scripts/serial.sh cargo test --locked -p ibis-native-ffi
   fi
   if [[ "$skip_shell_replies" == false && -z "${IBIS_SHELL_REPLIES_DIR:-}" ]]; then
     echo 'Capturing shell replies with the local engine.'
-    cargo test --locked -p ibis --test daemon shell_replies
+    bash scripts/serial.sh cargo test --locked -p ibis --test daemon shell_replies
   fi
   hang_log="$(dirname "$app")/test-hang.txt"
   test_snapshot=$(mktemp -d "${TMPDIR:-/tmp}/ibis-native-tests.XXXXXXXX")
@@ -202,7 +202,7 @@ if [[ "$mode" == test ]]; then
   }
   snapshot_preferences > "$test_snapshot/before"
   test_status=0
-  swift build --build-tests --package-path "$package" --jobs 3 "${link_sdk[@]}"
+  bash scripts/serial.sh swift build --build-tests --package-path "$package" --jobs 3 "${link_sdk[@]}"
   # These tests open Ibis's own windows, which take the keyboard from a try that is typing into another
   # app. They wait for the lock of native_check.py, at most half an hour.
   /usr/bin/lockf -k -t 1800 "$("${PYTHON:-python3}" -c 'import tempfile; print(tempfile.gettempdir())')/ibis-try-$(id -u).lock" \
@@ -216,9 +216,9 @@ if [[ "$mode" == test ]]; then
   exit "$test_status"
 fi
 
-swift build "${swift_build[@]}" --product IbisNative --jobs 3 "${link_sdk[@]}"
-swift build "${swift_build[@]}" --product IbisControls --jobs 3 "${link_platform[@]}"
-swift build "${swift_build[@]}" --product IbisOCR --jobs 3 "${link_platform[@]}"
+bash scripts/serial.sh swift build "${swift_build[@]}" --product IbisNative --jobs 3 "${link_sdk[@]}"
+bash scripts/serial.sh swift build "${swift_build[@]}" --product IbisControls --jobs 3 "${link_platform[@]}"
+bash scripts/serial.sh swift build "${swift_build[@]}" --product IbisOCR --jobs 3 "${link_platform[@]}"
 swift_bin=$(swift build "${swift_build[@]}" --show-bin-path "${link_sdk[@]}")
 # Spotlight would register this build copy as a second app; keep it unindexed.
 mkdir -p "$(dirname "$app")"
@@ -319,7 +319,7 @@ extract_intents() {
   mkdir -p "$resources"
   find "$package/Sources/$module" -type f -name '*.swift' -print | LC_ALL=C sort > "$intents/$module.sources"
   while IFS= read -r source; do sources+=("$source"); done < "$intents/$module.sources"
-  xcrun swiftc -swift-version 5 -sdk "$sdk" -target "$triple" -module-name "$module" \
+  bash scripts/serial.sh xcrun swiftc -swift-version 5 -sdk "$sdk" -target "$triple" -module-name "$module" \
     -I "$intents" -I "$package/Sources/CIbisNative" ${compiler_flags[@]+"${compiler_flags[@]}"} \
     -parse-as-library -whole-module-optimization -emit-module -emit-module-path "$intents/$module.swiftmodule" \
     -const-gather-protocols-list "$intents/protocols.json" -emit-const-values-path "$intents/$module.swiftconstvalues" \
@@ -655,7 +655,7 @@ HTML
     # words, which a pseudo-language rewrites. These shots are for layout.
     printf 'Contrast not checked: %s rewrites the English words it reads.\n' "$IBIS_PSEUDO_LANGUAGE" >&2
   else
-    xcrun swiftc -O scripts/native-macos-contrast.swift -o "$config/contrast"
+    bash scripts/serial.sh xcrun swiftc -O scripts/native-macos-contrast.swift -o "$config/contrast"
     "$config/contrast" --regions "$config/contrast-regions" ${pictures[@]+"${pictures[@]}"} || status=1
   fi
   gallery > "$config/gallery.html"

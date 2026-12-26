@@ -30,6 +30,8 @@ from contextlib import suppress
 from pathlib import Path
 from time import monotonic
 
+import build_turn
+
 ROOT = Path(__file__).resolve().parent.parent
 LOGS = ROOT / ".local/verify"
 LIMIT = 30 * 60  # No check takes this long, so one that does hangs and nobody may be watching.
@@ -71,6 +73,8 @@ AREAS = {
     "library size limits": ("test(/^file_sources::record_caps/)", ("crates/ibis-sources/src/", "crates/ibis-sources/tests/")),
 }
 DEPENDENCIES = ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/")
+NEXTEST = ["cargo", "nextest", "run", "--cargo-quiet", "--locked", "--workspace"]
+GENERATE = ["node", "scripts/gen.mjs"]
 GENERATOR_INPUTS = ("scripts/gen", "locales/", "crates/ibis-core/", "crates/ibis-engine/src/", "crates/ibis-cli/src/",
                     "docs/cli.md", "plugins/obsidian/main.js", "native/", "fixtures/engine-contract", "fixtures/cli-", "fixtures/mcp-")
 
@@ -160,13 +164,13 @@ def plan(paths, system, quick=False):
             fixes.append((f"{manifest.removesuffix('.toml')}.lock",
                           ["cargo", "metadata", "--quiet", "--format-version", "1", "--manifest-path", manifest]))
     if under(*GENERATOR_INPUTS):
-        fixes.append(("generated files", ["node", "scripts/gen.mjs"]))
+        fixes.append(("generated files", GENERATE))
     # Always the whole workspace: naming one crate gives Cargo another set of
     # features, and it compiles every outside package again.
     if under("crates/", *DEPENDENCIES):
         steps.append(("lint", ["cargo", "clippy", "--quiet", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings"]))
     if chosen := tests(paths, quick):
-        steps.append(("tests", ["cargo", "nextest", "run", "--cargo-quiet", "--locked", "--workspace", "--max-fail", "5",
+        steps.append(("tests", [*NEXTEST, "--max-fail", "5",
                                 "--status-level", "fail", "--final-status-level", "none", "--show-progress", "none",
                                 "--no-tests", "pass", "-E", chosen]))
     if under("scripts/"):
@@ -257,6 +261,12 @@ def finish(command, limit=None, **options):
             return None
 
 
+def check(command, **options):
+    if command == GENERATE or command[:2] in (["cargo", "clippy"], ["cargo", "nextest"]):
+        return build_turn.run(command, finish, **options)
+    return finish(command, **options)
+
+
 def run(name, command):
     """One line when it works. True, False, or None when the desktop was in use."""
     LOGS.mkdir(parents=True, exist_ok=True)
@@ -267,7 +277,7 @@ def run(name, command):
     if command[0] == "bash":
         command = [shutil.which("bash") or "bash", *command[1:]]
     with log.open("wb") as file:
-        code = finish(command, cwd=ROOT, stdout=file, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        code = check(command, cwd=ROOT, stdout=file, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
     took = f"{monotonic() - start:.0f}s"
     if code == 2 and name.endswith(" app"):
         print(f"--    {name}: not run, the desktop is in use")
