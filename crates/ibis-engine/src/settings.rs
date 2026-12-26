@@ -525,6 +525,8 @@ pub struct Device {
     #[serde(skip_serializing_if = "crate::picker::NoticeMemory::is_empty")]
     pub picker_notices: crate::picker::NoticeMemory,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub share_format: Option<ibis_core::contract::home::HomeExportFormat>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub delights: Option<Delights>,
     /// Explicit writing contexts; bibliography locations stay on this computer.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

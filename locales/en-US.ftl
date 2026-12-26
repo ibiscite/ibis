@@ -4103,3 +4103,43 @@ intake-zotero-limit = Ibis saves up to { $count } references to Zotero at a time
 intake-skipped = Ibis skipped files or folders it couldn’t read locally.
 home-document-changed = The document changed. Check it again.
 home-reference-changed = “{ $title }” changed in your library. Choose it again.
+home-share-as = As
+home-share-format = File Format
+home-share-pdfs = Include PDFs
+home-share-files = Include Reference Files
+home-share-folder = Folder Instead of ZIP
+home-share-continue = Continue Without Them
+home-share-file = Reference File
+home-share-bundle = Pack
+home-share-limit = Choose up to { $count } references at a time.
+home-share-no-link = “{ $title }” has no web address.
+home-share-more = and { $count } more
+home-share-selected = { $count ->
+    [one] 1 selected reference
+   *[other] { $count } selected references
+}
+home-share-picker = { $count ->
+    [one] 1 reference from the picker
+   *[other] { $count } references from the picker
+}
+home-share-library = { $count ->
+    [one] 1 reference in your library
+   *[other] { $count } references in your library
+}
+home-share-matching = { $count ->
+    [one] 1 matching reference
+   *[other] { $count } matching references
+}
+home-share-document = { $count ->
+    [one] 1 reference cited in { $name }
+   *[other] { $count } references cited in { $name }
+}
+home-share-file-count = { $count ->
+    [one] 1 file
+   *[other] { $count } files
+}
+home-share-no-links = None of these references have a web address. Choose another way to share.
+home-share-unresolved = { $count ->
+    [one] Ibis couldn’t find one cited reference.
+   *[other] Ibis couldn’t find { $count } cited references.
+}
