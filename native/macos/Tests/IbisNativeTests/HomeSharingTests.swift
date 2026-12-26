@@ -112,6 +112,36 @@ final class HomeSharingTests: XCTestCase {
     }
 
     @MainActor
+    func testShareAsLinkWritesUniqueZIPsAndSharesTheSavedFile() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let home = try await store(in: fixture)
+        home.chooseShare { $0.way = .pack }
+        try await eventually { home.sharing?.ready?.files.first != nil && home.sharing?.share?.choice.way == .pack }
+        let staged = try XCTUnwrap(home.sharing?.ready?.files.first)
+        let cloud = fixture.root.appendingPathComponent("Invented Cloud", isDirectory: true)
+        let folder = HomeCloudFolder(name: "Invented Cloud", path: cloud.path, service: .other)
+        var shared: [URL] = []
+        home.shareLink(in: folder) { shared.append($0) }
+        XCTAssertNotNil(home.sharing?.problem)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cloud.path))
+
+        let packs = cloud.appendingPathComponent("Ibis Packs", isDirectory: true)
+        try FileManager.default.createDirectory(at: packs, withIntermediateDirectories: true)
+        let original = packs.appendingPathComponent(staged.filename)
+        let originalContents = Data("An earlier invented pack".utf8)
+        try originalContents.write(to: original)
+        let name = (staged.filename as NSString).deletingPathExtension
+        for suffix in [2, 3] {
+            home.shareLink(in: folder) { shared.append($0) }
+            let file = try XCTUnwrap(shared.last)
+            XCTAssertEqual(file.lastPathComponent, "\(name) \(suffix).zip")
+            XCTAssertEqual(try Data(contentsOf: file), try Data(contentsOf: URL(fileURLWithPath: staged.path)))
+        }
+        XCTAssertEqual(try Data(contentsOf: original), originalContents)
+    }
+
+    @MainActor
     func testUploadRequiresTheReviewedOfferAndSendsOnlyItsConfirmation() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()

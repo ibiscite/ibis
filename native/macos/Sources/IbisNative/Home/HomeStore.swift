@@ -47,6 +47,7 @@ final class HomeStore: ObservableObject {
             renderShownBibliography()
         }
     }
+    let fileSharing = FileSharingPicker()
     /// The Share sheet, while it is open.
     @Published var sharing: HomeSharing? {
         didSet {

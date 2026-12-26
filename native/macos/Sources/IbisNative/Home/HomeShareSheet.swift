@@ -146,6 +146,36 @@ extension HomeStore {
         }
     }
 
+    /// A copy in the cloud folder, whose own share menu makes the link.
+    func shareLink(in cloud: HomeCloudFolder, onSaved: ((URL) -> Void)? = nil) {
+        guard let file = sharing?.ready?.files.first else { return }
+        let files = FileManager.default
+        let folder = URL(fileURLWithPath: cloud.path, isDirectory: true).appendingPathComponent("Ibis Packs", isDirectory: true)
+        do {
+            // The cloud folder itself is never made here: without it, the service is gone.
+            guard try URL(fileURLWithPath: cloud.path).resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
+                throw CocoaError(.fileNoSuchFile)
+            }
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+            let filename = file.filename as NSString
+            let ext = filename.pathExtension.isEmpty ? "" : "." + filename.pathExtension
+            let taken = Set(try files.contentsOfDirectory(atPath: folder.path).map { $0.lowercased() })
+            var name = file.filename
+            var suffix = 2
+            while taken.contains(name.lowercased()) {
+                name = "\(filename.deletingPathExtension) \(suffix)\(ext)"
+                suffix += 1
+            }
+            let destination = folder.appendingPathComponent(name)
+            try files.copyItem(at: URL(fileURLWithPath: file.path), to: destination)
+            if let onSaved { onSaved(destination) }
+            else if let window, let view = (window.attachedSheet ?? window).contentView {
+                let sheet = sharing?.id
+                fileSharing.show([destination], relativeTo: view.bounds, of: view) { [weak self] in self?.shareFailed(sheet) }
+            }
+        } catch { shareFailed(sharing?.id) }
+    }
+
     /// The system's share menu gets the preview's own rendering: formatted text, web addresses or the file.
     static func shareItems(_ handoff: HomeShareHandoff, as way: HomeShareAs?) -> [Any] {
         // Text too long to hand over at once goes as its file.
@@ -304,7 +334,19 @@ struct HomeShareSheet: View {
             .opacity(slow ? 0.5 : 1)
             if let detail = share.detail {
                 LabeledContent {
-                    if let file = sharing.ready?.files.first { ShareFile(url: URL(fileURLWithPath: file.path)) }
+                    HStack(spacing: DesignTokens.gapRelated) {
+                        if !clouds(share).isEmpty {
+                            Menu(model.words.shareLink) {
+                                ForEach(clouds(share), id: \.path) { folder in
+                                    Button(folder.name) { store.shareLink(in: folder) }
+                                }
+                            }
+                            .menuStyle(.borderlessButton)
+                            .fixedSize()
+                            .disabled(sharing.ready == nil || sharing.uploading)
+                        }
+                        if let file = sharing.ready?.files.first { ShareFile(url: URL(fileURLWithPath: file.path)) }
+                    }
                 } label: {
                     Text(detail).foregroundStyle(supportingInk)
                 }
@@ -314,7 +356,13 @@ struct HomeShareSheet: View {
             if share.acknowledge == nil, !share.exclusions.isEmpty {
                 Text(share.exclusions.joined(separator: "\n")).foregroundStyle(supportingInk)
             }
+            // Who can open it is said before the choice.
+            if !clouds(share).isEmpty { Text(model.words.shareLinkHelp).foregroundStyle(supportingInk) }
         }
+    }
+
+    private func clouds(_ share: HomeShare) -> [HomeCloudFolder] {
+        share.choice.way == .pack ? store.model?.cloudFolders ?? [] : []
     }
 
     @ViewBuilder
