@@ -131,6 +131,7 @@ impl Target {
 }
 
 pub(super) struct Offers {
+    pub checked: Option<super::shown::Checked>,
     pub revision: u64,
     /// By number.
     pub targets: Vec<Target>,
@@ -181,6 +182,7 @@ impl Memory {
             revision,
             targets,
             saves: None,
+            checked: None,
             engine: None,
         });
         Ok(actions)

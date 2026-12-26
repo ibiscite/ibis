@@ -1018,3 +1018,72 @@ fn a_citation_being_built_never_takes_the_same_key_from_another_library() {
     let shown = json!(state.screen.preview).to_string();
     assert!(shown.contains("Vale") && !shown.contains("Marlowe"), "{shown}");
 }
+
+#[test]
+fn home_jobs_know_rows_from_browse_and_another_picker_connection() {
+    use ibis_core::contract::{events::Event, home::*};
+    let rig = Switching::new();
+    let file = rig.file(
+        "books.bib",
+        "@book{atlas,title={Island Atlas},author={Vale, Ann}}\n@book{tide,title={Tide Tables},author={Moss, Cy}}",
+    );
+    std::fs::write(
+        &rig.settings,
+        json!({"library":{"bibtex":file},"online_actions":false}).to_string(),
+    )
+    .unwrap();
+    let mut picker = rig.picker();
+    picker.open(false);
+    picker.act(PickerIntent::Type { query: "Atlas".into() });
+    let selected = picker
+        .act(PickerIntent::Add {
+            shown: None,
+            details: None,
+        })
+        .citation[0]
+        .row
+        .id
+        .clone();
+    let mut window = rig.picker();
+    let (wake, ready) = std::sync::mpsc::channel();
+    window.picker.changes = Some(Arc::new(
+        crate::events::Feed::default()
+            .subscribe(None, move || {
+                let _ = wake.send(());
+            })
+            .unwrap(),
+    ));
+    window.call(ShellMethod::HomeOverview, json!({"language":"en-US"}));
+    let rows = window.call(
+        ShellMethod::HomeBrowse,
+        json!({"language":"en-US","query":{"query":"Tide","offset":0}}),
+    );
+    let view: HomeLibraryView = serde_json::from_value(rows).unwrap();
+    assert_eq!(view.rows.len(), 1);
+    let request = HomeStartRequest {
+        language: Language::English,
+        library_file: None,
+        work: HomeWork::Share {
+            source: HomePackSource::Selection {
+                items: vec![selected, view.rows[0].item.clone()],
+            },
+            options: Default::default(),
+        },
+    };
+    window.call(ShellMethod::HomeStart, json!(request));
+    loop {
+        ready.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+        for change in window.picker.drain_changes() {
+            if let Event::Job { job } = change.event
+                && !job.running
+            {
+                assert!(
+                    matches!(&job.result,Some(HomeResult::Pack{pack}) if pack.titles.len()==2),
+                    "{}",
+                    job.status
+                );
+                return;
+            }
+        }
+    }
+}

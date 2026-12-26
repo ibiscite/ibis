@@ -346,7 +346,7 @@ impl IbisWindow {
         let share = !references.is_empty();
         if share {
             home.pending_share
-                .replace(Some(HomePackSource::Selection { items: references }));
+                .replace(Some(HomePackSource::Draft { items: references }));
         }
         home.window.present();
         if home.model.borrow().is_none() {

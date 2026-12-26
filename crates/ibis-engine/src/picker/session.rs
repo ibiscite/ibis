@@ -96,6 +96,7 @@ pub(super) struct Picked {
 
 #[derive(Default)]
 pub struct PickerSession {
+    pub(crate) shown_works: crate::home::Shown,
     pub(super) announcements: super::announcements::Announcements,
     language: Language,
     opening: PickerOpening,
@@ -313,6 +314,7 @@ impl PickerSession {
         let ready = opening.ready();
         let last_search = std::mem::take(&mut self.last_search);
         *self = Self {
+            shown_works: self.shown_works.clone(),
             wake: self.wake.take(),
             additions: self.additions.take(),
             language,
@@ -3157,6 +3159,12 @@ impl PickerSession {
         let added_label = (added > 1)
             .then(|| crate::catalogue::count_in(language, "picker-native-reference-count", added))
             .flatten();
+        for entry in &entries {
+            self.shown_works.remember(
+                &entry.row.id,
+                crate::service::verification::ConfirmedWork::shown(&entry.row),
+            );
+        }
         let state = PickerState {
             announcement: None,
             revision: self.revision,

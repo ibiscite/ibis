@@ -4103,3 +4103,5 @@ intake-saved = References saved: { $count }
 intake-save-to = Save to { $library }
 intake-zotero-limit = Ibis saves up to { $count } references to Zotero at a time. Choose fewer.
 intake-skipped = Ibis skipped files or folders it couldn’t read locally.
+home-document-changed = The document changed. Check it again.
+home-reference-changed = “{ $title }” changed in your library. Choose it again.
