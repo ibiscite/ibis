@@ -68,12 +68,6 @@ impl AtomicFile {
         Ok(StoredFile(self))
     }
 
-    /// Inspect the file identity before publication, while the destination
-    /// name is still free. The staged name is private to this write.
-    pub fn staged_path(&self) -> &Path {
-        &self.temporary.path
-    }
-
     /// Refuse a read-only target with `PermissionDenied`, even if the folder
     /// permits renaming over it. Keep an existing target's permissions.
     pub fn replace(self) -> io::Result<()> {
@@ -111,6 +105,13 @@ impl AtomicFile {
     pub fn create(self) -> io::Result<()> {
         self.stored()?.create()
     }
+
+    /// [`Self::create`], and what `know` says of the file that took the name.
+    /// It looks while the file still has a name private to this write.
+    pub fn create_known<T>(self, know: impl Fn(&Path) -> io::Result<T>) -> io::Result<T> {
+        self.stored()?
+            .create_known(know, rename_new, |from, to| fs::hard_link(from, to))
+    }
 }
 
 /// A write the disk already holds whole. Publishing it is only a rename, so
@@ -133,13 +134,29 @@ impl StoredFile {
     /// the name is taken first, empty, and then filled.
     pub fn create(self) -> io::Result<()> {
         self.create_with(rename_new, |from, to| fs::hard_link(from, to))
+            .map(|_| ())
     }
 
+    fn create_known<T>(
+        self,
+        know: impl Fn(&Path) -> io::Result<T>,
+        rename: impl FnOnce(&Path, &Path) -> io::Result<()>,
+        link: impl FnOnce(&Path, &Path) -> io::Result<()>,
+    ) -> io::Result<T> {
+        let path = self.0.path.clone();
+        let known = know(&self.0.temporary.path)?;
+        if self.create_with(rename, link)? {
+            return Ok(known);
+        }
+        know(&path).inspect_err(|_| drop(fs::remove_file(&path)))
+    }
+
+    /// Whether the staged file itself took the name, and not a copy of it.
     fn create_with(
         self,
         rename: impl FnOnce(&Path, &Path) -> io::Result<()>,
         link: impl FnOnce(&Path, &Path) -> io::Result<()>,
-    ) -> io::Result<()> {
+    ) -> io::Result<bool> {
         let AtomicFile {
             file,
             ordinary,
@@ -151,6 +168,7 @@ impl StoredFile {
         }
         drop(file);
         let (from, to) = (temporary.path.as_path(), path.as_path());
+        let mut itself = true;
         match rename(from, to) {
             Ok(()) => temporary.placed = true,
             Err(error) if !unsupported(&error) => return Err(error),
@@ -158,11 +176,14 @@ impl StoredFile {
             Err(_) => match link(from, to) {
                 Ok(()) => {}
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Err(error),
-                Err(_) => copy_new(from, to)?,
+                Err(_) => {
+                    copy_new(from, to)?;
+                    itself = false;
+                }
             },
         }
         sync_directory(&path);
-        Ok(())
+        Ok(itself)
     }
 }
 
@@ -477,6 +498,22 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_new_file_is_known_by_the_one_that_took_the_name() -> io::Result<()> {
+        use std::os::unix::fs::MetadataExt;
+        let directory = tempfile::tempdir()?;
+        let inode = |path: &Path| Ok(fs::metadata(path)?.ino());
+        let no_link = |_: &Path, _: &Path| Err(io::ErrorKind::PermissionDenied.into());
+        let copied = directory.path().join("copied.bib");
+        let stored = AtomicFile::new(&copied, b"invented")?.stored()?;
+        assert_eq!(stored.create_known(inode, refused, no_link)?, inode(&copied)?);
+        let renamed = directory.path().join("renamed.bib");
+        let known = AtomicFile::new(&renamed, b"invented")?.create_known(inode)?;
+        assert_eq!(known, inode(&renamed)?);
+        Ok(())
+    }
+
     #[test]
     fn of_two_files_for_one_name_on_such_a_drive_one_stays() -> io::Result<()> {
         let directory = tempfile::tempdir()?;
@@ -490,7 +527,7 @@ mod tests {
                         ready.wait();
                         Err(io::ErrorKind::PermissionDenied.into())
                     })
-                    .map(|()| bytes)
+                    .map(|_| bytes)
             };
             let [one, other] = std::thread::scope(|scope| {
                 let tries = [&b"one"[..], b"other"].map(|bytes| scope.spawn(move || create(bytes)));
@@ -629,14 +666,14 @@ mod tests {
         let shared = directory.path().join("shared.txt");
         let mut staged = AtomicFile::shared(&shared)?;
         assert_eq!(directory.path().read_dir()?.count(), 4); // No mode probe remains.
-        assert_eq!(mode(staged.staged_path())?, 0o600);
+        assert_eq!(mode(&staged.temporary.path)?, 0o600);
         staged.file_mut().write_all(b"shared")?;
         let stored = staged.stored()?;
-        assert_eq!(mode(stored.0.staged_path())?, 0o600);
+        assert_eq!(mode(&stored.0.temporary.path)?, 0o600);
         stored.create()?;
         let long = directory.path().join("x".repeat(250));
         let export = AtomicFile::export(&long, b"content")?;
-        let pending = export.staged_path().to_owned();
+        let pending = export.temporary.path.clone();
         assert_eq!(mode(&pending)?, 0o600);
         drop(export);
         assert!(!pending.exists());
@@ -647,7 +684,7 @@ mod tests {
         fs::set_permissions(&shared, Permissions::from_mode(0o640))?;
         let mut replacement = AtomicFile::shared(&shared)?;
         replacement.file_mut().write_all(b"replaced")?;
-        assert_eq!(mode(replacement.staged_path())?, 0o600);
+        assert_eq!(mode(&replacement.temporary.path)?, 0o600);
         replacement.stored()?.replace()?;
         assert_eq!(mode(&shared)?, 0o640);
 
