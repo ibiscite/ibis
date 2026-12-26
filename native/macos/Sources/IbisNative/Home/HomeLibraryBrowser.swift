@@ -153,14 +153,14 @@ struct HomeLibraryBrowser: View {
 
     private func filters(_ library: HomeLibraryView) -> some View {
         let words = library.words
-        let active = store.libraryFilters
+        let filters = store.libraryFilters
         let names = [
-            library.sources.first { $0.id == active.source }?.name,
-            active.year,
-            active.pdf.map { $0 == .with ? words.withPdf : words.withoutPdf },
-            library.sorts.first { $0.sort == active.sort }?.title
+            library.sources.first { $0.id == filters.source }?.name,
+            filters.year,
+            filters.pdf.map { $0 == .with ? words.withPdf : words.withoutPdf },
+            library.sorts.first { $0.sort == filters.sort }?.title
         ].compactMap { $0 }
-        let label = ([words.filter] + names).joined(separator: " · ")
+        let active = names.joined(separator: " · ")
         return Menu {
             if library.sources.count > 1 {
                 Picker(words.source, selection: filter(\.source)) {
@@ -186,11 +186,12 @@ struct HomeLibraryBrowser: View {
                 }
             }
         } label: {
-            Label(names.isEmpty ? words.filter : names.joined(separator: " · "), systemImage: "line.3.horizontal.decrease")
+            Label(names.isEmpty ? words.filter : active, systemImage: "line.3.horizontal.decrease")
         }
         .menuStyle(.borderlessButton)
-        .accessibilityLabel(label)
-        .help(label)
+        .accessibilityLabel(words.filter)
+        .accessibilityValue(active)
+        .help(words.filter)
     }
 
     private func filter<Value>(_ key: WritableKeyPath<HomeStore.LibraryFilters, Value>) -> Binding<Value> {
