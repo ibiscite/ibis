@@ -3125,13 +3125,24 @@ function openCitation(line, from, to) {
  * address, starts no key.
  */
 function keyAt(line, at) {
-  for (const match of line.matchAll(/(^|[^\p{L}\p{N}_@])@(?:\{([^{}\s]+)\}|([\p{L}\p{N}_][\p{L}\p{N}_:.#$%&\-+?<>~/]*))/gu)) {
-    const key = match[2] || match[3].replace(/[:.#$%&\-+?<>~/]+$/u, "");
+  // Leave trailing punctuation for the next key, as in \@literal-@dale.
+  for (const match of line.matchAll(/(^|[^\p{L}\p{N}_@])@(?:\{([^{}\s]+)\}|([\p{L}\p{N}_](?:[\p{L}\p{N}_:.#$%&\-+?<>~/]*[\p{L}\p{N}_])?))/gu)) {
+    const key = match[2] || match[3];
     const from = match.index + match[1].length;
     const to = from + (match[2] ? 3 : 1) + key.length;
-    if (at >= from && at <= to) return { key, from, to };
+    if (at >= from && at <= to && !escapedAt(line, from)) return { key, from, to };
   }
   return null;
+}
+
+// An odd number of backslashes makes the @ part of the person's words.
+function escapedAt(line, at) {
+  return /(?:^|[^\\])(?:\\\\)*\\$/u.test(line.slice(0, at));
+}
+
+// Ignore literal brackets inside a citation without moving the cursor offsets.
+function citationBrackets(line) {
+  return line.replace(/\\[\\[\]]/gu, pair => pair === "\\\\" ? pair : "  ");
 }
 
 /** `key` as Pandoc writes it after `@`: in braces when it would end early. */
@@ -3146,10 +3157,8 @@ function bracedKey(key) {
  */
 function onCitation(line, at) {
   if (keyAt(line, at)) return true;
-  const open = line.lastIndexOf("[", at - 1);
-  if (open < 0 || line.slice(open, at).includes("]")) return false;
-  const close = line.indexOf("]", at);
-  return close >= 0 && line.slice(open, close).includes("@");
+  const span = citationSpan(line, at);
+  return !!span && at > span.from && at < span.to;
 }
 
 /**
@@ -3157,8 +3166,9 @@ function onCitation(line, at) {
  * the link it is in, or the page that follows its key. Null outside a citation.
  */
 function citationEnd(line, at) {
+  line = citationBrackets(line);
   for (const { 0: text, index } of line.matchAll(/\[+[^[\]]*@[^[\]]*\]+(?:\([^()]*\))?/gu)) {
-    if (at > index && at < index + text.length) return index + text.length;
+    if (at > index && at < index + text.length && keysIn(text).length) return index + text.length;
   }
   for (const { index } of line.matchAll(/@/gu)) {
     const found = keyAt(line, index);
@@ -3218,15 +3228,11 @@ function keysIn(text) {
  * `[see @vale2024, p. 4; @fen2023]`, with its keys.
  */
 function citationSpan(line, at) {
-  for (const match of line.matchAll(/\[[^[\]]*@[^[\]]*\]/gu)) {
+  for (const match of citationBrackets(line).matchAll(/\[[^[\]]*@[^[\]]*\]/gu)) {
     const from = match.index;
     const to = from + match[0].length;
     if (at < from || at > to) continue;
-    const keys = [];
-    for (let i = match[0].indexOf("@"); i >= 0; i = match[0].indexOf("@", i + 1)) {
-      const found = keyAt(match[0], i);
-      if (found && found.from === i && !keys.includes(found.key)) keys.push(found.key);
-    }
+    const keys = keysIn(match[0]);
     if (keys.length) return { from, to, keys };
   }
   return null;
@@ -3264,7 +3270,7 @@ async function keyPlaces(plugin, text, key) {
       const last = line === end.line ? unitsBefore(written, end.column) : written.length;
       for (let at = written.indexOf("@", first); at >= 0 && at < last; at = written.indexOf("@", at + 1)) {
         // An escaped @ is plain text, as in [literal \@{key} or @{key}].
-        if (/(?:^|[^\\])(?:\\\\)*\\$/u.test(written.slice(0, at))) continue;
+        if (escapedAt(written, at)) continue;
         const braced = written.startsWith(`{${key}}`, at + 1);
         const found = braced ? null : keyAt(written, at);
         if (!braced && (found?.from !== at || found.key !== key)) continue;
@@ -4484,13 +4490,13 @@ async function chooseSource(plugin, editor, target, start) {
 }
 
 /** Keep the person's words out of Markdown links, emphasis and citations. */
-function highlightText(text) {
-  return text.replace(/\r\n?|\n/gu, " ").replace(/[\\`*_{}\[\]<>@#!|~^$=%]/gu, "\\$&");
+function literalText(text) {
+  return text.replace(/\r\n?|\n/gu, " ").replace(/^-|[\\`*_{}\[\]<>@#!|~^$=%]/gu, "\\$&");
 }
 
 function quotedWords(text) {
   // Strip the catalogue's direction marks before substituting the person's text.
-  return noteWord("quoted", { quote: "\0" }).replace("\0", () => text);
+  return noteWord("quoted", { quote: "\0" }).replace("\0", () => literalText(text));
 }
 
 async function insertHighlights(plugin, editor) {
@@ -4503,7 +4509,7 @@ async function insertHighlights(plugin, editor) {
         const answer = await plugin.engine.call("highlights", { item: { by: "id", value: item.id }, from });
         for (const mark of answer.highlights) {
           if (mark.kind !== "highlight" || !mark.text?.trim()) continue;
-          rows.push({ ...mark, quote: quotedWords(highlightText(mark.text)) });
+          rows.push({ ...mark, quote: quotedWords(mark.text) });
         }
         from = answer.next;
       } while (from != null);
@@ -4514,6 +4520,47 @@ async function insertHighlights(plugin, editor) {
       new Notice(error.message);
     }
   });
+}
+
+// Match the citation and its comment together before trying the citation alone.
+// A format that omits pages can print two distinct highlights the same way.
+function missingHighlights(text, highlights, key) {
+  text = text.replace(/\r\n/g, "\n");
+  const missing = new Set(highlights);
+  const wanted = new Map();
+  for (const mark of highlights) {
+    if (!wanted.has(mark.block)) wanted.set(mark.block, []);
+    wanted.get(mark.block).push(mark);
+  }
+  const uncertain = new Set();
+  for (const quote of new Set(highlights.map(mark => mark.quote))) {
+    // Older notes left a leading dash or all Markdown unescaped.
+    for (const spelling of new Set([quote, quote.replace("\\-", "-"), quote.replace(/\\(.)/gu, "$1")])) {
+      for (let at = text.indexOf(spelling); at >= 0; at = text.indexOf(spelling, at + spelling.length)) {
+        const rest = text.slice(at + spelling.length);
+        const [, after, comment] = /^([^\n]*)(?:\n\n([^\n]+))?/u.exec(rest);
+        const line = quote + after;
+        const pair = line + "\n\n" + (comment || "");
+        const match = (wanted.get(pair) || wanted.get(line))?.pop();
+        if (match) {
+          missing.delete(match);
+          continue;
+        }
+        // An edited citation or comment may stand for any of these rows.
+        // Only a citation of a different reference rules them all out.
+        const citation = after.trimStart().replace(/^\[\[/u, "[");
+        const sources = citationSpan(citation, 0)?.keys ?? [keyAt(citation, 0)?.key];
+        if (!sources[0] || !key || sources.includes(key)) uncertain.add(quote);
+      }
+    }
+  }
+  const skipped = new Set();
+  for (const mark of missing) {
+    if (!uncertain.has(mark.quote)) continue;
+    skipped.add(mark.quote);
+    missing.delete(mark);
+  }
+  return { insert: [...missing], skipped };
 }
 
 class HighlightModal extends SuggestModal {
@@ -4554,22 +4601,28 @@ class HighlightModal extends SuggestModal {
     const { target, item, editor, plugin } = this;
     try {
       target.check();
+      const all = !row.quote && !this.picked.size;
       const seen = new Set();
-      const paragraphs = [];
-      let missing = false;
+      const highlights = [];
       for (const mark of this.rows) {
-        if (row.quote || this.picked.size) {
-          if (mark !== row && !this.picked.has(mark)) continue;
-        } else if (seen.has(mark.quote) || target.text.includes(mark.quote) || target.text.includes(quotedWords(mark.text.replace(/\r\n?|\n/gu, " ")))) continue;
-        seen.add(mark.quote);
+        if (all) {
+          // All rows in this picker belong to the same reference.
+          const identity = JSON.stringify([mark.quote, mark.page, mark.comment]);
+          if (seen.has(identity)) continue;
+          seen.add(identity);
+        } else if (mark !== row && !this.picked.has(mark)) continue;
         const locator = mark.page ? { term: "page", value: mark.page } : undefined;
         const citation = await cite(plugin, [{ ...item, locator }], lost => new Notice(lost));
-        paragraphs.push(`${mark.quote} ${citation}`);
-        if (mark.comment) paragraphs.push(highlightText(mark.comment));
-        if (!locator) missing = true;
+        const block = `${mark.quote} ${citation}` + (mark.comment ? `\n\n${literalText(mark.comment)}` : "");
+        highlights.push({ block, page: mark.page, quote: mark.quote });
       }
-      if (!paragraphs.length) return new Notice(word("alreadyInserted"));
+      const { insert, skipped } = all ? missingHighlights(target.text, highlights, item.key) : { insert: highlights };
       target.check();
+      if (skipped?.size) new Notice([...skipped, word("pickHighlights")].join("\n"));
+      if (!insert.length) {
+        if (!skipped?.size) new Notice(word("alreadyInserted"));
+        return;
+      }
       // A cursor on the source key must never split the citation.
       const lines = target.text.split("\n");
       const to = { ...target.to };
@@ -4577,8 +4630,8 @@ class HighlightModal extends SuggestModal {
       const before = to.ch || to.line ? "\n\n" : "";
       const next = to.ch < lines[to.line].length || lines[to.line + 1];
       const after = next ? "\n\n" : "";
-      editor.replaceRange(before + paragraphs.join("\n\n") + after, to);
-      if (missing) new Notice(word("highlightNoPage"));
+      editor.replaceRange(before + insert.map(mark => mark.block).join("\n\n") + after, to);
+      if (insert.some(mark => !mark.page)) new Notice(word("highlightNoPage"));
       remember(plugin, [item]).catch(() => {});
     } catch (error) {
       new Notice(error.message);

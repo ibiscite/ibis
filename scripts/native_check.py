@@ -37,9 +37,14 @@ def say(message, **args):
     return re.sub(r"\{ \$(\w+) \}", lambda match: args[match[1]], _CATALOGUE[message])
 
 
+def say_variant(message, variant):
+    """A literal choice in a Fluent message, such as a platform name or count."""
+    return re.search(rf"^{message} =.*\n(?: +.*\n)*? +\*?\[{variant}\] (.+)$", _FTL, re.M)[1]
+
+
 def say_one(message):
     """What a message with a count says for one."""
-    return re.search(rf"^{message} = .+\n *\[one\] (.+)$", _FTL, re.M)[1]
+    return say_variant(message, "one")
 
 
 class Unavailable(Exception):
@@ -367,11 +372,22 @@ def cites(app, citation, when):
     assert text == citation, f"{when} Return cited {text or 'nothing'}, not {citation}"
 
 
+class PasteExpired(AssertionError):
+    """Windows proved the paste deadline passed without sending the keys."""
+
+
 def matches(app, look):
     """Return cites the row that is on screen, however fast a person types."""
     atlas, census = "Quartzite atlas", "A quartz census"
     cited = {atlas: "(Taylor, 2026)", census: "(Vale, 2020)", "Basalt notes, east": "(Okoro, 2021)", "Basalt notes, west": "(Fen, 2021)"}
     basalt = [title for title in cited if title.startswith("Basalt")]
+
+    def run_round(play, *args):
+        try:
+            play(*args)
+        except PasteExpired as error:
+            print(f"{error}. Repeating this matches round once.", flush=True)
+            play(*args)
 
     def both(*titles):
         """The two in their order, once the search is drawn. The list before it can hold both in another order, so
@@ -383,7 +399,7 @@ def matches(app, look):
         return until(drawn, f"both {' and '.join(titles)}")
 
     # More letters put another work first, and the choice goes with it. The second time, Return follows the last letter.
-    for pause in (True, False):
+    def first_row(pause):
         app.picker()
         app.typed("quar")
         if pause:
@@ -394,10 +410,12 @@ def matches(app, look):
             app.chosen(cited[census])
         app.press_return()
         cites(app, cited[census], "With the first row shown")
+
+    for pause in (True, False):
+        run_round(first_row, pause)
+
     # A row the person moved to stays, while they finish the word and add a page, another work, or both. Then without a pause.
-    for start, rest, pause in (("quar", ", p. 23", True), ("quart", "z, p. 23", True), ("quart", "z, p. 23", False),
-                               ("quart", "z p. 23", False), ("mineral, quart", "z, p. 23", False),
-                               ("quart", "z, p. 23; okoro", False)):
+    def moved(start, rest, pause):
         app.picker()
         app.typed(start)
         _, second = both(atlas, census)
@@ -413,18 +431,26 @@ def matches(app, look):
             look(app.picture)
         app.press_return()
         cites(app, paged, f"After {start!r} and {rest!r}")
+
+    for start, rest, pause in (("quar", ", p. 23", True), ("quart", "z, p. 23", True), ("quart", "z, p. 23", False),
+                               ("quart", "z p. 23", False), ("mineral, quart", "z, p. 23", False),
+                               ("quart", "z, p. 23; okoro", False)):
+        run_round(moved, start, rest, pause)
+
     # The chosen row also stays, with another work typed after it, once its page is corrected or the results are sorted another way.
-    app.picker()
-    app.typed("quart, p. 23")
-    _, second = both(atlas, census)
-    app.press_down()
-    app.chosen(cited[second].replace(")", ", p. 23)"))
-    app.rub_out()
-    app.typed("5; okoro")
-    app.press_return()
-    paged = f"(Okoro, 2021; {cited[second][1:-1]}, p. 25)"
-    cites(app, paged, "With its page corrected")
-    for order in ("picker-sort-by-year", "picker-sort-by-relevance"):  # The second time puts back what was there.
+    def corrected():
+        app.picker()
+        app.typed("quart, p. 23")
+        _, second = both(atlas, census)
+        app.press_down()
+        app.chosen(cited[second].replace(")", ", p. 23)"))
+        app.rub_out()
+        app.typed("5; okoro")
+        app.press_return()
+        paged = f"(Okoro, 2021; {cited[second][1:-1]}, p. 25)"
+        cites(app, paged, "With its page corrected")
+
+    def sorted_by(order):
         app.picker()
         app.typed("mineral")
         _, second = both(atlas, census)
@@ -439,6 +465,11 @@ def matches(app, look):
         app.typed("; okoro")
         app.press_return()
         cites(app, f"(Okoro, 2021; {cited[second][1:]}", f"After {say(order)}")
+
+    run_round(corrected)
+    for order in ("picker-sort-by-year", "picker-sort-by-relevance"):  # The second time puts back what was there.
+        run_round(sorted_by, order)
+
     # Of two pasted keys Ibis has only one. Choosing a row for that one must not hide that the other is missing.
     app.picker()
     app.typed("@atlas @nobody2020")
@@ -449,18 +480,21 @@ def matches(app, look):
     app.press_return()
     assert not app.cited(1.5), "Return cited with a key missing"
     # Of two works that match equally well, Return right after typing cites the first or shows both, never the second.
-    app.picker()
-    app.typed("basalt")
-    first, _ = both(*basalt)
-    app.picker()
-    app.typed("basalt")
-    app.press_return()
-    text = app.cited(1.5)
-    if not text:
-        both(*basalt)
+    def equal():
+        app.picker()
+        app.typed("basalt")
+        first, _ = both(*basalt)
+        app.picker()
+        app.typed("basalt")
         app.press_return()
-        text = app.cited()
-    assert text == cited[first], "Return did not cite the first of two equal matches"
+        text = app.cited(1.5)
+        if not text:
+            both(*basalt)
+            app.press_return()
+            text = app.cited()
+        assert text == cited[first], "Return did not cite the first of two equal matches"
+
+    run_round(equal)
 
 
 def left_library(app, look, switch_to):

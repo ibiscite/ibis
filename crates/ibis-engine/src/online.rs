@@ -1,6 +1,7 @@
 //! Explicit, opt-in requests. Resolving a batch is local. Only its DOI or URL
 //! strings reach the transport, and a lookup stays in memory until separately added.
 mod download;
+pub(crate) mod find;
 pub(crate) mod gist;
 pub(crate) mod http;
 mod integrate;
@@ -40,7 +41,7 @@ use http::{Http, location};
 pub use integrate::{AddRequest, AddUndo, Added, AdditionPreview, Destination, UndoRequest, Undone};
 pub(crate) use integrate::{add, undo, zotero_item};
 pub(crate) use legal::identity as legal_identity;
-pub(crate) use lookup_input::{accepts_text, outgoing, sent, shows_first};
+pub(crate) use lookup_input::{accepts_text, outgoing, say_sent, say_sent_identifier, sent, shows_first};
 pub(crate) use lookup_input::{local_pdf_reference, pdf_draft, pdf_identifier};
 pub(crate) use lookup_wayback::archive;
 pub(crate) use place::may_leave;
@@ -124,10 +125,30 @@ pub struct LookupRequest {
 pub struct LookupResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub related: Option<LookupRelatedWorks>,
+    /// The work an identifier or a whole reference named. Absent beside `choices`:
+    /// none of those is the answer before a person chooses it.
+    #[serde(flatten)]
+    pub found: Option<LookedUp>,
+    /// The works a search by words found, the best fit first and no more than five.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<LookupChoice>,
+}
+
+/// The one work a lookup found.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct LookedUp {
     /// The id a citation of this lookup names, with `record` beside it.
     pub id: ItemRef,
     pub record: Value,
     pub citation: String,
+    /// A freely available PDF link reported by OpenAlex.
+    pub open_pdf: Option<String>,
+}
+
+/// One work a search by words offers.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct LookupChoice {
+    pub record: Value,
     /// A freely available PDF link reported by OpenAlex.
     pub open_pdf: Option<String>,
 }
@@ -336,7 +357,7 @@ fn limited() -> EngineError {
     EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::OnlineLimited)
 }
 
-fn not_found() -> EngineError {
+pub(crate) fn not_found() -> EngineError {
     EngineError::because(ErrorCode::NotFound, ErrorReason::OnlineNotFound)
 }
 
@@ -363,18 +384,62 @@ pub(crate) fn lookup(engine: &Engine, request: LookupRequest, cancel: &Cancellat
             Ok::<_, EngineError>((direction, digits))
         })
         .transpose()?;
-    let (record, open_pdf) = lookup_input::record(engine, &request, cancel)?;
-    let mut result = preview_lookup(engine, record, open_pdf, request.style, cancel)?;
-    if let Some((direction, digits)) = related {
-        result.related = Some(lookup_openalex::related(
-            &engine.online_http(cancel)?,
-            digits,
-            direction,
-        )?);
-        cancel.check()?;
-    }
-    let text = result.citation.clone();
+    let (record, open_pdf) = match lookup_input::look_up(engine, &request, cancel)? {
+        lookup_input::Found::Named(record, open_pdf) => (record, open_pdf),
+        lookup_input::Found::Offered(works) => {
+            let offer = |work: find::Work| LookupChoice {
+                record: work.record,
+                open_pdf: work.open_pdf,
+            };
+            let choices: Vec<_> = works.into_iter().map(offer).collect();
+            let language = crate::catalogue::language();
+            let text = crate::catalogue::say(language, "online-lookup-choices", &[("works", &offered(&choices))]);
+            let result = LookupResult {
+                related: None,
+                found: None,
+                choices,
+            };
+            return answer(result, text, false);
+        }
+    };
+    let found = preview_lookup(engine, record, open_pdf, request.style, cancel)?;
+    let related = related
+        .map(|(direction, digits)| lookup_openalex::related(&engine.online_http(cancel)?, digits, direction))
+        .transpose()?;
+    cancel.check()?;
+    let text = found.citation.clone();
+    let result = LookupResult {
+        related,
+        found: Some(found),
+        choices: Vec::new(),
+    };
     answer(result, text, false)
+}
+
+/// The works a search offers as a numbered list, each with the identifier that names it.
+pub fn offered(choices: &[LookupChoice]) -> String {
+    let mut lines = Vec::new();
+    for (at, choice) in choices.iter().enumerate() {
+        let title = choice.record["title"].as_str().unwrap_or_default();
+        let mut short: String = title.chars().take(120).collect();
+        if short.len() < title.len() {
+            short.push('…');
+        }
+        let authors = choice.record["author"].as_array().map_or(&[][..], Vec::as_slice);
+        let author = authors
+            .first()
+            .and_then(|author| author["family"].as_str().or(author["literal"].as_str()));
+        let year = choice.record["issued"]["date-parts"][0][0]
+            .as_u64()
+            .map(|year| year.to_string());
+        let about: Vec<&str> = author.into_iter().chain(year.as_deref()).collect();
+        let id = choice.record["DOI"]
+            .as_str()
+            .or(choice.record["id"].as_str())
+            .unwrap_or_default();
+        lines.push(format!("{}. {short} ({}) {id}", at + 1, about.join(", ")));
+    }
+    lines.join("\n")
 }
 
 pub(crate) fn preview_lookup(
@@ -383,7 +448,7 @@ pub(crate) fn preview_lookup(
     open_pdf: Option<String>,
     style: Option<String>,
     cancel: &Cancellation,
-) -> Result<LookupResult, EngineError> {
+) -> Result<LookedUp, EngineError> {
     let style = style.unwrap_or_else(|| "apa".into());
     let form = ibis_csl::reference_form(&style).unwrap_or(CitationForm::BibliographyOnly);
     let citation = engine.cite_records(
@@ -405,8 +470,7 @@ pub(crate) fn preview_lookup(
     let LibraryObject::Record(found) = &object.object else {
         return Err(input());
     };
-    Ok(LookupResult {
-        related: None,
+    Ok(LookedUp {
         id: found.id.clone(),
         record,
         citation: text,

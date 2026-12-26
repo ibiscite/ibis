@@ -321,9 +321,8 @@ impl<T: Serialize> DispatchResult<T> {
     }
 }
 
-// Native callers retain the engine's result types until their output boundary.
-/// One method's result, as `call` answers it.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+/// Public answers carry only the result. Only the requested method can read it.
+#[derive(Debug, Serialize, JsonSchema)]
 #[serde(untagged)]
 pub enum Reply {
     Libraries(health::Checked<LibrariesResult>),
@@ -365,8 +364,6 @@ pub enum Reply {
     Archive(crate::online::ArchiveResult),
     OpenAccess(crate::online::OpenAccessResult),
     Changes(crate::online::Suggestions),
-    /// Last: replies decode untagged, in order, and a `.bib` check reads
-    /// like a manuscript check.
     Bib(Box<crate::write::bibtools::BibResult>),
 }
 impl DispatchResult<health::Checked<CitationResult>> {
@@ -452,6 +449,7 @@ pub(crate) struct Shared {
     events: crate::events::Feed,
     sources: Mutex<sources::Registry>,
     search_content: Mutex<Option<search_content::Indexing>>,
+    agent_search_content: Mutex<Option<search_content::Indexing>>,
     zotero_children: Mutex<Weak<ibis_sources::zotero_source::ZoteroReading>>,
 }
 impl Shared {
@@ -465,6 +463,7 @@ impl Shared {
             events,
             sources: Mutex::new(sources::Registry::default()),
             search_content: Mutex::default(),
+            agent_search_content: Mutex::default(),
             zotero_children: Mutex::default(),
         }
     }
@@ -917,7 +916,7 @@ impl Engine {
             jumped,
             pasted,
             allowed: filtered,
-        } = query::read(self, &state, &state.index, &request.query, base_scope, cancel)?;
+        } = query::read(self, &state, &request.query, base_scope, cancel)?;
         let scope = SearchScope {
             items: filtered.as_ref().or(base_scope.items),
             ..base_scope
@@ -1030,7 +1029,7 @@ impl Engine {
                 items: hint_items.as_ref().or(scope.items),
                 ..scope
             };
-            let hints = query::hints(snapshot, &parsed, hint_scope, cancel)?;
+            let hints = query::hints(&state, &parsed, hint_scope, cancel)?;
             (!hints.is_empty()).then(|| {
                 hints
                     .into_iter()
@@ -1663,10 +1662,8 @@ fn search_filters<'a>(
     cancel: &Cancellation,
 ) -> Result<(Option<HashSet<&'a ItemRef>>, Vec<CollectionMatch>), EngineError> {
     let tag = request.tag.as_ref().map(|tag| tag.trim().to_lowercase());
-    let collection = request
-        .collection
-        .as_ref()
-        .map(|collection| collection.trim().to_lowercase());
+    // The resolver folds names and keys, but library IDs are case sensitive.
+    let collection = request.collection.as_deref();
     if tag.is_none() && collection.is_none() {
         return Ok((None, Vec::new()));
     }
@@ -1689,8 +1686,8 @@ fn search_filters<'a>(
             tagged.extend(&found.items);
         }
     }
-    let matched = collection.as_ref().map_or_else(Vec::new, |value| {
-        query::collections(snapshot, value, request.libraries.as_deref())
+    let matched = collection.map_or_else(Vec::new, |value| {
+        query::collections(state, value, request.libraries.as_deref())
     });
     let choices = if matched.len() > 1 {
         matched

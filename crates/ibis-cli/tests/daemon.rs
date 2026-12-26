@@ -1778,6 +1778,22 @@ fn a_dropped_pdf_is_reviewed_saved_citable_and_undone_in_one_picker_connection()
     let notice = requested["screen"]["notice"]["text"].as_str().unwrap();
     assert!(notice.contains("10.5555/synthetic.pdf") && !notice.contains("unmatched.pdf"));
 
+    // The question for one text stood when another took its place: the press answers the
+    // first, so it sends nothing and leaves lookups off.
+    let ask = |text: &str| json!({"intent":"lookup-text","text":text});
+    let enable = |state: &Value| {
+        let mut actions = state["screen"]["actions"].as_array().unwrap().iter();
+        let action = actions.find(|action| action["id"] == "enable-online-lookup").unwrap();
+        action["intent"].clone()
+    };
+    let older = enable(&engine.call("picker/act", ask("invented marsh lanterns")));
+    assert_eq!(older["sends"], "invented marsh lanterns");
+    let private = engine.call("picker/act", ask("a private diary"));
+    let kept = engine.call("picker/act", older);
+    assert_eq!(kept["screen"]["notice"], private["screen"]["notice"]);
+    let still = engine.call("picker/act", ask("invented marsh lanterns"));
+    assert_eq!(still["screen"]["notice"]["command"], "enable-online-lookup");
+
     let ris = "TY  - BOOK\r\nTI  - Invented Observatory\r\nAU  - Vale, Ada\r\nER  -";
     engine.call("picker/act", json!({"intent":"type","query":ris}));
     let asks = engine.call("picker/act", json!({"intent":"online","command":"lookup-online"}));
@@ -6884,6 +6900,54 @@ fn choosing_a_file_that_is_not_a_library_says_why() {
         );
     }
     engine.close();
+}
+
+#[test]
+fn pdf_scan_find_reports_missing_text_only_after_the_last_batch() {
+    if !ibis_engine::test_support::has_pdfium() {
+        return;
+    }
+    let home = Home::new();
+    let mut reader = PrivateEngine::start(&home);
+    reader.call("changes/subscribe", json!({}));
+    let mut run = |method, params| {
+        let job = reader.call(method, params)["job"].as_u64().unwrap();
+        loop {
+            let notice = read_response_frame(&mut reader.output).unwrap().unwrap();
+            let event = &notice["params"]["event"];
+            if event["job"] == job {
+                break event["reply"]["value"].clone();
+            }
+        }
+    };
+    for (name, first, expected) in [
+        ("scan.pdf", "", "Couldn’t search 3 PDF pages (1–3)"),
+        ("mixed.pdf", "Lantern", "Couldn’t search 2 PDF pages (2–3)"),
+    ] {
+        let file = home.0.path().join(name);
+        std::fs::write(&file, ibis_sources::pdf::invented::invented_pdf(&[first, "", ""], None)).unwrap();
+        let doc = run("preview/open", json!({"target":{"kind":"file","path":file}}))["doc"]
+            .as_u64()
+            .unwrap();
+        for query in ["harbour", "lantern"] {
+            let batch = run("preview/find", json!({"doc":doc,"query":query}));
+            assert!(batch["notice"].is_null());
+            let last = run(
+                "preview/find",
+                json!({"doc":doc,"query":query,"from":batch["searched_pages"]}),
+            );
+            assert_eq!(last["done"], true);
+            if first.is_empty() {
+                assert_eq!(last["notice"], format!("This PDF has no text to search. {expected}"));
+            } else if query == "harbour" {
+                assert_eq!(last["notice"], format!("No matches. {expected}"));
+            } else {
+                assert_eq!(batch["hits"].as_array().unwrap().len(), 1);
+                assert_eq!(last["notice"], expected);
+            }
+        }
+    }
+    reader.close();
 }
 
 #[cfg(unix)]

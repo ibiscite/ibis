@@ -52,6 +52,16 @@ impl Method {
     pub fn result_schema(self) -> Value {
         (self.row().result)()
     }
+    /// `call` returns the inner method's answer and uses its deadline.
+    pub fn requested(self, params: &Value) -> Self {
+        if self == Self::Call
+            && let Some(name) = params["method"].as_str()
+            && let Ok(method) = Self::parse(name)
+        {
+            return method;
+        }
+        self
+    }
     /// Whether it can be called, or belongs to a part that rests.
     pub fn offered(self) -> bool {
         self.row().rests.is_none_or(crate::resting::offered)
@@ -299,6 +309,12 @@ macro_rules! rows {
                     $(Self::$variant => Deadline::$public_deadline,)*
                 }
             }
+            /// Read exactly the result type declared by the requested method.
+            pub fn decode_reply(self, data: Value) -> Result<Reply, EngineError> {
+                match self {
+                    $(Self::$variant => rows!(@decode $variant, data),)*
+                }
+            }
             pub(crate) const fn row(self) -> Entry {
                 match self {
                     $(Self::$variant => Entry::of::<methods::$variant>(),)*
@@ -428,6 +444,12 @@ macro_rules! rows {
     };
     (@agent) => { None };
     (@agent $access:ident) => { Some(AgentAccess::$access) };
+    (@decode Call, $data:ident) => { Err(ErrorCode::Internal.into()) };
+    (@decode $variant:ident, $data:ident) => {
+        serde_json::from_value($data)
+            .map(methods::$variant::reply)
+            .map_err(|_| EngineError::new(ErrorCode::Internal))
+    };
 }
 
 rows! {

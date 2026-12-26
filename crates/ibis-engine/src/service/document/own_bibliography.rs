@@ -3,6 +3,7 @@
 //! matter, `#bibliography("refs.bib")` in Typst. Paths are relative to the manuscript.
 //! The app also needs the names of files it could not open.
 
+use ibis_core::contract::TextKind;
 use std::path::{Path, PathBuf};
 
 /// Manuscripts larger than this are not read for their bibliography.
@@ -21,9 +22,21 @@ pub(crate) struct Bibliography {
 }
 
 impl crate::Engine {
-    /// A partial bibliography would turn real citations into missing ones.
-    /// Keep the open library intact and name every failed file to the window.
+    /// Exporting or sharing still needs the whole bibliography.
     pub(crate) fn own_bibliography_engine(
+        &self,
+        document: &Path,
+        cancel: &crate::Cancellation,
+    ) -> Result<Bibliography, ibis_core::contract::EngineError> {
+        let mut opened = self.bibliography_for_check(document, cancel)?;
+        if !opened.failed.is_empty() {
+            opened.engine = None;
+        }
+        Ok(opened)
+    }
+
+    /// Keep the open library intact and name every failed file to the window.
+    pub(super) fn bibliography_for_check(
         &self,
         document: &Path,
         cancel: &crate::Cancellation,
@@ -47,7 +60,9 @@ impl crate::Engine {
             }
         }
         Ok(Bibliography {
-            engine: failed.is_empty().then_some(engine),
+            // Empty when none of them opened: the open library never stands in for them.
+            engine: Some(engine),
+            // An absent file could already have the proposed addition.
             first: first.filter(|_| failed.is_empty()),
             failed,
         })
@@ -55,18 +70,22 @@ impl crate::Engine {
 }
 
 fn read_names(document: &Path) -> Option<Vec<PathBuf>> {
-    let extension = document.extension()?.to_str()?.to_ascii_lowercase();
+    let kind = TextKind::of(document)?;
     if std::fs::metadata(document).ok()?.len() > MAX_TEXT {
         return None;
     }
     let text = std::fs::read_to_string(document).ok()?;
-    let names = match extension.as_str() {
-        "tex" | "ltx" => latex(&text),
-        "md" | "markdown" | "qmd" | "rmd" => front_matter(&text),
-        "typ" => typst(&text),
-        _ => Vec::new(),
+    Some(named(kind, &text, document.parent()?))
+}
+
+/// Resolve the names as written. Never probe a path supplied by an AI app.
+pub(super) fn named(kind: TextKind, text: &str, folder: &Path) -> Vec<PathBuf> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let names = match kind {
+        TextKind::Latex => latex(text),
+        TextKind::Markdown | TextKind::Quarto => front_matter(text),
+        TextKind::Typst => typst(text),
     };
-    let folder = document.parent()?;
     let mut files = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
     for path in names.into_iter().filter_map(|name| {
@@ -86,26 +105,25 @@ fn read_names(document: &Path) -> Option<Vec<PathBuf>> {
             files.push(path);
         }
     }
-    Some(files)
+    files
 }
 
 /// Names in `\addbibresource[…]{…}` and `\bibliography{a,b}`, outside comments.
 fn latex(text: &str) -> Vec<String> {
     let mut names = Vec::new();
     let active = ibis_core::syntax::manuscript::active_latex(text).unwrap_or_default();
-    for line in active.lines() {
-        for command in ["\\addbibresource", "\\bibliography"] {
-            for rest in line.split(command).skip(1) {
-                // `\bibliographystyle` is another command.
-                let rest = rest.trim_start();
-                let rest = if let Some(options) = rest.strip_prefix('[') {
-                    options.split_once(']').map_or("", |(_, rest)| rest)
-                } else {
-                    rest
-                };
-                if let Some(argument) = rest.strip_prefix('{').and_then(|rest| rest.split_once('}')) {
-                    names.extend(argument.0.split(',').map(str::to_owned));
-                }
+    for command in ["\\addbibresource", "\\bibliography"] {
+        // A name or a list of them can be written over several lines.
+        for rest in active.split(command).skip(1) {
+            // `\bibliographystyle` is another command.
+            let rest = rest.trim_start();
+            let rest = if let Some(options) = rest.strip_prefix('[') {
+                options.split_once(']').map_or("", |(_, rest)| rest.trim_start())
+            } else {
+                rest
+            };
+            if let Some(argument) = rest.strip_prefix('{').and_then(|rest| rest.split_once('}')) {
+                names.extend(argument.0.split(',').map(str::to_owned));
             }
         }
     }
@@ -241,6 +259,21 @@ mod tests {
             ),
             ["refs.bib", "a//b.bib"]
         );
+    }
+
+    #[test]
+    fn a_byte_order_mark_or_a_line_break_hides_no_bibliography() {
+        let folder = tempfile::tempdir().unwrap();
+        for (kind, text) in [
+            ("md", "\u{feff}---\nbibliography: refs.bib\n---\n"),
+            ("tex", "\u{feff}\\bibliography{refs}"),
+            ("tex", "\\bibliography{%\n  refs\n}"),
+            ("tex", "\\addbibresource[location=local]\n  {refs.bib}"),
+        ] {
+            let draft = folder.path().join(format!("draft.{kind}"));
+            std::fs::write(&draft, text).unwrap();
+            assert_eq!(own_bibliography(&draft), [folder.path().join("refs.bib")], "{text}");
+        }
     }
 
     #[test]

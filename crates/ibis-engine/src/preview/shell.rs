@@ -47,6 +47,7 @@ enum ReplyTo {
     Highlights,
     Find {
         query: String,
+        from: u32,
         end: u32,
     },
     GoTo(String),
@@ -54,21 +55,23 @@ enum ReplyTo {
     Act(Act),
     Link(Act),
     Change,
-    Cite,
-    ShareRegion,
+    Cite(Option<u64>),
+    ShareRegion(u64),
     Print,
-    ReadPage,
+    ReadPage(u32),
 }
 
 struct Pending {
     job: PreviewJob,
     doc: u64,
     reply: ReplyTo,
+    selection: Option<(u64, Fingerprint)>,
 }
 
 #[derive(Default)]
 struct View {
     opening: u64,
+    find: Option<(String, crate::service::reading::SearchCoverage)>,
     dialog: Option<Box<link::Dialog>>,
     link_turn: u64,
     links: LibrarySession,
@@ -225,12 +228,12 @@ fn words() -> Vec<PreviewCatalogueWord> {
         "preview-next-match",
         "preview-previous-page",
         "preview-next-page",
-        "preview-find-count",
         "preview-find-incomplete",
         "preview-match-count",
         "preview-no-matches",
         "preview-no-text",
         "preview-page-text",
+        "preview-reading",
         "preview-fit-width",
         "preview-actual-size",
         "preview-zoom-in",
@@ -401,6 +404,7 @@ impl Shell {
                     y: place.y.unwrap_or_default().max(0),
                 });
                 view.remember(place.page, None, &mut cx);
+                self.cancel_reading(doc, Some(place.page));
                 return Ok(Reply::Empty {});
             }
             ShellMethod::PreviewFind => {
@@ -411,6 +415,7 @@ impl Shell {
                         value: PreviewHits {
                             hits: vec![],
                             searched_pages: from.min(count),
+                            notice: None,
                             done: true,
                         },
                     });
@@ -425,8 +430,9 @@ impl Shell {
                         start: from + 1,
                         end,
                         text: true,
+                        recognize_inside: false,
                     },
-                    ReplyTo::Find { query, end },
+                    ReplyTo::Find { query, from, end },
                 )
             }
             ShellMethod::PreviewGoTo => {
@@ -443,6 +449,15 @@ impl Shell {
                 (PreviewWork::Shown, ReplyTo::GoTo(printed.to_owned()))
             }
             ShellMethod::PreviewSelect => {
+                view.selection = None;
+                // A slow scan from an earlier drag must not replace this selection.
+                if let Some((&id, _)) = self
+                    .pending
+                    .iter()
+                    .find(|(_, pending)| pending.doc == doc && matches!(pending.reply, ReplyTo::Select(_)))
+                {
+                    self.cancel(id);
+                }
                 let mut select: Select = decode(params)?;
                 if (select.to.page, select.to.y, select.to.x) < (select.from.page, select.from.y, select.from.x) {
                     std::mem::swap(&mut select.from, &mut select.to);
@@ -456,6 +471,7 @@ impl Shell {
                         start,
                         end,
                         text: !matches!(select.mode, Mode::Region),
+                        recognize_inside: !matches!(select.mode, Mode::Region) && end - start > 1,
                     },
                     ReplyTo::Select(select),
                 )
@@ -480,6 +496,9 @@ impl Shell {
                         .as_ref()
                         .and_then(|_| view.after_link.take())
                         .ok_or(ErrorCode::NotFound)?;
+                }
+                if let Some(id) = act.selection {
+                    view.require_selection(id)?;
                 }
                 let citing = act.action.cites();
                 if act.page.is_some_and(|page| !(1..=count).contains(&page)) {
@@ -535,7 +554,8 @@ impl Shell {
                         .page
                         .filter(|n| (1..=count).contains(n))
                         .ok_or(ErrorCode::BadInput)?;
-                    return self.start(doc, PreviewWork::ReadPage(page), ReplyTo::ReadPage);
+                    self.cancel_reading(doc, None);
+                    return self.start(doc, PreviewWork::ReadPage(page), ReplyTo::ReadPage(page));
                 } else if matches!(act.action, Action::Share)
                     && let Some(selection) = act
                         .selection
@@ -543,18 +563,20 @@ impl Shell {
                     && let Some(region) = selection.region
                     && let Some(page) = view.pages.get(&selection.first)
                 {
+                    view.authorize(cx.engine)?;
                     (
                         PreviewWork::Tile {
                             tile: region_tile(page, region),
                             prefetch: false,
                         },
-                        ReplyTo::ShareRegion,
+                        ReplyTo::ShareRegion(selection.id),
                     )
                 } else if citing && view.labels.is_none() {
                     (PreviewWork::Labels(count), ReplyTo::Act(act))
                 } else {
+                    let selection = act.selection;
                     let turn = view.action(act, &mut cx)?;
-                    return self.dispatch(doc, turn, ReplyTo::Cite, None);
+                    return self.dispatch(doc, turn, ReplyTo::Cite(selection), None);
                 }
             }
             _ => return Err(ErrorCode::Usage.into()),
@@ -700,16 +722,31 @@ impl Shell {
         continuation: Option<u64>,
     ) -> Result<Reply, EngineError> {
         let started = self.start(doc, work, reply)?;
-        if let (Some(id), Reply::Started { job }) = (continuation, &started) {
+        if let (Some(id), Reply::Started { job, .. }) = (continuation, &started) {
             let pending = self.pending.remove(job).ok_or_else(unavailable)?;
             self.pending.insert(id, pending);
-            return Ok(Reply::Started { job: id });
+            return Ok(Reply::Started {
+                job: id,
+                wait_seconds: None,
+            });
         }
         Ok(started)
     }
 
     fn start(&mut self, doc: u64, work: PreviewWork, reply: ReplyTo) -> Result<Reply, EngineError> {
-        let (view, _) = self.views.get(&doc).ok_or(ErrorCode::NotFound)?;
+        let (view, state) = self.views.get(&doc).ok_or(ErrorCode::NotFound)?;
+        let selected = match &reply {
+            ReplyTo::ShareRegion(id) => Some(*id),
+            ReplyTo::Act(act) | ReplyTo::Link(act) => act.selection,
+            ReplyTo::Cite(id) => *id,
+            _ => None,
+        };
+        let selection = if let Some(id) = selected {
+            state.require_selection(id)?;
+            Some((id, state.info.as_ref().ok_or(ErrorCode::NotFound)?.revision.clone()))
+        } else {
+            None
+        };
         let ready = self.ready.clone();
         let wake = self.wake.clone().ok_or(ErrorCode::BadInput)?;
         let session = self.session.as_mut().ok_or_else(unavailable)?;
@@ -718,6 +755,7 @@ impl Shell {
             .pending
             .values()
             .find(|p| p.doc == doc && matches!(p.reply, ReplyTo::Link(_)) && session.pending(p.job));
+        let wait_seconds = jobs::wait_seconds(&work);
         let (id, job) = if matches!(reply, ReplyTo::Link(_))
             && let Some(p) = running
         {
@@ -737,8 +775,24 @@ impl Shell {
                 .map_err(|_| unavailable())?;
             (job.id, job)
         };
-        self.pending.insert(id, Pending { job, doc, reply });
-        Ok(Reply::Started { job: id })
+        self.pending.insert(
+            id,
+            Pending {
+                job,
+                doc,
+                reply,
+                selection,
+            },
+        );
+        Ok(Reply::Started { job: id, wait_seconds })
+    }
+
+    fn cancel_reading(&mut self, doc: u64, keep_page: Option<u32>) {
+        if let Some((&id, _)) = self.pending.iter().find(|(_, pending)| {
+            pending.doc == doc && matches!(pending.reply, ReplyTo::ReadPage(page) if Some(page) != keep_page)
+        }) {
+            self.cancel(id);
+        }
     }
 
     fn cancel(&mut self, id: u64) {
@@ -830,8 +884,17 @@ impl Shell {
             }
         }
         let (_, view) = self.views.get_mut(&pending.doc).ok_or(ErrorCode::NotFound)?;
+        if let Some((selection, revision)) = pending.selection {
+            view.require_selection(selection)?;
+            if view.authorize(cx.engine)?.revision != revision {
+                return Err(crate::service::reading::pdf_changed());
+            }
+        }
         if let Err(error) = result {
-            let word = failure(error);
+            let word = match (&pending.reply, error) {
+                (ReplyTo::ReadPage(_), PreviewError::Renderer(RenderError::Timeout)) => "preview-reading-slow",
+                (_, error) => failure(error),
+            };
             return match pending.reply {
                 ReplyTo::Open { title, .. } => {
                     self.close(pending.doc);
@@ -985,7 +1048,9 @@ impl Shell {
                 view.leases.insert(id, tile);
                 Ok(result)
             }
-            (ReplyTo::ShareRegion, PreviewResult::Tile(tile)) => view.export("bmp", |file| write_bitmap(file, &tile)),
+            (ReplyTo::ShareRegion(_), PreviewResult::Tile(tile)) => {
+                view.export("bmp", |file| write_bitmap(file, &tile))
+            }
             (ReplyTo::Outline, PreviewResult::Contents { entries, inferred }) => Ok(Reply::Outline {
                 value: PreviewOutline { entries, inferred },
             }),
@@ -1005,45 +1070,17 @@ impl Shell {
                     value: PreviewHighlights { highlights },
                 })
             }
-            (ReplyTo::Find { query, end }, PreviewResult::Inspected(pages)) => {
+            (ReplyTo::Find { query, from, end }, PreviewResult::Inspected(pages)) => {
                 let count = view.info.as_ref().ok_or(ErrorCode::NotFound)?.pages;
-                let mut hits = Vec::new();
-                for (info, text) in pages {
-                    if let Some(text) = text.as_ref() {
-                        find_page(&query, info.page, text, &mut hits);
-                    }
-                    view.keep(info);
-                }
                 Ok(Reply::Hits {
-                    value: PreviewHits {
-                        hits,
-                        searched_pages: end,
-                        done: end == count,
-                    },
+                    value: view.find_batch(query, from, end, count, pages),
                 })
             }
             (ReplyTo::Select(select), PreviewResult::Inspected(pages)) => {
-                let mut selection = select_pages(id, &select, &pages);
-                for (page, _) in pages {
-                    view.keep(page);
-                }
-                if matches!(select.mode, Mode::Word | Mode::Line) && selection.rects.is_empty() {
-                    view.selection = None;
-                    return Ok(Reply::Empty {});
-                }
-                selection.pages = view.range(selection.first, selection.last).unwrap_or_default();
-                let result = Reply::Selection {
-                    value: PreviewSelection {
-                        id,
-                        text: selection.text.clone(),
-                        rects_by_page: selection.rects.clone(),
-                        pages: selection.pages.clone(),
-                    },
-                };
-                view.selection = Some(selection);
-                Ok(result)
+                view.authorize(cx.engine)?;
+                Ok(view.selected(id, &select, pages))
             }
-            (ReplyTo::ReadPage, PreviewResult::Reading(page, words, scan)) => {
+            (ReplyTo::ReadPage(_), PreviewResult::Reading(page, words, scan)) => {
                 view.authorize(cx.engine)?;
                 let scanned = words.is_none();
                 let text = words.as_ref().map(|w| w.text.clone()).unwrap_or(scan);
@@ -1059,11 +1096,11 @@ impl Shell {
                 view.print = Some((id, file));
                 Ok(effect(Effect::Print { path, lease: id }))
             }
-            (ReplyTo::Cite, PreviewResult::Cited(reply, made)) => {
+            (ReplyTo::Cite(_), PreviewResult::Cited(reply, made)) => {
                 view.cited(made, cx);
                 Ok(view.relabel(*reply))
             }
-            (ReplyTo::Cite, PreviewResult::NoLink) => Err(view.unlink()),
+            (ReplyTo::Cite(_), PreviewResult::NoLink) => Err(view.unlink()),
             (ReplyTo::Change, result) => view.finish_link(pending.doc, cx, result),
             (ReplyTo::Link(act), result) => {
                 let reply = view.finish_link(pending.doc, cx, result)?;
@@ -1089,8 +1126,9 @@ impl Shell {
                         let pages = view.info.as_ref().ok_or(ErrorCode::NotFound)?.pages;
                         return self.resume(pending.doc, PreviewWork::Labels(pages), ReplyTo::Act(act), Some(id));
                     }
+                    let selection = act.selection;
                     let turn = view.action(act, cx)?;
-                    return self.dispatch(pending.doc, turn, ReplyTo::Cite, Some(id));
+                    return self.dispatch(pending.doc, turn, ReplyTo::Cite(selection), Some(id));
                 }
                 Ok(reply)
             }
@@ -1104,8 +1142,9 @@ impl Shell {
             (ReplyTo::Act(act), PreviewResult::Labels(labels)) => {
                 view.labels = Some(labels);
                 view.renumbered = true;
+                let selection = act.selection;
                 let turn = view.action(act, cx)?;
-                self.dispatch(pending.doc, turn, ReplyTo::Cite, Some(id))
+                self.dispatch(pending.doc, turn, ReplyTo::Cite(selection), Some(id))
             }
             _ => Err(ErrorCode::Internal.into()),
         }
@@ -1145,6 +1184,13 @@ impl PreviewSource {
 }
 
 impl View {
+    fn require_selection(&self, id: u64) -> Result<&Selection, EngineError> {
+        self.selection
+            .as_ref()
+            .filter(|s| s.id == id)
+            .ok_or_else(|| ErrorCode::NotFound.into())
+    }
+
     /// The open PDF, still the file that was opened and still its reference's.
     fn authorize(&self, engine: &Engine) -> Result<Arc<PreviewDocument>, EngineError> {
         let doc = self.info.as_ref().ok_or(ErrorCode::NotFound)?;
@@ -1243,6 +1289,94 @@ impl View {
             choices: choices.collect(),
         };
         PreviewGoTo::Choose { value }
+    }
+
+    fn selected(&mut self, id: u64, select: &Select, pages: Vec<(PageInfo, Option<PageText>)>) -> Reply {
+        self.selection = None;
+        let result = select_pages(id, select, &pages);
+        for (page, _) in pages {
+            self.keep(page);
+        }
+        let mut selection = match result {
+            Ok(selection) => selection,
+            Err(gap) => {
+                let (page, key) = match gap {
+                    Gap::Failed(page) => (page, "preview-selection-gap"),
+                    Gap::NoText(page) => (page, "preview-selection-no-text"),
+                };
+                let label = self.label(page).unwrap_or_else(|| page.to_string());
+                return Reply::Failure {
+                    title: String::new(),
+                    message: word(key, &[("page", &label)]),
+                    no_pdf: false,
+                    recovery: None,
+                    retry: false,
+                };
+            }
+        };
+        if selection.rects.is_empty() && selection.text.is_empty() {
+            return Reply::Empty {};
+        }
+        selection.pages = self.range(selection.first, selection.last).unwrap_or_default();
+        let value = PreviewSelection {
+            id,
+            text: selection.text.clone(),
+            rects_by_page: selection.rects.clone(),
+            pages: selection.pages.clone(),
+        };
+        self.selection = Some(selection);
+        Reply::Selection { value }
+    }
+
+    fn find_batch(
+        &mut self,
+        query: String,
+        from: u32,
+        end: u32,
+        count: u32,
+        pages: Vec<(PageInfo, Option<PageText>)>,
+    ) -> PreviewHits {
+        let mut hits = Vec::new();
+        let mut coverage = self
+            .find
+            .take()
+            .filter(|(last, coverage)| last == &query && coverage.pages == from)
+            .map(|(_, coverage)| coverage)
+            .unwrap_or_default();
+        // Inspect returns pages in order, omitting failed metadata. Count each
+        // omission in its own slot so later page numbers stay right.
+        let mut pages = pages.into_iter().peekable();
+        for n in from + 1..=end {
+            let Some((info, text)) = pages.next_if(|(info, _)| info.page == n) else {
+                coverage.searchable(None, n, count, None);
+                continue;
+            };
+            if coverage.searchable(
+                text.as_ref().map(|words| words.text.as_str()),
+                n,
+                count,
+                info.label.as_deref(),
+            ) && let Some(text) = text.as_ref()
+            {
+                find_page(&query, info.page, text, &mut hits);
+            }
+            self.keep(info);
+        }
+        coverage.matched |= !hits.is_empty();
+        let notice = if coverage.pages != end {
+            Some(word("preview-find-incomplete", &[]))
+        } else if end == count {
+            coverage.notice()
+        } else {
+            self.find = Some((query, coverage));
+            None
+        };
+        PreviewHits {
+            hits,
+            notice,
+            searched_pages: end,
+            done: end == count,
+        }
     }
 
     /// Keeps a page that was read. A label it shares changes how those pages show.
@@ -1455,15 +1589,10 @@ impl View {
         let page = act.page.or_else(|| self.place.map(|p| p.page)).unwrap_or(1);
         let info = self.info.as_ref().ok_or(ErrorCode::NotFound)?;
         let engine = self.explicit.as_ref().unwrap_or(cx.engine);
-        let selection = act
-            .selection
-            .map(|id| {
-                self.selection
-                    .as_ref()
-                    .filter(|s| s.id == id)
-                    .ok_or(ErrorCode::NotFound)
-            })
-            .transpose()?;
+        let selection = act.selection.map(|id| self.require_selection(id)).transpose()?;
+        if selection.is_some() && matches!(act.action, Action::Copy | Action::Share) {
+            self.authorize(cx.engine)?;
+        }
         match act.action {
             Action::RestoreLink | Action::LinkReference | Action::Resume | Action::Print | Action::ReadPage => {
                 return Err(ErrorCode::BadInput.into());
@@ -1857,12 +1986,20 @@ fn unit(text: &str, mode: Mode, index: usize) -> (usize, usize) {
     }
 }
 
-fn select_pages(id: u64, select: &Select, pages: &[(PageInfo, Option<PageText>)]) -> Selection {
+#[derive(Debug)]
+enum Gap {
+    Failed(u32),
+    NoText(u32),
+}
+
+fn select_pages(id: u64, select: &Select, pages: &[(PageInfo, Option<PageText>)]) -> Result<Selection, Gap> {
     let mut text = Vec::new();
     let mut rects = Vec::new();
     let mut region = None;
-    for (page, words) in pages {
-        let n = page.page;
+    // Inspect has finished. A missing entry means the page itself failed.
+    let mut pages = pages.iter();
+    for n in select.from.page..=select.to.page {
+        let (page, words) = pages.next().filter(|(page, _)| page.page == n).ok_or(Gap::Failed(n))?;
         let start = (n == select.from.page).then_some(select.from);
         let end = (n == select.to.page).then_some(select.to);
         let selected = match select.mode {
@@ -1873,9 +2010,8 @@ fn select_pages(id: u64, select: &Select, pages: &[(PageInfo, Option<PageText>)]
                 bottom: end.map_or(page.height, |p| p.y).clamp(0, page.height),
             }],
             Mode::Text | Mode::Word | Mode::Line => {
-                let Some(words) = words else {
-                    continue;
-                };
+                let words = words.as_ref().ok_or(Gap::Failed(n))?;
+                let inside = start.is_none() && end.is_none();
                 let clicked = !matches!(select.mode, Mode::Text);
                 let near = |point: Point| {
                     words
@@ -1900,14 +2036,16 @@ fn select_pages(id: u64, select: &Select, pages: &[(PageInfo, Option<PageText>)]
                     Some(point) => near(point).or((!clicked).then_some(edge)),
                     None => Some(edge),
                 };
-                let (Some(first), Some(last)) = (index(start, 0), index(end, words.chars.len().saturating_sub(1)))
-                else {
+                let (Some(first), Some(last)) = (
+                    index(start, 0),
+                    index(end, words.text.chars().count().saturating_sub(1)),
+                ) else {
                     continue;
                 };
                 let (mut lo, mut hi) = (first.min(last), first.max(last));
                 // Over a page break, the number printed on the page is no part
                 // of what it says.
-                let (above, below) = printed_number(&words.text, page.label.as_deref());
+                let (above, below) = crate::service::reading::printed_number(&words.text, page.label.as_deref());
                 if start.is_none() {
                     lo = lo.max(above);
                 }
@@ -1915,13 +2053,26 @@ fn select_pages(id: u64, select: &Select, pages: &[(PageInfo, Option<PageText>)]
                     hi = hi.min(below.saturating_sub(1));
                 }
                 if (start.is_none() || end.is_none()) && (lo > hi || below == 0) {
+                    if inside {
+                        return Err(Gap::NoText(n));
+                    }
                     continue;
                 }
                 let (lo, hi) = (
                     unit(&words.text, select.mode, lo).0,
                     unit(&words.text, select.mode, hi).1,
                 );
-                text.push(PageWords::selection(&words.text, lo..hi));
+                let part = PageWords::selection(&words.text, lo..hi);
+                if inside
+                    && (!crate::service::reading::page_body(&words.text, page.label.as_deref())
+                        || !ibis_sources::reading::has_searchable_text(&part))
+                {
+                    return Err(Gap::NoText(n));
+                }
+                if part.is_empty() {
+                    continue;
+                }
+                text.push((n, part));
                 text_rects(words, lo, hi)
             }
         };
@@ -1938,52 +2089,16 @@ fn select_pages(id: u64, select: &Select, pages: &[(PageInfo, Option<PageText>)]
             });
         }
     }
-    // A page that gave no words isn't cited.
-    let (first, last) = match &rects[..] {
-        [first, .., last] => (first.page, last.page),
-        [only] => (only.page, only.page),
-        [] => (select.from.page, select.to.page),
-    };
-    Selection {
+    // Recognized words need no boxes. Regions use the drag itself.
+    Ok(Selection {
         id,
-        text: text.join("\n"),
-        first,
-        last,
+        first: text.first().map_or(select.from.page, |part| part.0),
+        last: text.last().map_or(select.to.page, |part| part.0),
+        text: text.into_iter().map(|(_, part)| part).collect::<Vec<_>>().join("\n"),
         pages: String::new(),
         rects,
         region,
-    }
-}
-
-/// Where a page's words begin and end without its printed number, `label`, alone
-/// on the first or the last line. A dash on both sides is decoration; one sign
-/// before a number, or brackets as around an equation's, may be the text's own.
-fn printed_number(text: &str, label: Option<&str>) -> (usize, usize) {
-    let count = text.chars().count();
-    let Some(label) = label else {
-        return (0, count);
-    };
-    let dash = ['-', '–', '—'];
-    let alone = |line: &str| {
-        let line = line.trim();
-        let inside = line.strip_prefix(dash).and_then(|line| line.strip_suffix(dash));
-        !label.is_empty() && inside.unwrap_or(line).trim() == label
-    };
-    let trimmed = text.trim_start();
-    let first = trimmed.split(['\r', '\n']).next().unwrap_or_default();
-    let above = if alone(first) {
-        count - trimmed[first.len()..].trim_start().chars().count()
-    } else {
-        0
-    };
-    let trimmed = text.trim_end();
-    let last = trimmed.rsplit(['\r', '\n']).next().unwrap_or_default();
-    let below = if alone(last) {
-        trimmed[..trimmed.len() - last.len()].trim_end().chars().count()
-    } else {
-        count
-    };
-    (above, below)
+    })
 }
 
 /// Device pixels for the selected rectangle, at two pixels per point with an
@@ -2121,6 +2236,39 @@ mod tests {
     }
 
     #[test]
+    fn failed_page_metadata_counts_in_every_find_batch() {
+        for failed in [1, 2] {
+            let mut view = View::default();
+            for page in 1..=2 {
+                let info = PageInfo {
+                    page,
+                    width: 600,
+                    height: 800,
+                    rotation: 0,
+                    label: None,
+                };
+                let text = PageText {
+                    text: "A searchable page about the tide.".into(),
+                    chars: vec![],
+                    runs: vec![],
+                };
+                let pages = if page == failed {
+                    vec![]
+                } else {
+                    vec![(info, Some(text))]
+                };
+                let hits = view.find_batch("lantern".into(), page - 1, page, 2, pages);
+                assert_eq!(hits.done, page == 2);
+                assert_eq!(
+                    hits.notice,
+                    hits.done
+                        .then(|| format!("No matches. Couldn’t search PDF page {failed}"))
+                );
+            }
+        }
+    }
+
+    #[test]
     fn find_marks_both_halves_of_a_broken_word() {
         let first = PreviewRect {
             left: 1,
@@ -2207,6 +2355,98 @@ mod tests {
         page
     }
 
+    fn sheet(page: u32, content: &str) -> (PageInfo, Option<PageText>) {
+        (
+            PageInfo {
+                page,
+                width: 600_000,
+                height: 800_000,
+                rotation: 0,
+                label: Some((page + 10).to_string()),
+            },
+            Some(printed(content)),
+        )
+    }
+
+    #[test]
+    fn a_selection_never_leaves_the_window_across_a_gap() {
+        let drag = Select {
+            doc: 1,
+            from: Point { page: 1, x: 0, y: 0 },
+            to: Point { page: 3, x: 4000, y: 0 },
+            mode: Mode::Text,
+        };
+        let mut view = View::default();
+        let pages = || vec![sheet(1, "The tide"), sheet(2, "will turn"), sheet(3, "at dawn.")];
+        for missing in [None, Some(""), Some("   "), Some("12")] {
+            let Reply::Selection { value } = view.selected(1, &drag, pages()) else {
+                panic!()
+            };
+            assert_eq!(value.text, "The tide\nwill turn\nat dawn.");
+            assert_eq!(value.pages, "11–13");
+            let mut gap = pages();
+            gap[1].1 = missing.map(printed);
+            let Reply::Failure { message, .. } = view.selected(2, &drag, gap) else {
+                panic!()
+            };
+            let why = if missing.is_none() {
+                "Ibis can’t read text on page 12."
+            } else {
+                "Page 12 has no text to read."
+            };
+            assert_eq!(message, format!("{why} Select text on one side of that page."));
+            assert!(view.selection.is_none());
+        }
+        let mut gap = pages();
+        gap.remove(1);
+        assert!(matches!(view.selected(3, &drag, gap), Reply::Failure { .. }));
+        for (middle, usable) in [
+            ("12", false),
+            ("– 12 –", false),
+            ("12 34", true),
+            ("in 1204", true),
+            ("−12", true),
+            ("(12)", true),
+        ] {
+            let mut book = pages();
+            book[1] = sheet(2, middle);
+            book[1].0.label = None;
+            assert_eq!(
+                matches!(view.selected(4, &drag, book), Reply::Selection { .. }),
+                usable,
+                "{middle}"
+            );
+        }
+        // Recognition gives words without boxes for a whole page.
+        let mut recognized = pages();
+        for character in &mut recognized[1].1.as_mut().unwrap().chars {
+            character.rect = None;
+        }
+        let Reply::Selection { value } = view.selected(4, &drag, recognized) else {
+            panic!()
+        };
+        assert_eq!(value.text, "The tide\nwill turn\nat dawn.");
+        assert_eq!(value.pages, "11–13");
+    }
+
+    #[test]
+    fn find_keeps_the_hits_and_names_both_a_scan_and_a_failed_page() {
+        for query in ["tide", "moon"] {
+            let mut view = View::default();
+            let first = view.find_batch(query.into(), 0, 2, 4, vec![sheet(1, "Tide"), sheet(2, "")]);
+            assert!(first.notice.is_none());
+            let last = view.find_batch(query.into(), 2, 4, 4, vec![sheet(4, "Low tide")]);
+            let notice = "Couldn’t search 2 PDF pages (2–3)";
+            if query == "tide" {
+                assert_eq!((first.hits.len(), last.hits.len()), (1, 1));
+                assert_eq!(last.notice.as_deref(), Some(notice));
+            } else {
+                assert!(first.hits.is_empty() && last.hits.is_empty());
+                assert_eq!(last.notice.unwrap(), format!("No matches. {notice}"));
+            }
+        }
+    }
+
     #[test]
     fn wrapped_find_marks_both_lines() {
         let (a, b) = WORDS.trim().split_once("\n\n").unwrap();
@@ -2257,7 +2497,7 @@ mod tests {
             mode: Mode::Text,
         };
         let text = printed("well\u{2}\nknown repre\u{2}sentative\n\nﬁ\u{fffe}sh!");
-        let selected = select_pages(1, &select, &[(page, Some(text.clone()))]);
+        let selected = select_pages(1, &select, &[(page, Some(text.clone()))]).unwrap();
         assert_eq!(selected.text, "well-known representative\n\nfish!");
         assert!(quote_hit(1, &text, &selected.text).is_some());
     }
@@ -2359,6 +2599,23 @@ mod tests {
             panic!()
         };
         assert!(text.contains("xiv"), "{text}");
+
+        // The previous selection and the refused drag must both be unusable.
+        let drag = Select {
+            doc: 1,
+            from: Point { page: 1, x: 0, y: 0 },
+            to: Point { page: 3, x: 4000, y: 0 },
+            mode: Mode::Text,
+        };
+        let gap = vec![sheet(1, "North"), sheet(2, ""), sheet(3, "wind")];
+        assert!(matches!(view.selected(5, &drag, gap), Reply::Failure { .. }));
+        for action in [Action::Copy, Action::CopyWithCitation, Action::Cite, Action::Share] {
+            for id in [4, 5] {
+                let mut request = Act::new(1, action);
+                request.selection = Some(id);
+                assert!(matches!(view.act(request, &mut cx), Err(error) if error.code == ErrorCode::NotFound));
+            }
+        }
     }
 
     #[test]
@@ -2621,7 +2878,7 @@ mod tests {
             mode: Mode::Text,
         };
         let hit = quote_hit(9, &text, "αβ").unwrap();
-        let selected = select_pages(1, &select, &[(page, Some(text))]);
+        let selected = select_pages(1, &select, &[(page, Some(text))]).unwrap();
         assert_eq!(selected.text, "αβ");
         assert_eq!(selected.rects[0].rects, [a, b]);
         assert_eq!(hit.rects, [a, b]);
@@ -2667,8 +2924,9 @@ mod tests {
             to: point(2, 14),
             mode: Mode::Text,
         };
-        let selection =
-            |first: &str, second: &str| select_pages(1, &select, &[page(1, "387", first), page(2, "388", second)]);
+        let selection = |first: &str, second: &str| {
+            select_pages(1, &select, &[page(1, "387", first), page(2, "388", second)]).unwrap()
+        };
         let read = |first: &str, second: &str| selection(first, second).text;
         assert_eq!(
             read("The tide\r\n– 387 –\r\n", "388\r\nturned late."),
@@ -2742,7 +3000,7 @@ mod tests {
                 to: Point { page: 1, x: x2, y: y2 },
                 mode,
             };
-            select_pages(1, &select, &pages)
+            select_pages(1, &select, &pages).unwrap()
         };
         let click = |mode, at| select(mode, at, at).text;
         assert_eq!(click(Mode::Word, (55_000, 6_000)), "isn't");

@@ -2,7 +2,7 @@
 //! comparison text names both a byte in the reading and a PDF character.
 use super::{UnicodeNormalization, is_cjk_char};
 use crate::model::is_hidden;
-use std::{collections::HashSet, ops::Range};
+use std::{collections::HashSet, convert::Infallible, ops::Range};
 
 #[derive(Default)]
 pub struct PageWords {
@@ -81,6 +81,12 @@ impl PageWords {
     }
 
     pub fn new(raw: &str) -> Self {
+        let Ok(page) = Self::try_new(raw, || Ok::<(), Infallible>(()));
+        page
+    }
+
+    /// Stop during long whole-book passes, before publishing a partial index.
+    pub fn try_new<E>(raw: &str, check: impl Fn() -> Result<(), E>) -> Result<Self, E> {
         let mut page = Self::default();
         page.origins.reserve(raw.len() + 1);
         let mut lines = 0;
@@ -88,15 +94,20 @@ impl PageWords {
         let mut soft = None;
         let mut prev = ' ';
         let mut spellings = None;
-        let longest = raw
-            .split(['\n', '\r', '\u{2}', '\u{fffe}'])
-            .map(|line| line.trim().chars().count())
-            .max()
-            .unwrap_or_default();
+        let mut longest = 0;
+        for (n, line) in raw.split(['\n', '\r', '\u{2}', '\u{fffe}']).enumerate() {
+            if n.is_multiple_of(256) {
+                check()?;
+            }
+            longest = longest.max(line.trim().chars().count());
+        }
         let mut line_start = 0;
         let mut short = false;
         let mut chars = raw.char_indices().enumerate().peekable();
         while let Some((i, (byte, c))) = chars.next() {
+            if i.is_multiple_of(4096) {
+                check()?;
+            }
             if c == '\r' && chars.peek().is_some_and(|&(_, (_, c))| c == '\n') {
                 continue;
             }
@@ -133,13 +144,28 @@ impl PageWords {
                     page.push('-', index);
                     page.text.truncate(at);
                 } else {
-                    let words = spellings.get_or_insert_with(|| {
-                        raw.replace(['‐', '‑'], "-")
-                            .split(|c: char| !c.is_alphabetic() && c != '-')
-                            .filter(|w| !w.is_empty())
-                            .map(str::to_lowercase)
-                            .collect()
-                    });
+                    let words = if let Some(words) = &spellings {
+                        words
+                    } else {
+                        let mut words = HashSet::new();
+                        for (n, word) in raw
+                            .split(|c: char| !c.is_alphabetic() && !matches!(c, '-' | '‐' | '‑'))
+                            .enumerate()
+                        {
+                            if n.is_multiple_of(1024) {
+                                check()?;
+                            }
+                            if !word.is_empty() {
+                                let word = word.to_lowercase();
+                                words.insert(if word.contains(['‐', '‑']) {
+                                    word.replace(['‐', '‑'], "-")
+                                } else {
+                                    word
+                                });
+                            }
+                        }
+                        spellings.insert(words)
+                    };
                     let at = page.text.len() - if printed { prev.len_utf8() } else { 0 };
                     let keep = keep_hyphen(&page.text[..at], &raw[byte..], words);
                     page.breaks.push(at);
@@ -175,7 +201,7 @@ impl PageWords {
             prev = c;
         }
         page.origins.push((page.text.len() as u32, raw.chars().count() as u32));
-        page
+        Ok(page)
     }
 
     fn push(&mut self, c: char, i: usize) {
@@ -213,20 +239,53 @@ impl PageWords {
     /// A printed line-end hyphen may belong to either spelling, independently
     /// of any other break in the same quotation.
     pub fn matches<'a>(&'a self, query: &'a str) -> impl Iterator<Item = PageMatch> + 'a {
-        self.matches_from(query, 0)
+        self.matches_starting_in(query, 0..usize::MAX)
     }
 
-    pub fn matches_from<'a>(&'a self, query: &'a str, from: usize) -> impl Iterator<Item = PageMatch> + 'a {
-        let offset = self
-            .origins
-            .partition_point(|&(_, i)| (i as usize) < from)
-            .min(self.folded.len());
+    /// Limit candidate starts in source characters. A match may finish beyond the range.
+    pub fn matches_starting_in<'a>(
+        &'a self,
+        query: &'a str,
+        starts: Range<usize>,
+    ) -> impl Iterator<Item = PageMatch> + 'a {
+        self.matches_until(query, starts, &|| false)
+    }
+
+    /// Poll even when no candidate starts with the requested letter.
+    pub fn matches_until<'a>(
+        &'a self,
+        query: &'a str,
+        starts: Range<usize>,
+        stop: &'a dyn Fn() -> bool,
+    ) -> impl Iterator<Item = PageMatch> + 'a {
+        let offset_at = |at| {
+            self.origins
+                .partition_point(|&(_, i)| (i as usize) < at)
+                .min(self.folded.len())
+        };
+        let offset = offset_at(starts.start);
+        let limit = offset_at(starts.end).max(offset);
         let mut covered = offset;
         let first = query.chars().next().unwrap_or('\0');
-        self.folded[offset..]
-            .match_indices(first)
-            .filter_map(move |(start, _)| {
-                let start = start + offset;
+        // Split only the search for starts. A match can cross the boundary.
+        const BLOCK: usize = 16 * 1024;
+        (offset..limit)
+            .step_by(BLOCK)
+            .take_while(move |_| !stop())
+            .flat_map(move |at| {
+                let boundary = |mut at| {
+                    while !self.folded.is_char_boundary(at) {
+                        at += 1;
+                    }
+                    at
+                };
+                let left = boundary(at);
+                let right = boundary(limit.min(at + BLOCK));
+                self.folded[left..right]
+                    .match_indices(first)
+                    .map(move |(i, _)| left + i)
+            })
+            .filter_map(move |start| {
                 if start < covered || start > 0 && self.origins[start - 1].1 == self.origins[start].1 {
                     return None;
                 }
@@ -275,6 +334,15 @@ impl PageWords {
                 })
             })
     }
+}
+
+#[test]
+fn bounded_starts_allow_the_whole_last_match() {
+    let page = PageWords::new("Été harbour harbour");
+    assert!(page.matches_starting_in("harbour", 0..4).next().is_none());
+    let mut hits = page.matches_starting_in("harbour", 1..5);
+    assert_eq!(hits.next().unwrap().chars, 4..11);
+    assert!(hits.next().is_none());
 }
 
 #[test]
@@ -330,4 +398,22 @@ fn only_short_sentence_lines_break_paragraphs() {
         PageWords::selection(raw, 0..raw.chars().count()),
         "Full line. Next one. End.\nLast line.\n\nNew."
     );
+}
+
+#[test]
+fn long_book_work_can_stop_even_when_there_is_no_hit() {
+    use std::cell::Cell;
+    let polls = Cell::new(0);
+    let stop = || {
+        polls.set(polls.get() + 1);
+        polls.get() > 2
+    };
+    let raw = format!("{}été at dawn {}", "a".repeat(16383), "b".repeat(50000));
+    let check = || if stop() { Err("cancelled") } else { Ok(()) };
+    assert!(matches!(PageWords::try_new(&raw, check), Err("cancelled")));
+    let book = PageWords::new(&raw);
+    assert_eq!(book.matches("été at dawn").count(), 1);
+    polls.set(0);
+    assert_eq!(book.matches_until("z", 0..usize::MAX, &stop).count(), 0);
+    assert_eq!(polls.get(), 3);
 }

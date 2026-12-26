@@ -745,6 +745,7 @@ extension DeliveryReceipt {
         case .unknown(.wordField): .wordFieldUnconfirmed
         case .unknown(.partialInput): .deliveryPartialInput
         case .unknown(.noAnswer): .deliveryNoAnswer
+        case .stopped: .deliveryStopped
         case .writeFailed: held ? .wordInsertFailed : .deliveryWriteFailed
         }
         return Self(copiedText: nil, countsForLogin: false, effect: effect, fix: nil, needsAttention: true, sayOutside: true, show: true, text: PickerWords.text(word))
@@ -1340,6 +1341,7 @@ enum CopyReason: String, Codable, Hashable, Sendable {
 enum DeliveryAck: String, Codable, Hashable, Sendable {
     case written = "written"
     case declined = "declined"
+    case stopped = "stopped"
     case held = "held"
 }
 
@@ -1355,6 +1357,7 @@ enum DeliveryEffect: Codable, Hashable, Sendable {
     case wordInserted
     case destinationSent(copied: Bool, send: DestinationSend)
     case unknown(uncertainty: PasteUncertainty)
+    case stopped
     case writeFailed
 
     private enum CodingKeys: String, CodingKey {
@@ -1373,6 +1376,7 @@ enum DeliveryEffect: Codable, Hashable, Sendable {
         case "word-inserted": self = .wordInserted
         case "destination-sent": self = .destinationSent(copied: try container.decode(Bool.self, forKey: .copied), send: try container.decode(DestinationSend.self, forKey: .send))
         case "unknown": self = .unknown(uncertainty: try container.decode(PasteUncertainty.self, forKey: .uncertainty))
+        case "stopped": self = .stopped
         case "write-failed": self = .writeFailed
         default: throw DecodingError.dataCorruptedError(forKey: .outcome, in: container, debugDescription: "Unknown DeliveryEffect")
         }
@@ -1395,6 +1399,8 @@ enum DeliveryEffect: Codable, Hashable, Sendable {
         case let .unknown(uncertainty):
             try container.encode("unknown", forKey: .outcome)
             try container.encode(uncertainty, forKey: .uncertainty)
+        case .stopped:
+            try container.encode("stopped", forKey: .outcome)
         case .writeFailed:
             try container.encode("write-failed", forKey: .outcome)
         }
@@ -4252,7 +4258,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case useFormat(id: String?)
     case undo
     case redo
-    case online(command: PickerActionId)
+    case online(command: PickerActionId, sends: String?)
     case saveCitationKeys(offer: Fingerprint)
     case lookupPdf(path: String)
     case lookupText(text: String)
@@ -4305,6 +4311,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case on = "on"
         case id = "id"
         case command = "command"
+        case sends = "sends"
         case offer = "offer"
         case path = "path"
         case confirm = "confirm"
@@ -4356,7 +4363,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "use-format": self = .useFormat(id: try container.decodeIfPresent(String.self, forKey: .id))
         case "undo": self = .undo
         case "redo": self = .redo
-        case "online": self = .online(command: try container.decode(PickerActionId.self, forKey: .command))
+        case "online": self = .online(command: try container.decode(PickerActionId.self, forKey: .command), sends: try container.decodeIfPresent(String.self, forKey: .sends))
         case "save-citation-keys": self = .saveCitationKeys(offer: try container.decode(Fingerprint.self, forKey: .offer))
         case "lookup-pdf": self = .lookupPdf(path: try container.decode(String.self, forKey: .path))
         case "lookup-text": self = .lookupText(text: try container.decode(String.self, forKey: .text))
@@ -4492,9 +4499,10 @@ enum PickerIntent: Codable, Hashable, Sendable {
             try container.encode("undo", forKey: .intent)
         case .redo:
             try container.encode("redo", forKey: .intent)
-        case let .online(command):
+        case let .online(command, sends):
             try container.encode("online", forKey: .intent)
             try container.encode(command, forKey: .command)
+            try container.encodeIfPresent(sends, forKey: .sends)
         case let .saveCitationKeys(offer):
             try container.encode("save-citation-keys", forKey: .intent)
             try container.encode(offer, forKey: .offer)
@@ -5643,11 +5651,13 @@ struct PreviewWireHit: Codable, Hashable, Sendable {
 struct PreviewWireHits: Codable, Hashable, Sendable {
     let done: Bool
     let hits: [PreviewWireHit]
+    let notice: String?
     let searchedPages: UInt64
 
     enum CodingKeys: String, CodingKey {
         case done = "done"
         case hits = "hits"
+        case notice = "notice"
         case searchedPages = "searched_pages"
     }
 }
@@ -5837,7 +5847,7 @@ struct PreviewWireReleaseRequest: Codable, Hashable, Sendable {
 }
 
 enum PreviewWireReply: Codable, Hashable, Sendable {
-    case started(job: UInt64)
+    case started(job: UInt64, waitSeconds: UInt64?)
     case cancelled
     case empty
     case failure(message: String, noPdf: Bool, recovery: PreviewWireRecovery?, retry: Bool, title: String)
@@ -5859,6 +5869,7 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case kind = "kind"
         case job = "job"
+        case waitSeconds = "wait_seconds"
         case message = "message"
         case noPdf = "no_pdf"
         case recovery = "recovery"
@@ -5881,7 +5892,7 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .kind) {
-        case "started": self = .started(job: try container.decode(UInt64.self, forKey: .job))
+        case "started": self = .started(job: try container.decode(UInt64.self, forKey: .job), waitSeconds: try container.decodeIfPresent(UInt64.self, forKey: .waitSeconds))
         case "cancelled": self = .cancelled
         case "empty": self = .empty
         case "failure": self = .failure(message: try container.decode(String.self, forKey: .message), noPdf: try container.decode(Bool.self, forKey: .noPdf), recovery: try container.decodeIfPresent(PreviewWireRecovery.self, forKey: .recovery), retry: try container.decode(Bool.self, forKey: .retry), title: try container.decode(String.self, forKey: .title))
@@ -5906,9 +5917,10 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case let .started(job):
+        case let .started(job, waitSeconds):
             try container.encode("started", forKey: .kind)
             try container.encode(job, forKey: .job)
+            try container.encodeIfPresent(waitSeconds, forKey: .waitSeconds)
         case .cancelled:
             try container.encode("cancelled", forKey: .kind)
         case .empty:

@@ -43,6 +43,7 @@ pub(super) struct Notices {
     library: Option<LibraryUndo>,
     pub word_style: Option<u64>,
     receipt: Option<Timed>,
+    receipt_for_this_opening: bool,
     remark: Option<Timed>,
     resumed: Option<Timed>,
     current: Option<u64>,
@@ -68,6 +69,9 @@ impl Notices {
             self.interact(id, false, Instant::now());
         }
         self.standing.clear();
+        if self.receipt_for_this_opening {
+            self.receipt = None;
+        }
         self.clear_draft();
         self.remark = None;
         self.current = None;
@@ -109,6 +113,8 @@ impl Notices {
 
     pub fn set_receipt(&mut self, receipt: &DeliveryReceipt, now: Instant) {
         use ibis_core::contract::picker::{DeliveryEffect, DestinationSend};
+        // Keep the explanation through the typing that stopped the write, never a new opening.
+        self.receipt_for_this_opening = matches!(receipt.effect, DeliveryEffect::Stopped {});
         // A refused write stays with the draft and its recovery controls.
         self.receipt = match receipt.effect {
             DeliveryEffect::WriteFailed {} => None,
@@ -120,7 +126,8 @@ impl Notices {
                     .map_or_else(|| receipt.text.clone(), |copied| format!("{}\n{copied}", receipt.text));
                 Some(self.timed(copy_notice(text, receipt.fix), now, RECEIPT_LIFETIME))
             }
-            DeliveryEffect::Unknown { .. }
+            DeliveryEffect::Stopped {}
+            | DeliveryEffect::Unknown { .. }
             | DeliveryEffect::DestinationSent {
                 send: DestinationSend::Unconfirmed,
                 ..

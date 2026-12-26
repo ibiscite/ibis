@@ -62,6 +62,15 @@ struct Queue {
     working: AtomicBool,
 }
 
+struct QueueLock(File);
+
+impl Drop for QueueLock {
+    fn drop(&mut self) {
+        // A forked extractor can keep the same open file description alive until exec.
+        while matches!(self.0.unlock(), Err(error) if error.kind() == io::ErrorKind::Interrupted) {}
+    }
+}
+
 impl PdfIndex {
     pub(super) fn new(root: PathBuf, reader: PdfReader) -> Self {
         let index = Self(Arc::new(Queue {
@@ -83,7 +92,12 @@ impl PdfIndex {
         }
         self.0.directory().map_err(|_| Refusal::Unavailable)?;
         let lock = open_private(&self.0.root.join("queue.lock")).map_err(|_| Refusal::Unavailable)?;
+        self.enqueue_revision(path, stamp, lock)
+    }
+
+    fn enqueue_revision(&self, path: &Path, stamp: PdfStamp, lock: File) -> Result<bool, Refusal> {
         lock_within(&lock, Duration::from_millis(100)).map_err(|_| Refusal::Unavailable)?;
+        let lock = QueueLock(lock);
         let entry = self.0.entry(path, stamp);
         let queued = match read::<Job>(&entry, MAX_JOB_BYTES) {
             Some(Job {
@@ -369,6 +383,42 @@ mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
     use std::time::Instant;
+
+    #[test]
+    fn enqueue_unlocks_before_an_inherited_descriptor_closes() {
+        check_enqueue_unlocks(false);
+    }
+
+    #[test]
+    fn failed_enqueue_unlocks_before_an_inherited_descriptor_closes() {
+        check_enqueue_unlocks(true);
+    }
+
+    #[allow(clippy::unwrap_used)]
+    fn check_enqueue_unlocks(fail_save: bool) {
+        let folder = tempfile::tempdir().unwrap();
+        let scratch = folder.path().canonicalize().unwrap();
+        let queue = scratch.join("index");
+        let index = PdfIndex::new(queue.clone(), PdfReader::new(scratch.join("unused-extractor")));
+        // Keep the worker idle so only the two enqueues touch the queue.
+        index.0.working.store(true, Ordering::Release);
+        index.0.directory().unwrap();
+        let pdf = scratch.join("first.pdf");
+        let next = scratch.join("next.pdf");
+        fs::write(&pdf, b"%PDF-1.7\n").unwrap();
+        fs::write(&next, b"%PDF-1.7\n").unwrap();
+        let stamp = LocalPdf::open(&pdf, Arc::new(|| false)).unwrap().stamp();
+        if fail_save {
+            // A job file cannot replace a directory.
+            fs::create_dir(index.0.entry(&pdf, stamp)).unwrap();
+        }
+        let lock = open_private(&queue.join("queue.lock")).unwrap();
+        let inherited = lock.try_clone().unwrap();
+        let expected = if fail_save { Err(Refusal::Unavailable) } else { Ok(true) };
+        assert_eq!(index.enqueue_revision(&pdf, stamp, lock), expected);
+        assert_eq!(index.enqueue(&next, Arc::new(|| false)), Ok(true));
+        drop(inherited);
+    }
 
     #[test]
     fn queued_pdf_survives_a_disconnected_request_and_a_reopened_queue() {

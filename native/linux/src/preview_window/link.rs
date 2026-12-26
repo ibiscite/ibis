@@ -35,7 +35,8 @@ impl Reader {
         let subtitle = [authors, year].into_iter().flatten().collect::<Vec<_>>().join(" · ");
         self.title.set_subtitle(&subtitle);
         self.scroll.update_property(&[gtk::accessible::Property::Label(title)]);
-        self.cite.set_sensitive(cite);
+        self.cite_enabled.set(cite);
+        self.cite.set_sensitive(cite && !self.selection.blocked());
         self.zotero.set_visible(zotero);
     }
 }

@@ -15,13 +15,18 @@ final class PreviewReader: ObservableObject {
     @Published private(set) var outlineInferred = false
     @Published private(set) var pageInfo: [Int: PreviewPageInfo] = [:] { didSet { fillPages() } }
     @Published private(set) var current = PreviewPlace(page: 1) {
-        didSet { fillPages(again: current.page != oldValue.page) }
+        didSet {
+            if current.page != oldValue.page { stopReading() }
+            fillPages(again: current.page != oldValue.page)
+        }
     }
     @Published private(set) var jump: PreviewCanvasJump?
     @Published private(set) var matches: [PreviewWireHit] = []
     @Published private(set) var currentMatch: Int?
     @Published private(set) var searching = false
     @Published private(set) var searchFailure: String?
+    @Published private var searchNotice: String?
+    @Published private var selectionBlocked = false
     @Published private(set) var selection: PreviewSelection? {
         didSet { fillPages(again: selection?.id != oldValue?.id) }
     }
@@ -72,6 +77,7 @@ final class PreviewReader: ObservableObject {
     private var restoreTask: Task<Void, Never>?
     private var marksTask: Task<Void, Never>?
     private var actTask: Task<Void, Never>?
+    private var readTask: Task<Void, Never>?
     private var keys: [PreviewClient.Shortcut] = []
     @Published private var catalogue: [PreviewWireCommand] = []
     private var nextJump = 0
@@ -105,7 +111,7 @@ final class PreviewReader: ObservableObject {
     }
 
     var isReady: Bool { document != nil }
-    var canCite: Bool { document?.citeEnabled == true }
+    var canCite: Bool { document?.citeEnabled == true && !selectionBlocked }
     var canRetry: Bool { openFailure?.retry == true }
     var marks: [Int: [PreviewCanvasMark]] {
         var result = Dictionary(grouping: matches, by: { Int($0.place.page) })
@@ -192,7 +198,9 @@ final class PreviewReader: ObservableObject {
         outlineTask?.cancel()
         placeTask?.cancel()
         selectTask?.cancel()
+        stopReading()
         actTask?.cancel()
+        actTask = nil
         restoreTask?.cancel()
         marksTask?.cancel()
         linking?.cancel()
@@ -209,6 +217,7 @@ final class PreviewReader: ObservableObject {
     }
 
     func setDocument(_ document: PreviewDocumentInfo, compact: Bool) {
+        setSelection(nil)
         self.document = document
         current = document.openAt
         if let first = document.first { pageInfo[first.page] = first }
@@ -223,6 +232,7 @@ final class PreviewReader: ObservableObject {
     func applyOpen(_ request: PreviewOpenRequest, find: String?, reopening: Bool) {
         if reopening, let anchor = request.handoff {
             pageLookupTask?.cancel()
+            stopReading()
             actTask?.cancel()
             actTask = nil
             document?.anchor = anchor
@@ -348,6 +358,7 @@ final class PreviewReader: ObservableObject {
     func find(_ value: String, moveToFirst: Bool = false) {
         searchTask?.cancel()
         searchFailure = nil
+        searchNotice = nil
         jumpsToMatch = moveToFirst
         matches = []
         currentMatch = nil
@@ -363,6 +374,7 @@ final class PreviewReader: ObservableObject {
                     try Task.checkCancellation()
                     guard let self, self.document?.doc == document.doc else { return }
                     self.matches.append(contentsOf: result.hits)
+                    self.searchNotice = result.notice
                     if self.jumpsToMatch, !self.matches.isEmpty { self.chooseMatch(0) }
                     if result.done || result.searchedPages <= from { break }
                     from = result.searchedPages
@@ -382,13 +394,15 @@ final class PreviewReader: ObservableObject {
         if total == 0 {
             return failed || searching || empty ? warning : word("no-matches", [])
         }
-        let count = word("find-count", [("index", String((index ?? -1) + 1)), ("count", String(total))])
+        let count = word("match-count", [("index", String((index ?? -1) + 1)), ("count", String(total))])
         return failed ? count + " · " + warning : count
     }
 
     var matchLabel: String {
-        Self.matchCount(total: matches.count, index: currentMatch, searching: searching,
-                        failed: searchFailure != nil, empty: query.isEmpty, word: word)
+        let count = Self.matchCount(total: matches.count, index: currentMatch, searching: searching,
+                                    failed: searchFailure != nil, empty: query.isEmpty, word: word)
+        guard let searchNotice else { return count }
+        return matches.isEmpty ? searchNotice : count + " · " + searchNotice
     }
 
     func closeFind() {
@@ -446,12 +460,20 @@ final class PreviewReader: ObservableObject {
 
     func setSelection(_ drag: PreviewCanvasDrag?) {
         selectTask?.cancel()
+        if selectionBlocked { status = nil }
+        selectionBlocked = drag != nil
         selection = nil
         guard let drag, let document else { return }
         selectTask = Task { [weak self, client] in
-            let reply = try? await client.select(drag, in: document.doc)
-            guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
-            self.selection = reply
+            do {
+                let reply = try await client.select(drag, in: document.doc)
+                guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
+                self.selectionBlocked = false
+                self.selection = reply
+            } catch {
+                guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
+                self.status = previewError(error)
+            }
         }
     }
 
@@ -519,8 +541,8 @@ final class PreviewReader: ObservableObject {
     }
 
     private func fillPages(again: Bool = false) {
-        let known = selection?.pages ?? pageInfo[current.page].map { $0.label ?? "" }
-        if again || pages == (filledPages ?? "") { pages = known ?? "" }
+        let known = selectionBlocked ? nil : selection?.pages ?? pageInfo[current.page].map { $0.label ?? "" }
+        if selectionBlocked || again || pages == (filledPages ?? "") { pages = known ?? "" }
         filledPages = known
     }
 
@@ -530,23 +552,39 @@ final class PreviewReader: ObservableObject {
     }
 
     /// The pages from the last citation through this one.
-    var throughPages: String? { selection == nil ? pageInfo[current.page]?.through : nil }
+    var throughPages: String? { !selectionBlocked && selection == nil ? pageInfo[current.page]?.through : nil }
 
     func cite() { act(.cite, withSelection: true) }
 
     /// `asShown` cites the pages on a button, whatever the field says.
+    private func stopReading() {
+        readTask?.cancel()
+        readTask = nil
+        if status == word("reading") { status = nil }
+    }
+
     func act(_ action: PreviewAction, withSelection: Bool = false, asShown: Bool = false) {
         guard let document, actTask == nil, linking == nil else { return }
+        if selectionBlocked && [PreviewAction.copy, .copyWithCitation, .cite, .citeThrough, .share].contains(action) { return }
         let selected = withSelection ? selection?.id : nil
         let page = current.page
         // Quick Look has no page field.
         let field = compactOpening || asShown ? nil : PreviewWirePageField(filled: filledPages, text: pages)
-        actTask = Task { [weak self, client] in
+        if action == .readPage {
+            stopReading()
+            status = word("reading")
+        }
+        let task = Task { [weak self, client] in
             do {
                 let reply = try await client.act(action, page: page, field: field,
                                                   selection: selected, in: document.doc)
                 guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
-                self.actTask = nil
+                if action == .readPage {
+                    self.readTask = nil
+                    if self.status == self.word("reading") { self.status = nil }
+                } else {
+                    self.actTask = nil
+                }
                 if self.handleLink(reply, in: document.doc) { return }
                 guard case .effect(let relabeled, let selected, let effect) = reply else { throw CocoaError(.fileReadCorruptFile) }
                 for page in relabeled.map(PreviewPageInfo.init) { self.pageInfo[page.page] = page }
@@ -561,10 +599,11 @@ final class PreviewReader: ObservableObject {
                 }
             } catch {
                 guard !Task.isCancelled, let self else { return }
-                self.actTask = nil
+                if action == .readPage { self.readTask = nil } else { self.actTask = nil }
                 self.status = previewError(error)
             }
         }
+        if action == .readPage { readTask = task } else { actTask = task }
     }
 
     func opensFullPreview(_ event: NSEvent) -> Bool {

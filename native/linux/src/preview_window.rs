@@ -130,14 +130,35 @@ struct PageSlot {
     text_loaded: Cell<bool>,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum SelectionState {
+    #[default]
+    Ready,
+    Pending,
+    Refused,
+}
+
 #[derive(Default)]
 struct ReaderSelection {
     value: RefCell<Option<Selection>>,
+    state: Cell<SelectionState>,
     generation: Cell<u64>,
     anchor: Cell<Option<PreviewPoint>>,
 }
 
 impl ReaderSelection {
+    fn blocked(&self) -> bool {
+        self.state.get() != SelectionState::Ready
+    }
+
+    fn page_changed(&self) {
+        if self.state.get() == SelectionState::Pending {
+            self.generation.set(self.generation.get() + 1);
+            self.anchor.set(None);
+            self.state.set(SelectionState::Ready);
+        }
+    }
+
     fn begin(
         &self,
         page: u32,
@@ -146,6 +167,7 @@ impl ReaderSelection {
         extend: bool,
     ) -> Option<(PreviewPoint, PreviewPoint)> {
         self.generation.set(self.generation.get() + 1);
+        self.state.set(SelectionState::Ready);
         self.value.take();
         let previous = self.anchor.take();
         let (from, to) = range.filter(|(from, to)| clicked || from != to)?;
@@ -155,6 +177,7 @@ impl ReaderSelection {
             y: from.1,
         };
         let anchor = if extend { previous.unwrap_or(start) } else { start };
+        self.state.set(SelectionState::Pending);
         self.anchor.set(Some(anchor));
         Some((anchor, PreviewPoint { page, x: to.0, y: to.1 }))
     }
@@ -181,8 +204,10 @@ struct Reader {
     retry_page: gtk::Button,
     page_error: Cell<Option<u32>>,
     cite: gtk::Button,
+    cite_enabled: Cell<bool>,
     link: gtk::Button,
     linking: Cell<bool>,
+    reading: tokio::sync::watch::Sender<u64>,
     print: gtk::Button,
     handoff: gtk::Button,
     zotero: gtk::Button,
@@ -196,6 +221,7 @@ struct Reader {
     matches: gtk::Box,
     current_hit: Cell<Option<usize>>,
     find_failed: Cell<bool>,
+    find_notice: RefCell<Option<String>>,
     anchor_hit: RefCell<Option<Hit>>,
     anchored_query: RefCell<Option<String>>,
     hits: RefCell<Vec<Hit>>,
@@ -660,7 +686,10 @@ pub fn open(
     let matches = column();
     let stack = adw::ViewStack::new();
     // Shrinks, so the three names never widen the sidebar at the page's cost.
-    let switcher = adw::InlineViewSwitcher::builder().stack(&stack).can_shrink(true).build();
+    let switcher = adw::InlineViewSwitcher::builder()
+        .stack(&stack)
+        .can_shrink(true)
+        .build();
     stack.add_titled(&scroller(&contents), Some("contents"), &word("preview-contents"));
     stack.add_titled(&scroller(&page_list), Some("pages"), &word("preview-pages"));
     stack.add_titled(&scroller(&matches), Some("matches"), &word("preview-matches"));
@@ -683,7 +712,7 @@ pub fn open(
         .hexpand(true)
         .build();
     find.update_property(&[gtk::accessible::Property::Label(&word("preview-find"))]);
-    let find_count = gtk::Label::new(None);
+    let find_count = gtk::Label::builder().wrap(true).build();
     let previous = button("go-up-symbolic", "preview-previous-match");
     let next = button("go-down-symbolic", "preview-next-match");
     for control in [
@@ -770,8 +799,10 @@ pub fn open(
         retry_page: retry_page.clone(),
         page_error: Cell::new(None),
         cite,
+        cite_enabled: Cell::new(false),
         link,
         linking: Cell::new(false),
+        reading: tokio::sync::watch::Sender::new(0),
         print: print.clone(),
         handoff: handoff.clone(),
         zotero,
@@ -785,6 +816,7 @@ pub fn open(
         matches,
         current_hit: Cell::new(None),
         find_failed: Cell::new(false),
+        find_notice: RefCell::default(),
         anchor_hit: RefCell::default(),
         anchored_query: RefCell::default(),
         hits: RefCell::default(),
@@ -957,6 +989,7 @@ impl Reader {
                 dialog.force_close();
             }
             alive.open.set(false);
+            alive.cancel_reading();
             if let Some(doc) = alive.doc.take() {
                 let client = alive.client.clone();
                 let place = alive.place.get();
@@ -1041,6 +1074,7 @@ impl Reader {
                 {
                     // Keep the window, but take the controls and document owned by the new connection.
                     existing.open.set(false);
+                    existing.cancel_reading();
                     if let Some(dialog) = existing.page_dialog.upgrade() {
                         dialog.close();
                     }
@@ -1604,14 +1638,22 @@ impl Reader {
         self.apply_jump();
     }
 
+    fn revise_page(&self) {
+        self.page_revision.set(self.page_revision.get() + 1);
+        self.selection.page_changed();
+    }
+
     fn activate_place(self: &Rc<Self>, place: PreviewPlace) {
         let previous = self.place.replace(place);
         self.page_selection.set_selected(place.page.saturating_sub(1));
         if previous.page != place.page {
             self.page_list
                 .scroll_to(place.page.saturating_sub(1), gtk::ListScrollFlags::NONE, None);
-            self.page_revision.set(self.page_revision.get() + 1);
-            self.say("");
+            self.revise_page();
+            self.cancel_reading();
+            if !self.selection.blocked() {
+                self.say("");
+            }
         }
         let page = self.flow.borrow().loaded.get(&place.page).cloned();
         if let Some(slot) = page {
@@ -1658,7 +1700,7 @@ impl Reader {
         }
         let mut flow = self.flow.borrow_mut();
         let epoch = old.epoch + 1;
-        self.page_revision.set(self.page_revision.get() + 1);
+        self.revise_page();
         let default_height = f64::from(width) * 1.3 + PAGE_GAP;
         *flow = Flow {
             epoch,
@@ -2072,6 +2114,7 @@ impl Reader {
         self.find_revision.set(generation);
         self.hits.borrow_mut().clear();
         self.find_failed.set(false);
+        self.find_notice.take();
         self.current_hit.set(None);
         self.draw_marks();
         self.find_count.set_text("");
@@ -2108,6 +2151,7 @@ impl Reader {
                 if !current() {
                     return;
                 }
+                reader.find_notice.replace(found.notice);
                 for hit in found.hits {
                     let index = reader.hits.borrow().len();
                     let button = gtk::Button::with_label(&hit.snippet);
@@ -2177,9 +2221,20 @@ impl Reader {
             message.push_str(" · ");
             message.push_str(&word("preview-find-incomplete"));
         }
-        self.find_count.set_text(&message);
+        if let Some(notice) = self.find_notice.borrow().as_deref() {
+            if count == "0" {
+                return self.show_count(notice);
+            }
+            message.push_str(" · ");
+            message.push_str(notice);
+        }
+        self.show_count(&message);
+    }
+
+    fn show_count(&self, message: &str) {
+        self.find_count.set_text(message);
         self.find_count
-            .announce(&message, gtk::AccessibleAnnouncementPriority::Low);
+            .announce(message, gtk::AccessibleAnnouncementPriority::Low);
     }
 
     fn select(self: &Rc<Self>, range: Option<PageRange>, presses: i32, modifiers: gdk::ModifierType) {
@@ -2191,6 +2246,9 @@ impl Reader {
         };
         let clicked = matches!(mode, PreviewSelectionMode::Word | PreviewSelectionMode::Line);
         let extend = matches!(mode, PreviewSelectionMode::Text) && modifiers.contains(gdk::ModifierType::SHIFT_MASK);
+        if self.selection.blocked() {
+            self.say("");
+        }
         let points = self.selection.begin(self.place.get().page, range, clicked, extend);
         self.fill_pages();
         self.change_selection.set_visible(false);
@@ -2211,14 +2269,27 @@ impl Reader {
                 .client
                 .request_preview_select(&PreviewSelectRequest { doc, from, to, mode }, current)
                 .await;
-            if current()
-                && let Ok(Reply::Selection { value: selected }) = result
-            {
-                reader.selection.value.replace(Some(selected));
-                reader.fill_pages();
-                reader.change_selection.set_visible(true);
-                reader.draw_marks();
+            if !current() {
+                return;
             }
+            match result {
+                Ok(Reply::Selection { value }) => {
+                    reader.selection.value.replace(Some(value));
+                    reader.change_selection.set_visible(true);
+                    reader.draw_marks();
+                }
+                Ok(Reply::Empty {}) => {}
+                failure => {
+                    reader.selection.state.set(SelectionState::Refused);
+                    let message = match failure {
+                        Ok(Reply::Failure { message, .. }) => message,
+                        _ => word("picker-native-request-failed"),
+                    };
+                    return reader.say(&message);
+                }
+            }
+            reader.selection.state.set(SelectionState::Ready);
+            reader.fill_pages();
         });
     }
 
@@ -2233,7 +2304,15 @@ impl Reader {
         });
     }
 
+    fn cancel_reading(&self) {
+        self.reading.send_modify(|turn| *turn += 1);
+    }
+
     fn send_action(self: &Rc<Self>, params: PreviewActRequest) {
+        if self.selection.blocked() && (params.action.cites() || matches!(params.action, Action::Copy | Action::Share))
+        {
+            return;
+        }
         let Some(doc) = self.doc.get() else { return };
         let proposing =
             (matches!(params.action, Action::LinkReference) || params.action.cites()) && self.link.get_visible();
@@ -2249,13 +2328,31 @@ impl Reader {
         } else {
             None
         };
+        let reading = matches!(params.action, Action::ReadPage);
+        if reading {
+            self.cancel_reading();
+            self.say(&word("preview-reading"));
+        }
+        let turn = *self.reading.borrow();
+        let changes = reading.then(|| self.reading.subscribe());
         let reader = self.clone();
         glib::spawn_future_local(async move {
-            let current = || reader.open.get() && reader.doc.get() == Some(doc);
-            let result = reader.client.request_preview_act(&params, current).await;
+            let current =
+                || reader.open.get() && reader.doc.get() == Some(doc) && (!reading || *reader.reading.borrow() == turn);
+            let result = if let Some(mut changes) = changes {
+                reader
+                    .client
+                    .request_until::<ibis_engine::shell_methods::PreviewAct>(&params, current, changes.changed())
+                    .await
+            } else {
+                reader.client.request_preview_act(&params, current).await
+            };
             let Some(window) = reader.window.upgrade().filter(|_| current()) else {
                 return;
             };
+            if reading && reader.status.text().as_str() == word("preview-reading") {
+                reader.say("");
+            }
             if proposing {
                 reader.linking.set(false);
             }
@@ -2701,6 +2798,22 @@ mod tests {
         let state = ReaderSelection::default();
         assert!(state.begin(1, Some(((5, 6), (5, 6))), true, false).is_some());
         assert!(state.begin(1, Some(((5, 6), (5, 6))), false, false).is_none());
+    }
+
+    #[test]
+    fn changing_pages_releases_only_an_unfinished_selection() {
+        let state = ReaderSelection::default();
+        let drag = || state.begin(1, Some(((5, 6), (7, 8))), false, false);
+        assert!(drag().is_some());
+        let pending = state.generation.get();
+        assert!(state.blocked());
+        state.page_changed();
+        assert!(!state.blocked());
+        assert_ne!(pending, state.generation.get());
+        assert!(drag().is_some());
+        state.state.set(SelectionState::Refused);
+        state.page_changed();
+        assert!(state.blocked());
     }
 
     #[test]

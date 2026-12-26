@@ -39,6 +39,7 @@ pub(super) struct Run<'a, R> {
     pub matches: &'a ArgMatches,
     pub args: &'a ArgMatches,
     pub names: &'a std::collections::BTreeMap<String, String>,
+    pub unread_bibliography: &'a [PathBuf],
     pub input: &'a mut R,
     pub mode: OutputMode,
     pub out: out::Out,

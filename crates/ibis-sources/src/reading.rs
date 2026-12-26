@@ -24,6 +24,7 @@ pub struct SourceAttachment {
     /// Where the source keeps the file, in the source's own terms; it never
     /// leaves the source.
     pub(crate) location: String,
+    pub(crate) imported: bool,
 }
 impl SourceAttachment {
     pub fn new(key: String, revision: Fingerprint, title: String, media_type: String, link_only: bool) -> Self {
@@ -34,6 +35,7 @@ impl SourceAttachment {
             media_type,
             link_only,
             location: String::new(),
+            imported: false,
         }
     }
 
@@ -41,6 +43,23 @@ impl SourceAttachment {
     pub fn is_pdf(&self) -> bool {
         self.media_type.eq_ignore_ascii_case("application/pdf")
     }
+
+    /// Only the last name, for the person's local review of omitted files.
+    pub fn file_name(&self) -> Option<&str> {
+        let location = self
+            .location
+            .strip_prefix("storage:")
+            .or_else(|| self.location.strip_prefix("attachments:"))
+            .unwrap_or(&self.location);
+        attachment_name(location)
+    }
+}
+
+/// A library written on another system can use either separator.
+pub(crate) fn attachment_name(location: &str) -> Option<&str> {
+    let name = location.rsplit(['/', '\\']).next()?;
+    (!matches!(name.trim(), "" | "." | "..") && !name.contains(':') && !name.chars().any(char::is_control))
+        .then_some(name)
 }
 impl std::fmt::Debug for SourceAttachment {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

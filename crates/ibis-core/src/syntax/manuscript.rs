@@ -187,10 +187,78 @@ fn mask_front(text: &str, end: usize, bytes: &mut [u8]) -> bool {
     everything
 }
 
+// Columns inside quotes, with one content column per open list item.
+// Blank lines end a paragraph but keep the surrounding list.
+#[derive(Default)]
+struct Blocks {
+    items: Vec<(usize, usize)>,
+    quotes: usize,
+    paragraph: bool,
+}
+
+fn indentation(mut text: &str, mut column: usize) -> (&str, usize) {
+    while text.starts_with([' ', '\t']) {
+        column += if text.starts_with(' ') { 1 } else { 4 - column % 4 };
+        text = &text[1..];
+    }
+    (text, column)
+}
+
+impl Blocks {
+    fn content<'a>(&mut self, mut line: &'a str, fenced: bool) -> (usize, &'a str) {
+        let (mut depth, mut column) = (0, 0);
+        loop {
+            (line, column) = indentation(line, column);
+            if line.is_empty() {
+                return (0, line);
+            }
+            let quote = line.starts_with('>');
+            while self
+                .items
+                .last()
+                .is_some_and(|&(level, at)| if level > depth { !quote } else { at > column })
+            {
+                self.items.pop();
+                self.paragraph = false;
+            }
+            let base = self.items.last().map_or(0, |&(_, at)| at);
+            let indent = column.saturating_sub(base);
+            if quote && indent < 4 {
+                depth += 1;
+                line = line[1..].strip_prefix(' ').unwrap_or(&line[1..]);
+                column = column.min(base);
+                continue;
+            }
+            if self.quotes != depth {
+                self.quotes = depth;
+                self.paragraph = false;
+            }
+            let digits = line.bytes().take(9).take_while(u8::is_ascii_digit).count();
+            let marker = matches!(line.as_bytes().get(digits), Some(b'-' | b'*' | b'+') if digits == 0)
+                || matches!(line.as_bytes().get(digits), Some(b'.' | b')') if digits > 0);
+            if fenced || indent >= 4 || !marker || !line[digits + 1..].starts_with([' ', '\t']) {
+                return (indent, line);
+            }
+            column += digits + 1;
+            line = &line[digits + 1..];
+            let marker_end = column;
+            (line, column) = indentation(line, column);
+            let content = if column - marker_end > 4 {
+                marker_end + 1
+            } else {
+                column
+            };
+            self.items.push((depth, content));
+            self.paragraph = false;
+        }
+    }
+}
+
 fn mask_markdown(text: &str, work: &mut Work<'_>) -> Option<(String, bool)> {
     let mut everything = false;
     let mut bytes = text.as_bytes().to_vec();
     let mut fence: Option<(u8, usize, usize)> = None;
+    let mut blocks = Blocks::default();
     // Unclosed front matter is a rule and text, as Pandoc reads it.
     let mut front = text.starts_with("---\n") || text.starts_with("---\r\n");
     for (start, line) in lines(text) {
@@ -205,14 +273,25 @@ fn mask_markdown(text: &str, work: &mut Work<'_>) -> Option<(String, bool)> {
             }
             continue;
         }
-        let indent = line.len() - line.trim_start_matches(' ').len();
-        let trimmed = &line[indent..];
+        let (indent, trimmed) = blocks.content(line, fence.is_some());
         let run = |mark: u8| trimmed.bytes().take_while(|&b| b == mark).count();
+        if fence.is_none() {
+            if !blocks.paragraph && indent >= 4 {
+                blank(&mut bytes, start..end);
+                continue;
+            }
+            let hashes = run(b'#');
+            let heading = (1..=6).contains(&hashes)
+                && (trimmed.len() == hashes || trimmed[hashes..].starts_with([' ', '\t']))
+                || trimmed.trim_end().trim_end_matches(['-', '=']).is_empty();
+            blocks.paragraph = !trimmed.is_empty() && !heading;
+        }
         match fence {
             Some((mark, length, from)) => {
                 if indent < 4 && run(mark) >= length && trimmed[run(mark)..].trim().is_empty() {
                     blank(&mut bytes, from..end);
                     fence = None;
+                    blocks.paragraph = false;
                 }
             }
             None if indent < 4 => {
@@ -329,7 +408,7 @@ fn markdown(
                         live: None,
                         narrative: found.narrative,
                         cites: found.cites,
-                        quote: quote_before(block, found.start, kind),
+                        quote: citation_quote(block, found.start, found.end, kind),
                     });
                 }
                 Found::Problem(problem) => out.problems.push(ScanFinding {
@@ -417,6 +496,16 @@ pub fn active_typst(text: &str) -> Option<String> {
     lex_typst(text, &mut work).map(|lexed| lexed.masked)
 }
 
+fn tex_argument<'a>(mut rest: &'a str, work: &mut Work<'_>) -> Option<&'a str> {
+    loop {
+        rest = work.trim_start(rest);
+        if !rest.starts_with('%') {
+            return rest.strip_prefix('{');
+        }
+        rest = &rest[work.find(rest, |c| c == '\n')? + 1..];
+    }
+}
+
 fn mask_latex(text: &str, work: &mut Work<'_>) -> Option<String> {
     let mut bytes = text.as_bytes().to_vec();
     let mut at = 0;
@@ -433,15 +522,22 @@ fn mask_latex(text: &str, work: &mut Work<'_>) -> Option<String> {
             continue;
         }
         let rest = &text[i + 1..];
-        if let Some(after) = rest.strip_prefix("begin{")
+        if let Some(argument) = rest.strip_prefix("begin")
+            && let Some(after) = tex_argument(argument, work)
             && let Some(end) = after.bytes().take(16).position(|byte| byte == b'}')
             && let name = &after[..end]
             && VERBATIM.contains(&name)
         {
-            let close = format!("\\end{{{name}}}");
-            let end = work
-                .find_str(&text[i..], &close)
-                .map_or(text.len(), |close_at| i + close_at + close.len());
+            let close = format!("{{{name}}}");
+            let mut end = text.len();
+            let mut tail = after;
+            while let Some(at) = work.find_str(tail, "\\end") {
+                tail = work.trim_start(&tail[at + 4..]);
+                if let Some(next) = tail.strip_prefix(&close) {
+                    end = text.len() - next.len();
+                    break;
+                }
+            }
             blank(&mut bytes, i..end);
             at = end;
         } else if let Some(after) = rest.strip_prefix("verb")
@@ -717,7 +813,7 @@ fn latex(
                 live: None,
                 narrative: TEX_NARRATIVE.contains(&name),
                 cites,
-                quote: quote_before(text, start, TextKind::Latex),
+                quote: citation_quote(text, start, text.len() - rest.len(), TextKind::Latex),
             });
         }
         at = text.len() - rest.len();
@@ -1035,7 +1131,7 @@ fn typst_text(
                             live: None,
                             narrative: false,
                             cites,
-                            quote: quote_before(masked, start, TextKind::Typst),
+                            quote: citation_quote(masked, start, masked.len() - read.rest.len(), TextKind::Typst),
                         });
                     }
                     at = masked.len() - read.rest.len();
@@ -1073,7 +1169,7 @@ fn typst_text(
                     locator,
                     ..Cite::default()
                 }],
-                quote: quote_before(masked, start, TextKind::Typst),
+                quote: citation_quote(masked, start, end, TextKind::Typst),
             });
         }
         at = start + 1 + key.len().max(1).min(masked.len() - start - 1);
@@ -1144,6 +1240,117 @@ fn place(text: &str) -> Option<Locator> {
 
 // ---- Quotations ----
 
+const QUOTE_COMMANDS: [&str; 3] = ["\\enquote", "\\textquote", "\\foreignquote"];
+
+fn quote_marks(kind: TextKind) -> impl Iterator<Item = (&'static str, &'static str)> {
+    [("“", "”"), ("«", "»"), ("„", "“"), ("``", "''"), ("\"", "\"")]
+        .into_iter()
+        .filter(move |(open, _)| *open != "``" || kind == TextKind::Latex)
+}
+
+/// Only manuscript syntax identifies a block. Office paragraphs use
+/// quote_before directly, even if their text happens to start with '>'.
+fn citation_quote(text: &str, start: usize, end: usize, kind: TextKind) -> Option<String> {
+    let before = &text[..start];
+    let head = before.trim_end_matches(|c: char| c.is_whitespace() || c == '~');
+    let tail = &text[end..];
+    let inline = || quote_before(text, start, kind);
+    if before[head.len()..].matches('\n').count() > 1 {
+        return inline();
+    }
+    // Bound the backwards search even in an unbroken paragraph.
+    let floor = head.char_indices().rev().nth(MAX_QUOTE_CHARS * 2).map_or(0, |(i, _)| i);
+    let region = &head[floor..];
+    let body = match kind {
+        TextKind::Markdown | TextKind::Quarto => {
+            let mut lines = Vec::new();
+            for line in region.lines().rev().map(str::trim_start) {
+                let Some(words) = line.strip_prefix('>') else {
+                    if !lines.is_empty() && line.starts_with(":::") && line.contains("callout-") {
+                        return None;
+                    }
+                    break;
+                };
+                let words = words.trim();
+                if words.starts_with("[!") || words.starts_with('>') || words.starts_with(":::") {
+                    return None;
+                }
+                lines.push(words);
+            }
+            if lines.is_empty() {
+                return inline();
+            }
+            let mut following = tail.lines();
+            let suffix = following.next().unwrap_or("").trim();
+            if !matches!(suffix, "" | "." | "!" | "?")
+                || following.next().is_some_and(|line| line.trim_start().starts_with('>'))
+            {
+                return None;
+            }
+            // `> -- Vale [@vale2024]` under a quotation names its source.
+            if lines.len() > 1 && lines[0].starts_with(['-', '–', '—']) {
+                lines.remove(0);
+            }
+            lines.reverse();
+            lines.join(" ")
+        }
+        TextKind::Latex | TextKind::Typst => {
+            let pairs: &[(&str, &str)] = if kind == TextKind::Latex {
+                &[
+                    ("\\begin{quote}", "\\end{quote}"),
+                    ("\\begin{quotation}", "\\end{quotation}"),
+                    ("\\begin{displayquote}", "\\end{displayquote}"),
+                ]
+            } else {
+                &[("#quote(block: true)[", "]"), ("#quote(block:true)[", "]")]
+            };
+            let Some(body) = pairs.iter().find_map(|&(open, close)| {
+                // The citation either follows the closer or is the last thing inside it.
+                let after = tail.trim_start_matches(['.', '!', '?']).trim_start();
+                let inside = if after.starts_with(close) {
+                    region
+                } else {
+                    region.strip_suffix(close)?
+                };
+                let (_, body) = inside.rsplit_once(open)?;
+                if kind == TextKind::Typst {
+                    // Balanced editorial brackets belong to the quotation.
+                    let mut depth = 0usize;
+                    for c in body.chars() {
+                        match c {
+                            '[' => depth += 1,
+                            ']' => depth = depth.checked_sub(1)?,
+                            _ => {}
+                        }
+                    }
+                    (depth == 0).then_some(body)
+                } else {
+                    (!body.contains(close)).then_some(body)
+                }
+            }) else {
+                return inline();
+            };
+            body.trim().to_owned()
+        }
+    };
+    let body = body.trim();
+    // `**Note:** …` is the author's own remark.
+    let remark = (body.split_whitespace().take(2)).any(|word| word.trim_end_matches(['*', '_']).ends_with(':'));
+    if remark || body.contains('@') || body.contains("cite{") || body.contains("cite[") {
+        return None;
+    }
+    if let Some(marked) = quote_before(body, body.len(), kind) {
+        return Some(marked);
+    }
+    // A quotation embedded in commentary does not make the commentary a quotation.
+    if quote_marks(kind).any(|(open, close)| body.split_once(open).is_some_and(|(_, rest)| rest.contains(close)))
+        || kind == TextKind::Latex && QUOTE_COMMANDS.iter().any(|mark| body.contains(mark))
+    {
+        return None;
+    }
+    quote_words(body, kind)
+}
+
 /// The words of a quotation that closes just before `start`, in the same
 /// paragraph: `"…"`, `“…”`, `«…»`, and in LaTeX also ``` ``…'' ``` and
 /// `\enquote{…}`. Markup is removed so the words read as the source prints
@@ -1171,23 +1378,19 @@ pub fn quote_before(text: &str, start: usize, kind: TextKind) -> Option<String> 
             false
         })?;
         let command = region[..open.0].trim_end_matches('*');
-        if !["\\enquote", "\\textquote", "\\foreignquote"]
-            .iter()
-            .any(|name| command.ends_with(name))
-        {
+        if !QUOTE_COMMANDS.iter().any(|name| command.ends_with(name)) {
             return None;
         }
         &region[open.0 + 1..close]
     } else {
-        let (open, close) = [("“", "”"), ("«", "»"), ("„", "“"), ("``", "''"), ("\"", "\"")]
-            .into_iter()
-            .find(|(_, close)| region.ends_with(close))?;
-        if open == "``" && kind != TextKind::Latex {
-            return None;
-        }
+        let (open, close) = quote_marks(kind).find(|(_, close)| region.ends_with(close))?;
         let inner = &region[..region.len() - close.len()];
         &inner[inner.rfind(open)? + open.len()..]
     };
+    quote_words(body, kind)
+}
+
+fn quote_words(body: &str, kind: TextKind) -> Option<String> {
     let words = unmarked(body, kind);
     let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
     (words.chars().any(char::is_alphanumeric) && words.chars().count() <= MAX_QUOTE_CHARS).then_some(words)

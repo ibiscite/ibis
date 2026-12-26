@@ -72,6 +72,11 @@ enum PickerUndo {
     RemoveAgain(u64),
 }
 
+struct ShownPreview {
+    preview: PickerShownPreview,
+    pages: Vec<(ItemRef, Locator)>,
+}
+
 struct CachedPreview {
     entries: Vec<PickerEntry>,
     format: String,
@@ -180,7 +185,7 @@ pub struct PickerSession {
     /// The last reply did so, and its citation is still to be formatted.
     pub(super) owes_preview: bool,
     /// The citation last shown, kept on screen while the next is pending.
-    last_shown: Option<PickerShownPreview>,
+    last_shown: Option<ShownPreview>,
     shown_order: Vec<(ItemRef, Option<u64>)>,
     format_previews: HashMap<String, PickerFormatPreviewResult>,
     peeks: peek::Peeks,
@@ -606,15 +611,14 @@ impl PickerSession {
     }
 
     pub(super) fn set_receipt(&mut self, receipt: &mut DeliveryReceipt) {
+        use ibis_core::contract::picker::DeliveryEffect;
+
         // A refusal belongs to the draft until the person acts. Even a pinned
         // picker stays hidden if the person moved on to another document.
-        if matches!(
-            receipt.effect,
-            ibis_core::contract::picker::DeliveryEffect::WriteFailed {}
-        ) {
-            self.not_taken(&receipt.text);
-        } else {
-            receipt.say_outside = receipt.show && receipt.needs_attention && !self.surface.keep_open;
+        match receipt.effect {
+            DeliveryEffect::WriteFailed {} => self.not_taken(&receipt.text),
+            DeliveryEffect::Stopped {} => receipt.say_outside = false,
+            _ => receipt.say_outside = receipt.show && receipt.needs_attention && !self.surface.keep_open,
         }
         self.notices.set_receipt(receipt, Instant::now());
     }
@@ -1209,7 +1213,14 @@ impl PickerSession {
                     self.notice_tip = None;
                 }
             }
-            Online { command } if command != PickerActionId::SaveCitationKeys => self.run_online(engine, command)?,
+            // The field shows a command now, so a key must not send the search behind it.
+            Online {
+                command: PickerActionId::LookupOnline,
+                ..
+            } if self.palette_input().is_some() => {}
+            Online { command, sends } if command != PickerActionId::SaveCitationKeys => {
+                self.run_online(engine, command, sends.as_deref())?
+            }
             // Only an answer that names the offer it saw saves keys.
             Online { .. } => return Err(ErrorCode::BadInput.into()),
             SaveCitationKeys { offer } => self.save_offered_keys(engine, &offer)?,
@@ -1400,10 +1411,10 @@ impl PickerSession {
                 target: Some(target),
             } => {
                 if target.item == item && self.current_target(&target) {
-                    self.toggle(&item, target.occurrence);
+                    self.toggle(engine, &item, target.occurrence)?;
                 }
             }
-            Toggle { item, target: None } => self.toggle(&item, None),
+            Toggle { item, target: None } => self.toggle(engine, &item, None)?,
             Repeat { occurrence } => {
                 if self.can_repeat(self.format().as_deref())
                     && let Some(entry) = self.added.iter().find(|entry| entry.occurrence == occurrence)
@@ -1902,21 +1913,27 @@ impl PickerSession {
         }
     }
 
-    fn toggle(&mut self, item: &ItemRef, occurrence: Option<u64>) {
-        if self.lookup_item(item) {
-            self.set_remark(crate::catalogue::say(self.language, "picker-online-save-to-stage", &[]));
-        } else if let Some(index) = self
+    fn toggle(&mut self, engine: &Engine, item: &ItemRef, occurrence: Option<u64>) -> Result<(), EngineError> {
+        if let Some(index) = self
             .added_index(item, occurrence.or(self.focused_occurrence))
             .or_else(|| self.added_index(item, None))
         {
             self.remove_added(index);
+            return Ok(());
+        }
+        if self.chooses_first(engine, Some(item))? {
+            return Ok(());
+        }
+        if self.lookup_item(item) {
+            self.set_remark(crate::catalogue::say(self.language, "picker-online-save-to-stage", &[]));
         } else {
             let Some(row) = self.rows().find(|row| &row.id == item).cloned() else {
-                return;
+                return Ok(());
             };
             self.save_undo();
             self.stage_row(row);
         }
+        Ok(())
     }
 
     /// Stage a row with what was typed for it, or with the page its highlight gives.
@@ -1931,7 +1948,7 @@ impl PickerSession {
 
     /// Moves the pending references onto the shelf in a single undoable edit.
     fn add_pending(&mut self, engine: &Engine, keep_search: bool) -> Result<(), EngineError> {
-        if self.blocked() {
+        if self.blocked() || self.chooses_first(engine, None)? {
             return Ok(());
         }
         let filled = self.typed_for_added();
@@ -2092,8 +2109,13 @@ impl PickerSession {
 
     /// The page the row's highlight gives, unless a page was typed for it.
     fn proposed_page(&self, item: &ItemRef) -> Option<&Locator> {
-        self.found
-            .as_ref()?
+        let found = self.found.as_ref()?;
+        if let Some(segment) = found.segments.iter().find(|segment| {
+            segment.complete && segment.list.is_none() && segment.row.as_ref().is_some_and(|row| &row.id == item)
+        }) {
+            return segment.proposed.as_ref().filter(|_| segment.locator.is_none());
+        }
+        found
             .pages
             .get(item)
             .filter(|_| self.typed_details(item).locator.is_none())
@@ -2189,7 +2211,7 @@ impl PickerSession {
         // A pasted list cites every reference it names, in order, wherever it was typed.
         for segment in segments.filter(|segment| segment.complete || segment.list.is_some()) {
             let details = PickerDetails {
-                locator: segment.locator.clone(),
+                locator: segment.locator.clone().or_else(|| segment.proposed.clone()),
                 prefix: segment.prefix.clone(),
                 ..PickerDetails::default()
             };
@@ -2687,7 +2709,11 @@ impl PickerSession {
         let shows_citation = preview.as_ref().is_some_and(|preview| {
             !preview.ticket.is_empty() && !preview.content_hash.is_empty() && !preview.text.is_empty()
         });
-        let can_deliver = shows_citation && !gets_key;
+        // One of several works found is not cited before the person chooses it.
+        let unchosen = entries
+            .iter()
+            .any(|entry| !entry.added && self.online.awaits_choice(&entry.row.id));
+        let can_deliver = shows_citation && !gets_key && !unchosen;
         // Return saves the reviewed addition and cites it, in the format the person chose.
         let saves_and_cites = shows_citation
             && !self.practice
@@ -2696,7 +2722,7 @@ impl PickerSession {
             && format == raw_format
             && entries.iter().any(|entry| self.lookup_item(&entry.row.id));
         // A pending citation is offered as deliverable: Return waits for it.
-        let offers_delivery = can_deliver || pending;
+        let offers_delivery = can_deliver || pending && !unchosen;
         let input = self.palette_input().map(str::to_owned);
         let shares = self.shares_references();
         let mut delivery_plan = if self.is_editor() {
@@ -2891,7 +2917,7 @@ impl PickerSession {
             .is_none()
             .then(|| {
                 self.online
-                    .notice(language, &online, sends.as_deref().filter(|_| !card))
+                    .notice(language, &online, sends.as_deref().filter(|_| !card), &self.query)
             })
             .flatten();
         // The line answers what the person just did; the library's message can wait.
@@ -2980,6 +3006,7 @@ impl PickerSession {
             target_app: self.opening.target_app.as_ref().map(|app| app.id.as_str()),
             query: &self.query,
             sends: sends.as_deref(),
+            question: self.question(),
             has_rows: input.is_some() || self.rows().next().is_some(),
             hidden: self.found.as_ref().and_then(|found| found.hidden.as_ref()),
             palette: input.is_some(),
@@ -3034,8 +3061,8 @@ impl PickerSession {
             && let Some(message) = self.found.as_ref().and_then(|found| found.empty_search.as_ref())
         {
             empty.title.clone_from(message);
-            let line = |query: &String| crate::catalogue::say(language, "picker-online-sends", &[("query", query)]);
-            empty.detail = sends.as_ref().map(line);
+            empty.detail = (sends.as_ref())
+                .and_then(|_| crate::online::say_sent(language, "picker-online-sends", &self.query, &[]));
         }
         self.notice_prompt = notice.as_ref().and_then(|notice| notice.prompt);
         let mut sections = self
@@ -3189,22 +3216,31 @@ impl PickerSession {
             }
         }
         screen.sections = sections;
-        let keyed = preview.as_ref().filter(|_| gets_key).map(|preview| PickerShownPreview {
-            text: preview.text.clone(),
-            display: preview.display.clone(),
-        });
+        let keyed = preview
+            .as_ref()
+            .filter(|_| gets_key || unchosen)
+            .map(|preview| PickerShownPreview {
+                text: preview.text.clone(),
+                display: preview.display.clone(),
+            });
         screen.preview = (can_deliver && screen.show_action_row).then_some(preview).flatten();
         screen.preview_pending = pending && screen.show_action_row;
         if let Some(shown) = &screen.preview {
-            self.last_shown = Some(PickerShownPreview {
-                text: shown.text.clone(),
-                display: shown.display.clone(),
+            self.last_shown = Some(ShownPreview {
+                preview: PickerShownPreview {
+                    text: shown.text.clone(),
+                    display: shown.display.clone(),
+                },
+                pages: entries
+                    .iter()
+                    .filter_map(|entry| Some((entry.row.id.clone(), entry.details.locator.clone()?)))
+                    .collect(),
             });
         } else if !screen.preview_pending {
             self.last_shown = None;
         }
         screen.shown_preview = if screen.preview_pending {
-            self.last_shown.clone()
+            self.last_shown.as_ref().map(|shown| shown.preview.clone())
         } else {
             keyed
         };
