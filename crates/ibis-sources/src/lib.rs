@@ -59,7 +59,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 pub use csl_json::{RequestRecords, request_records};
-pub use exported::ris::has_ris_ids;
 pub use file::{
     FileLoads, MAX_LIBRARY_BYTES, SourceError, SourceRevision, SourceSnapshot, SourceWatch, attachment_file,
     attachment_files, attachment_parents, file_kind, inspect_import, inspect_io, is_file, library_file_extensions,

@@ -198,7 +198,7 @@ fn read_str(library: &LibraryId, text: &str, input: Input) -> Result<ParsedLibra
             key: format!("record:{native}"),
         };
         if raw.get().len() > crate::MAX_RECORD_BYTES {
-            result.warnings.push(warning(WarningCode::WorkLimit));
+            result.skip(Some(&native), warning(WarningCode::WorkLimit));
             continue;
         }
         let kind = scalar("type");
@@ -213,11 +213,11 @@ fn read_str(library: &LibraryId, text: &str, input: Input) -> Result<ParsedLibra
                 }
                 Some(_) => because(WarningCode::Syntax, WarningCause::Value, "id"),
             };
-            result.warnings.push(cause);
+            result.skip(Some(&native), cause);
             continue;
         }
         if explicit.as_ref().is_some_and(|key| key.len() > 64 * 1024) || native.len() > 64 * 1024 {
-            result.warnings.push(warning(WarningCode::WorkLimit));
+            result.skip(Some(&native), warning(WarningCode::WorkLimit));
             continue;
         }
         if let Some(file) = fields.remove("file") {

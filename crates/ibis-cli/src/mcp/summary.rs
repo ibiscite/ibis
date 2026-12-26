@@ -398,15 +398,19 @@ fn check(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
         );
     }
     let files = strings(data.get("bibliography"));
-    let mut coverage = if files.is_empty() {
-        catalogue::say(None, "home-check-open-library", &[])
-    } else {
-        catalogue::say(None, "home-check-bibliography", &[("files", &files.join(", "))])
-    };
     let skipped = strings(data.get("unread_bibliography"));
+    let mut coverage = Vec::new();
+    if !files.is_empty() {
+        coverage.push(catalogue::say(
+            None,
+            "home-check-bibliography",
+            &[("files", &files.join(", "))],
+        ));
+    } else if skipped.is_empty() {
+        coverage.push(catalogue::say(None, "home-check-open-library", &[]));
+    }
     if !skipped.is_empty() {
-        coverage.push(' ');
-        coverage.push_str(&guidance.keep(catalogue::say(
+        coverage.push(guidance.keep(catalogue::say(
             None,
             "check-unread-bibliography",
             &[("files", &skipped.join(", "))],
@@ -414,9 +418,8 @@ fn check(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
     }
     let unread = strings(data.get("unread_files"));
     if !unread.is_empty() {
-        coverage.push(' ');
-        coverage.push_str(
-            &catalogue::counted(
+        coverage.push(
+            catalogue::counted(
                 "check-unread-files",
                 &[("files", &unread.join(", "))],
                 &[("count", unread.len())],
@@ -424,7 +427,7 @@ fn check(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
             .unwrap_or_else(|| format!("Included files weren’t read: {}.", unread.join(", "))),
         );
     }
-    lines.push(coverage);
+    lines.push(coverage.join(" "));
     lines
 }
 

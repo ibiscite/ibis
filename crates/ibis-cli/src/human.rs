@@ -712,17 +712,17 @@ fn check_report(result: &CheckResult) -> String {
     if checked.cites_everything {
         report.push(cli("cli-check-cites-everything", &[]));
     }
-    let mut coverage = if checked.bibliography.is_empty() {
-        cli("home-check-open-library", &[])
-    } else {
-        cli(
+    let mut coverage = Vec::new();
+    if !checked.bibliography.is_empty() {
+        coverage.push(cli(
             "home-check-bibliography",
             &[("files", &field(&checked.bibliography.join(", ")))],
-        )
-    };
+        ));
+    } else if checked.unread_bibliography.is_empty() {
+        coverage.push(cli("home-check-open-library", &[]));
+    }
     if !checked.unread_bibliography.is_empty() {
-        coverage.push(' ');
-        coverage.push_str(&cli(
+        coverage.push(cli(
             "check-unread-bibliography",
             &[("files", &field(&checked.unread_bibliography.join(", ")))],
         ));
@@ -734,9 +734,8 @@ fn check_report(result: &CheckResult) -> String {
             .map(|name| field(name))
             .collect::<Vec<_>>()
             .join(", ");
-        coverage.push(' ');
-        coverage.push_str(
-            &catalogue::counted(
+        coverage.push(
+            catalogue::counted(
                 "check-unread-files",
                 &[("files", &files)],
                 &[("count", checked.unread_files.len())],
@@ -744,7 +743,7 @@ fn check_report(result: &CheckResult) -> String {
             .unwrap_or_else(|| "check-unread-files".to_owned()),
         );
     }
-    report.push(coverage);
+    report.push(coverage.join(" "));
     report.extend(offers.iter().map(|offer| match offer {
         ibis_engine::SetOffer::Mint { key } => cli("cli-set-offer-mint", &[("key", &field(key))]),
         ibis_engine::SetOffer::MintItem { item } => {

@@ -291,6 +291,13 @@ fn a_partial_bibliography_checks_readable_files_and_names_the_rest() {
         let output = command.stdin(std::process::Stdio::null()).output().unwrap();
         (output.status.code(), String::from_utf8(output.stdout).unwrap())
     };
+    project.write("refs.ris", "TY  - BOOK\nID  - lamp\nTI  - South\nER  - \n");
+    project.write("draft.md", "---\nbibliography: refs.ris\n---\n[@lam]");
+    let (status, report) = check("draft.md", false);
+    assert_eq!(status, Some(1), "{report}");
+    assert!(report.contains("Didn’t check refs.ris"), "{report}");
+    assert!(!report.contains("open library") && !report.contains("lamp"), "{report}");
+
     for (draft, text) in [
         (
             "draft.qmd",

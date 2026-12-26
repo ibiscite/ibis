@@ -1291,23 +1291,30 @@ fn manuscript_guard_keeps_malformed_declarations_local() {
 }
 
 #[test]
-fn manuscript_guard_uses_ris_ids() {
-    let fixture = Fixture::new("@book{lamp,title={South}}");
-    fixture.file("books.ris", "TY  - BOOK\nID  - lam\nTI  - North\nER  - \n");
-    let draft = fixture.file("draft.md", "---\nbibliography: [refs.bib, books.ris]\n---\n[@lam]");
+fn manuscript_guard_reports_ris_as_unread_even_with_ids() {
+    let fixture = Fixture::new("@book{lam,title={Other}}");
+    fixture.file(
+        "books.ris",
+        "TY  - ADVS\nID  - lam\nTI  - North\nER  - \nTY  - BOOK\nID  - lamp\nTI  - South\nER  - \n",
+    );
+    let draft = fixture.file("draft.md", "---\nbibliography: books.ris\n---\n[@lam]");
     let check = fixture
         .engine
         .check_with_links(&draft, &Cancellation::default())
         .unwrap();
-    assert!(read(check.result).settled());
+    let checked = read(check.result);
+    assert_eq!(checked.unread_bibliography, ["books.ris"]);
+    assert!(checked.bibliography.is_empty());
+    assert!(checked.findings.is_empty());
+    assert!(!checked.settled());
 }
 
 #[test]
-fn manuscript_guard_skips_exports_without_citation_ids() {
+fn manuscript_guard_skips_keyless_formats_beside_bibtex() {
     let fixture = Fixture::new("@book{lamp,title={South}}");
     let cancel = Cancellation::default();
     for (name, contents) in [
-        ("books.ris", "TY  - BOOK\nTI  - North\nER  - \n"),
+        ("books.ris", "TY  - BOOK\nID  - lam\nTI  - North\nER  - \n"),
         ("books.csv", "type,title\nbook,North\n"),
         ("books.enw", "%0 Book\n%T North\n"),
         (
@@ -1318,11 +1325,47 @@ fn manuscript_guard_skips_exports_without_citation_ids() {
         fixture.file(name, contents);
         let draft = fixture.file(
             "draft.md",
+            &format!("---\nbibliography: [refs.bib, {name}]\n---\n[@lam; @lamp]"),
+        );
+        let check = fixture.engine.check_with_links(&draft, &cancel).unwrap();
+        let checked = read(check.result);
+        assert_eq!(checked.unread_bibliography, [name]);
+        assert_eq!(checked.bibliography, ["refs.bib"]);
+        assert_eq!(check.citations[0].items.len(), 1);
+        assert!(checked.findings.is_empty());
+    }
+}
+
+#[test]
+fn manuscript_guard_keeps_findings_for_skipped_records_without_a_correction() {
+    let fixture = Fixture::new("@book{lamp,title={South}}");
+    let cancel = Cancellation::default();
+    for (name, contents, problem) in [
+        ("more.bib", "@book{lam, title=}", Problem::Damaged),
+        (
+            "more.bib",
+            "@book{lam,title={North}}\n@book{lam,title={West}}",
+            Problem::Duplicate,
+        ),
+        (
+            "more.json",
+            r#"[{"id":"lam","type":"book"},{"id":"lam","type":"book"}]"#,
+            Problem::Duplicate,
+        ),
+        (
+            "more.json",
+            r#"[{"id":"lam","type":"unknown","title":"North"},{"id":"other","type":"book","title":"West"}]"#,
+            Problem::Damaged,
+        ),
+    ] {
+        fixture.file(name, contents);
+        let draft = fixture.file(
+            "draft.md",
             &format!("---\nbibliography: [refs.bib, {name}]\n---\n[@lam]"),
         );
         let checked = read(fixture.engine.check_with_links(&draft, &cancel).unwrap().result);
-        assert_eq!(checked.unread_bibliography, [name]);
-        assert!(checked.findings[0].help.is_none());
+        assert_eq!(checked.findings[0].help, None, "{contents}");
+        assert_eq!(problems(&checked), [(4, Some("lam"), problem)], "{contents}");
     }
 }
 
