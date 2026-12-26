@@ -11,7 +11,24 @@ import SwiftUI
 final class PickerPanel: NSPanel, NSWindowDelegate {
     let store: PickerStore
     private let host: NSHostingView<PickerView>
-    private let peek: PeekPanel
+    let peek = PeekPane(frame: .zero)
+    let columns = NSView()
+    private var motion: Task<Void, Never>?
+    private var destination: CGSize?
+    private var extensionWidth: CGFloat = 0
+    private var onLeft = false
+    /// Room for a line of the paper's own words at the chosen text size, or a little less beside a
+    /// small display's edge.
+    private(set) var paneWidth = PickerPanel.leastPane
+    static let leastPane: CGFloat = 380
+    static let leastList: CGFloat = 560
+    /// What the list gives up for the paper on a small display, moving in step with it.
+    private var given: CGFloat = 0
+    private var givenNow: CGFloat { (given * min(1, extensionWidth / (paneWidth - given))).rounded() }
+    var listFrame: CGRect {
+        CGRect(x: frame.minX + (onLeft ? extensionWidth : 0), y: frame.minY,
+               width: frame.width - extensionWidth, height: frame.height)
+    }
     private let quickLook = QuickLookPDF()
     private let fileSharing = FileSharingPicker()
     private weak var quickLookPanel: QLPreviewPanel?
@@ -22,7 +39,6 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     private var placement: PickerPlacement
     private var shown = false
     private var awaitingStayRules = false
-    private var focusReaderWhenReady = false
     private var verificationOnly = false
     private var opening: Task<Void, Never>?
     private var commandHold: Task<Void, Never>?
@@ -48,7 +64,6 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     func showQuickLook(_ uris: [String]) -> Bool {
         guard quickLook.setFiles(uris), let panel = QLPreviewPanel.shared() else { return false }
         quickLookPanel = panel
-        if peek.isKeyWindow { focusSearch() }
         panel.updateController()
         panel.reloadData()
         panel.orderFront(self)
@@ -74,12 +89,14 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         self.visibleFrame = visibleFrame
         placement = PickerPlacement(defaults: defaults)
         host = NSHostingView(rootView: PickerView(store: store))
-        peek = PeekPanel()
+        columns.addSubview(host)
+        columns.addSubview(peek)
+        columns.clipsToBounds = true
         host.safeAreaRegions = []
         host.sizingOptions = []
-        surface = FloatingSurface(content: host)
+        surface = FloatingSurface(content: columns)
         super.init(contentRect: NSRect(origin: .zero, size: LayoutTokens.pickerFrame(store.effectiveSize)),
-                   styleMask: [.borderless, .nonactivatingPanel],
+                   styleMask: [.borderless, .nonactivatingPanel, .resizable],
                    backing: .buffered, defer: false)
         store.panel = self
         title = PickerWords.text(.panel)
@@ -97,24 +114,9 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         contentView = surface
         delegate = self
-        peek.returnToSearch = { [weak self] in self?.focusSearch() }
-        peek.readerLostFocus = { [weak self] in self?.dismissIfUnfocused() }
+        layoutColumns()
         peek.previewChanged = { [weak self] in self?.placePeek() }
         peek.expandPreview = { [weak self] request in self?.openPreview?(request) }
-        peek.runReaderShortcut = { [weak self] event in
-            guard let self else { return false }
-            let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
-            switch store.matchingAction(event.shortcutCharacter?.lowercased(), modifiers: flags) {
-            case .peek: focusSearch(); store.togglePeek(); return true
-            case .quickLookPdf:
-                peek.openReader()
-                return true
-            case let action? where [.actions, .keyboardHelp, .format, .citationDetails, .rowMenu].contains(action):
-                focusSearch()
-                return store.run(action, repeating: event.isARepeat)
-            default: return false
-            }
-        }
         observers.append(NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -185,7 +187,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             if !isKeyWindow { dismissUnlessCompanion() }
         }
         if store.citationVerification != nil {
-            peek.hide()
+            placePeek()
             return
         }
         if let endedEditor, store.editorRequest == endedEditor, !store.isDelivering {
@@ -198,22 +200,87 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     }
 
     private func placePeek() {
-        guard shown, store.citationVerification == nil, !store.isCapturingScreen else { return }
-        peek.appearance = appearance
-        peek.show(store.formatMenuOpen ? nil : store.peekRow, rendered: store.renderedPeek, beside: frame,
-                  textSize: store.textSize, visibleFrame: visibleFrame, store: store)
-        if store.peek == nil { focusReaderWhenReady = false }
-        if focusReaderWhenReady, peek.hasReader, isKeyWindow {
-            focusReaderWhenReady = false
-            peek.makeKeyAndOrderFront(nil)
-        } else if store.renderedPeek != nil, !peek.loadingPreview {
-            focusReaderWhenReady = false
+        guard shown, let display = placement.display, !store.isCapturingScreen, !inLiveResize else { return }
+        let list = listFrame
+        let row = store.formatMenuOpen || store.citationVerification != nil ? nil : store.peekRow
+        let margin = CGFloat(LayoutTokens.pickerInset), spare = max(0, list.width - Self.leastList)
+        let before = list.minX - display.visible.minX - margin, after = display.visible.maxX - margin - list.maxX
+        let left = before + spare >= Self.leastPane, right = after + spare >= Self.leastPane
+        let beside = row != nil && (left || right)
+        if extensionWidth == 0 {
+            onLeft = left && (!right || NSApp.userInterfaceLayoutDirection == .rightToLeft)
+        }
+        let wished = Self.leastPane * PickerScale(store.textSize).bodyPoints / PickerScale().bodyPoints
+        let room = onLeft ? before : after
+        paneWidth = max(Self.leastPane, min(wished, room).rounded(.down))
+        given = beside ? max(0, paneWidth - room).rounded(.up) : 0
+        if let row {
+            layoutColumns(inline: !beside)
+            peek.show(row, rendered: store.renderedPeek, textSize: store.textSize, store: store)
+        } else if extensionWidth == 0, !peek.isHidden {
+            peek.hide()
+        }
+        let height = resultHeight(on: display)
+        let available = list.maxY - display.visible.minY - CGFloat(LayoutTokens.pickerInset)
+        resize(height: min(height, max(MacLayout.initialHeight, available)), extra: beside ? paneWidth - given : 0)
+    }
+
+    private func resultHeight(on display: PickerPlacement.Display) -> CGFloat {
+        placement.size(on: display)?.height ?? LayoutTokens.pickerFrame(store.effectiveSize).height
+    }
+
+    // Interpolate the actual window frame. A reversal starts at the last displayed frame.
+    private func resize(height: CGFloat, extra: CGFloat) {
+        let target = CGSize(width: extra, height: height)
+        guard target != destination else { return }
+        motion?.cancel()
+        destination = target
+        let initial = extensionWidth
+        let startHeight = frame.height
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || (initial == extra && startHeight == height) {
+            drawFrame(height: height, extra: extra)
+            return
+        }
+        let began = ProcessInfo.processInfo.systemUptime
+        motion = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                let t = min(1, (ProcessInfo.processInfo.systemUptime - began) / 0.16)
+                let progress = CGFloat(1 - pow(1 - t, 3))
+                drawFrame(height: (startHeight + (height - startHeight) * progress).rounded(),
+                          extra: (initial + (extra - initial) * progress).rounded())
+                if t == 1 { return }
+                try? await Task.sleep(for: .milliseconds(8))
+            }
         }
     }
 
-    func focusPeekWhenReady() {
-        focusReaderWhenReady = store.peek != nil
-        placePeek()
+    private func drawFrame(height: CGFloat, extra: CGFloat) {
+        let list = listFrame
+        extensionWidth = extra
+        let next = CGRect(x: list.minX - (onLeft ? extra : 0), y: list.maxY - height,
+                          width: list.width + extra, height: height)
+        if frame != next { setFrame(next, display: true) }
+        store.limitHeight(to: height)
+        layoutColumns()
+        if extra == 0, !peek.isHidden, store.peekRow == nil || store.formatMenuOpen || store.citationVerification != nil {
+            peek.hide()
+        }
+    }
+
+    private var inlinePeek = false
+    private func layoutColumns(inline: Bool? = nil) {
+        if let inline { inlinePeek = inline }
+        let width = frame.width - extensionWidth - givenNow
+        host.frame = CGRect(x: onLeft ? extensionWidth + givenNow : 0, y: 0, width: width, height: frame.height)
+        if inlinePeek {
+            let list = store.measurements.list
+            peek.frame = CGRect(x: 0, y: frame.height - list.maxY, width: width, height: list.height)
+        } else {
+            peek.frame = CGRect(x: onLeft ? extensionWidth + givenNow - paneWidth : width, y: 0,
+                                width: paneWidth, height: frame.height)
+        }
+        peek.covers = inlinePeek
     }
 
     func summonPractice() {
@@ -433,10 +500,10 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         opening = nil
         guard shown else { return }
         shown = false
+        stopMotion()
         heldKeys = []
         awaitingStayRules = false
         pickingReferences = false
-        focusReaderWhenReady = false
         verificationOnly = false
         store.citationVerification = nil
         quickLookPanel?.orderOut(nil)
@@ -493,7 +560,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     }
 
     private func dismissUnlessCompanion() {
-        guard shown, !store.isDelivering, !peek.isKeyWindow,
+        guard shown, !store.isDelivering,
               !(NSApp.keyWindow is PreviewNativeWindow), quickLookPanel?.isVisible != true,
               attachedSheet == nil, store.editing == nil, store.explainingFormat == nil,
               !store.formatMenuOpen, !store.citationDetailsOpen else { return }
@@ -534,59 +601,103 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         .init(screen, visible: visibleFrame(screen))
     }
 
-    private func openingSize(on display: PickerPlacement.Display) -> CGSize {
-        let available = PickerPlacement.openingLimit(in: display.visible, inset: CGFloat(LayoutTokens.pickerInset))
-        let preferred = LayoutTokens.pickerFrame(store.effectiveSize)
-        return CGSize(width: min(preferred.width, available.width), height: min(preferred.height, available.height))
+    private func stopMotion() {
+        motion?.cancel()
+        destination = nil
     }
 
-    private func place(on screen: NSScreen?, size: CGSize? = nil, restore: Bool = true) {
+    private func openingSize(on display: PickerPlacement.Display) -> CGSize {
+        placement.size(on: display) ?? LayoutTokens.pickerFrame(store.effectiveSize)
+    }
+
+    private func place(on screen: NSScreen?, restore: Bool = true) {
         guard let screen else { return }
         let display = placementDisplay(screen)
-        let opening = size ?? openingSize(on: display)
-        let next = placement.open(on: display, size: opening, header: MacLayout.initialHeight,
+        let next = placement.open(on: display, size: openingSize(on: display), header: MacLayout.initialHeight,
                                   restore: restore, inset: CGFloat(LayoutTokens.pickerInset),
                                   placement: store.pickerPlacement)
-        store.limitHeight(to: next.height)
-        setFrame(next, display: true)
+        applyListFrame(next)
     }
 
-    /// Refit only for an explicit size change or a change of display.
+    // The film uses the same placement and store observers, without ordering a window on screen.
+    func openOffscreen(on screen: NSScreen, app: String? = nil, name: String? = nil) {
+        place(on: screen)
+        shown = true
+        store.present(app: app, name: name, pid: app == nil ? nil : 42)
+        store.panelKeyChanged(true)
+    }
+
+    private func applyListFrame(_ next: CGRect) {
+        stopMotion()
+        let free = placement.display?.visible ?? next
+        let room = (onLeft ? next.minX - free.minX : free.maxX - next.maxX) - CGFloat(LayoutTokens.pickerInset)
+        if !shown || room < extensionWidth { extensionWidth = 0 }
+        store.limitHeight(to: next.height)
+        let full = CGRect(x: next.minX - (onLeft ? extensionWidth : 0), y: next.minY,
+                          width: next.width + extensionWidth, height: next.height)
+        if frame != full { setFrame(full, display: true) }
+        layoutColumns()
+        if shown { placePeek() }
+    }
+
     func fitFrame() {
         guard shown, let display = placement.display else { return }
         let size = openingSize(on: display)
-        let inset = CGFloat(LayoutTokens.pickerInset)
-        guard let next = placement.fit(frame, size: size, inset: inset) else { return }
-        store.limitHeight(to: next.height)
-        if frame != next { setFrame(next, display: true) }
+        guard size.width != listFrame.width || size.height != destination?.height,
+              let next = placement.fit(listFrame, size: size, inset: CGFloat(LayoutTokens.pickerInset)) else { return }
+        applyListFrame(next)
     }
 
     func rememberPosition() {
         guard shown, let screen else { return }
         let display = placementDisplay(screen)
-        let next = placement.remember(frame, on: display, size: frame.size, inset: CGFloat(LayoutTokens.pickerInset))
-        if frame != next { setFrame(next, display: true) }
-        fitFrame()
+        var list = listFrame
+        if placement.display?.id != display.id {
+            let size = openingSize(on: display)
+            list = CGRect(x: list.minX, y: list.maxY - size.height, width: size.width, height: size.height)
+        }
+        let inset = CGFloat(LayoutTokens.pickerInset)
+        let home = placement.open(on: display, size: list.size, header: MacLayout.initialHeight,
+                                  restore: false, inset: inset, placement: store.pickerPlacement)
+        if hypot(home.minX - list.minX, home.maxY - list.maxY) <= 12 {
+            placement.forgetPosition(on: display)
+            applyListFrame(home)
+        } else {
+            let next = placement.remember(list, on: display, size: list.size, inset: inset)
+            applyListFrame(next)
+        }
     }
 
-    func windowDidResize(_ notification: Notification) { placePeek() }
+    func windowWillStartLiveResize(_ notification: Notification) { stopMotion() }
+
+    func windowWillResize(_ sender: NSWindow, to size: NSSize) -> NSSize {
+        CGSize(width: max(Self.leastList + extensionWidth + givenNow, size.width), height: max(240, size.height))
+    }
+
+    func windowDidResize(_ notification: Notification) {
+        layoutColumns()
+        if inLiveResize { store.limitHeight(to: frame.height) }
+    }
+
+    func windowDidEndLiveResize(_ notification: Notification) {
+        guard let screen else { return }
+        placement.saveSize(listFrame.size, on: placementDisplay(screen))
+        rememberPosition()
+    }
 
     func resetPosition() {
         let target = shown ? screen : PickerPlacement.targetScreen(for: NSWorkspace.shared.frontmostApplication)
         guard let target else { return }
         placement.reset(on: placementDisplay(target))
-        if shown {
-            place(on: target, size: frame.size, restore: false)
-            fitFrame()
-        }
+        if shown { place(on: target, restore: false) }
     }
 
     private func screensChanged() {
         guard shown else { return }
         let displays = NSScreen.screens.map(placementDisplay)
-        if let next = placement.screensChanged(displays, size: frame.size, header: MacLayout.initialHeight,
+        if let next = placement.screensChanged(displays, size: listFrame.size, header: MacLayout.initialHeight,
                                                inset: CGFloat(LayoutTokens.pickerInset)) {
-            setFrame(next, display: true)
+            applyListFrame(next)
             fitFrame()
         }
     }
@@ -617,6 +728,14 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         }
         if event.type == .flagsChanged { flags(event.modifierFlags) }
         if event.type == .keyDown {
+            if !peek.isHidden, store.searchVisible, store.searchField?.hasFocus != true,
+               !store.formatMenuOpen, !store.citationDetailsOpen, store.citationVerification == nil,
+               event.modifierFlags.intersection([.command, .control]).isEmpty,
+               (firstResponder as? NSTextInputClient)?.hasMarkedText() != true,
+               event.specialKey == nil || event.specialKey == .delete,
+               !(event.characters == " " && peek.hasKeyboard) {
+                store.focusSearch()
+            }
             if store.isOpening, keyboardFocus?.wrappedValue == nil, !store.formatMenuOpen,
                store.searchField?.hasFocus != true {
                 host.layoutSubtreeIfNeeded()
@@ -719,6 +838,11 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             if !event.isARepeat, !store.escape(returningToSearch: !searchFocused) { dismiss() }
             return true
         }
+        // The key opens the source from Search, and the paper from the paper's own buttons.
+        if peek.hasKeyboard, peek.hasReader, peek.engineReader?.opensFullPreview(event) == true {
+            if !event.isARepeat { peek.openReader() }
+            return true
+        }
         if hold(event, character, modifiers) { return true }
         if store.formatMenuOpen {
             switch store.matchingAction(character, modifiers: modifiers) {
@@ -736,6 +860,10 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         }
         if event.keyCode == 48, modifiers.isEmpty || modifiers == [.shift],
            tabInDetails(backwards: modifiers.contains(.shift)) { return true }
+        // The paper is drawn beside the list, so AppKit's own order skips it.
+        if event.keyCode == 48, modifiers.isEmpty, keyboardFocus?.wrappedValue == .delivery, peek.takeKeyboard() {
+            return true
+        }
         // The citation, unless the person marked other text to copy.
         if store.matchingAction(character, modifiers: modifiers) == .copy, hasOwnSelection { return false }
         if PickerActionKey(store.screen?.addKey)?.matches(character, modifiers: modifiers) == true {

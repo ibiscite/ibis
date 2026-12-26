@@ -765,9 +765,7 @@ enum ReviewState: String, CaseIterable {
             store.togglePeek()
             await waitFor("the rendered Peek window") {
                 guard let row = store.peekRow, let rendered = store.renderedPeek else { return false }
-                return NSApp.windows.contains {
-                    $0 is PeekPanel && $0.isVisible && $0.accessibilityLabel() == "\(row.title), \(rendered.heading)"
-                }
+                return !panel.peek.isHidden && panel.peek.accessibilityLabel() == "\(row.title), \(rendered.heading)"
             }
         case .previewLink:
             guard let file = CommandLine.arguments.firstIndex(of: "--file") else { exit(1) }
@@ -798,14 +796,13 @@ enum ReviewState: String, CaseIterable {
             let top = panel.frame.maxY
             store.run(.peek)
             await waitFor("the local PDF in Peek", timeout: .seconds(20)) { panel.peekHasPDF }
-            guard let window = NSApp.windows.first(where: { $0 is PeekPanel && $0.isVisible }) as? PeekPanel,
-                  let reader = window.engineReader else { exit(1) }
+            guard let reader = panel.peek.engineReader else { exit(1) }
             await waitFor("the displayed PDF page and steady search") {
                 reader.pageInfo[reader.current.page] != nil && store.settled
                     && store.query == query && abs(panel.frame.maxY - top) <= 1
             }
             if self == .peekPdfFind {
-                window.openReader()
+                panel.peek.openReader()
                 await waitFor("the Reader handoff") {
                     NSApp.windows.contains { ($0 as? PreviewNativeWindow)?.reader?.isReady == true }
                 }
@@ -875,7 +872,7 @@ enum ReviewState: String, CaseIterable {
                 return []
             }
             if [.peek, .peekPdf].contains(self),
-               !windows.contains(where: { $0 is PeekPanel }) { return [] }
+               panel.peek.isHidden { return [] }
             if self == .keyHelp, store.anchors[.emptyBody] == nil { return [] }
             if self == .details || self == .citationDetails {
                 guard store.citationDetailsOpen, store.anchors[.citation] != nil, expectedFrame(panel) else { return [] }
@@ -894,18 +891,22 @@ enum ReviewState: String, CaseIterable {
             measured[.measure("queryText")] = CGRect(x: start, y: query.minY, width: 1, height: query.height)
         }
         reportAnchors(measured, in: panel, capture: frame)
-        for case let peek as PeekPanel in windows { reportAnchors(peek.reviewAnchors, in: peek, capture: frame, prefix: "peek.") }
         reportPickerRegions(store, in: panel, capture: frame)
+        if !panel.peek.isHidden {
+            let pane = panel.peek.frame
+            let anchors = panel.peek.reviewAnchors.mapValues {
+                $0.offsetBy(dx: pane.minX, dy: panel.frame.height - pane.maxY)
+            }
+            reportAnchors(anchors, in: panel, capture: frame, prefix: "peek.")
+            if let button = anchors[.systemButton] {
+                reportContrastRegion("default-button", button, in: panel, capture: frame)
+            }
+            for case let (.sidebarIcon, beak) in anchors {
+                let mark = beak.insetBy(dx: -DesignTokens.gapTight, dy: -DesignTokens.gapTight)
+                reportContrastRegion("symbol", mark, in: panel, capture: frame)
+            }
+        }
         for window in windows {
-            if let reader = window as? PeekPanel, let button = reader.reviewAnchors[.systemButton] {
-                reportContrastRegion("default-button", button, in: reader, capture: frame)
-            }
-            if let peek = window as? PeekPanel {
-                for case let (.sidebarIcon, beak) in peek.reviewAnchors {
-                    let mark = beak.insetBy(dx: -DesignTokens.gapTight, dy: -DesignTokens.gapTight)
-                    reportContrastRegion("symbol", mark, in: peek, capture: frame)
-                }
-            }
             reportFieldRegions(in: window, capture: frame)
         }
         report(area(frame))

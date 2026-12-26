@@ -379,13 +379,10 @@ impl Work {
             .objects()
             .iter()
             .filter_map(|object| match &object.object {
-                LibraryObject::Record(record) => {
-                    let csl = record.csl.to_map();
-                    Some((
-                        ibis_core::identifier::record_doi(record)?.to_lowercase(),
-                        csl.get("title")?.as_str()?.to_owned(),
-                    ))
-                }
+                LibraryObject::Record(record) => Some((
+                    ibis_core::identifier::record_doi(record)?.to_lowercase(),
+                    record.summary().title?,
+                )),
                 _ => None,
             })
             .collect()
@@ -687,14 +684,7 @@ impl Browse {
         } else {
             words.get("home-local-empty")
         };
-        let warnings: usize = health
-            .findings
-            .iter()
-            .filter_map(|finding| match finding {
-                crate::health::SourceFinding::SourceWarnings { count, .. } => Some(*count),
-                _ => None,
-            })
-            .sum();
+        let warnings = health.entries_to_check();
         let matches = if warnings > 0 && problem.is_none() {
             format!(
                 "{matches} · {}",
@@ -790,7 +780,7 @@ fn row_title(title: &str, words: Words) -> String {
 }
 
 fn summary(record: &Record) -> (String, String, String) {
-    let summary = RecordSummary::of(|key| record.csl.get(key));
+    let summary = record.summary();
     (
         summary.title.unwrap_or_default(),
         summary

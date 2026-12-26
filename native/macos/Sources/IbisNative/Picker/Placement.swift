@@ -28,6 +28,8 @@ struct PickerPlacement {
     private static let defaultsKey = "PickerPositionsByDisplay"
     private let defaults: PreferenceStore?
     private var saved: [String: [Double]]
+    private static let sizesKey = "PickerSizesByDisplay"
+    private var sizes: [String: [Double]]
     private var dragAnchor: CGPoint?
     private var defaultTop: CGFloat?
     private var opening = OpeningPlacement.centre
@@ -35,6 +37,7 @@ struct PickerPlacement {
 
     init(defaults: PreferenceStore? = nil) {
         self.defaults = defaults
+        sizes = defaults?.dictionary(forKey: Self.sizesKey) as? [String: [Double]] ?? [:]
         saved = defaults?.dictionary(forKey: Self.defaultsKey) as? [String: [Double]] ?? [:]
     }
 
@@ -129,7 +132,22 @@ struct PickerPlacement {
         return frame
     }
 
+    func size(on display: Display) -> CGSize? {
+        guard let pair = sizes[display.id], pair.count == 2, pair.allSatisfy({ $0.isFinite && $0 > 0 }) else { return nil }
+        return CGSize(width: pair[0], height: pair[1])
+    }
+
+    mutating func saveSize(_ size: CGSize?, on display: Display) {
+        sizes[display.id] = size.map { [$0.width, $0.height] }
+        defaults?.set(sizes, forKey: Self.sizesKey)
+    }
+
     mutating func reset(on display: Display) {
+        saveSize(nil, on: display)
+        forgetPosition(on: display)
+    }
+
+    mutating func forgetPosition(on display: Display) {
         saved.removeValue(forKey: display.id)
         defaults?.set(saved, forKey: Self.defaultsKey)
     }

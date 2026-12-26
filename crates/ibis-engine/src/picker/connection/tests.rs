@@ -194,7 +194,7 @@ impl Switcher<'_> {
 }
 
 #[test]
-fn waiting_additions_reach_a_separate_picker_before_the_daily_tip() {
+fn waiting_additions_reach_a_separate_picker_without_an_opening_tip() {
     use ibis_core::contract::system_actions::{AiAdditionDecision, SystemReferenceChange};
 
     let rig = Switching::new();
@@ -244,7 +244,12 @@ fn waiting_additions_reach_a_separate_picker_before_the_daily_tip() {
     let cleared = picker.act(PickerIntent::Type { query: String::new() });
     assert!(cleared.screen.actions.iter().all(|a| a.id != review));
     let reopened = picker.open(false).1.state;
-    assert!(reopened.screen.notice.unwrap().kind == PickerNoticeKind::Tip);
+    assert!(
+        reopened
+            .screen
+            .notice
+            .is_none_or(|notice| notice.kind != PickerNoticeKind::Tip)
+    );
 }
 
 fn cited(state: &PickerState) -> Vec<(String, Option<String>)> {

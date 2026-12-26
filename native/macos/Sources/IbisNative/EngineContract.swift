@@ -3773,6 +3773,7 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case referenceList = "reference-list"
     case rowMenu = "row-menu"
     case clearSearch = "clear-search"
+    case suggestClipboard = "suggest-clipboard"
     case searchFromScreen = "search-from-screen"
     case respondToNotice = "respond-to-notice"
     case dismissNotice = "dismiss-notice"
@@ -4721,6 +4722,11 @@ enum PickerLibraryCondition: String, Codable, Hashable, Sendable {
     case loading = "loading"
 }
 
+struct PickerLinePart: Codable, Hashable, Sendable {
+    let priority: UInt64
+    let text: String
+}
+
 struct PickerLocator: Codable, Hashable, Sendable {
     let name: String
     let shortName: String
@@ -4893,8 +4899,10 @@ struct PickerPeek: Codable, Hashable, Sendable {
     let fileUri: String?
     let heading: String
     let history: [String]?
+    let menu: [PickerPeekSection]
     let note: String?
     let pending: Bool
+    let publication: [String]
 
     enum CodingKeys: String, CodingKey {
         case citation = "citation"
@@ -4902,8 +4910,10 @@ struct PickerPeek: Codable, Hashable, Sendable {
         case fileUri = "file_uri"
         case heading = "heading"
         case history = "history"
+        case menu = "menu"
         case note = "note"
         case pending = "pending"
+        case publication = "publication"
     }
 }
 
@@ -4917,6 +4927,14 @@ struct PickerPeekRequest: Codable, Hashable, Sendable {
         case item = "item"
         case revision = "revision"
     }
+}
+
+enum PickerPeekSection: String, Codable, Hashable, Sendable {
+    case key = "key"
+    case citation = "citation"
+    case bibliography = "bibliography"
+    case note = "note"
+    case history = "history"
 }
 
 struct PickerPeekText: Codable, Hashable, Sendable {
@@ -5021,7 +5039,6 @@ enum PickerProblemKind: String, Codable, Hashable, Sendable {
     case libraryMissing = "library-missing"
     case libraryUnreadable = "library-unreadable"
     case libraryRefreshFailed = "library-refresh-failed"
-    case libraryWarnings = "library-warnings"
     case unmatchedReference = "unmatched-reference"
     case formatUnavailable = "format-unavailable"
     case invalidLocator = "invalid-locator"
@@ -5077,6 +5094,7 @@ struct PickerRow: Codable, Hashable, Sendable {
     let journal: String?
     let kind: PickerRowKind
     let kindLabel: String
+    let lineParts: [PickerLinePart]
     let matchReasons: [String]
     let title: String
     let year: String?
@@ -5097,6 +5115,7 @@ struct PickerRow: Codable, Hashable, Sendable {
         case journal = "journal"
         case kind = "kind"
         case kindLabel = "kind_label"
+        case lineParts = "line_parts"
         case matchReasons = "match_reasons"
         case title = "title"
         case year = "year"
@@ -5180,6 +5199,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
     let canAdd: Bool?
     let chosenLabel: String?
     let deliveryPlan: DeliveryPlan
+    let disclosure: String?
     let empty: PickerEmpty?
     let emptySearchHint: String?
     let enterAction: PickerEnterAction?
@@ -5219,6 +5239,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
         case canAdd = "can_add"
         case chosenLabel = "chosen_label"
         case deliveryPlan = "delivery_plan"
+        case disclosure = "disclosure"
         case empty = "empty"
         case emptySearchHint = "empty_search_hint"
         case enterAction = "enter_action"
@@ -7910,6 +7931,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case keyCopyEntry = "key-copy-entry"
     case keyReferenceList = "key-reference-list"
     case keyClearSearch = "key-clear-search"
+    case keySuggestClipboard = "key-suggest-clipboard"
     case keySearchFromScreen = "key-search-from-screen"
     case keyRespondToNotice = "key-respond-to-notice"
     case keyDismissNotice = "key-dismiss-notice"

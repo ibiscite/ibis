@@ -113,6 +113,8 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("closest", "picker-closest-matches"),
         ("pasted", "picker-pasted-list"),
         ("references", "picker-references"),
+        ("editCitationLabel", "picker-edit-citation"),
+        ("citationBack", "onboarding-back"),
         ("detailsAdd", "picker-details-add"),
         ("choose", "picker-choose-library-menu"),
         ("sampleReferences", "setup-sample-title"),

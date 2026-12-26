@@ -22,6 +22,7 @@ pub(super) struct ScreenInput<'a> {
     pub query: &'a str,
     pub has_rows: bool,
     pub palette: bool,
+    pub clipboard_available: bool,
     pub open_reference: bool,
     pub open_at_page: bool,
     pub quick_look: bool,
@@ -407,7 +408,7 @@ impl ScreenInput<'_> {
                     Some(if adds { AddReference } else { OpenSource }),
                     Some(ChooseLibrary),
                 ),
-                Some(_) => (E::NewLibrary, w("picker-native-search-hint"), None, None, None),
+                Some(_) => (E::NewLibrary, w("picker-try-search"), None, None, None),
             };
             let retry = self
                 .query
@@ -537,6 +538,11 @@ impl ScreenInput<'_> {
             size,
             peek_target: self.reference.cloned(),
             shelf: Surface::shelf(self.palette, self.practice, self.entries),
+            disclosure: match self.entries {
+                [] => None,
+                [entry] => Some(entry.note.clone().unwrap_or_else(|| w("picker-native-edit-menu"))),
+                entries => crate::catalogue::count_in(lang, "picker-works", entries.len()),
+            },
             reference_list,
             empty,
             sections: Vec::new(),

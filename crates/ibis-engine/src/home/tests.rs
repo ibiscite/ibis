@@ -593,6 +593,8 @@ fn peek_shows_documents_from_successful_checks_and_replaces_rechecked_citations(
     let checked = fixture.jobs.checked_documents.clone();
     let note = |documents: &CheckedDocuments| {
         let mut peek = PickerPeek {
+            menu: vec![],
+            publication: vec![],
             pending: false,
             heading: String::new(),
             citation: None,

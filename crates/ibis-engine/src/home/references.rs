@@ -37,15 +37,7 @@ pub(super) fn record_title(snapshot: &Snapshot, item: &ItemRef) -> Option<String
     let LibraryObject::Record(record) = &snapshot.get(item)?.object else {
         return None;
     };
-    Some(
-        record
-            .csl
-            .get("title")
-            .and_then(serde_json::Value::as_str)
-            .map(ibis_core::model::strip_markup)
-            .filter(|title| !title.is_empty())
-            .unwrap_or_else(|| item.key.clone()),
-    )
+    Some(record.summary().title.unwrap_or_else(|| item.key.clone()))
 }
 
 impl Work {

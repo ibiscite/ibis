@@ -42,20 +42,25 @@ pub struct Author {
 impl RecordSummary {
     /// The summary of a record's CSL fields, read through `field`.
     pub fn of<'a>(field: impl Fn(&str) -> Option<&'a Value>) -> Self {
-        Self::with_text(field, strip_markup, false)
+        Self::with_text(field, strip_markup, crate::model::display_title, false)
     }
 
     /// The summary of already checked, decoded text. No further entity or
     /// markup interpretation may change a citable field after its privacy check.
     pub fn citable(fields: &crate::citable::CitableFields) -> Self {
-        Self::with_text(|name| fields.plain().get(name), str::to_owned, false)
+        Self::with_text(|name| fields.plain().get(name), str::to_owned, str::to_owned, false)
     }
 
-    fn with_text<'a>(field: impl Fn(&str) -> Option<&'a Value>, plain: fn(&str) -> String, full: bool) -> Self {
+    fn with_text<'a>(
+        field: impl Fn(&str) -> Option<&'a Value>,
+        plain: fn(&str) -> String,
+        title: fn(&str) -> String,
+        full: bool,
+    ) -> Self {
         let text = |name: &str| {
             field(name)
                 .and_then(Value::as_str)
-                .map(plain)
+                .map(if name == "title" { title } else { plain })
                 .map(|text| text.trim().to_owned())
                 .filter(|text| !text.is_empty())
         };
@@ -237,6 +242,7 @@ impl crate::contract::Record {
                 }
             },
             strip_markup,
+            crate::model::display_title,
             full,
         );
         if let Some(names) = compact {
@@ -257,6 +263,15 @@ mod tests {
 
     fn summary(csl: Value) -> RecordSummary {
         RecordSummary::of(|field| csl.get(field))
+    }
+
+    #[test]
+    fn scientific_titles_are_plain_even_when_tags_are_escaped() {
+        for title in ["<i>Avis</i>", "&lt;i&gt;Avis&lt;/i&gt;"] {
+            let record = json!({"title": format!("{title} &amp;amp; p < 0.05")});
+            assert_eq!(summary(record.clone()).title.as_deref(), Some("Avis &amp; p < 0.05"));
+            assert!(record["title"].as_str().unwrap().starts_with(title));
+        }
     }
 
     #[test]

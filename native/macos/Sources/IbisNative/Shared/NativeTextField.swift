@@ -21,6 +21,7 @@ struct NativeTextField: NSViewRepresentable {
     var register: (NSTextField) -> Void = { _ in }
     var clicked: (() -> Void)?
     var command: ((Selector) -> Bool)?
+    var menuItems: (() -> [NSMenuItem])?
     var composing: (() -> Void)?
     let change: (String) -> Void
 
@@ -71,6 +72,7 @@ struct NativeTextField: NSViewRepresentable {
 
     func updateNSView(_ field: NSTextField, context: Context) {
         context.coordinator.parent = self
+        (field as? SearchField)?.menuItems = menuItems
         if field.isEnabled != context.environment.isEnabled { field.isEnabled = context.environment.isEnabled }
         if field.font != font { field.font = font }
         if style == .launcher {
@@ -132,6 +134,18 @@ struct NativeTextField: NSViewRepresentable {
     }
 
     private final class SearchField: NSSearchField {
+        var menuItems: (() -> [NSMenuItem])?
+
+        // The shared field editor asks its delegate for the contextual menu.
+        // Keep AppKit’s editing, spelling and writing commands.
+        @objc(textView:menu:forEvent:atIndex:)
+        func editingMenu(_ view: NSTextView, menu: NSMenu, event: NSEvent, index: Int) -> NSMenu? {
+            guard let items = menuItems?(), !items.isEmpty else { return menu }
+            menu.addItem(.separator())
+            for item in items { menu.addItem(item) }
+            return menu
+        }
+
         var focusOnAttach = false
 
         /// The borderless launcher has no bezel to align by: SwiftUI places its

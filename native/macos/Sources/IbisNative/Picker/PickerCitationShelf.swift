@@ -1,22 +1,21 @@
 import SwiftUI
 
-/// A one-line result at rest, with the full output and reference edits one click away.
+/// Reserve both lines so editing a locator never moves the citation.
 struct PickerCitationShelf: View {
     @ObservedObject var store: PickerStore
     let focus: FocusState<PickerControl?>.Binding
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @Environment(\.pickerLayout) private var scale
     @State private var hovered = false
 
     private var preview: PickerPreviewResult? { store.screen?.preview }
-    private var title: String { PickerWords.text(.details) }
+    private var title: String { PickerWords.text(.editCitationLabel) }
 
     var body: some View {
         // The button fills the card, so the whole card takes the click: its content insets itself.
         button
-            .pickerCard(interactive: !reduceMotion && store.canOpenCitationDetails)
+            .pickerCard()
             .onHover { hovered = $0 }
             .anchor(.citation)
             .padding(.horizontal, scale.rowInset)
@@ -34,36 +33,31 @@ struct PickerCitationShelf: View {
             } content: {
                 HStack(alignment: .firstTextBaseline, spacing: scale.tightSpacing) {
                     citationLine
-                        .lineLimit(1)
+                        .lineLimit(2)
                         .anchor(.citationText)
                     Spacer(minLength: 0)
-                    if store.numbers, let key = store.citationDetailsKey {
-                        PickerKeycap(glyph: key.glyph).centredOnCaps(of: citationFont).allowsHitTesting(false)
+                    if let key = store.citationDetailsKey {
+                        PickerKeycap(glyph: key.glyph).opacity(store.numbers ? 1 : 0).centredOnCaps(of: citationFont).allowsHitTesting(false)
                     }
                 }
             } trailing: {
-                if store.added.count > 1 {
-                    // How many references the citation holds, beside the disclosure that lists them.
-                    // A round badge for one digit, a capsule for more, centred on the citation's capitals.
-                    Text(store.added.count.formatted(.number.locale(PickerWords.locale)))
-                        .macTextStyle(.caption).fontWeight(.semibold).monospacedDigit()
-                        .padding(.horizontal, scale.tightSpacing)
-                        .frame(minWidth: badge, minHeight: badge)
-                        // Primary figures on the system fill read in light and dark; quaternary faded out in dark.
-                        .foregroundStyle(.primary)
-                        .background(.fill.secondary, in: Capsule())
+                if let disclosure = store.screen?.disclosure {
+                    Text(disclosure).macTextStyle(.subheadline).lineLimit(1)
+                        .foregroundStyle(hovered ? Color.primary : supportingInk)
                         .centredOnCaps(of: citationFont)
-                        .accessibilityHidden(true)
                 }
                 Image(systemName: store.citationWarnings != nil ? "exclamationmark.triangle"
                       : store.citationDetailsOpen ? "chevron.up" : "chevron.down")
                     .macTextStyle(.subheadline)
-                    .foregroundStyle(hovered ? .primary : .secondary)
+                    .foregroundStyle(hovered ? Color.primary : supportingInk)
                     .frame(width: scale.iconWidth)
                     .centredOnCaps(of: citationFont)
                     .accessibilityHidden(true)
                     .anchor(.citationDisclosure)
             }
+            // Room for two lines in one: a longer citation never moves the buttons below. A picker
+            // under 22 lines of text keeps that line for its results.
+            .frame(minHeight: (store.heightLimit < 22 * scale.bodyPoints ? 1 : 2) * ceil(citationFont.ascender - citationFont.descender + citationFont.leading))
             .foregroundStyle(store.citationShelfPending ? .secondary : .primary)
             .padding(.vertical, scale.spacing)
             .padding(.horizontal, scale.inset - scale.rowInset)
@@ -74,7 +68,7 @@ struct PickerCitationShelf: View {
         .pointerStyle(store.canOpenCitationDetails ? .link : .default)
         .allowsWindowActivationEvents()
         .pickerKeyboardFocus(enabled: store.canOpenCitationDetails) {
-            // The focused shelf is replaced when it opens. Let SwiftUI finish sending the key first.
+            // Let SwiftUI finish sending the key before focus moves to the editor.
             DispatchQueue.main.async {
                 if store.panel?.pickerIsOpen == true, store.canOpenCitationDetails { toggleDetails() }
             }
@@ -102,7 +96,6 @@ struct PickerCitationShelf: View {
     }
 
     private var citationFont: NSFont { .systemFont(ofSize: scale.pointSize(.title3)) }
-    private var badge: CGFloat { (scale.iconWidth * 0.75).rounded() }
 
     private var citationLine: Text {
         if let preview {
@@ -131,12 +124,9 @@ struct PickerCitationShelf: View {
     }
 }
 
-/// Clicking the citation opens its references inline, as the format chooser
-/// opens: the citation stays on top, its references below in the result rows,
-/// and the selected reference's page and words around it under its row.
+/// The references replace results. One row at a time owns the locator fields.
 struct PickerCitationDetails: View {
     @ObservedObject var store: PickerStore
-    let focus: FocusState<PickerControl?>.Binding
     @Environment(\.pickerLayout) private var scale
     @FocusState private var referencesFocused: Bool
     @State private var selectedReference: CitationTarget?
@@ -144,7 +134,7 @@ struct PickerCitationDetails: View {
 
     var body: some View {
         VStack(spacing: scale.spacing) {
-            PickerCitationShelf(store: store, focus: focus)
+            editorActions
             ScrollViewReader { scroll in
                 ScrollView {
                     references
@@ -177,8 +167,27 @@ struct PickerCitationDetails: View {
 
     /// The list fits its references, up to the room the picker has left.
     private var available: CGFloat {
-        let shelf = store.anchors[.citation]?.height ?? 0
-        return store.heightLimit - store.measurements.chromeHeight - shelf - 2 * scale.spacing
+        store.heightLimit - store.measurements.chromeHeight - actionHeight - 2 * scale.spacing
+    }
+
+    @State private var actionHeight: CGFloat = 0
+
+    private var editorActions: some View {
+        HStack {
+            Button { store.closeCitationDetails() } label: {
+                Label(PickerWords.text(.citationBack), systemImage: "chevron.backward")
+            }
+            .anchor(.recoveryAction("Details Back"), if: ReviewState.requested != nil)
+            Spacer()
+            if store.screen?.deliveryPlan.action != .copy {
+                Button(PickerWords.text(.editCopy)) { store.deliver(.copy) }
+                    .disabled(!store.canRun(.copy))
+                    .anchor(.recoveryAction("Details Copy"), if: ReviewState.requested != nil)
+            }
+        }
+        .controlSize(scale.footerControlSize)
+        .padding(.horizontal, scale.inset)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { actionHeight = $0 }
     }
 
     private var references: some View {
@@ -187,7 +196,7 @@ struct PickerCitationDetails: View {
                 HStack {
                     if let keepOrder = store.action(.keepOrder), keepOrder.enabled {
                         Text(PickerWords.text(keepOrder.checked == true ? .orderKept : .orderStyle))
-                            .macTextStyle(.subheadline).foregroundStyle(.secondary)
+                            .macTextStyle(.subheadline).foregroundStyle(supportingInk)
                         Button(keepOrder.label) { store.run(.keepOrder) }
                             .buttonStyle(.link)
                     }
@@ -229,7 +238,7 @@ struct PickerCitationDetails: View {
             }
             if let warning = store.citationWarnings {
                 PickerIconLine(symbol: "exclamationmark.triangle", name: "warning") { Text(warning) }
-                    .macTextStyle(.subheadline).foregroundStyle(.secondary)
+                    .macTextStyle(.subheadline).foregroundStyle(supportingInk)
                     .padding(.horizontal, scale.inset)
                     .padding(.vertical, scale.tightSpacing)
             }
@@ -286,48 +295,6 @@ struct PickerCitationDetails: View {
             selectedReference = items[min(max(0, index + (backwards ? -1 : 1)), items.count - 1)]
         }
         return .handled
-    }
-}
-
-/// Back and the available delivery actions, with Return's action prominent.
-struct PickerCitationDetailsFooter: View {
-    @ObservedObject var store: PickerStore
-    @Environment(\.pickerLayout) private var scale
-
-    var body: some View {
-        let delivers = store.screen?.enterAction == .deliver
-        let copies = store.screen?.deliveryPlan.action == .copy
-        let canDeliver = store.canRun(.deliver)
-        HStack(spacing: scale.spacing) {
-            // Back to the search, where the next reference joins this citation.
-            Button {
-                store.closeCitationDetails()
-                store.focusSearch(caretAtEnd: true)
-            } label: {
-                Label(PickerWords.text(.detailsAdd), systemImage: "plus")
-            }
-            .anchor(.recoveryAction("Details Back"), if: ReviewState.requested != nil)
-            Spacer(minLength: 0)
-            if !delivers || !copies {
-                Button(PickerWords.text(.editCopy)) { store.deliver(.copy) }
-                    .disabled(!store.canRun(.copy))
-                    .anchor(.recoveryAction("Details Copy"), if: ReviewState.requested != nil)
-            }
-            if delivers {
-                ViewThatFits(in: .horizontal) {
-                    Button(store.deliveryTitle) { store.deliver() }
-                    Button(store.deliveryShortTitle) { store.deliver() }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(!canDeliver)
-                .anchor(.systemButton, if: canDeliver && ReviewState.requested != nil)
-                .anchor(.recoveryAction("Details Copy"), if: copies && ReviewState.requested != nil)
-            }
-        }
-        .buttonStyle(.bordered)
-        .controlSize(scale.footerControlSize)
-        .padding(.horizontal, scale.inset)
-        .padding(.vertical, scale.rowInset)
     }
 }
 

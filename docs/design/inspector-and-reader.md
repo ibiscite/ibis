@@ -20,17 +20,18 @@ shows only its own warnings.
 Peek shows the highlighted reference in full: title, authors, venue, year and
 key, the citation and bibliography entry, and a PDF page when there is one. On the
 Mac, with citation history on, it also says where the reference was last cited. It follows the highlight
-and leaves typing with Search. It sits beside the picker on the Mac and Windows
-and inside the frame on GNOME. It hides while the format list or citation details
+and leaves typing with Search. On the Mac it is the right half of the picker's own window, as
+tall as the list; it sits beside the picker on Windows and inside the frame on GNOME. It hides while the format list or citation details
 are open. Settings › Citing can keep it open with the picker on the Mac and
 Windows.
 
 ### PDF in Mac Peek
 
-Peek opened with ⌘Y, or by a click on the page, gives the PDF the keyboard once it
-is ready. The page is as wide as the panel, below the details, with Zotero's
-highlights. Return then cites that page and Escape goes back to Search. **Open Preview** opens the full window
-at the same place.
+Search keeps the keyboard, so typing and the arrows go on while the page changes. The page is as wide
+as the pane, below the details, with Zotero's highlights. When only the PDF explains the match, the
+sentence with the searched words stays above the page, with its page number. A click on it, or **Open PDF**,
+opens the full window at the same place. Tab goes from the picker's last button to **Open PDF** and
+**Cite This Page**; Return or Space presses them and Escape goes back to Search.
 
 ## Preview
 

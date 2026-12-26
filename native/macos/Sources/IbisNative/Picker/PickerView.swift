@@ -41,13 +41,11 @@ struct PickerView: View {
             }
                 .anchor(.emptyBody)
                 .anchor(.results)
-        } else if store.citationDetailsOpen {
-            PickerCitationDetails(store: store, focus: $focusedControl)
-            Spacer(minLength: 0).fillsPicker()
-            PickerCitationDetailsFooter(store: store)
-                .anchor(.footerChrome)
         } else {
-            if let empty = store.screen?.empty {
+            if store.citationDetailsOpen {
+                PickerCitationDetails(store: store)
+                Spacer(minLength: 0).fillsPicker()
+            } else if let empty = store.screen?.empty {
                 EmptyStateView(state: empty, store: store, focus: $focusedControl)
                     .anchor(.emptyBody)
                     .anchor(.results)
@@ -61,7 +59,7 @@ struct PickerView: View {
             }
             VStack(spacing: 0) {
                 // Outside the list, so a long list never scrolls the card away from its row.
-                if store.showsList, let row = store.flaggedRow, let flag = row.flag {
+                if !store.citationDetailsOpen, store.showsList, let row = store.flaggedRow, let flag = row.flag {
                     PickerFlagCard(row: row.id, flag: flag, store: store).padding(.top, scale.spacing)
                 }
                 PickerShelfRegion(store: store, focus: $focusedControl, compact: collapses(.tools))
@@ -90,7 +88,6 @@ struct PickerView: View {
         }
         .onPreferenceChange(AnchorFrames.self) { store.measure($0) }
         .environment(\.pickerScale, scale)
-        .environment(\.backgroundMaterial, .regular)
         .tint(store.accent.pickerColor(contrast))
         .buttonBorderShape(.capsule)
         .onChange(of: store.showsFooter) { _, shown in
@@ -98,7 +95,7 @@ struct PickerView: View {
         }
         .onChange(of: store.citationDetailsOpen) { _, open in
             guard !open else { return }
-            // The departing SwiftUI shelf can clear the AppKit responder set during Escape.
+            // The departing editor can clear the AppKit responder set during Escape.
             DispatchQueue.main.async {
                 if !store.citationDetailsOpen, focusedControl == nil { store.restoreSearchFocus() }
             }
@@ -111,7 +108,7 @@ struct PickerView: View {
             // SwiftUI can also clear the binding as the control leaves.
             // Let any new focus settle before returning to the AppKit field.
             Task { @MainActor in
-                if focusedControl == nil { store.restoreSearchFocus() }
+                if focusedControl == nil, store.panel?.peek.hasKeyboard != true { store.restoreSearchFocus() }
             }
         }
     }
@@ -128,11 +125,14 @@ struct PickerView: View {
     /// own gap below it, so the rhythm holds whichever are shown.
     @ViewBuilder private var referenceHeader: some View {
         Group {
+            if !store.showsList, store.query.isEmpty, let hint = store.screen?.emptySearchHint {
+                Text(hint).macTextStyle(.caption).foregroundStyle(supportingInk).pickerTextColumn()
+            }
             if store.showsSearchOptions {
                 PickerSearchOptions(store: store, focus: $focusedControl)
             }
-            if let readsAs = store.readsAs {
-                Text(readsAs).macTextStyle(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+            if !store.showsList, let readsAs = store.readsAs {
+                Text(readsAs).macTextStyle(.subheadline).foregroundStyle(supportingInk).lineLimit(1)
                     .measured("readsAs")
                     .pickerTextColumn()
             }
@@ -152,12 +152,12 @@ struct PickerView: View {
 
     private func highlightCard(_ highlight: PickerSuggestion) -> some View {
         VStack(alignment: .leading, spacing: scale.tightSpacing) {
-            Text(highlight.excerpt).macTextStyle(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+            Text(highlight.excerpt).macTextStyle(.subheadline).foregroundStyle(supportingInk).lineLimit(2)
                 .measured("highlight")
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(alignment: .firstTextBaseline) {
                 Text([highlight.page, highlight.citation].compactMap { $0 }.joined(separator: " · "))
-                    .macTextStyle(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .macTextStyle(.caption).foregroundStyle(supportingInk).lineLimit(1)
                 Spacer()
                 Button(PickerWords.text(.dismissSuggestion)) { store.send(.dismissSuggestion) }
                     .controlSize(scale.cardControlSize)
@@ -229,6 +229,13 @@ private struct SearchHeader: View {
                 placeholder: label, label: label, style: .launcher, font: font, trailingColumn: scale.iconWidth,
                 trailingGap: scale.iconGap, hidesClearButton: store.keyboardHelpOpen,
                 register: { store.searchField = $0 }, command: { store.formatMode?.handle($0) == true },
+                menuItems: {
+                    guard !store.formatMenuOpen, !store.inPalette else { return [] }
+                    return [PickerActionId.suggestClipboard, .searchFromScreen].compactMap { id in
+                        guard store.canRun(id) else { return nil }
+                        return PickerMenuItem(store.title(id)) { store.run(id) }
+                    }
+                },
                 composing: { store.composingSearch() }, change: { store.searchInput($0) }
             )
             .controlSize(scale.footerControlSize)
@@ -258,21 +265,11 @@ private struct SearchTools: View {
     @ObservedObject var store: PickerStore
     let shown: Bool
     private static let tools: [(PickerActionId, String)] = [
-        (.searchFromScreen, "text.viewfinder"),
         (.chooseLibrary, "books.vertical"),
     ]
 
     var body: some View {
         HStack(spacing: scale.tightSpacing) {
-            if store.libraryReady, !store.practicing, store.editorRequest == nil {
-                Button(action: store.suggestClipboard) {
-                    Image(systemName: "doc.on.clipboard").macTextStyle(.title3)
-                }
-                .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
-                .help(PickerWords.text(.suggestClipboard))
-                .accessibilityLabel(PickerWords.text(.suggestClipboard))
-            }
             ForEach(Self.tools, id: \.0) { id, symbol in
                 if let action = store.action(id) {
                     let key = store.key(for: id).map { " (\($0.glyph))" } ?? ""
@@ -283,7 +280,7 @@ private struct SearchTools: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.borderless)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(supportingInk)
                     .disabled(!store.canRun(id))
                     .help(action.description + key)
                     .accessibilityLabel(action.accessibleName)
@@ -359,8 +356,8 @@ private struct ResultsList: View {
             // The engine bounds the results. A regular stack gives the scroll
             // view exact offsets even when headings and rows differ in height.
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(store.resultSections.enumerated()), id: \.offset) { _, section in
-                    // The engine says which sections stand under a heading: never a lone list of matches.
+                ForEach(Array(store.resultSections.enumerated()), id: \.offset) { index, section in
+                    // The engine says which sections stand under a heading.
                     if section.heading != true {
                         EmptyView()
                     } else if let title = section.title {
@@ -370,8 +367,8 @@ private struct ResultsList: View {
                     } else {
                         // A count helps only where the rows are a search's; the recent lists are short by design.
                         SectionHeading(title: section.kind.label,
-                                       overflowCount: layout.maximumOffset > 0 && section.kind.countsMatches
-                                           ? section.rows.count : nil)
+                                       count: section.kind.countsMatches ? section.rows.count : nil,
+                                       note: index == 0 ? store.listNote : nil)
                             .pickerTextColumn()
                     }
                     ForEach(section.rows, id: \.id) { row in
@@ -497,14 +494,20 @@ struct PickerOverlayScroller: NSViewRepresentable {
 struct SectionHeading: View {
     @Environment(\.pickerLayout) private var scale
     let title: String
-    var overflowCount: Int?
+    var count: Int?
+    /// What to know about the whole list. On the heading's line, so it moves no row.
+    var note: String?
 
     var body: some View {
-        HStack {
-            Text(title).measured("heading \(title)").frame(maxWidth: .infinity, alignment: .leading)
-            if let overflowCount {
-                Text(overflowCount.formatted(.number.locale(PickerWords.locale))).monospacedDigit().fontWeight(.regular)
-                    .foregroundStyle(.secondary).accessibilityHidden(true)
+        HStack(spacing: scale.spacing) {
+            Text(title).measured("heading \(title)").layoutPriority(1)
+            if let count {
+                Text(count.formatted(.number.locale(PickerWords.locale))).monospacedDigit().fontWeight(.regular)
+                    .foregroundStyle(supportingInk).accessibilityHidden(true)
+            }
+            Spacer(minLength: 0)
+            if let note {
+                Text(note).measured("readsAs").fontWeight(.regular).foregroundStyle(supportingInk).lineLimit(1).help(note)
             }
         }
             .macTextStyle(.subheadline).fontWeight(.semibold).foregroundStyle(.primary)
@@ -524,7 +527,7 @@ private struct PickerPaletteRow: View {
         // Each command shows what it does at a glance, as an Actions menu does.
         PickerIconLine(alignment: .center) {
             Image(systemName: action.checked == true ? "checkmark" : action.symbol).macTextStyle(.body)
-                .foregroundStyle(MacLayout.selectionInk(highlighted && isKey, otherwise: .secondary))
+                .foregroundStyle(MacLayout.selectionInk(highlighted && isKey, otherwise: supportingInk))
                 .accessibilityHidden(true)
         } content: {
             Text(action.label)
@@ -574,10 +577,9 @@ struct ResultRow: View {
     var actions = RowActions()
     @State private var hovered = false
 
-    // Holding Command shows the row's number in its icon column only. Keycaps beside the row's
-    // buttons would take width from the title, wrap it and grow the panel; their keys stay in
-    // the buttons' tooltips and in Commands.
-    private var showsActions: Bool { hovered || highlighted }
+    @Environment(\.isFocused) private var focused
+    @AccessibilityFocusState private var spokenFocus: Bool
+    private var showsActions: Bool { hovered || highlighted || focused || spokenFocus }
 
     var body: some View {
         PickerIconLine(alignment: .center) {
@@ -601,6 +603,7 @@ struct ResultRow: View {
                     RowButton(symbol: showingPeek ? "eye.fill" : "eye", label: .peek,
                               ink: MacLayout.selectionInk(emphasized), animatesSymbol: false,
                               help: [PickerWords.text(.peek), actions.peekKey?.glyph].compactMap { $0 }.joined(separator: "  "),
+                              shortcut: actions.peekKey, showsShortcut: number != nil, selected: emphasized,
                               perform: peek)
                         .anchor(.trailingRowAction, if: marksColumns)
                 }
@@ -616,6 +619,7 @@ struct ResultRow: View {
         .help(tooltip)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spokenLabel)
+        .accessibilityFocused($spokenFocus)
         .accessibilityHint(number.map { "⌘\($0)" } ?? "")
         .accessibilityAddTraits(highlighted ? [.isSelected, .isButton] : .isButton)
         .accessibilityActions { accessibilityButtons }
@@ -634,7 +638,7 @@ struct ResultRow: View {
                 Color.clear
             }
         }
-        .foregroundStyle(MacLayout.selectionInk(emphasized, otherwise: .secondary))
+        .foregroundStyle(MacLayout.selectionInk(emphasized, otherwise: supportingInk))
         .frame(width: scale.iconWidth)
         .anchor(.rowIcon, if: marksColumns)
         .measured("row.icon \(row.id.key)")
@@ -644,7 +648,7 @@ struct ResultRow: View {
         VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
             HStack(alignment: .firstTextBaseline, spacing: scale.tightSpacing) {
                 Text(row.title).macTextStyle(.headline)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(1)
                     .frame(maxWidth: row.flag == nil ? .infinity : nil, alignment: .leading)
                     .anchor(.rowTitle, if: marksColumns)
                     .anchor(.referenceTitle(row.id))
@@ -652,6 +656,7 @@ struct ResultRow: View {
                 if let flag = row.flag {
                     Label(flag.title, systemImage: flag.kind.symbol)
                         .labelStyle(.titleAndIcon)
+                        .lineLimit(1)
                         .macTextStyle(.subheadline)
                         .layoutPriority(1)
                         .anchor(.flagMark, if: ReviewState.requested != nil)
@@ -661,11 +666,11 @@ struct ResultRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             ZStack(alignment: .leading) {
                 Text(verbatim: " ").hidden().accessibilityHidden(true)
-                RowByline(parts: [row.bylines.first, bylineKind, row.dateText, note].compactMap { $0 }, matchReasons: row.matchReasons)
+                RowByline(parts: row.lineParts, note: note)
                     .measured("row.byline \(row.id.key)")
             }
             .macTextStyle(.subheadline)
-            .foregroundStyle(MacLayout.selectionInk(emphasized, otherwise: .secondary))
+            .foregroundStyle(MacLayout.selectionInk(emphasized, otherwise: supportingInk))
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .layoutPriority(1)
@@ -708,25 +713,33 @@ struct ResultRow: View {
     private func toggleButton(_ toggle: @escaping () -> Void) -> some View {
         // The label names the action for VoiceOver; the tooltip adds its key.
         RowButton(symbol: actions.removes ? "minus.circle" : added ? "minus" : "plus", label: added ? .remove : .add,
-                  ink: MacLayout.selectionInk(emphasized),
+                  ink: MacLayout.selectionInk(emphasized), animatesSymbol: false,
                   help: [PickerWords.text(added ? .remove : .add), actions.toggleKey?.glyph].compactMap { $0 }
                       .joined(separator: "  "),
+                  shortcut: actions.toggleKey, showsShortcut: number != nil, selected: emphasized,
                   perform: toggle)
     }
 }
 
 /// The people, venue, date, locator and match reason share one byline.
 struct RowByline: View {
-    let parts: [String]
-    let matchReasons: [String]
+    let parts: [PickerLinePart]
+    let note: String?
     @Environment(\.layoutDirection) private var direction
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if !parts.isEmpty { Text(verbatim: Self.line(parts, direction)) }
-            if !matchReasons.isEmpty { Text(verbatim: Self.line(matchReasons, direction)).italic() }
+        HStack(spacing: 0) {
+            ForEach(parts.indices, id: \.self) { index in
+                let part = parts[index]
+                Text(verbatim: (index == 0 ? "" : " · ") + Self.line([part.text], direction))
+                    .layoutPriority(Double(part.priority))
+            }
+            if let note {
+                Text(verbatim: (parts.isEmpty ? "" : " · ") + Self.line([note], direction))
+                    .layoutPriority(1)
+            }
         }
-        .fixedSize(horizontal: false, vertical: true)
+        .lineLimit(1)
     }
 
     /// A direction mark sets the line in the layout's
@@ -747,17 +760,27 @@ struct RowButton: View {
     var animatesSymbol = true
     /// The tooltip, when it says more than the label, such as the key.
     var help: String?
+    var shortcut: PickerActionKey?
+    var showsShortcut = false
+    var selected = false
     let perform: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let animate = animatesSymbol && !reduceMotion
         Button(action: perform) {
+            // The key is drawn over the symbol and takes no width, so a row's title never moves.
             Image(systemName: symbol).macTextStyle(.body).fontWeight(.medium)
                 .foregroundStyle(ink)
                 .contentTransition(animate ? .symbolEffect(.replace) : .identity)
                 .animation(animate ? .default : nil, value: symbol)
+                .opacity(showsShortcut && shortcut != nil ? 0 : 1)
                 .frame(width: scale.iconWidth, height: scale.iconWidth)
+                .overlay {
+                    if showsShortcut, let shortcut {
+                        PickerKeycap(glyph: shortcut.glyph, selected: selected).fixedSize()
+                    }
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -819,7 +842,10 @@ private struct EmptyStateView: View {
                                 focus: state.kind == .noMatches ? focus : nil,
                                 primaryControl: state.primary.map { .noMatch($0.id) },
                                 controlSize: store.showsFooter ? nil : scale.footerControlSize,
-                                surface: blocksLibrary ? .bare : .card())
+                                surface: blocksLibrary ? .bare : .card)
+            } else {
+                Text(state.title).macTextStyle(.subheadline).foregroundStyle(supportingInk)
+                    .pickerTextColumn()
             }
         }
         // Without the search above, the card keeps a row inset from the panel's top as from its sides.
@@ -1010,7 +1036,7 @@ struct CitationFields: View {
     private func finishEditing() {
         // Let AppKit finish the field editor's key event before removing it.
         DispatchQueue.main.async {
-            if store.editingTarget == item { store.closeEditing() }
+            if store.editingTarget == item { store.closeCitationDetails() }
         }
     }
 

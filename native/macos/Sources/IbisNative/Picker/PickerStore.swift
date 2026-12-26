@@ -432,6 +432,8 @@ final class PickerStore: ObservableObject {
         if readingScreen { return PickerWords.text(.readingScreenText) }
         return copiedScreenshot ? PickerWords.text(.copiedScreenshot) : state?.readsAs
     }
+    /// The first heading's other end: how the search was read, or the keys on the first openings.
+    var listNote: String? { readsAs ?? (query.isEmpty ? screen?.emptySearchHint : nil) }
     var isSearchingScreen: Bool { screenSearch != nil }
     var isCapturingScreen: Bool { screenSnip != nil }
 
@@ -1539,7 +1541,7 @@ final class PickerStore: ObservableObject {
             case .popover:
                 if keyboardHelpOpen { keyboardHelpOpen = false; focusSearch(); return true }
                 if formatMenuOpen { closeFormatMenu(); return true }
-                if editing != nil { closeEditing(); return true }
+                if editing != nil { closeCitationDetails(); return true }
                 if explainingFormat != nil { closeWhyFormat(); return true }
             case .details:
                 if citationDetailsOpen { closeCitationDetails(); return true }
@@ -1909,7 +1911,7 @@ final class PickerStore: ObservableObject {
     }
 
     func updateResultsOffset(_ offset: CGFloat, byUser: Bool = false) {
-        guard showsList else { return }
+        guard showsList, !citationDetailsOpen else { return }
         if resultsOffset != offset { resultsOffset = offset }
         if revealRequest != nil, byUser || abs(navigationLayout.offset - offset) <= 0.5 { revealRequest = nil }
     }
@@ -1949,6 +1951,9 @@ final class PickerStore: ObservableObject {
     func closeCitationDetails() {
         guard citationDetailsOpen else { return }
         citationDetailsOpen = false
+        // The editor replaced the scroll view. Restore the same viewport,
+        // including a clicked result that was only partly visible.
+        if showsList { revealRequest = resultsOffset }
         closeEditing(refocus: false)
         refreshPeek()
         focusSearch()

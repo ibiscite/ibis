@@ -311,6 +311,7 @@ pub(super) fn row(action: &PickerAction) -> PickerRow {
             .map(|key| crate::keys::Binding::from(key).to_string())
     });
     PickerRow {
+        line_parts: Vec::new(),
         id: command_id(action.id),
         cite: Fingerprint::of_bytes(b"picker actions"),
         title: action.label.clone(),

@@ -642,6 +642,7 @@ mod tests {
             "citation_key": "lanterns",
             "full_byline": format!("Imani Vale · {date}"),
             "bylines": ["Imani Vale"],
+            "line_parts": [],
             "match_reasons": [],
         }))
         .unwrap()

@@ -29,8 +29,8 @@ pub(super) mod surface;
 mod why_format;
 use ibis_core::search::query::palette_input;
 use ibis_core::search::query::picker_filter_tokens;
+pub use notice::NoticeMemory;
 use notice::{NoticeCandidates, NoticeOpening, NoticeProjection};
-pub use notice::{NoticeMemory, today};
 use suggestion::{SuggestionCard, SuggestionRead};
 
 fn tidy(mut details: PickerDetails) -> PickerDetails {
@@ -2776,7 +2776,6 @@ impl PickerSession {
         // A Library that opened keeps its references when their file is gone.
         let reload = library_notice(PickerProblemKind::LibraryRefreshFailed)
             .or_else(|| library_notice(PickerProblemKind::LibraryMissing));
-        let warnings = library_notice(PickerProblemKind::LibraryWarnings);
         // A setting offer waits for a calm moment: the empty picker before typing,
         // with no citation being built, so it never sits over results. A staged
         // update and a crash report are news, not offers, and show whenever no problem does.
@@ -2822,25 +2821,7 @@ impl PickerSession {
         let tip = self
             .notice_tip
             .as_ref()
-            .filter(|_| warnings.is_none())
-            .map(|(prompt, text)| (*prompt, notice::prompt(text.clone(), *prompt)))
-            .or_else(|| {
-                let prompt = self
-                    .notice_memory
-                    .daily_tip(notice::today(SystemTime::now()))
-                    .filter(|_| {
-                        self.choices.show_tips
-                            && input.is_none()
-                            && !self.practice
-                            && self.added.is_empty()
-                            && warnings.is_none()
-                    })?;
-                let (_, id, command) = notice::TIPS.iter().find(|(tip, ..)| *tip == prompt)?;
-                Some((
-                    prompt,
-                    notice::tip(crate::catalogue::say(language, id, &[]), prompt, *command),
-                ))
-            });
+            .map(|(prompt, text)| (*prompt, notice::prompt(text.clone(), *prompt)));
         let online = self.offered_online(engine);
         let notice_query = if input.is_some() {
             &self.palette_source_query
@@ -2863,7 +2844,7 @@ impl PickerSession {
             .map(notice::project_reference)
             .or(assistant)
             .or_else(|| {
-                if self.practice || warnings.is_some() {
+                if self.practice {
                     return None;
                 }
                 notice::ai_additions(language, self.additions.as_ref()?.awaiting_confirmation())
@@ -2896,7 +2877,6 @@ impl PickerSession {
                     offers,
                     tip,
                 },
-                warnings,
                 query: notice_query,
             },
             &self.notice_memory,
@@ -2950,6 +2930,10 @@ impl PickerSession {
             query: &self.query,
             has_rows: input.is_some() || self.rows().next().is_some(),
             palette: input.is_some(),
+            clipboard_available: !self.practice
+                && !self.asked_from_outside()
+                && !self.word_pane()
+                && self.reference_query().is_empty(),
             open_reference: !self.practice && (self.reference_target().is_some() || self.typed_link().is_some()),
             open_at_page: links.page.is_some(),
             quick_look,
@@ -3066,19 +3050,32 @@ impl PickerSession {
             }
         }
         sections.retain(|section| !section.rows.is_empty());
-        // A lone list of matches needs no heading; any other list, or a command group, has one.
-        let several = sections.len() > 1;
+        // Every list of references stands under a heading, so the first row keeps its place from the
+        // recent references to the matches. Commands have one only for a named group.
         for section in &mut sections {
-            section.heading = section.title.is_some()
-                || (palette.is_none()
-                    && (several || !matches!(section.kind, PickerSectionKind::Best | PickerSectionKind::Closest)));
+            section.heading = section.title.is_some() || palette.is_none();
         }
         if palette.is_none() && screen.search_prompt.is_some() {
             if !self.word_pane() && self.opening.ready() && !self.practice {
                 screen.scope_suggestions = engine.picker_scopes(&self.query);
             }
-            screen.empty_search_hint = (search_empty && self.added.is_empty() && self.choices.commands_in_search)
-                .then(|| crate::catalogue::say(language, "picker-type-for-actions", &[]));
+            screen.empty_search_hint = (calm
+                && !self.word_pane()
+                && !sections.is_empty()
+                && notice.is_none()
+                && self.choices.show_tips
+                && (1..=3).contains(&self.notice_memory.openings))
+            .then(|| {
+                crate::catalogue::say(
+                    language,
+                    if crate::SYSTEM == ibis_core::destination::System::Macos {
+                        "picker-first-return"
+                    } else {
+                        "picker-first-enter"
+                    },
+                    &[],
+                )
+            });
             screen.chosen_label = (!self.added.is_empty())
                 .then(|| catalogue::count_in(language, "picker-chosen-count", self.added.len()).unwrap_or_default());
             screen.repeat_reference = (!self.added.is_empty() && self.can_repeat(format.as_deref()))

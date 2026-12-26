@@ -3,32 +3,70 @@ import XCTest
 @testable import IbisNative
 
 final class PeekScaleTests: XCTestCase {
+    /// Search keeps the keyboard while the paper shows. One key opens it, and Tab reaches its buttons.
     @MainActor
-    func testPeekFitsOnlyThePublicationDetailsItHas() throws {
-        guard CGSessionCopyCurrentDictionary() != nil else {
-            throw XCTSkip("A WindowServer session is needed to lay out Peek.")
+    func testThePaperBesideTheListAnswersTheKeyboard() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        let fixture = try Fixture()
+        let adjacent = fixture.binary.deletingLastPathComponent().appendingPathComponent("libpdfium.dylib")
+        if ProcessInfo.processInfo.environment["IBIS_PDFIUM"]?.isEmpty != false,
+           !FileManager.default.fileExists(atPath: adjacent.path) {
+            throw XCTSkip("Set IBIS_PDFIUM to the pinned Mac library for the debug engine.")
         }
         _ = NSApplication.shared
-        let area = try XCTUnwrap(NSScreen.main).visibleFrame
-        let anchor = CGRect(x: area.midX - 480, y: area.midY, width: 960, height: 220)
-        let peek = PeekPanel()
-        defer { peek.hide() }
+        try inventedPDF(labeled: true, pages: ["Preface.", "A brass lantern."])
+            .write(to: fixture.root.appendingPathComponent("atlas.pdf"))
+        let library = fixture.root.appendingPathComponent("Atlas.bib")
+        try """
+        @book{atlas2026,
+          title={An Invented Atlas}, author={Lee, Ada}, year={2026}, file={Invented atlas:atlas.pdf:application/pdf}
+        }
+        """.write(to: library, atomically: true, encoding: .utf8)
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: library)
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
+        var opened: [PreviewOpenRequest] = []
+        panel.openPreview = { opened.append($0) }
+        panel.summon()
+        defer { panel.dismiss(forDelivery: true) }
+        try await panel.waitForFocus("search takes the keyboard when the panel opens") {
+            panel.isKeyWindow && panel.searchField?.hasFocus == true && store.settled
+        }
+        store.type("Invented Atlas")
+        try await eventually { store.settled && store.highlight != nil }
+        store.togglePeek()
+        try await eventually { panel.peek.hasReader && panel.peek.engineReader?.openKey != nil }
+        XCTAssertTrue(panel.searchField?.hasFocus == true)
 
-        func height(venue: String? = nil, year: String? = nil, authors: [String] = ["Mira Vale"]) -> CGFloat {
-            let row = PickerRow(authorCount: UInt64(authors.count), authors: authors, bylines: [], citationKey: "vale-quay",
-                                cite: "fixture", command: nil, dateText: year, firstAuthor: "Vale", flag: nil, fullByline: "Mira Vale",
-                                id: ItemRef(key: "vale-quay", library: "fixture"), itemType: nil,
-                                journal: venue, kind: .article, kindLabel: "Journal article", matchReasons: [],
-                                title: "Invented lanterns of North Quay", year: year)
-            peek.show(row, beside: anchor, textSize: .larger, visibleFrame: { _ in area })
-            return peek.frame.height
+        func press(_ character: String, key: UInt16, flags: NSEvent.ModifierFlags = []) throws {
+            let event = try XCTUnwrap(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: panel.windowNumber, context: nil, characters: character,
+                charactersIgnoringModifiers: character, isARepeat: false, keyCode: key
+            ))
+            panel.sendEvent(event)
         }
 
-        let fullHeight = height(venue: "Invented Journal", year: "2024")
-        XCTAssertEqual(height(venue: "Invented Journal"), fullHeight, accuracy: 1)
-        XCTAssertEqual(height(year: "2024"), fullHeight, accuracy: 1)
-        XCTAssertEqual(height(), fullHeight, accuracy: 1)
-        XCTAssertLessThan(height(authors: []), fullHeight - 8)
+        for _ in 0..<8 where !panel.peek.hasKeyboard {
+            try press("\t", key: 48)
+            try await Task.sleep(for: .milliseconds(60))
+        }
+        XCTAssertTrue(panel.peek.hasKeyboard, "Tab reaches the paper's buttons")
+        XCTAssertEqual(opened.count, 0)
+        try press("\r", key: 36, flags: .command)
+        XCTAssertEqual(opened.count, 1, "The key opens the paper from the paper's own buttons")
+        try press("\r", key: 36)
+        try await eventually { opened.count == 2 }
+        try press("\t", key: 48)
+        try await Task.sleep(for: .milliseconds(60))
+        XCTAssertTrue(panel.peek.hasKeyboard)
+        try press(" ", key: 49)
+        try await eventually(details: "Cite This Page cites it") {
+            store.settled && store.added.first.map { store.details(for: $0.row.id).locator?.value == "i" } == true
+        }
+        try press("\u{1b}", key: 53)
+        try await eventually { panel.searchField?.hasFocus == true }
+        XCTAssertTrue(panel.isVisible)
     }
 
     @MainActor
@@ -43,6 +81,50 @@ final class PeekScaleTests: XCTestCase {
 
         for appearance in [Appearance.light, .dark] {
             try await checkPeek(appearance: appearance, screen: screen, visible: visible)
+        }
+    }
+
+    /// A paper shown on a laptop never lies over the citation or its buttons.
+    @MainActor
+    func testThePaperLeavesTheButtonsFreeOnLaptopScreens() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else {
+            throw XCTSkip("A WindowServer session is needed to lay out the picker and Peek.")
+        }
+        _ = NSApplication.shared
+        let screen = try XCTUnwrap(NSScreen.main)
+        for (width, size) in [(1280.0, TextSize.default), (1280, .larger), (1420, .default), (1470, .larger), (1512, .larger), (1000, .default)] {
+            let beside = width > 1000
+            let fixture = try Fixture()
+            try fixture.identifyDaemon()
+            let engine = fixture.client()
+            _ = try await engine.setPreference(.textSize, .choice(size))
+            let store = PickerStore(engine: engine, file: fixture.library)
+            let visible = CGRect(x: screen.frame.minX, y: screen.visibleFrame.minY,
+                                 width: width, height: min(800, screen.visibleFrame.height))
+            let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences(), visibleFrame: { _ in visible })
+            panel.pinned = ("com.apple.TextEdit", "TextEdit", screen)
+            panel.summon()
+            defer { panel.dismiss(forDelivery: true) }
+            try await eventually { store.settled && !store.rows.isEmpty }
+            let list = panel.listFrame, search = try XCTUnwrap(panel.searchField)
+            let searchAt = search.convert(search.bounds, to: nil).minX
+            store.togglePeek()
+            try await eventually(details: "The paper shows on a \(width) point screen at \(size)") {
+                store.renderedPeek != nil && !panel.peek.isHidden && (!beside || panel.peek.frame.maxX == panel.frame.width)
+            }
+            XCTAssertEqual(panel.listFrame, list, "The list keeps its place")
+            XCTAssertEqual(search.convert(search.bounds, to: nil).minX, searchAt)
+            XCTAssertTrue(visible.insetBy(dx: CGFloat(LayoutTokens.pickerInset), dy: 0).contains(panel.frame),
+                          "\(panel.frame) keeps its margin on \(width) points at \(size)")
+            XCTAssertGreaterThanOrEqual(panel.peek.frame.width, PickerPanel.leastPane)
+            if beside {
+                XCTAssertGreaterThanOrEqual(panel.peek.frame.minX, PickerPanel.leastList)
+                XCTAssertEqual(panel.peek.frame.height, panel.frame.height)
+            } else {
+                let results = store.measurements.list
+                XCTAssertEqual(panel.peek.frame, CGRect(x: 0, y: panel.frame.height - results.maxY,
+                                                        width: list.width, height: results.height))
+            }
         }
     }
 
@@ -81,11 +163,10 @@ final class PeekScaleTests: XCTestCase {
 
         let first = try XCTUnwrap(store.rows.first?.id)
         let second = try XCTUnwrap(store.rows.last?.id)
+        let list = panel.frame
+        let peek = panel.peek
         try press("y", key: 16, flags: .command)
-        try await eventually {
-            store.renderedPeek != nil && NSApp.windows.contains { $0 is PeekPanel && $0.isVisible }
-        }
-        let peek = try XCTUnwrap(NSApp.windows.first { $0 is PeekPanel && $0.isVisible })
+        try await eventually { store.renderedPeek != nil && !peek.isHidden }
 
         func renderedInWindow(_ item: ItemRef) -> Bool {
             guard let row = store.peekRow, row.id == item, let preview = store.renderedPeek else { return false }
@@ -93,33 +174,24 @@ final class PeekScaleTests: XCTestCase {
         }
 
         func checkFrame(size: TextSize) async throws {
-            let expectedPickerWidth = min(CGFloat(LayoutTokens.pickerMacWidth),
-                                          PickerPlacement.openingLimit(in: visible, inset: DesignTokens.gapSection).width)
-            let expectedPeekWidth = min(PickerScale(size).popoverWidth, visible.width)
-            try await eventually(details: "Picker and Peek keep their widths at \(size)",
-                                 observed: "Picker \(panel.frame), Peek \(peek.frame)") {
-                let expected = PanelPlacement.beside(size: peek.frame.size, anchor: panel.frame, within: visible,
-                                                     direction: NSApp.userInterfaceLayoutDirection)
-                return peek.isVisible && abs(panel.frame.width - expectedPickerWidth) < 1
-                    && abs(peek.frame.width - expectedPeekWidth) < 1
-                    && abs(peek.frame.minX - expected.minX) < 1 && abs(peek.frame.minY - expected.minY) < 1
+            let room = max(list.minX - visible.minX, visible.maxX - list.maxX) - CGFloat(LayoutTokens.pickerInset)
+            let beside = room >= PickerPanel.leastPane
+            let wished = PickerPanel.leastPane * PickerScale(size).bodyPoints / PickerScale().bodyPoints
+            let pane = max(PickerPanel.leastPane, min(wished, room).rounded(.down))
+            try await eventually(details: "Picker and Peek keep their widths at \(size)") {
+                panel.frame.width == list.width + (beside ? pane : 0) && !peek.isHidden
             }
+            XCTAssertTrue(peek.window === panel)
+            XCTAssertEqual(panel.listFrame, list)
+            XCTAssertEqual(peek.frame.width, beside ? pane : list.width)
+            if beside { XCTAssertEqual(peek.frame.height, panel.frame.height, "What the paper says never changes the window") }
             XCTAssertTrue(visible.contains(panel.frame))
-            XCTAssertTrue(visible.contains(peek.frame))
-            let expected = PanelPlacement.beside(size: peek.frame.size, anchor: panel.frame, within: visible,
-                                                 direction: NSApp.userInterfaceLayoutDirection)
-            let placed = "\(appearance), text size \(size): visible \(visible), picker \(panel.frame), Peek \(peek.frame)"
-                + ", Peek fits \(peek.contentView?.fittingSize ?? .zero)"
-            XCTAssertEqual(peek.frame.minX, expected.minX, accuracy: 1, placed)
-            XCTAssertEqual(peek.frame.minY, expected.minY, accuracy: 1, placed)
             XCTAssertEqual(peek.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]),
                            appearance == .light ? .aqua : .darkAqua)
             XCTAssertTrue(panel.isKeyWindow)
             XCTAssertTrue(panel.searchField?.hasFocus == true)
-            XCTAssertFalse(peek.isKeyWindow)
         }
 
-        var heights: [CGFloat] = []
         for size: TextSize in [.default, .larger, .smaller] {
             if size == .larger {
                 // ⌘= steps to the next size and saves it; a second press stays at the largest.
@@ -134,21 +206,15 @@ final class PeekScaleTests: XCTestCase {
             }
             XCTAssertEqual(store.peek, first)
             XCTAssertEqual(store.textSize, size)
-            if size == .larger {
-                try await eventually { peek.frame.height > heights[0] }
-            } else if size == .smaller {
-                try await eventually { peek.frame.height < heights[0] }
-            }
             try await eventually { renderedInWindow(first) }
             try await checkFrame(size: size)
             let firstPreview = try XCTUnwrap(store.renderedPeek)
             let firstHeight = peek.frame.height
-            heights.append(firstHeight)
 
             try press("\u{f701}", key: 125) // Down
             try await eventually {
                 store.settled && renderedInWindow(second)
-                    && store.renderedPeek != firstPreview && abs(peek.frame.height - firstHeight) > 5
+                    && store.renderedPeek != firstPreview
             }
             try await checkFrame(size: size)
 
@@ -158,10 +224,6 @@ final class PeekScaleTests: XCTestCase {
                 store.settled && store.peek == first && store.renderedPeek == firstPreview && abs(peek.frame.height - firstHeight) < 1
             }
         }
-        // System line metrics vary with point size.
-        XCTAssertGreaterThan(heights[1], heights[0])
-        XCTAssertLessThan(heights[2], heights[0])
-
         let saved = try await engine.setPreference(.density, .choice(Density.compact))
         store.applySettings(saved)
         XCTAssertEqual(store.textSize, .smaller)

@@ -37,6 +37,7 @@ enum PickerWord {
     case checkForUpdates
     case choose
     case chosenReferences
+    case citationBack
     case cite
     case cited
     case citedHere
@@ -75,6 +76,7 @@ enum PickerWord {
     case dismissSuggestion
     case done
     case dragFile
+    case editCitationLabel
     case editCopy
     case editCut
     case editMenu
@@ -438,6 +440,7 @@ enum PickerWord {
     case pickerNativeSettingsPasteAccessNeeded
     case pickerNativeSettingsPasteReady
     case pickerNativeStartOver
+    case pickerNativeSuggestClipboard
     case pickerNativeTextLarger
     case pickerNativeTextReset
     case pickerNativeTextSmaller
@@ -985,6 +988,7 @@ enum PickerWords {
             .checkForUpdates: "ابحث عن تحديثات…",
             .choose: "اختر مكتبة…",
             .chosenReferences: "المراجع المختارة",
+            .citationBack: "رجوع",
             .cite: "استشهد…",
             .cited: "في الاستشهاد",
             .citedHere: "استُشهد به هنا مؤخرًا",
@@ -1023,6 +1027,7 @@ enum PickerWords {
             .dismissSuggestion: "تجاهل",
             .done: "تم.",
             .dragFile: "اسحب الملف",
+            .editCitationLabel: "Edit citation",
             .editCopy: "نسخ",
             .editCut: "قص",
             .editMenu: "تحرير",
@@ -1386,6 +1391,7 @@ enum PickerWords {
             .pickerNativeSettingsPasteAccessNeeded: "غير مسموح · ينسخ Ibis بدلًا من ذلك",
             .pickerNativeSettingsPasteReady: "مسموح",
             .pickerNativeStartOver: "ابدأ من جديد",
+            .pickerNativeSuggestClipboard: "البحث عن مرجع من الحافظة",
             .pickerNativeTextLarger: "نص أكبر",
             .pickerNativeTextReset: "حجم النص الافتراضي",
             .pickerNativeTextSmaller: "نص أصغر",
@@ -1869,6 +1875,7 @@ enum PickerWords {
             .checkForUpdates: "Check for Updates…",
             .choose: "Choose Library…",
             .chosenReferences: "Chosen references",
+            .citationBack: "Back",
             .cite: "Cite…",
             .cited: "In citation",
             .citedHere: "Cited here recently",
@@ -1907,6 +1914,7 @@ enum PickerWords {
             .dismissSuggestion: "Dismiss",
             .done: "Done.",
             .dragFile: "Drag File",
+            .editCitationLabel: "Edit citation",
             .editCopy: "Copy",
             .editCut: "Cut",
             .editMenu: "Edit",
@@ -2026,7 +2034,7 @@ enum PickerWords {
             .startupDisabledByUser: "Ibis is turned off in Windows. Turn it on in Settings › Apps › Startup.",
             .startupEnabledByPolicy: "Windows policy keeps Ibis on at sign-in.",
             .startupReadFailed: "Ibis couldn’t read the Windows startup setting.",
-            .suggestClipboard: "Find a reference from the clipboard",
+            .suggestClipboard: "Find Reference from Clipboard",
             .timedOut: "Ibis didn’t answer in time.",
             .token: "Citation: \u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "Try Again",
@@ -2270,6 +2278,7 @@ enum PickerWords {
             .pickerNativeSettingsPasteAccessNeeded: "Not allowed · Ibis copies instead",
             .pickerNativeSettingsPasteReady: "Allowed",
             .pickerNativeStartOver: "Start Over",
+            .pickerNativeSuggestClipboard: "Find Reference from Clipboard",
             .pickerNativeTextLarger: "Larger Text",
             .pickerNativeTextReset: "Default Text Size",
             .pickerNativeTextSmaller: "Smaller Text",
@@ -2753,6 +2762,7 @@ enum PickerWords {
             .checkForUpdates: "Buscar actualizaciones…",
             .choose: "Elegir biblioteca…",
             .chosenReferences: "Referencias elegidas",
+            .citationBack: "Atrás",
             .cite: "Citar…",
             .cited: "En la cita",
             .citedHere: "Citadas aquí recientemente",
@@ -2791,6 +2801,7 @@ enum PickerWords {
             .dismissSuggestion: "Cerrar",
             .done: "Listo.",
             .dragFile: "Arrastrar archivo",
+            .editCitationLabel: "Edit citation",
             .editCopy: "Copiar",
             .editCut: "Cortar",
             .editMenu: "Edición",
@@ -3154,6 +3165,7 @@ enum PickerWords {
             .pickerNativeSettingsPasteAccessNeeded: "Sin permiso · Ibis copia la cita",
             .pickerNativeSettingsPasteReady: "Permitido",
             .pickerNativeStartOver: "Empezar de nuevo",
+            .pickerNativeSuggestClipboard: "Buscar una referencia en el portapapeles",
             .pickerNativeTextLarger: "Texto más grande",
             .pickerNativeTextReset: "Tamaño de texto por omisión",
             .pickerNativeTextSmaller: "Texto más pequeño",
@@ -3637,6 +3649,7 @@ enum PickerWords {
             .checkForUpdates: "アップデートを確認…",
             .choose: "ライブラリを選択…",
             .chosenReferences: "選択した参考文献",
+            .citationBack: "戻る",
             .cite: "引用…",
             .cited: "引用に追加済み",
             .citedHere: "最近引用した参考文献",
@@ -3675,6 +3688,7 @@ enum PickerWords {
             .dismissSuggestion: "閉じる",
             .done: "完了しました。",
             .dragFile: "ファイルをドラッグ",
+            .editCitationLabel: "Edit citation",
             .editCopy: "コピー",
             .editCut: "カット",
             .editMenu: "編集",
@@ -4038,6 +4052,7 @@ enum PickerWords {
             .pickerNativeSettingsPasteAccessNeeded: "未許可 · Ibisはコピーします",
             .pickerNativeSettingsPasteReady: "許可済み",
             .pickerNativeStartOver: "最初からやり直す",
+            .pickerNativeSuggestClipboard: "クリップボードから文献を探す",
             .pickerNativeTextLarger: "文字を大きくする",
             .pickerNativeTextReset: "デフォルトの文字サイズ",
             .pickerNativeTextSmaller: "文字を小さくする",
@@ -4521,6 +4536,7 @@ enum PickerWords {
             .checkForUpdates: "检查更新…",
             .choose: "选择文献库…",
             .chosenReferences: "已选参考文献",
+            .citationBack: "返回",
             .cite: "引用…",
             .cited: "在引用中",
             .citedHere: "最近在此引用",
@@ -4559,6 +4575,7 @@ enum PickerWords {
             .dismissSuggestion: "关闭",
             .done: "完成。",
             .dragFile: "拖移文件",
+            .editCitationLabel: "Edit citation",
             .editCopy: "拷贝",
             .editCut: "剪切",
             .editMenu: "编辑",
@@ -4922,6 +4939,7 @@ enum PickerWords {
             .pickerNativeSettingsPasteAccessNeeded: "未允许 · Ibis 改为拷贝",
             .pickerNativeSettingsPasteReady: "已允许",
             .pickerNativeStartOver: "重新开始",
+            .pickerNativeSuggestClipboard: "从剪贴板查找文献",
             .pickerNativeTextLarger: "放大文字",
             .pickerNativeTextReset: "默认文字大小",
             .pickerNativeTextSmaller: "缩小文字",

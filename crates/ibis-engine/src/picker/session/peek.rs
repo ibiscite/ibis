@@ -61,7 +61,10 @@ impl PickerSession {
                 &[("key", key), ("sources", &sources)],
             ))
         });
+        use ibis_core::contract::picker::PickerPeekSection::*;
         let mut peek = PickerPeek {
+            menu: vec![Key, Citation, Bibliography, Note, History],
+            publication: Vec::new(),
             pending: false,
             heading: row.kind_label.clone(),
             citation: None,
@@ -211,6 +214,31 @@ pub(crate) fn render(
     cancel: &Cancellation,
 ) -> PickerPeek {
     let w = |id| crate::catalogue::say(lang, id, &[]);
+    if let Ok(snapshot) = engine.snapshot()
+        && let Some(item) = snapshot.get(&row.id)
+        && item.fingerprints.cite == row.cite
+        && let Some(record) = item.object.as_record()
+    {
+        let text = |name| crate::picker::csl_text(&record.csl, name);
+        let publication = [
+            text("publisher").filter(|publisher| Some(publisher) != row.journal.as_ref()),
+            crate::picker::journal_details(&record.csl, None),
+            text("page"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ");
+        peek.publication.extend(text("abstract"));
+        if !publication.is_empty() {
+            peek.publication.push(publication);
+        }
+        peek.publication.extend(
+            ibis_core::identifier::of_record(record)
+                .into_iter()
+                .map(|id| format!("{} {}", id.kind.to_uppercase(), id.value)),
+        );
+    }
     let Some(output) = output else {
         append_note(&mut peek, w("picker-peek-choose-format"));
         return peek;

@@ -13,6 +13,19 @@ pub(super) fn library(records: Vec<serde_json::Value>) -> (tempfile::TempDir, En
     (dir, engine)
 }
 
+#[test]
+fn library_counts_stay_out_of_picker_status() {
+    let health = health::SourceHealth {
+        status: health::HealthStatus::Findings,
+        findings: vec![health::SourceFinding::SourceWarnings {
+            library: LibraryId::new("invented").unwrap(),
+            count: 3,
+        }],
+    };
+    assert_eq!(health.entries_to_check(), 3);
+    assert!(source_status(health, Language::English).is_empty());
+}
+
 fn find(engine: &Engine, query: &str, recent: &[ItemRef], language: Language) -> PickerSearchResult {
     search(
         engine,
@@ -809,6 +822,14 @@ fn picker_projects_journal_and_web_details_from_a_ris_library() {
     let article = inspect("lantern survey");
     assert_eq!(article.journal.as_deref(), Some("Journal of Imaginary Quays"));
     assert_eq!(article.date_text.as_deref(), Some("2024"));
+    assert_eq!(
+        article
+            .line_parts
+            .iter()
+            .map(|p| (p.text.as_str(), p.priority))
+            .collect::<Vec<_>>(),
+        [("Mira Vale", 1), ("2024", 2), ("Journal of Imaginary Quays 12(3)", 0)]
+    );
     assert_eq!(article.bylines[0], "Mira Vale · Journal of Imaginary Quays 12(3)");
     assert_eq!(
         article.full_byline,
@@ -987,6 +1008,7 @@ fn search_explains_an_author_hidden_by_et_al() {
 fn search_explains_unexpected_matches_without_labelling_ordinary_rows() {
     let (_dir, engine) = library(vec![json!({
         "id": "invented", "title": "Invented lanterns", "type": "article-journal",
+        "container-title": "Imaginary Letters", "issued": {"date-parts":[[2022]]},
         "abstract": "A fictional catalogue of peregrinations.", "keyword": "pernoctation", "date-added": "2026-01-05"
     })]);
     let reasons = |query, language| {
@@ -998,6 +1020,12 @@ fn search_explains_unexpected_matches_without_labelling_ordinary_rows() {
             .unwrap_or_else(|| panic!("no result for {query:?}"))
             .match_reasons
     };
+    let found = find(&engine, "peregrinations", &[], Language::English);
+    let parts = &found.sections[0].rows[0].line_parts;
+    assert_eq!(
+        parts.iter().map(|part| part.text.as_str()).collect::<Vec<_>>(),
+        ["2022", "Matched in the abstract"]
+    );
     assert_eq!(
         reasons("peregrinations", Language::English),
         ["Matched in the abstract"]
@@ -1341,6 +1369,8 @@ fn repeated_reference_occurrences_keep_their_pages_through_delivery() {
         })
     );
     let pair = add("rivera");
+    assert_eq!(single.screen.disclosure, single.citation[0].note);
+    assert_eq!(pair.screen.disclosure.as_deref(), Some("2 works"));
     let rivera = pair.citation[0].edit_target.occurrence.unwrap();
     // Editing the second row in the shelf does not select it in search.
     let edited = act(
@@ -1725,7 +1755,11 @@ fn a_search_after_citing_a_page_looks_past_that_page() {
 
 #[test]
 fn rendered_peek_uses_the_row_without_editing_the_citation() {
-    let (_dir, engine) = two_books();
+    let (_dir, engine) = library(vec![json!({
+        "id":"vale", "citation-key":"vale2024", "title":"Imaginary lanterns", "type":"article-journal",
+        "author":[{"family":"Vale","given":"Mira"}], "issued":{"date-parts":[[2024]]},
+        "abstract":"An <i>invented</i> survey.", "volume":"4", "issue":"2", "DOI":"10.5555/invented"
+    })]);
     let mut picker = session(&engine, "apa");
     let state = act(&mut picker, &engine, json!({"intent":"type","query":"vale 12"}));
     let item = state.highlight.unwrap();
@@ -1754,6 +1788,15 @@ fn rendered_peek_uses_the_row_without_editing_the_citation() {
     assert_eq!((at.printed.as_deref(), at.words), (Some("12"), None));
     let peek = show(&mut picker, state.revision).unwrap();
     assert!(!picker.peek(&engine, request(state.revision)).unwrap().pending);
+    use ibis_core::contract::picker::PickerPeekSection::*;
+    assert!(matches!(
+        peek.menu.as_slice(),
+        [Key, Citation, Bibliography, Note, History]
+    ));
+    assert_eq!(
+        peek.publication,
+        ["An invented survey.", "4(2)", "DOI 10.5555/invented"]
+    );
     assert_eq!(peek.citation.unwrap().text, "(Vale, 2024)");
     assert!(peek.entry.unwrap().text.contains("Imaginary lanterns"));
     let delivery = state.screen.preview.unwrap();
@@ -5021,6 +5064,14 @@ fn an_emptied_search_selects_the_first_recent_reference() {
     assert_eq!(selected(&state), "Marsh Lanterns");
     let state = typed(&mut picker, &engine, "");
     assert_eq!(titles(&state).len(), 3);
+    assert!(state.screen.sections.iter().all(|section| section.heading));
+    assert!(
+        state
+            .screen
+            .actions
+            .iter()
+            .any(|action| action.id == PickerActionId::SuggestClipboard && action.enabled)
+    );
     assert_eq!(selected(&state), titles(&state)[0].1);
     let last = titles(&state)[2].1.clone();
     choose(&mut picker, &engine, &state, &last);

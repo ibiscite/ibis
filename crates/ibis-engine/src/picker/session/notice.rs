@@ -220,24 +220,6 @@ pub(super) fn shortcut_tip(action: PickerActionId) -> Option<NoticePrompt> {
     }
 }
 
-/// The catalogue of "Did you know?" tips: each prompt, its words, and the one
-/// command that tries it, in the order they are offered.
-pub(super) const TIPS: [(NoticePrompt, &str, Option<PickerActionId>); 8] = [
-    // The footer's Commands button is always beside it.
-    (NoticePrompt::CommandsTip, "picker-tip-card-commands", None),
-    (NoticePrompt::PeekTip, "picker-tip-card-peek", None),
-    (NoticePrompt::DetailsTip, "picker-tip-card-details", None),
-    (NoticePrompt::LookupTip, "picker-tip-card-lookup", None),
-    (NoticePrompt::DragTip, "picker-tip-card-drag", None),
-    (NoticePrompt::BibliographyTip, "picker-tip-card-bibliography", None),
-    (
-        NoticePrompt::VerifyTip,
-        "picker-tip-card-verify",
-        Some(PickerActionId::VerifyCitations),
-    ),
-    (NoticePrompt::FieldTip, "picker-tip-card-fields", None),
-];
-
 /// The catalogue tip a feature's use makes needless.
 fn feature_tip(action: PickerActionId) -> Option<NoticePrompt> {
     match action {
@@ -412,14 +394,6 @@ pub(super) fn project_reference(open: &ProjectOpenReference) -> PickerNotice {
     }
 }
 
-/// The day's tip before anything is typed.
-pub(super) fn tip(text: String, prompt: NoticePrompt, command: Option<PickerActionId>) -> PickerNotice {
-    PickerNotice {
-        command,
-        ..self::prompt(text, prompt)
-    }
-}
-
 pub(super) fn ai_additions(language: Language, count: usize) -> Option<PickerNotice> {
     if count == 0 {
         return None;
@@ -501,9 +475,6 @@ pub struct NoticeMemory {
     pub openings: u8,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     tips_shown: BTreeMap<String, u8>,
-    /// The day (counted from 1970) and the catalogue tip chosen for it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    daily_tip: Option<(u32, NoticePrompt)>,
     /// The newest crash report answered or dismissed, by when it was written
     /// (seconds since 1970). Only a report written later is offered.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -551,7 +522,6 @@ pub(super) struct NoticeProjection<'a> {
     pub online: Option<PickerNotice>,
     pub undo: Option<PickerNotice>,
     pub ordinary: NoticeCandidates<PickerNotice>,
-    pub warnings: Option<PickerNotice>,
     pub query: &'a str,
 }
 
@@ -582,7 +552,6 @@ impl NoticeOpening {
             .or(projection.screen_problem)
             .or(projection.online)
             .or_else(|| self.choose(ordinary, projection.query, memory))
-            .or(projection.warnings)
     }
 
     pub fn begin(memory: &mut NoticeMemory) -> Self {
@@ -665,41 +634,9 @@ impl NoticeMemory {
             && self.retired.is_empty()
             && self.openings == 0
             && self.tips_shown.is_empty()
-            && self.daily_tip.is_none()
             && self.crash_report_answered.is_none()
     }
 
-    /// At most one catalogue tip a day: the day's choice stays until it is
-    /// dismissed, used or shown enough; then nothing more that day.
-    pub fn choose_daily_tip(&mut self, day: u32, available: impl Fn(NoticePrompt) -> bool) -> Option<NoticePrompt> {
-        if let Some((chosen_day, prompt)) = self.daily_tip
-            && chosen_day == day
-        {
-            return (!self.is_retired(prompt)).then_some(prompt);
-        }
-        let prompt = TIPS
-            .iter()
-            .map(|(prompt, ..)| *prompt)
-            .find(|prompt| available(*prompt) && !self.is_retired(*prompt))?;
-        self.daily_tip = Some((day, prompt));
-        Some(prompt)
-    }
-
-    /// The tip chosen for `day`, while it lasts.
-    pub fn daily_tip(&self, day: u32) -> Option<NoticePrompt> {
-        self.daily_tip
-            .filter(|(chosen_day, prompt)| *chosen_day == day && !self.is_retired(*prompt))
-            .map(|(_, prompt)| prompt)
-    }
-}
-
-/// Days since 1970 in UTC: the unit of "one tip a day".
-pub fn today(now: std::time::SystemTime) -> u32 {
-    now.duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| u32::try_from(since.as_secs() / 86_400).unwrap_or(u32::MAX))
-}
-
-impl NoticeMemory {
     /// A restart is answered for one update only. Once the app stops offering
     /// one, the next update may offer it again.
     pub fn offered(&mut self, offers: &[NoticePrompt]) {
@@ -944,23 +881,5 @@ mod tests {
         let mut opening = NoticeOpening::begin(&mut memory);
         memory.retire(ShorthandTip);
         assert_eq!(opening.choose(candidates(), "", &memory), None);
-    }
-
-    #[test]
-    fn offers_one_unused_tip_a_day() {
-        let mut memory = NoticeMemory::default();
-        let all = |_| true;
-        assert_eq!(memory.choose_daily_tip(100, all), Some(CommandsTip));
-        // Using the feature retires its tip; nothing replaces it that day.
-        for prompt in learned(&ibis_core::contract::picker::PickerIntent::OpenPalette { target: None }) {
-            memory.retire(prompt);
-        }
-        assert_eq!(memory.choose_daily_tip(100, all), None);
-        assert_eq!(memory.daily_tip(100), None);
-        assert_eq!(memory.choose_daily_tip(101, |tip| tip != PeekTip), Some(DetailsTip));
-        assert_eq!(memory.daily_tip(101), Some(DetailsTip));
-        assert_eq!(memory.daily_tip(102), None);
-        memory.record(DetailsTip, NoticeFeedback::Dismissed, None);
-        assert_eq!(memory.choose_daily_tip(101, all), None);
     }
 }

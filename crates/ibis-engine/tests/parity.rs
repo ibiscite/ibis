@@ -230,7 +230,7 @@ fn named_non_copy(path: &str, before: &str, text: &str) -> bool {
             Some("Demo/DemoExternal.swift") => &["Microsoft Word"],
             Some("Demo/DemoSession.swift") => &["Demo Library Copy.json", "Sample References.json"],
             Some("Engine/EngineClient.swift") => &["Ibis engine"],
-            Some("Home/HomeStore.swift") => &["Ibis Packs"],
+            Some("Home/HomeShareSheet.swift") => &["Ibis Packs"],
             Some("Picker/PickerCitationShelf.swift") => &["Details Back", "Details Copy"],
             Some("Picker/PickerFormatMenu.swift") => &["Format Back", "Format Options", "Remember Format"],
             Some("Picker/PickerPractice.swift") => &["Sample References"],

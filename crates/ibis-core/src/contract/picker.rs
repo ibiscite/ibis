@@ -259,7 +259,21 @@ pub struct PickerPeekRequest {
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum PickerPeekSection {
+    Key,
+    Citation,
+    Bibliography,
+    Note,
+    History,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerPeek {
+    /// Menu order. Omit absent values, including history attached by the connection.
+    pub menu: Vec<PickerPeekSection>,
+    /// Abstract, publication details and identifiers when there is no paper to preview.
+    pub publication: Vec<String>,
     /// The citation is rendering. The scoped Peek change carries the result.
     pub pending: bool,
     pub heading: String,
@@ -360,8 +374,8 @@ pub struct PickerSection {
     /// Without one, shells name the section by its kind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    /// Whether a heading stands over the section: never over a lone list of
-    /// matches, nor over Commands while the person types.
+    /// Whether a heading stands over the section: over every list of references,
+    /// so typing never moves the first row, but not over Commands while the person types.
     #[serde(default)]
     pub heading: bool,
     pub rows: Vec<PickerRow>,
@@ -386,7 +400,6 @@ pub enum PickerProblemKind {
     LibraryMissing,
     LibraryUnreadable,
     LibraryRefreshFailed,
-    LibraryWarnings,
     UnmatchedReference,
     FormatUnavailable,
     InvalidLocator,
@@ -418,7 +431,6 @@ impl PickerProblemKind {
             | Self::LibraryMissing
             | Self::LibraryUnreadable
             | Self::LibraryRefreshFailed
-            | Self::LibraryWarnings
             | Self::NoMissingFile
             | Self::SettingsUnreadable => PickerStatusKind::Library,
             _ => PickerStatusKind::Citation,
@@ -482,7 +494,15 @@ impl PickerFix {
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PickerLinePart {
+    pub text: String,
+    /// Higher priorities keep their width first. The date has the highest.
+    pub priority: u32,
+}
+
+#[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PickerRow {
+    pub line_parts: Vec<PickerLinePart>,
     pub id: ItemRef,
     #[schemars(with = "String")]
     pub cite: Fingerprint,
@@ -981,6 +1001,7 @@ pub struct PickerScreen {
     /// Where the citation shelf opens.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shelf: Option<PickerShelf>,
+    pub disclosure: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reference_list: Option<PickerReferenceList>,
     /// The body is an empty state or these ordered sections.

@@ -93,6 +93,16 @@ impl SourceHealth {
             findings,
         }
     }
+    pub(crate) fn entries_to_check(&self) -> usize {
+        self.findings
+            .iter()
+            .filter_map(|finding| match finding {
+                SourceFinding::SourceWarnings { count, .. } => Some(*count),
+                _ => None,
+            })
+            .sum()
+    }
+
     /// Clean only when it says so and lists nothing; anything unknown needs review.
     pub fn is_ok(&self) -> bool {
         self.status == HealthStatus::Ok && self.findings.is_empty()
