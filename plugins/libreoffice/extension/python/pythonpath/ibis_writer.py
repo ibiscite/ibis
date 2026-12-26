@@ -294,7 +294,7 @@ def own(code, text):
     return None if stored[-1].isalnum() and text[len(stored)].isalnum() else len(stored)
 
 
-# The text and code of each citation seen in a document since it was opened, by
+# The text of each citation seen in a document since it was opened, by
 # the document's id. Writer pastes a copied citation as text only.
 seen = {}
 
@@ -304,12 +304,12 @@ NUMBERED = re.compile(r"\[\d.*\]")
 
 def remember(document):
     """The citations seen so far, whose text is enough to know a copy by."""
-    known = seen.setdefault(document.RuntimeUID, {})
-    for mark in entries(document.getReferenceMarks()):
-        text = printed(mark.Name) if mark.Name.startswith(CITATION) else ""
+    known = seen.setdefault(document.RuntimeUID, set())
+    for name in document.getReferenceMarks().getElementNames():
+        text = printed(name) if name.startswith(CITATION) else ""
         # A bare or raised number may be anything; one in square brackets is a citation.
         if len(text) >= 5 and any(sign.isalpha() for sign in text) or NUMBERED.fullmatch(text):
-            known[text] = mark.Name
+            known.add(text)
     return known
 
 
@@ -514,6 +514,7 @@ class Writer:
         self.left = []  # The codes of those that stay text in that file.
         self.survey = None  # What only `apply` changes.
         self.made_note = False  # Whether the last citation got a new note, which typing leaves.
+        self.placeholder_name = None
         self.properties = document.getDocumentProperties().getUserDefinedProperties()
         self.snapshot = None
         if live:
@@ -599,11 +600,16 @@ class Writer:
                 numbers[prefix, note.ReferenceId] = index
 
         held = from_word(self.document, self.look_over().word)
-        for prefix, contents in ((CITATION, self.document.getReferenceMarks()),
+        for prefix, contents in (("ZOTERO_ITEM ", self.document.getReferenceMarks()),
                                  (BIBLIOGRAPHY, self.document.getTextSections())):
-            # After Undo Writer can list the same mark name twice.
-            held += [(code, contents.getByName(code)) for code in dict.fromkeys(contents.getElementNames())
-                     if code.startswith(prefix)]
+            # Undo can list one mark twice. A name shared by two marks is unsafe to delete.
+            names = [name for name in contents.getElementNames() if name.startswith(prefix)]
+            marks = {name: contents.getByName(name) for name in dict.fromkeys(names)}
+            if len(names) != len(marks):
+                for obj in entries(contents):
+                    if obj.Name in marks and obj != marks[obj.Name]:
+                        raise WriterError("field-changed")
+            held.extend(marks.items())
         located = []
         for code, obj in held:
             anchor = obj.getAnchor()
@@ -621,24 +627,30 @@ class Writer:
             key = (story, note)
             counts[key] = counts.get(key, 0) + 1
             prefix = f"{story}{note}." if note else story
+            text = anchor.String
             field = {"id": f"{prefix}{counts[key]}", "code": code, "note": note,
-                     "text": anchor.String[:own(code, anchor.String)]}
+                     "text": text[:own(code, text)]}
             if fixed:
                 field["fixed"] = True
             if code in self.survey.held:
                 field["held"] = True
             yield field, obj
 
+    def state(self, fields):
+        return {"document": self.document.RuntimeUID, "properties": read_prefs(self.properties),
+                "fields": [field for field, _ in fields]}
+
     def read(self):
-        self.snapshot = {"document": self.document.RuntimeUID, "properties": read_prefs(self.properties),
-                         "fields": [field for field, _ in self.fields()]}
+        self.snapshot = self.state(self.fields())
         return self.snapshot
 
     def check(self):
-        if self.snapshot != self.read():
+        fields = self.fields()
+        if self.snapshot != self.state(fields):
             raise WriterError("field-changed")
         if self.document.isReadonly():
             raise WriterError("read-only")
+        return fields
 
     def cursor(self):
         """Where a new field goes in the open window: the end of the selection,
@@ -671,21 +683,22 @@ class Writer:
         except Exception:  # They are not in one text.
             return False
 
-    def insertion(self):
-        self.check()
-        return self.cursor() if self.live else self.paragraph_cursor()
+    def insertion(self, bibliography=False):
+        fields = self.check()
+        cursor = self.cursor() if self.live else self.paragraph_cursor()
+        if not bibliography:
+            self.step_out(cursor, fields)
+        return cursor
 
     def preceding(self):
-        """The character before a new citation. Ibis says what goes between them."""
-        return self.beside("goLeft")
+        return self.character(self.insertion(), "goLeft")
 
-    def following(self):
-        """The character after it."""
-        return self.beside("goRight")
-
-    def beside(self, step):
+    def beside(self):
         cursor = self.insertion()
-        self.step_out(cursor)
+        return [self.character(cursor, step) for step in ("goLeft", "goRight")]
+
+    @staticmethod
+    def character(cursor, step):
         beside = cursor.getText().createTextCursorByRange(cursor)
         getattr(beside, step)(1, True)
         # A note's number, or anything else that is raised, is said as Word says a note's.
@@ -693,7 +706,7 @@ class Writer:
         return "\x02" if raised else beside.String
 
     def placeholder(self, name, bibliography, footnote, heading=None, space="", space_after=""):
-        cursor = self.insertion()
+        cursor = self.insertion(bibliography)
         with self.changing():
             return self.place(cursor, name, bibliography, footnote, heading, space, space_after)
 
@@ -720,8 +733,6 @@ class Writer:
         if not bibliography and section and section.Name.startswith(BIBLIOGRAPHY):
             # Rebuilding the bibliography would also erase the new citation.
             raise WriterError("selection")
-        if not bibliography:
-            self.step_out(cursor)
         text = cursor.getText()
         way, fixed = self.way(cursor)
         name = renamed(name)
@@ -745,10 +756,10 @@ class Writer:
         self.attach(cursor, name, bibliography)
         return next(field["id"] for field, _ in self.fields() if field["code"] == name)
 
-    def step_out(self, cursor):
+    def step_out(self, cursor, fields):
         """A citation goes after the one the cursor is in, not into its text."""
         text = cursor.getText()
-        for field, obj in self.fields():
+        for field, obj in fields:
             if field["code"].startswith(CITATION):
                 span = self.span(field, obj.getAnchor())
                 if (self.holds(text, span, cursor) and text.compareRegionStarts(span, cursor)
@@ -961,19 +972,16 @@ class Writer:
             return
 
     # Puts the window's cursor just after a field, or after the note made for it, as typing continues there.
-    def after(self, id):
-        for field, obj in self.fields():
-            if field["id"] == id:
-                place = obj.getAnchor()
-                if self.made_note:
-                    place = place.getText().getAnchor()
-                self.document.getCurrentController().getViewCursor().gotoRange(place.getEnd(), False)
-                return
+    def after(self, mark):
+        place = mark.getAnchor()
+        if self.made_note:
+            place = place.getText().getAnchor()
+        self.document.getCurrentController().getViewCursor().gotoRange(place.getEnd(), False)
 
     def apply(self, prefs, edits):
-        self.check()
+        fields = {field["id"]: (field, obj) for field, obj in self.check()}
+        placed = None
         with self.changing():
-            fields = {field["id"]: (field, obj) for field, obj in self.fields()}
             for edit in edits:
                 if edit["id"] not in fields or fields[edit["id"]][0]["code"] != edit["expect"]:
                     raise WriterError("field-changed")
@@ -984,18 +992,25 @@ class Writer:
                 self.left = [edit["code"] for edit in leaving if edit not in whole]
                 self.lend([(edit["code"], fields[edit["id"]][1]) for edit in whole])
             else:
-                fields = {id: (field, self.trim(field, obj)) for id, (field, obj) in fields.items()}
+                for edit in edits:
+                    field, obj = fields[edit["id"]]
+                    fields[edit["id"]] = field, self.trim(field, obj)
                 self.keep_codes(self.survey.word)
                 commented = any(edit["expect"] in self.survey.commented for edit in edits)
                 comments = Comments(self.document) if commented else None
                 for edit in edits:
-                    self.write(fields[edit["id"]][1], edit, comments)
+                    mark = self.write(fields[edit["id"]][1], edit, comments)
+                    if edit["expect"] == self.placeholder_name:
+                        placed = mark
                 if comments:
                     comments.answer()
             self.survey = None
             if prefs is not None:
                 self.write_prefs(prefs)
-            return []
+        if placed is not None:
+            with suppress(Exception):  # A cursor that cannot move does not undo the edit.
+                self.after(placed)
+        return []
 
     def keep_codes(self, fields):
         codes = [code for code, _ in fields]
@@ -1245,7 +1260,7 @@ class Writer:
                 # UNO uses hundredths of a millimetre; the engine uses points.
                 cursor.ParaLeftMargin = round(indent.get("left_points", 0) * 2540 / 72)
                 cursor.ParaFirstLineIndent = round(indent.get("first_line_points", 0) * 2540 / 72)
-        self.attach(cursor, edit["code"], bibliography)
+        return self.attach(cursor, edit["code"], bibliography)
 
     def write_text(self, cursor, paragraphs):
         cursor.String = ""
