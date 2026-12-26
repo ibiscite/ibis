@@ -8,6 +8,7 @@ mod cayw_clients;
 mod citation_correctness;
 mod citation_validation;
 mod citations;
+mod command_line;
 mod design_scale;
 mod export_bib;
 mod file_sources;
