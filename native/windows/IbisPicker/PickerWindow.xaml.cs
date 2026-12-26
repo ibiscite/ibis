@@ -43,6 +43,8 @@ public sealed partial class PickerWindow : Window
     private PickerIntent? runningIntent;
     private bool applying;
     private bool active;
+    private long focusRevision;
+    private InactiveCopy inactiveCopy;
     private bool opening;
     private string inputQuery = "";
     /// An input method, such as Japanese or Chinese, is composing text that is not committed yet.
@@ -97,6 +99,8 @@ public sealed partial class PickerWindow : Window
             active = args.WindowActivationState != WindowActivationState.Deactivated;
             if (!active)
             {
+                // HideIfInactive runs later, and a pinned picker may never hide.
+                focusRevision++;
                 HoldNumbers(false);
                 CancelResultAnnouncement();
                 dispatcher.TryEnqueue(HideIfInactive);
@@ -747,6 +751,8 @@ public sealed partial class PickerWindow : Window
         // Return can arrive after the text changes but before TextChanged.
         QueryChanged(Search, null);
         long input = inputRevision, source = libraryRevision;
+        var background = !active && AppWindow.IsVisible
+            ? new InactiveCopy(focusRevision, GetForegroundWindow()) : default;
         pressStarted = PickerEngine.TimingStart();
         NativePaste.Pressed();
         var intent = new PickerIntentEnter(RunAction: runAction, Clicked: clicked, Copy: copy, Press: (ulong)input,
@@ -757,6 +763,8 @@ public sealed partial class PickerWindow : Window
                 return;
             if ((clicked is null || runAction) && !IsCurrent(source, input))
                 return;
+            // Keep the press that reached the engine, even if the library answers it later.
+            inactiveCopy = background;
             try
             {
                 var state = await engine.PickerActAsync(intent, closing.Token);
@@ -803,9 +811,12 @@ public sealed partial class PickerWindow : Window
             _ = SayWaiting(waiting, source, input, answered.Token);
         try
         {
-            delivered = await engine.DeliverAsync(press, refusal, grant =>
+            delivered = await engine.DeliverAsync(press, refusal, async (grant, token) =>
             {
-                if (!active || !IsCurrent(source, input))
+                bool Current() => AppWindow.IsVisible && IsCurrent(source, input) && capture == shownOver &&
+                    captureSuperseded == shownSuperseded && ReferenceEquals(this.engine, engine) && engine.Running &&
+                    (active || (!toEditor && inactiveCopy.Allows(focusRevision, GetForegroundWindow(), press.Intent, grant)));
+                if (!Current())
                     return 0;
                 bool pasting = grant.Plan.Action == DeliveryAction.Paste;
                 // An app that took the citation itself (LibreOffice, LyX) gets the keyboard back, as after a paste.
@@ -813,14 +824,16 @@ public sealed partial class PickerWindow : Window
                 if (grant.Editor is { } editor)
                 {
                     editorDelivering = true;
-                    uint copied = editor.Copy ? NativePaste.Write(NativePaste.Begin(null), grant, paste: false) : 0u;
+                    uint copied = editor.Copy
+                        ? await NativePaste.WriteAsync(NativePaste.Begin(null), grant, false, Current, token) : 0u;
                     uint accepted = grant.Plan.Action == DeliveryAction.SendToEditor ? 1u : copied;
                     return accepted;
                 }
                 // Word may take it as a live citation: the clipboard waits.
                 heldForWord = pasting && grant.Word is not null;
-                uint receipt = heldForWord ? WordPane.Held : NativePaste.Write(request, grant, pasting);
-                if (receipt == 0 && !sent)
+                uint receipt = heldForWord ? WordPane.Held :
+                    await NativePaste.WriteAsync(request, grant, pasting, Current, token);
+                if (receipt == 0 && (!sent || !Current()))
                     return 0;
 
                 // A held Word grant keeps the draft until the write's outcome is known.

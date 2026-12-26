@@ -34,6 +34,7 @@ snip["code"] = 499;
 if (SnipResult.Token(snip, "current") is not null)
     throw new Exception("Cancelled snip accepted.");
 CheckTaggedReplies();
+CheckInactiveCopy();
 await CheckPickerReplies();
 CheckHighContrastEvents();
 await CheckReaderShare();
@@ -132,11 +133,11 @@ try
         throw new Exception("Return on the reference on screen did not deliver.");
     var events = new List<string>();
     string? operation = null;
-    var result = await engine.DeliverAsync(press, null, grant =>
+    var result = await engine.DeliverAsync(press, null, (grant, _) =>
     {
         if (grant.Word is null) throw new Exception("Expected a Word grant.");
         events.Add("grant");
-        return PickerEngine.WordHeld;
+        return Task.FromResult(PickerEngine.WordHeld);
     }, _ => throw new Exception("Unexpected paste"), token, async (_, cancellation) =>
     {
         // This turn would be read as the acknowledgement if Held had not gone first.
@@ -263,6 +264,23 @@ static async Task<PickerLaunch> CheckActivation()
             throw new Exception("Simultaneous launches must each reach the dispatcher once and report its decision.");
     }
     return cold;
+}
+
+static void CheckInactiveCopy()
+{
+    var press = new InactiveCopy(1, 42);
+    var shown = new DeliveryIntentReturn(DeliveryAction.Copy);
+    var grant = new PickerDeliverResult(false, new DeliveryPlan(DeliveryAction.Copy, "Copy", "Copy Citation"), "Vale");
+    if (!press.Allows(1, 42, shown, grant) || !press.Allows(1, 42, new DeliveryIntentCopy(), grant))
+        throw new Exception("A visible Copy button must work without activation.");
+    if (default(InactiveCopy).Allows(0, 0, shown, grant) ||
+        press.Allows(2, 42, shown, grant) || press.Allows(1, 43, shown, grant))
+        throw new Exception("A copy waiting for the clipboard must stop when the person moves on.");
+    if (press.Allows(1, 42, new DeliveryIntentReturn(DeliveryAction.Paste), grant) ||
+        press.Allows(1, 42, shown, grant with { Plan = grant.Plan with { Action = DeliveryAction.Paste } }) ||
+        press.Allows(1, 42, shown, grant with { Editor = new PickerEditorDelivery(true) }) ||
+        press.Allows(1, 42, shown, grant with { DestinationSend = DestinationSend.Confirmed }))
+        throw new Exception("Only a plain copy can proceed without activation.");
 }
 
 static void CheckHighContrastEvents()

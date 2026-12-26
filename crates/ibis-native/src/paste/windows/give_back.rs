@@ -5,9 +5,10 @@
 //! is kept: text with its formatting, a picture, files. An app's private
 //! formats belong to its own copy, which ends when Ibis writes.
 
-use super::super::windows_clipboard::{ClipboardMark, private, put};
-use clipboard_win::{EnumFormats, formats, raw};
-use std::sync::Mutex;
+use super::super::windows_clipboard::{ClipboardMark, private, put, wait_for_reader, write};
+use clipboard_win::{Clipboard, EnumFormats, formats, raw};
+use ibis_core::contract::ClipboardContent;
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use winsafe::{self as w, co};
 
@@ -55,6 +56,47 @@ struct State {
 
 pub struct GiveBack(Mutex<State>);
 
+pub struct Writing<'a> {
+    owner: usize,
+    open: Clipboard,
+    state: MutexGuard<'a, State>,
+}
+
+impl Writing<'_> {
+    pub fn write(
+        self,
+        content: ClipboardContent<'_>,
+        transient: bool,
+        pressed: ClipboardMark,
+        give_back: bool,
+    ) -> Result<(Option<ClipboardMark>, Option<Saved>), String> {
+        let Self { owner, open, mut state } = self;
+        // Count only our own completed restore since Return.
+        let pressed = match &state.restored {
+            Some((before, back)) if pressed.same(before) => back.clone(),
+            _ => pressed,
+        };
+        let mut saved = None;
+        let written = write(owner, open, content, transient, pressed, || {
+            if transient && give_back {
+                saved = state.take();
+            }
+        })?;
+        Ok((written, saved))
+    }
+}
+
+impl State {
+    /// A paste over a citation still waiting owes what came before that one.
+    fn take(&mut self) -> Option<Saved> {
+        let now = ClipboardMark::capture();
+        if let Some(pasted) = self.pasted.as_mut().filter(|pasted| pasted.written.same(&now)) {
+            return pasted.saved.take();
+        }
+        read(self.restored.as_ref().is_some_and(|(_, back)| back.same(&now)))
+    }
+}
+
 impl GiveBack {
     #[expect(clippy::new_without_default, reason = "it lives in one static")]
     pub const fn new() -> Self {
@@ -64,27 +106,12 @@ impl GiveBack {
         }))
     }
 
-    /// What a paste is about to replace, with the clipboard held open. A paste
-    /// over a citation still waiting owes what came before that one.
-    pub fn take(&self) -> Option<Saved> {
-        let mut state = self.0.lock().ok()?;
-        let now = ClipboardMark::capture();
-        if let Some(pasted) = state.pasted.as_mut().filter(|pasted| pasted.written.same(&now)) {
-            return pasted.saved.take();
-        }
-        read(state.restored.as_ref().is_some_and(|(_, back)| back.same(&now)))
-    }
-
-    /// The mark at Return, counted on over Ibis's own giving back: nobody
-    /// else changed the clipboard then, and the next citation may replace it.
-    pub fn counted_on(&self, pressed: ClipboardMark) -> ClipboardMark {
-        if let Ok(state) = self.0.lock()
-            && let Some((before, back)) = &state.restored
-            && pressed.same(before)
-        {
-            return back.clone();
-        }
-        pressed
+    /// Take the locks in the same order as settle. Never block the picker
+    /// window here: EmptyClipboard can send it WM_DESTROYCLIPBOARD.
+    pub fn try_open(&self, owner: usize) -> Option<Writing<'_>> {
+        let state = self.0.try_lock().ok()?;
+        let open = Clipboard::new_for(owner as clipboard_win::types::HWND).ok()?;
+        Some(Writing { owner, open, state })
     }
 
     /// The citation of `receipt` is on the clipboard, over `saved`.
@@ -126,13 +153,18 @@ impl GiveBack {
 
     fn settle(&self, receipt: u32, owner: usize, read: bool) {
         let Ok(mut state) = self.0.lock() else { return };
-        let Some(pasted) = state.pasted.take_if(|pasted| pasted.receipt == receipt) else {
+        let Some(pasted) = state.pasted.as_ref().filter(|pasted| pasted.receipt == receipt) else {
             return;
         };
-        // put checks the actual clipboard under the same open as EmptyClipboard.
-        if read && let Some(Saved(formats)) = pasted.saved {
-            state.restored = put(owner, &pasted.written, &formats);
+        if read && let Some(Saved(formats)) = &pasted.saved {
+            // If a reader outlasts the restore, a later paste over this same
+            // citation still owes the original copy. Keep it until then.
+            let Some(open) = wait_for_reader(|| Clipboard::new_for(owner as clipboard_win::types::HWND).ok()) else {
+                return;
+            };
+            state.restored = put(owner, open, &pasted.written, formats);
         }
+        state.pasted = None;
     }
 }
 
@@ -203,10 +235,7 @@ fn window(raw: usize) -> w::HWND {
 #[cfg(test)]
 mod tests {
     use super::super::super::windows_clipboard::ONE_CLIPBOARD;
-    use super::super::write;
     use super::*;
-    use clipboard_win::Clipboard;
-    use ibis_core::contract::ClipboardContent;
 
     static BACK: GiveBack = GiveBack::new();
 
@@ -229,21 +258,15 @@ mod tests {
     }
 
     fn cite_since(receipt: u32, pressed: ClipboardMark) {
-        let mut saved = None;
         let content = ClipboardContent {
             text: "(Vale, 2024)",
             html: None,
             rtf: None,
         };
         let owner = w::HWND::GetDesktopWindow().ptr() as usize;
-        let written = write(
-            owner,
-            content,
-            true,
-            || BACK.counted_on(pressed),
-            || saved = BACK.take(),
-        );
-        BACK.wrote(receipt, written.unwrap().unwrap(), saved);
+        let writing = wait_for_reader(|| BACK.try_open(owner)).unwrap();
+        let (written, saved) = writing.write(content, true, pressed, true).unwrap();
+        BACK.wrote(receipt, written.unwrap(), saved);
         assert_eq!(text_there(), "(Vale, 2024)");
     }
 
