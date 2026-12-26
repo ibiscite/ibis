@@ -72,6 +72,13 @@ commands are in the [guide](../GUIDE.md).
 - The directory warns about `child_process`, which the plugin needs, and about `fs`, which it
   doesn't use: keep that out.
 
+## Mac
+
+- A try in the real app needs the screen to itself and no second copy of Ibis running.
+- `target/shell-replies` belongs to one branch. After switching, delete it and run
+  `cargo test -p ibis`, or `ContractFixtureTests` fails.
+- After a change to a Swift test, build again before `swift test --skip-build`.
+
 ## GNOME
 
 - GTK ignores `GDK_DPI_SCALE`. For large text set `Xft.dpi` in the X root's resources.
