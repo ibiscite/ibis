@@ -8,13 +8,10 @@ use std::path::{Path, PathBuf};
 /// Manuscripts larger than this are not read for their bibliography.
 const MAX_TEXT: u64 = 8 << 20;
 
-/// The existing `.bib` files the manuscript at `document` names.
+/// The `.bib` files the manuscript at `document` names, also those that don't exist:
+/// a check without one of them would call its references missing.
 pub fn own_bibliography(document: &Path) -> Vec<PathBuf> {
-    read_names(document)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|file| file.is_file())
-        .collect()
+    read_names(document).unwrap_or_default()
 }
 
 pub(crate) struct Bibliography {
@@ -149,13 +146,9 @@ fn front_matter(text: &str) -> Vec<String> {
     names
 }
 
-/// The file or file list in the first argument of `bibliography(…)`, outside `//` comments.
+/// The file or file list in the first argument of `bibliography(…)`, outside comments.
 fn typst(text: &str) -> Vec<String> {
-    let code = text
-        .lines()
-        .map(|line| line.split("//").next().unwrap_or_default())
-        .collect::<Vec<_>>()
-        .join("\n");
+    let code = ibis_core::syntax::manuscript::active_typst(text).unwrap_or_default();
     code.split("bibliography(")
         .skip(1)
         .flat_map(|rest| {
@@ -242,15 +235,23 @@ mod tests {
             typst("// #bibliography(\"old.bib\")\n#bibliography(\"refs.bib\", style: \"apa\")"),
             ["refs.bib"]
         );
+        assert_eq!(
+            typst(
+                "/* #bibliography(\"old.bib\")\n/* nested */ #bibliography(\"older.bib\") */\n`#bibliography(\"raw.bib\")`\n#bibliography(\"refs.bib\") // #bibliography(\"late.bib\")\n#show: paper.with(bibliography: bibliography(\"a//b.bib\"))"
+            ),
+            ["refs.bib", "a//b.bib"]
+        );
     }
 
     #[test]
-    fn only_an_existing_bib_beside_the_manuscript_counts() {
+    fn a_missing_bib_beside_the_manuscript_is_named_too() {
         let folder = tempfile::tempdir().unwrap();
         let draft = folder.path().join("draft.tex");
         std::fs::write(&draft, "\\bibliography{gone,refs}\n").unwrap();
-        assert!(own_bibliography(&draft).is_empty());
         std::fs::write(folder.path().join("refs.bib"), "").unwrap();
-        assert_eq!(own_bibliography(&draft), [folder.path().join("refs.bib")]);
+        assert_eq!(
+            own_bibliography(&draft),
+            ["gone.bib", "refs.bib"].map(|name| folder.path().join(name))
+        );
     }
 }

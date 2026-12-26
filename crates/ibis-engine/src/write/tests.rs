@@ -265,6 +265,7 @@ fn an_addition_stopped_before_it_was_written_still_waits() {
         offset: BIB.len(),
         length: 8,
         appended: Fingerprint::of_bytes(b"invented"),
+        pdf: None,
     });
     Proposals::beside(&fixture.settings).save(&proposal).unwrap();
     assert_eq!(fixture.state().confirmation.unwrap().id, proposal.id);

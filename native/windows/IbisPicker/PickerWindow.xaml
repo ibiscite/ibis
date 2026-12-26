@@ -79,36 +79,14 @@
                 </Grid.RowDefinitions>
                 <StackPanel x:Name="SuggestionArea">
                     <StackPanel x:Name="Scopes" Spacing="{StaticResource GapTight}" Visibility="Collapsed" />
+                    <ScrollViewer x:Name="FilterRow" Visibility="Collapsed" HorizontalScrollMode="Auto"
+                                  HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="Filters" Orientation="Horizontal" Spacing="{StaticResource GapTight}" />
+                    </ScrollViewer>
                     <TextBlock x:Name="ReadsAs" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Visibility="Collapsed"
                                TextWrapping="Wrap"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                Style="{StaticResource CaptionTextBlockStyle}" />
-                    <!-- One dismissible local suggestion. -->
-                    <Border x:Name="HighlightCard" Visibility="Collapsed"
-                            Margin="{StaticResource PickerHighlightMargin}" Padding="{StaticResource PickerCardInset}" CornerRadius="{StaticResource RadiusCard}"
-                            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                            AutomationProperties.AutomationId="ZoteroHighlight">
-                        <Grid ColumnSpacing="{StaticResource GapGroup}" RowSpacing="{StaticResource GapTight}">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="HighlightExcerpt" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Grid.ColumnSpan="2" MaxLines="2"
-                                       TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                       Style="{StaticResource CaptionTextBlockStyle}" />
-                            <TextBlock x:Name="HighlightSource" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Grid.Row="1" MaxLines="1" VerticalAlignment="Center"
-                                       TextTrimming="CharacterEllipsis" Style="{StaticResource CaptionTextBlockStyle}" />
-                            <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="{StaticResource GapTight}">
-                                <Button x:Name="HighlightCite" Click="HighlightCiteClicked" />
-                                <Button x:Name="DismissSuggestion" Click="DismissSuggestionClicked" Style="{StaticResource SubtleButtonStyle}" />
-                            </StackPanel>
-                        </Grid>
-                    </Border>
                 </StackPanel>
                 <local:PickerResultList x:Name="Results"
                           Padding="{StaticResource PickerResultsInset}"
@@ -221,6 +199,7 @@
                         </DataTemplate>
                     </ListView.ItemTemplate>
                 </local:PickerResultList>
+                <Border x:Name="InlinePeek" Grid.Row="1" />
                 <ScrollViewer x:Name="EmptyLibrary" Visibility="Collapsed"
                               HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
                     <Grid x:Name="EmptyCard" Margin="{StaticResource PickerCardInset}" Padding="{StaticResource PickerEmptyCardInset}" ColumnSpacing="{StaticResource GapGroup}"
@@ -331,9 +310,39 @@
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </Grid>
                 </Border>
-                <InfoBar x:Name="NoticeBar" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Margin="{StaticResource PickerNoticeInset}" Visibility="Collapsed"
-                         AutomationProperties.AutomationId="PickerNotice"
-                         IsClosable="False" IsTabStop="False" />
+                <StackPanel x:Name="NoticeBand">
+                    <StackPanel x:Name="HighlightArea">
+                        <!-- One dismissible local suggestion. -->
+                        <Border x:Name="HighlightCard" Visibility="Collapsed"
+                                Margin="{StaticResource PickerHighlightMargin}" Padding="{StaticResource PickerCardInset}" CornerRadius="{StaticResource RadiusCard}"
+                                Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                AutomationProperties.AutomationId="ZoteroHighlight">
+                            <Grid ColumnSpacing="{StaticResource GapGroup}" RowSpacing="{StaticResource GapTight}">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="HighlightExcerpt" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Grid.ColumnSpan="2" MaxLines="2"
+                                           TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           Style="{StaticResource CaptionTextBlockStyle}" />
+                                <TextBlock x:Name="HighlightSource" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Grid.Row="1" MaxLines="1" VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" Style="{StaticResource CaptionTextBlockStyle}" />
+                                <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="{StaticResource GapTight}">
+                                    <Button x:Name="HighlightCite" Click="HighlightCiteClicked" />
+                                    <Button x:Name="DismissSuggestion" Click="DismissSuggestionClicked" Style="{StaticResource SubtleButtonStyle}" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+                    <InfoBar x:Name="NoticeBar" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Margin="{StaticResource PickerNoticeInset}" Visibility="Collapsed"
+                             AutomationProperties.AutomationId="PickerNotice"
+                             IsClosable="False" IsTabStop="False" />
+                </StackPanel>
                 <!-- One footer. The open card and the format chooser replace the reference controls. -->
                 <Border x:Name="CitationFooter" Padding="{StaticResource PickerFooterInset}"
                         BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
@@ -348,15 +357,27 @@
                             <TextBlock x:Name="FormatLabel" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" TextWrapping="Wrap" />
                         </DropDownButton>
                         <Button x:Name="ActionsButton" Grid.Column="1" VerticalAlignment="Center"
-                                ContentTemplate="{StaticResource FooterLabel}"
-                                AutomationProperties.AcceleratorKey="Ctrl+K" Click="ActionsClicked" />
+                                Click="ActionsClicked">
+                            <local:PickerButtonLabel>
+                                <TextBlock x:Name="ActionsLabel" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" TextWrapping="Wrap" />
+                                <TextBlock x:Name="ActionsKey" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" FlowDirection="LeftToRight"
+                                           AutomationProperties.AccessibilityView="Raw" />
+                            </local:PickerButtonLabel>
+                        </Button>
                         <Button x:Name="DetailsAdd" Visibility="Collapsed" VerticalAlignment="Center"
                                 ContentTemplate="{StaticResource FooterLabel}" />
                         <Button x:Name="DetailsCopy" Grid.Column="1" Visibility="Collapsed" VerticalAlignment="Center"
                                 ContentTemplate="{StaticResource FooterLabel}" />
                         <Button x:Name="CopyCitation" Grid.Column="2" VerticalAlignment="Center"
-                                ContentTemplate="{StaticResource FooterLabel}"
-                                Style="{StaticResource AccentButtonStyle}" Visibility="Collapsed" Click="CopyClicked" />
+                                Style="{StaticResource AccentButtonStyle}" Visibility="Collapsed" Click="CopyClicked">
+                            <local:PickerButtonLabel>
+                                <TextBlock x:Name="DeliveryLabel" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" TextWrapping="Wrap" />
+                                <TextBlock x:Name="DeliveryKey" Text="&#xE751;" FontFamily="{ThemeResource SymbolThemeFontFamily}" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" VerticalAlignment="Center"
+                                           Foreground="{ThemeResource TextOnAccentFillColorSecondaryBrush}" FlowDirection="LeftToRight"
+                                           AutomationProperties.AccessibilityView="Raw" />
+                            </local:PickerButtonLabel>
+                        </Button>
                         <Button x:Name="FormatBack" Visibility="Collapsed" VerticalAlignment="Center"
                                 ContentTemplate="{StaticResource FooterLabel}" />
                         <DropDownButton x:Name="FormatOptions" Visibility="Collapsed" VerticalAlignment="Center"

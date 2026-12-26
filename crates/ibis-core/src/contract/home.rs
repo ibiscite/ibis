@@ -1113,20 +1113,19 @@ pub enum HomeChange {
 #[serde(tag = "outcome", rename_all = "kebab-case")]
 pub enum HomeChangeResult {
     /// Send `apply` to make exactly this change.
-    Preview {
-        changes: ChangeSet,
-        apply: HomeChange,
-    },
+    Preview { changes: ChangeSet, apply: HomeChange },
     /// Send `undo` to take it back while the file is as the change left it.
     Applied {
         changes: ChangeSet,
         undo: Option<HomeChange>,
     },
-    Undone {},
-    /// Nothing was written, and why.
-    Refused {
-        message: String,
+    Undone {
+        /// What stays all the same, such as the PDFs it saved.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        message: Option<String>,
     },
+    /// Nothing was written, and why.
+    Refused { message: String },
 }
 
 /// A manuscript change the report's work made, and its one undo: send

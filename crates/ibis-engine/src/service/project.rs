@@ -337,7 +337,7 @@ impl Engine {
             Some(
                 self.project_store()
                     .and_then(|store| write::bib::undo(&store, &path, undo, cancel))
-                    .map(|()| ProjectMutation::Undone),
+                    .map(|_| ProjectMutation::Undone),
             )
         } else if request.append {
             let state = self.state()?;

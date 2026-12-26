@@ -342,7 +342,8 @@ test("citations use the desktop app format or the Flatpak's writing", { skip: !p
 test("a DOI, arXiv ID or ISBN typed whole is offered for looking up", () => {
   const { identifierIn } = IbisPlugin;
   assert.equal(identifierIn("10.5555/lantern.2026"), "10.5555/lantern.2026");
-  assert.equal(identifierIn(" https://doi.org/10.5555/lantern.2026. "), "10.5555/lantern.2026");
+  // A link goes to Ibis whole, with what follows the DOI in it.
+  for (const link of ["https://doi.org/10.5555/lantern.2026", "https://dx.doi.org/10.5555/lantern.2026?from=mail#top"]) assert.equal(identifierIn(` ${link}. `), link);
   assert.equal(identifierIn("doi: 10.5555/lantern.2026"), "10.5555/lantern.2026");
   assert.equal(identifierIn("arXiv:2601.01234v2"), "arXiv:2601.01234v2");
   assert.equal(identifierIn("https://arxiv.org/abs/2601.01234"), "arXiv:2601.01234");
@@ -418,7 +419,26 @@ test("words typed from a reference's PDF go in quoted, cited with their printed 
   await opened.onChooseSuggestion(found[0]);
   assert.equal(editor.value, "As @tidal-notebook writes: .");
   notices.pop();
-  editor.end = 27;
+  // The cursor still on the citation: the quotation goes after it, never into its key.
+  const quoted = "“Each tide rewrote the edge of the harbour” [@tidal-notebook, p. 42]";
+  for (const [before, after] of [["As @tidal-notebook", " writes."], ["See [see @tidal-notebook, p. 3]", "."],
+    ["See [[@tidal-notebook]]", "."], ["As @tidal-notebook [p. 3]", " writes."]]) {
+    for (const at of [before.indexOf("@") + 1, before.indexOf("@") + 4, before.length - (before.endsWith("]") ? 1 : 0)]) {
+      Object.assign(editor, { value: before + after, end: at });
+      editor.getCursor = () => ({ line: 0, ch: at });
+      Modal.prototype.open = function () { opened = this; };
+      await plugin.commands.find((c) => c.id === "quote-from-pdf").editorCallback(editor);
+      Modal.prototype.open = open;
+      if (!(opened instanceof IbisPlugin.QuoteModal)) continue;
+      await opened.onChooseSuggestion(found[0]);
+      assert.equal(editor.value, `${before} ${quoted}${after}`);
+    }
+  }
+  Object.assign(editor, { value: "As @tidal-notebook writes: .", end: 27 });
+  editor.getCursor = (side) => ({ line: 0, ch: side === "to" ? 27 : 6 });
+  Modal.prototype.open = function () { opened = this; };
+  await plugin.commands.find((c) => c.id === "quote-from-pdf").editorCallback(editor);
+  Modal.prototype.open = open;
   await opened.onChooseSuggestion(found[0]);
   assert.equal(editor.value, "As @tidal-notebook writes: “Each tide rewrote the edge of the harbour” [@tidal-notebook, p. 42].");
 });
@@ -1016,6 +1036,34 @@ test("the references base lists the notes folder's reference notes, newest first
   assert.doesNotMatch(IbisPlugin.referencesBase("/"), /inFolder/);
 });
 
+test("the panel follows the note beside it, reads it once its words are there, and lets go when it closes", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const plugin = new IbisPlugin();
+  plugins.push(plugin);
+  const ready = [], on = {}, note = new obsidian.MarkdownView(), counted = [];
+  let words = "", open = [{ view: note }];
+  note.editor = { getValue: () => words };
+  Object.assign(plugin.app.workspace, {
+    on: (name, act) => { on[name] = act; }, onLayoutReady: (act) => ready.push(act),
+    getMostRecentLeaf: () => open[0], getLeavesOfType: (type) => type === "markdown" ? open : [],
+  });
+  await plugin.onload();
+  plugin.count = () => counted.push(plugin.note?.editor.getValue());
+  const settle = () => t.mock.timers.tick(1);
+  // Obsidian opened with the panel in front, and the note's words are not read yet.
+  for (const act of ready) act();
+  settle();
+  words = "As [@dale2025].";
+  on["active-leaf-change"]();
+  settle();
+  on["layout-change"]();
+  settle();
+  open = [];
+  on["layout-change"]();
+  settle();
+  assert.deepEqual(counted, ["", words, undefined]);
+});
+
 test("the panel lists every reference of a long note, as the status bar counts them", needsIbis, async (t) => {
   const folder = await mkdtemp(join(tmpdir(), "ibis-obsidian-"));
   t.after(() => rm(folder, { recursive: true, force: true }));
@@ -1029,6 +1077,15 @@ test("the panel lists every reference of a long note, as the status bar counts t
   const { rows, entries, complete } = await IbisPlugin.cited(plugin, text);
   assert.deepEqual([rows.length, rows.at(-1).key, rows.at(-1).status, entries.length, complete], [151, "gone2020", "not-found", 150, true]);
   plugin.note = { editor: { getValue: () => text } };
+  await plugin.count();
+  assert.equal(plugin.statusEl.text, "150 cited · 1 missing");
+  // While the last key is still being written it is not missing yet; once the cursor leaves it, it is.
+  let ch = 9;
+  const lines = text.split("\n");
+  Object.assign(plugin.note.editor, { hasFocus: () => true, getCursor: () => ({ line: lines.length - 1, ch }), getLine: (line) => lines[line] });
+  await plugin.count();
+  assert.equal(plugin.statusEl.text, "150 cited");
+  ch = 0;
   await plugin.count();
   assert.equal(plugin.statusEl.text, "150 cited · 1 missing");
   // More than Ibis reads at once is refused before it is sent, and Ibis goes on.
@@ -1729,4 +1786,13 @@ test("highlights keep the words, skip notes and already quoted text, and cite on
   await dialog.onChooseSuggestion(values[2]);
   assert.match(editor.value, /My words\n\n“Two lines”/);
   assert.doesNotMatch(editor.value, /No label/);
+  // Typed words or ticked rows are what goes in, never everything.
+  editor.value = "[@dale2025]";
+  await open();
+  assert.deepEqual(dialog.getSuggestions("lines").map(row => row.page), ["iv"]);
+  dialog.chooser = { values: dialog.getSuggestions(""), selectedItem: 2 };
+  dialog.keys.get("Shift+Enter")({ preventDefault() {} });
+  await dialog.onChooseSuggestion(dialog.getSuggestions("")[0]);
+  assert.match(editor.value, /Two lines/);
+  assert.doesNotMatch(editor.value, /My words|No label/);
 });

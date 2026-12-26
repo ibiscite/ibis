@@ -14,8 +14,8 @@ mod shown;
 pub(crate) use shown::Shown;
 
 pub(crate) use checked_documents::CheckedDocuments;
-pub(crate) use library::Beside;
 pub use library::record_form;
+pub(crate) use library::{Beside, Last};
 use offers::{Change, Memory, Offers};
 pub(crate) use offers::{Rename, Target};
 
@@ -24,8 +24,9 @@ pub(crate) use references::clear_old_packs;
 use crate::catalogue::{self, Audience};
 use crate::events::Subscription;
 use crate::recents::SessionReferences;
+use crate::request::BibRequest;
 use crate::service::verification::ConfirmedWork;
-use crate::write::WriteProblem;
+use crate::write::{WriteProblem, bibtools::BibResult};
 use crate::{Cancellation, Engine, settings};
 use ibis_core::contract::home::*;
 use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, ItemRef, Language, Problem};
@@ -362,6 +363,23 @@ impl Session {
         self.state.recover_lock().memory.change(request)
     }
 
+    /// Answer the window, and keep the change that Undo takes back.
+    pub(crate) fn changed(&self, change: Change, result: BibResult) -> HomeChangeResult {
+        let (words, last) = (Words(crate::catalogue::language()), &self.browse.last);
+        if let (BibResult::Undone { .. }, BibRequest::Undo { token, .. }) = (&result, &change.request) {
+            library::taken_back(last, token);
+        }
+        let reply = change.reply(words, result);
+        if let HomeChangeResult::Applied {
+            undo: Some(HomeChange::Undo { path, token }),
+            ..
+        } = &reply
+        {
+            library::changed_file(last, words, Path::new(path), token, false);
+        }
+        reply
+    }
+
     pub(crate) fn start(
         &mut self,
         request: HomeStartRequest,
@@ -589,7 +607,7 @@ struct Work {
     /// The works the document cites, as this check read them.
     works: std::cell::RefCell<Vec<(ItemRef, ConfirmedWork)>>,
     intake: library::intake::Pending,
-    last: library::Last,
+    last: Last,
     checked_path: std::cell::Cell<Option<String>>,
     // All rename previews use the same bytes. Only the fingerprint survives the job.
     manuscript: std::cell::OnceCell<Option<Manuscript>>,
@@ -727,7 +745,7 @@ impl Work {
                     ..
                 } => crate::chosen::file(Path::new(path))
                     .ok()
-                    .is_some_and(|file| !crate::own_bibliography(&file).is_empty()),
+                    .is_some_and(|file| crate::own_bibliography(&file).iter().any(|bib| bib.is_file())),
                 _ => false,
             };
             if let Err(error) = self.engine.open_chosen(source.as_ref(), profile, &self.cancel)
@@ -834,6 +852,10 @@ impl Words {
             (_, Some(line)) => self.with("home-bib-damaged-at", &[("line", &line.to_string())]),
             _ => self.problem(refusal.problem()),
         }
+    }
+
+    fn pdfs_stay(self, pdfs: &[String]) -> Option<String> {
+        catalogue::pdfs_stay(Some(self.0), pdfs)
     }
 
     fn error(self, error: EngineError) -> String {

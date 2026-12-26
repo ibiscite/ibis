@@ -12,6 +12,7 @@ namespace IbisPicker;
 // place for and matches pressed keys against the engine's.
 public sealed partial class PickerWindow
 {
+    private static readonly PickerKeyChord DefaultCommandsKey = new("k", [KeyModifier.Control]);
     private readonly Button noticeAction = new();
     private PickerScreen? screen;
     // Kept while the picker opens again: right after a citation that takes seconds, and typing doesn't wait.
@@ -25,8 +26,13 @@ public sealed partial class PickerWindow
     private bool menuOpen => openFlyout is not null;
     private bool actionsPressedByMouse;
 
+    private PickerKeyChord[] EarlyCommandsKeys =>
+        savedSettings?.Keys.FirstOrDefault(row => row.Command == PickerActionId.Actions)?.Keys ?? [DefaultCommandsKey];
+
     private void ConfigureCommands()
     {
+        ActionsKey.Text = PickerKeys.Shown(DefaultCommandsKey);
+        Layout.GotFocus += (_, _) => ShowReturnKey();
         Search.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(ReportMouseInput), true);
         // Actions reports its mouse use once clicked: a tip shown on the press would move the button
         // out from under the pointer before the release, and the click would not happen.
@@ -101,9 +107,13 @@ public sealed partial class PickerWindow
         palette = state?.Palette;
         ShowSearchPrompt();
         ShowBands();
-        Hint(ActionsButton, Action(PickerActionId.Actions));
-        if (Action(PickerActionId.Actions) is { } actions)
-            ActionsButton.Content = actions.Label.TrimEnd('…', '.');
+        var commands = Action(PickerActionId.Actions);
+        Hint(ActionsButton, commands);
+        ActionsKey.Text = (commands?.Keys ?? EarlyCommandsKeys).FirstOrDefault() is { } primary
+            ? PickerKeys.Shown(primary) : "";
+        AutomationProperties.SetAcceleratorKey(ActionsButton, ActionsKey.Text);
+        if (commands is { } actions)
+            ActionsLabel.Text = actions.Label.TrimEnd('…', '.');
         if (Action(PickerActionId.Deliver) is { } deliver)
         {
             // The primary names what Enter does; the Copy key copies instead.
@@ -119,6 +129,13 @@ public sealed partial class PickerWindow
         }
         if (screen is not null && earlyKey is not null)
             dispatcher.TryEnqueue(RunEarlyKey);
+    }
+
+    private void ShowReturnKey()
+    {
+        var focused = Layout.XamlRoot is { } root ? FocusManager.GetFocusedElement(root) : null;
+        DeliveryKey.Opacity = !composing && mode == PickerMode.Results && screen?.EnterAction == PickerEnterAction.Deliver
+            && (focused is not ButtonBase || ReferenceEquals(focused, CopyCitation)) ? 1 : 0;
     }
 
     private void RunEarlyKey()
@@ -161,10 +178,14 @@ public sealed partial class PickerWindow
         foreach (var (button, id) in new[] { (ScreenSearchTool, PickerActionId.SearchFromScreen), (LibraryTool, PickerActionId.ChooseLibrary) })
         {
             var action = Action(id);
-            button.Visibility = action is null ? Visibility.Collapsed : Visibility.Visible;
+            button.Opacity = action is null ? 0 : 1;
+            button.IsHitTestVisible = action is not null;
+            AutomationProperties.SetAccessibilityView(button, action is null
+                ? Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw
+                : Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Content);
             button.Tag = id;
             button.IsEnabled = CanRun(id);
-            button.IsTabStop = shown;
+            button.IsTabStop = shown && action is not null;
             if (action is not null)
                 Hint(button, action);
         }
@@ -312,12 +333,8 @@ public sealed partial class PickerWindow
                     SubmitAct(new PickerIntentLookupText(Search.Text));
                 break;
             case PickerActionId.ResetPosition:
-                PlacePopup(Handle);
-                if (peekPopup.IsOpen)
-                {
-                    peekRequest = null;
-                    UpdatePeek();
-                }
+                PlacePopup(Handle, reset: true);
+                FollowPeek();
                 break;
             case PickerActionId.ShareReferences when shownState is { } selection:
                 OpenIbisWindow()?.ShareReferences(selection.Citation, openedLibrary?.File);
@@ -433,7 +450,7 @@ public sealed partial class PickerWindow
         // the words typed after it would land in the search.
         bool Early(PickerActionId id, string key) => screen is null &&
             (savedSettings?.Keys.FirstOrDefault(row => row.Command == id) is { } saved ? PickerKeys.Has(saved.Keys, pressed) : pressed == key);
-        if (Search.IsEnabled && Early(PickerActionId.Actions, "Control+K"))
+        if (Search.IsEnabled && screen is null && PickerKeys.Has(EarlyCommandsKeys, pressed))
         {
             if (!args.KeyStatus.WasKeyDown)
                 OpenCommands();
@@ -581,6 +598,36 @@ public sealed partial class PickerWindow
             if (focused != null && AutomationProperties.GetName(focused) == choice.Label)
                 button.Focus(FocusState.Keyboard);
         }
+    }
+
+    /// <summary>The finished filters of the search, each with a cross that takes it away.</summary>
+    private void ShowFilters(PickerFilter[] filters, string query)
+    {
+        // The keys go back to the search before the button that has them goes away.
+        if (Filters.Children.OfType<Button>().Any(b => b.FocusState != FocusState.Unfocused))
+            Search.Focus(FocusState.Programmatic);
+        Filters.Children.Clear();
+        FilterRow.Visibility = filters.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        FilterRow.Margin = ReadsAs.Margin;
+        foreach (var filter in filters)
+        {
+            var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapTight };
+            content.Children.Add(new TextBlock { Text = filter.Label });
+            content.Children.Add(new FontIcon { Glyph = "\uE711", FontSize = 12 });
+            var button = new Button { Content = content, Tag = new PickerIntentRemoveFilter(query, filter.Start) };
+            AutomationProperties.SetName(button, filter.Remove);
+            ToolTipService.SetToolTip(button, filter.Remove);
+            button.Click += (_, _) => TakeFilter(button);
+            Filters.Children.Add(button);
+        }
+    }
+
+    private void TakeFilter(Button button)
+    {
+        if (composing || Search.Text != inputQuery || button.Tag is not PickerIntentRemoveFilter take)
+            return;
+        Search.Focus(FocusState.Programmatic);
+        SubmitAct(take);
     }
 
     private void TakeScope(Button button)

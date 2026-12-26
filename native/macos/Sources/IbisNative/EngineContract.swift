@@ -1269,6 +1269,7 @@ enum CitationError: String, Codable, Hashable, Sendable {
     case changedItem = "changed-item"
     case missingKey = "missing-key"
     case missingDetails = "missing-details"
+    case incompleteNames = "incomplete-names"
     case missingDoi = "missing-doi"
     case ambiguousKey = "ambiguous-key"
     case conflictingKey = "conflicting-key"
@@ -2110,7 +2111,7 @@ enum HomeChange: Codable, Hashable, Sendable {
 enum HomeChangeResult: Codable, Hashable, Sendable {
     case preview(apply: HomeChange, changes: ChangeSet)
     case applied(changes: ChangeSet, undo: HomeChange?)
-    case undone
+    case undone(message: String?)
     case refused(message: String)
 
     private enum CodingKeys: String, CodingKey {
@@ -2126,7 +2127,7 @@ enum HomeChangeResult: Codable, Hashable, Sendable {
         switch try container.decode(String.self, forKey: .outcome) {
         case "preview": self = .preview(apply: try container.decode(HomeChange.self, forKey: .apply), changes: try container.decode(ChangeSet.self, forKey: .changes))
         case "applied": self = .applied(changes: try container.decode(ChangeSet.self, forKey: .changes), undo: try container.decodeIfPresent(HomeChange.self, forKey: .undo))
-        case "undone": self = .undone
+        case "undone": self = .undone(message: try container.decodeIfPresent(String.self, forKey: .message))
         case "refused": self = .refused(message: try container.decode(String.self, forKey: .message))
         default: throw DecodingError.dataCorruptedError(forKey: .outcome, in: container, debugDescription: "Unknown HomeChangeResult")
         }
@@ -2143,8 +2144,9 @@ enum HomeChangeResult: Codable, Hashable, Sendable {
             try container.encode("applied", forKey: .outcome)
             try container.encode(changes, forKey: .changes)
             try container.encodeIfPresent(undo, forKey: .undo)
-        case .undone:
+        case let .undone(message):
             try container.encode("undone", forKey: .outcome)
+            try container.encodeIfPresent(message, forKey: .message)
         case let .refused(message):
             try container.encode("refused", forKey: .outcome)
             try container.encode(message, forKey: .message)
@@ -3893,6 +3895,7 @@ struct PickerAdditionReview: Codable, Hashable, Sendable {
     let attachmentLabel: String
     let cancelLabel: String
     let changes: ChangeSet
+    let citeLabel: String?
     let confirm: Fingerprint
     let contents: String
     let saveLabel: String
@@ -3903,6 +3906,7 @@ struct PickerAdditionReview: Codable, Hashable, Sendable {
         case attachmentLabel = "attachment_label"
         case cancelLabel = "cancel_label"
         case changes = "changes"
+        case citeLabel = "cite_label"
         case confirm = "confirm"
         case contents = "contents"
         case saveLabel = "save_label"
@@ -4230,6 +4234,7 @@ enum PickerEscapeStep: String, Codable, Hashable, Sendable {
 
 struct PickerFilter: Codable, Hashable, Sendable {
     let label: String
+    let remove: String
     let start: UInt64
 }
 

@@ -724,8 +724,9 @@ final class HomeStore: ObservableObject {
                 do {
                     switch try await engine.requestBibRun(change) {
                     // Refused or unanswered, Undo stays for another try.
-                    case .undone:
+                    case let .undone(message):
                         self.receipt = nil
+                        messages[destination] = message
                         recheck = document
                         if document == nil, let file = libraryFile { useLibrary(file) }
                     case let .refused(message): messages[destination] = message

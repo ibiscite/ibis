@@ -125,6 +125,11 @@ impl Destination {
         }
     }
 
+    /// Whether `file`, named from the library's folder, is there.
+    pub(crate) fn holds(&self, file: &str) -> bool {
+        matches!(self, Self::Bibtex { file: bib, .. } if saved::beside(&bib.path, file))
+    }
+
     /// What a review shows the person: for a `.bib` the real file that is
     /// written, since two can share a name and a link can carry any.
     pub fn place(&self) -> String {
@@ -203,6 +208,9 @@ pub enum Receipt {
         offset: usize,
         length: usize,
         appended: Fingerprint,
+        /// The PDF saved with it, from the library's folder.
+        #[serde(default)]
+        pdf: Option<String>,
     },
     Zotero {
         key: String,
@@ -374,9 +382,8 @@ impl WriteError {
         }
     }
 
-    /// The change was not made, and `files` are not where the library has them.
-    fn not_put_back<'a>(files: impl Iterator<Item = &'a str>) -> Self {
-        let kind = WriteProblem::NotPutBack;
+    /// The change was not made, and what it did to `files` stands.
+    fn naming<'a>(kind: WriteProblem, files: impl Iterator<Item = &'a str>) -> Self {
         let files = files.take(5).map(clean_label).collect::<Vec<_>>().join(", ");
         let Problem { code, info } = kind.problem();
         Self {
@@ -855,6 +862,11 @@ impl Engine {
                 }
                 let entry = bib::entry(&bibliography, &key, &fields)?;
                 let after = bib::appended(&bibliography, &entry, &[&key])?;
+                let mut pdfs = saved::Copies::new(&file.path, &before, &bibliography)?;
+                if let Some(pdf) = pdf {
+                    pdfs.add(&key, &fields, pdf)?;
+                }
+                let after = pdfs.attached(after)?;
                 let appended = &after[before.len()..];
                 let receipt = Receipt::Bibtex {
                     key,
@@ -862,8 +874,14 @@ impl Engine {
                     offset: before.len(),
                     length: appended.len(),
                     appended: Fingerprint::of_bytes(appended.as_bytes()),
+                    pdf: pdfs.first(),
                 };
-                Ok(Planned::New(Box::new(Plan::Bibtex { before, after, receipt })))
+                Ok(Planned::New(Box::new(Plan::Bibtex {
+                    before,
+                    after,
+                    receipt,
+                    pdfs,
+                })))
             }
             Destination::Zotero {
                 library, zotero, route, ..
@@ -923,8 +941,14 @@ impl Engine {
         let published = permit_commit(settings_path, proposal, |proposal| {
             cancelled(cancel)?;
             match (&proposal.target, plan) {
-                (Destination::Bibtex { file, .. }, Plan::Bibtex { before, after, .. }) => {
-                    bib::replace(store, file, &before, &after, cancel)?;
+                (
+                    Destination::Bibtex { file, .. },
+                    Plan::Bibtex {
+                        before, after, pdfs, ..
+                    },
+                ) => {
+                    bib::check_write(file, &before, cancel)?;
+                    pdfs.save(&file.path, || bib::replace(store, file, &before, &after, cancel))?;
                     Ok(None)
                 }
                 (Destination::Zotero { route, zotero, .. }, Plan::Zotero { plan, .. }) => {
@@ -953,7 +977,11 @@ impl Engine {
                     attachment_saved = attachment.as_ref().map(|_| attachment_version.is_some());
                 }
             }
-            Ok(None) => {}
+            Ok(None) => {
+                if let Some(Receipt::Bibtex { pdf, .. }) = &proposal.receipt {
+                    attachment_saved = pdf.as_ref().map(|_| true);
+                }
+            }
             Err(error) => {
                 // A dropped Zotero response can follow a successful write.
                 // Recovery checks the exact object key before settling it, and
@@ -1036,7 +1064,8 @@ pub(crate) fn start_file(path: &Path) -> Result<std::path::PathBuf, EngineError>
     ibis_os::atomic_file::AtomicFile::new(&path, b"")
         .and_then(ibis_os::atomic_file::AtomicFile::create)
         .map_err(not_created)?;
-    Ok(path)
+    // Remembered and shown the way the person knows it.
+    Ok(ibis_sources::plain_path(&path))
 }
 
 /// Why a new file could not be made.
@@ -1089,6 +1118,7 @@ enum Plan {
         before: String,
         after: String,
         receipt: Receipt,
+        pdfs: saved::Copies,
     },
     Zotero {
         client: zotero::Client,
@@ -1100,8 +1130,13 @@ impl Plan {
     /// The change this plan makes, in the one change-set shape.
     fn preview(&self, target: &Destination) -> AddPreview {
         match (self, target) {
-            (Plan::Bibtex { before, after, .. }, Destination::Bibtex { file, .. }) => {
-                let confirm = bibtools::confirm(&file.resolved, before, after);
+            (
+                Plan::Bibtex {
+                    before, after, pdfs, ..
+                },
+                Destination::Bibtex { file, .. },
+            ) => {
+                let confirm = pdfs.confirm(bibtools::confirm(&file.resolved, before, after));
                 AddPreview {
                     changes: ChangeSet {
                         file: target.place(),

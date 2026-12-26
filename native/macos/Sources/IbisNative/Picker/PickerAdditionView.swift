@@ -3,7 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum PickerAdditionControl: Hashable {
-    case destination(PickerActionId), chooseBibtex, openPDF, citeExisting, save, cancel
+    case destination(PickerActionId), chooseBibtex, openPDF, citeExisting, save, cite, cancel
 }
 
 struct PickerAdditionView: View {
@@ -15,9 +15,15 @@ struct PickerAdditionView: View {
     var body: some View {
         PickerCardLayout(symbol: "text.badge.plus", name: "addition") {
             if let review = addition.review {
-                Text(review.target)
-                    .macTextStyle(.headline)
-                    .measured("addition.title")
+                HStack {
+                    Text(review.target)
+                        .macTextStyle(.headline)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .measured("addition.title")
+                    Spacer()
+                    places
+                }
                 GroupBox {
                     ScrollView {
                         Text(review.contents.trimmingCharacters(in: .newlines))
@@ -36,8 +42,13 @@ struct PickerAdditionView: View {
                 HStack {
                     Spacer()
                     button(review.cancelLabel, .cancel) { store.send(.cancelLookupPreview) }
-                    button(review.saveLabel, .save, prominent: store.screen?.enterAction == .confirmAddition) {
+                    let saves = store.screen?.enterAction == .confirmAddition
+                    button(review.saveLabel, .save, prominent: saves && review.citeLabel == nil) {
                         store.send(.confirmLookup(confirm: review.confirm))
+                    }
+                    if let cite = review.citeLabel {
+                        // The press Return sends: the engine saves, then hands back the citation.
+                        button(cite, .cite, prominent: saves) { store.deliver(runAction: true) }
                     }
                 }
                 .padding(.top, scale.tightSpacing)
@@ -56,16 +67,21 @@ struct PickerAdditionView: View {
                     if let item = addition.existing {
                         button(addition.citeExistingLabel, .citeExisting) { store.deliverRow(item) }
                     } else {
-                        if !addition.destinations.contains(where: { $0.id == .addLookupBibtex }) {
-                            button(addition.chooseBibtexLabel, .chooseBibtex) { store.chooseLookupBibtex() }
-                        }
-                        ForEach(addition.destinations, id: \.id) { action in
-                            button(action.label, .destination(action.id)) { store.run(action.id) }
-                        }
+                        places
                     }
                 }
                 .padding(.top, scale.tightSpacing)
             }
+        }
+    }
+
+    /// Where it can be saved instead, or at all.
+    @ViewBuilder private var places: some View {
+        if !addition.destinations.contains(where: { $0.id == .addLookupBibtex }) {
+            button(addition.chooseBibtexLabel, .chooseBibtex) { store.chooseLookupBibtex() }
+        }
+        ForEach(addition.destinations, id: \.id) { action in
+            button(action.label, .destination(action.id)) { store.run(action.id) }
         }
     }
 
@@ -91,13 +107,13 @@ struct PickerAdditionView: View {
 extension PickerStore {
     var additionControls: [PickerAdditionControl] {
         guard settled, let addition = screen?.addition, !inPalette else { return [] }
-        if addition.review != nil { return [.cancel, .save] }
-        var controls: [PickerAdditionControl] = addition.openPdf == nil ? [] : [.openPDF]
-        if addition.existing != nil { return controls + [.citeExisting] }
-        if !addition.destinations.contains(where: { $0.id == .addLookupBibtex }) {
-            controls.append(.chooseBibtex)
+        let chooses = !addition.destinations.contains { $0.id == .addLookupBibtex }
+        let places = (chooses ? [.chooseBibtex] : []) + addition.destinations.map { PickerAdditionControl.destination($0.id) }
+        if let review = addition.review {
+            return places + (review.citeLabel == nil ? [.cancel, .save] : [.cancel, .save, .cite])
         }
-        return controls + addition.destinations.map { .destination($0.id) }
+        let controls: [PickerAdditionControl] = addition.openPdf == nil ? [] : [.openPDF]
+        return controls + (addition.existing == nil ? places : [.citeExisting])
     }
 
     func chooseLookupBibtex() {

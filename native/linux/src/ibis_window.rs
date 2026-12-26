@@ -1360,8 +1360,9 @@ impl Home {
                 let changed = changed_file(&undo);
                 glib::spawn_future_local(async move {
                     if let Some(result) = home.bib(undo, destination).await {
-                        if matches!(result, HomeChangeResult::Undone {}) {
+                        if let HomeChangeResult::Undone { message } = result {
                             home.receipt.take();
+                            home.messages.borrow_mut()[slot(destination)] = message;
                             home.bib_changed(changed, recheck, destination);
                         } else {
                             home.end(destination);

@@ -221,7 +221,7 @@ pub(crate) struct Change {
 }
 
 impl Change {
-    pub(crate) fn reply(self, words: Words, result: BibResult) -> HomeChangeResult {
+    pub(super) fn reply(self, words: Words, result: BibResult) -> HomeChangeResult {
         match (result, self.offered) {
             (BibResult::Preview(change), Some((offer, _))) => HomeChangeResult::Preview {
                 apply: HomeChange::Offered {
@@ -234,7 +234,9 @@ impl Change {
                 undo: change.undo.map(|token| HomeChange::Undo { path, token }),
                 changes: change.changes,
             },
-            (BibResult::Undone {}, None) => HomeChangeResult::Undone {},
+            (BibResult::Undone { pdfs }, None) => HomeChangeResult::Undone {
+                message: words.pdfs_stay(&pdfs),
+            },
             (BibResult::Refused { refusal, line }, _) => HomeChangeResult::Refused {
                 message: words.refused(refusal, line),
             },

@@ -532,7 +532,6 @@ const WITH_TWO: [(&str, &str, &str, &str); 1] = [("readerPageOf", "reader-page-o
 fn with_args() -> Vec<(&'static str, &'static str, &'static str, &'static str)> {
     vec![
         ("citedHere", "picker-recent-heading", "state", "cited"),
-        ("removeFilter", "picker-remove-filter", "filter", VALUE),
         ("addNamed", "picker-add-named", "name", VALUE),
         ("removeNamed", "picker-remove-named", "name", VALUE),
         ("peekNamed", "picker-peek-named", "name", VALUE),

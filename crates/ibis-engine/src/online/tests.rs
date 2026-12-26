@@ -194,6 +194,8 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
             ("200 OK", "", r#"{"name":"Dune","created_at":"2008-01-02"}"#)
         }
         "/repos/invented/busy/releases/latest" => ("429 Too Many Requests", "", ""),
+        "/repos/invented/limited" => ("403 Forbidden", "", ""),
+        "/invented/full/HEAD/CITATION.cff" => ("429 Too Many Requests", "", ""),
 
         "/w/api.php" if target.contains("ids=Q98000") => ("429 Too Many Requests", "", ""),
         "/10.5555/law" => (
@@ -472,7 +474,7 @@ fn a_zenodo_doi_for_all_versions_keeps_its_own_record() {
 }
 
 #[test]
-fn return_saves_the_reviewed_addition_and_offers_undo() {
+fn return_saves_and_cites_the_reviewed_addition_and_offers_undo() {
     use crate::picker::{PickerOpening, PickerSession, read_format};
     use ibis_core::contract::{Language, picker::*};
 
@@ -527,7 +529,11 @@ fn return_saves_the_reviewed_addition_and_offers_undo() {
         page: None,
         run_action: true,
     });
-    assert!(saved.deliver.is_none() && saved.screen.addition.is_none());
+    assert_eq!(
+        saved.deliver.unwrap().ticket,
+        saved.screen.preview.as_ref().unwrap().ticket
+    );
+    assert!(saved.screen.addition.is_none());
     assert!(matches!(saved.screen.enter_action, Some(PickerEnterAction::Deliver)));
     assert_eq!(saved.screen.notice.unwrap().command, Some(PickerActionId::UndoLookup));
     assert!(
@@ -539,6 +545,161 @@ fn return_saves_the_reviewed_addition_and_offers_undo() {
         command: PickerActionId::UndoLookup,
     });
     assert!(std::fs::read_to_string(&path).unwrap().is_empty());
+}
+
+/// A looked-up paper in front of an open `.bib`: one card, one Return, one Undo.
+#[test]
+fn a_new_paper_is_saved_and_cited_by_one_return_as_the_card_showed_it() {
+    use crate::picker::{PickerOpening, PickerSession, read_format};
+    use ibis_core::contract::{Language, LibraryKind, picker::*};
+
+    for (format, cited) in [("apa", "(Fen, 2025)"), ("pandoc", "[@fen2025invented]")] {
+        let server = Server::new();
+        let folder = tempfile::tempdir().unwrap();
+        let engine = server.engine(folder.path(), true);
+        let path = folder.path().join("invented.bib");
+        let before = "@book{elsewhere, title={Invented Place}}\n";
+        std::fs::write(&path, before).unwrap();
+        engine.open_file(&path, &Cancellation::default()).unwrap();
+        let owner = crate::settings::Owner::open(folder.path().join("settings.json"));
+        let opening = || {
+            let mut opening = PickerOpening::default();
+            opening.library = Some(PickerLibrary {
+                name: "Invented references".into(),
+                kind: LibraryKind::File,
+                condition: PickerLibraryCondition::Ready,
+                file: Some(path.to_string_lossy().into_owned()),
+            });
+            opening
+        };
+        let mut scope = read_format(&owner, None, None).unwrap();
+        scope.format = Some(format.into());
+        let mut session = PickerSession::default();
+        session.open(&engine, opening(), scope.clone(), Vec::new(), Language::English, None);
+        let enter = |shown: &PickerState, clicked: Option<ItemRef>| PickerIntent::Enter {
+            press: None,
+            shown: Some(shown.revision),
+            variant: Default::default(),
+            copy: false,
+            seen: shown.highlight.clone(),
+            run_action: clicked.is_none(),
+            clicked,
+            page: None,
+        };
+        let look_up = || PickerIntent::LookupText {
+            text: "10.5555/lanterns".into(),
+        };
+        let shown = session.act(&engine, look_up()).unwrap();
+        let screen = &shown.screen;
+        let addition = screen.addition.as_ref().unwrap();
+        let review = addition.review.as_ref().unwrap();
+        assert!(matches!(screen.enter_action, Some(PickerEnterAction::ConfirmAddition)));
+        assert_eq!(review.cite_label.as_deref(), Some("Save and Copy"), "{format}");
+        let on_shelf = screen.preview.as_ref().map(|preview| preview.text.as_str());
+        let to_come = screen.shown_preview.as_ref().map(|shown| shown.text.as_str());
+        assert_eq!(on_shelf.or(to_come), Some(cited));
+        // The other place stays on offer; the reviewed one is on screen.
+        let places: Vec<_> = addition.destinations.iter().map(|action| action.id).collect();
+        assert_eq!(places, [PickerActionId::AddLookupZotero]);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+
+        // A key that no file has yet can't leave the picker any other way.
+        if format == "pandoc" {
+            assert!(screen.preview.is_none());
+            let clicked = session.act(&engine, enter(&shown, shown.highlight.clone())).unwrap();
+            assert!(clicked.deliver.is_none());
+            let drag = PickerDragRequest {
+                item: None,
+                revision: clicked.revision,
+            };
+            assert!(session.drag(&engine, drag).is_err());
+        }
+
+        // Cancel goes back to the result, which can be cited without saving it.
+        let cancelled = session.act(&engine, PickerIntent::CancelLookupPreview).unwrap();
+        assert!(cancelled.screen.addition.unwrap().review.is_none());
+        assert_eq!(cancelled.screen.preview.unwrap().text, "(Fen, 2025)");
+        // A Return on the card that arrives after Cancel neither saves nor cites.
+        assert!(session.act(&engine, enter(&shown, None)).unwrap().deliver.is_none());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+
+        let shown = session.act(&engine, look_up()).unwrap();
+        let saved = session.act(&engine, enter(&shown, None)).unwrap();
+        let preview = saved.screen.preview.as_ref().unwrap();
+        assert_eq!(preview.text, cited);
+        assert_eq!(saved.deliver.as_ref().unwrap().ticket, preview.ticket);
+        let after = std::fs::read_to_string(&path).unwrap();
+        assert!(after.starts_with(before) && after.contains("fen2025invented"));
+        // A second press on the card's screen does nothing more.
+        assert!(session.act(&engine, enter(&shown, None)).unwrap().deliver.is_none());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), after);
+
+        // The picker closed with the delivery, which is recorded first. The next opening offers Undo.
+        session.delivered();
+        session.delivered();
+        session.act(&engine, PickerIntent::Type { query: "".into() }).unwrap();
+        let next = session.open(&engine, opening(), scope, Vec::new(), Language::English, None);
+        assert_eq!(next.screen.notice.unwrap().command, Some(PickerActionId::UndoLookup));
+        let undo = PickerIntent::Online {
+            command: PickerActionId::UndoLookup,
+        };
+        session.act(&engine, undo).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+    }
+}
+
+/// The file changed under the card: nothing is written or cited until the new card is seen.
+#[test]
+fn a_card_that_is_out_of_date_is_shown_again_before_anything_is_saved() {
+    use crate::picker::{PickerOpening, PickerSession, read_format};
+    use ibis_core::contract::{Language, LibraryKind, picker::*};
+
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let path = folder.path().join("invented.bib");
+    std::fs::write(&path, "@book{elsewhere, title={Invented Place}}\n").unwrap();
+    engine.open_file(&path, &Cancellation::default()).unwrap();
+    let owner = crate::settings::Owner::open(folder.path().join("settings.json"));
+    let mut opening = PickerOpening::default();
+    opening.library = Some(PickerLibrary {
+        name: "Invented references".into(),
+        kind: LibraryKind::File,
+        condition: PickerLibraryCondition::Ready,
+        file: Some(path.to_string_lossy().into_owned()),
+    });
+    let mut scope = read_format(&owner, None, None).unwrap();
+    scope.format = Some("pandoc".into());
+    let mut session = PickerSession::default();
+    session.open(&engine, opening, scope, Vec::new(), Language::English, None);
+    let shown = session
+        .act(
+            &engine,
+            PickerIntent::LookupText {
+                text: "10.5555/lanterns".into(),
+            },
+        )
+        .unwrap();
+    let taken = "@book{elsewhere, title={Invented Place}}\n@book{fen2025invented, title={Another}}\n";
+    std::fs::write(&path, taken).unwrap();
+    let enter = |shown: &PickerState| PickerIntent::Enter {
+        press: None,
+        shown: Some(shown.revision),
+        variant: Default::default(),
+        copy: false,
+        seen: shown.highlight.clone(),
+        clicked: None,
+        page: None,
+        run_action: true,
+    };
+    let again = session.act(&engine, enter(&shown)).unwrap();
+    assert!(again.deliver.is_none());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), taken);
+    let new_key = again.screen.shown_preview.as_ref().unwrap().text.clone();
+    assert_ne!(new_key, "[@fen2025invented]");
+    let saved = session.act(&engine, enter(&again)).unwrap();
+    assert!(saved.deliver.is_some());
+    assert_eq!(saved.screen.preview.unwrap().text, new_key);
 }
 
 #[test]
@@ -586,6 +747,7 @@ fn a_lookup_result_uses_the_regular_citation_ticket_and_can_supply_word_fields()
         shown.screen.sections[0].title.as_deref(),
         Some("Not in your libraries yet")
     );
+    let review = shown.screen.addition.unwrap().review.unwrap();
     let preview = shown.screen.preview.unwrap();
     assert_eq!(preview.text, "(Fen, 2025)");
     let checked = engine
@@ -607,18 +769,7 @@ fn a_lookup_result_uses_the_regular_citation_ticket_and_can_supply_word_fields()
     );
     assert_eq!(fields["outcome"], "refreshed", "{fields}");
     assert_eq!(fields["edits"][0]["text"], preview.text);
-    let item = shown.highlight.unwrap();
-    let review = session
-        .act(
-            &engine,
-            PickerIntent::RowAction {
-                action: PickerRowAction::AddLookupBibtex,
-                item,
-            },
-        )
-        .unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
-    let review = review.screen.addition.unwrap().review.unwrap();
     assert!(review.contents.contains("invented lantern trial"));
     let saved = session
         .act(
@@ -961,6 +1112,66 @@ fn a_publisher_link_and_title_send_only_the_doi_or_submitted_text() {
 }
 
 #[test]
+fn a_lookup_never_sends_the_persons_own_places() {
+    let sent = super::outgoing(r#"a:"Mira Vale" moving in:"Secret Project" #mine lib:work -y:2019 y:2018 has:pdf"#);
+    assert_eq!(sent, "Mira Vale moving 2018");
+    for (typed, sent) in [
+        (r#"moving in:"Secret Pro"#, "moving"),
+        (r#"moving lib:“My wo"#, "moving"),
+        (r#""moving in:Secret k:mine"#, "moving"),
+        ("moving k:vale2018mine", "moving"),
+        ("moving IN:Secret; collection:Secret", "moving"),
+        ("t:moving has:secret type:my/own sort:mine y:20x", "moving"),
+    ] {
+        assert_eq!(super::outgoing(typed), sent, "{typed}");
+    }
+    for whole in [
+        "10.5555/in:x",
+        "https://example.org/a?in:b",
+        "Two  spaces: a title",
+        "Vale, M. (2018). A title. In: Proceedings, 3-4.",
+        "TY  - JOUR\nTI  - moving in:motion\nER  -",
+        "@book{a,\n  title = {moving in:motion},\n}",
+    ] {
+        assert_eq!(super::outgoing(whole), whole);
+    }
+}
+
+#[test]
+fn a_lookup_sends_no_collection_tag_or_key_from_any_door() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    for text in [
+        r#"Invented open lanterns in:"Secret" lib:Secret #Secret k:Secret"#,
+        r#"Invented open lanterns in:"Secret pla"#,
+    ] {
+        dispatch(&engine, Method::Lookup, json!({"identifier":text}));
+    }
+    // What is left after the filters still passes the check for private paths.
+    for path in [
+        r#"a:"drafts/Ada plan.xlsx" in:Secret"#,
+        "lanterns lib:Secret drafts/Ada.pptx",
+    ] {
+        let refused = engine.dispatch(Method::Lookup, &json!({"identifier":path}), &Cancellation::default());
+        assert!(refused.is_err(), "{path}");
+    }
+    let list = json!({"identifier":"[1] Invented lanterns\n[2] Open lanterns\nin:Secret"});
+    let refused = engine.dispatch(Method::Lookup, &list, &Cancellation::default());
+    assert!(refused.is_err());
+    let requests = server.requests.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    for request in requests.iter() {
+        assert!(
+            request.line.contains("search=Invented+open+lanterns&"),
+            "{}",
+            request.line
+        );
+        assert!(!request.line.contains("Secret"), "{}", request.line);
+    }
+}
+
+#[test]
 fn an_openalex_work_id_or_link_looks_up_that_work_not_a_search() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
@@ -1044,6 +1255,183 @@ fn a_changed_bibtex_preview_requires_confirmation_again_and_undo_checks_its_byte
             )
             .is_err()
     );
+}
+
+#[test]
+fn a_dropped_pdf_gets_a_name_of_its_own_and_undo_leaves_it() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), false);
+    let path = folder.path().join("invented.bib");
+    let pdf = folder.path().join("dropped.pdf");
+    let bytes = b"%PDF-1.7\ninvented\n";
+    std::fs::write(&path, "").unwrap();
+    std::fs::write(&pdf, bytes).unwrap();
+    let add = json!({
+        "record": {"type":"book","title":"Invented lanterns","author":[{"family":"Vale","given":"Ada"}]},
+        "destination": {"kind":"bibtex","path":path},
+        "pdf": pdf,
+    });
+    let copies = || {
+        let files = std::fs::read_dir(folder.path().join("PDFs")).unwrap();
+        let mut names: Vec<_> = files
+            .map(|file| file.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    };
+
+    // Another entry names it since, in a way Undo need not understand.
+    let added = confirm(&server, &engine, add.clone());
+    assert_eq!(added["attachment_saved"], true);
+    let first = copies();
+    let also = format!("\n@book{{other, title={{Other}}, file={{PDFs/}} # {{{}}}}}\n", first[0]);
+    let mut text = std::fs::read_to_string(&path).unwrap();
+    text.push_str(&also);
+    std::fs::write(&path, text).unwrap();
+    let undone = dispatch(&engine, Method::UndoLookup, json!({"undo": added["undo"]}));
+    assert_eq!(undone["pdf"], format!("PDFs/{}", first[0]));
+    assert_eq!(std::fs::read_to_string(&path).unwrap().trim(), also.trim());
+    assert_eq!(copies(), first);
+    // Once more, and the copy that stayed is the one named.
+    let added = confirm(&server, &engine, add.clone());
+    assert_eq!(copies(), first);
+    dispatch(&engine, Method::UndoLookup, json!({"undo": added["undo"]}));
+
+    // That entry's file is missing now: a new PDF never takes its place.
+    std::fs::remove_file(folder.path().join("PDFs").join(&first[0])).unwrap();
+    confirm(&server, &engine, add.clone());
+    let second = copies();
+    assert!(second.len() == 1 && second != first, "{second:?}");
+
+    // The work is there already, so nothing is added, and the answer says so.
+    let again = engine
+        .dispatch(Method::AddLookup, &add, &Cancellation::default())
+        .unwrap();
+    assert!(again.text.unwrap().ends_with("The PDF was not added."));
+    assert_eq!(copies(), second);
+}
+
+/// Another save may name the PDF by the time this one fails, so it stays, and
+/// the yes in the preview is for the PDF shown there.
+#[test]
+fn a_failed_save_leaves_the_pdf_and_another_pdf_is_asked_about_again() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), false);
+    let path = folder.path().join("invented.bib");
+    let pdf = folder.path().join("dropped.pdf");
+    std::fs::write(&path, "").unwrap();
+    std::fs::write(&pdf, b"%PDF-1.7\ninvented\n").unwrap();
+    let mut add = json!({
+        "record": {"type":"book","title":"Invented lanterns","author":[{"family":"Vale","given":"Ada"}]},
+        "destination": {"kind":"bibtex","path":path},
+        "pdf": pdf,
+    });
+    let save = |request: &Value| engine.dispatch(Method::AddLookup, request, &Cancellation::default());
+    add["confirm"] = save(&add).unwrap().data["preview"]["changes"]["confirm"].clone();
+    std::fs::write(&pdf, b"%PDF-1.7\nanother\n").unwrap();
+    let asked = save(&add).unwrap().data;
+    assert_eq!(asked["destination"], "preview");
+    assert!(!folder.path().join("PDFs").exists());
+
+    // No backup can be written, which only shows once the PDF is in place.
+    add["confirm"] = asked["preview"]["changes"]["confirm"].clone();
+    std::fs::write(folder.path().join("library-backups"), "").unwrap();
+    let refused = save(&add).unwrap_err();
+    assert_eq!(refused.refusal, Some(crate::write::WriteProblem::PdfsStay));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "");
+    let files = || std::fs::read_dir(folder.path().join("PDFs")).unwrap().count();
+    assert_eq!(files(), 1);
+
+    // The next try names the PDF that stayed.
+    std::fs::remove_file(folder.path().join("library-backups")).unwrap();
+    assert_eq!(save(&add).unwrap().data["attachment_saved"], true);
+    assert_eq!(files(), 1);
+}
+
+/// A link with the right name leads to a file Ibis did not put there.
+#[cfg(unix)]
+#[test]
+fn a_link_in_the_folder_is_never_taken_for_the_pdf() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), false);
+    let path = folder.path().join("invented.bib");
+    let pdf = folder.path().join("dropped.pdf");
+    std::fs::write(&path, "").unwrap();
+    std::fs::write(&pdf, b"%PDF-1.7\ninvented\n").unwrap();
+    let add = json!({
+        "record": {"type":"book","title":"Invented lanterns","author":[{"family":"Vale","given":"Ada"}]},
+        "destination": {"kind":"bibtex","path":path},
+        "pdf": pdf,
+    });
+    let added = confirm(&server, &engine, add.clone());
+    let undone = dispatch(&engine, Method::UndoLookup, json!({"undo": added["undo"]}));
+    let copy = folder.path().join(undone["pdf"].as_str().unwrap());
+    std::fs::remove_file(&copy).unwrap();
+    std::os::unix::fs::symlink(&pdf, &copy).unwrap();
+    confirm(&server, &engine, add);
+    let real = std::fs::read_dir(folder.path().join("PDFs")).unwrap();
+    let real = real.filter(|file| file.as_ref().unwrap().file_type().unwrap().is_file());
+    assert_eq!(real.count(), 1, "the entry names a PDF of its own");
+}
+
+/// A dropped PDF of a reference the library has says that it was left out,
+/// unless that reference has it already.
+#[cfg(unix)]
+#[test]
+fn a_dropped_pdf_of_a_known_reference_says_it_was_left_out() {
+    use crate::picker::{PickerOpening, PickerSession, read_format};
+    use ibis_core::contract::{Language, picker::*};
+    use std::os::unix::fs::PermissionsExt;
+
+    for attached in [false, true] {
+        let server = Server::new();
+        let folder = tempfile::tempdir().unwrap();
+        let home = folder.path().canonicalize().unwrap();
+        let program = home.join("invented-ibis");
+        let info = ibis_sources::pdf::Stated {
+            title: Some("Invented lantern designs".into()),
+            doi: Some("10.5555/lantern".into()),
+            ..Default::default()
+        };
+        let said = ibis_sources::pdf::Said {
+            pages: 1,
+            info,
+            xmp: Default::default(),
+            text: vec![],
+        };
+        let answer = serde_json::to_string(&ibis_sources::pdf::Answer::Details(Box::new(said))).unwrap();
+        std::fs::write(&program, format!("#!/bin/sh\ncat >/dev/null\necho '{answer}'\n")).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let engine = server.engine(&home, false);
+        let engine = engine.with_pdf_reader(ibis_sources::pdf::PdfReader::new(program));
+        let pdf = home.join("dropped.pdf");
+        std::fs::write(&pdf, b"%PDF-1.7\ninvented\n").unwrap();
+        let path = home.join("invented.bib");
+        let file = if attached { ", file={dropped.pdf}" } else { "" };
+        let entry = format!("@article{{fen, title={{Invented lantern designs}}, doi={{10.5555/lantern}}{file}}}\n");
+        std::fs::write(&path, entry).unwrap();
+        engine.open_file(&path, &Cancellation::default()).unwrap();
+        let owner = crate::settings::Owner::open(home.join("settings.json"));
+        let scope = read_format(&owner, None, None).unwrap();
+        let mut session = PickerSession::default();
+        session.open(
+            &engine,
+            PickerOpening::default(),
+            scope,
+            Vec::new(),
+            Language::English,
+            None,
+        );
+        let dropped = PickerIntent::LookupPdf {
+            path: pdf.to_string_lossy().into_owned(),
+        };
+        let shown = session.act(&engine, dropped).unwrap();
+        let said = json!(shown.screen).to_string().contains("The PDF wasn’t added to it");
+        assert_eq!(said, !attached, "{}", json!(shown.screen));
+    }
 }
 
 #[test]
@@ -1556,7 +1944,9 @@ fn a_lookup_says_whether_it_was_offline_or_rate_limited() {
             .unwrap_err()
             .reason
     };
-    assert_eq!(lookup(&engine, "doi:10.5555/busy"), Some(ErrorReason::OnlineLimited));
+    for limited in ["doi:10.5555/busy", "github:invented/limited", "github:invented/full"] {
+        assert_eq!(lookup(&engine, limited), Some(ErrorReason::OnlineLimited), "{limited}");
+    }
 
     // A disconnected fixture fails before transmitting the request.
     let gone = Server::new();
@@ -2230,7 +2620,7 @@ fn free_pdfs_are_saved_beside_the_library_attached_and_removed_by_undo_while_unc
     assert!(!written.contains("Gated.pdf"));
     assert!(!folder.path().join("papers/Fen 2023 - Gated.pdf").exists());
 
-    // Undo leaves a PDF the person has since changed, and the file with it.
+    // Undo leaves the PDF, which the person may have written in, and says where.
     let undo = |token| {
         engine.bib(
             &BibRequest::Undo {
@@ -2242,11 +2632,13 @@ fn free_pdfs_are_saved_beside_the_library_attached_and_removed_by_undo_while_unc
     };
     let token = applied.undo.unwrap();
     std::fs::write(&saved, "%PDF-1.4 annotated").unwrap();
-    assert!(matches!(undo(token.clone()), Ok(BibResult::Refused { .. })));
-    assert!(saved.exists());
-    std::fs::write(&saved, "%PDF-1.4\ninvented lanterns\n%%EOF\n").unwrap();
-    assert!(matches!(undo(token), Ok(BibResult::Undone {})));
-    assert!(!saved.exists());
+    assert_eq!(
+        undo(token),
+        Ok(BibResult::Undone {
+            pdfs: vec![saved_as.into()]
+        })
+    );
+    assert_eq!(std::fs::read(&saved).unwrap(), b"%PDF-1.4 annotated");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), bib);
     assert!(folder.path().join("papers/kai.pdf").exists());
 }

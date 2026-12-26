@@ -1026,8 +1026,9 @@ pub struct PickerScreen {
     /// Return waits for it.
     #[serde(default)]
     pub preview_pending: bool,
-    /// While `preview_pending`, the citation shown before, to keep on screen.
-    /// It is never the one Return delivers.
+    /// A citation to show that can't be delivered as it stands: the one from
+    /// before while `preview_pending`, or one whose key exists once the
+    /// reviewed addition is saved.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shown_preview: Option<PickerShownPreview>,
     pub addition: Option<PickerAddition>,
@@ -1039,7 +1040,7 @@ pub struct PickerScreen {
     pub notice: Option<PickerNotice>,
     /// Return's action determines the picker's only accented button. Show the
     /// footer's Paste or Copy button only for `Deliver`. Accent `empty.primary`
-    /// for `Recovery` and the review's Save for `ConfirmAddition`. `RunPalette`
+    /// for `Recovery` and the review's own button for `ConfirmAddition`. `RunPalette`
     /// runs the highlighted row. It and `None` have no accented button.
     pub enter_action: Option<PickerEnterAction>,
     /// The key that adds what was found and clears the search. It never
@@ -1113,6 +1114,12 @@ pub struct PickerAdditionReview {
     pub attachment: Option<String>,
     pub attachment_label: String,
     pub confirm: super::Fingerprint,
+    /// What Return does where the citation can follow at once: save, then cite.
+    /// Its button is the accented one and sends the press Return sends. Absent,
+    /// Return and the accented button only save.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cite_label: Option<String>,
+    /// Save and stay in the picker.
     pub save_label: String,
     pub cancel_label: String,
 }
@@ -1300,7 +1307,10 @@ pub struct PickerKey {
 pub struct PickerFilter {
     /// The byte offset in the query this screen accompanies.
     pub start: usize,
+    /// The filter in words, such as "since 2020".
     pub label: String,
+    /// What pressing it does, for a hint and a screen reader.
+    pub remove: String,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

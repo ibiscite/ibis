@@ -147,7 +147,6 @@ enum PickerWord {
     case reload
     case reloading
     case remove
-    case removeFilter
     case removeNamed
     case requestFailed
     case resetConfirm
@@ -1130,7 +1129,6 @@ enum PickerWords {
             .reload: "أعد تحميل المكتبة",
             .reloading: "يُعاد تحميل المكتبة…",
             .remove: "أزل من الاستشهاد",
-            .removeFilter: "أزل \u{2068}{IBIS_VALUE}\u{2069}",
             .removeNamed: "أزل \u{2068}{IBIS_VALUE}\u{2069} من الاستشهاد",
             .requestFailed: "تعذّر على Ibis إكمال هذا الطلب. حاول مجددًا.",
             .resetConfirm: "أتعيد ضبط كل الإعدادات؟",
@@ -2049,7 +2047,6 @@ enum PickerWords {
             .reload: "Reload Library",
             .reloading: "Reloading library…",
             .remove: "Remove from Citation",
-            .removeFilter: "Remove \u{2068}{IBIS_VALUE}\u{2069}",
             .removeNamed: "Remove \u{2068}{IBIS_VALUE}\u{2069} from citation",
             .requestFailed: "Ibis couldn’t finish this request. Try again.",
             .resetConfirm: "Reset all settings?",
@@ -2968,7 +2965,6 @@ enum PickerWords {
             .reload: "Volver a cargar la biblioteca",
             .reloading: "Volviendo a cargar la biblioteca…",
             .remove: "Eliminar de la cita",
-            .removeFilter: "Quitar \u{2068}{IBIS_VALUE}\u{2069}",
             .removeNamed: "Eliminar \u{2068}{IBIS_VALUE}\u{2069} de la cita",
             .requestFailed: "Ibis no pudo finalizar esta solicitud. Inténtalo de nuevo.",
             .resetConfirm: "¿Restablecer todos los ajustes?",
@@ -3887,7 +3883,6 @@ enum PickerWords {
             .reload: "ライブラリを再読み込み",
             .reloading: "ライブラリを再読み込み中…",
             .remove: "引用から削除",
-            .removeFilter: "\u{2068}{IBIS_VALUE}\u{2069}を解除",
             .removeNamed: "\u{2068}{IBIS_VALUE}\u{2069}を引用から削除",
             .requestFailed: "リクエストを完了できませんでした。もう一度お試しください。",
             .resetConfirm: "すべての設定をリセットしますか？",
@@ -4806,7 +4801,6 @@ enum PickerWords {
             .reload: "重新载入文献库",
             .reloading: "正在重新载入文献库…",
             .remove: "从引用中移除",
-            .removeFilter: "移除 \u{2068}{IBIS_VALUE}\u{2069}",
             .removeNamed: "从引用中移除 \u{2068}{IBIS_VALUE}\u{2069}",
             .requestFailed: "Ibis 无法完成此请求。请重试。",
             .resetConfirm: "要重置所有设置吗？",

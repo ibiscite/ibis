@@ -149,7 +149,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     }
 
     /// Keys pressed while the picker opens, for what it will show: a command, an arrow or Add, and all that
-    /// follows it. They run in their order once it is open.
+    /// follows it. They run in their order once it is open, and those that need the library once it is read.
     private var heldKeys: [NSEvent] = []
 
     private func hold(_ event: NSEvent, _ character: String?, _ modifiers: NSEvent.ModifierFlags) -> Bool {
@@ -174,10 +174,24 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     private func runHeldKeys() {
         let keys = heldKeys
         heldKeys = []
-        for key in keys where shown {
+        for (index, key) in keys.enumerated() where shown {
+            if needsLibrary(key) {
+                heldKeys = Array(keys[index...])
+                return
+            }
             host.layoutSubtreeIfNeeded()
             if key.modifierFlags.contains(.command), isKeyWindow { NSApp.sendEvent(key) } else { sendEvent(key) }
         }
+    }
+
+    /// A picker opens before a slow library is read. Until then most commands are off and there is no row to move from or add.
+    private func needsLibrary(_ event: NSEvent) -> Bool {
+        guard store.libraryLoading, !store.formatMenuOpen else { return false }
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        let character = event.shortcutCharacter?.lowercased()
+        if modifiers.isEmpty, [.upArrow, .downArrow].contains(event.specialKey) { return store.highlight == nil }
+        if PickerActionKey(store.screen?.addKey)?.matches(character, modifiers: modifiers) == true { return store.highlight == nil }
+        return store.matchingAction(character, modifiers: modifiers).map { store.action($0)?.enabled != true } ?? false
     }
 
     private func followStore() {

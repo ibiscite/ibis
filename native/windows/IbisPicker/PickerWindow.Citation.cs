@@ -58,11 +58,12 @@ public sealed partial class PickerWindow
     private void ShowPreview(PickerState? state)
     {
         // While the engine formats the highlighted row's citation, the last one stays in place.
+        // A reviewed addition shows the key it will have.
         var (text, display, warnings) = state?.Screen switch
         {
             { Preview: { Text.Length: > 0 } rendered } =>
                 (rendered.Text, rendered.Display, string.Join("\n", rendered.Warnings.Select(warning => warning.Text))),
-            { PreviewPending: true, ShownPreview: { Text.Length: > 0 } shown } => (shown.Text, shown.Display, ""),
+            { ShownPreview: { Text.Length: > 0 } shown } => (shown.Text, shown.Display, ""),
             _ => (null, null, ""),
         };
         // A pending or refused preview must leave the chosen references reachable in their card.
