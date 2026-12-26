@@ -488,6 +488,8 @@ struct Term {
     /// A `#tag` names a whole tag word once it is typed out.
     whole_only: bool,
     typo: Typo,
+    /// How it sounds, with every ph an f, where a typo is forgiven.
+    sound: Option<String>,
     /// A kana or Hangul reading, matched in author names in both directions.
     reading: Option<Box<Term>>,
     /// The numbers it was typed in, such as `3 4` for `3.4`. In the words of a
@@ -504,6 +506,8 @@ impl Term {
             .flatten()
             .map(|reading| Box::new(Term::new(reading, names, false, false, Typo::Never)));
         Term {
+            sound: (typo != Typo::Never && (text.contains('f') || text.contains("ph")))
+                .then(|| text.replace("ph", "f")),
             finder: Finder::new(text.as_bytes()).into_owned(),
             // Tags are matched from their start, like short words.
             starts_only: tag || chars.len() < 3 && !chars.iter().copied().any(is_cjk_char),
@@ -1121,7 +1125,17 @@ fn rank<'r>(
         .len();
     // A word longer than any a person types also marks pasted text.
     let typed = raw.len() <= 512 && query.terms.iter().all(|term| term.chars.len() <= MAX_TYPO_TERM);
-    if candidates.is_empty() && short_query && typed && distinct >= 2 && identifier::parse_query(raw).is_none() {
+    // A name with a year nothing has is still that name.
+    let dated = query
+        .terms
+        .iter()
+        .any(|term| term.text.len() == 4 && term.text.bytes().all(|byte| byte.is_ascii_digit()));
+    if candidates.is_empty()
+        && short_query
+        && typed
+        && distinct + usize::from(distinct == 1 && dated) >= 2
+        && identifier::parse_query(raw).is_none()
+    {
         // Each record's words matched, score and fields; `None` when the hints leave it out.
         let mut partial: Vec<Option<(usize, u32, Fields)>> = vec![hinted.is_empty().then_some((0, 0, 0)); docs.len()];
         if !hinted.is_empty() {
@@ -1352,7 +1366,7 @@ fn matching(
             && query
                 .years
                 .iter()
-                .all(|(years, negated)| years.contains(docs[n].year()) != *negated)
+                .all(|(years, negated)| years.admit(docs[n].year(), texts.title_proper(n)) != *negated)
     };
     let mut records: Vec<Partial> = Vec::new();
     // On a fallback pass, start from the rarest scan we already have rather
@@ -1498,7 +1512,7 @@ fn matching_content(
             || query
                 .years
                 .iter()
-                .any(|(years, negated)| years.contains(docs[n].year()) == *negated)
+                .any(|(years, negated)| years.admit(docs[n].year(), texts.title_proper(n)) == *negated)
         {
             continue;
         }
@@ -1617,7 +1631,7 @@ fn matching_highlights(
         let Ok(n) = docs.binary_search_by(|doc| doc.identity().cmp(id)) else {
             continue;
         };
-        let years = |(years, negated): &(Years, bool)| years.contains(docs[n].year()) == *negated;
+        let years = |(years, negated): &(Years, bool)| years.admit(docs[n].year(), texts.title_proper(n)) == *negated;
         if found[n] || !allowed(&docs[n]) || query.years.iter().any(years) {
             continue;
         }
@@ -1818,7 +1832,17 @@ fn typo_in(text: &str, term: &Term, word: &mut Vec<char>, stop: &dyn Fn() -> boo
         match distance {
             Some(1) => return Some(Some(1)),
             Some(2) => best = Some(2),
-            _ => {}
+            // "alfafold" for "alphafold" is one slip, though it changes two letters.
+            _ => {
+                if let Some(sound) = &term.sound
+                    && (sound.len() < term.text.len() || text[at..end].contains("ph"))
+                {
+                    let word = text[at..end].replace("ph", "f");
+                    if word == *sound || prefix && word.starts_with(sound) {
+                        return Some(Some(1));
+                    }
+                }
+            }
         }
     }
     Some(best)
@@ -2476,6 +2500,53 @@ mod tests {
         // An unfinished hint searches nothing yet; an unknown one is text.
         assert!(keys(&index, "a:", 10).is_empty());
         assert_eq!(keys(&index, "Sleep: and memory", 10)[0], "smith2020");
+    }
+
+    #[test]
+    fn years_can_be_said_in_words() {
+        let this_year = i32::from(jiff::Timestamp::now().to_zoned_datetime(jiff::tz::TimeZone::UTC).year());
+        let index = build_index(vec![
+            reference("old", "Tides and lanterns", "Moss", 1990),
+            reference("mid", "Lanterns at sea", "Fen", 2014),
+            reference("late", "Harbour lanterns", "Vale", 2016),
+            reference("now", "Lanterns again", "Quill", this_year),
+            reference("named", "Lanterns before 1900", "Okafor", 2001),
+        ]);
+        let found = |query: &str| {
+            let mut found = keys(&index, query, 10);
+            found.sort();
+            found
+        };
+        for (query, expected) in [
+            ("lanterns since 2015", vec!["late", "now"]),
+            ("since 2015 lanterns", vec!["late", "now"]),
+            ("lanterns after 2016", vec!["now"]),
+            ("lanterns Before 2000", vec!["old"]),
+            ("lanterns until 2001", vec!["named", "old"]),
+            ("lanterns between 2010 and 2016", vec!["late", "mid"]),
+            ("lanterns from 2010 to 2015", vec!["mid"]),
+            ("lanterns last 5 years", vec!["now"]),
+            // A title that says it is meant too.
+            ("lanterns before 1900", vec!["named"]),
+        ] {
+            assert_eq!(found(query), expected, "{query}");
+        }
+        assert_eq!(keys(&index, "since 2015", 10).len(), 2);
+        // Nothing of that year: the nearest come, and say they are only near.
+        let hits = index.search("okafor 2031", 10, None, &|| false).unwrap();
+        assert_eq!((hits.len(), hits[0].partial), (1, true));
+        assert_eq!(keys(&index, "okafor 2031", 10), ["named"]);
+    }
+
+    #[test]
+    fn an_f_for_a_ph_is_forgiven_and_the_right_spelling_comes_first() {
+        let index = build_index(vec![
+            reference("alpha", "Folding with Alphafold", "Moss", 2021),
+            reference("typed", "Folding with Alfafold", "Fen", 2001),
+        ]);
+        assert_eq!(keys(&index, "alfafold", 10), ["typed", "alpha"]);
+        assert_eq!(keys(&index, "alphafold ", 10), ["alpha", "typed"]);
+        assert_eq!(keys(&index, "alfafo", 10), ["typed", "alpha"], "while typing");
     }
 
     #[test]
