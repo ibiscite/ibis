@@ -462,7 +462,7 @@ fn project_file(saved: &settings::Settings, name: &str) -> Option<PathBuf> {
 }
 
 /// Where a file is, as the person reads it: `~/thesis/refs.bib`.
-fn place(path: &Path) -> String {
+pub(crate) fn place(path: &Path) -> String {
     let real = ibis_sources::plain_path(path);
     visible(
         &settings::portable_path(&real, std::env::home_dir().as_deref()).unwrap_or_else(|| real.display().to_string()),

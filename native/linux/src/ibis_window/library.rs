@@ -35,7 +35,9 @@ pub(super) struct Browser {
     /// The page asks again soon for what a read beside it finds.
     pub waiting: Cell<bool>,
     pub reading: Cell<bool>,
-    pub pending: RefCell<Vec<String>>,
+    pub pending: RefCell<std::collections::VecDeque<HomeLibraryChange>>,
+    pub source_generation: Cell<u64>,
+    pub merge: RefCell<Option<Rc<super::merge_review::Sheet>>>,
     pub saves: RefCell<std::collections::VecDeque<(adw::Dialog, gtk::Label, HomeLibraryChange)>>,
     pub saving: RefCell<Option<(adw::Dialog, gtk::Label)>>,
     updating_search: Cell<bool>,
@@ -163,6 +165,13 @@ impl Home {
 
     /// Another library: nothing of the last one stays in the window or is acted on.
     pub(super) fn forget_library(&self) {
+        self.library
+            .source_generation
+            .set(self.library.source_generation.get() + 1);
+        self.dismiss_merge();
+        self.toast.dismiss_all();
+        self.library.done.take();
+        self.library.pending.take();
         let index = slot(HomeSection::Library);
         self.reports.borrow_mut()[index] = None;
         self.messages.borrow_mut()[index] = None;
@@ -201,7 +210,9 @@ impl Home {
                     return;
                 };
                 let refused = match answer {
-                    Ok(DroppedFiles::Import { paths }) => return home.import_paths(paths),
+                    Ok(DroppedFiles::Import { paths }) => {
+                        return home.queue_files(HomeLibraryChange::DropFiles { paths });
+                    }
                     Ok(DroppedFiles::OpenDocument { path }) => return home.open(path),
                     Ok(DroppedFiles::LookUpPdf { path }) => {
                         let library = home.library_file.borrow().clone();
@@ -218,13 +229,29 @@ impl Home {
     }
 
     pub(super) fn import_paths(self: &Rc<Self>, paths: Vec<String>) {
-        if self.busy.get() {
-            self.library.pending.borrow_mut().extend(paths);
-        } else {
-            self.change_library(HomeLibraryChange::ReadIntake {
-                paths,
-                text: String::new(),
-            });
+        self.queue_files(HomeLibraryChange::ReadIntake {
+            paths,
+            text: String::new(),
+        });
+    }
+
+    fn queue_files(self: &Rc<Self>, change: HomeLibraryChange) {
+        self.library.pending.borrow_mut().push_back(change);
+        if !self.busy.get() {
+            self.resume_files();
+        }
+    }
+
+    pub(super) fn next_files(&self) -> Option<HomeLibraryChange> {
+        if self.library.merge.borrow().is_some() {
+            return None;
+        }
+        self.library.pending.borrow_mut().pop_front()
+    }
+
+    pub(super) fn resume_files(self: &Rc<Self>) {
+        if let Some(change) = self.next_files() {
+            self.change_library(change);
         }
     }
 

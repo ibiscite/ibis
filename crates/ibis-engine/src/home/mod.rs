@@ -215,6 +215,7 @@ pub(crate) struct Session {
     /// Where a citation copied here is noted as cited.
     pub(crate) cited: Option<SessionReferences>,
     intake: library::intake::Pending,
+    merge: library::merge::Pending,
     next: u64,
     state: Arc<Mutex<State>>,
 }
@@ -245,7 +246,13 @@ fn writes(work: &HomeWork) -> bool {
     match work {
         LibraryChange { change } => !matches!(
             change,
-            HomeLibraryChange::ReadIntake { .. } | HomeLibraryChange::LookUpIntake { .. }
+            HomeLibraryChange::ReadIntake { .. }
+                | HomeLibraryChange::LookUpIntake { .. }
+                | HomeLibraryChange::DropFiles { .. }
+                | HomeLibraryChange::ReadMerge { .. }
+                | HomeLibraryChange::MergeDetails { .. }
+                | HomeLibraryChange::ToggleMerge { .. }
+                | HomeLibraryChange::PreviewMergeText { .. }
         ),
         UndoRename { .. }
         | ExportDocument { .. }
@@ -330,8 +337,13 @@ impl Progress {
         self.update(|job, memory| {
             let state = Arc::make_mut(&mut job.state);
             state.running = false;
+            // The held merge selection already has this revision. A late Cancel
+            // must still deliver it so the next press can name that selection.
             match result {
-                _ if job.cancel.is_cancelled() && !(job.writes && result.is_ok()) => {
+                _ if job.cancel.is_cancelled()
+                    && !(job.writes && result.is_ok())
+                    && !matches!(result, Ok(HomeResult::Merge { .. })) =>
+                {
                     state.status = job.words.get("home-cancelled")
                 }
                 Ok(result) => {
@@ -447,6 +459,7 @@ impl Session {
             checked: state.memory.document.as_ref().and_then(|d| d.checked.clone()),
             fingerprint: Default::default(),
             intake: self.intake.clone(),
+            merge: self.merge.clone(),
             last: self.browse.last.clone(),
             revision: id,
             offers: offers::revision()?,
@@ -564,6 +577,7 @@ impl Session {
         }
         state.memory = Memory::default();
         self.intake = Default::default();
+        self.merge = Default::default();
     }
 }
 
@@ -576,6 +590,7 @@ struct Work {
     checked: Option<shown::Checked>,
     fingerprint: std::cell::OnceCell<Fingerprint>,
     intake: library::intake::Pending,
+    merge: library::merge::Pending,
     last: Last,
     checked_path: std::cell::Cell<Option<String>>,
     // All rename previews use the same bytes. Only the fingerprint survives the job.
@@ -599,6 +614,7 @@ impl Work {
             checked: None,
             fingerprint: Default::default(),
             intake: Default::default(),
+            merge: Default::default(),
             last: Default::default(),
             revision: 0,
             offers: 0,
@@ -685,6 +701,15 @@ impl Work {
         let saved = loaded.cites().unwrap_or(&defaults);
         let mut work = request.work;
         let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;
+        if let LibraryChange {
+            change: HomeLibraryChange::ToggleMerge { revision, id },
+        } = &work
+            && let Some(settings::LibrarySetting::Bibtex(path)) = &source
+            && let Ok(file) = crate::chosen::file(path)
+            && let Some(answer) = self.tick_held(&file, *revision, *id)
+        {
+            return Ok(answer);
+        }
         if !matches!(work, ChooseDocument { .. }) && !matches!(target, Some(Target::Archive { .. })) {
             self.phase("home-loading-library")?;
             let profile = saved.device.zotero_profile.as_deref();

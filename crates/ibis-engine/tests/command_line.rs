@@ -35,9 +35,12 @@ const COMMANDS: &[(&str, &str)] = &[
     ("undo", "undo-lookup library:undo"),
     (
         "import-preview",
-        "library:read-intake library:look-up-intake library:review-titles",
+        "library:drop-files library:read-intake library:look-up-intake library:review-titles",
     ),
-    ("bib merge", "library:save-intake"),
+    (
+        "bib merge",
+        "library:save-intake library:read-merge library:toggle-merge library:preview-merge-text library:apply-merge",
+    ),
     ("bib fix", "document:offered bib/run"),
     ("project", "picker/project-undo picker/project-decide"),
     (
@@ -100,10 +103,12 @@ const ONLY_WINDOWS: &[(&str, &str)] = &[
 
 /// The window's own business: its size, its draft, what is selected in it, and the asking and
 /// answering between it and the engine.
+/// `library:merge-details` opens or closes a row. `ibis bib merge` already prints both sides of
+/// the proposed changes in its diff, including added entries and their definitions.
 const WINDOW: &str = "focus-footer toggle citation-details why-format undo redo start-over row-menu clear-search \
     respond-to-notice dismiss-notice open-ibis-window reload cited-since-opening larger-text smaller-text \
     reset-text-size larger-picker keep-open reset-position actions practice allow-paste allow-file-access library \
-    document:choose-document document:acknowledge-pack document:library-change \
+    document:choose-document document:acknowledge-pack document:library-change library:merge-details \
     picker/hello changes/subscribe picker/capture-policy library/open library/watch picker/practice-open \
     picker/practice picker/act picker/format picker/why-format picker/drag picker/delivery-receipt write/lookup \
     preview/page preview/outline preview/release preview/go-to preview/select preview/place preview/close \

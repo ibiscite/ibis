@@ -100,6 +100,18 @@ pub struct MergeReview {
     pub formatting_only: usize,
     pub formatting_label: String,
     pub notes: Vec<String>,
+    /// Notes drawn separately in a window, by their place in the command's
+    /// output. Never identify one by comparing translated text.
+    #[serde(skip)]
+    pub(crate) separate_notes: BTreeMap<usize, ReviewNote>,
+    #[serde(skip)]
+    pub(crate) linked: BTreeSet<usize>,
+    #[serde(skip)]
+    pub(crate) needs: BTreeMap<usize, Vec<usize>>,
+    #[serde(skip)]
+    pub(crate) dependants: BTreeMap<usize, Vec<usize>>,
+    #[serde(skip)]
+    pub(crate) definitions_only: bool,
     pub suggest_documents: bool,
     pub text: Option<TextChange>,
     pub undo_label: String,
@@ -111,16 +123,19 @@ pub struct OnlyYours {
     pub label: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum LineKind {
-    New,
-    Added,
-    Different,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReviewNote {
+    /// Index into BibChange.renamed.
+    Clash(usize),
+    SeparateUndos,
 }
+
+pub use ibis_core::contract::home::HomeMergeKind as LineKind;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MergeLine {
+    #[serde(skip)]
+    pub(crate) window_label: String,
     pub id: usize,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub occurrences: Vec<String>,
@@ -156,11 +171,11 @@ pub struct TextLine {
     pub after: String,
 }
 
-fn words(id: &str, args: &[(&str, &str)]) -> String {
+pub(super) fn words(id: &str, args: &[(&str, &str)]) -> String {
     crate::catalogue::text(id, None, args).unwrap_or_default()
 }
 
-fn field_name(field: &str) -> String {
+pub(super) fn field_name(field: &str) -> String {
     let id = match field {
         "volume" => "locator-volume",
         "pages" => "preview-pages",
@@ -181,6 +196,7 @@ fn field_name(field: &str) -> String {
         "doi" => "settings-doi-field",
         "url" => "record-url",
         "ids" => "bib-merge-aliases",
+        "file" | "local-url" => "home-merge-linked-file",
         _ => return field.to_owned(),
     };
     words(id, &[])
@@ -372,6 +388,7 @@ fn select(
             label
         };
         lines.push(MergeLine {
+            window_label: String::new(),
             id: merged.added.len() + i + 1,
             occurrences: d
                 .repeated
@@ -398,10 +415,19 @@ fn select(
         } else {
             &entry.title
         };
+        let mut label = words("bib-merge-new", &[("by", &entry.by), ("title", title)]);
+        let mut effects = Vec::new();
+        if !entry.omitted_files.is_empty() {
+            let warning = words("bib-merge-left-out-file", &[("files", &entry.omitted_files.join(", "))]);
+            label.push(' ');
+            label.push_str(&warning);
+            effects.push(warning);
+        }
         lines.push(MergeLine {
+            window_label: String::new(),
             id: i + 1,
             occurrences: vec![],
-            effects: vec![],
+            effects,
             choice: entry.key.clone(),
             kind: LineKind::New,
             key: entry.key.clone(),
@@ -412,8 +438,27 @@ fn select(
             available: true,
             default_taken: true,
             taken: !omitted.contains(&entry.key),
-            label: words("bib-merge-new", &[("by", &entry.by), ("title", title)]),
+            label,
         });
+    }
+    let mut counts = BTreeMap::new();
+    for line in &lines {
+        *counts.entry(line.label.as_str()).or_insert(0usize) += 1;
+    }
+    let repeated: Vec<_> = lines.iter().map(|line| counts[line.label.as_str()] > 1).collect();
+    for (line, repeated) in lines.iter_mut().zip(repeated) {
+        line.window_label = if repeated
+            && line.field.is_some()
+            && let Some(title) =
+                super::title(&file.entries()[merged.differences[line.id - merged.added.len() - 1].index])
+        {
+            words(
+                "home-merge-titled",
+                &[("key", &line.key), ("title", &title), ("change", &line.label)],
+            )
+        } else {
+            words("home-merge-key", &[("key", &line.key), ("change", &line.label)])
+        };
     }
     Ok((lines, selected))
 }
@@ -473,7 +518,7 @@ pub(super) fn plan(
         return Ok(Err(refused_in(before, WriteProblem::Damaged.into())));
     };
     let mut selection = Ok(Choices::default());
-    let merged = match tools::merge(&into, &theirs, |merged| {
+    let merged = match tools::merge(&into, &theirs, path.parent().zip(other.parent()), |merged| {
         selection = choices(&into, merged, take, leave);
         selection.as_ref().map(|c| c.omitted.clone()).unwrap_or_default()
     }) {
@@ -523,6 +568,36 @@ pub(super) fn plan(
         Ok(choices) => choices,
         Err(error) => return Ok(Err(bad(error))),
     };
+    // Additions keep their one-based ids even when omitted. Connect both
+    // directions so either end of a cycle can restore the entire group.
+    let names: BTreeMap<_, _> = merged
+        .added
+        .iter()
+        .enumerate()
+        .flat_map(|(index, entry)| {
+            std::iter::once(&entry.key)
+                .chain(&entry.aliases)
+                .map(move |key| (key.to_lowercase(), index + 1))
+        })
+        .collect();
+    let mut needs = BTreeMap::<usize, Vec<usize>>::new();
+    let mut dependants = BTreeMap::<usize, Vec<usize>>::new();
+    for (key, targets) in &merged.needs {
+        let Some(&id) = names.get(&key.to_lowercase()) else {
+            continue;
+        };
+        for target in targets {
+            if let Some(&other) = names.get(&target.to_lowercase()) {
+                needs.entry(id).or_default().push(other);
+                dependants.entry(other).or_default().push(id);
+            }
+        }
+    }
+    let linked = lines
+        .iter()
+        .filter(|line| !line.effects.is_empty() || merged.needs_plan(&line.key, line.field.as_deref()))
+        .map(|line| line.id)
+        .collect();
     plan.after = if selected.is_empty() {
         merged.text
     } else {
@@ -569,6 +644,10 @@ pub(super) fn plan(
     let mut review = MergeReview {
         revision: current,
         can_apply: plan.after != before,
+        linked,
+        needs,
+        dependants,
+        definitions_only: merged.definitions_only,
         lines,
         only_yours: merged
             .only_ours
@@ -582,6 +661,7 @@ pub(super) fn plan(
         formatting_label: crate::catalogue::counted("bib-merge-formatting", &[], &[("count", merged.formatting_only)])
             .unwrap_or_default(),
         notes: Vec::new(),
+        separate_notes: BTreeMap::new(),
         suggest_documents: false,
         text: None,
         undo_label: words("picker-undo", &[]),
@@ -599,25 +679,46 @@ pub(super) fn plan(
         .flat_map(|line| {
             line.theirs
                 .split(',')
-                .map(move |alias| (&line.key, alias.trim().to_lowercase()))
+                .map(move |alias| (line.key.as_str(), alias.trim()))
         })
         .collect();
     let mut replacements = BTreeMap::new();
     let mut their_keys = BTreeSet::new();
     let mut repeated = BTreeSet::new();
-    if !cited.is_empty() {
-        for entry in theirs.entries() {
-            if cited.contains_key(&entry.key) && !their_keys.insert(&entry.key) {
-                repeated.insert(&entry.key);
-            }
+    for entry in theirs.entries() {
+        if !their_keys.insert(&entry.key) {
+            repeated.insert(&entry.key);
         }
     }
+    let mut unsettled = false;
     for rename in merged.renamed {
         let key = rename.key;
         let new_key = rename.new_key;
-        if choices.omitted.contains(&new_key) || kept.contains(&(&new_key, key.to_lowercase())) {
+        if choices.omitted.contains(&new_key) {
+            if matches!(rename.reason, tools::RenameReason::Clash(..))
+                && let Some(places) = cited.get(&key)
+            {
+                let message = words("bib-merge-left-out-citation", &[("key", &key), ("place", &places[0])]);
+                if *change_text {
+                    return Ok(Err(BibResult::Refused {
+                        refusal: WriteProblem::Invalid,
+                        key: Some(key),
+                        message: Some(message),
+                        take: None,
+                        also_take: None,
+                        line: None,
+                        refreshed: None,
+                    }));
+                }
+                review.notes.push(message);
+                unsettled = true;
+            }
             continue;
         }
+        if kept.contains(&(new_key.as_str(), key.as_str())) {
+            continue;
+        }
+        review.suggest_documents |= documents.is_empty() && !repeated.contains(&key);
         let mut cited_in = cited.remove(&key).unwrap_or_default();
         let citations = cited_in.len();
         cited_in.dedup();
@@ -635,6 +736,11 @@ pub(super) fn plan(
                 let theirs_at = format!("{}:{}", name(&other), two.line);
                 let ours = clash_label(one);
                 let theirs = clash_label(two);
+                if !incoming {
+                    review
+                        .separate_notes
+                        .insert(review.notes.len(), ReviewNote::Clash(plan.renamed.len()));
+                }
                 review.notes.push(words(
                     id,
                     &[
@@ -647,7 +753,6 @@ pub(super) fn plan(
                     ],
                 ));
                 if documents.is_empty() && !incoming {
-                    review.suggest_documents = true;
                     review.notes.push(words("bib-merge-still", &[("key", &key)]));
                 }
                 clash = Some(Clash {
@@ -692,11 +797,12 @@ pub(super) fn plan(
     }
     let renamed: BTreeSet<_> = plan.renamed.iter().map(|rename| &rename.key).collect();
     for (key, existing) in merged.duplicates {
-        if key == existing || choices.omitted.contains(&existing) || kept.contains(&(&existing, key.to_lowercase())) {
+        if key == existing || choices.omitted.contains(&existing) || kept.contains(&(existing.as_str(), key.as_str())) {
             continue;
         }
         let mut cited_in = Vec::new();
         if !merged.retained_aliases.contains(&key) && !renamed.contains(&key) {
+            review.suggest_documents |= documents.is_empty() && !repeated.contains(&key);
             review
                 .notes
                 .push(words("bib-merge-duplicate", &[("key", &key), ("existing", &existing)]));
@@ -729,7 +835,7 @@ pub(super) fn plan(
             }));
         }
         review.notes.push(words("bib-merge-ambiguous", &[("key", key)]));
-    } else if !replacements.is_empty() {
+    } else if !unsettled && !replacements.is_empty() {
         let mut blocked = Vec::new();
         match preview_text(&mut plan, &replacements, places, &mut blocked, *change_text, cancel) {
             Ok(_) if !blocked.is_empty() => {
@@ -749,6 +855,9 @@ pub(super) fn plan(
             }
             Ok(text) => {
                 if text.is_some() {
+                    review
+                        .separate_notes
+                        .insert(review.notes.len(), ReviewNote::SeparateUndos);
                     review.notes.push(words("bib-merge-undo-warning", &[]));
                 }
                 review.text = text;

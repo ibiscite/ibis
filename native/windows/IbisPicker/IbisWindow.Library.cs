@@ -10,8 +10,22 @@ public sealed partial class IbisWindow
     private bool readingAgain;
     private string libraryReportTitle = "";
 
+    private int libraryGeneration;
+    private ContentDialog? mergeDialog;
+
     internal void LibrarySourcesChanged()
     {
+        libraryGeneration++;
+        mergeDialog?.Hide();
+        if (receipt is MergeUndo)
+        {
+            receipt = null;
+            ChangeReceipt.IsOpen = false;
+        }
+        overview = null;
+        libraryView = null;
+        LibraryCommands.IsOpen = false;
+        LibraryCommands.SecondaryCommands.Clear();
         // Welcome can change the source while the initial Library read is still in flight.
         if (model is null || ReferenceEquals(Navigation.SelectedItem, LibraryItem))
             _ = QueueFilesAsync(ReadLibraryAsync);
@@ -19,8 +33,9 @@ public sealed partial class IbisWindow
 
     private async Task ReadLibraryAsync(PickerEngine client)
     {
+        var source = libraryGeneration;
         await ReadOverviewAsync(client);
-        await ReadLibraryBrowseAsync(client);
+        if (source == libraryGeneration) await ReadLibraryBrowseAsync(client);
     }
 
     private async Task ReadRecentDocumentsAsync()
@@ -67,13 +82,17 @@ public sealed partial class IbisWindow
     private async Task ReadOverviewAsync(PickerEngine client, bool again = false)
     {
         var previous = overview;
+        var sourceGeneration = libraryGeneration;
         try
         {
-            overview = await client.HomeOverviewAsync(new(client.InterfaceLanguage, Again: again), closing.Token);
+            var loaded = await client.HomeOverviewAsync(new(client.InterfaceLanguage, Again: again), closing.Token);
             closing.Token.ThrowIfCancellationRequested();
+            if (sourceGeneration != libraryGeneration) return;
+            overview = loaded;
         }
         catch
         {
+            if (sourceGeneration != libraryGeneration) return;
             overview = null;
             ClearLibraryReport();
             throw;

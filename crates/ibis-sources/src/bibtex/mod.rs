@@ -494,12 +494,16 @@ fn load_entry(
     })
 }
 
+fn bibdesk_file(value: &str) -> Option<String> {
+    crate::bibdesk::relative_path(&convert::literal_value(value))
+        .map(|path| path.replace('\\', "\\\\").replace(':', "\\:").replace(';', "\\;"))
+}
+
 /// BibDesk's `bdsk-file-1`, `bdsk-file-2` and on, as one `file` value.
 fn bibdesk_files(fields: &std::collections::HashMap<String, String>) -> Option<String> {
     let paths: Vec<String> = (1..=crate::bibdesk::MAX_FILES)
         .map_while(|n| fields.get(&format!("bdsk-file-{n}")))
-        .filter_map(|value| crate::bibdesk::relative_path(&convert::literal_value(value)))
-        .map(|path| path.replace('\\', "\\\\").replace(':', "\\:").replace(';', "\\;"))
+        .filter_map(|value| bibdesk_file(value))
         .collect();
     (!paths.is_empty()).then(|| paths.join(";"))
 }
