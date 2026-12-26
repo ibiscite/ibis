@@ -1276,7 +1276,11 @@ fn removed_work_stays_out_when_adding_it_again_is_undone() {
     let vale = typed(&mut picker, &engine, "vale");
     act(&mut picker, &engine, json!({"intent":"toggle","item":vale.highlight}));
     let removed = add_then_remove(&mut picker, &engine, "fen");
-    let again = act(&mut picker, &engine, json!({"intent":"toggle","item":removed.highlight}));
+    let again = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"toggle","item":removed.highlight}),
+    );
     let undo = act(&mut picker, &engine, json!({"intent":"undo"}));
     let sent = returns_on(&engine, &mut picker, &undo);
     assert_eq!(sent.deliver.unwrap().ticket, undo.screen.preview.unwrap().ticket);
