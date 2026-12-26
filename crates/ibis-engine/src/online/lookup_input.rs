@@ -136,6 +136,13 @@ pub(crate) fn sent(text: &str) -> Option<String> {
     searchable(&text).ok().map(|()| text)
 }
 
+/// Whether a lookup of `text` waits until the person has seen what it sends. An
+/// identifier such as a DOI goes at once: asking about it is what they did. A page's
+/// address doesn't, because it can hold more than the page's name.
+pub(crate) fn shows_first(text: &str) -> bool {
+    sent(text).is_some() && !matches!(Route::of(&outgoing(text)), Some(Ok(route)) if !matches!(route, Route::Page(_)))
+}
+
 fn searchable(text: &str) -> Result<(), EngineError> {
     place::may_leave(text)?;
     if unknown_prefix(text) {

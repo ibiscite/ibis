@@ -662,6 +662,82 @@ fn a_new_paper_is_saved_and_cited_by_one_return_as_the_card_showed_it() {
     }
 }
 
+/// Text from another app, or Add Reference: what leaves shows first, and one press sends it.
+#[test]
+fn text_from_elsewhere_shows_what_it_sends_and_only_an_identifier_goes_at_once() {
+    use crate::picker::{PickerOpening, PickerSession, read_format};
+    use ibis_core::contract::{Language, LibraryKind, picker::*};
+
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let path = folder.path().join("invented.bib");
+    std::fs::write(&path, "@book{mirrors, title={Invented mirrors of the quay}}\n").unwrap();
+    engine.open_file(&path, &Cancellation::default()).unwrap();
+    let owner = crate::settings::Owner::open(folder.path().join("settings.json"));
+    let opening = || {
+        let mut opening = PickerOpening::default();
+        opening.library = Some(PickerLibrary {
+            name: "Invented references".into(),
+            kind: LibraryKind::File,
+            condition: PickerLibraryCondition::Ready,
+            file: Some(path.to_string_lossy().into_owned()),
+        });
+        opening
+    };
+    let open = || {
+        let mut session = PickerSession::default();
+        let scope = read_format(&owner, None, None).unwrap();
+        session.open(&engine, opening(), scope, Vec::new(), Language::English, None);
+        session
+    };
+    let asked = || std::mem::take(&mut *server.requests.lock().unwrap());
+    let look_up = |text: &str| PickerIntent::LookupText { text: text.into() };
+    let press = || PickerIntent::Online {
+        command: PickerActionId::LookupOnline,
+    };
+
+    // A paper here matches too: it shows, and the message holds the line and the button.
+    let mut session = open();
+    let shown = session.act(&engine, look_up("Invented mirrors")).unwrap();
+    assert!(shown.highlight.is_some() && shown.screen.empty.is_none());
+    let notice = shown.screen.notice.unwrap();
+    assert_eq!(
+        crate::catalogue::unmarked(&notice.text),
+        "Looking it up online sends “Invented mirrors”."
+    );
+    assert_eq!(notice.command, Some(PickerActionId::LookupOnline));
+    assert!(asked().is_empty());
+    let found = session.act(&engine, press()).unwrap();
+    assert!(found.screen.addition.is_some() && !asked().is_empty());
+
+    // Nothing here matches: the card says it, once.
+    let mut session = open();
+    let private = "zzqxv herons in:Secret";
+    let shown = session.act(&engine, look_up(private)).unwrap();
+    assert!(shown.screen.notice.is_none());
+    let empty = shown.screen.empty.unwrap();
+    assert_eq!(empty.primary.unwrap().id, PickerActionId::LookupOnline);
+    let detail = crate::catalogue::unmarked(&empty.detail.unwrap());
+    assert!(detail.ends_with("sends “zzqxv herons”."), "{detail}");
+    assert!(asked().is_empty());
+    // Add Reference again, with the line on screen, sends it.
+    session.act(&engine, look_up(private)).unwrap();
+    let sent = asked();
+    assert!(!sent.is_empty() && !format!("{sent:?}").contains("Secret"), "{sent:?}");
+
+    // A page's address waits as well; a DOI goes at once, and an entry is read here.
+    let page = "https://example.org/a?token=quiet";
+    session.act(&engine, look_up(page)).unwrap();
+    assert!(asked().is_empty());
+    let doi = session.act(&engine, look_up("10.5555/lanterns")).unwrap();
+    assert!(doi.screen.addition.is_some() && !asked().is_empty());
+    let entry = session
+        .act(&engine, look_up("@book{atlas, title={Invented Atlas}}"))
+        .unwrap();
+    assert!(entry.screen.addition.is_some() && asked().is_empty());
+}
+
 /// The file changed under the card: nothing is written or cited until the new card is seen.
 #[test]
 fn a_card_that_is_out_of_date_is_shown_again_before_anything_is_saved() {

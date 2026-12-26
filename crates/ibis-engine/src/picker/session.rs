@@ -2870,6 +2870,7 @@ impl PickerSession {
                 }
                 notice::ai_additions(language, self.additions.as_ref()?.awaiting_confirmation())
             });
+        let card = self.offers_lookup_on_card(&online);
         // While the question to go online stands, it says so itself.
         let sends = (online.contains(&PickerActionId::LookupOnline) && !self.awaiting_lookup_consent())
             .then(|| crate::online::sent(&self.query))
@@ -2886,7 +2887,10 @@ impl PickerSession {
                     .or(self.screen_problem.as_ref())
                     .cloned()
                     .map(notice::problem),
-                online: input.is_none().then(|| self.online.notice(language, &online)).flatten(),
+                online: input
+                    .is_none()
+                    .then(|| self.online.notice(language, &online, card))
+                    .flatten(),
                 undo: self.notices.undo(now),
                 ordinary: NoticeCandidates {
                     problem: problem.clone().map(notice::problem),
