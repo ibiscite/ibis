@@ -106,6 +106,7 @@ struct PreviewCanvas: NSViewRepresentable {
     let loadTile: @MainActor (PreviewCanvasTileRequest) async throws -> CGImage
     let loadText: @MainActor (Int) async throws -> [PreviewCanvasLine]
     let onPlace: (PreviewCanvasPoint) -> Void
+    let onSelectionStart: () -> Void
     let onSelection: (PreviewCanvasDrag?) -> Void
     var onFit: (CGFloat) -> Void = { _ in }
     var onZoom: (PreviewCanvasZoom) -> Void = { _ in }
@@ -699,7 +700,8 @@ private final class PreviewDocumentView: NSView {
         dragEvent = false
         dragMode = event.modifierFlags.contains(.option) ? .region
             : event.clickCount == 2 ? .word : event.clickCount > 2 ? .line : .text
-        model?.onSelection(nil)
+        if start != nil { model?.onSelectionStart() }
+        else { model?.onSelection(nil) }
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -718,9 +720,12 @@ private final class PreviewDocumentView: NSView {
             regionEnd = nil
             scheduleRefresh()
         }
-        guard let start, let end = location(event, withinPaper: false) else { return }
+        guard let start else { return }
         let clicked = dragMode == .word || dragMode == .line
-        guard clicked || (dragEvent && start != end) else { return }
+        guard let end = location(event, withinPaper: false), clicked || (dragEvent && start != end) else {
+            model?.onSelection(nil)
+            return
+        }
         model?.onSelection(PreviewCanvasDrag(from: start, to: end, mode: dragMode))
     }
 

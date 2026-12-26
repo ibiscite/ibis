@@ -1,3 +1,4 @@
+import AppKit
 import CIbisNative
 import Darwin
 import Foundation
@@ -67,23 +68,55 @@ final class EngineClientTests: XCTestCase {
             *'"changes/subscribe"'*)
               result='{"epoch":1,"sequence":0,"session":"preview","changes":[]}' ;;
             *'"preview/cancel"'*)
-              case "$request" in *'"job":7'*) touch cancelled ;; *) exit 2 ;; esac
+              case "$request" in *'"job":7'*) touch cancelled ;; *'"job":12'*) ;; *) exit 2 ;; esac
               result='{"kind":"empty"}' ;;
             *atlas.pdf*)
               result='{"kind":"open","value":{"doc":1,"identity":"atlas","handle_key":"first","cite_enabled":true,"pages":9,"title":"Atlas","zotero":false,"anchor":{"place":{"page":7,"y":0},"revision":"spring"}}}' ;;
             *'"preview/find"'*|*'"preview/go-to"'*)
               result='{"kind":"failure","message":"Invented page is offline","no_pdf":false,"title":"Atlas","retry":true}' ;;
+            *'"preview/place"'*|*'"preview/close"'*)
+              result='{"kind":"empty"}' ;;
+            *'"preview/page"'*'"page":8'*|*'"page":8'*'"preview/page"'*)
+              result='{"kind":"page","value":{"page":8,"width":612000,"height":792000,"rotation":0,"label":"xv","short":"xv","indicator":"Page xv of 9","description":"Page xv"}}' ;;
             *'"preview/page"'*)
               [ -e remembered ] || exit 5
               result='{"kind":"page","value":{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","short":"xiv","indicator":"Page xiv of 9","description":"Page xiv"}}' ;;
             *'"preview/highlights"'*)
               result='{"kind":"highlights","value":{"highlights":[]}}' ;;
-            *'"preview/words"'*|*'"preview/keys"'*|*'"preview/outline"'*)
+            *'"preview/words"'*|*'"preview/outline"'*)
               result='{"kind":"empty"}' ;;
+            *'"preview/keys"'*)
+              result='{"kind":"keys","commands":[{"action":"share","cites":false,"needs":"page","title":"Share"}],"shortcuts":[{"id":"cite-page","key":{"key":"Return","modifiers":[]},"label":"Return","title":"Cite"}]}' ;;
+            *passages.pdf*)
+              result='{"kind":"open","value":{"doc":3,"identity":"passages","handle_key":"passages","cite_enabled":true,"pages":9,"title":"Passages","zotero":false,"anchor":{"place":{"page":7,"y":0},"revision":"spring"}}}' ;;
+            *'"preview/select"'*)
+              case "$request" in
+                *'"mode":"word"'*) result='{"kind":"empty"}' ;;
+                *'"mode":"line"'*) result='{"kind":"selection","value":{"id":40,"pages":"xiv","rects_by_page":[{"page":7,"rects":[]}],"text":"First tide"}}' ;;
+                *)
+                  result='{"kind":"selection","value":{"id":41,"pages":"xiv","rects_by_page":[],"text":"Next tide"}}'
+                  if [ -e pending ]; then
+                    send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"epoch":1,"sequence":1,"session":"preview","revision":12,"event":{"kind":"preview","job":12,"reply":{"kind":"effect","relabeled":[],"value":{"kind":"file","name":"First.txt","path":"/invented/First.txt"}}}}}'
+                  fi ;;
+              esac ;;
             *loose.pdf*)
               result='{"kind":"open","value":{"doc":2,"identity":"loose","handle_key":"loose","cite_enabled":true,"link_label":"Link","pages":9,"title":"loose.pdf","zotero":false,"anchor":{"place":{"page":7,"y":0},"revision":"spring"}}}' ;;
             *'"preview/link"'*)
               result='{"kind":"linked","doc":2,"reference":{"library":"atlas","key":"tides"},"resume":true,"title":"Tides","zotero":false}' ;;
+            *'"preview/act"'*'"doc":3'*|*'"doc":3'*'"preview/act"'*)
+              # Report the request without opening a share sheet or writing the clipboard.
+              action=$(printf '%s' "$request" | sed -n 's/.*"action":"\([^"]*\)".*/\1/p')
+              selection=$(printf '%s' "$request" | sed -n 's/.*"selection":\([0-9]*\).*/\1/p')
+              case "$action $selection" in
+                'clear-selection ') touch cleared; result='{"kind":"empty"}' ;;
+                'share 40') touch pending; result='{"kind":"started","job":12}' ;;
+                *)
+                  if [ "$action" = share ] && [ -z "$selection" ]; then
+                    [ -e cleared ] || touch widened
+                    selection=PDF
+                  fi
+                  result='{"kind":"failure","message":"'"$action $selection"'","no_pdf":false,"title":"Passages","retry":false}' ;;
+              esac ;;
             *'"preview/act"'*)
               case "$request" in *'"page":7'*) ;; *) exit 7 ;; esac
               case "$request" in
@@ -113,6 +146,109 @@ final class EngineClientTests: XCTestCase {
         """#.write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
         return PreviewClient(engine: fixture.client(binary: helper))
+    }
+
+    @MainActor
+    private func passageReader(_ fixture: Fixture) async throws -> PreviewReader {
+        _ = NSApplication.shared
+        let reader = PreviewReader(client: try previewClient(fixture),
+            request: PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("passages.pdf"))))
+        reader.open()
+        try await eventually { reader.isReady && !reader.commands.joined().isEmpty }
+        return reader
+    }
+
+    private func passage(_ mode: PreviewCanvasDrag.Mode = .text) -> PreviewCanvasDrag {
+        .init(from: .init(page: 7, point: CGPoint(x: 10, y: 20)),
+              to: .init(page: 7, point: CGPoint(x: 70, y: 20)), mode: mode)
+    }
+
+    @MainActor
+    func testEmptyPassageRefusesShareUntilAnExplicitClear() async throws {
+        let fixture = try Fixture()
+        let reader = try await passageReader(fixture)
+        let share = try XCTUnwrap(reader.commands.joined().first { $0.action == .share })
+        reader.setSelection(passage(.word))
+        try await eventually { reader.status != nil }
+        let reason = try XCTUnwrap(reader.status)
+        XCTAssertTrue(reason.contains("selected passage"))
+        reader.act(.open)
+        try await eventually { reader.status != reason }
+        reader.run(share)
+        XCTAssertEqual(reader.status, reason)
+        reader.setSelection(nil)
+        reader.run(share)
+        try await eventually(observed: reader.status) { reader.status == "share PDF" }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("cleared").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("widened").path))
+    }
+
+    @MainActor
+    func testReturnAndShareWaitForMouseUp() async throws {
+        let fixture = try Fixture()
+        let reader = try await passageReader(fixture)
+        let window = NSWindow()
+        reader.beginSelection()
+        XCTAssertTrue(try reader.handle(keyEvent("\r", key: 36, flags: [], to: window)))
+        reader.setSelection(passage())
+        try await eventually(observed: reader.status) { reader.status == "cite 41" }
+        XCTAssertEqual(reader.pages, "xiv")
+        reader.beginSelection()
+        reader.run(try XCTUnwrap(reader.commands.joined().first { $0.action == .share }))
+        reader.setSelection(passage())
+        try await eventually(observed: reader.status) { reader.status == "share 41" }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("widened").path))
+    }
+
+    @MainActor
+    func testCopyAndCiteCommandsWaitForTheRead() async throws {
+        let fixture = try Fixture()
+        let reader = try await passageReader(fixture)
+        let window = NSWindow()
+        for action in [PreviewAction.copy, .copyWithCitation, .cite] {
+            reader.setSelection(passage())
+            let command = PreviewWireCommand(action: action, cites: action != .copy,
+                                             needs: action == .cite ? .selection : .text, title: action.rawValue)
+            XCTAssertTrue(reader.allows(command))
+            reader.run(command)
+            try await eventually(observed: reader.status) { reader.status == "\(action.rawValue) 41" }
+        }
+        reader.setSelection(passage())
+        XCTAssertTrue(try reader.handle(keyEvent("c", key: 8, flags: .command, to: window)))
+        try await eventually(observed: reader.status) { reader.status == "copy 41" }
+    }
+
+    @MainActor
+    func testSidebarKeepsTheWaitingShareAndCitesTheDisplayedPage() async throws {
+        let fixture = try Fixture()
+        let reader = try await passageReader(fixture)
+        reader.setSelection(passage())
+        reader.run(try XCTUnwrap(reader.commands.joined().first { $0.action == .share }))
+        reader.move(to: PreviewPlace(page: 8))
+        try await eventually(observed: reader.status) { reader.status == "share 41" && reader.pages == "xv" }
+        reader.cite()
+        try await eventually(observed: reader.status) { reader.status == "cite-page 41" }
+        reader.run(PreviewWireCommand(action: .cite, cites: true, needs: .selection, title: "Cite Selection"))
+        try await eventually(observed: reader.status) { reader.status == "cite 41" }
+    }
+
+    @MainActor
+    func testLateShareForThePreviousPassageNeverOpensThePicker() async throws {
+        let fixture = try Fixture()
+        let reader = try await passageReader(fixture)
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 400, height: 400), styleMask: [], backing: .buffered, defer: true)
+        let shared = PreviewSharedFiles()
+        reader.window = window
+        reader.sharing = shared
+        let share = try XCTUnwrap(reader.commands.joined().first { $0.action == .share })
+        reader.setSelection(passage(.line))
+        reader.run(share)
+        try await eventually { FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("pending").path) }
+        reader.setSelection(passage())
+        reader.run(share)
+        try await eventually(observed: reader.status) { reader.status == "share 41" }
+        XCTAssertNotNil(window.contentView)
+        XCTAssertTrue(shared.files.isEmpty)
     }
 
     @MainActor
