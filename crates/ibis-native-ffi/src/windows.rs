@@ -16,6 +16,7 @@ use ibis_native::paste::{Captured, CopiedReason, CopyAttempt, Delivered, LastTar
 use ibis_native::site::{self, CapturedWindow, Front};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
+use std::task::Poll;
 
 pub use crate::text::IbisUtf8;
 use crate::text::give;
@@ -41,6 +42,7 @@ static BACK: GiveBack = GiveBack::new();
 
 struct Pending {
     request: u32,
+    reader: windows::ReaderWait,
     /// The clipboard mark at Return. A write leaves a newer one alone.
     pressed: windows::ClipboardMark,
     attempt: Option<CopyAttempt>,
@@ -243,6 +245,7 @@ pub extern "C" fn ibis_native_begin(generation: u64) -> u32 {
             let Ok(mut pressed) = PRESSED.lock() else { return 0 };
             *pending = Some(Pending {
                 request,
+                reader: windows::ReaderWait::default(),
                 pressed: pressed.take().unwrap_or_else(windows::ClipboardMark::pressed),
                 attempt,
             });
@@ -256,7 +259,8 @@ pub extern "C" fn ibis_native_begin(generation: u64) -> u32 {
 /// A granted paste with an attempt writes a transient citation and can leave
 /// a ticket for `ibis_native_paste`. Every write retires any earlier ticket.
 /// With `give_back`, what the clipboard held comes back after the paste.
-/// Returns the write's receipt, or 0 when the clipboard was not written.
+/// Returns the write's receipt, or 0 on failure. Only a busy open leaves
+/// the request unspent and returns u32::MAX (never issued by next_token).
 ///
 /// # Safety
 ///
@@ -271,43 +275,41 @@ pub unsafe extern "C" fn ibis_native_write(
     paste: bool,
     give_back: bool,
 ) -> u32 {
-    let pending = PENDING.lock().ok().and_then(|mut pending| {
-        if pending.as_ref().is_some_and(|pending| pending.request == request) {
-            pending.take()
-        } else {
-            None
-        }
-    });
-    let Some(Pending { pressed, attempt, .. }) = pending else {
+    let Ok(mut pending) = PENDING.lock() else { return 0 };
+    let Some(current) = pending.as_mut().filter(|p| p.request == request) else {
         return 0;
     };
     let owner = PICKER.load(Ordering::Acquire);
     if owner == 0 {
+        *pending = None;
         return 0;
     }
     // SAFETY: Each buffer outlives this call under the C ABI contract.
     let (Ok(Some(text)), Ok(html), Ok(rtf)) = (unsafe { text.borrow() }, unsafe { html.borrow() }, unsafe {
         rtf.borrow()
     }) else {
+        *pending = None;
         return 0;
     };
+    let writing = match current.reader.poll(|| BACK.try_open(owner)) {
+        Poll::Pending => return u32::MAX,
+        Poll::Ready(None) => {
+            *pending = None;
+            return 0;
+        }
+        Poll::Ready(Some(writing)) => writing,
+    };
+    let Some(Pending { pressed, attempt, .. }) = pending.take() else {
+        return 0;
+    };
+    drop(pending);
     let content = ClipboardContent { text, html, rtf };
     let attempt = attempt.filter(|_| paste);
     let transient = attempt.is_some();
     let (mut saved, mut written) = (None, None);
     let receipt = TARGET
         .write_copy(attempt, || {
-            written = windows::write(
-                owner,
-                content,
-                transient,
-                || BACK.counted_on(pressed),
-                || {
-                    if transient && give_back {
-                        saved = BACK.take();
-                    }
-                },
-            )?;
+            (written, saved) = writing.write(content, transient, pressed, give_back)?;
             Ok(written.as_ref().and_then(windows::ClipboardMark::ticket))
         })
         .unwrap_or(0);

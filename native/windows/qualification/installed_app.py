@@ -1,5 +1,6 @@
 """UI Automation on the disposable Windows runner. Never send desktop-wide input."""
 import ctypes
+from ntpath import basename
 from pathlib import Path
 import re
 import subprocess
@@ -11,8 +12,11 @@ from PIL import Image
 from pywinauto import Desktop
 from pywinauto.timings import wait_until
 import pywintypes
+import win32api
 import win32clipboard
+import win32con
 import win32gui
+import win32process
 import win32ui
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
@@ -111,11 +115,62 @@ def welcome(pid, shots):
     print("Completed Welcome, made a practice citation and enabled login", flush=True)
 
 
-def copied_text(before):
+def process_name(handle):
+    try:
+        _, pid = win32process.GetWindowThreadProcessId(handle)
+        process = win32api.OpenProcess(win32con.PROCESS_QUERY_INFORMATION | win32con.PROCESS_VM_READ, False, pid)
+        try:
+            return basename(win32process.GetModuleFileNameEx(process, 0))
+        finally:
+            process.Close()
+    except win32api.error:
+        return "unknown"
+
+
+def foreground(picker):
+    try:
+        handle = win32gui.GetForegroundWindow()
+        if not handle:
+            return "none picker=False"
+        name = win32gui.GetClassName(handle)
+    except win32api.error:
+        return "unknown picker=unknown"
+    return f"{name} {process_name(handle)} picker={handle == picker}"
+
+
+def copy_failure(picker, handle, shots, front, moved, holders):
+    now = foreground(handle)
+    visible = bool(win32gui.IsWindowVisible(handle))
+    notice = []
+    shot = ""
+    if visible:
+        try:
+            for name in ("PickerNotice", "Status"):
+                item = picker.child_window(auto_id=name, visible_only=False)
+                if item.exists(timeout=0) and item.is_visible():
+                    bar = item.wrapper_object()
+                    notice.extend(part.window_text() for part in [bar, *bar.descendants(control_type="Text")])
+        except Exception:
+            notice.append("unavailable")
+        try:
+            capture(picker, shots / "03-copy-failed.png")
+        except Exception:
+            shot = ", capture failed"
+    words = " ".join(dict.fromkeys(filter(None, notice)))
+    return AssertionError(f"Copy Citation did not reach the clipboard. Before press: {front}, now: {now}, "
+                          f"visible={visible}, notice={words or 'none'}, sequence moved={moved}, "
+                          f"open by={', '.join(sorted(holders)) or 'none seen'}{shot}")
+
+
+def copied_text(before, holders):
     # Windows advances the sequence while the writer still has the clipboard open.
+    user = ctypes.windll.user32
+    user.GetOpenClipboardWindow.restype = ctypes.c_void_p
     deadline = time.monotonic() + 20
     while time.monotonic() < deadline:
-        if ctypes.windll.user32.GetClipboardSequenceNumber() != before:
+        if opener := user.GetOpenClipboardWindow():
+            holders.add(process_name(opener))
+        if user.GetClipboardSequenceNumber() != before:
             try:
                 win32clipboard.OpenClipboard()
                 try:
@@ -126,18 +181,22 @@ def copied_text(before):
             except pywintypes.error:
                 pass
         time.sleep(.1)
-    raise AssertionError("Copy Citation did not reach the clipboard")
+    return None
 
 
 def cite(pid, shots, document):
     picker = search(pid, "lantern", LANTERNS)
     capture(picker, shots / "03-updated.png")
+    handle = picker.wrapper_object().handle
     # Paste is off. Only a paste gives the previous clipboard back.
     copy = control(picker, auto_id="CopyCitation", title=say("picker-native-copy-citation"))
     before = ctypes.windll.user32.GetClipboardSequenceNumber()
+    front, holders = foreground(handle), set()
     copy.iface_invoke.Invoke()
-    citation = copied_text(before)
-    assert citation == LANTERNS, citation
+    citation = copied_text(before, holders)
+    if citation != LANTERNS:
+        moved = ctypes.windll.user32.GetClipboardSequenceNumber() != before
+        raise copy_failure(picker, handle, shots, front, moved, holders)
     document.write_text(f"Lanterns marked the harbour {citation}.\n", encoding="utf-8")
     print("Copied a citation from the installed picker", flush=True)
 

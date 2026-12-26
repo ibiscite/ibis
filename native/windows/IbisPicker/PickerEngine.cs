@@ -378,7 +378,8 @@ internal sealed class PickerEngine : IDisposable
     /// delivery until then. Return the engine's receipt for a native delivery.
     /// </summary>
     /// <remarks>Held frees the RPC turn while the relay keeps the restart fence until the receipt.</remarks>
-    public async Task<DeliveryReceipt?> DeliverAsync(PickerDelivery press, CopyReason? refusal, Func<PickerDeliverResult, uint> write,
+    public async Task<DeliveryReceipt?> DeliverAsync(PickerDelivery press, CopyReason? refusal,
+        Func<PickerDeliverResult, CancellationToken, Task<uint>> write,
         Func<uint, Task<DeliveryEffect>> pasteWritten, CancellationToken cancellation,
         Func<PickerDeliverResult, CancellationToken, Task<WordInsertion>>? wordHeld = null, long? started = null)
     {
@@ -412,7 +413,7 @@ internal sealed class PickerEngine : IDisposable
             if ((!pasting || (refusal is null && press.Intent is DeliveryIntentReturn { Shown: DeliveryAction.Paste }
                     or DeliveryIntentReturnBibliography { Shown: DeliveryAction.Paste })) &&
                 !string.IsNullOrEmpty(result.Text) && !result.Text.Contains('\0'))
-                receipt = write(result);
+                receipt = await write(result, token);
 
             held = receipt == WordHeld;
             if (held && (result.Word is null || result.Editor is not null || wordHeld is null))

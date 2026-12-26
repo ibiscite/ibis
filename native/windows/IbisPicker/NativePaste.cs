@@ -85,14 +85,15 @@ internal static class NativePaste
 
     /// <summary>Before asking the engine for the citation: freeze the target of the showing the picker opened for, and
     /// start the paste's deadline. Returns the request for
-    /// <see cref="Write"/>; a capture a later showing replaced only copies.</summary>
+    /// <see cref="WriteAsync"/>; a capture a later showing replaced only copies.</summary>
     internal static uint Begin(NativeCapture? openedFor) => ibis_native_begin(openedFor?.Generation ?? 0);
 
     /// <summary>Write the granted citation for <paramref name="request"/>, from <see cref="Begin"/>. With
     /// <paramref name="paste"/> the write keeps a ticket for <see cref="Paste"/>, and
     /// what the person had copied comes back after it when the grant says so. Returns the write's receipt, or 0
     /// when the clipboard was not written.</summary>
-    internal static uint Write(uint request, PickerDeliverResult grant, bool paste)
+    internal static async Task<uint> WriteAsync(uint request, PickerDeliverResult grant, bool paste,
+        Func<bool> current, CancellationToken token)
     {
         var buffers = new[] { grant.Text, grant.Html, grant.Rtf }
             .Select(text => text is null ? null : Encoding.UTF8.GetBytes(text)).ToArray();
@@ -102,8 +103,18 @@ internal static class NativePaste
             Utf8 Borrow(int index) => buffers[index] is { } bytes
                 ? new Utf8(pins[index].AddrOfPinnedObject(), (nuint)bytes.Length)
                 : default;
-            return ibis_native_write(request, Borrow(0), Borrow(1), Borrow(2), paste ? (byte)1 : (byte)0,
-                paste && grant.GiveBack ? (byte)1 : (byte)0);
+            while (current())
+            {
+                token.ThrowIfCancellationRequested();
+                uint receipt = ibis_native_write(request, Borrow(0), Borrow(1), Borrow(2), paste ? (byte)1 : (byte)0,
+                    paste && grant.GiveBack ? (byte)1 : (byte)0);
+                if (receipt != uint.MaxValue)
+                    return receipt;
+                // Only a busy open leaves the request unspent. Rust keeps its
+                // deadline and Return mark. Let Windows message the picker.
+                await Task.Delay(10, token);
+            }
+            return 0;
         }
         finally
         {
