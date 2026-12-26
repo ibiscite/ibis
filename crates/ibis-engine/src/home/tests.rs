@@ -502,6 +502,51 @@ fn excluded_files_hold_the_staged_pack_until_this_review_is_acknowledged() {
 }
 
 #[test]
+fn a_document_whose_own_list_is_missing_hands_out_no_other_paper() {
+    let mut fixture = Fixture::new();
+    let path = fixture.path("chapter.tex");
+    fs::write(&path, r"\addbibresource{chapter.bib} Read \cite{lantern2026}.").unwrap();
+    fixture.report(HomeWork::OpenDocument { path: path.clone() });
+    let destination = fixture.path("cited.bib");
+    let share = HomeWork::Share {
+        source: HomePackSource::Document { path: path.clone() },
+        options: HomePackOptions {
+            folder: true,
+            reference_files: true,
+            ..Default::default()
+        },
+    };
+    let export = HomeWork::ExportDocument {
+        path: path.clone(),
+        format: HomeExportFormat::Bibtex,
+        style: None,
+        destination: destination.clone(),
+    };
+    for work in [share.clone(), export.clone()] {
+        let job = fixture.run(work);
+        assert!(job.result.is_none());
+        assert!(job.status.contains("chapter.bib"), "{}", job.status);
+    }
+    assert!(!Path::new(&destination).exists());
+
+    fs::write(
+        fixture.path("chapter.bib"),
+        "@book{lantern2026, title={The Chapter's Own Lantern}, author={Fen, Bo}, year={2020}}",
+    )
+    .unwrap();
+    fixture.report(HomeWork::OpenDocument { path });
+    let job = fixture.run(share);
+    let Some(HomeResult::Pack { pack }) = job.result else {
+        panic!("{}", job.status)
+    };
+    assert_eq!(pack.titles, ["The Chapter's Own Lantern"]);
+    let staged = Path::new(&pack.handoff.as_ref().unwrap().path).parent().unwrap();
+    fs::remove_dir_all(staged).unwrap();
+    fixture.report(export);
+    assert!(fs::read_to_string(&destination).unwrap().contains("Own Lantern"));
+}
+
+#[test]
 fn an_unwritten_ris_date_names_the_reference_in_the_pack_review() {
     let mut fixture = Fixture::new();
     fixture.library = fixture.path("invented.csljson").into();

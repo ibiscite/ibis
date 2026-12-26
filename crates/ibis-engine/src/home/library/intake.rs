@@ -45,6 +45,8 @@ pub(super) struct Inputs {
     ticked: Option<BTreeSet<Lead>>,
     /// What was found already, by what was asked for it. Never asked twice.
     found: BTreeMap<String, Record>,
+    /// The titles the person gave to PDFs that say none.
+    named: BTreeMap<Fingerprint, String>,
 }
 
 /// What a row came from that can be looked up. A file is its bytes: one that
@@ -95,6 +97,7 @@ impl Inputs {
             online: false,
             ticked: None,
             found: BTreeMap::new(),
+            named: BTreeMap::new(),
         })
     }
 }
@@ -156,6 +159,8 @@ struct Candidate {
     /// The pasted lines it came from.
     lines: Vec<String>,
     origin: Origin,
+    /// A PDF that says no title shows the name of its file instead.
+    untitled: bool,
     /// Disagrees with a work above that seems to be the same one.
     repeat: bool,
     note: String,
@@ -167,7 +172,7 @@ struct Candidate {
 }
 impl Candidate {
     fn unfinished(&self) -> bool {
-        online::lookup_input::identifier_title(field(&self.record, "title"))
+        self.untitled || online::lookup_input::identifier_title(field(&self.record, "title"))
     }
 
     /// Everything it came from that can be looked up.
@@ -506,7 +511,8 @@ impl Read<'_> {
             record.csl.remove(key);
         }
         let same = Identity::of(&record);
-        if summary(&record).0.trim().is_empty() {
+        let untitled = summary(&record).0.trim().is_empty();
+        if untitled {
             let Some(file) = files.first().filter(|_| origin == Origin::Pdf) else {
                 self.reject(source.map(label).unwrap_or(record.id.key), "intake-no-title");
                 return;
@@ -522,6 +528,7 @@ impl Read<'_> {
             files,
             lines,
             origin,
+            untitled,
             repeat: false,
             note,
             met: Met::No,
@@ -868,6 +875,9 @@ impl Read<'_> {
                 fields.entry(k).or_insert_with(|| v.clone());
             }
         }
+        if let Some(title) = self.proposal.inputs.named.get(&file.hash) {
+            fields.entry("title").or_insert_with(|| json!(title));
+        }
         self.offer(local_record(fields.into()), None, vec![file], Origin::Pdf, note);
     }
     /// `None` when it was not found before and may not be sent, or when only a
@@ -970,6 +980,7 @@ impl Read<'_> {
         let saved = Saved::of(there, self.work, &self.proposal.candidates);
         let mut keys = HashSet::new();
         let mut found = std::mem::take(&mut self.proposal.candidates);
+        let alone = found.len() == 1;
         let decided_before = Earlier::new(decided.works).take(found.iter());
         let mut rows = vec![];
         let mut unlisted = vec![];
@@ -1021,9 +1032,19 @@ impl Read<'_> {
             let unfinished = c.unfinished() && c.met != Met::Same;
             if unfinished {
                 need = Need::Decision;
-                reasons.insert(0, words.get("intake-pending"));
-                if c.lines.is_empty() {
+                reasons.insert(
+                    0,
+                    words.get(if c.untitled {
+                        "intake-pdf-untitled"
+                    } else {
+                        "intake-pending"
+                    }),
+                );
+                if c.lines.is_empty() && !c.untitled {
                     state = IntakeState::Blocked;
+                } else if c.untitled && before.is_none() && !alone && state == IntakeState::Selected {
+                    // A folder of scans can be saved without a title for each.
+                    state = IntakeState::Available;
                 }
             }
             reasons.extend(c.source.clone());
@@ -1032,7 +1053,8 @@ impl Read<'_> {
             needs.push(need);
             rows.push(IntakeRow {
                 existing: existing.map(|(item, _)| item.clone()),
-                title_prompt: (unfinished && !c.lines.is_empty()).then(|| words.get("home-local-title")),
+                title_prompt: (unfinished && (c.untitled || !c.lines.is_empty()))
+                    .then(|| words.get("home-local-title")),
                 title: summary(&c.record).0,
                 reason: reasons.join(" · "),
                 state,
@@ -1283,6 +1305,9 @@ impl Proposal {
             record.csl.insert("title".into(), json!(title));
             for line in &c.lines {
                 inputs.found.insert(line.clone(), record.clone());
+            }
+            for file in &c.files {
+                inputs.named.insert(file.hash.clone(), title.to_owned());
             }
         }
         Ok((inputs, decided))

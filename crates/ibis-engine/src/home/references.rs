@@ -220,12 +220,7 @@ impl Work {
             review.expected = Some((checked.fingerprint.clone(), checked.items.clone()));
         }
         let own = match document.as_deref() {
-            Some(path) => {
-                self.engine
-                    .own_bibliography_engine(path, &self.cancel)
-                    .map_err(|error| self.words.error(error))?
-                    .engine
-            }
+            Some(path) => self.named_bibliography(path)?,
             None => None,
         };
         let pack = own

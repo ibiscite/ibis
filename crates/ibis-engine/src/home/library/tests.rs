@@ -1116,7 +1116,7 @@ fn paper(dir: &Path, name: &str, title: &str, doi: &str) -> String {
 fn paper_that_says(dir: &Path, name: &str, title: &str, said: ibis_sources::pdf::Stated) -> String {
     use ibis_sources::pdf::{Answer, Said, Stated};
     let info = Stated {
-        title: Some(title.into()),
+        title: (!title.is_empty()).then(|| title.into()),
         ..said
     };
     let said = Said {
@@ -1293,6 +1293,61 @@ fn a_tick_stays_with_the_file_it_was_given_to() {
         let sent = requests.try_iter().collect::<Vec<_>>().join("\n");
         assert_eq!(sent, "", "{}", json!(left.rows));
     }
+}
+
+#[test]
+fn a_pdf_that_says_no_title_asks_for_one_and_keeps_its_file() {
+    let mut page = Page::new("");
+    page.settings(json!({"online_actions":false}));
+    read_papers(page.dir.path(), &mut page.work);
+    let scan = paper_that_says(page.dir.path(), "scan", "", Default::default());
+    let given = |paths: &[&String]| ReadIntake {
+        paths: paths.iter().map(|path| (*path).clone()).collect(),
+        text: String::new(),
+    };
+    let shown = page.review(given(&[&scan]));
+    let row = &shown.rows[0];
+    assert!(
+        row.title_prompt.is_some() && row.state == IntakeState::Selected,
+        "{}",
+        json!(row)
+    );
+    let (revision, picks) = (shown.revision, vec![0]);
+    let unnamed = page.work.change_library(SaveIntake {
+        revision,
+        picks: picks.clone(),
+    });
+    assert!(unnamed.is_err());
+    assert_eq!(page.text(), "");
+    let titled = page.review(ReviewTitles {
+        revision,
+        picks: picks.clone(),
+        titles: vec!["Invented harbour map".into()],
+    });
+    let row = &titled.rows[0];
+    assert!(
+        row.title_prompt.is_none() && row.title == "Invented harbour map",
+        "{}",
+        json!(row)
+    );
+    page.change(SaveIntake {
+        revision: titled.revision,
+        picks,
+    });
+    let text = page.text();
+    assert!(text.contains("Invented harbour map") && text.contains(".pdf"), "{text}");
+
+    // Among others, one without a title waits unticked and holds up nothing.
+    let another = ibis_sources::pdf::Stated {
+        container: Some("An invented journal".into()),
+        ..Default::default()
+    };
+    let other = paper_that_says(page.dir.path(), "IMG 0042", "", another);
+    let paper = paper(page.dir.path(), "tides", "Invented tides", "10.5555/tides");
+    let shown = page.review(given(&[&other, &paper]));
+    let state = |title: &str| shown.rows.iter().find(|row| row.title == title).unwrap().state;
+    assert!(state("IMG 0042") == IntakeState::Available, "{}", json!(shown.rows));
+    assert!(state("Invented tides") == IntakeState::Selected);
 }
 
 #[test]
