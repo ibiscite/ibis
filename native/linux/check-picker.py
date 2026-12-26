@@ -970,15 +970,19 @@ def details_and_headings(frame, _citation, _reopen, _app):
 
     details = say("picker-details-add")
     assert wait(shelf, "the reference group preview was not shown").queryAction().doAction(0)
-    wait(lambda: named(frame, details) and selected(frame, title), "the details did not select the first reference")
+    # APA sorts by author, so Reed stands before the Vale that was added first.
+    wait(lambda: named(frame, details) and selected(frame, "Maps of islands that drift"),
+         "the details did not select the first reference")
     key("Down")
-    wait(lambda: selected(frame, "Maps of islands that drift"), "Down did not select Maps in the details")
+    wait(lambda: selected(frame, title), "Down did not select the lantern gardens in the details")
     key("alt+Up")
     wait(lambda: (preview := shelf()) and "Reed" in plain(preview.name)
-         and plain(preview.name).index("Reed") < plain(preview.name).index("417"),
+         and plain(preview.name).index("417") < plain(preview.name).index("Reed"),
          "the reference could not be moved earlier")
     assert named(frame, details), "reordering closed the details"
-    assert selected(frame, "Maps of islands that drift"), "selection did not follow the moved occurrence"
+    assert selected(frame, title), "selection did not follow the moved occurrence"
+    key("Down")
+    wait(lambda: selected(frame, "Maps of islands that drift"), "Down did not select Maps in the details")
     key("Delete")
     wait(lambda: any(node.getRole() == pyatspi.ROLE_PUSH_BUTTON and "417" in plain(node.name)
                      and "Reed" not in plain(node.name) for node in walk(frame)),
@@ -1017,10 +1021,6 @@ def resume_draft(binary):
                     wait(lambda: not draft(), "Undo did not remove the draft")
                     key("ctrl+shift+z")
                     wait(draft, "Ctrl+Shift+Z did not restore the draft")
-                    key("BackSpace")
-                    wait(lambda: not draft(), "Backspace in an empty search did not remove the last reference")
-                    key("ctrl+z")
-                    wait(draft, "Undo did not bring back the reference that Backspace removed")
                     key("ctrl+z")
                     wait(lambda: not draft(), "Undo did not remove the draft for the palette check")
                     key("ctrl+k")
@@ -1031,6 +1031,10 @@ def resume_draft(binary):
                     wait(lambda: draft() and named(frame, say("palette-redone")),
                          "the palette did not restore the draft and say so")
                     print("Ctrl+Shift+Z and palette Redo both restored the draft and locator.")
+                    key("BackSpace")
+                    wait(lambda: not draft(), "Backspace in an empty search did not remove the last reference")
+                    key("ctrl+z")
+                    wait(draft, "Undo did not bring back the reference that Backspace removed")
                 finally:
                     app_action("quit")
                     app.wait(timeout=5)
