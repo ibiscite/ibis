@@ -336,7 +336,7 @@ def single_result(frame, citation, _reopen, _app):
     type_text("signals zzqxv")
     wait(lambda: selected(frame, say("picker-look-for", query="signals zzqxv"))
          and named(frame, say("picker-look-online"), pyatspi.ROLE_PUSH_BUTTON)
-         and showing(frame, say("picker-look-sends", query="signals zzqxv", service="OpenAlex")),
+         and showing(frame, say("picker-look-sends", query="signals zzqxv", to="OpenAlex")),
          "the online row, button and disclosure did not agree")
     key("Up")
     wait(lambda: selected(frame, "Synthetic signals") and named(frame, expected),

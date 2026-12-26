@@ -70,7 +70,7 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
     public string Shortcut => PickerKeys.Shown(command) ?? "";
     public string? Refusal => command?.Refusal?.Text;
     /// <summary>A paper's title leads its row; a command is one plain line.</summary>
-    public Windows.UI.Text.FontWeight TitleWeight => Toggles ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+    public Windows.UI.Text.FontWeight TitleWeight => Row.IsReference ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
     public Visibility ReferenceVisibility => Row.IsReference ? Visibility.Visible : Visibility.Collapsed;
     public string Glyph => command switch
     {

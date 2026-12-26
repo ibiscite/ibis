@@ -664,7 +664,14 @@ mod picker {
             picker.act(PickerIntent::Dismiss);
             assert!(picker.open(false).0);
             // The highlights are read beside the picker.
-            while picker.search("brass crossing").is_empty() {
+            // Words of its PDF can find the paper sooner, so wait for the highlight itself.
+            let mut highlighted = || {
+                let query = "brass crossing".into();
+                let found = picker.act(PickerIntent::Type { query });
+                let mut reasons = found.screen.references().flat_map(|row| &row.match_reasons);
+                reasons.any(|reason| reason.starts_with("Highlight"))
+            };
+            while !highlighted() {
                 assert!(
                     started.elapsed() < Duration::from_secs(5),
                     "highlights never became searchable"
