@@ -123,6 +123,15 @@ final class HomeSharingTests: XCTestCase {
         XCTAssertFalse(ready.uploads.contains(offer))
         home.upload(offer)
         XCTAssertFalse(home.busy)
+        // Nothing but its own end frees the sheet from an upload.
+        home.sharing?.uploading = true
+        home.shareFailed(home.sharing?.id)
+        home.chooseShare { $0.way = .links }
+        home.copyShare()
+        XCTAssertEqual(home.sharing?.uploading, true)
+        XCTAssertNotEqual(home.sharing?.way, .links)
+        home.uploadEnded(nil, problem: "Invented")
+        XCTAssertEqual(home.sharing?.uploading, false)
         let data = try JSONEncoder().encode(HomeWork.upload(confirmation: "invented-confirmation"))
         let request = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: String])
         XCTAssertEqual(request, ["action": "upload", "confirmation": "invented-confirmation"])

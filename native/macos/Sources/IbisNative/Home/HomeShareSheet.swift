@@ -23,7 +23,7 @@ struct HomeSharing: Identifiable {
     fileprivate(set) var uploadReport: HomeReport?
 
     /// An upload cannot be stopped, so its sheet stays to say how it ended.
-    fileprivate(set) var uploading = false
+    var uploading = false
     var ready: HomeShareHandoff? { current ? share?.handoff : nil }
     /// What is chosen now has no answer: the last preview would be about something else.
     var refused: String? { current ? nil : problem }
@@ -129,7 +129,10 @@ extension HomeStore {
             guard let self, response == .OK, let destination = panel.url else { return }
             let kind = destination.pathExtension.lowercased()
             let file = files.first { ($0.filename as NSString).pathExtension == kind }
-                ?? zip(files, types).first { $0.1 != nil && $0.1 == panel.currentContentType }?.0 ?? first
+                ?? zip(files, types).first { $0.1 != nil && $0.1 == panel.currentContentType }?.0
+                ?? (files.count == 1 ? first : nil)
+            // Never another format under the name that was typed.
+            guard let file else { return shareFailed(sheet) }
             do {
                 // The panel asked before it replaced a file. One that appears later was never asked about.
                 try Self.copyPack(URL(fileURLWithPath: file.path), to: destination,
@@ -184,15 +187,12 @@ extension HomeStore {
         }
         let staged = destination.deletingLastPathComponent().appendingPathComponent("." + UUID().uuidString)
         try files.copyItem(at: source, to: staged)
-        var moved = replacing ? rename(staged.path, destination.path)
-            : renamex_np(staged.path, destination.path, UInt32(RENAME_EXCL))
-        // Some network volumes know no exclusive move.
-        if moved != 0, errno == ENOTSUP, !files.fileExists(atPath: destination.path) {
-            moved = rename(staged.path, destination.path)
-        }
-        guard moved == 0 else {
+        guard (replacing ? rename(staged.path, destination.path)
+            : renamex_np(staged.path, destination.path, UInt32(RENAME_EXCL))) == 0 else {
             let code = errno
             try? files.removeItem(at: staged)
+            // Some network volumes know no exclusive move. A copy never replaces a file either.
+            if !replacing, code == ENOTSUP { return try files.copyItem(at: source, to: destination) }
             throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
         }
     }
