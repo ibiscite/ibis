@@ -1084,6 +1084,9 @@ pub struct PickerScreen {
     /// The full disclosure beside Look Online while its row is marked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lookup_line: Option<String>,
+    /// The words disclosed on the card, message or marked lookup row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lookup_sends: Option<String>,
     pub preview: Option<PickerPreviewResult>,
     /// The highlighted citation is not formatted yet, so `preview` is empty.
     /// Return waits for it.
@@ -1748,6 +1751,8 @@ pub enum PickerIntent {
     /// A press on Add Reference in the picker.
     AddReference {
         text: String,
+        #[serde(default)]
+        sends: Option<String>,
     },
     LookupBibtex {
         path: String,

@@ -84,7 +84,7 @@ extension PickerStore {
         case .library: choosePickerLibrary()
         case .addReference:
             if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { panel?.addReference?() }
-            else { return beginLookup(.addReference(text: query)) }
+            else { return beginLookup(.addReference(sends: screen?.lookupSends, text: query)) }
         case .citedSinceOpening: panel?.openList?(.citedSinceOpening)
         case .reviewAiAdditions: panel?.openList?(.addedByAi)
         case .resetPosition: panel?.resetPosition()

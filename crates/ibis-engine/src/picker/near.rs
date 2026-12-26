@@ -86,7 +86,7 @@ pub(super) struct Sample {
 
 impl Sample {
     pub(super) fn apply(self, found: &mut PickerSearchResult) -> bool {
-        if !found.near || self.sections.is_empty() {
+        if !found.near || self.sections.is_empty() && found.sections.iter().all(|section| section.word.is_none()) {
             return false;
         }
         found.sections = self.sections;

@@ -702,6 +702,7 @@ final class EngineClient: @unchecked Sendable {
         _ request: PickerDeliverRequest,
         started: ContinuousClock.Instant? = Diagnostics.timingStart(),
         current: @escaping @MainActor @Sendable () -> Bool = { true },
+        pasteCurrent: @escaping @Sendable () -> Bool = { true },
         copyCurrent: @escaping @MainActor @Sendable (UInt32) -> Bool = { _ in true },
         wordDestination: @escaping @MainActor @Sendable () -> AccessibilityWindow.WordDestination.Answer = { .elsewhere },
         write: @escaping @MainActor @Sendable (PickerDeliverResult) -> UInt32?
@@ -736,7 +737,7 @@ final class EngineClient: @unchecked Sendable {
                     let held = receipt == WordPane.held
                     var word: WordInsertion?
                     var result: IbisDelivery? = receipt == 0 || held ? nil
-                        : (pasting ? Self.paste(receipt, on: socket, native: self.nativePaste) : IbisCopied)
+                        : (pasting ? Self.paste(receipt, on: socket, native: self.nativePaste, current: pasteCurrent) : IbisCopied)
                     // A refused paste may have republished the citation as an ordinary copy.
                     let replaced = result != nil && result != IbisPasted && grant.editor == nil
                         && (result == IbisClipboardChanged || !DispatchQueue.main.sync { copyCurrent(receipt) })
@@ -863,19 +864,28 @@ final class EngineClient: @unchecked Sendable {
 
     typealias NativePaste = (UInt32, UnsafeMutableRawPointer?, (@convention(c) (UnsafeMutableRawPointer?) -> Bool)?) -> IbisDelivery
 
+    private final class PastePermission {
+        let socket: any EngineLink
+        let current: @Sendable () -> Bool
+
+        init(_ socket: any EngineLink, _ current: @escaping @Sendable () -> Bool) {
+            self.socket = socket
+            self.current = current
+        }
+    }
+
     /// Every paste receipt reaches native, so a paste that becomes a copy
     /// leaves an ordinary copy that clipboard managers record.
-    static func paste(_ receipt: UInt32, on socket: any EngineLink, native: NativePaste = ibis_native_paste) -> IbisDelivery {
+    static func paste(_ receipt: UInt32, on socket: any EngineLink, native: NativePaste = ibis_native_paste,
+                      current: @escaping @Sendable () -> Bool = { true }) -> IbisDelivery {
         // Without a live engine native only copies.
         guard socket.peerIsOpen else { return native(receipt, nil, nil) }
-        let peer = socket as AnyObject
-        return withExtendedLifetime(peer) {
-            native(receipt, Unmanaged.passUnretained(peer).toOpaque()) { context in
-                guard let context,
-                      let active = Unmanaged<AnyObject>.fromOpaque(context).takeUnretainedValue() as? any EngineLink else {
-                    return false
-                }
-                return active.peerIsOpen
+        let permission = PastePermission(socket, current)
+        return withExtendedLifetime(permission) {
+            native(receipt, Unmanaged.passUnretained(permission).toOpaque()) { context in
+                guard let context else { return false }
+                let press = Unmanaged<PastePermission>.fromOpaque(context).takeUnretainedValue()
+                return press.socket.peerIsOpen && press.current()
             }
         }
     }

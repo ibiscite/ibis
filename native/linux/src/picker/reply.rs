@@ -196,6 +196,7 @@ impl Picker {
         self.show_filters(&state.query, &state.screen.filters);
         self.show_citation_menu(&state.screen.actions);
         self.row_actions.replace(state.screen.actions.clone());
+        self.lookup_sends.replace(state.screen.lookup_sends.take());
         self.row_menu_target.replace(state.screen.row_menu_target.take());
         self.row_menus.replace(std::mem::take(&mut state.screen.row_menus));
         self.pastes

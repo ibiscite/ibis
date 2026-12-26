@@ -30,6 +30,11 @@ impl PickerSession {
             if self.reference_target().map(|row| &row.id) != selected.as_ref() {
                 return Ok(self.state(engine));
             }
+            // Commands covered the disclosure at the press.
+            if action == Action::AddReference && crate::online::shows_first(&self.query) {
+                self.lookup_text(engine, self.query.clone(), true, None)?;
+                return Ok(self.state(engine));
+            }
         } else {
             // The words named the command, so they are done.
             self.query.clear();

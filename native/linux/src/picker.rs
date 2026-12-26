@@ -230,6 +230,7 @@ pub(crate) struct Picker {
     preview: gtk::Label,
     left_out: gtk::Label,
     lookup_line: gtk::Label,
+    lookup_sends: RefCell<Option<String>>,
     /// "N References" under the citation once it holds more than one.
     reference_count: gtk::Label,
     details_button: gtk::Button,
@@ -940,7 +941,23 @@ mod tests {
             picker.pending.borrow().back(),
             Some(Input::Edit(PickerIntent::RemoveFilter { start: 5, .. }))
         ));
+        // A corrected copy already restored the chosen paper. Never add the first match to it.
+        picker.search.set_text("island");
+        let submitted = picker.search_revision.get();
+        picker.pending.borrow_mut().clear();
+        picker.search_after_delivery(submitted, false, true);
+        assert!(matches!(
+            picker.pending.borrow_mut().pop_front(),
+            Some(Input::Ask(Turn::Recover(_)))
+        ));
+        assert!(picker.pending.borrow().is_empty());
+
         picker.search.set_text("lantern gardens");
+        picker.search_after_delivery(submitted, false, true);
+        assert_eq!(picker.pending.borrow().len(), 1);
+        assert!(
+            matches!(picker.pending.borrow().back(), Some(Input::Edit(PickerIntent::Type { query })) if query == "lantern gardens")
+        );
         assert!(!picker.scope_key(gdk::Key::Tab));
         assert!(!picker.search.text().is_empty());
 

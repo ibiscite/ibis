@@ -90,6 +90,22 @@ impl Picker {
         });
     }
 
+    pub(super) fn search_after_delivery(self: &Rc<Self>, submitted: u64, clear: bool, restored: bool) {
+        if self.search_revision.get() != submitted {
+            return;
+        }
+        if restored {
+            // The engine put the citation back. Replaying the search could add another paper.
+            self.pending
+                .borrow_mut()
+                .push_front(Input::Ask(Turn::Recover(String::new())));
+        } else if clear {
+            self.search.set_text("");
+        } else {
+            self.search_changed();
+        }
+    }
+
     /// The engine clears the search, or only the words typed in Commands.
     pub(super) fn clear_search(self: &Rc<Self>) {
         if self.format.is_open() || self.practice.get() {
@@ -114,6 +130,7 @@ impl Picker {
         self.palette.take();
         self.online_result.take();
         self.preview.set_text("");
+        self.lookup_sends.take();
         self.lookup_line.set_text("");
         self.lookup_line.set_visible(false);
         self.details_button.set_visible(false);
@@ -941,13 +958,12 @@ impl Picker {
                         hid = true;
                         receipt_presentation = picker.presentation.get();
                     }
-                    if same_presentation && picker.search_revision.get() == submitted_revision {
-                        if (copied || sent) && !submitted_query.is_empty() {
-                            picker.search.set_text("");
-                        } else {
-                            picker.search_changed();
-                        }
-                        if copied && !hid {
+                    if same_presentation && picker.presentation.get() == receipt_presentation {
+                        let restored = accepted && effect == changed && matches!(ack, Ok((_, Ok(Some(_)))));
+                        let clear = (copied || sent) && !submitted_query.is_empty();
+                        let focus = copied && !hid && picker.search_revision.get() == submitted_revision;
+                        picker.search_after_delivery(submitted_revision, clear, restored);
+                        if focus {
                             picker.search.grab_focus_without_selecting();
                         }
                     }

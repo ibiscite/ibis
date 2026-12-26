@@ -4438,7 +4438,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case saveCitationKeys(offer: Fingerprint)
     case lookupPdf(path: String)
     case lookupText(text: String)
-    case addReference(text: String)
+    case addReference(sends: String?, text: String)
     case lookupBibtex(path: String)
     case confirmLookup(confirm: Fingerprint)
     case cancelLookupPreview
@@ -4542,7 +4542,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "save-citation-keys": self = .saveCitationKeys(offer: try container.decode(Fingerprint.self, forKey: .offer))
         case "lookup-pdf": self = .lookupPdf(path: try container.decode(String.self, forKey: .path))
         case "lookup-text": self = .lookupText(text: try container.decode(String.self, forKey: .text))
-        case "add-reference": self = .addReference(text: try container.decode(String.self, forKey: .text))
+        case "add-reference": self = .addReference(sends: try container.decodeIfPresent(String.self, forKey: .sends), text: try container.decode(String.self, forKey: .text))
         case "lookup-bibtex": self = .lookupBibtex(path: try container.decode(String.self, forKey: .path))
         case "confirm-lookup": self = .confirmLookup(confirm: try container.decode(Fingerprint.self, forKey: .confirm))
         case "cancel-lookup-preview": self = .cancelLookupPreview
@@ -4684,8 +4684,9 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case let .lookupText(text):
             try container.encode("lookup-text", forKey: .intent)
             try container.encode(text, forKey: .text)
-        case let .addReference(text):
+        case let .addReference(sends, text):
             try container.encode("add-reference", forKey: .intent)
+            try container.encodeIfPresent(sends, forKey: .sends)
             try container.encode(text, forKey: .text)
         case let .lookupBibtex(path):
             try container.encode("lookup-bibtex", forKey: .intent)
@@ -5306,6 +5307,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
     let keys: [PickerKey]
     let leftOut: String?
     let lookupLine: String?
+    let lookupSends: String?
     let notice: PickerNotice?
     let peekTarget: PickerRow?
     let preview: PickerPreviewResult?
@@ -5349,6 +5351,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
         case keys = "keys"
         case leftOut = "left_out"
         case lookupLine = "lookup_line"
+        case lookupSends = "lookup_sends"
         case notice = "notice"
         case peekTarget = "peek_target"
         case preview = "preview"

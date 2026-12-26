@@ -2,6 +2,7 @@ import AppKit
 import CIbisNative
 import Combine
 import SwiftUI
+import Synchronization
 import UniformTypeIdentifiers
 
 extension PickerRow {
@@ -245,7 +246,8 @@ final class PickerStore: ObservableObject {
     /// Return while the picker opens, or in the practice.
     private var pendingReturn: (query: String, variant: DeliveryVariant, copy: Bool, runAction: Bool)?
     /// A press keeps its mark until the person leaves or cancels.
-    private var deliveryMark: UInt64 = 0
+    private nonisolated let deliveryMarks = Atomic<UInt64>(0)
+    private nonisolated var deliveryMark: UInt64 { deliveryMarks.load(ordering: .acquiring) }
     private var inputs: UInt64 = 0
     private var lastTyped: UInt64 = 0
     private var answered: PickerDelivery?
@@ -1673,14 +1675,14 @@ final class PickerStore: ObservableObject {
 
     /// A row can ask the engine for text or for a file before it writes the pasteboard.
     func beginCopyPress() -> () -> Bool {
-        deliveryMark &+= 1
+        deliveryMarks.wrappingAdd(1, ordering: .releasing)
         let mark = deliveryMark
         return { [weak self] in self?.current(mark) == true }
     }
 
     /// Retire both a queued press and a grant still on its way.
     func retireReturn() {
-        deliveryMark &+= 1
+        deliveryMarks.wrappingAdd(1, ordering: .releasing)
         pendingReturn = nil
         answered = nil
         waitingFor = nil
@@ -1720,7 +1722,7 @@ final class PickerStore: ObservableObject {
         // The rows are about to be read again, so a clicked one must not become a Return for another.
         if isOpening, clicked != nil, !practicing { return }
         guard !returnPending else { return }
-        deliveryMark &+= 1
+        deliveryMarks.wrappingAdd(1, ordering: .releasing)
         ibis_native_pressed()
         if choosingForHome, clicked == nil, screen?.enterAction == .deliver {
             openHomeWithCitation()
@@ -1784,6 +1786,8 @@ final class PickerStore: ObservableObject {
                 var published: UInt32?
                 var result = try await engine.deliver(request, started: pressStarted, current: { [weak self] in
                     self?.current(attempt, ticket: request.ticket) == true
+                }, pasteCurrent: { [weak self] in
+                    self?.deliveryMark == attempt
                 }, copyCurrent: copyCurrent, wordDestination: { [weak self] in
                     guard self?.current(attempt) == true else { return .elsewhere }
                     return wordDestination?.answer ?? .elsewhere

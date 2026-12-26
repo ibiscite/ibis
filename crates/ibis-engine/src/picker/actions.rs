@@ -603,6 +603,7 @@ impl ScreenInput<'_> {
             sort_options: Vec::new(),
             left_out: None,
             lookup_line: None,
+            lookup_sends: None,
             preview: None,
             preview_pending: false,
             shown_preview: None,

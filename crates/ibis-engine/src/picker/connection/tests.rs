@@ -486,12 +486,15 @@ fn titles(state: &PickerState) -> Vec<String> {
 #[test]
 fn only_the_copy_being_confirmed_can_return_to_the_picker() {
     let rig = Switching::new();
-    let harbour = rig.file("harbour.bib", HARBOUR);
+    let harbour = rig.file("harbour.bib", &HARBOUR.replace("Tide Tables", "Island Tides"));
     std::fs::write(&rig.settings, json!({"library":{"bibtex":harbour}}).to_string()).unwrap();
     let mut picker = rig.picker();
     picker.open(false);
-    type_in(&mut picker, "atlas");
-    let mut state = picker.act(add());
+    let matches = type_in(&mut picker, "island");
+    let second = &matches.screen.sections[0].rows[1];
+    let mut state = picker.act(PickerIntent::Highlight {
+        item: second.id.clone(),
+    });
     for replaced in ["before", "after", "too late"] {
         let request = delivery_request(&state);
         let id = &request["delivery"];
@@ -520,8 +523,16 @@ fn only_the_copy_being_confirmed_can_return_to_the_picker() {
         assert_eq!(retry["text"], "The clipboard changed. Copy the citation again.");
         assert_eq!(retry["counts_for_login"], false);
         assert!(picker.reply(ShellMethod::DeliveryReceipt, changed).is_err());
-        state = picker.act(PickerIntent::Preview);
-        assert_eq!(titles(&state), ["Island Atlas"]);
+        state = serde_json::from_value(picker.call(ShellMethod::Format, json!({}))).unwrap();
+        assert_eq!(state.citation.len(), 1);
+        assert_eq!(state.citation[0].row.id, second.id);
+        if replaced == "after" {
+            assert!(state.query.is_empty() && state.citation[0].added);
+            state = picker.act(press(&state, None));
+            assert!(state.deliver.is_some());
+            assert_eq!(state.citation.len(), 1);
+            assert_eq!(state.citation[0].row.id, second.id);
+        }
         assert_ne!(
             state.screen.preview.as_ref().unwrap().ticket,
             request["ticket"].as_str().unwrap()

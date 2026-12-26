@@ -480,6 +480,7 @@ impl Picker {
             preview,
             left_out,
             lookup_line,
+            lookup_sends: RefCell::default(),
             reference_count,
             notice_icon,
             notice_fix,

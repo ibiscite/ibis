@@ -4520,7 +4520,8 @@ public sealed partial record PickerIntentLookupPdf(
 public sealed partial record PickerIntentLookupText(
     [property: JsonPropertyName("text"), JsonRequired] string Text) : PickerIntent;
 public sealed partial record PickerIntentAddReference(
-    [property: JsonPropertyName("text"), JsonRequired] string Text) : PickerIntent;
+    [property: JsonPropertyName("text"), JsonRequired] string Text,
+    [property: JsonPropertyName("sends")] string? Sends = null) : PickerIntent;
 public sealed partial record PickerIntentLookupBibtex(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : PickerIntent;
 public sealed partial record PickerIntentConfirmLookup(
@@ -5211,6 +5212,7 @@ public sealed partial record PickerScreen(
     [property: JsonPropertyName("format_owner")] string? FormatOwner = null,
     [property: JsonPropertyName("left_out")] string? LeftOut = null,
     [property: JsonPropertyName("lookup_line")] string? LookupLine = null,
+    [property: JsonPropertyName("lookup_sends")] string? LookupSends = null,
     [property: JsonPropertyName("notice")] PickerNotice? Notice = null,
     [property: JsonPropertyName("peek_target")] PickerRow? PeekTarget = null,
     [property: JsonPropertyName("preview")] PickerPreviewResult? Preview = null,

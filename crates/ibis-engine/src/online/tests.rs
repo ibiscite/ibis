@@ -510,6 +510,7 @@ fn return_saves_and_cites_the_reviewed_addition_and_offers_undo() {
     session.open(&engine, opening, scope, Vec::new(), Language::English, None);
     let mut act = |intent| session.act(&engine, intent).unwrap();
     let shown = act(PickerIntent::AddReference {
+        sends: None,
         text: "10.5555/lanterns".into(),
     });
     assert!(shown.screen.empty.is_none());
@@ -608,6 +609,7 @@ fn a_new_paper_is_saved_and_cited_by_one_return_as_the_card_showed_it() {
             page: None,
         };
         let look_up = || PickerIntent::AddReference {
+            sends: None,
             text: "10.5555/lanterns".into(),
         };
         let shown = session.act(&engine, look_up()).unwrap();
@@ -822,7 +824,14 @@ fn a_lookup_goes_only_after_its_own_line_was_on_screen() {
     std::fs::write(&path, "@book{mirrors, title={Invented mirrors of the quay}}\n").unwrap();
     engine.open_file(&path, &Cancellation::default()).unwrap();
     let asked = || !std::mem::take(&mut *server.requests.lock().unwrap()).is_empty();
-    let look_up = |text: &str| PickerIntent::AddReference { text: text.into() };
+    let look_up = |text: &str| PickerIntent::AddReference {
+        sends: None,
+        text: text.into(),
+    };
+    let press = |state: &PickerState| PickerIntent::AddReference {
+        text: state.query.clone(),
+        sends: state.screen.lookup_sends.clone(),
+    };
     let says = |state: &PickerState, text: &str| {
         let notice = state.screen.notice.as_ref();
         notice.is_some_and(|notice| {
@@ -875,13 +884,13 @@ fn a_lookup_goes_only_after_its_own_line_was_on_screen() {
     assert!(state.screen.empty.is_none());
     assert!(matches!(state.screen.enter_action, Some(PickerEnterAction::RunPalette)));
     let state = session.act(&engine, look_up("settings")).unwrap();
-    let line = state.screen.lookup_line.unwrap();
+    let line = state.screen.lookup_line.as_ref().unwrap();
     assert!(
-        crate::catalogue::unmarked(&line) == "Sends only “settings” to OpenAlex.",
+        crate::catalogue::unmarked(line) == "Sends only “settings” to OpenAlex.",
         "{line}"
     );
     assert!(!asked());
-    session.act(&engine, look_up("settings")).unwrap();
+    session.act(&engine, press(&state)).unwrap();
     assert!(asked());
 
     // The text grew before the picker drew it: a press on the older card sends nothing yet.
@@ -893,9 +902,17 @@ fn a_lookup_goes_only_after_its_own_line_was_on_screen() {
             .find(|action| action.id == PickerActionId::LookupOnline)
             .unwrap()
     };
-    let older = lookup(typed("zzqxv herons"));
-    typed("zzqxv herons of a private diary");
-    let state = session.act(&engine, *older.intent.unwrap()).unwrap();
+    let older = typed("zzqxv herons");
+    let text = "zzqxv herons nesting";
+    typed(text);
+    let add = PickerIntent::AddReference {
+        text: text.into(),
+        sends: older.screen.lookup_sends.clone(),
+    };
+    let state = session.act(&engine, add).unwrap();
+    assert!(!asked());
+    assert_eq!(state.screen.lookup_sends.as_deref(), Some(text));
+    let state = session.act(&engine, *lookup(older).intent.unwrap()).unwrap();
     assert!(!asked());
     let now = lookup(state);
     session.act(&engine, *now.intent.unwrap()).unwrap();
@@ -921,8 +938,8 @@ fn a_lookup_goes_only_after_its_own_line_was_on_screen() {
 
     // What went out once is forgotten when the search changes: it shows again first.
     let mut session = over_a_file(&path, |_| {}, &engine);
-    session.act(&engine, look_up("zzqxv herons")).unwrap();
-    session.act(&engine, look_up("zzqxv herons")).unwrap();
+    let state = session.act(&engine, look_up("zzqxv herons")).unwrap();
+    session.act(&engine, press(&state)).unwrap();
     assert!(asked());
     session
         .act(&engine, PickerIntent::Type { query: "quay".into() })
@@ -942,7 +959,7 @@ fn a_lookup_goes_only_after_its_own_line_was_on_screen() {
         .unwrap();
     let state = session.act(&engine, look_up(other)).unwrap();
     assert!(says(&state, "mirrors quay") && !asked());
-    session.act(&engine, look_up(other)).unwrap();
+    session.act(&engine, press(&state)).unwrap();
     assert!(asked());
 }
 
@@ -997,6 +1014,7 @@ fn a_card_that_is_out_of_date_is_shown_again_before_anything_is_saved() {
         .act(
             &engine,
             PickerIntent::AddReference {
+                sends: None,
                 text: "10.5555/lanterns".into(),
             },
         )
@@ -1118,6 +1136,7 @@ fn a_lookup_result_uses_the_regular_citation_ticket_and_can_supply_word_fields()
         .act(
             &engine,
             PickerIntent::AddReference {
+                sends: None,
                 text: "10.5555/lanterns".into(),
             },
         )
@@ -1198,13 +1217,20 @@ fn add_reference_imports_structured_text_without_enabling_online_actions() {
         "TY  - JOUR\r\nTI  - Invented Atlas\r\nAU  - Vale, Ada\r\nER  -",
     ] {
         let state = picker
-            .act(&engine, PickerIntent::AddReference { text: text.into() })
+            .act(
+                &engine,
+                PickerIntent::AddReference {
+                    sends: None,
+                    text: text.into(),
+                },
+            )
             .unwrap();
         assert!(state.screen.addition.unwrap().citation.contains("Invented Atlas"));
         assert!(state.screen.lookup_line.is_none());
         assert!(!engine.online_actions_enabled());
     }
     let words = PickerIntent::AddReference {
+        sends: None,
         text: "Invented Atlas".into(),
     };
     let asked = picker.act(&engine, words).unwrap();
@@ -2037,7 +2063,13 @@ fn the_picker_palette_keeps_the_online_input_and_result_until_search_resumes() {
             Some(ibis_core::contract::picker::PickerEffect::Run { action: command })
         );
         state = picker
-            .act(&engine, PickerIntent::AddReference { text: state.query })
+            .act(
+                &engine,
+                PickerIntent::AddReference {
+                    sends: None,
+                    text: state.query,
+                },
+            )
             .unwrap();
     } else {
         assert!(state.effect.is_none());
@@ -2080,6 +2112,20 @@ fn the_picker_palette_keeps_the_online_input_and_result_until_search_resumes() {
             .iter()
             .any(|action| action.id == PickerActionId::AddLookupZotero)
     );
+    if command == PickerActionId::AddReference {
+        picker.act(&engine, PickerIntent::OpenPalette { target: None }).unwrap();
+        picker
+            .act(&engine, PickerIntent::Type { query: "lookup".into() })
+            .unwrap();
+        let state = picker
+            .act(
+                &engine,
+                serde_json::from_value(json!({"intent":"enter","run_action":true})).unwrap(),
+            )
+            .unwrap();
+        assert!(state.effect.is_none());
+        assert_eq!(state.screen.lookup_sends.as_deref(), Some("lantern"));
+    }
     assert_eq!(server.requests.lock().unwrap().len(), 1);
 }
 

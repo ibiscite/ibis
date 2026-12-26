@@ -154,7 +154,11 @@ public sealed partial class PickerWindow
         if (action is { Enabled: false })
             return;
         earlyKey = null;
-        if (action is not null && CanRun(action.Id))
+        if (action is null || !CanRun(action.Id))
+            return;
+        if (action.Id == PickerActionId.AddReference && !string.IsNullOrWhiteSpace(Search.Text))
+            SubmitAct(new PickerIntentAddReference(Search.Text, null));
+        else
             Run(action.Id, Search);
     }
 
@@ -334,7 +338,7 @@ public sealed partial class PickerWindow
                 if (string.IsNullOrWhiteSpace(Search.Text))
                     OpenAddReference();
                 else
-                    SubmitAct(new PickerIntentAddReference(Search.Text));
+                    SubmitAct(new PickerIntentAddReference(Search.Text, screen?.LookupSends));
                 break;
             case PickerActionId.ResetPosition:
                 PlacePopup(Handle, reset: true);

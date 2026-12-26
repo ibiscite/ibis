@@ -844,7 +844,13 @@ impl PickerSession {
         self.search(engine)
     }
 
-    pub(super) fn lookup_text(&mut self, engine: &Engine, text: String, pressed: bool) -> Result<(), EngineError> {
+    pub(super) fn lookup_text(
+        &mut self,
+        engine: &Engine,
+        text: String,
+        pressed: bool,
+        disclosed: Option<&str>,
+    ) -> Result<(), EngineError> {
         if self.practice || !accepts_query(&text) || !crate::online::accepts_text(&text) {
             return Err(crate::online::input());
         }
@@ -871,7 +877,7 @@ impl PickerSession {
             self.online.waiting = sends;
             return Ok(());
         }
-        self.run_online(engine, PickerActionId::LookupOnline, sends.as_deref())
+        self.run_online(engine, PickerActionId::LookupOnline, disclosed)
     }
 
     /// Whether the card for no matches stands, with what the lookup sends and its button.

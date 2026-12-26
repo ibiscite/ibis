@@ -790,6 +790,34 @@ final class PickerTests: XCTestCase {
         XCTAssertTrue(delivered)
     }
 
+    @MainActor
+    func testRetiringReturnAfterPublicationStopsTheNativePaste() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let paste = Grant()
+        let engine = EngineClient(binary: fixture.binary, configuration: fixture.configuration, nativePaste: { receipt, peer, active in
+            XCTAssertEqual(receipt, 42)
+            XCTAssertEqual(active?(peer), true)
+            paste.hold()
+            XCTAssertEqual(active?(peer), false)
+            return IbisCopied
+        })
+        let store = PickerStore(engine: engine, file: fixture.library, writeCitation: { _ in 42 },
+                                nativePasteDecision: { _, _ in IbisPasted })
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
+        await panel.openOffscreen(on: try XCTUnwrap(NSScreen.main), app: "com.apple.TextEdit", name: "TextEdit")
+        defer { panel.dismiss() }
+        try await eventually { store.libraryReady && store.settled }
+        store.type("lanterns")
+        try await eventually { store.settled && store.canRun(.deliver) }
+        try await paste.press(store) {
+            XCTAssertFalse(panel.pickerIsOpen)
+            store.retireReturn()
+        }
+    }
+
     /// Hold a real grant on the engine queue until the main thread has acted.
     private final class Grant: Sendable {
         let arrived = DispatchSemaphore(value: 0)

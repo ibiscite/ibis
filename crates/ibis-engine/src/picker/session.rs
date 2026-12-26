@@ -1264,8 +1264,8 @@ impl PickerSession {
             Online { .. } => return Err(ErrorCode::BadInput.into()),
             SaveCitationKeys { offer } => self.save_offered_keys(engine, &offer)?,
             LookupPdf { path } => self.lookup_pdf(engine, path.into())?,
-            LookupText { text } => self.lookup_text(engine, text, false)?,
-            AddReference { text } => self.lookup_text(engine, text, true)?,
+            LookupText { text } => self.lookup_text(engine, text, false, None)?,
+            AddReference { text, sends } => self.lookup_text(engine, text, true, sends.as_deref())?,
             LookupBibtex { path } => self.preview_bibtex(engine, path.into())?,
             ConfirmLookup { confirm } => self.confirm_lookup(engine, confirm)?,
             CancelLookupPreview => self.cancel_lookup_preview(engine)?,
@@ -1692,7 +1692,13 @@ impl PickerSession {
             let sample = sample?;
             let found = self.found.as_mut()?;
             found.sample = None;
-            return sample.apply(found).then(|| self.state(engine));
+            if !sample.apply(found) {
+                return None;
+            }
+            if self.moved_to().is_some_and(|id| !self.rows().any(|row| row.id == *id)) {
+                self.clear_selection();
+            }
+            return Some(self.state(engine));
         }
         let before: Vec<_> = self.rows().cloned().collect();
         self.search(engine).ok()?;
@@ -1771,6 +1777,17 @@ impl PickerSession {
         if self.chosen != self.highlight {
             self.highlight = None;
         }
+        // Keep the word groups and their evidence while a page edit repeats the search.
+        if same
+            && found.sample.is_some()
+            && self.moved_to().is_some_and(|id| snapshot.get(id).is_some())
+            && let Some(previous) = self.found.as_mut()
+            && previous.sections.iter().any(|section| section.word.is_some())
+        {
+            found.sections = std::mem::take(&mut previous.sections);
+            found.evidence = std::mem::take(&mut previous.evidence);
+            found.count_label = None;
+        }
         self.searched = Some(found.words.clone());
         self.early = early;
         let near = found.near;
@@ -1824,6 +1841,9 @@ impl PickerSession {
         if self.palette_rows.contains(&item) {
             if self.lookup_row(&item) {
                 self.clear_selection();
+                if let Some(typing) = self.typed.last_mut() {
+                    typing.picked = None;
+                }
             }
             self.unconfirmed = None;
             self.palette_highlight = Some(item);
@@ -3440,6 +3460,7 @@ impl PickerSession {
             .as_ref()
             .is_some_and(|notice| waits && notice.command == Some(PickerActionId::LookupOnline));
         self.online.shown = sends.filter(|_| on_card || in_message || screen.lookup_line.is_some());
+        screen.lookup_sends.clone_from(&self.online.shown);
         // Every system and the Word pane decide what adds from this one rule.
         if palette.is_none() && (self.practice || self.opening.ready()) {
             screen.add_key = crate::keys::default_chords(PickerActionId::Toggle, crate::SYSTEM).pop();

@@ -436,7 +436,8 @@ impl Picker {
                 if text.is_empty() {
                     let _ = self.search.activate_action("app.add-reference", None);
                 } else {
-                    self.enqueue(Input::Edit(PickerIntent::AddReference { text }));
+                    let sends = self.lookup_sends.borrow().clone();
+                    self.enqueue(Input::Edit(PickerIntent::AddReference { text, sends }));
                 }
             }
             Actions => self.toggle_commands(false),

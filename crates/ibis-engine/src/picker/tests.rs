@@ -2827,21 +2827,46 @@ fn a_word_sample_keeps_the_highlight_page_of_the_chosen_paper() {
     engine
         .dispatch(crate::Method::Libraries, &open, &Cancellation::default())
         .unwrap();
-    // The first publication contains the marks. The PDF itself can still be pending.
+    // Finish indexing first so each wake below belongs to a word sample.
     let (send, ready) = std::sync::mpsc::channel();
     let wake = Arc::new(move || {
         let _ = send.send(());
     });
-    if engine.words_unread(Some(wake)) == Some(false) {
+    while engine.words_unread(Some(wake.clone())).is_some() {
         ready.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
     }
     let mut picker = session(&engine, "pandoc");
-    let shown = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns zzqxv"}));
+    let (send, woken) = std::sync::mpsc::channel();
+    picker.wake = Some(Arc::new(move || {
+        let _ = send.send(());
+    }));
+    let sample = |picker: &mut PickerSession| {
+        woken.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+        picker.search_late(&engine).unwrap()
+    };
+    let words = "lanterns zzqxv kqqwc";
+    typed(&mut picker, &engine, words);
+    let shown = sample(&mut picker);
+    assert_eq!(shown.screen.sections[0].word.as_deref(), Some("lanterns"));
     let row = &shown.screen.sections[0].rows[0];
     assert!(row.sentence.is_some());
     let moved = act(&mut picker, &engine, json!({"intent":"highlight","item":row.id}));
     assert_eq!(moved.citation[0].details.locator.as_ref().unwrap().value, "42");
     assert!(press_return(&mut picker, &engine, &moved).deliver.is_some());
+    let query = format!("{words}, p. 23");
+    let page = typed(&mut picker, &engine, &query);
+    for state in [page, sample(&mut picker)] {
+        assert_eq!(state.highlight.as_ref(), Some(&row.id));
+        assert_eq!(state.citation[0].details.locator.as_ref().unwrap().value, "23");
+    }
+    let cleared = typed(&mut picker, &engine, words);
+    assert_eq!(cleared.citation[0].details.locator.as_ref().unwrap().value, "42");
+    // Return can beat both the page redraw and the next sample.
+    typed(&mut picker, &engine, &query);
+    let sent = press_return(&mut picker, &engine, &cleared);
+    assert!(sent.deliver.is_some());
+    assert_eq!(sent.citation[0].row.id, row.id);
+    assert_eq!(sent.citation[0].details.locator.as_ref().unwrap().value, "23");
 }
 
 #[test]
@@ -2992,6 +3017,39 @@ fn a_refresh_cannot_exchange_a_lookup_and_a_citation() {
         assert_eq!(result.deliver.is_some(), refreshed.screen.lookup_line.is_none());
         assert_eq!(picker.awaiting_lookup_consent(), refreshed.screen.lookup_line.is_some());
     }
+}
+
+#[test]
+fn moving_back_to_look_online_forgets_the_paper_on_refresh() {
+    let book = |id: &str, name: &str| json!({"id":id,"type":"book","title":id,"author":[{"family":name}]});
+    let smyth = book("Lanterns", "Smyth");
+    let (dir, engine) = library(vec![smyth.clone()]);
+    let mut picker = session(&engine, "apa");
+    let shown = typed(&mut picker, &engine, "smith ");
+    let moved = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"move","step":-1,"shown":shown.revision}),
+    );
+    assert_eq!(moved.citation[0].row.title, "Lanterns");
+    let back = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"move","step":1,"shown":moved.revision}),
+    );
+    assert!(back.screen.lookup_line.is_some());
+    let path = dir.path().join("invented.csljson");
+    std::fs::write(&path, json!([smyth, book("Bridges", "Smith")]).to_string()).unwrap();
+    engine.open_file_id(&path, &Cancellation::default()).unwrap();
+    let refreshed = picker.refresh(&engine);
+    assert!(
+        refreshed
+            .screen
+            .references()
+            .any(|row| row.id == moved.citation[0].row.id)
+    );
+    assert_eq!(selected(&refreshed), "Bridges");
+    assert!(press_return(&mut picker, &engine, &back).deliver.is_none());
 }
 
 #[test]
