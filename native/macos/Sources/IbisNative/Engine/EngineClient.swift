@@ -683,6 +683,7 @@ final class EngineClient: @unchecked Sendable {
         if insertWord == nil { destination.readAhead(binary, configuration) }
     }
 
+    /// A nil receipt means the picker changed before writing, zero a failed write.
     /// A nonzero write receipt is reported to the daemon even when paste is
     /// refused. The shell holds the daemon's grant through copy and paste.
     ///
@@ -694,7 +695,7 @@ final class EngineClient: @unchecked Sendable {
         _ request: PickerDeliverRequest,
         started: ContinuousClock.Instant? = Diagnostics.timingStart(),
         wordDestination: @escaping @MainActor @Sendable () -> AccessibilityWindow.WordDestination.Answer = { .elsewhere },
-        write: @escaping @MainActor @Sendable (PickerDeliverResult) -> UInt32
+        write: @escaping @MainActor @Sendable (PickerDeliverResult) -> UInt32?
     ) async throws -> DeliveryReceipt? {
         try await onQueue {
             guard let socket = self.socket, !self.restoredSession else { throw LinkError.changed }
@@ -708,7 +709,9 @@ final class EngineClient: @unchecked Sendable {
                     let grant = try self.exchange(PickerDeliverMethod.self, request, on: socket)
                     isWord = grant.word != nil
                     Diagnostics.timing("return-to-grant", since: started, word: isWord)
-                    let receipt = DispatchQueue.main.sync { socket.peerIsOpen && ContinuousClock.now < socket.deadline ? write(grant) : 0 }
+                    let answer = DispatchQueue.main.sync { socket.peerIsOpen && ContinuousClock.now < socket.deadline ? write(grant) : 0 }
+                    let stopped = answer == nil && grant.destinationSend == nil
+                    let receipt = answer ?? 0
                     let pasting = grant.plan.action == .paste
                     let held = receipt == WordPane.held
                     var word: WordInsertion?
@@ -716,7 +719,7 @@ final class EngineClient: @unchecked Sendable {
                         : (pasting ? Self.paste(receipt, on: socket, native: self.nativePaste) : IbisCopied)
                     if !held { effectAt = Diagnostics.timingStart() }
                     do {
-                        let ack: DeliveryAck = held ? .held : receipt == 0 ? .declined : .written
+                        let ack: DeliveryAck = stopped ? .stopped : held ? .held : receipt == 0 ? .declined : .written
                         if held { heldUntil = .now + .milliseconds(PickerDeliveryReceiptMethod.deadlineMs) }
                         try socket.send(self.encoder.encode(ack))
                     } catch {
@@ -757,10 +760,12 @@ final class EngineClient: @unchecked Sendable {
                         case .refused, .damaged, .unconfirmed, .trackingOff: break
                         }
                     }
-                    self.deliveries.record(app: app, result: result)
+                    if !stopped { self.deliveries.record(app: app, result: result) }
                     let effect: DeliveryEffect
                     if let sent = grant.destinationSend {
                         effect = .destinationSent(copied: receipt != 0, send: sent)
+                    } else if stopped {
+                        effect = .stopped
                     } else {
                         switch result {
                         case nil where word == .unconfirmed || word == .trackingOff: effect = .unknown(uncertainty: .wordField)
