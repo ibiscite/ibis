@@ -15,8 +15,33 @@ pub(crate) mod ris;
 /// A skipped row or record, with a fixed format field when one can be named.
 type RecordProblem = (WarningCause, Option<&'static str>);
 
-/// One person as written: `Family, Given` (or `Family, Given, Suffix`) only when
-/// that is clear, otherwise the whole name as a literal. An explicit separator
+/// `A. B. Vale` or `J.-P. van der Vale`, as IEEE writes its authors: initials,
+/// then one family name. `U. S. Example Survey` has two words and stays whole.
+fn initials_first(text: &str) -> Option<(&str, &str)> {
+    let initial = |word: &str| {
+        word.ends_with('.')
+            && word.split_terminator('.').all(|part| {
+                let mut letters = part.trim_start_matches('-').chars();
+                letters.next().is_some_and(char::is_uppercase) && letters.next().is_none()
+            })
+    };
+    let mut at = 0;
+    for word in text.split_inclusive(' ') {
+        if !initial(word.trim_end()) {
+            break;
+        }
+        at += word.len();
+    }
+    let (initials, family) = (text[..at].trim_end(), text[at..].trim_start());
+    let words: Vec<_> = family.split_whitespace().collect();
+    let (last, before) = words.split_last()?;
+    let small = |word: &&str| word.starts_with(char::is_lowercase);
+    (!initials.is_empty() && last.starts_with(char::is_uppercase) && before.iter().all(small) && !text.contains(','))
+        .then_some((initials, family))
+}
+
+/// One person as written: `Family, Given` (or `Family, Given, Suffix`) or initials before
+/// one family name, only when that is clear, otherwise the whole name as a literal. An explicit separator
 /// from a structured name export also gives the parts of a CJK name.
 pub(crate) fn person(text: &str, explicit_separator: bool) -> Option<Value> {
     let text = text.trim();
@@ -26,12 +51,17 @@ pub(crate) fn person(text: &str, explicit_separator: bool) -> Option<Value> {
     let unsplit_cjk = !explicit_separator && text.chars().any(|c| {
         matches!(c as u32, 0x1100..=0x11FF | 0x2E80..=0x9FFF | 0xAC00..=0xD7AF | 0xF900..=0xFAFF | 0x20000..=0x3FFFF)
     });
-    let parts: Vec<_> = text.split(',').map(str::trim).collect();
+    let mut parts: Vec<_> = text.split(',').map(str::trim).collect();
+    if let Some((initials, family)) = initials_first(text) {
+        parts = vec![family, initials];
+    }
     let given = match parts[..] {
         [family, given] if !unsplit_cjk && !family.is_empty() && !given.is_empty() => given.to_owned(),
         [family, given, suffix] if !unsplit_cjk && !family.is_empty() && !given.is_empty() && !suffix.is_empty() => {
             format!("{given}, {suffix}")
         }
+        // RIS ends an organisation's name with a comma.
+        [name, ""] => return Some(json!({"literal": name})),
         _ => return Some(json!({"literal": text})),
     };
     // Particles split as Zotero splits them: `van Example, Ada` is Ada van Example.

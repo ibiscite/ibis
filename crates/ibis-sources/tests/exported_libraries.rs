@@ -407,6 +407,70 @@ fn empty_and_missing_files() {
     }
 }
 
+/// Such as IEEE Xplore's papers, a date in words and a group's name.
+#[test]
+fn what_portals_write_their_own_way_is_read_from_ris() {
+    let dir = tempfile::tempdir().unwrap();
+    let read = |record: &str| {
+        let path = copy(dir.path(), "one.ris", &format!("{record}ER  - \n"));
+        ibis_sources::load_file(&path).unwrap()
+    };
+    let one = |record: &str| citation_fields(&read(record)).remove(0);
+    let paper = "TY  - CONF\nTI  - Invented tides\nT2  - Proceedings of Invented Shores\nAU  - Doe, Jane\n";
+    let found = one(&format!("{paper}SP  - 1\nEP  - 6\n"));
+    assert_eq!(found["type"], "paper-conference");
+    assert_eq!(found["container-title"], "Proceedings of Invented Shores");
+    // It can be a whole volume.
+    assert_eq!(read(paper).warnings, [skipped(1, WarningCause::UnknownType, None)]);
+    for (dates, year) in [
+        ("PY  - 2018 Mar\n", json!({"date-parts": [[2018]]})),
+        ("DA  - 14 March 2018\n", json!({"date-parts": [[2018]]})),
+        ("PY  - 2018-2019\n", Value::Null),
+    ] {
+        assert_eq!(
+            one(&format!("TY  - JOUR\nTI  - Invented\n{dates}"))["issued"],
+            year,
+            "{dates}"
+        );
+    }
+    for (name, person) in [
+        ("A. B. Vale", json!({"family": "Vale", "given": "A. B."})),
+        (
+            "J.-P. van der Vale",
+            json!({"family": "Vale", "given": "J.-P.", "non-dropping-particle": "van der"}),
+        ),
+        ("U. S. Invented Survey", json!({"literal": "U. S. Invented Survey"})),
+        ("Vale J.A.", json!({"literal": "Vale J.A."})),
+    ] {
+        let found = one(&format!("TY  - JOUR\nTI  - Invented\nAU  - {name}\n"));
+        assert_eq!(found["author"], json!([person]), "{name}");
+    }
+    let group = one("TY  - JOUR\nTI  - Invented\nAU  - Invented Tide Consortium,\n");
+    assert_eq!(group["author"], json!([{"literal": "Invented Tide Consortium"}]));
+}
+
+/// Some publishers name the journal only in JO.
+#[test]
+fn a_ris_article_never_loses_its_journal() {
+    let dir = tempfile::tempdir().unwrap();
+    let read = |journal: &str| {
+        let text = format!("TY  - JOUR\nTI  - Invented tides\n{journal}ER  - \n");
+        let loaded = ibis_sources::load_file(&copy(dir.path(), "one.ris", &text)).unwrap();
+        let fields = citation_fields(&loaded).remove(0);
+        (
+            fields["container-title"].clone(),
+            fields["container-title-short"].clone(),
+        )
+    };
+    assert_eq!(read("JO  - Invented Shore\n"), (json!("Invented Shore"), Value::Null));
+    assert_eq!(
+        read("JO  - Inv. Shore\nJF  - Invented Shore\n"),
+        (json!("Invented Shore"), json!("Inv. Shore"))
+    );
+    let twice = read("T2  - Invented Shore\nJF  - Invented Shore (Online)\n");
+    assert_eq!(twice, (json!("Invented Shore (Online)"), Value::Null));
+}
+
 #[test]
 fn ris_fields_keep_what_was_written_and_refuse_what_disagrees() {
     let directory = tempfile::tempdir().unwrap();
