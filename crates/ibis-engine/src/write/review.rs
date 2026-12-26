@@ -17,6 +17,36 @@ impl Proposals {
         self.decide(id, Status::Rejected)
     }
 
+    pub(super) fn recover_undo(&self, proposal: &mut Proposal) -> Result<(), WriteError> {
+        use super::store::Recovered;
+        let (Destination::Bibtex { file, .. }, Some(undo)) = (&proposal.target, &proposal.undoing) else {
+            return Ok(());
+        };
+        let Ok(text) = bib::read(&file.path) else { return Ok(()) };
+        let result = match undo.completed(file, &text) {
+            Ok(false) => Recovered::UndoReady,
+            Ok(true) => {
+                proposal.status = Status::Undone;
+                Recovered::UndoDone
+            }
+            Err(error) if error.kind() == WriteProblem::Changed => {
+                // Even an identical entry may have been pasted back since Undo.
+                let gone = proposal
+                    .receipt
+                    .as_ref()
+                    .and_then(Receipt::bibtex_key)
+                    .is_some_and(|key| BibFile::for_adding(&text).is_ok_and(|bib| !bib.key_taken(key)));
+                proposal.status = if gone { Status::Undone } else { Status::Kept };
+                proposal.receipt = None;
+                Recovered::UndoChanged
+            }
+            Err(_) => return Ok(()),
+        };
+        self.report(result, &file.resolved)?;
+        proposal.undoing = None;
+        self.save(proposal)
+    }
+
     /// A process may stop between publishing to the library and settling the
     /// journal. Resolve only entries in that interval, under the write lock.
     pub(super) fn recover(
@@ -29,6 +59,10 @@ impl Proposals {
             if proposal.status == Status::Pending && proposal.source.is_none() {
                 proposal.status = Status::Rejected;
                 self.save(proposal)?;
+                continue;
+            }
+            if proposal.undo_broke_off() {
+                self.recover_undo(proposal)?;
                 continue;
             }
             if proposal.status != Status::Writing && !proposal.broke_off() {
@@ -198,6 +232,7 @@ fn review_page(
     let entries = if entries.iter().any(|proposal| {
         proposal.status == Status::Writing
             || proposal.broke_off()
+            || proposal.undo_broke_off()
             || proposal.status == Status::Pending && proposal.source.is_none()
     }) {
         let _lock = store.lock()?;
@@ -449,13 +484,37 @@ impl Engine {
         id: &str,
         cancel: &Cancellation,
     ) -> Result<Proposal, WriteError> {
-        let proposal = store.get(id)?;
-        if !matches!(proposal.status, Status::Applied | Status::Kept) {
+        let mut proposal = store.get(id)?;
+        if !matches!(proposal.status, Status::Applied | Status::Kept) || proposal.receipt.is_none() {
             return Err(WriteProblem::Decided.into());
         }
         match (&proposal.target, proposal.receipt.as_ref()) {
             (Destination::Bibtex { file, .. }, Some(receipt @ Receipt::Bibtex { .. })) => {
-                bib::remove_appended(store, file, receipt, cancel)?;
+                let begin = |whole| {
+                    let mut begun = proposal.clone();
+                    begun.undoing = Some(whole);
+                    store.save(&begun)
+                };
+                let removed = bib::remove_appended(store, file, receipt, proposal.undoing.as_ref(), begin, cancel);
+                if let Err(error) = removed {
+                    // A try that failed on a file it left alone holds up no later one.
+                    if let Ok(begun) = store.get(id)
+                        && let Ok(text) = bib::read(&file.path)
+                        && let Some(undo) = begun.undoing
+                        && undo.completed(file, &text) == Ok(false)
+                    {
+                        proposal.undoing = None;
+                        let _ = store.save(&proposal);
+                    }
+                    return Err(error);
+                }
+                // It is out, also where that can't be noted now: `recover` finds it gone.
+                if let Ok(undone) = store.decide(id, Status::Undone) {
+                    return Ok(undone);
+                }
+                proposal.status = Status::Undone;
+                proposal.undoing = None;
+                return Ok(proposal);
             }
             (
                 Destination::Zotero { zotero, route, .. },

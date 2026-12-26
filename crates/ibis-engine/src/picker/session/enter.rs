@@ -349,9 +349,26 @@ impl PickerSession {
             return Ok(state);
         }
         if press.variant == DeliveryVariant::ReferenceList {
+            if self.chooses_first(engine, None)? {
+                let state = self.state(engine);
+                self.retire_presses(&state);
+                return Ok(state);
+            }
             self.prepare_reference_list(engine)?;
             let mut state = self.state(engine);
             state.deliver = self.delivery(&state, press);
+            return Ok(state);
+        }
+        // On one of several works found, a press chooses it. Citing it is the next one.
+        let meant = clicked.as_ref().or(press
+            .seen
+            .as_ref()
+            .filter(|seen| self.highlight.as_ref() == Some(*seen)));
+        if let Some(item) = meant.cloned()
+            && self.chooses_first(engine, Some(&item))?
+        {
+            let state = self.state(engine);
+            self.retire_presses(&state);
             return Ok(state);
         }
         let mut state = self.state(engine);
@@ -746,6 +763,42 @@ mod tests {
         );
         assert_eq!(page(&edited), Some("51"));
         assert!(act(&mut picker, &engine, press(&shown, false, false)).deliver.is_some());
+    }
+
+    #[test]
+    fn repeating_a_paper_with_an_ambiguous_locator_needs_a_choice() {
+        let (_dir, engine) = library(vec![
+            json!({"id":"vale", "title":"Imaginary lanterns", "type":"book"}),
+            json!({"id":"fen", "title":"Imaginary bridges", "type":"book"}),
+        ]);
+        let mut picker = session(&engine, "apa");
+        act(&mut picker, &engine, json!({"intent":"type","query":"imaginary"}));
+        let first = picker.rows().next().unwrap().title.clone();
+        let query = format!("{first}; imaginary, p. 63");
+        let shown = act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        assert_eq!(shown.citation.len(), 1);
+        assert_eq!(page(&shown), Some("63"));
+        assert!(!shown.citation_decided);
+        let blind = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
+        assert!(blind.deliver.is_none());
+        let sent = act(&mut picker, &engine, press(&blind, false, false));
+        assert!(sent.deliver.is_some());
+        assert_eq!(page(&sent), Some("63"));
+    }
+
+    #[test]
+    fn typing_and_adding_the_proposed_page_makes_it_the_persons_own() {
+        let (_dir, engine) = two_books();
+        let mut picker = session(&engine, "apa");
+        let typed = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+        propose(&mut picker, &typed.highlight.unwrap(), Some("42"));
+        let shown = picker.state(&engine);
+        act(&mut picker, &engine, json!({"intent":"add","shown":shown.revision}));
+        act(&mut picker, &engine, json!({"intent":"type","query":"lanterns, p. 42"}));
+        let added = act(&mut picker, &engine, json!({"intent":"add"}));
+        assert_eq!(page(&added), Some("42"));
+        let again = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns, p. 63"}));
+        assert_eq!(page(&again), Some("42"));
     }
 
     #[test]

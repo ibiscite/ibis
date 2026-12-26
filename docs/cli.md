@@ -155,7 +155,8 @@ ibis cite coastal-video --locator 12:34 --style apa --file media.csl.json
 
 The picker, CLI and MCP use the same query. Combine words and quoted phrases
 with `a:` (author), `t:` (title), `j:` (journal or container), `k:` (key), or
-`#tag`. Use `y:2021`, `y:2019..2021` (inclusive), or `y:>2018` for years.
+`#tag`. Use `y:2021`, `y:2019..2021` (inclusive), or `y:>2018` for years,
+or say them: `since 2015`, `last 5 years`.
 `type:book|article` accepts either type. `in:"Field Work"` matches the name
 or key of a collection. `lib:` searches library names or IDs. `has:pdf`,
 `has:doi`, and `has:notes` check for those holdings. Put `-` before a filter
@@ -475,15 +476,18 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--field FIELD` | A field to change, such as journal; repeat for more |
 | `--yes` | Write the change without asking |
 
-**`ibis bib merge`**: Add new works and show where the two files differ
+**`ibis bib merge`**: Choose which references and fields to take from another .bib file
 
 | Option | Does |
 | --- | --- |
-| `BIB_FILE` | The .bib file to add to |
-| `OTHER_BIB` | The .bib file to add |
-| `--take KEY:FIELD` | Take this field from the other file for a key in yours. Repeat for more fields |
-| `--document TEXT` | Show where citations in the other writer’s text need a different key. Repeat for more texts |
-| `--yes` | Write the change without asking |
+| `BIB_FILE` | Your .bib file |
+| `OTHER_BIB` | Their .bib file |
+| `--take LINE` | Take KEY or KEY:FIELD from their file. Repeat for more lines |
+| `--leave LINE` | Leave out KEY or KEY:FIELD. Repeat for more lines |
+| `--revision TOKEN` | Stop if any file changed since this preview |
+| `--document TEXT` | Check their text for citations to change. Repeat for more texts |
+| `--change-text` | Also change the citations shown in their text when you say yes |
+| `--yes` | Write the selected changes without asking |
 
 **`ibis bib add`**: Add library references under the keys a manuscript already cites
 
@@ -512,7 +516,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 
 | Option | Does |
 | --- | --- |
-| `BIB_FILE` | The .bib file the write changed |
+| `FILE` | The bibliography or text file the write changed |
 | `TOKEN` | The token the write printed |
 
 **`ibis authorities`**: A brief's table of authorities: its cases, statutes, rules and other authorities, with the lines that cite them
@@ -1232,6 +1236,14 @@ web pages, news, blogs, forums, video and podcasts. Supported oEmbed providers
 are YouTube, Vimeo, Spotify and Apple Podcasts. Paste a redirected page's final
 URL to look it up.
 
+Search text can fit several works, so it answers with up to five, the best fit
+first, each with the identifier that names it; with `--json` they are in
+`choices`, and there is no `record`: none is the answer until you choose. Each word may stand in the
+title or be an author's name, a misspelt word is forgiven, and a year may be one
+off. OpenAlex gets the words that name a work, at most six, and a year only
+beside one or two words. Ibis puts its answers in order on this computer.
+`add` never saves a work found this way: add the one you mean by its identifier.
+
 Ibis parses printed case citations with a reporter and year, U.S. federal code
 sections and public laws, and federal bills with a Congress and year on this
 device. For example, `Invented Water Act, 12 U.S.C. § 345 (2019)` or
@@ -1484,7 +1496,8 @@ ibis bib fix refs.bib --key-style author-year-word --document thesis.tex
 ibis bib fix refs.bib --journals --protect-capitals --sort
 ibis bib replace refs.bib --find 'https?://dx\.doi\.org/' --replace 'https://doi.org/' --field url
 ibis bib merge refs.bib other.bib --document draft.md --document paper.tex
-ibis bib merge refs.bib other.bib --take vale2024:pages --take vale2024:note --yes
+ibis bib merge refs.bib other.bib --take vale2024:pages --leave vale2024:note --yes
+ibis bib merge refs.bib other.bib --document draft.md --document paper.tex --change-text --revision TOKEN --yes
 ibis bib add refs.bib lin2021lantern=lin-lanterns
 ibis bib export --from library.bib --document main.tex --to references.bib
 ibis bib undo refs.bib TOKEN
@@ -1517,12 +1530,40 @@ such as `{DNA}`, and `--sort`
 orders entries by key, keeping cross-referenced parents last. `replace` applies
 a regular expression to the chosen fields only.
 
-`merge` adds new works. For a work in both files, it shows each field the
-other writer added or changed. Even with `--yes`, your fields stay as they
-are unless you choose one with `--take KEY:FIELD`. Use your key and repeat
-the option for each field you want. A bad choice or two offers that disagree
-for a chosen field stops the whole write. The JSON `differences` list shows
-both values and which fields you chose.
+`merge` compares your list with the one you got back. Each line starts with
+a key for a new reference or your key and a field name for an existing one.
+
+```text
+[x] okafor       Okafor 2019 / New: Salt roads of the north
+[x] fen:volume   Fen 2023 / Volume 12 added
+[ ] fen:pages    Fen 2023 / Pages 401-420, theirs 401-422
+Wren 2016 is only in yours. It stays.
+```
+
+New references and values for empty fields start ticked. When both copies
+have a value, yours stays unless you choose theirs. For example,
+`--take fen:pages --leave okafor` takes the longer page range and the volume
+and leaves out the new reference. Repeat either option for more lines.
+`[-]` marks a value Ibis can’t safely take, such as two different offers for
+one field. If your entry gives a field twice, Ibis shows both values and
+leaves them alone. A bad choice stops the whole write. Ibis never drops a reference
+or a field just because it’s missing from their copy. It counts references
+that differ only in how the same content is written.
+
+When choosing from a previous run, pass the `--revision TOKEN` it showed
+with the same files in the same order. If any file changed, Ibis refuses
+the write and shows a fresh preview when it can. Without this option the
+command starts a new review of the files as they are now.
+
+In `--json`, `data.review` holds `revision`, `lines`, `only_yours`,
+`formatting_only`, notes and the optional text change. Each line carries
+a numeric `id`, a readable `choice`, its `label`, `kind`, values, `available`,
+`default_taken` and `taken`. Repeated values appear in `occurrences` and
+changes to inherited values appear in `effects`. In engine requests, send the numbers in
+`take` and `leave` with the preview’s `revision`. This distinguishes a
+reference named `x:note` from the note on `x`. To write, send the same choices
+and the resulting `changes.confirm` as `apply`. A stale review returns
+`refreshed` with the new defaults.
 
 Taking a `date` replaces the separate year, month and day fields. Taking one
 of those parts splits your date and keeps the parts you did not choose. If
@@ -1532,11 +1573,17 @@ writes out abbreviations from the other file. A month such as `mar` stays a
 word unless your file redefines it at that entry, in which case Ibis writes
 the month number.
 
+If an addition changes a value that one of your references inherits,
+Ibis shows both values and leaves the line unticked. This includes adding
+a field to a parent. If a chapter needs
+a parent you left out, Ibis names the missing choice in `also_take`.
+It looks up the exact spelling first and ignores case only for a unique match.
+
 When one key names two works, your work keeps the key. The other work gets
 a free key. Ibis also keeps a key free if an entry already points to a
 missing parent under that key. Aliases in `ids` count as keys in both files.
 Ibis leaves a conflicting alias off an added entry and names the key to use
-instead. It refuses to take `ids` if that would give a key two owners. A
+instead. It refuses to take `ids` if that would give a key two owners or drop one of yours. A
 repeated key in your file stops the merge only when a link, a duplicate or
 a chosen field needs that key. The refusal names the key (`key` in JSON).
 
@@ -1545,9 +1592,27 @@ When an incomplete entry could describe two different works, such as two
 volumes of the same title, Ibis keeps all three entries and lists their keys
 in `separate`. This also applies to works added in the same merge.
 
-Give `--document TEXT` for each of their texts to see where to change citation
-keys, including aliases. Ibis lists files and lines in `cited_in` on renamed
-entries and duplicates and leaves the texts alone.
+For a shared key, Ibis shows both works and their file and line. Their
+text still uses the old key. Give `--document TEXT` for each of their
+texts to see where it occurs. The preview lists the citation count and
+locations in `renamed` and shows each changed line once in
+`review.text.lines`. Keys in their text match exactly, including case.
+If Ibis can read a citation but can’t safely edit it, it names the place
+and refuses the whole text change.
+
+Even with `--yes`, the texts stay untouched unless you also choose
+`--change-text`. It updates the citations shown in their Markdown, LaTeX
+or Typst files after you confirm. Ibis checks the files before writing,
+then saves the bibliography first so the new keys exist before any text
+uses them. Each changed file gets a backup and its own `ibis bib undo FILE
+TOKEN` command. Copy them in the order shown, texts first and bibliography
+last. JSON lists each `file` and `token` in `data.undos`.
+
+If a write fails, Ibis lists the files it saved and those it left alone
+(`data.not_written`). After a failure or a stop, run the merge again with
+the same files and a fresh preview. It offers the remaining changes.
+
+Undoing just the .bib can leave a missing key in their text. Use `ibis check` to find it.
 
 `export --from FILE --document D` writes only the entries a document cites, with their
 strings and cross-referenced parents, sorted by key, so the same document

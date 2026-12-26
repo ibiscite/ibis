@@ -231,6 +231,14 @@ pub struct ProjectRequest {
     pub undo: Option<ibis_core::contract::Fingerprint>,
 }
 
+/// Shells return the line id. The command accepts its readable name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum MergeChoice {
+    Id(usize),
+    Name(String),
+}
+
 /// Check a `.bib` file, or change it. A change is only shown until `apply`
 /// sends back its `confirm`; once made, `undo` restores the earlier bytes
 /// while the file is as the change left it.
@@ -287,13 +295,22 @@ pub enum BibRequest {
         #[serde(default)]
         apply: Option<Fingerprint>,
     },
-    /// Add new works and take only the chosen differences for shared works.
+    /// Review new works and fields, keeping existing values unless chosen.
     Merge {
         path: PathBuf,
         other: PathBuf,
-        /// Our key and the field to take, joined by a colon.
+        /// A new key or our key and the field to take, joined by a colon.
         #[serde(default)]
-        take: Vec<String>,
+        take: Vec<MergeChoice>,
+        /// Leave these lines out even when selected by default.
+        #[serde(default)]
+        leave: Vec<MergeChoice>,
+        /// The inputs the person saw before changing the selection.
+        #[serde(default)]
+        revision: Option<Fingerprint>,
+        /// Also write the citation changes in the supplied texts on apply.
+        #[serde(default)]
+        change_text: bool,
         /// The other writer's texts to check for keys that clash.
         #[serde(default)]
         documents: Vec<PathBuf>,

@@ -135,14 +135,14 @@ pub(super) enum Citation {
 }
 
 #[derive(Serialize, Deserialize)]
-struct MethodReply {
-    result: DispatchResult<Reply>,
+struct MethodReply<T = Value> {
+    result: DispatchResult<T>,
     citation_text: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     left_out_labels: Vec<String>,
 }
 
-impl MethodReply {
+impl MethodReply<Reply> {
     fn new(mut result: DispatchResult<Reply>) -> Self {
         // One-shot CLI output has never described the ability to watch a file.
         // The stdio and socket servers still publish that status to clients.
@@ -166,17 +166,21 @@ impl MethodReply {
             left_out_labels,
         }
     }
+}
 
-    fn into_result(mut self) -> DispatchResult<Reply> {
+impl MethodReply {
+    fn into_result(mut self, method: Method) -> Result<DispatchResult<Reply>, EngineError> {
+        let data = method.decode_reply(self.result.data.take())?;
+        let mut result = self.result.map_data(|_| data);
         if self.citation_text
-            && let Reply::Citation(citation) = &self.result.data
+            && let Reply::Citation(citation) = &result.data
         {
-            self.result.text = Some(citation.value.text.clone());
+            result.text = Some(citation.value.text.clone());
         }
-        if let Reply::ExportBib(export) = &mut self.result.data {
+        if let Reply::ExportBib(export) = &mut result.data {
             export.value.left_out_labels = self.left_out_labels;
         }
-        self.result
+        Ok(result)
     }
 }
 
@@ -547,15 +551,7 @@ fn request<T: DeserializeOwned>(
     intent: &Intent,
 ) -> std::io::Result<Result<T, EngineError>> {
     let budget = match intent {
-        Intent::Method {
-            method: Method::Call,
-            params,
-        } => params["method"]
-            .as_str()
-            .and_then(|name| Method::parse(name).ok())
-            .unwrap_or(Method::Call)
-            .deadline(),
-        Intent::Method { method, .. } => method.deadline(),
+        Intent::Method { method, params } => method.requested(params).deadline(),
         Intent::OpenFile { .. } | Intent::OpenSource { .. } | Intent::Select { .. } => Method::Libraries.deadline(),
         Intent::CiteKeys { .. } | Intent::CiteWriting { .. } | Intent::KeyAdvice { .. } => Method::Cite.deadline(),
         Intent::KeepFolder { .. } | Intent::Edit { .. } | Intent::Restore { .. } => ibis_engine::Deadline::Change,
@@ -602,18 +598,17 @@ impl<'a> Backend<'a> {
             Self::Remote(remote) => {
                 let mut params = params.clone();
                 absolute_params(method, &mut params)?;
-                if method == Method::Libraries
-                    && (params["action"] == "open-zotero" || params["action"] == "open-zotero-web")
-                {
-                    return locked(remote)
-                        .setup(Intent::Method { method, params }, true)
-                        .map(MethodReply::into_result);
-                }
-                // Only reads, and an export that writes the same bytes again, may be asked twice.
-                let repeat = method.repeatable();
-                locked(remote)
-                    .call(&Intent::Method { method, params }, repeat)
-                    .map(MethodReply::into_result)
+                let requested = method.requested(&params);
+                let setup = method == Method::Libraries
+                    && (params["action"] == "open-zotero" || params["action"] == "open-zotero-web");
+                let intent = Intent::Method { method, params };
+                let reply: MethodReply = if setup {
+                    locked(remote).setup(intent, true)?
+                } else {
+                    // Only reads, and an export that writes the same bytes again, may be asked twice.
+                    locked(remote).call(&intent, method.repeatable())?
+                };
+                reply.into_result(requested)
             }
         }
     }
@@ -789,8 +784,8 @@ pub(super) fn selection_paths(files: &[PathBuf]) -> Vec<PathBuf> {
 fn absolute_params(method: Method, params: &mut Value) -> Result<(), EngineError> {
     let fields: &[&str] = match method {
         Method::Call => {
-            if let Some(method) = params["method"].as_str().and_then(|name| Method::parse(name).ok())
-                && method != Method::Call
+            let method = method.requested(params);
+            if method != Method::Call
                 && let Some(params) = params.get_mut("params")
             {
                 absolute_params(method, params)?;
@@ -857,6 +852,9 @@ fn absolute_fields(params: &mut Value, fields: &[&str]) -> Result<(), EngineErro
 }
 
 #[cfg(test)]
+mod replies;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -888,7 +886,7 @@ mod tests {
         )
         .unwrap();
         let reply: MethodReply = serde_json::from_value(reply).unwrap();
-        let Reply::ExportBib(export) = reply.into_result().data else {
+        let Reply::ExportBib(export) = reply.into_result(Method::ExportBib).unwrap().data else {
             panic!("expected export")
         };
         assert!(!export.value.left_out.is_empty());
@@ -918,7 +916,7 @@ mod tests {
             params: serde_json::json!({"query": "lantern"}),
         };
         let reply: MethodReply = remote.call(&search, true).unwrap();
-        let Reply::Search(found) = reply.result.data else {
+        let Reply::Search(found) = reply.into_result(Method::Search).unwrap().data else {
             panic!("not a search");
         };
         assert_eq!(found.hits.len(), 1);

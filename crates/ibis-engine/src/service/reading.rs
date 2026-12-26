@@ -617,25 +617,38 @@ impl Engine {
             Owner::Zotero(reading, port, source) => reading
                 .attachments(&mut ibis_sources::zotero_source::LocalZotero::on_port(*port), source)
                 .map_err(sources::zotero_error)?,
-            Owner::File(_) | Owner::Snapshot => state
-                .index
-                .snapshot()
-                .objects()
-                .iter()
-                .filter_map(|item| match &item.object {
-                    LibraryObject::Attachment(attachment) if attachment.parent.as_ref() == Some(id) => {
-                        Some(SourceAttachment::new(
-                            attachment.id.key.clone(),
-                            item.fingerprints.full.clone(),
-                            attachment.title.clone(),
-                            attachment.media_type.clone(),
-                            attachment.availability == Availability::Online,
-                        ))
-                    }
-                    _ => None,
-                })
+            Owner::File(_) | Owner::Snapshot => Self::listed_files(state, Some(id))
                 .take(ibis_sources::reading::MAX_ATTACHMENTS)
+                .map(|(file, revision)| {
+                    SourceAttachment::new(
+                        file.id.key.clone(),
+                        revision.clone(),
+                        file.title.clone(),
+                        file.media_type.clone(),
+                        file.availability == Availability::Online,
+                    )
+                })
                 .collect(),
+        })
+    }
+
+    /// Apply the reader's per-reference limit in snapshot order, also for a whole-library search.
+    pub(super) fn listed_files<'a>(
+        state: &'a State,
+        only: Option<&'a ItemRef>,
+    ) -> impl Iterator<Item = (&'a Attachment, &'a Fingerprint)> {
+        let mut counts = BTreeMap::<&ItemRef, usize>::new();
+        state.index.snapshot().objects().iter().filter_map(move |item| {
+            let LibraryObject::Attachment(file) = &item.object else {
+                return None;
+            };
+            let parent = file.parent.as_ref()?;
+            if only.is_some_and(|id| id != parent) {
+                return None;
+            }
+            let count = counts.entry(parent).or_default();
+            *count += 1;
+            (*count <= ibis_sources::reading::MAX_ATTACHMENTS).then_some((file, &item.fingerprints.full))
         })
     }
 

@@ -146,6 +146,7 @@ pub(crate) fn bib(
     let exit_code = match &data {
         BibResult::Checked { findings } if !findings.is_empty() => ExitCode::Findings,
         BibResult::Preview(change) | BibResult::Applied(change) if !change.missing.is_empty() => ExitCode::Findings,
+        BibResult::Applied(change) if !change.not_written.is_empty() => ExitCode::Findings,
         BibResult::Refused { .. } => ExitCode::Findings,
         _ => ExitCode::Ok,
     };

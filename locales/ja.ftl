@@ -1474,6 +1474,8 @@ settings-monochrome-menu-bar-line = Ibisのアイコンを、システムのア�
 settings-monochrome-menu-bar-words = メニューバー トレイ アイコン 色 モノクロ 白黒 テンプレート
 # Lines of `ibis retraction-check`, after adding a reference and on flagged search results. $updates lists the updates.
 online-doi-no-updates = { $doi } — Crossrefに撤回や訂正の記録はありません。
+online-lookup-choices = 入力した語に合う文献です。目的の文献を識別子で検索してください:
+    { $works }
 online-doi-not-found = { $doi } — CrossrefにはこのDOIの記録がありません。
 online-doi-unavailable = { $doi } — IbisではDOIをCrossrefで確認できませんでした。
 online-doi-invalid = { $doi } — 有効なDOIではありません。
@@ -1535,9 +1537,10 @@ palette-word = このWord書類
 picker-online-lookup = オンラインで照会
 picker-online-enable-lookup = オンにして照会
 picker-online-confirm-lookup = 参考文献を追加するために「オンライン操作」をオンにしますか？ オンライン照会では、入力した識別子、URL、検索語を送信します。ペーストした法律文献の引用は、このデバイス上で読み取ります。
-picker-online-sends = オンラインで調べると、「{ $query }」を送信します。
-picker-online-confirm-sends = 参考文献を追加するために「オンライン操作」をオンにしますか？ この照会では「{ $query }」を送信します。
-picker-online-confirm-pdf = { $id }をオンラインで照会しますか？ IbisはPDFから読み取った識別子を送信します。
+picker-online-sends = オンラインで調べると、「{ $query }」を{ $to }に送信します。
+picker-online-confirm-sends = 参考文献を追加するために「オンライン操作」をオンにしますか？ この照会では「{ $query }」を{ $to }に送信します。
+picker-online-confirm-pdf = { $query }をオンラインで照会しますか？ IbisはPDFから読み取った識別子を{ $to }に送信します。
+picker-online-longer = { $start }…（ほか{ $count }文字）
 picker-online-save-to-stage = 原稿に追加するには、この参考文献を保存してください。
 # A search result's flag from the last online check, shown as a card while the row is selected.
 picker-flag-unfinished = 未完成の文献
@@ -2745,6 +2748,7 @@ picker-online-free-copy = 無料版を探す
 picker-online-held = { $library } に登録済み
 picker-online-held-unnamed = ライブラリに登録済み
 picker-online-not-held = ライブラリに未登録
+picker-online-choose = オンラインで見つかりました。目的の文献を選んでください。
 picker-word-done = Wordで完了しました。
 picker-word-not-done = Wordで実行できませんでした。
 picker-native-cite-selection = 選択範囲を引用
@@ -3456,7 +3460,6 @@ cli-bib-file-renamed = ファイル { $from } が { $to } に変わります。
 cli-bib-free-pdf = { $key }：{ $url } の無料PDF（{ $version }）を { $to } として保存します。
 cli-bib-not-saved = { $key }：無料PDFをダウンロードできません。文献のリンクから保存してください。
 cli-bib-kept = @commentブロックのグループに記載されているため { $key } のキーを維持します。
-cli-bib-duplicate = ファイルに { $existing } として登録済みのため { $key } を除外します。
 cli-bib-missing = { $key } が引用されていますが、ファイルに項目がありません。
 cli-bib-skipped = { $name } の { $line } 行目を読み取れないため項目を除外します。
 cli-bib-damaged-at = { $line } 行目を読み取れないためファイルは変更しません。修正して再実行してください。ibis bib check で問題を一覧表示できます。
@@ -3684,6 +3687,7 @@ intake-summary = 新規：{ $new }。ライブラリにあるもの：{ $held }�
 intake-no-pdf = Ibisが開けなかったPDF: { $count }。
 intake-existing = ライブラリにあります
 intake-alike = すでにある参考文献と似ています
+intake-guess = 語句で見つかりました。正しい文献か確認してください
 intake-new = 新しい参考文献
 intake-rest = { $count ->
    *[other] ほか { $count } 件の文献

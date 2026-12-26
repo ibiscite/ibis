@@ -4,6 +4,7 @@
 use super::super::{
     Budget, Resolver, convert,
     dates::{DATE_PARTS, simple_date},
+    lexer::{Field, RawEntry},
     parse_entry,
     project::LINKS,
 };
@@ -12,21 +13,30 @@ use biblatex::{Bibliography, ChunksExt};
 use ibis_core::identifier::isbn13;
 use ibis_core::summary::RecordSummary;
 use ibis_os::panic_guard;
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use unicode_normalization::UnicodeNormalization;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Merged {
     pub text: String,
-    pub added: Vec<String>,
+    pub added: Vec<NewReference>,
+    pub only_ours: Vec<(String, String)>,
+    pub formatting_only: usize,
     pub separate: Vec<Vec<String>>,
     pub duplicates: Vec<(String, String)>,
     /// A duplicate's key that already cites its destination through ids.
     pub retained_aliases: BTreeSet<String>,
     pub renamed: Vec<Renamed>,
     pub differences: Vec<Difference>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct NewReference {
+    pub aliases: Vec<String>,
+    pub key: String,
+    pub other_key: String,
+    pub by: String,
+    pub title: String,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -45,19 +55,24 @@ pub enum RenameReason {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Label {
+    pub incoming: bool,
+    pub line: usize,
     pub text: String,
     pub details: Vec<(String, String)>,
 }
 
 /// The other file offers a value for one field on our key.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Difference {
+    pub index: usize,
+    pub repeated: Option<(String, Vec<String>)>,
+    pub effects: Vec<LinkEffect>,
+    pub by: String,
     pub key: String,
     pub other_key: String,
     pub field: String,
     pub ours: Option<String>,
     pub theirs: String,
-    pub taken: bool,
     /// An unknown abbreviation has no safe literal to write.
     pub resolved: bool,
 }
@@ -157,6 +172,9 @@ struct Work {
     invalid_day: bool,
     epoch: usize,
     description: Description,
+    line: usize,
+    by: String,
+    title: String,
     label: String,
     fields: BTreeMap<String, Value>,
 }
@@ -217,13 +235,17 @@ fn plain(name: &str, value: &str) -> String {
     }
 }
 
-/// Use the reader's macro scope and inherited description, but only offer
-/// fields actually written on this entry. Keep TeX intact for a chosen value.
-fn read<'a>(file: &BibFile<'a>, inherit: bool) -> Result<(Vec<Work>, Vec<Definition<'a>>), MergeProblem> {
+struct Parsed<'a> {
+    entries: Vec<RawEntry<'a>>,
+    macros: Vec<(String, Vec<Part<'a>>)>,
+    definitions: Vec<Definition<'a>>,
+}
+
+fn parse(text: &str) -> Result<Parsed<'_>, MergeProblem> {
     let mut definitions = Vec::new();
     let mut macros = Vec::new();
     let mut entries = Vec::new();
-    for block in split_blocks(file.text()).0 {
+    for block in split_blocks(text).0 {
         match block.kind.as_str() {
             "comment" | "preamble" => (),
             "string" => {
@@ -251,6 +273,21 @@ fn read<'a>(file: &BibFile<'a>, inherit: bool) -> Result<(Vec<Work>, Vec<Definit
             }
         }
     }
+    Ok(Parsed {
+        entries,
+        macros,
+        definitions,
+    })
+}
+
+/// Use the reader's macro scope and inherited description, but only offer
+/// fields actually written on this entry. Keep TeX intact for a chosen value.
+fn read<'a>(file: &BibFile<'a>, inherit: bool) -> Result<(Vec<Work>, Vec<Definition<'a>>), MergeProblem> {
+    let Parsed {
+        entries,
+        macros,
+        mut definitions,
+    } = parse(file.text())?;
     let library = LibraryId::digest(file.text().as_bytes());
     let budget = Budget::for_input(file.text().len());
     let resolver = Resolver::new(macros, &entries, &budget);
@@ -303,7 +340,7 @@ fn read<'a>(file: &BibFile<'a>, inherit: bool) -> Result<(Vec<Work>, Vec<Definit
                 }
             }
         }
-        let (description, label) = panic_guard::attempt(|| {
+        let (description, by, title, label) = panic_guard::attempt(|| {
             let bib = Bibliography::parse(&resolved.source).ok()?;
             let parsed = bib.get(&entry.key)?;
             let record = convert::convert(&library, &entry.kind, parsed, &resolved.fields, &mut resolved.problems);
@@ -321,18 +358,27 @@ fn read<'a>(file: &BibFile<'a>, inherit: bool) -> Result<(Vec<Work>, Vec<Definit
                 }
             }
             let summary = RecordSummary::of(|key| record.csl.get(key));
+            let by = [summary.authors.first().map(|a| a.short.clone()), summary.year.clone()]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" ");
+            let title = summary.title.clone().unwrap_or_default();
             let author = summary.authors.first().map(|a| a.name.clone());
             let label = [author, summary.year, summary.title]
                 .into_iter()
                 .flatten()
                 .collect::<Vec<_>>()
                 .join(", ");
-            Some((Description::of(&record.csl), label))
+            Some((Description::of(&record.csl), by, title, label))
         })
         .ok()
         .flatten()
         .unwrap_or_default();
         works.push(Work {
+            by: if by.is_empty() { entry.key.clone() } else { by },
+            title,
+            line: entry.line,
             invalid_day: resolved
                 .problems
                 .iter()
@@ -346,6 +392,131 @@ fn read<'a>(file: &BibFile<'a>, inherit: bool) -> Result<(Vec<Work>, Vec<Definit
     Ok((works, definitions))
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkEffect {
+    pub key: String,
+    pub field: String,
+    pub before: String,
+    pub after: String,
+}
+
+/// Index inheritance once. Resolve just the affected entries, with one
+/// offer at a time so another offer cannot hide its effect.
+fn effects(merged: &mut Merged, ours: &[Work], linked: &BTreeMap<String, usize>) -> Result<(), MergeProblem> {
+    let link = |d: &Difference| matches!(d.field.as_str(), "crossref" | "xdata" | "ids");
+    let mut offers = merged
+        .differences
+        .iter_mut()
+        .filter(|d| {
+            d.ours.is_none()
+                && d.resolved
+                && d.repeated.is_none()
+                && (link(d) || linked.contains_key(&d.key.to_lowercase()))
+        })
+        .peekable();
+    if offers.peek().is_none() {
+        return Ok(());
+    }
+    let Parsed { entries, macros, .. } = parse(&merged.text)?;
+    let budget = Budget::for_input(merged.text.len());
+    let resolver = Resolver::new(macros, &entries, &budget);
+    let mut children = vec![Vec::new(); entries.len()];
+    for (i, work) in ours.iter().enumerate() {
+        for parent in work.links().filter_map(|key| resolver.find(key)) {
+            children[parent].push(i);
+        }
+    }
+    let mut before = BTreeMap::new();
+    for d in offers {
+        let field = Field {
+            name: d.field.clone(),
+            parts: vec![Part::Text(d.theirs.clone().into())],
+        };
+        let mut pending = vec![d.index];
+        let mut seen = BTreeSet::new();
+        while let Some(i) = pending.pop() {
+            if !seen.insert(i) {
+                continue;
+            }
+            pending.extend(&children[i]);
+            if i == d.index && !link(d) {
+                continue;
+            }
+            let old = before.entry(i).or_insert_with(|| resolver.resolve(i).fields);
+            let new = resolver.resolve_with(i, Some((d.index, &field))).fields;
+            if budget.exhausted() {
+                return Err(MergeProblem::Unreadable);
+            }
+            for (name, value) in old.iter() {
+                if new.get(name) == Some(value) {
+                    continue;
+                }
+                let before = convert::literal_value(value);
+                let after = new.get(name).map(|v| convert::literal_value(v)).unwrap_or_default();
+                if !before.trim().is_empty() && plain(name, &before) != plain(name, &after) {
+                    d.effects.push(LinkEffect {
+                        key: entries[i].key.clone(),
+                        field: name.clone(),
+                        before,
+                        after,
+                    });
+                }
+            }
+        }
+        d.effects.sort_by(|a, b| (&a.key, &a.field).cmp(&(&b.key, &b.field)));
+    }
+    Ok(())
+}
+
+/// Check only links this merge writes. A pre-existing broken link is not
+/// permission to repair it or a reason to refuse an unrelated change.
+pub fn missing_link(
+    file: &BibFile<'_>,
+    original: usize,
+    fields: &BTreeSet<String>,
+) -> Result<Option<(String, String)>, MergeProblem> {
+    let changed = |i: usize, key: &str, name: &str| {
+        LINKS.contains(&name) && (i >= original || fields.contains(&format!("{key}:{name}")))
+    };
+    if !file
+        .entries()
+        .iter()
+        .enumerate()
+        .any(|(i, e)| e.fields().any(|(n, _)| changed(i, &e.key, n)))
+    {
+        return Ok(None);
+    }
+    let (works, _) = read(file, false)?;
+    let mut names = BTreeMap::new();
+    for (entry, work) in file.entries().iter().zip(&works) {
+        for key in std::iter::once(entry.key.as_str()).chain(work.aliases()) {
+            *names.entry(key.to_lowercase()).or_insert(0usize) += 1;
+        }
+    }
+    for (i, (entry, work)) in file.entries().iter().zip(&works).enumerate() {
+        for name in LINKS {
+            if !changed(i, &entry.key, name) {
+                continue;
+            }
+            let Some(link) = work.fields.get(name) else { continue };
+            if !link.resolved || entry.fields().filter(|(n, _)| *n == name).count() > 1 {
+                return Err(MergeProblem::Unreadable);
+            }
+            for key in link.text.split(',').map(str::trim).filter(|k| !k.is_empty()) {
+                if !file.defines(key) && names.get(&key.to_lowercase()) != Some(&1) {
+                    let choice = if i >= original {
+                        entry.key.clone()
+                    } else {
+                        format!("{}:{name}", entry.key)
+                    };
+                    return Ok(Some((choice, key.into())));
+                }
+            }
+        }
+    }
+    Ok(None)
+}
+
 /// Check the chosen date parts together, including macro expansion and inheritance.
 pub fn invalid_day(
     file: &BibFile<'_>,
@@ -356,6 +527,15 @@ pub fn invalid_day(
 }
 
 impl Work {
+    fn links(&self) -> impl Iterator<Item = &str> {
+        LINKS
+            .into_iter()
+            .filter_map(|name| self.fields.get(name))
+            .flat_map(|field| field.text.split(','))
+            .map(str::trim)
+            .filter(|key| !key.is_empty())
+    }
+
     fn aliases(&self) -> impl Iterator<Item = &str> {
         self.fields
             .get("ids")
@@ -413,10 +593,19 @@ impl Work {
             return a.likely(b);
         }
         a.same_for_merge(b, same_isbn)
-            || ours.text() == theirs.text() && a == b && self.value("title") == other.value("title")
+            || a == b
+                && self.value("title") == other.value("title")
+                && (ours.text() == theirs.text()
+                    || ours.key == theirs.key
+                        && self.value("title").is_some()
+                        && self.fields.len() == other.fields.len()
+                        && self
+                            .fields
+                            .iter()
+                            .all(|(name, value)| other.fields.get(name).is_some_and(|v| v.plain == value.plain)))
     }
 
-    fn clash(&self, other: &Self, ours: &str, theirs: &str) -> RenameReason {
+    fn clash(&self, other: &Self, ours: &str, theirs: &str, incoming: bool) -> RenameReason {
         let mut details = Vec::new();
         if self.label == other.label {
             let differs = |name: &str| self.value(name) != other.value(name);
@@ -443,15 +632,17 @@ impl Work {
                 }
             }
         }
-        let label = |work: &Self| Label {
+        let label = |work: &Self, incoming| Label {
+            incoming,
+            line: work.line,
             text: work.label.clone(),
             details: details
                 .iter()
                 .filter_map(|&name| Some((name.to_owned(), work.fields.get(name)?.text.clone())))
                 .collect(),
         };
-        let (mut one, mut two) = (label(self), label(other));
-        if one == two && ours != theirs {
+        let (mut one, mut two) = (label(self, incoming), label(other, true));
+        if one.text == two.text && one.details == two.details && ours != theirs {
             one.details.push(("type".into(), ours.into()));
             two.details.push(("type".into(), theirs.into()));
         }
@@ -477,6 +668,7 @@ impl Work {
     fn compare(
         &self,
         other: &Self,
+        index: usize,
         entry: &Entry<'_>,
         other_key: &str,
         differences: &mut Vec<Difference>,
@@ -507,10 +699,20 @@ impl Work {
             });
             // The resolver can combine inherited year, month and day into
             // one date. Compare parts without changing which field --take writes.
-            if self.has_date_part(name, &theirs.plain) {
+            let target = ours.map_or(name, |(field, _)| field);
+            // Converting between a date and its parts replaces the whole group.
+            let group = name == "date" || part && entry.has("date");
+            let repeated = std::iter::once(target.as_str())
+                .chain(DATE_PARTS.into_iter().filter(|_| group))
+                .find_map(|field| {
+                    let values: Vec<_> = entry.fields().filter(|(f, _)| *f == field).map(|(_, v)| v).collect();
+                    (values.len() > 1).then(|| (field.to_owned(), values.into_iter().map(str::to_owned).collect()))
+                });
+            if repeated.is_none() && self.has_date_part(name, &theirs.plain) {
                 continue;
             }
-            if theirs.plain.is_empty() || ours.is_some_and(|(_, ours)| ours.plain == theirs.plain) {
+            if theirs.plain.is_empty() || repeated.is_none() && ours.is_some_and(|(_, ours)| ours.plain == theirs.plain)
+            {
                 continue;
             }
             let previous = if name == "date" && !entry.has("date") {
@@ -521,13 +723,19 @@ impl Work {
                 None
             };
             differences.push(Difference {
+                index,
+                by: self.by.clone(),
                 key: entry.key.clone(),
                 other_key: other_key.into(),
-                field: ours.map_or(name, |(name, _)| name).clone(),
-                ours: previous.or_else(|| ours.map(|(_, value)| value.text.clone())),
+                field: target.clone(),
+                repeated,
+                effects: Vec::new(),
+                ours: previous.or_else(|| {
+                    ours.filter(|(_, value)| !value.plain.is_empty())
+                        .map(|(_, value)| value.text.clone())
+                }),
                 theirs: theirs.text.clone(),
                 resolved: theirs.resolved,
-                taken: false,
             });
         }
     }
@@ -592,7 +800,19 @@ fn matches(items: &[Item<'_>], ours: usize) -> (Vec<usize>, Vec<Vec<usize>>) {
     };
     for (i, &(entry, work)) in items.iter().enumerate() {
         if i >= ours
-            && let Some(found) = index.candidates(items[i]).find(|&j| same(j, i, false))
+            && let Some(found) = index.candidates(items[i]).find(|&j| {
+                // A stopped write may already have copied a sparse entry.
+                // Require the collision, a generated suffix and an exact copy.
+                let old = items[j].0;
+                same(j, i, false)
+                    || j < ours
+                        && old.key.strip_prefix(entry.key.as_str()).is_some_and(|suffix| {
+                            matches!(suffix.as_bytes(), [b'a'..=b'z']) || suffix.parse::<usize>().is_ok_and(|n| n > 0)
+                        })
+                        && index.keys.contains_key(&entry.key.to_lowercase())
+                        && items[j].1.description == work.description
+                        && old.text() == entry.rekeyed(entry.text(), &old.key)
+            })
         {
             matched[i] = found;
             groups.entry(found).or_default().push(i);
@@ -628,7 +848,11 @@ fn matches(items: &[Item<'_>], ours: usize) -> (Vec<usize>, Vec<Vec<usize>>) {
 
 /// Reserve our keys first. Decide where each incoming key points before
 /// relinking chapters, including those that come before their books.
-pub fn merge(into: &BibFile<'_>, other: &BibFile<'_>) -> Result<Merged, MergeProblem> {
+pub fn merge(
+    into: &BibFile<'_>,
+    other: &BibFile<'_>,
+    omit: impl FnOnce(&Merged) -> BTreeSet<String>,
+) -> Result<Merged, MergeProblem> {
     let mut merged = Merged::default();
     let (ours, our_strings) = read(into, true)?;
     let (theirs, their_strings) = read(other, false)?;
@@ -641,14 +865,23 @@ pub fn merge(into: &BibFile<'_>, other: &BibFile<'_>) -> Result<Merged, MergePro
         .chain(other.entries().iter().zip(&theirs))
         .collect();
     let (matched, separate) = matches(&items, ours.len());
+    let shared_keys: BTreeSet<_> = matched[ours.len()..].iter().copied().collect();
+    merged.only_ours = ours
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !shared_keys.contains(i))
+        .map(|(i, work)| (items[i].0.key.clone(), work.by.clone()))
+        .collect();
     let mut owners = BTreeMap::new();
     let mut repeated = BTreeSet::new();
     let mut keys: Vec<_> = items.iter().map(|(entry, _)| entry.key.clone()).collect();
     let mut suffixes = BTreeMap::new();
-    let mut here = BTreeMap::new();
+    let mut here = BTreeMap::<String, String>::new();
+    let mut ambiguous = BTreeSet::new();
     let mut adding = Vec::new();
     let mut shared = Vec::new();
-    let mut incoming = BTreeMap::new();
+    let mut incoming = BTreeSet::new();
+    let mut exact = BTreeMap::new();
     for (i, &(entry, work)) in items.iter().enumerate() {
         for name in std::iter::once(entry.key.as_str()).chain(work.aliases()) {
             let lower = name.to_lowercase();
@@ -656,15 +889,22 @@ pub fn merge(into: &BibFile<'_>, other: &BibFile<'_>) -> Result<Merged, MergePro
                 if owners.insert(lower.clone(), i).is_some_and(|old| old != i) {
                     repeated.insert(lower);
                 }
-            } else if let Some(old) = incoming.insert(lower, i)
-                && old != i
-                && !(items[old].0.key.eq_ignore_ascii_case(name) && entry.key.eq_ignore_ascii_case(name))
-            {
-                return Err(MergeProblem::Repeated(name.into()));
+            } else {
+                incoming.insert(lower);
+                if let Some(old) = exact.insert(name, i)
+                    && old != i
+                    && !(items[old].0.key == name && entry.key == name)
+                {
+                    return Err(MergeProblem::Repeated(name.into()));
+                }
             }
         }
     }
-    let clash = |old: usize, i: usize| items[old].1.clash(items[i].1, &items[old].0.kind, &items[i].0.kind);
+    let clash = |old: usize, i: usize| {
+        items[old]
+            .1
+            .clash(items[i].1, &items[old].0.kind, &items[i].0.kind, old >= ours.len())
+    };
     for (i, &(entry, work)) in items.iter().enumerate().skip(ours.len()) {
         let lower = entry.key.to_lowercase();
         let old = owners.get(&lower).copied();
@@ -692,7 +932,12 @@ pub fn merge(into: &BibFile<'_>, other: &BibFile<'_>) -> Result<Merged, MergePro
                 merged.retained_aliases.insert(entry.key.clone());
             }
             merged.duplicates.push((entry.key.clone(), key.clone()));
-            here.entry(lower).or_insert_with(|| key.clone());
+            if here
+                .insert(entry.key.clone(), key.clone())
+                .is_some_and(|prev| prev != *key)
+            {
+                ambiguous.insert(entry.key.clone());
+            }
             continue;
         }
         let taken = |key: &str| owners.contains_key(key) || reserved.contains_key(key) || into.key_taken(key);
@@ -708,7 +953,7 @@ pub fn merge(into: &BibFile<'_>, other: &BibFile<'_>) -> Result<Merged, MergePro
                 .find(|candidate| {
                     let folded = candidate.to_lowercase();
                     !taken(&folded)
-                        && !incoming.contains_key(&folded)
+                        && !incoming.contains(&folded)
                         && !their_targets.contains_key(&folded)
                         && !other.key_taken(&folded)
                 })
@@ -729,8 +974,21 @@ pub fn merge(into: &BibFile<'_>, other: &BibFile<'_>) -> Result<Merged, MergePro
         }
         let key = &keys[i];
         owners.insert(key.to_lowercase(), i);
-        here.entry(lower).or_insert_with(|| key.clone());
-        merged.added.push(key.clone());
+        if here
+            .insert(entry.key.clone(), key.clone())
+            .is_some_and(|prev| prev != *key)
+        {
+            ambiguous.insert(entry.key.clone());
+        }
+        // Reserve all destinations before applying choices. Leaving one out
+        // must not change another entry's key or copy unused abbreviations.
+        merged.added.push(NewReference {
+            aliases: work.aliases().map(str::to_owned).collect(),
+            key: key.clone(),
+            other_key: entry.key.clone(),
+            by: work.by.clone(),
+            title: work.title.clone(),
+        });
         adding.push((entry, work, key.clone()));
     }
     for (i, &(_, work)) in items.iter().enumerate().skip(ours.len()) {
@@ -742,6 +1000,7 @@ pub fn merge(into: &BibFile<'_>, other: &BibFile<'_>) -> Result<Merged, MergePro
                 return Err(MergeProblem::Repeated(alias.into()));
             }
             if old == Some(dest) {
+                here.insert(alias.into(), alias.into());
                 continue;
             }
             let reason = if let Some(old) = old {
@@ -749,6 +1008,7 @@ pub fn merge(into: &BibFile<'_>, other: &BibFile<'_>) -> Result<Merged, MergePro
             } else if let Some(&j) = reserved.get(&lower) {
                 RenameReason::MissingTarget(items[j].0.key.clone())
             } else if dest == i {
+                here.insert(alias.into(), alias.into());
                 continue;
             } else {
                 // An alias on a skipped entry is left out with it.
@@ -760,18 +1020,62 @@ pub fn merge(into: &BibFile<'_>, other: &BibFile<'_>) -> Result<Merged, MergePro
                 new_key: key.clone(),
                 reason,
             });
-            here.insert(lower, key.clone());
+            here.insert(alias.into(), key.clone());
         }
     }
-    for key in their_targets.keys() {
-        if repeated.contains(key) && here.get(key).is_none_or(|new| new.to_lowercase() == *key) {
-            return Err(MergeProblem::Repeated(key.clone()));
+    // Keep spellings separate for links. Reservation alone folds case.
+    let mut folded = BTreeMap::new();
+    for (name, key) in &here {
+        let value = (!ambiguous.contains(name)).then_some(key);
+        folded
+            .entry(name.to_lowercase())
+            .and_modify(|old| *old = None)
+            .or_insert(value);
+    }
+    let destination = |name: &str| {
+        here.get(name)
+            .or_else(|| folded.get(&name.to_lowercase()).copied().flatten())
+    };
+    for work in &theirs {
+        for name in work.links() {
+            let lower = name.to_lowercase();
+            let mapped = destination(name);
+            if ambiguous.contains(name)
+                || folded.contains_key(&lower) && mapped.is_none()
+                || repeated.contains(&lower) && mapped.is_none_or(|new| new.to_lowercase() == lower)
+            {
+                return Err(MergeProblem::Repeated(name.into()));
+            }
         }
     }
     merged.separate = separate
         .into_iter()
         .map(|group| group.into_iter().map(|i| keys[i].clone()).collect())
         .collect();
+    let new_key = |old: &str| destination(old).filter(|key| key.as_str() != old).cloned();
+    // The same text in a link can point to two different works. Compare
+    // only once the destination of every key is known.
+    for (i, entry, work) in shared {
+        let before = merged.differences.len();
+        let original = &into.entries()[i];
+        ours[i].compare(work, i, original, &entry.key, &mut merged.differences, new_key);
+        if before == merged.differences.len()
+            && original.key == entry.key
+            && original.text() != entry.text()
+            && ours[i].fields.iter().all(|(name, value)| {
+                value.plain.is_empty()
+                    || work
+                        .fields
+                        .iter()
+                        .any(|(field, other)| canonical(field) == canonical(name) && other.plain == value.plain)
+                    || work.has_date_part(name, &value.plain)
+            })
+        {
+            merged.formatting_only += 1;
+        }
+    }
+    let leave = omit(&merged);
+    adding.retain(|(_, _, key)| !leave.contains(key));
     // An incomplete expansion can still resolve to a key after appending.
     if !adding.is_empty()
         && ours.iter().any(|work| {
@@ -781,16 +1085,6 @@ pub fn merge(into: &BibFile<'_>, other: &BibFile<'_>) -> Result<Merged, MergePro
         })
     {
         return Err(MergeProblem::Unreadable);
-    }
-    let new_key = |old: &str| {
-        here.get(&old.to_lowercase())
-            .filter(|key| !key.eq_ignore_ascii_case(old))
-            .cloned()
-    };
-    // The same text in a link can point to two different works. Compare
-    // only once the destination of every key is known.
-    for (i, entry, work) in shared {
-        ours[i].compare(work, &into.entries()[i], &entry.key, &mut merged.differences, new_key);
     }
     let chunks = copied(
         &our_strings,
@@ -804,6 +1098,7 @@ pub fn merge(into: &BibFile<'_>, other: &BibFile<'_>) -> Result<Merged, MergePro
     } else {
         into.append(&chunks.join("\n\n"))
     };
+    effects(&mut merged, &ours, &reserved)?;
     Ok(merged)
 }
 
@@ -818,7 +1113,12 @@ fn merge_only_compares_plausible_candidates() {
             .collect::<String>()
     };
     COMPARISONS.set(0);
-    let result = merge(&BibFile::read(&books(0)).unwrap(), &BibFile::read(&books(40)).unwrap()).unwrap();
+    let result = merge(
+        &BibFile::read(&books(0)).unwrap(),
+        &BibFile::read(&books(40)).unwrap(),
+        |_| BTreeSet::new(),
+    )
+    .unwrap();
     assert_eq!(result.added.len(), 40);
     assert_eq!(COMPARISONS.get(), 0);
 }
