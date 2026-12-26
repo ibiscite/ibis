@@ -4,17 +4,19 @@ It says `ready` once it can be dragged, `over` once the window below would take 
 when none did for a while), and then `taken` or `refused` for the drop.
 """
 import ctypes
+import os
 import sys
 
 import gi
 
+# Importing Gtk can already open a display. The drag source needs an X11
+# surface for xdotool even when the desktop running this check uses Wayland.
+os.environ["GDK_BACKEND"] = "x11"
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 gi.require_version("GdkX11", "4.0")
 from gi.repository import Gdk, GdkX11, Gio, GLib, Gtk  # noqa: E402
 
-# On Wayland too, only an X11 window can be kept away from the keyboard and pressed by the test tools.
-Gdk.set_allowed_backends("x11")
 Gtk.init()
 loop = GLib.MainLoop()
 window = Gtk.Window(decorated=False, default_width=40, default_height=40, child=Gtk.Box())
