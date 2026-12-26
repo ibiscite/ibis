@@ -427,6 +427,42 @@ Eight moments of one writing session, from the first sentence to the deadline.
 
 To try it, open `try/one-hour/index.html` on your computer.
 
+<a name="long-style-names"></a>
+
+## Long style names
+
+**In Ibis.** Compared on 10 December. The Mac wraps the names today.
+
+Five Chicago styles differ only at the end of the name. Three ways to show them in the picker on the Mac, with default and larger text.
+
+### Whole name, on several lines (chosen)
+
+- For: You can always tell two styles apart.
+- Against: Taller rows, so fewer styles fit at once.
+
+<img src="../pictures/long-names-wrap-default-light.webp" width="620" alt="Whole name, on several lines">
+<img src="../pictures/long-names-wrap-default-dark.webp" width="620" alt="Whole name, on several lines">
+<img src="../pictures/long-names-wrap-larger-light.webp" width="620" alt="Whole name, on several lines">
+
+### Cut in the middle
+
+- For: Rows stay short, and the end of the name shows.
+- Against: Loses the edition; with larger text some names look alike again.
+
+<img src="../pictures/long-names-middle-default-light.webp" width="620" alt="Cut in the middle">
+<img src="../pictures/long-names-middle-default-dark.webp" width="620" alt="Cut in the middle">
+<img src="../pictures/long-names-middle-larger-light.webp" width="620" alt="Cut in the middle">
+
+### Cut at the end
+
+- For: The calmest list.
+- Against: The names look identical until you select one.
+
+<img src="../pictures/long-names-tail-default-light.webp" width="620" alt="Cut at the end">
+<img src="../pictures/long-names-tail-default-dark.webp" width="620" alt="Cut at the end">
+<img src="../pictures/long-names-tail-larger-light.webp" width="620" alt="Cut at the end">
+
+
 <a name="one-window"></a>
 
 ## One window that grows

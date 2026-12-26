@@ -18,6 +18,9 @@ Longer texts with many small ideas. Each table says what was built, next or late
 - [What is left of the October and November pages](../plans/older-pages.md): Overleaf, other reference managers, the long-term direction and sixteen early experiments.
 - [The PDF window, every part with its reason](../plans/pdf-window.md): 26 December, with drawn layouts. Written as pull request [#3371](https://github.com/ibiscite/ibis/issues/3371).
 - [The Library and Add Reference, every part with its reason](../plans/library-window.md): 26 December, with drawn layouts. Written as pull request [#3371](https://github.com/ibiscite/ibis/issues/3371).
+- [A citation lives in a document](../plans/a-citation-lives-in-a-document.md): 24 December. The document owns its style, one shortcut inserts or edits, and what must be true before Ibis touches Zotero’s citations.
+- [One answer to “is this the same paper?”](../plans/same-paper.md): 24 December. Sure, possible, unclear or new, and what a person sees for each.
+- [What the core should decide once](../plans/what-the-core-decides-once.md): 24 December, for whoever builds. Eight rules about what a person agreed to and how long that lasts.
 - [The feature map](../plans/feature-map.md): 11 December. 43 things a person can do, and where each stood on the three systems.
 - [The design review](../plans/design-review.md): 11 December. 59 asks from comparing the three systems.
 

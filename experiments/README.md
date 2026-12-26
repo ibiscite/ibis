@@ -14,7 +14,7 @@ What was drawn and tried from October to 26 December 2026: a picture of each opt
 - [Chosen, not built yet](themes/chosen.md): 14
 - [Chosen for the picker, being joined](themes/picker.md): 15
 - [Still to decide](themes/vote.md): 29
-- [Layouts of the whole window](themes/layouts.md): 15
+- [Layouts of the whole window](themes/layouts.md): 16
 - [Other ways to find and act](themes/ways.md): 5
 - [Around the source](themes/ideas.md): 9
 - [Real tries on Windows and the Mac](themes/built-tries.md): 7
@@ -23,7 +23,7 @@ What was drawn and tried from October to 26 December 2026: a picture of each opt
 - [The first rounds](themes/rounds.md): 9
 - [Keys, website, looks and other apps](themes/others.md): 6
 - [Real screens from November and December](themes/screens.md): 4
-- [The plans in full](themes/plans.md): 16
+- [The plans in full](themes/plans.md): 19
 - [Older versions of the questions](themes/older.md): 9
 
 ## Chosen, not built yet
