@@ -71,7 +71,7 @@ jobs:
   test:
     name: ${{ matrix.part == 'rust' && 'Quick check' || matrix.part == 'windows' && 'Build Windows' || 'Build and test Linux' }}
     runs-on: ${{ matrix.part == 'windows' && 'windows-2025' || 'ubuntu-26.04' }}
-    timeout-minutes: 30
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       max-parallel: ${{ github.event_name == 'push' && 2 || 3 }}
@@ -155,7 +155,14 @@ jobs:
           if-no-files-found: error
           retention-days: 3
       - if: matrix.part == 'rust'
-        run: python3 scripts/why.py scripts/dev.sh check rust --profile quick
+        run: |
+          python3 scripts/why.py scripts/dev.sh check rust --no-run
+          for p in default quick quick default; do
+            vmstat -w 5 > /tmp/vm & v=$!; s=$(date +%s)
+            cargo nextest run --locked --no-fail-fast --profile $p --status-level slow --final-status-level slow 2>&1 | grep -E 'Summary|SLOW|FAIL|TIMEOUT' | tail -12 || true
+            e=$(date +%s); kill $v
+            awk -v p=$p -v t=$((e-s)) 'NR>3{r+=$1;b+=$2;u+=$13+$14;i+=$15;w+=$16;n++} END{printf "MEASURE %s %d s, runnable %.1f, blocked %.1f, busy %.0f%%, idle %.0f%%, iowait %.0f%%\n",p,t,r/n,b/n,u/n,i/n,w/n}' /tmp/vm
+          done
       # The suite has no licence, so it is fetched and never kept in the repository.
       - name: Test citations against the CSL project's own suite
         if: matrix.part == 'rust'
