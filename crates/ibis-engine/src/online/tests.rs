@@ -662,6 +662,181 @@ fn a_new_paper_is_saved_and_cited_by_one_return_as_the_card_showed_it() {
     }
 }
 
+/// Text from another app, or Add Reference: what leaves shows first, and one press sends it.
+#[test]
+fn text_from_elsewhere_shows_what_it_sends_and_only_an_identifier_goes_at_once() {
+    use ibis_core::contract::picker::*;
+
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let path = folder.path().join("invented.bib");
+    std::fs::write(&path, "@book{mirrors, title={Invented mirrors of the quay}}\n").unwrap();
+    engine.open_file(&path, &Cancellation::default()).unwrap();
+    let open = || over_a_file(&path, |_| {}, &engine);
+    let asked = || std::mem::take(&mut *server.requests.lock().unwrap());
+    let look_up = |text: &str| PickerIntent::LookupText { text: text.into() };
+    let press = || PickerIntent::Online {
+        command: PickerActionId::LookupOnline,
+    };
+
+    // A paper here matches too: it shows, and the message holds the line and the button.
+    let mut session = open();
+    let shown = session.act(&engine, look_up("Invented mirrors")).unwrap();
+    assert!(shown.highlight.is_some() && shown.screen.empty.is_none());
+    let notice = shown.screen.notice.unwrap();
+    assert_eq!(
+        crate::catalogue::unmarked(&notice.text),
+        "Looking it up online sends “Invented mirrors”."
+    );
+    assert_eq!(notice.command, Some(PickerActionId::LookupOnline));
+    assert!(asked().is_empty());
+    let found = session.act(&engine, press()).unwrap();
+    assert!(found.screen.addition.is_some() && !asked().is_empty());
+
+    // Nothing here matches: the card says it, once.
+    let mut session = open();
+    let private = "zzqxv herons in:Secret";
+    let shown = session.act(&engine, look_up(private)).unwrap();
+    assert!(shown.screen.notice.is_none());
+    let empty = shown.screen.empty.unwrap();
+    assert_eq!(empty.primary.unwrap().id, PickerActionId::LookupOnline);
+    let detail = crate::catalogue::unmarked(&empty.detail.unwrap());
+    assert!(detail.ends_with("sends “zzqxv herons”."), "{detail}");
+    assert!(asked().is_empty());
+    // Add Reference again, with the line on screen, sends it.
+    session.act(&engine, look_up(private)).unwrap();
+    let sent = asked();
+    assert!(!sent.is_empty() && !format!("{sent:?}").contains("Secret"), "{sent:?}");
+
+    // A page's address waits as well; a DOI goes at once, and an entry is read here.
+    let page = "https://example.org/a?token=quiet#my-note";
+    let shown = session.act(&engine, look_up(page)).unwrap();
+    let detail = crate::catalogue::unmarked(&shown.screen.empty.unwrap().detail.unwrap());
+    assert!(
+        detail.ends_with("sends “https://example.org/a?token=quiet”."),
+        "{detail}"
+    );
+    assert!(asked().is_empty());
+    let doi = session.act(&engine, look_up("10.5555/lanterns")).unwrap();
+    assert!(doi.screen.addition.is_some() && !asked().is_empty());
+    let entry = session
+        .act(&engine, look_up("@book{atlas, title={Invented Atlas}}"))
+        .unwrap();
+    assert!(entry.screen.addition.is_some() && asked().is_empty());
+}
+
+/// Asking again counts only when the screen showed the line for that very text.
+#[test]
+fn a_lookup_goes_only_after_its_own_line_was_on_screen() {
+    use ibis_core::contract::picker::*;
+
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let path = folder.path().join("invented.bib");
+    std::fs::write(&path, "@book{mirrors, title={Invented mirrors of the quay}}\n").unwrap();
+    engine.open_file(&path, &Cancellation::default()).unwrap();
+    let asked = || !std::mem::take(&mut *server.requests.lock().unwrap()).is_empty();
+    let look_up = |text: &str| PickerIntent::LookupText { text: text.into() };
+    let says = |state: &PickerState, text: &str| {
+        let notice = state.screen.notice.as_ref();
+        notice.is_some_and(|notice| crate::catalogue::unmarked(&notice.text).ends_with(&format!("sends “{text}”.")))
+    };
+
+    // The library is still opening, and that is what the message says.
+    let loading = |opening: &mut crate::picker::PickerOpening| {
+        opening.library.as_mut().unwrap().condition = PickerLibraryCondition::Loading;
+    };
+    let mut session = over_a_file(&path, loading, &engine);
+    for _ in 0..2 {
+        let state = session.act(&engine, look_up("Invented mirrors")).unwrap();
+        assert!(!says(&state, "Invented mirrors"));
+        assert!(!asked());
+    }
+
+    // A library that couldn't be read again has a message too. The line stands before it.
+    let failed = |opening: &mut crate::picker::PickerOpening| {
+        let cause = PickerProblemKind::LibraryRefreshFailed;
+        opening.problem = Some(PickerStatus {
+            kind: cause.kind(),
+            cause,
+            subject: None,
+            text: "Zotero closed".into(),
+            fix: None,
+            item: None,
+            occurrence: None,
+        });
+    };
+    let mut session = over_a_file(&path, failed, &engine);
+    let state = session.act(&engine, look_up("Invented mirrors")).unwrap();
+    assert!(says(&state, "Invented mirrors"));
+    let state = session.act(&engine, PickerIntent::DismissOnlineResult).unwrap();
+    assert_eq!(state.screen.notice.unwrap().text, "Zotero closed");
+    session.act(&engine, look_up("Invented mirrors")).unwrap();
+    assert!(!asked(), "the line was put away");
+
+    // A command of that name stands where the card would. Add Reference shows the line first.
+    let mut session = over_a_file(&path, |_| {}, &engine);
+    let state = session
+        .act(
+            &engine,
+            PickerIntent::Type {
+                query: "settings".into(),
+            },
+        )
+        .unwrap();
+    assert!(state.screen.empty.is_none());
+    assert!(matches!(state.screen.enter_action, Some(PickerEnterAction::RunPalette)));
+    let state = session.act(&engine, look_up("settings")).unwrap();
+    let line = state.screen.empty.and_then(|empty| empty.detail).unwrap();
+    assert!(
+        crate::catalogue::unmarked(&line).ends_with("sends “settings”."),
+        "{line}"
+    );
+    assert!(!asked());
+    session.act(&engine, look_up("settings")).unwrap();
+    assert!(asked());
+
+    // Another text typed in Commands is not what the line was about.
+    let mut session = over_a_file(&path, |_| {}, &engine);
+    session.act(&engine, look_up("Invented mirrors")).unwrap();
+    session
+        .act(&engine, PickerIntent::OpenPalette { target: None })
+        .unwrap();
+    let other = "mirrors of the quay";
+    session
+        .act(&engine, PickerIntent::Type { query: other.into() })
+        .unwrap();
+    let state = session.act(&engine, look_up(other)).unwrap();
+    assert!(says(&state, other) && !asked());
+    session.act(&engine, look_up(other)).unwrap();
+    assert!(asked());
+}
+
+/// A picker over the .bib file at `path`, its opening changed by `change`.
+fn over_a_file(
+    path: &std::path::Path,
+    change: impl Fn(&mut crate::picker::PickerOpening),
+    engine: &Engine,
+) -> crate::picker::PickerSession {
+    use ibis_core::contract::{Language, LibraryKind, picker::*};
+
+    let mut opening = crate::picker::PickerOpening::default();
+    opening.library = Some(PickerLibrary {
+        name: "Invented references".into(),
+        kind: LibraryKind::File,
+        condition: PickerLibraryCondition::Ready,
+        file: Some(path.to_string_lossy().into_owned()),
+    });
+    change(&mut opening);
+    let owner = crate::settings::Owner::open(path.with_file_name("settings.json"));
+    let scope = crate::picker::read_format(&owner, None, None).unwrap();
+    let mut session = crate::picker::PickerSession::default();
+    session.open(engine, opening, scope, Vec::new(), Language::English, None);
+    session
+}
+
 /// The file changed under the card: nothing is written or cited until the new card is seen.
 #[test]
 fn a_card_that_is_out_of_date_is_shown_again_before_anything_is_saved() {
@@ -1671,13 +1846,9 @@ fn the_picker_palette_keeps_the_online_input_and_result_until_search_resumes() {
             .iter()
             .any(|action| action.id == PickerActionId::LookupOnline && action.enabled)
     );
+    picker.act(&engine, PickerIntent::OpenPalette { target: None }).unwrap();
     let state = picker
-        .act(
-            &engine,
-            PickerIntent::Type {
-                query: ">lookup".into(),
-            },
-        )
+        .act(&engine, PickerIntent::Type { query: "lookup".into() })
         .unwrap();
     let command = if crate::keys::available(PickerActionId::AddReference, crate::SYSTEM) {
         PickerActionId::AddReference
@@ -1715,16 +1886,18 @@ fn the_picker_palette_keeps_the_online_input_and_result_until_search_resumes() {
             .any(|action| action.id == PickerActionId::AddLookupZotero)
     );
     assert_eq!(state.screen.preview.unwrap().text, "(Fen, 2025)");
+    picker.act(&engine, PickerIntent::OpenPalette { target: None }).unwrap();
     let state = picker
         .act(
             &engine,
             PickerIntent::Type {
-                query: ">save to zotero".into(),
+                query: "save to zotero".into(),
             },
         )
         .unwrap();
     assert_eq!(state.palette.unwrap().action, Some(PickerActionId::AddLookupZotero));
     assert!(state.screen.notice.is_none());
+    picker.act(&engine, PickerIntent::ClosePalette).unwrap();
     let state = picker
         .act(
             &engine,
@@ -3254,6 +3427,17 @@ fn a_version_arxiv_did_not_answer_for_is_never_said_to_be_found() {
             "/works/10.48550/arxiv.2601.00005"
         ]
     );
+}
+
+/// The line before a lookup names every identifier the lookup may ask about.
+#[test]
+fn a_pasted_reference_shows_each_identifier_it_may_send() {
+    let shown = |text: &str| crate::online::sent(text);
+    let text = "Vale, B. (2025). Invented lantern use. https://doi.org/10.5555/beacon PMID:1234567";
+    assert_eq!(shown(text).as_deref(), Some("10.5555/beacon, 1234567"));
+    assert_eq!(shown("arXiv:2601.00005v2").as_deref(), Some("2601.00005v2"));
+    // Refused, so nothing is said to leave.
+    assert_eq!(shown("gem:lamp"), None);
 }
 
 #[test]
