@@ -78,16 +78,14 @@ impl Files {
 }
 
 impl Stamp {
-    /// Search checks the database header and file identities without scanning the WAL again.
-    pub(super) fn current(&self, data: &Path, control: &Control) -> Result<bool, ClosedError> {
+    /// Only the final attachment check needs to scan an unchanged-looking log.
+    pub(super) fn current(&self, data: &Path, control: &Control, verify_log: bool) -> Result<bool, ClosedError> {
         let folder = platform::directory(data, control)?;
-        Ok(Files::open(&folder)?.0 == self.files)
+        let (files, wal) = Files::open(&folder)?;
+        Ok(files == self.files && (!verify_log || Self::log(wal, control)? == self.log))
     }
 
-    pub(super) fn of(data: &Path, control: &Control) -> Result<Self, ClosedError> {
-        let folder = platform::directory(data, control)?;
-        let modified = |seen: &Metadata| seen.modified().map_err(|_| ClosedError::Unreadable);
-        let (files, wal) = Files::open(&folder)?;
+    fn log(wal: Option<File>, control: &Control) -> Result<u64, ClosedError> {
         let mut log = DefaultHasher::new();
         if let Some(file) = wal {
             chunks(&file, control, |bytes| {
@@ -95,9 +93,16 @@ impl Stamp {
                 Ok(())
             })?;
         }
+        Ok(log.finish())
+    }
+
+    pub(super) fn of(data: &Path, control: &Control) -> Result<Self, ClosedError> {
+        let folder = platform::directory(data, control)?;
+        let modified = |seen: &Metadata| seen.modified().map_err(|_| ClosedError::Unreadable);
+        let (files, wal) = Files::open(&folder)?;
         Ok(Self {
             files,
-            log: log.finish(),
+            log: Self::log(wal, control)?,
             keys: open(&folder, KEYS)
                 .and_then(|found| found.map(|(_, seen)| Ok((seen.len(), modified(&seen)?))).transpose())
                 .map_err(|_| ()),

@@ -839,6 +839,8 @@ pub struct SearchOptions<'a> {
     pub affinities: Option<&'a Affinities>,
     pub content: Option<&'a SearchContent>,
     pub access: TextAccess<'a>,
+    /// An attachment can also decide the result by suppressing a candidate.
+    pub excluded: Option<&'a std::cell::RefCell<BTreeSet<crate::contract::ItemRef>>>,
 }
 
 struct Ranking<'a> {
@@ -1067,7 +1069,7 @@ fn rank<'r>(
                 MatchField::Note,
                 &found,
                 allowed,
-                ranking.options.access,
+                ranking.options,
                 &packed,
                 stop,
             )? {
@@ -1101,7 +1103,7 @@ fn rank<'r>(
             MatchField::Attachment,
             &found,
             allowed,
-            ranking.options.access,
+            ranking.options,
             &packed,
             stop,
         )? {
@@ -1514,10 +1516,11 @@ fn matching_content(
     field: MatchField,
     found: &[bool],
     allowed: &impl Fn(&Entry) -> bool,
-    access: TextAccess<'_>,
+    options: SearchOptions<'_>,
     scans: &ScanCache,
     stop: &dyn Fn() -> bool,
 ) -> Option<Vec<ContentMatch>> {
+    let access = options.access;
     let mut matches = Vec::new();
     if !tells_texts_apart(query) {
         return Some(matches);
@@ -1566,12 +1569,24 @@ fn matching_content(
             fields |= 1 << bit;
             score = weighted_score(score, weight * scans.rarity(t, docs.len()) / 16, term.count);
         }
-        if fields & field.bit() != 0
-            && !query
-                .excluded
-                .iter()
-                .any(|term| term.fields & field.bit() != 0 && term.finder.find(text.as_bytes()).is_some())
+        if fields & field.bit() == 0 {
+            continue;
+        }
+        if let Some(at) = query
+            .excluded
+            .iter()
+            .filter(|term| term.fields & field.bit() != 0)
+            .find_map(|term| term.finder.find(text.as_bytes()))
         {
+            if field == MatchField::Attachment
+                && let Some(excluded) = options.excluded
+            {
+                excluded.borrow_mut().insert(crate::contract::ItemRef {
+                    library: id.library.clone(),
+                    key: document.source(at).to_string(),
+                });
+            }
+        } else {
             matches.push(((n, score, fields), attachments));
         }
     }

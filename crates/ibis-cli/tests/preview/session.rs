@@ -485,7 +485,9 @@ fn mcp_search_reuses_a_warm_index_and_checks_each_contributing_pdf() {
     assert_eq!(warm("eider roosts").hits[0].attachments.len(), 2);
     assert_eq!(warm("coastal roosts quartz").closest_passages.len(), 1);
 
+    assert!(warm("eider -roosts").hits.is_empty());
     std::fs::remove_file(&supplement).unwrap();
+    assert_eq!(warm("eider -roosts").hits.len(), 1);
     assert_eq!(warm("eider migration").hits.len(), 1);
     assert!(warm("eider roosts").hits.iter().all(|h| h.attachments.len() <= 1));
     assert!(warm("coastal roosts quartz").closest_passages.is_empty());

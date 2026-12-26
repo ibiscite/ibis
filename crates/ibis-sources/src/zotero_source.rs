@@ -18,7 +18,8 @@ use crate::{
     zotero::{self, MappingError, MappingWarning, ZoteroItem},
 };
 use ibis_core::contract::{
-    CitationKeySource, Collection, ErrorReason, ItemRef, LibraryId, LibraryKind, LibraryObject, Snapshot, Tag,
+    CitationKeySource, Collection, ErrorReason, Fingerprint, ItemRef, LibraryId, LibraryKind, LibraryObject, Snapshot,
+    Tag,
 };
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -1018,6 +1019,8 @@ impl<'a> From<&'a SourceAttachment> for FileLocation<'a> {
 /// Location from the same bulk inventory that supplied the indexed words.
 #[derive(Clone)]
 pub struct SearchFile {
+    revision: Fingerprint,
+    base: Option<PathBuf>,
     parent: ItemRef,
     location: String,
     imported: bool,
@@ -1072,14 +1075,14 @@ pub struct ZoteroReading {
     base_folder: Arc<std::sync::OnceLock<Option<PathBuf>>>,
 }
 impl ZoteroReading {
-    pub fn database_current(&self, cancelled: Arc<dyn Fn() -> bool + Send + Sync>) -> bool {
+    pub fn database_current(&self, verify_log: bool, cancelled: Arc<dyn Fn() -> bool + Send + Sync>) -> bool {
         if self.mode != Some(ZoteroMode::Closed) {
             return true;
         }
         self.data
             .as_deref()
             .zip(self.database.as_deref().copied())
-            .is_some_and(|(data, stamp)| closed::current(data, stamp, cancelled))
+            .is_some_and(|(data, stamp)| closed::current(data, stamp, verify_log, cancelled))
     }
 
     pub fn missing_inventory(&self, library: &LibraryId) -> bool {
@@ -1242,15 +1245,29 @@ impl ZoteroReading {
         }
     }
 
+    // Profile preferences can change independently of the database. Share
+    // the first lookup only across the attachments of this pass.
+    fn search_pass(&self) -> Self {
+        Self {
+            base_folder: Arc::default(),
+            ..self.clone()
+        }
+    }
+
     /// Check the published locations again, sharing the verified storage root
     /// within each library. Indexed text does not require a local PDF.
     pub fn search_check<'a>(
         &'a self,
         port: u16,
         outside: bool,
-        cancelled: &'a dyn Fn() -> bool,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
         deadline: Instant,
+        permitted: impl Fn() -> bool + 'a,
     ) -> impl FnMut(&ItemRef, &SearchFile) -> bool + 'a {
+        let pass = self.search_pass();
+        let mut texts = LocalZotero::on_port(port)
+            .until(deadline)
+            .with_byte_budget(32 * 1024 * 1024);
         let mut inventory = LocalZotero::on_port(port)
             .until(deadline)
             .with_byte_budget(256 * 1024 * 1024);
@@ -1271,7 +1288,7 @@ impl ZoteroReading {
                     return false;
                 };
                 let current = live.entry(id.library.clone()).or_insert_with(|| {
-                    let latest = fulltext::search_attachments(&mut inventory, library, (server, *version), cancelled);
+                    let latest = fulltext::search_attachments(&mut inventory, library, (server, *version), &*cancelled);
                     let by_key: BTreeMap<_, _> = latest.attachments.iter().map(|a| (a.key.as_str(), a)).collect();
                     children
                         .attachments
@@ -1289,9 +1306,10 @@ impl ZoteroReading {
                 location: &file.location,
                 imported: file.imported,
             };
-            id.library == file.parent.library
-                && matches!(
-                    self.checked_file(
+            if id.library != file.parent.library
+                || cancelled()
+                || !matches!(
+                    pass.checked_file(
                         &mut transport,
                         &file.parent,
                         location,
@@ -1300,6 +1318,29 @@ impl ZoteroReading {
                     ),
                     Ok(CheckedFile::Allowed(_))
                 )
+                || file
+                    .base
+                    .as_ref()
+                    .is_some_and(|base| pass.base_folder.get().and_then(Option::as_ref) != Some(base))
+                || cancelled()
+                || !permitted()
+            {
+                return false;
+            }
+            let current = match self.mode {
+                Some(ZoteroMode::Live) => self
+                    .library(&id.library)
+                    .ok()
+                    .and_then(|library| fulltext::indexed(&mut texts, library, &id.key).ok().flatten())
+                    .map(|found| found.revision),
+                Some(ZoteroMode::Closed) => self
+                    .data
+                    .as_deref()
+                    .and_then(|data| closed::read_text_cache(data, &id.key, cancelled.clone()).ok().flatten())
+                    .map(|text| Fingerprint::of_bytes(text.as_bytes())),
+                None => None,
+            };
+            current.as_ref() == Some(&file.revision)
         }
     }
 
@@ -1314,9 +1355,10 @@ impl ZoteroReading {
         permitted: &dyn Fn() -> bool,
         mut searched: impl FnMut(ItemRef, SearchRead, Option<SearchFile>),
     ) {
-        if !self.database_current(cancelled.clone()) {
+        if !self.database_current(false, cancelled.clone()) {
             return;
         }
+        let allowed = allowed.map(|(libraries, outside)| (libraries, outside, self.search_pass()));
         // The child inventory already has its own budget. Location replies
         // must not consume any of the allowance for full text either.
         let mut locations = transport.with_byte_budget(32 * 1024 * 1024);
@@ -1336,7 +1378,7 @@ impl ZoteroReading {
             key: key.into(),
         };
         for (id, library) in &self.libraries {
-            if let Some((libraries, outside)) = allowed {
+            if let Some((libraries, outside, ref pass)) = allowed {
                 if !libraries.contains(id) {
                     continue;
                 }
@@ -1346,7 +1388,7 @@ impl ZoteroReading {
                     if transport.exhausted() {
                         return Err(SearchRead::Budget);
                     }
-                    let CheckedFile::Allowed(path) = self
+                    let CheckedFile::Allowed(path) = pass
                         .checked_file(&mut locations, parent, file, outside, &mut storage)
                         .map_err(SearchRead::failure)?
                     else {
@@ -1357,18 +1399,22 @@ impl ZoteroReading {
                     }
                     let indexed = match self.mode {
                         Some(ZoteroMode::Live) => fulltext::indexed(&mut transport, *library, file.key)
-                            .map_err(|error| SearchRead::failure(text_error(error)))?
-                            .map(|found| (found.text, found.indexed_pages, found.total_pages)),
+                            .map_err(|error| SearchRead::failure(text_error(error)))?,
                         Some(ZoteroMode::Closed) => match self.data.as_deref().zip(counts) {
                             Some((data, counts)) => closed::read_text_cache(data, file.key, cancelled.clone())
                                 .map_err(|error| SearchRead::failure(error.into()))?
-                                .map(|text| (text, counts.indexed_pages, counts.total_pages)),
+                                .map(|text| fulltext::Indexed {
+                                    revision: Fingerprint::of_bytes(text.as_bytes()),
+                                    text,
+                                    indexed_pages: counts.indexed_pages,
+                                    total_pages: counts.total_pages,
+                                }),
                             None => None,
                         },
                         None => None,
                     };
                     // Only diagnose the file if Zotero had no words to search.
-                    indexed.filter(|(text, _, _)| !text.trim().is_empty()).ok_or_else(|| {
+                    indexed.filter(|found| !found.text.trim().is_empty()).ok_or_else(|| {
                         let Some(path) = path else {
                             return SearchRead::Refused(Refusal::Missing);
                         };
@@ -1391,8 +1437,16 @@ impl ZoteroReading {
                     } else {
                         match read(&parent, file, counts) {
                             _ if cancelled() || !permitted() => SearchRead::Refused(Refusal::TimedOut),
-                            Ok((text, pages, total)) => {
+                            Ok(found) => {
+                                let pages = found.indexed_pages;
+                                let total = found.total_pages;
                                 source = Some(SearchFile {
+                                    revision: found.revision,
+                                    base: if file.location.starts_with(BASE_FOLDER) {
+                                        pass.base_folder.get().cloned().flatten()
+                                    } else {
+                                        None
+                                    },
                                     parent: parent.clone(),
                                     location: file.location.into(),
                                     imported: file.imported,
@@ -1401,7 +1455,7 @@ impl ZoteroReading {
                                     content,
                                     parent,
                                     file.key,
-                                    &text,
+                                    &found.text,
                                     pages,
                                     media.eq_ignore_ascii_case("application/pdf"),
                                 ) {
@@ -3278,6 +3332,27 @@ mod tests {
             with_base.text(unused, &parent, &elsewhere, None, false, Arc::new(|| false)),
             Ok(TextState::Text(_))
         ));
+        // The profile no longer grants the base that supplied this publication.
+        let id = ItemRef {
+            library: parent.library.clone(),
+            key: elsewhere.key.clone(),
+        };
+        let file = SearchFile {
+            base: Some(closed::trusted_folder(base.path())),
+            revision: Fingerprint::of_bytes(
+                &std::fs::read(data.path().join("storage/PDF00001/.zotero-ft-cache")).unwrap(),
+            ),
+            parent: parent.clone(),
+            location: elsewhere.location.clone(),
+            imported: false,
+        };
+        assert!(!with_base.search_check(
+            0,
+            false,
+            Arc::new(|| false),
+            Instant::now() + Duration::from_secs(5),
+            || true
+        )(&id, &file));
         for location in ["attachments:../x.pdf", "attachments:", "attachments:papers/missing.pdf"] {
             elsewhere.location = location.into();
             assert!(

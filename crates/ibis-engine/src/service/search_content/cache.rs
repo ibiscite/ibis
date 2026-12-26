@@ -157,32 +157,25 @@ impl Session {
     fn read(&self, path: &Path, revision: &str) -> Option<Vec<String>> {
         let _lock = self.lock()?;
         let meta = fs::symlink_metadata(path).ok()?;
-        let decode = || {
-            if !meta.is_file() || meta.len() > ENTRY {
-                return None;
-            }
-            let mut data = String::new();
-            open_private_file(path)
-                .ok()?
-                .take(ENTRY + 1)
-                .read_to_string(&mut data)
-                .ok()?;
-            let (header, body) = data.split_once('\n')?;
-            if header
-                != format!(
-                    "{VERSION} {revision} {}",
-                    Fingerprint::of_bytes(body.as_bytes()).as_str()
-                )
-            {
-                return None;
-            }
-            serde_json::from_str(body).ok()
-        };
-        let pages = decode();
-        if pages.is_none() {
-            let _ = fs::remove_file(path);
+        if !meta.is_file() || meta.len() > ENTRY {
+            return None;
         }
-        pages
+        let mut data = String::new();
+        open_private_file(path)
+            .ok()?
+            .take(ENTRY + 1)
+            .read_to_string(&mut data)
+            .ok()?;
+        let (header, body) = data.split_once('\n')?;
+        if header
+            != format!(
+                "{VERSION} {revision} {}",
+                Fingerprint::of_bytes(body.as_bytes()).as_str()
+            )
+        {
+            return None;
+        }
+        serde_json::from_str(body).ok()
     }
 
     fn write(&self, path: &Path, revision: &str, pages: &[String], permitted: &dyn Fn() -> bool) -> Option<()> {
@@ -196,6 +189,9 @@ impl Session {
             return None;
         }
         let _lock = self.lock()?;
+        if !permitted() {
+            return None;
+        }
         let mut entries = Vec::new();
         for entry in fs::read_dir(path.parent()?).ok()? {
             let entry = entry.ok()?;
@@ -203,7 +199,10 @@ impl Session {
                 continue;
             }
             let meta = entry.metadata().ok()?;
-            if entry.path() == path || entry.file_name().to_str()?.contains(".tmp") {
+            if entry.path() == path {
+                continue;
+            }
+            if entry.file_name().to_str()?.contains(".tmp") {
                 fs::remove_file(entry.path()).ok()?;
                 continue;
             }
@@ -213,6 +212,7 @@ impl Session {
         if total > LIMIT {
             entries.sort_unstable();
         }
+        AtomicFile::new(path, data.as_bytes()).ok()?.replace_unflushed().ok()?;
         for (_, file, len) in entries {
             if total <= LIMIT {
                 break;
@@ -220,10 +220,7 @@ impl Session {
             fs::remove_file(file).ok()?;
             total -= len;
         }
-        if !permitted() {
-            return None;
-        }
-        AtomicFile::new(path, data.as_bytes()).ok()?.replace_unflushed().ok()
+        Some(())
     }
 }
 
@@ -337,6 +334,8 @@ mod tests {
         }
         session.write(&file, "v", &["words".into()], &|| true).unwrap();
         assert!(!large.exists());
+        assert!(session.write(&file, "next", &["denied".into()], &|| false).is_none());
+        assert!(file.exists(), "a denied write removed cached words");
         assert_eq!(session.read(&file, "v").unwrap(), ["words"]);
         clear();
         assert!(session.write(&file, "v", &["stale".into()], &|| true).is_none());

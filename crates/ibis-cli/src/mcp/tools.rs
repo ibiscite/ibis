@@ -542,7 +542,9 @@ pub(super) fn call(
         let answered = answer(&engine, session, tool, arguments, cancel);
         // An online check can take minutes. Switched off meanwhile, its answer
         // stays here, and so does a refusal, which can tell what a library lacks.
-        if let Err(refusal) = still_allowed(&engine, session, tool, searches, cancel) {
+        if session.search.get().is_none()
+            && let Err(refusal) = still_allowed(&engine, session, tool, searches, cancel)
+        {
             // What is saved already is said, and only that, so the app does not ask again.
             return Err(match &answered {
                 Ok((data, _)) if saved(tool, data) => Refusal::bad(ToolProblem::SavedThenOff, &[]),
@@ -1035,11 +1037,22 @@ fn search(
                 attachments.insert(library.id);
             }
         }
+        session
+            .search
+            .set(Box::new(super::SearchAccess {
+                before: settings.clone(),
+                libraries: attachments.clone(),
+            }))
+            .map_err(|_| Refusal::bad(ToolProblem::AttachmentText, &[]))?;
     }
     // The engine probes one extra candidate and reports completeness.
-    let client = session
-        .access_path()
-        .map(|path| engine.clone().with_search_client(path, app));
+    let client = session.access_path().map(|path| {
+        engine.clone().with_search_client(
+            path,
+            app,
+            before.is_some_and(|s| s.device.attachment_text_outside_library),
+        )
+    });
     let result = client.as_ref().unwrap_or(engine).search_for_mcp(
         &SearchRequest {
             display: None,
@@ -1054,18 +1067,6 @@ fn search(
         &attachments,
         cancel,
     )?;
-    // Recheck every original grant, including on a miss. Losing one
-    // refuses the same way regardless of what the attachment contained.
-    if let (Some(path), Some(settings)) = (session.access_path(), before)
-        && (!session.search_enabled()
-            || !attachments.iter().all(|id| {
-                engine.attachment_text_allowed(settings, app, id).unwrap_or(false)
-                    && ibis_engine::settings::agent_access::finish_attachment(path, settings, app, id, true)
-                        .unwrap_or(false)
-            }))
-    {
-        return Err(Refusal::bad(ToolProblem::AttachmentText, &[]));
-    }
     let records: Vec<_> = result
         .hits
         .iter()
@@ -1822,16 +1823,15 @@ printf '{"read":{"pages":1,"labels":null,"text":["Brass lantern."]}}'
     fs::write(&settings, saved.to_string()).unwrap();
     saved["ai_search_denied"] = json!(["codex"]);
     fs::write(root.join("denied"), saved.to_string()).unwrap();
-    let session = Session::default()
+    let mut session = Session::default()
         .with_formats(settings)
         .with_settings_client(Some("codex"));
-    let reply = search(
-        &engine,
-        &session,
-        json!({"query":"lantern"}).as_object().unwrap(),
-        &cancel,
-    );
-    assert!(reply.is_err());
+    let message = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+        "name":"search","arguments":{"query":"lantern"},
+        "_meta":{super::VERSION_KEY:super::PROTOCOL_VERSION,super::CAPABILITIES_KEY:{}}
+    }});
+    let reply = super::handle(&engine, &mut session, &message).unwrap();
+    assert_eq!(reply["result"]["isError"], true, "{reply}");
     assert_eq!(fs::read_to_string(root.join("attempts")).unwrap(), "read\n");
 }
 

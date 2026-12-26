@@ -6134,6 +6134,55 @@ fn a_late_passage_waits_for_a_choice_and_never_supplies_a_citation_page() {
     assert!(staged.citation[0].added && staged.citation[0].details.locator.is_none());
 }
 
+#[cfg(unix)]
+#[test]
+fn a_single_search_wakes_when_a_replaced_pdf_is_ready() {
+    use std::{fs, os::unix::fs::PermissionsExt, time::Duration};
+    let home = crate::test_support::scratch().unwrap();
+    let root = home.path();
+    let bib = root.join("birds.bib");
+    let pdf = root.join("birds.pdf");
+    fs::write(&bib, "@book{birds,title={Atlas},file={:birds.pdf:PDF}}").unwrap();
+    fs::write(&pdf, b"%PDF-1.7\n").unwrap();
+    let reader = root.join("reader");
+    fs::write(
+        &reader,
+        r#"#!/bin/sh
+if grep -q replaced; then
+    while [ ! -f "$0.continue" ]; do sleep 0.05; done
+    word=gannets
+else
+    word=sparrows
+fi
+printf '{"read":{"pages":1,"labels":null,"text":["%s"]}}' "$word"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&reader, fs::Permissions::from_mode(0o700)).unwrap();
+    let engine = Engine::new()
+        .unwrap()
+        .without_file_watches()
+        .with_pdf_reader(ibis_sources::pdf::PdfReader::new(reader));
+    let cancel = Cancellation::default();
+    engine.open_file_id(&bib, &cancel).unwrap();
+    let request = serde_json::from_value(json!({"query":"sparrows"})).unwrap();
+    assert_eq!(engine.command_search(&request, &cancel).unwrap().hits.len(), 1);
+    let mut picker = session(&engine, "pandoc");
+    let (send, wake) = std::sync::mpsc::channel();
+    picker.wake = Some(std::sync::Arc::new(move || {
+        let _ = send.send(());
+    }));
+    fs::write(&pdf, b"%PDF-1.7\nreplaced").unwrap();
+    std::thread::sleep(Duration::from_secs(3));
+    let first = typed(&mut picker, &engine, "gannets");
+    fs::write(root.join("reader.continue"), []).unwrap();
+    assert!(titles(&first).is_empty());
+    wake.recv_timeout(Duration::from_secs(5)).unwrap();
+    let next = picker.search_late(&engine).unwrap();
+    assert_eq!(titles(&next).len(), 1);
+    assert!(picker.search_late(&engine).is_none());
+}
+
 /// Right after a start the words inside PDFs are still being read. The search
 /// runs again by itself, unless its rows are the same or already in use: a new
 /// screen would close an open Peek.

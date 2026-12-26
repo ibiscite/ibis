@@ -532,7 +532,8 @@ pub(crate) struct SearchTurn<'a> {
     /// CLI and MCP wait for text and include checked references and passages.
     pub deadline: Option<std::time::Instant>,
     pub metadata_only: bool,
-    pub rejected: Option<&'a BTreeSet<ItemRef>>,
+    pub rejected: Option<(u64, &'a BTreeSet<ItemRef>)>,
+    pub excluded: Option<&'a std::cell::RefCell<BTreeSet<ItemRef>>>,
     /// Ask of this reference alone whether the words find it.
     pub only: Option<&'a ItemRef>,
 }
@@ -554,7 +555,7 @@ pub struct Engine {
     #[cfg(test)]
     attachment_text_outside_library: bool,
     online_settings: Option<std::path::PathBuf>,
-    search_client: Option<String>,
+    search_client: Option<(Option<String>, bool)>,
     zotero_better_bibtex: Option<bool>,
     /// Every path in a request is one an AI app named; see [`Engine::asked`].
     for_ai_app: bool,
@@ -937,9 +938,9 @@ impl Engine {
     }
 
     /// Keep the caller's identity with its background reader after the request ends.
-    pub fn with_search_client(mut self, path: &std::path::Path, app: Option<&str>) -> Self {
+    pub fn with_search_client(mut self, path: &std::path::Path, app: Option<&str>, outside: bool) -> Self {
         self.online_settings = Some(path.to_owned());
-        self.search_client = app.map(str::to_owned);
+        self.search_client = Some((app.map(str::to_owned), outside));
         self
     }
 
@@ -1044,8 +1045,10 @@ impl Engine {
         } else {
             self.search_content(&state, scope, turn.access)
         };
-        if let Some(rejected) = turn.rejected.filter(|set| !set.is_empty())
+        if let Some((generation, rejected)) = turn.rejected
+            && !rejected.is_empty()
             && let Some(content) = &mut content
+            && content.generation == generation
         {
             Arc::make_mut(content).omit_attachments(rejected);
         }
@@ -1096,6 +1099,7 @@ impl Engine {
                     affinities: affinities.as_ref(),
                     content: content.as_deref(),
                     access: turn.access,
+                    excluded: turn.excluded,
                 };
                 let (hits, total) = state
                     .index
