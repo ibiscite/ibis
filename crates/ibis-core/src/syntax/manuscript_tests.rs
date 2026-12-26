@@ -569,3 +569,19 @@ fn cited_blocks_need_clear_boundaries() {
         );
     }
 }
+
+#[test]
+fn printed_page_labels_survive_markdown_and_latex_postnotes() {
+    for pages in ["A-3", "A-3–A-4", "S-12", "S12–S13", "xii–xiii", "1204–1205", "12-15"] {
+        for (kind, text) in [
+            (TextKind::Markdown, format!("See [@atlas, pp. {pages}].")),
+            (TextKind::Latex, format!(r"See \cite[pp.~{pages}]{{atlas}}.")),
+        ] {
+            let read = scan(kind, &text, &|| false);
+            let cite = &read.citations[0].cites[0];
+            assert_eq!(cite.locator.as_ref().map(|l| l.value.as_str()), Some(pages), "{text}");
+            assert!(cite.suffix.is_empty());
+        }
+    }
+    assert!(!crate::locator::prefixed_page("12-15"));
+}

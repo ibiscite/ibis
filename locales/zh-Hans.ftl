@@ -3336,7 +3336,6 @@ preview-previous-match = 上一个匹配项
 preview-next-match = 下一个匹配项
 preview-previous-page = 上一页
 preview-next-page = 下一页
-preview-find-count = 第 { $index } 项，共 { $count } 项
 preview-match-count = 第 { $index } 项，共 { $count } 项
 preview-find-incomplete = 搜索未完成
 preview-no-matches = 无匹配项

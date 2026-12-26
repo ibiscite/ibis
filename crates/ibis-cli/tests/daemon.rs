@@ -6905,8 +6905,8 @@ fn pdf_scan_find_reports_missing_text_only_after_the_last_batch() {
         }
     };
     for (name, first, expected) in [
-        ("scan.pdf", "", "This PDF has no text to search"),
-        ("mixed.pdf", "Lantern", "No matches. Couldn’t search 2 pages"),
+        ("scan.pdf", "", "Couldn’t search 3 PDF pages (1–3)"),
+        ("mixed.pdf", "Lantern", "Couldn’t search 2 PDF pages (2–3)"),
     ] {
         let file = home.0.path().join(name);
         std::fs::write(&file, ibis_sources::pdf::invented::invented_pdf(&[first, "", ""], None)).unwrap();
@@ -6921,11 +6921,13 @@ fn pdf_scan_find_reports_missing_text_only_after_the_last_batch() {
                 json!({"doc":doc,"query":query,"from":batch["searched_pages"]}),
             );
             assert_eq!(last["done"], true);
-            if first.is_empty() || query == "harbour" {
-                assert_eq!(last["notice"], expected);
+            if first.is_empty() {
+                assert_eq!(last["notice"], format!("This PDF has no text to search. {expected}"));
+            } else if query == "harbour" {
+                assert_eq!(last["notice"], format!("No matches. {expected}"));
             } else {
                 assert_eq!(batch["hits"].as_array().unwrap().len(), 1);
-                assert!(last["notice"].is_null());
+                assert_eq!(last["notice"], expected);
             }
         }
     }

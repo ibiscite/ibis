@@ -418,7 +418,7 @@ pub(crate) struct PickerSearchResult {
     pub hint: Option<String>,
     /// What found these rows: the search without the prefix and locator read around it.
     pub words: String,
-    /// The page a row's highlight gives, for rows found only by one.
+    /// The page a row's matching highlights agree on.
     pub pages: HashMap<ItemRef, Locator>,
     /// With no match for the search as typed: what its filters hide.
     pub hidden: Option<filters::Hidden>,
@@ -571,6 +571,8 @@ fn problem_status(
 #[derive(Clone)]
 pub(crate) struct PickerSegment {
     pub complete: bool,
+    /// The highlight on the chosen row of a finished segment, separate from typed details.
+    pub proposed: Option<Locator>,
     pub locator: Option<Locator>,
     pub prefix: Option<String>,
     /// The unambiguous best match: every word matched as typed, with no typo,
@@ -1219,6 +1221,7 @@ pub(crate) fn search(
         let list = result.list.as_ref();
         list.is_some_and(|list| list.repeated.contains(hit.item.object.id()))
     };
+    let highlight_page = |hit: &crate::service::SearchHit| page_locator(hit.highlight.as_ref()?.certain.as_deref()?);
     let segment = |complete, result: &crate::service::SearchResult| {
         let read = result.shorthand.as_ref();
         let best = result.hits.first().filter(|hit| {
@@ -1248,6 +1251,8 @@ pub(crate) fn search(
         let missing = result.list.as_ref().and_then(|list| list.missing.first().cloned());
         PickerSegment {
             complete,
+            // A highlight-only match needs an explicit choice below.
+            proposed: None,
             prefix: read.and_then(|read| read.prefix.clone()),
             locator: read
                 .and_then(|read| read.locator.as_ref())
@@ -1294,8 +1299,8 @@ pub(crate) fn search(
             && let Some(picked) = chosen.get(index).and_then(|typed| typed.picked.as_ref())
         {
             let among = |hits: &[crate::service::SearchHit]| {
-                let mut rows = hits.iter().filter_map(|hit| row(&hit.item, language, details));
-                rows.find(|row| row.id == picked.item)
+                let hit = hits.iter().find(|hit| hit.item.object.id() == &picked.item)?;
+                Some((row(&hit.item, language, details)?, highlight_page(hit)))
             };
             // A list sorted another way can offer a row far down this one.
             let row = match among(&found.hits) {
@@ -1308,7 +1313,9 @@ pub(crate) fn search(
             let gone = row.is_none() && engine.snapshot()?.get(&picked.item).is_none();
             if row.is_some() || gone {
                 finished.unresolved = row.is_none();
-                finished.row = row;
+                let (selected, page) = row.unzip();
+                finished.row = selected;
+                finished.proposed = page.flatten();
             }
         }
         if finished.unresolved && status.is_empty() {
@@ -1396,10 +1403,12 @@ pub(crate) fn search(
             PickerSectionKind::Best
         };
         if result.list.is_none() {
-            pages.extend(result.hits.iter().filter_map(|hit| {
-                let page = hit.highlight.as_ref()?.certain.as_deref()?;
-                Some((hit.item.object.id().clone(), page_locator(page)?))
-            }));
+            pages.extend(
+                result
+                    .hits
+                    .iter()
+                    .filter_map(|hit| Some((hit.item.object.id().clone(), highlight_page(hit)?))),
+            );
         }
         let flags = engine.online_status();
         let zotero = engine.zotero_reading_now();

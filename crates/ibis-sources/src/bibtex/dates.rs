@@ -144,7 +144,7 @@ fn astronomical_year(year: &str) -> i32 {
 
 /// `YYYY`, `YYYY-MM` or `YYYY-MM-DD`, split into components (month and day
 /// zero-padded to two digits).
-fn simple_date(text: &str) -> Option<(String, Option<String>, Option<String>)> {
+pub(super) fn simple_date(text: &str) -> Option<(String, Option<String>, Option<String>)> {
     let mut parts = text.split('-');
     let year = parts.next().filter(|y| is_digits(y, 4))?.to_string();
     let month = parts.next().map(|m| {
@@ -166,7 +166,7 @@ fn simple_date(text: &str) -> Option<(String, Option<String>, Option<String>)> {
 }
 
 /// Two-digit month for `3`, `03`, `mar` or `March`; `None` for anything else.
-fn month_number(text: &str) -> Option<String> {
+pub(super) fn month_number(text: &str) -> Option<String> {
     let lower: String = text.chars().filter(|c| !matches!(c, '{' | '}')).collect();
     let lower = lower.trim().to_ascii_lowercase();
     if let Some(i) = MONTHS

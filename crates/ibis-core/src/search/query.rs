@@ -384,6 +384,13 @@ impl<'a> ParsedQuery<'a> {
         !self.terms.is_empty()
     }
 
+    /// A whole-query key or paste must not skip a constraint the person gave.
+    pub fn has_filters(&self) -> bool {
+        !self.filters.is_empty()
+            || !self.years.is_empty()
+            || self.words.iter().any(|term| term.field.is_some() || term.negated)
+    }
+
     pub fn permits_shorthand(&self) -> bool {
         let plain = |term: &QueryTerm| term.field.is_none() && !term.negated && !term.phrase;
         let only_words = !self.fielded && self.terms.iter().all(plain);

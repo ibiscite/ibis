@@ -3625,7 +3625,6 @@ preview-previous-match = Coincidencia anterior
 preview-next-match = Coincidencia siguiente
 preview-previous-page = Página anterior
 preview-next-page = Página siguiente
-preview-find-count = { $index } de { $count }
 preview-match-count = { $index } de { $count }
 preview-find-incomplete = Búsqueda incompleta
 preview-no-matches = Sin coincidencias

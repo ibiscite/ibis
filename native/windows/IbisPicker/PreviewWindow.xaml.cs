@@ -63,9 +63,17 @@ public sealed partial class PreviewWindow : Window
         get => marked;
         set
         {
+            bool blocked = selectionBlocked;
+            selectionBlocked = false;
             bool changed = marked?.Id != value?.Id;
             marked = value;
-            FillPages(changed);
+            FillPages(changed || blocked);
+            if (blocked)
+            {
+                if (selectionNotice is not null && Notice.Message == selectionNotice) Notice.IsOpen = false;
+                selectionNotice = null;
+                UpdateActions();
+            }
         }
     }
     private WinPreviewPoint? selectionOrigin;
@@ -456,7 +464,7 @@ public sealed partial class PreviewWindow : Window
         UpdateActions();
     }
 
-    private bool CanCite => document?.CiteEnabled == true;
+    private bool CanCite => document?.CiteEnabled == true && !selectionBlocked;
 
     private void UpdateActions()
     {
@@ -473,7 +481,7 @@ public sealed partial class PreviewWindow : Window
             linkReference.Label = label;
             AutomationProperties.SetName(linkReference, label);
         }
-        share.IsEnabled = page is not null;
+        share.IsEnabled = page is not null && !selectionBlocked;
         print.IsEnabled = document is { Pages: > 0 } && !printing;
         original.IsEnabled = page is not null;
         zotero.Visibility = document?.Zotero == true ? Visibility.Visible : Visibility.Collapsed;

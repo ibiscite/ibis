@@ -3699,7 +3699,6 @@ preview-previous-match = النتيجة السابقة
 preview-next-match = النتيجة التالية
 preview-previous-page = الصفحة السابقة
 preview-next-page = الصفحة التالية
-preview-find-count = { $index } من { $count }
 preview-match-count = { $index } من { $count }
 preview-find-incomplete = البحث غير مكتمل
 preview-no-matches = لا توجد نتائج

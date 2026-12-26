@@ -161,7 +161,7 @@ pub(crate) fn replace(
     after: &str,
     cancel: &Cancellation,
 ) -> Result<Fingerprint, WriteError> {
-    replace_while(store, target, before, after, &|| true, cancel)
+    replace_while(store, target, before, after, &|| Ok(()), cancel)
 }
 
 /// [`replace`] only while the change `stands`, asked just before the last look at the file.
@@ -170,13 +170,11 @@ pub(super) fn replace_while(
     target: &Target,
     before: &str,
     after: &str,
-    stands: &dyn Fn() -> bool,
+    stands: &dyn Fn() -> Result<(), WriteProblem>,
     cancel: &Cancellation,
 ) -> Result<Fingerprint, WriteError> {
     let backup = store.replace_library(target, before.as_bytes(), after.as_bytes(), None, || {
-        if !stands() {
-            return Err(WriteProblem::Cancelled);
-        }
+        stands()?;
         check_write(target, before, cancel)
     })?;
     Ok(token(&backup, before, after))

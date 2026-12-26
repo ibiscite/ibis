@@ -246,7 +246,9 @@ fn found_lines(found: &ibis_engine::FindInResult) -> Result<(String, Vec<String>
         return Err(Failure::new(ErrorCode::NotFound, cli("cli-find-in-keyless", &[])));
     };
     let mut notes = Vec::new();
-    if found.passages.is_empty() {
+    if let Some(notice) = &found.notice {
+        notes.push(notice.clone());
+    } else if found.passages.is_empty() {
         notes.push(cli("cli-find-in-none", &[]));
     }
     if found.passages.iter().any(|passage| passage.cite_page.is_none()) {
