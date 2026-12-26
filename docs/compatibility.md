@@ -29,7 +29,8 @@ libadwaita 1.9 and Ubuntu 26.04's glibc or newer may work. See 0074 for the supp
 | Windows | [WinUI development build](../native/windows/README.md) | CI builds WinUI. See [qualification](../native/windows/qualification/README.md) for desktop results. |
 | Linux | [GTK development build](../native/linux/README.md) | CI builds GTK. The runbook covers X11 checks and Wayland desktop qualification. |
 
-Windows and Linux users should install [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) until the [native Nightlies](https://github.com/ibiscite/ibis/issues/2573) are available.
+Windows and Linux users should install the newest [Nightly](https://github.com/ibiscite/ibis/releases?q=nightly-&expanded=true):
+`Ibis-Windows-x64.exe` or `Ibis-Linux-x64.run`. Ibis 0.3.13 is the last release of the earlier app.
 
 ## Cross-platform behavior
 
