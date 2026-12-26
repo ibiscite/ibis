@@ -44,7 +44,7 @@ pub use answers::MethodSchema;
 pub(crate) mod bibfile;
 pub(crate) mod choices;
 mod clues;
-mod document;
+pub(crate) mod document;
 pub(crate) mod preflight;
 mod project;
 mod query;

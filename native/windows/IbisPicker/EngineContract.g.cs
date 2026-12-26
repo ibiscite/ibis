@@ -5267,7 +5267,8 @@ public sealed partial record PickerWordReference(
 
 public sealed partial record Place(
     [property: JsonPropertyName("column"), JsonRequired] ulong Column,
-    [property: JsonPropertyName("line"), JsonRequired] ulong Line);
+    [property: JsonPropertyName("line"), JsonRequired] ulong Line,
+    [property: JsonPropertyName("aside")] bool? Aside = null);
 
 [JsonConverter(typeof(PreferenceValueConverter))]
 public abstract partial record PreferenceValue;

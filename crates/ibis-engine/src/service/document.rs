@@ -417,6 +417,16 @@ fn resolved(found: &SnapshotObject, keyless: bool) -> Result<ResolvedKey, Proble
 /// Add the citations Word or Writer keeps up to date, named by their
 /// references' keys, or by their quoted titles, which no key looks like, when
 /// no library has them. Returns what each name stands for.
+/// Where a marker of a Word or OpenDocument file is.
+pub(crate) fn place(place: &ibis_sources::document::OfficePlace) -> Place {
+    use ibis_sources::document::Part;
+    Place {
+        aside: matches!(place.part, Part::Note | Part::TextBox),
+        line: place.paragraph,
+        column: place.column,
+    }
+}
+
 fn add_live(
     state: &State,
     manuscript: &mut Manuscript,
@@ -459,10 +469,7 @@ fn add_live(
         });
         manuscript.citations.push(Cited {
             cites: cites.collect(),
-            place: Place {
-                line: cited.place.paragraph,
-                column: cited.place.column,
-            },
+            place: place(&cited.place),
             end: None,
             scan: false,
             live: Some(cited.place.text),
@@ -943,19 +950,15 @@ impl Engine {
                 read.map(|office| (Fingerprint::of_bytes(&bytes), office))
             });
         cancel.check()?;
-        let (fingerprint, office) = match read {
+        let (fingerprint, mut office) = match read {
             Ok(pair) if pair.1.kind == kind => pair,
             Ok(_) => return Ok(Err(Refusal::Unsupported)),
             Err(refusal) => return Ok(Err(refusal)),
         };
-        let place = |place: &ibis_sources::document::OfficePlace| Place {
-            line: place.paragraph,
-            column: place.column,
-        };
+        office.live.append(&mut office.aside.live);
         let manuscript = Manuscript {
-            citations: office
-                .citations
-                .iter()
+            citations: (office.citations.iter())
+                .chain(&office.aside.citations)
                 .map(|cited| Cited {
                     place: place(&cited.place),
                     end: None,
@@ -966,18 +969,13 @@ impl Engine {
                     quote: cited.quote.clone(),
                 })
                 .collect(),
-            problems: office
-                .problems
-                .iter()
+            problems: (office.problems.iter())
+                .chain(&office.aside.problems)
                 .filter_map(|problem| match problem.issue {
-                    ibis_sources::document::OfficeIssue::Marker { problem: kind }
-                        if problem.place.part == ibis_sources::document::Part::Body =>
-                    {
-                        Some(ScanFinding {
-                            place: place(&problem.place),
-                            kind,
-                        })
-                    }
+                    ibis_sources::document::OfficeIssue::Marker { problem: kind } => Some(ScanFinding {
+                        place: place(&problem.place),
+                        kind,
+                    }),
                     _ => None,
                 })
                 .collect(),

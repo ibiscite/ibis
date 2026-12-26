@@ -1953,6 +1953,7 @@ home-share-action = Share…
 # Where a citation is. Word and OpenDocument count paragraphs; text files count lines.
 home-place-paragraph = Paragraph { $line }
 home-place-line = Line { $line }
+home-place-aside = In a note or text box
 home-review-changes = Review Changes
 home-tidy-file = Tidy References File…
 home-rename-files = Rename Attached Files…
@@ -2732,6 +2733,7 @@ document-unmatched =
         [0] Ibis couldn’t match these references and kept their saved details: { $titles }.
        *[other] Ibis couldn’t match these references and kept their saved details: { $titles } and { $more } more.
     }
+cli-check-aside = note
 cli-check-markers-pandoc = Read Pandoc citation markers such as [@key, p. 12].
 cli-check-markers-office = Read live citations, and Pandoc citation markers such as [@key, p. 12].
 cli-check-markers-latex = Read LaTeX citation commands such as \cite.

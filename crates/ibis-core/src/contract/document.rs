@@ -52,6 +52,10 @@ impl TextKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Place {
+    /// In a note or a text box of a Word or OpenDocument file, after its body:
+    /// nobody can count lines there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub aside: bool,
     pub line: usize,
     pub column: usize,
 }
