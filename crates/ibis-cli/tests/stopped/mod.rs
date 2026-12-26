@@ -353,8 +353,7 @@ fn a_new_reference_with_its_pdf() {
             command.arg("--pdf").arg(home.0.path().join("beacon.pdf"));
             run(command)
         },
-        // Every PDF, and what the file says of them: neither is ever there alone
-        // once Ibis has gone on.
+        // The PDFs the file names, and its text. A copy nothing names may stay.
         look: |home| {
             let pdfs = std::fs::read_dir(home.0.path().join("PDFs"));
             let pdfs: Vec<_> = pdfs.into_iter().flatten().map(|pdf| pdf.unwrap().file_name()).collect();

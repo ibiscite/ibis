@@ -536,6 +536,26 @@ impl PickerSession {
         self.search(engine)
     }
 
+    /// The dropped PDF doesn't join a reference that `library` already has, and
+    /// how to add it there.
+    fn pdf_left_out(&self, engine: &Engine, library: &LibraryId) -> Option<String> {
+        self.online.pdf.as_ref()?;
+        let libraries = engine.libraries().ok()?.libraries;
+        let kind = libraries.into_iter().find(|info| info.id == *library)?.kind;
+        let found = if engine.proposal_path(library).is_some() {
+            "file"
+        } else if kind == LibraryKind::Zotero {
+            "zotero"
+        } else {
+            "other"
+        };
+        Some(crate::catalogue::say(
+            self.language,
+            "picker-online-pdf-held",
+            &[("where", found)],
+        ))
+    }
+
     /// Show at once what saving to the library in front would write. Where that
     /// isn't possible, the person still chooses a place as before.
     fn review_addition(&mut self, engine: &Engine, cancel: &Cancellation) {
@@ -618,8 +638,10 @@ impl PickerSession {
         match result.data {
             Added::Preview { preview } => self.online.review = Some(Review::new(destination, preview)),
             Added::Existing { record } => {
+                let library = record.id.library.clone();
                 lookup.set_saved_record(engine, *record)?;
                 lookup.existing = true;
+                self.online.result = self.pdf_left_out(engine, &library).map(|text| (text, false));
             }
             Added::Bibtex {
                 record,
@@ -700,6 +722,7 @@ impl PickerSession {
                     Some(_) => None,
                     None => Some(crate::online::lookup_snapshot(&result.data.record)?),
                 };
+                let left_out = (held.as_ref()).and_then(|item| self.pdf_left_out(engine, &item.library));
                 self.online.lookup = Some(Lookup {
                     identifier,
                     record: result.data.record,
@@ -712,7 +735,7 @@ impl PickerSession {
                 });
                 self.review_addition(engine, cancel);
                 self.search(engine)?;
-                (None, false)
+                (left_out, false)
             }
             RetractionCheck => {
                 let result =
@@ -747,7 +770,7 @@ impl PickerSession {
             }
             UndoLookup => {
                 let (undo, item) = self.online.undo.clone().ok_or_else(required)?;
-                engine.call::<methods::UndoLookup>(UndoRequest { undo }, cancel)?;
+                let undone = engine.call::<methods::UndoLookup>(UndoRequest { undo }, cancel)?.data;
                 self.online.undo = None;
                 self.added.retain(|entry| Some(&entry.row.id) != item.as_ref());
                 if let Some(lookup) = &mut self.online.lookup
@@ -759,10 +782,11 @@ impl PickerSession {
                     lookup.snapshot = Some(crate::online::lookup_snapshot(&lookup.record)?);
                 }
                 self.search(engine)?;
-                (
-                    Some(crate::catalogue::say(self.language, "picker-online-undone", &[])),
-                    false,
-                )
+                let text = match &undone.pdf {
+                    Some(pdf) => crate::catalogue::say(self.language, "picker-online-undone-pdf", &[("file", pdf)]),
+                    None => crate::catalogue::say(self.language, "picker-online-undone", &[]),
+                };
+                (Some(text), false)
             }
             SaveCitationKeys => {
                 let keys = std::mem::take(&mut self.keyless);

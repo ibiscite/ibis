@@ -15,7 +15,8 @@ text, loses work or stops a person goes before every line here.
   computer, then in `ci.yml`.
 - **Write a change to a .bib down before it starts**, attached PDFs included, and let the
   kept .bib use the same way (`write/`, `service/bibfile.rs`, `kept.rs`). A stop halfway
-  then leaves all old or all new. Proven by `tests/stopped` on all three systems.
+  then leaves all old or all new. Proven by `tests/stopped` on all three systems. Undo
+  too: stopped before it is noted, the same Undo could later take out an equal new entry.
 - **Show only the core's Undo.** It outlives the window (`home/library/adding.rs`), but
   the three apps still keep receipts of their own, and what the picker adds isn't in it.
   After the change above.
