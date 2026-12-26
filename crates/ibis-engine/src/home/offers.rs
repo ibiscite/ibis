@@ -221,7 +221,7 @@ pub(crate) struct Change {
 }
 
 impl Change {
-    pub(crate) fn reply(self, words: Words, result: BibResult) -> HomeChangeResult {
+    pub(super) fn reply(self, words: Words, result: BibResult) -> HomeChangeResult {
         match (result, self.offered) {
             (BibResult::Preview(change), Some((offer, _))) => HomeChangeResult::Preview {
                 apply: HomeChange::Offered {

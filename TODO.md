@@ -16,8 +16,9 @@ text, loses work or stops a person goes before every line here.
 - **Write a change to a .bib down before it starts**, attached PDFs included, and let the
   kept .bib use the same way (`write/`, `service/bibfile.rs`, `kept.rs`). A stop halfway
   then leaves all old or all new. Proven by `tests/stopped` on all three systems.
-- **Offer Undo from the core**, so it is still there after a window closes and the three
-  apps stop keeping receipts. After the change above.
+- **Show only the core's Undo.** It outlives the window (`home/library/adding.rs`), but
+  the three apps still keep receipts of their own, and what the picker adds isn't in it.
+  After the change above.
 - **Keep a test build off the person's own Ibis for good** (`crates/ibis-os/src/own.rs`).
   Tell a person's own folder, chosen with `IBIS_CONFIG_DIR`, from a test profile; follow a
   link that stands for a single file; give the Mac test app an identifier, preferences and

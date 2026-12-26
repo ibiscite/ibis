@@ -1169,6 +1169,137 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
     );
 }
 
+/// Closing the window ends its connection. The next one still offers Undo.
+#[test]
+fn undo_of_a_corrected_key_outlives_the_window() {
+    use crate::method::ShellMethod;
+    use crate::picker::connection::{Access, Checks, Connection, Histories, Services, Turned};
+    use serde_json::json;
+
+    let fixture = Fixture::new();
+    let path = fixture.path("draft.md");
+    let original = "As shown [@lantern2025].\n";
+    fs::write(&path, original).unwrap();
+    let owner = Arc::new(settings::Owner::open(fixture.settings.clone()));
+    let (settings, histories) = (|_| Arc::clone(&owner), Histories::default());
+    let (problems, checks) = (crate::diagnostics::Problems::default(), Checks::default());
+    let engine = || Ok(Engine::new()?.with_documents_in_process());
+    let (wake, ready) = mpsc::channel();
+    let open = || {
+        let wake = wake.clone();
+        let services = Services {
+            engine: &engine,
+            settings: &settings,
+            histories: &histories,
+            problems: &problems,
+            checks: &checks,
+            wake_changes: Arc::new(move || {
+                let _ = wake.send(());
+            }),
+            library_changed: Arc::new(|_| {}),
+        };
+        Connection::new(services, Access::Private { paste: false }, fixture.settings.clone()).unwrap()
+    };
+    let turn = |window: &mut Connection, method: ShellMethod, params| match window
+        .answer(
+            method,
+            &params,
+            Instant::now() + method.deadline().duration(),
+            |_| unreachable!(),
+        )
+        .unwrap()
+    {
+        Turned::Reply(reply) => reply.unwrap(),
+        _ => panic!("Expected a reply to {method:?}"),
+    };
+    let run = |window: &mut Connection, work| {
+        let request = HomeStartRequest {
+            language: Language::default(),
+            library_file: Some(fixture.library.to_str().unwrap().into()),
+            work,
+        };
+        turn(window, ShellMethod::HomeStart, json!(request));
+        loop {
+            ready.recv_timeout(Duration::from_secs(5)).expect("Home never finished");
+            for change in window.drain_changes() {
+                if let Event::Job { job } = change.event
+                    && !job.running
+                {
+                    return job.result.clone().unwrap_or_else(|| panic!("{}", job.status));
+                }
+            }
+        }
+    };
+    let offered = |window: &mut Connection| {
+        let language = Language::default();
+        let library = json!({"language":language, "library_file":fixture.library});
+        turn(window, ShellMethod::HomeOverview, library);
+        let request = HomeBrowseRequest {
+            select_all: None,
+            language,
+            query: HomeLibraryQuery::default(),
+        };
+        serde_json::from_value::<HomeLibraryView>(turn(window, ShellMethod::HomeBrowse, json!(request)))
+            .unwrap()
+            .undo
+    };
+
+    let mut first = open();
+    turn(&mut first, ShellMethod::ChangesSubscribe, json!({}));
+    let check = HomeWork::CheckDocumentLocal { path: path.clone() };
+    let HomeResult::Report { report } = run(&mut first, check) else {
+        panic!("Expected a report")
+    };
+    assert!(offered(&mut first).is_none());
+    let correct = HomeWork::Offered {
+        offer: offer(fix(&report)),
+    };
+    run(&mut first, correct);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "As shown [@lantern2026].\n");
+    drop(first);
+
+    let mut second = open();
+    turn(&mut second, ShellMethod::ChangesSubscribe, json!({}));
+    let undo = offered(&mut second).unwrap();
+    assert_eq!(crate::catalogue::unmarked(&undo.label), "Undo Change to draft.md");
+    let change = HomeLibraryChange::Undo { change: undo.change };
+    run(&mut second, HomeWork::LibraryChange { change });
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    assert!(offered(&mut second).is_none());
+
+    // The same for a change to the bibliography, taken back by its own window.
+    let tidy = "@article{tide, title={Invented DNA tide}}\n";
+    fs::write(&fixture.library, tidy).unwrap();
+    let bib = |window: &mut Connection, change: HomeChange| {
+        serde_json::from_value::<HomeChangeResult>(turn(window, ShellMethod::Bib, json!(change))).unwrap()
+    };
+    let library = json!({"language":Language::default(), "library_file":fixture.library});
+    let overview: HomeLibraryOverview =
+        serde_json::from_value(turn(&mut second, ShellMethod::HomeOverview, library)).unwrap();
+    let offers = overview.actions.iter().filter_map(|action| match action.target {
+        HomeTarget::Change { offer, .. } => Some(offer),
+        _ => None,
+    });
+    let undo = offers
+        .filter_map(
+            |offer| match bib(&mut second, HomeChange::Offered { offer, apply: None }) {
+                HomeChangeResult::Preview { apply, .. } => Some(bib(&mut second, apply)),
+                _ => None,
+            },
+        )
+        .find_map(|result| match result {
+            HomeChangeResult::Applied { undo, .. } => undo,
+            _ => None,
+        })
+        .unwrap();
+    assert_ne!(fs::read_to_string(&fixture.library).unwrap(), tidy);
+    let label = offered(&mut open()).unwrap().label;
+    assert_eq!(crate::catalogue::unmarked(&label), "Undo Change to test.bib");
+    assert!(matches!(bib(&mut second, undo), HomeChangeResult::Undone {}));
+    assert_eq!(fs::read_to_string(&fixture.library).unwrap(), tidy);
+    assert!(offered(&mut second).is_none());
+}
+
 #[test]
 fn missing_bibliography_uses_the_open_library_and_names_unread_files() {
     let mut fixture = Fixture::new();
