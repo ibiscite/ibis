@@ -69,7 +69,11 @@ public sealed partial class PickerWindow
             popupSubclass = subclass;
             SetWindowPos(Handle, 0, 0, 0, 0, 0, FrameChanged);
             notificationArea = new NotificationArea(Handle, () => OpeningLabel, (command, previous) =>
-                dispatcher.TryEnqueue(() => RunNotificationCommand(command, previous)));
+            {
+                if (command.Command == NotificationArea.Command.Open)
+                    CancelDelivery();
+                dispatcher.TryEnqueue(() => RunNotificationCommand(command, previous));
+            });
         }
     }
 
@@ -495,8 +499,51 @@ public sealed partial class PickerWindow
         }
     }
 
+    // An inactive picker gets no deactivation for A -> B -> A. Listen from the press,
+    // including while the library is still answering. Out-of-context events arrive on this UI thread.
+    private delegate void WinEventProc(nint hook, uint kind, nint window, int obj, int child, uint thread, uint time);
+    private WinEventProc? foregroundChanged;
+    private nint foregroundHook;
+
+    private bool WatchForeground()
+    {
+        const uint foreground = 3; // EVENT_SYSTEM_FOREGROUND
+        foregroundChanged ??= (hook, _, _, _, _, _, _) =>
+        {
+            if (foregroundHook == hook)
+                ForegroundChanged();
+        };
+        if (foregroundHook == 0)
+            foregroundHook = SetWinEventHook(foreground, foreground, 0, foregroundChanged, 0, 0, 0);
+        return foregroundHook != 0;
+    }
+
+    private void ForegroundChanged()
+    {
+        CancelDelivery();
+        StopWatchingForeground();
+    }
+
+    private void StopWatchingForeground()
+    {
+        if (foregroundHook != 0)
+            UnhookWinEvent(foregroundHook);
+        foregroundHook = 0;
+    }
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern nint SetWinEventHook(uint first, uint last, nint module, WinEventProc callback,
+        uint process, uint thread, uint flags);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern bool UnhookWinEvent(nint hook);
+
     private void HidePopup(bool returnFocus = false, bool keepCapture = false, bool forDelivery = false)
     {
+        handingOff = forDelivery;
+        StopWatchingForeground();
+        if (!forDelivery)
+            CancelDelivery();
         CancelScreenReading();
         screenFailure = null;
         pendingScreenLines = null;

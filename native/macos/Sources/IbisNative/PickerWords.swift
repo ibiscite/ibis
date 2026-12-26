@@ -65,6 +65,7 @@ enum PickerWord {
     case deliveryPartialInput
     case deliveryPriorPaste
     case deliverySentCopyFailed
+    case deliveryStopped
     case deliveryVHeld
     case deliveryWriteFailed
     case details
@@ -1001,6 +1002,7 @@ enum PickerWords {
             .deliveryPartialInput: "تعذّر على Ibis إكمال اللصق. تحقّق من مستندك قبل إعادة المحاولة.",
             .deliveryPriorPaste: "ربما أُرسل لصقٌ بالفعل.",
             .deliverySentCopyFailed: "أُدرج الاستشهاد في التطبيق. تعذّر على Ibis نسخ الاستشهاد.",
+            .deliveryStopped: "The citation stayed in the picker.",
             .deliveryVHeld: "أرسل Ibis اللصق. اضغط V وحرّره، ثم احذف حرف v الذي يكتبه.",
             .deliveryWriteFailed: "لم تقبل الحافظة الاستشهاد. حاول مجددًا.",
             .details: "تفاصيل الاستشهاد",
@@ -1873,6 +1875,7 @@ enum PickerWords {
             .deliveryPartialInput: "Ibis couldn’t finish sending paste. Check your document before retrying.",
             .deliveryPriorPaste: "A paste may already have been sent.",
             .deliverySentCopyFailed: "Cited in the app. Ibis couldn’t copy the citation.",
+            .deliveryStopped: "The citation stayed in the picker.",
             .deliveryVHeld: "Ibis sent paste. Press and release V, then delete the v it types.",
             .deliveryWriteFailed: "The clipboard didn’t accept the citation. Try again.",
             .details: "Citation Details",
@@ -2745,6 +2748,7 @@ enum PickerWords {
             .deliveryPartialInput: "Ibis no pudo completar el pegado. Revisa el documento antes de volver a intentarlo.",
             .deliveryPriorPaste: "Es posible que Ibis ya haya enviado el comando Pegar.",
             .deliverySentCopyFailed: "Cita insertada en la aplicación. Ibis no pudo copiarla.",
+            .deliveryStopped: "The citation stayed in the picker.",
             .deliveryVHeld: "Ibis ha enviado el comando Pegar. Pulsa y suelta V y borra la «v» que aparezca.",
             .deliveryWriteFailed: "El portapapeles no aceptó la cita. Inténtalo de nuevo.",
             .details: "Detalles de la cita",
@@ -3617,6 +3621,7 @@ enum PickerWords {
             .deliveryPartialInput: "Ibisはペーストを完了できませんでした。再試行する前に書類を確認してください。",
             .deliveryPriorPaste: "ペーストの操作はすでに送信されている可能性があります。",
             .deliverySentCopyFailed: "アプリに引用を挿入しました。Ibisは引用をコピーできませんでした。",
+            .deliveryStopped: "The citation stayed in the picker.",
             .deliveryVHeld: "ペーストの操作を送信しました。Vキーを押して放し、「v」が入力された場合は削除してください。",
             .deliveryWriteFailed: "引用をクリップボードに書き込めませんでした。もう一度お試しください。",
             .details: "引用の詳細",
@@ -4489,6 +4494,7 @@ enum PickerWords {
             .deliveryPartialInput: "Ibis 未能完成粘贴。重试前请检查文稿。",
             .deliveryPriorPaste: "可能已经发送过一次粘贴。",
             .deliverySentCopyFailed: "已在应用中插入引用。Ibis 未能拷贝引用。",
+            .deliveryStopped: "The citation stayed in the picker.",
             .deliveryVHeld: "Ibis 已发送粘贴。请按下并松开 V，然后删除输入的 v。",
             .deliveryWriteFailed: "剪贴板未接受该引用。请重试。",
             .details: "引用详细信息",
