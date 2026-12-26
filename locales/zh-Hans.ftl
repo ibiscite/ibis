@@ -363,6 +363,8 @@ picker-sentence-place =
         [page] 高亮，第 { $page } 页
        *[attachment] PDF 中
     }
+picker-add-page = 添加页码
+picker-add-page-description = 为此引用添加页码
 picker-recent-heading =
     { $state ->
         [cited] 最近在此引用

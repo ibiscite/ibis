@@ -415,6 +415,8 @@ picker-sentence-place =
         [page] تمييز، ص. { $page }
        *[attachment] في ملف PDF
     }
+picker-add-page = إضافة صفحة
+picker-add-page-description = إضافة صفحة إلى هذا الاستشهاد
 picker-recent-heading =
     { $state ->
         [cited] استُشهد به هنا مؤخرًا

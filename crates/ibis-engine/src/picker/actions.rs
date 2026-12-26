@@ -561,6 +561,7 @@ impl ScreenInput<'_> {
             )
             .collect();
         PickerScreen {
+            add_page: None,
             actions,
             escape_steps,
             stay_rules,

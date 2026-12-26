@@ -77,6 +77,7 @@ struct CachedPreview {
     format: String,
     keep_order: bool,
     result: Result<RenderedPreview, PickerStatus>,
+    add_page: Option<PickerAddPage>,
 }
 
 /// One reference in the search, as typed, and the row the person moved to for it.
@@ -2575,25 +2576,28 @@ impl PickerSession {
                     engine.citations().invalidate(SessionId::PICKER);
                     pending = true;
                 } else if !unchanged {
-                    let mut draft = super::citation_draft(
-                        entries.iter().map(|entry| (&entry.row, &entry.details)),
-                        format,
-                        keep_order,
-                    );
-                    if let Some(form) = self.opening.editor_form {
-                        draft.form = form;
-                    }
-                    draft.output_locale.clone_from(&self.choices.citation_locale);
+                    let draft = |items: Vec<(&PickerRow, &PickerDetails)>| {
+                        let mut draft = super::citation_draft(items, format, keep_order);
+                        if let Some(form) = self.opening.editor_form {
+                            draft.form = form;
+                        }
+                        draft.output_locale.clone_from(&self.choices.citation_locale);
+                        draft
+                    };
+                    let cited = draft(entries.iter().map(|entry| (&entry.row, &entry.details)).collect());
                     let outside = self.outside();
                     let result = preview(
                         engine,
                         &mut self.entries,
                         &entries,
-                        draft,
+                        cited,
                         format,
                         language,
                         outside.as_ref(),
                     );
+                    let add_page = result.as_ref().ok().and_then(|result| {
+                        super::add_page::find(engine, &entries, draft, &result.shown, language, outside.as_ref())
+                    });
                     let result = result.map_err(|problem| match problem.cause {
                         PickerProblemKind::NoCitationKey => self.offer_keys(engine, &entries, problem),
                         _ => problem,
@@ -2603,6 +2607,7 @@ impl PickerSession {
                         format: format.clone(),
                         keep_order,
                         result,
+                        add_page,
                     });
                 }
                 match self.rendered.as_ref().map(|cached| &cached.result) {
@@ -3195,6 +3200,15 @@ impl PickerSession {
         });
         screen.preview = (can_deliver && screen.show_action_row).then_some(preview).flatten();
         screen.preview_pending = pending && screen.show_action_row;
+        screen.add_page = self
+            .rendered
+            .as_ref()
+            .filter(|_| screen.preview.is_some())
+            .and_then(|cached| {
+                let mut add_page = cached.add_page.clone()?;
+                add_page.target.revision = self.revision;
+                Some(add_page)
+            });
         if let Some(shown) = &screen.preview {
             self.last_shown = Some(PickerShownPreview {
                 text: shown.text.clone(),

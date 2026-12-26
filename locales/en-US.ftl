@@ -1527,6 +1527,9 @@ picker-sentence-place =
         [page] Highlight, p. { $page }
        *[attachment] In the PDF
     }
+# Stands in the previewed citation where its page will go, and is pressed to type the page.
+picker-add-page = add page
+picker-add-page-description = Add a page to this citation
 # The list's heading when it shows recent references; $state is cited or added.
 picker-recent-heading =
     { $state ->

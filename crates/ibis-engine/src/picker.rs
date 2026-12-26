@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 mod actions;
+mod add_page;
 mod announcements;
 pub mod assistant;
 pub(crate) mod commands;

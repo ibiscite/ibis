@@ -1107,6 +1107,8 @@ picker-sentence-place =
         [page] ハイライト、{ $page }ページ
        *[attachment] PDF内
     }
+picker-add-page = ページを追加
+picker-add-page-description = この引用にページを追加
 # The list's heading when it shows recent references; $state is cited or added.
 picker-recent-heading =
     { $state ->

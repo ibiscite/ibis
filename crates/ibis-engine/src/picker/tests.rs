@@ -1748,6 +1748,45 @@ fn a_search_after_citing_a_page_looks_past_that_page() {
 }
 
 #[test]
+fn a_missing_page_has_a_word_to_press_that_is_never_delivered() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    let line = |state: &PickerState| {
+        let add = state.screen.add_page.as_ref()?;
+        let text = |runs: &[citation::DisplayRun]| runs.iter().map(|run| run.text.as_str()).collect::<String>();
+        Some(format!("{}{}{}", text(&add.before), add.label, text(&add.after)))
+    };
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"vale"}));
+    assert_eq!(line(&state).as_deref(), Some("(Vale, 2024, add page)"));
+    assert_eq!(state.screen.preview.as_ref().unwrap().text, "(Vale, 2024)");
+    let target = &state.screen.add_page.as_ref().unwrap().target;
+    assert!(*target == state.citation[0].edit_target);
+
+    let paged = act(&mut picker, &engine, json!({"intent":"type","query":"vale 12"}));
+    assert_eq!(line(&paged), None);
+    let added = act(&mut picker, &engine, json!({"intent":"add"}));
+    assert_eq!(line(&added), None);
+    // The word belongs to the reference being cited now, whatever pages the others have.
+    let both = act(&mut picker, &engine, json!({"intent":"type","query":"fen"}));
+    let shown = line(&both).unwrap();
+    assert!(shown.contains("(Fen, 2023, add page; Vale, 2024, p. 12)"), "{shown}");
+    let target = &both.screen.add_page.as_ref().unwrap().target;
+    let marked = both.citation.iter().find(|entry| entry.edit_target == *target);
+    assert_eq!(marked.unwrap().row.title, "Invented bridges");
+
+    for (format, expected) in [
+        ("pandoc", Some("[@vale2024, add page]")),
+        // Its line shows the reference entry, which has no page.
+        ("ieee", None),
+        ("bibtex", None),
+    ] {
+        let mut picker = session(&engine, format);
+        let state = act(&mut picker, &engine, json!({"intent":"type","query":"vale"}));
+        assert_eq!(line(&state).as_deref(), expected, "{format}");
+    }
+}
+
+#[test]
 fn rendered_peek_uses_the_row_without_editing_the_citation() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "apa");

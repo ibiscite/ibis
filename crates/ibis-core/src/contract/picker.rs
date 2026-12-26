@@ -1,6 +1,7 @@
 //! What the native picker and the engine say to each other.
 //! Shells decode these replies and send these requests; the engine answers
 //! them. Each type reads back what it writes.
+use super::citation::DisplayRun;
 use super::preview::PreviewWords;
 use super::settings::{Appearance, Density, OpeningPlacement, PickerSize, SearchIcon, TextSize, ZoteroPresence};
 use super::{CitationForm, DisplayTree, Fingerprint, ItemRef, Language, LibraryKind, Locator, LocatorTerm};
@@ -1023,6 +1024,9 @@ pub struct PickerScreen {
     /// reviewed addition is saved.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shown_preview: Option<PickerShownPreview>,
+    /// The previewed reference has no page yet: draw these parts in place of the preview's display.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub add_page: Option<PickerAddPage>,
     pub addition: Option<PickerAddition>,
     pub tokens: Vec<PickerCitationToken>,
     pub row_menus: Vec<PickerRowMenu>,
@@ -1051,6 +1055,19 @@ pub struct PickerScreen {
     pub format_name: String,
     pub format_accessibility_label: String,
     pub delivery_plan: DeliveryPlan,
+}
+
+/// The previewed citation with a word to press where its page will stand. The word is never
+/// delivered: Return sends the preview as it is.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct PickerAddPage {
+    pub before: Vec<DisplayRun>,
+    /// Pressing it opens the page field of `target`, as the Page command does.
+    pub label: String,
+    pub after: Vec<DisplayRun>,
+    /// What a screen reader says for the word.
+    pub description: String,
+    pub target: PickerEditTarget,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
