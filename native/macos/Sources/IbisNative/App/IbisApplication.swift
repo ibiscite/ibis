@@ -1221,6 +1221,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         guard !updates.restarting else { return }
         panel.choosingLibrary = true
         store.libraryComing = true
+        let wasOpen = panel.pickerIsOpen
         Task {
             defer {
                 panel.choosingLibrary = false
@@ -1236,7 +1237,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 systemActions.spotlight.refresh(using: systemActions, settingsChanged: true)
                 if !fromSettings {
                     if panel.pickerIsOpen { panel.focusSearch() }
-                    else { summonPicker() }
+                    // Closed while the choice was being saved: it stays away.
+                    else if !wasOpen { summonPicker() }
                 }
             } catch {
                 if !fromSettings {
