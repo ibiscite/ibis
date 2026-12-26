@@ -203,7 +203,7 @@ fn revision_state(changes: &[(i64, i64, i64)], begin: i64, lo: i64, hi: i64) -> 
 mod mac {
     use super::*;
     use ibis_engine::{WordParagraph, WordSelection};
-    use ibis_sources::adapter::{ChildError, ChildLimits, run_bounded_child};
+    use ibis_sources::adapter::{ChildError, run_until_marker};
     use std::path::Path;
     use std::process::Command;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -214,7 +214,6 @@ mod mac {
     /// the script on the way leaves half a change in the document.
     const EACH_TIME: Duration = Duration::from_secs(2);
     const SCRIPT_STDOUT: u64 = 64 * 1024 * 1024;
-    const SCRIPT_STDERR: u64 = 256 * 1024;
 
     #[derive(Clone, Copy)]
     enum ScriptKind {
@@ -351,48 +350,70 @@ mod mac {
         run_script(command, source, time, kind)
     }
 
+    /// The answer of a script, which always returns text. Its end is marked,
+    /// because a slow network drive can keep `osascript` from ending for many
+    /// seconds after it has answered, on a Mac that has one mounted.
     fn run_script(command: Command, source: &str, timeout: Duration, kind: ScriptKind) -> Result<String, Problem> {
-        let output = run_bounded_child(
+        use std::io::Read;
+        let failed = match kind {
+            ScriptKind::Read => Problem::Word(None),
+            ScriptKind::Change => Problem::ChangeUnconfirmed,
+        };
+        let mut nonce = [0; 16];
+        std::fs::File::open("/dev/urandom")
+            .and_then(|mut file| file.read_exact(&mut nonce))
+            .map_err(|_| failed.clone())?;
+        let marker = format!("IBIS-{:032x}", u128::from_ne_bytes(nonce));
+        let handler = source
+            .replacen("on run argv", "on ibisAction(argv)", 1)
+            .replacen("end run", "end ibisAction", 1);
+        let script = format!(
+            r#"{handler}
+on run argv
+  try
+    set ibisText to my ibisAction(argv)
+    return "ok:" & ibisText & "{marker}"
+  on error number errorNumber
+    return "error:" & (errorNumber as text) & "{marker}"
+  end try
+end run
+"#
+        );
+        // Include osascript's own newline in the frame, preserving every script newline.
+        let end = format!("{marker}\n");
+        let output = run_until_marker(
             command,
-            source.as_bytes(),
-            ChildLimits {
-                time: timeout,
-                stdout: SCRIPT_STDOUT,
-                stderr: Some(SCRIPT_STDERR),
-                memory: None,
-            },
-            &|| false,
+            script.as_bytes(),
+            timeout,
+            SCRIPT_STDOUT + end.len() as u64 + 2,
+            end.as_bytes(),
         )
-        .map_err(|error| match (kind, error) {
-            (_, ChildError::TimedOut) | (ScriptKind::Change, _) => kind.timeout(),
-            (ScriptKind::Read, _) => Problem::Word(None),
-        })?;
-        if output.status.success() {
-            let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
-            if text.ends_with('\n') {
-                text.pop();
+        .map_err(|error| {
+            if error == ChildError::TimedOut {
+                kind.timeout()
+            } else {
+                failed.clone()
             }
-            return Ok(text);
+        })?;
+        let reply = String::from_utf8_lossy(&output);
+        if let Some(text) = reply.strip_prefix("ok:") {
+            return Ok(text.to_owned());
         }
-        Err(problem(&String::from_utf8_lossy(&output.stderr), kind))
+        let number = reply.strip_prefix("error:").and_then(|number| number.parse().ok());
+        Err(number.map_or(failed, |number| problem(number, kind)))
     }
 
-    /// Why `osascript` failed, from the error number that ends its message.
-    fn problem(errors: &str, kind: ScriptKind) -> Problem {
-        let code = errors
-            .trim_end()
-            .strip_suffix(')')
-            .and_then(|rest| rest.rsplit_once('('))
-            .and_then(|(_, code)| code.parse::<i64>().ok());
+    /// Why a script failed, from its AppleScript error number.
+    fn problem(code: i64, kind: ScriptKind) -> Problem {
         match code {
-            Some(-600) => Problem::NoDocument,
-            Some(-128) => Problem::Changed,
+            -600 => Problem::NoDocument,
+            -128 => Problem::Changed,
             // The scripts' own numbers, below.
-            Some(9001) => Problem::Selection,
-            Some(9002) => Problem::Protected,
-            Some(-1712) => kind.timeout(),
-            Some(-1743) => Problem::Automation,
-            code => Problem::Word(code),
+            9001 => Problem::Selection,
+            9002 => Problem::Protected,
+            -1712 => kind.timeout(),
+            -1743 => Problem::Automation,
+            code => Problem::Word(Some(code)),
         }
     }
 
@@ -422,10 +443,11 @@ end shownText"#;
     const BOUND_DOCUMENT: &str = r#"
 on checkBoundDocument(d, expectedPath)
   if expectedPath is "" then return
-  set expectedAlias to ((POSIX file expectedPath) as alias) as text
   tell application "Microsoft Word" to set observedPath to full name of d
   considering case, diacriticals, hyphens, punctuation and white space
-    if observedPath is not expectedPath and observedPath is not expectedAlias then error number -600
+    if observedPath is expectedPath then return
+    set expectedAlias to ((POSIX file expectedPath) as alias) as text
+    if observedPath is not expectedAlias then error number -600
   end considering
 end checkBoundDocument"#;
 
@@ -953,6 +975,7 @@ on run argv
     if code is -128 and i > 4 then set code to -2700
     error message number code
   end try
+  return ""
 end run
 
 on moveToNote(d, n, gapText, said)
@@ -1044,7 +1067,7 @@ on run argv
     my checkBoundDocument(d, expectedPath)
     if which starts with "b" then
       set i to (text 2 thru -1 of which) as integer
-      if i > (count of fields of d) then return
+      if i > (count of fields of d) then return ""
       set shown to content of result range of field i of d
       if shown is missing value then set shown to ""
       if content of field code of field i of d is code and shown is "" then
@@ -1059,10 +1082,10 @@ on run argv
     else
       set AppleScript's text item delimiters to "."
       set j to (text 2 thru -1 of (text item 1 of which)) as integer
-      if j > (count of footnotes of d) then return
+      if j > (count of footnotes of d) then return ""
       set holder to text object of footnote j of d
-      if (count of fields of holder) is not 1 then return
-      if content of field code of field 1 of holder is not code then return
+      if (count of fields of holder) is not 1 then return ""
+      if content of field code of field 1 of holder is not code then return ""
       set noteText to content of holder
       set shown to content of result range of field 1 of holder
       if noteText is missing value then set noteText to ""
@@ -1070,6 +1093,7 @@ on run argv
       if noteText is shown and shown is "" then delete footnote j of d
     end if
   end tell
+  return ""
 end run"#;
 
     // Formatting moves the selection into the field; the caret goes to
@@ -1675,17 +1699,29 @@ end run"#,
     #[cfg(test)]
     #[test]
     fn a_refused_apple_event_names_the_automation_setting() {
-        let refused = "execution error: Not authorized to send Apple events to Microsoft Word. (-1743)\n";
-        assert_eq!(problem(refused, ScriptKind::Change), Problem::Automation);
-        assert!(problem(refused, ScriptKind::Change).sentence().contains("Automation"));
-        assert_eq!(
-            problem("execution error: No document. (-600)", ScriptKind::Read),
-            Problem::NoDocument
-        );
-        assert_eq!(
-            problem("execution error: (-50)", ScriptKind::Read),
-            Problem::Word(Some(-50))
-        );
+        assert!(problem(-1743, ScriptKind::Change).sentence().contains("Automation"));
+        assert_eq!(problem(-50, ScriptKind::Read), Problem::Word(Some(-50)));
+    }
+
+    #[test]
+    fn marked_script_preserves_text_and_error_numbers() {
+        let script = r#"on run argv
+  if (count of argv) is 1 then return item 1 of argv
+  error "failure: detail" number ((item 2 of argv) as integer)
+end run"#;
+        for text in ["", "日本語\nΔ\nIBIS-00000000000000000000000000000000\n"] {
+            assert_eq!(osascript(script, &[text], ScriptKind::Read).unwrap(), text);
+        }
+        for (number, expected) in [
+            ("-600", Problem::NoDocument),
+            ("-128", Problem::Changed),
+            ("-1743", Problem::Automation),
+            ("-1712", Problem::ChangeUnconfirmed),
+            ("9001", Problem::Selection),
+            ("9002", Problem::Protected),
+        ] {
+            assert_eq!(osascript(script, &["", number], ScriptKind::Change), Err(expected));
+        }
     }
 
     #[cfg(test)]
@@ -1780,7 +1816,9 @@ on heldText(f)
   if f is "bad" and "{check}" is "held" then error number -1700
   return ""
 end heldText
-return my rangeState("bad") & "/" & my rangeState("good")
+on run argv
+  return my rangeState("bad") & "/" & my rangeState("good")
+end run
 "#
         );
         osascript(&script, &[], ScriptKind::Read).unwrap()
@@ -1807,10 +1845,7 @@ return my rangeState("bad") & "/" & my rangeState("good")
             command.arg("2");
             let result = run_script(command, "", Duration::from_millis(100), kind);
             assert_eq!(result, Err(expected.clone()));
-            assert_eq!(
-                problem("execution error: AppleEvent timed out. (-1712)", kind),
-                expected
-            );
+            assert_eq!(problem(-1712, kind), expected);
         }
     }
 }
