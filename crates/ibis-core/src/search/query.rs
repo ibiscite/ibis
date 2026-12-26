@@ -463,11 +463,6 @@ pub fn split(query: &str, delimiter: impl Fn(char) -> bool) -> impl Iterator<Ite
     })
 }
 
-/// The command palette is a picker mode entered from the shared query box.
-pub fn palette_input(query: &str) -> Option<&str> {
-    query.trim_start().strip_prefix('>').map(str::trim)
-}
-
 /// What a filter asks for, so that the picker can say it in words.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FilterMeaning {

@@ -764,7 +764,8 @@ fn a_library_switch_is_undone_by_the_picker_notice_that_says_it() {
     assert_eq!(picker.open(true).1.libraries[0].file.as_deref(), Some(second.as_str()));
 
     // The command in the palette is the same Undo.
-    picker.act(PickerIntent::Type { query: ">undo".into() });
+    picker.act(PickerIntent::OpenPalette { target: None });
+    picker.act(PickerIntent::Type { query: "undo".into() });
     let press = json!({"intent":"enter","run_action":true});
     let ran: PickerState = serde_json::from_value(picker.call(ShellMethod::Act, press)).unwrap();
     reopens(&ran);

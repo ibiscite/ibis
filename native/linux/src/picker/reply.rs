@@ -44,7 +44,7 @@ impl Picker {
         let height = view.height() as f32;
         std::iter::successors(self.results.first_child(), |row| row.next_sibling())
             .filter_map(|row| row.downcast::<gtk::ListBoxRow>().ok())
-            .filter(|row| row.is_visible() && self.row_id(row).is_some())
+            .filter(|row| row.is_visible() && self.row_id(row).is_some_and(|item| !self.is_command(&item)))
             .filter(|row| {
                 row.compute_bounds(&view)
                     .is_some_and(|bounds| bounds.y() >= -1.0 && bounds.y() + bounds.height() <= height + 1.0)
@@ -57,6 +57,11 @@ impl Picker {
             return None;
         }
         self.rows.borrow().get(row.index() as usize).map(|row| row.id.clone())
+    }
+
+    /// The row runs a command rather than standing for a reference.
+    pub(super) fn is_command(&self, item: &ItemRef) -> bool {
+        self.rows.borrow().iter().any(|row| row.command.is_some() && row.id == *item)
     }
 
     /// `selected`: the next key replaces it.
@@ -392,7 +397,7 @@ impl Picker {
             }
             self.section_heads.replace(heads);
             for row in &rows {
-                if palette {
+                if row.command.is_some() {
                     self.results.append(&command_row(row, &self.row_actions.borrow()));
                 } else {
                     let mark = marked.iter().find(|(id, _)| *id == row.id);

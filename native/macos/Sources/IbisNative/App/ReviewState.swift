@@ -695,7 +695,9 @@ enum ReviewState: String, CaseIterable {
         case .palette:
             store.type(scenario?.query ?? "shore")
             await settle(store)
-            store.searchInput("> \(scenario?.actionQuery ?? "open")")
+            _ = store.run(.actions)
+            await settle(store)
+            store.searchInput(scenario?.actionQuery ?? "open")
             await settle(store)
             guard store.inPalette, !store.showsFooter else { exit(1) }
             panel.focusSearch()
@@ -1554,7 +1556,9 @@ enum ReviewState: String, CaseIterable {
             store.togglePeek()
             await tick(.peek)
             store.togglePeek()
-            store.searchInput("> open")
+            _ = store.run(.actions)
+            await settle(store)
+            store.searchInput("open")
             await settle(store)
             await tick(.commands)
             await cite(.markdown, ["kahneman"], entry: true)

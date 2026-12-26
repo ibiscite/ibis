@@ -482,7 +482,7 @@ impl PickerSession {
             return Err(crate::online::input());
         }
         self.online.reset();
-        self.palette_from_key = false;
+        self.leave_palette();
         self.query = path
             .file_name()
             .and_then(|name| name.to_str())
@@ -548,7 +548,7 @@ impl PickerSession {
             return Err(crate::online::input());
         }
         self.online.reset();
-        self.palette_from_key = false;
+        self.leave_palette();
         self.query = text;
         self.search(engine)?;
         self.run_online(engine, PickerActionId::LookupOnline)

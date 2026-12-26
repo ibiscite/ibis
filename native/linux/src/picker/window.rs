@@ -951,8 +951,8 @@ impl Picker {
             #[weak(rename_to = picker)]
             self,
             move |_, row| {
-                if (picker.double_click_sends.get() || picker.palette.borrow().is_some())
-                    && let Some(item) = picker.row_id(row)
+                if let Some(item) = picker.row_id(row)
+                    && (picker.double_click_sends.get() || picker.is_command(&item))
                 {
                     if picker.practice.get() {
                         picker.enqueue(Input::Edit(PickerIntent::Highlight { item: item.clone() }));

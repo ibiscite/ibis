@@ -3450,7 +3450,8 @@ fn shell_replies_are_captured_for_the_shells() {
             .is_some_and(|text| text.contains("Vale"))
     );
     transcripts.push(("picker-act.suggestions", suggestions));
-    let mut palette = shell_turn(engine, "picker/act", json!({"intent":"type","query":">clear search"}));
+    shell_turn(engine, "picker/act", json!({"intent":"open-palette"}));
+    let mut palette = shell_turn(engine, "picker/act", json!({"intent":"type","query":"clear search"}));
     assert_eq!(reply(&palette)["result"]["palette"]["action"], "clear-search");
     let run = shell_turn(engine, "picker/act", json!({"intent":"enter","run_action":true}));
     assert_eq!(reply(&run)["result"]["query"], "");
@@ -4117,7 +4118,8 @@ fn picker_announcements_follow_the_visible_reply_and_cancel_stale_results() {
     assert!(asked["announcement"]["notice"].is_string(), "{asked}");
     assert_eq!(asked["announcement"]["notice"], asked["screen"]["notice"]["text"]);
 
-    act(json!({"intent":"type","query":">clear search"}));
+    act(json!({"intent":"open-palette"}));
+    act(json!({"intent":"type","query":"clear search"}));
     let command = act(json!({"intent":"enter","run_action":true}));
     assert_eq!(command["announcement"]["hint"], "Search cleared.");
     assert!(act(json!({"intent":"preview"})).get("announcement").is_none());

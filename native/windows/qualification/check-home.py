@@ -585,7 +585,8 @@ def journey(app, env, step):
                     wait(process, lambda: read(self.open).get("query") == "", "an empty Search")
 
                 def command(self, words):
-                    self.typed(f">{words}")
+                    press(self.open, check.CTRL, 0x4B)  # K
+                    self.typed(words)
                     wait(process, lambda: self.look(self.open, name=words).get("name"), f"{words} in Commands")
                     press(self.open, check.ENTER, runs=True)
 

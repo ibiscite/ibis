@@ -1413,13 +1413,9 @@ fn the_picker_palette_keeps_the_online_input_and_result_until_search_resumes() {
             .iter()
             .any(|action| action.id == PickerActionId::LookupOnline && action.enabled)
     );
+    picker.act(&engine, PickerIntent::OpenPalette { target: None }).unwrap();
     let state = picker
-        .act(
-            &engine,
-            PickerIntent::Type {
-                query: ">lookup".into(),
-            },
-        )
+        .act(&engine, PickerIntent::Type { query: "lookup".into() })
         .unwrap();
     let command = if crate::keys::available(PickerActionId::AddReference, crate::SYSTEM) {
         PickerActionId::AddReference
@@ -1457,16 +1453,18 @@ fn the_picker_palette_keeps_the_online_input_and_result_until_search_resumes() {
             .any(|action| action.id == PickerActionId::AddLookupZotero)
     );
     assert_eq!(state.screen.preview.unwrap().text, "(Fen, 2025)");
+    picker.act(&engine, PickerIntent::OpenPalette { target: None }).unwrap();
     let state = picker
         .act(
             &engine,
             PickerIntent::Type {
-                query: ">save to zotero".into(),
+                query: "save to zotero".into(),
             },
         )
         .unwrap();
     assert_eq!(state.palette.unwrap().action, Some(PickerActionId::AddLookupZotero));
     assert!(state.screen.notice.is_none());
+    picker.act(&engine, PickerIntent::ClosePalette).unwrap();
     let state = picker
         .act(
             &engine,

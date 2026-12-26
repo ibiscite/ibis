@@ -985,7 +985,6 @@ pub struct PickerScreen {
     pub empty: Option<PickerEmpty>,
     pub sections: Vec<PickerSection>,
     pub search_prompt: Option<String>,
-    pub empty_search_hint: Option<String>,
     pub chosen_label: Option<String>,
     /// Label for the Repeat action on an added citation occurrence, when offered.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1814,10 +1813,19 @@ pub struct PickerState {
     pub status: Vec<PickerStatus>,
 }
 
-/// The selected enabled command, if any.
+/// The open command panel. Its commands are the screen's sections; the papers it
+/// lies over stay here, so the list behind it need not change.
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerPalette {
+    /// The selected enabled command, if any.
     pub action: Option<PickerActionId>,
+    /// The title of the paper that the first commands act on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
+    pub behind: Vec<PickerSection>,
+    /// The paper that stays marked in the list behind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marked: Option<ItemRef>,
 }
 
 /// One piece of feedback, as it should appear in the picker's notice line.

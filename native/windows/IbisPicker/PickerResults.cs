@@ -79,7 +79,7 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
     };
     public Visibility GlyphVisibility => Glyph.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-    public string Byline { get; } = commands is null ? ReferenceByline(row, note) : "";
+    public string Byline { get; } = row.Command is null ? ReferenceByline(row, note) : "";
     public string Reasons => string.Join(" · ", Row.MatchReasons.Select(reason => $"\u2068{reason}\u2069"));
     public Visibility BylineVisibility => Byline.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     public Visibility ReasonsVisibility => Row.MatchReasons.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -100,7 +100,7 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
     public string AddedLabel => SettingsDeclaration.Text("cited");
     public Visibility AddedVisibility { get; private set; } = Visibility.Collapsed;
     /// <summary>A reference row can be added or removed with the mouse; a command row cannot.</summary>
-    internal bool Toggles { get; } = commands is null;
+    internal bool Toggles { get; } = row.Command is null;
     public string ToggleLabel => SettingsDeclaration.Text(AddedVisibility == Visibility.Visible ? "removeNamed" : "addNamed", Row.Title);
     public string PeekLabel => SettingsDeclaration.Text("peekNamed", Row.Title);
     public string ToggleGlyph => AddedVisibility == Visibility.Visible ? "" : "";
@@ -169,7 +169,7 @@ public sealed class PickerResultGroup(PickerSection section, PickerAction[]? com
         Heading ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
 
     /// <summary>The engine names a command group; otherwise the palette takes the Actions heading rather than a match kind.</summary>
-    public string Label => Title ?? (commands?.FirstOrDefault(action => action.Id == PickerActionId.Actions)?.Label is { } actions
+    public string Label => Title ?? ((section.Rows.FirstOrDefault()?.Command is null ? null : commands)?.FirstOrDefault(action => action.Id == PickerActionId.Actions)?.Label is { } actions
         ? actions.TrimEnd('…', '.')
         : SettingsDeclaration.Text(Kind switch
     {
@@ -206,7 +206,8 @@ public sealed partial class PickerWindow
     private void ShowResults(PickerState state)
     {
         // Keep the native containers, focus and scroll position while the engine moves the highlight.
-        var commands = state.Palette is null ? null : state.Screen.Actions;
+        var commands = state.Palette is not null || state.Screen.Sections.Any(section => section.Rows.Any(row => row.Command is not null))
+            ? state.Screen.Actions : null;
         var notes = state.Citation.Where(entry => entry.Note is not null)
             .GroupBy(entry => entry.Row.Id).ToDictionary(group => group.Key, group => group.First().Note!);
         bool changed = resultGroups.Length != state.Screen.Sections.Length || showingCommands != (commands is not null) ||

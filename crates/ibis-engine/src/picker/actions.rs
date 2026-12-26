@@ -565,7 +565,6 @@ impl ScreenInput<'_> {
             } else {
                 search_prompt
             },
-            empty_search_hint: None,
             chosen_label: None,
             repeat_reference: None,
             filters: Vec::new(),
