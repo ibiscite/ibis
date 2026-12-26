@@ -97,7 +97,9 @@ jobs:
             xclip x11-utils at-spi2-core python3-pyatspi poppler-utils"
           for _ in 1 2 3; do sudo timeout 3m apt-get install -y --download-only $packages && break; done
           sudo apt-get install -y $packages
-          echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target" >> "$GITHUB_ENV"
+          # rust-cache cleans each workspace separately. Keep their dependencies apart
+          # while .cargo/config.toml puts both executables in target/debug.
+          echo 'CARGO_BUILD_BUILD_DIR={workspace-root}/target' >> "$GITHUB_ENV"
       - if: matrix.part != 'linux'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -106,10 +108,10 @@ jobs:
       - if: matrix.part == 'linux'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: linux
+          shared-key: linux-workspaces
           workspaces: |
             . -> target
-            native/linux -> ../../target
+            native/linux -> target
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fetch --locked
 
