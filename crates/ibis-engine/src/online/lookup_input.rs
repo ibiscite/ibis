@@ -153,7 +153,7 @@ pub(crate) fn sent_identifier(id: &Identifier) -> String {
 }
 
 fn consent(query: &str, to: &[To]) -> String {
-    json!([query, to]).to_string()
+    serde_json::to_string(&(query, to)).expect("strings serialize")
 }
 
 pub(super) fn leaves(text: &str) -> Option<(String, Vec<To>)> {
@@ -178,6 +178,8 @@ pub(super) fn leaves(text: &str) -> Option<(String, Vec<To>)> {
                     super::Access::Search(service, _) => Some(To::Service(service.id())),
                     _ => None,
                 })
+                .chain(doi_hosts())
+                .chain([To::Service("arxiv")])
                 .collect()
         } else {
             named.iter().flat_map(asks).collect()
@@ -200,6 +202,14 @@ fn doi_sources() -> impl Iterator<Item = To> {
     lookup_crossref::DOI_SOURCES
         .into_iter()
         .map(|source| To::Service(source.id))
+        .chain(doi_hosts())
+}
+
+fn doi_hosts() -> impl Iterator<Item = To> {
+    lookup_crossref::SOURCE
+        .hosts
+        .iter()
+        .map(|host| To::Host((*host).into()))
 }
 
 /// The services that answer for an identifier, in the order they are asked.
@@ -385,7 +395,7 @@ pub(crate) fn look_up(engine: &Engine, request: &LookupRequest, cancel: &Cancell
     // A whole reference, as pasted from a reference list: its DOI, or the one
     // work with its title, author and year. Never the first search hit.
     if let Some(found) = crate::service::verification::pasted_reference(engine, text, cancel) {
-        return found.map(|record| Found::Named(record, None));
+        return found;
     }
     searchable(text)?;
     let works = lookup_openalex::having(&engine.online_http(cancel)?, &find::asked(text))?;

@@ -612,16 +612,20 @@ impl Engine {
     /// Whether a reference in `library` states this identifier. An ISBN can be
     /// a chapter's, so it doesn't settle which work it is.
     fn holds(&self, library: &LibraryId, identifier: &str) -> bool {
-        let Some(id) = identifier::parse_lookup(identifier).filter(|id| id.kind != "isbn") else {
+        let Some(id) = identifier::parse_asked(identifier).filter(|id| id.kind != "isbn") else {
             return false;
         };
+        let work = id.of_work();
+        let version = arxiv_version(&id);
         self.snapshot().is_ok_and(|snapshot| {
             let own = snapshot
                 .objects()
                 .iter()
                 .filter(|row| row.object.id().library == *library);
-            own.filter_map(|row| row.object.as_record())
-                .any(|record| identifiers(record).contains(&id))
+            own.filter_map(|row| row.object.as_record()).any(|record| {
+                let held = Identity::of(record);
+                held.ids.contains(&work) && held.version == version
+            })
         })
     }
 
@@ -1249,9 +1253,21 @@ fn resolve(
     cancel: &Cancellation,
 ) -> Result<(Map<String, Value>, Option<Unverified>), WriteError> {
     let identity = Identity::new(&fields);
-    let id = explicit
+    let mut id = explicit
         .map(identifier::parse_asked)
         .unwrap_or_else(|| identity.ids.iter().find(|id| authority(id)).cloned());
+    if let Some(version) = &identity.version {
+        let named = identifier::Identifier::new("arxiv", version.clone());
+        if explicit.is_some()
+            && id
+                .as_ref()
+                .and_then(identifier::arxiv_asked)
+                .is_none_or(|asked| asked != *version && asked != named.of_work().value)
+        {
+            return Ok((fields, Some(Unverified::NoMatch)));
+        }
+        id = Some(named);
+    }
     let id_given = id.is_some();
     let reason = match id {
         None => Unverified::NoIdentifier,
@@ -1318,6 +1334,12 @@ fn filing(of: &impl std::hash::Hash) -> u64 {
     std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default().hash_one(of)
 }
 
+fn arxiv_version(id: &identifier::Identifier) -> Option<String> {
+    let asked = identifier::arxiv_asked(id)?;
+    let work = identifier::Identifier::new("arxiv", asked.clone()).of_work();
+    (asked != work.value).then_some(asked)
+}
+
 impl Identity {
     pub(crate) fn of(record: &Record) -> Self {
         Self::read(|field| record.csl.get(field), identifiers(record))
@@ -1344,13 +1366,14 @@ impl Identity {
             .and_then(Value::as_str)
             .map(norm);
         let year = ibis_core::summary::issued_year(get("issued")).map(|year| year.to_string());
-        let version = ["number", "URL", "DOI", "archive_location", "note"]
-            .into_iter()
-            .filter_map(|field| get(field)?.as_str())
-            .flat_map(str::lines)
-            .filter_map(identifier::parse_asked)
-            .filter_map(|id| identifier::arxiv_asked(&id))
-            .find(|asked| identifier::Identifier::new("arxiv", asked.clone()).of_work().value != *asked);
+        let version = ids.iter().find(|id| id.kind == "arxiv").and_then(|_| {
+            ["number", "URL", "DOI", "archive_location", "note"]
+                .into_iter()
+                .filter_map(|field| get(field)?.as_str())
+                .flat_map(str::lines)
+                .filter_map(identifier::parse_asked)
+                .find_map(|id| arxiv_version(&id))
+        });
         Self {
             version,
             ids,
@@ -1460,10 +1483,7 @@ impl Identity {
     }
 
     pub(crate) fn matches(&self, other: &Self) -> bool {
-        if self.version.is_some() && self.version != other.version {
-            return false;
-        }
-        self.same_work(other)
+        self.version == other.version && self.same_work(other)
     }
 
     fn same_work(&self, other: &Self) -> bool {
@@ -1496,10 +1516,12 @@ pub(crate) fn held<'a>(
     for object in objects {
         if let Some(record) = object.object.as_record() {
             let held = Identity::of(record);
-            if wanted.matches(&held) {
-                return (Some(record.id.clone()), false);
+            if wanted.same_work(&held) {
+                if wanted.version == held.version {
+                    return (Some(record.id.clone()), false);
+                }
+                another_version = true;
             }
-            another_version |= wanted.version.is_some() && wanted.same_work(&held);
         }
     }
     (None, another_version)

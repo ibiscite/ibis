@@ -176,7 +176,12 @@ impl Scheme {
         }
         if let Some(path) = strip_link(text, self.hosts) {
             if self.name == "doi" {
-                return doi(&percent_decode(path.split(['?', '#']).next()?));
+                let path = path.split('#').next()?;
+                let (path, query) = path.split_once('?').unwrap_or((path, ""));
+                if doi_parameters(query).next().is_some() {
+                    return None;
+                }
+                return linked_doi(path);
             }
             let decoded = percent_decode(link_path(path));
             let path = decoded.as_ref();
@@ -242,10 +247,11 @@ pub fn parse_asked(text: &str) -> Option<Identifier> {
 }
 
 fn lookup_as(text: &str, arxiv: fn(&str) -> Option<String>) -> Option<Identifier> {
-    let text = trim_wrapping(text.trim());
+    let text = text.trim();
     if text.len() > MAX_QUERY_LEN {
         return None;
     }
+    let text = trim_wrapping(text);
     SCHEMES
         .iter()
         .find_map(|scheme| {
@@ -264,6 +270,21 @@ fn lookup_as(text: &str, arxiv: fn(&str) -> Option<String>) -> Option<Identifier
         .or_else(|| publisher_doi(text).map(|doi| Identifier::new("doi", doi)))
 }
 
+fn doi_parameters(query: &str) -> impl Iterator<Item = &str> {
+    query.split('&').filter_map(|pair| {
+        let (key, value) = pair.split_once('=')?;
+        percent_decode(key).eq_ignore_ascii_case("doi").then_some(value)
+    })
+}
+
+fn linked_doi(value: &str) -> Option<String> {
+    let value = percent_decode(value);
+    if value.len() > MAX_QUERY_LEN || value.match_indices("/10.").any(|(at, _)| valid_doi(&value[at + 1..])) {
+        return None;
+    }
+    doi(&value)
+}
+
 /// Extract a DOI from a publisher's URL without visiting the publisher or
 /// forwarding any other part of the URL.
 fn publisher_doi(text: &str) -> Option<String> {
@@ -273,30 +294,24 @@ fn publisher_doi(text: &str) -> Option<String> {
         return None;
     }
     let path = percent_decode(url.path());
-    let mut found = None;
+    let mut parameters = doi_parameters(url.query().unwrap_or_default());
+    let parameter = parameters.next();
     if let Some((_, suffix)) = path.split_once("/10.") {
         // A publisher can append a page name or private path to a DOI.
         let suffix = ["/abstract", "/full", "/pdf", "/epdf", "/fulltext"]
             .into_iter()
             .find_map(|end| suffix.strip_suffix(end))
             .unwrap_or(suffix);
-        if suffix.split_once('/')?.1.contains('/') {
+        if parameter.is_some() || suffix.split_once('/')?.1.contains('/') {
             return None;
         }
-        found = Some(public_doi(&format!("10.{suffix}"))?);
+        return public_doi(&format!("10.{suffix}"));
     }
     // Publisher parameters carry identifiers, so a literal + is data.
-    for pair in url.query().unwrap_or_default().split('&') {
-        if let Some((key, value)) = pair.split_once('=')
-            && percent_decode(key).eq_ignore_ascii_case("doi")
-        {
-            if found.is_some() {
-                return None;
-            }
-            found = Some(public_doi(&percent_decode(value))?);
-        }
+    if parameters.next().is_some() {
+        return None;
     }
-    found
+    linked_doi(parameter?)
 }
 
 const ARXIV_DOI_PREFIX: &str = "10.48550/arxiv.";
@@ -397,22 +412,30 @@ pub const MAX_DOIS_FOUND: usize = 32;
 pub fn dois_in(text: &str) -> Vec<String> {
     let mut found = Vec::new();
     for word in text.split_whitespace() {
-        let link = word.trim_start_matches(['(', '[', '<', '{', '"', '\'']);
-        let host = link.split_once('/').map(|(host, _)| host);
-        let address =
-            link.contains("://") || host.is_some_and(|host| host.contains('.') && host.ends_with(char::is_alphabetic));
-        let value = if address {
-            if link.len() > MAX_QUERY_LEN {
+        if !word.contains("10.") && !word.contains('%') {
+            continue;
+        }
+        let link = word.trim_start_matches(['(', '[', '<', '{', '"', '\'', '“', '‘']);
+        let scheme = link.split_once("://").map(|(head, _)| head);
+        let authority = link.split(['/', '?', '#']).next().unwrap_or_default();
+        if authority.contains('@') {
+            continue;
+        }
+        let host = authority.split(':').next().unwrap_or_default();
+        let domain = host
+            .trim_end_matches('.')
+            .rsplit_once('.')
+            .is_some_and(|(_, last)| last.starts_with(char::is_alphabetic));
+        let value = if scheme.is_some() || domain {
+            if link.len() > 8192 {
                 continue;
             }
-            let link = trim_wrapping(link.trim_end_matches(['"', '\'']));
-            public_doi(link).or_else(|| {
-                if link.contains("://") {
-                    publisher_doi(link)
-                } else {
-                    publisher_doi(&format!("https://{link}"))
-                }
-            })
+            let link = trim_wrapping(link.trim_end_matches(['"', '\'', '”', '’']));
+            let link = match scheme {
+                Some(head) => Cow::Borrowed(&link[head.rfind([':', '(', '[', '<']).map_or(0, |at| at + 1)..]),
+                None => Cow::Owned(format!("https://{link}")),
+            };
+            SCHEMES[0].read(&link, false).or_else(|| publisher_doi(&link))
         } else {
             let Some((at, _)) = word.match_indices("10.").find(|&(at, _)| {
                 word[..at]
@@ -513,11 +536,11 @@ fn trim_wrapping(mut q: &str) -> &str {
         let before = q;
         q = q.trim_end_matches(['.', ',', ';', ':']).trim();
         for (open, close) in [('(', ')'), ('[', ']'), ('<', '>'), ('{', '}')] {
-            let unbalanced = q.matches(open).count() != q.matches(close).count();
-            if unbalanced && q.ends_with(close) {
-                q = &q[..q.len() - close.len_utf8()];
-            } else if unbalanced && q.starts_with(open) {
+            if q.starts_with(open) {
                 q = &q[open.len_utf8()..];
+            }
+            if q.ends_with(close) && q.matches(open).count() < q.matches(close).count() {
+                q = &q[..q.len() - close.len_utf8()];
             }
         }
         if q == before {
@@ -840,6 +863,58 @@ fn isbn13_sum(digits: &str) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn review_one_address_cannot_choose_between_dois() {
+        let mut accepted = Vec::new();
+        for link in [
+            "https://DOI.ORG/10.5555/lamp?doi=10.5555/other",
+            "doi.org/10.5555/lamp%2F10.5555%2Fother",
+            "https://press.example/?doi=10.5555%2Flamp%2F10.5555%2Fother",
+            "https://press.example/10.5555/lamp?d%6Fi=10.5555/other",
+            "https://reader:quiet@press.example/10.5555/lamp",
+            "https://reader:quiet@doi.org/10.5555/lamp",
+            "reader:quiet@press.example:8443/10.5555/lamp?token=quiet",
+        ] {
+            if parse_asked(link).is_some() || !dois_in(link).is_empty() {
+                accepted.push(link);
+            }
+        }
+        assert!(accepted.is_empty(), "{accepted:?}");
+    }
+
+    #[test]
+    fn review_brackets_and_address_boundaries() {
+        let bare = "10.5555/(sici)1234<12:3>2.0;2-#";
+        let wrapped = format!("[{bare}]");
+        let links = [
+            "(https://DOI.ORG/10.5555%2Flamp?note=quiet)",
+            "[https://PRESS.example/?doi=10.5555%2Flamp&user=quiet]",
+            "<10.5555/lamp>",
+        ];
+        for link in links {
+            assert_eq!(parse_asked(link), parse_asked("10.5555/lamp"), "{link}");
+        }
+        assert_eq!(parse_asked(&wrapped), parse_asked(bare));
+    }
+
+    #[test]
+    fn review_page_scan_keeps_the_doi_without_query_text() {
+        let long = format!("https://press.example/10.5555/lamp?{}", "x".repeat(600));
+        for link in [
+            "PRESS.example:8443/10.5555/lamp?token=quiet",
+            "press.example./10.5555/lamp#quiet",
+            "See:https://press.example/10.5555/lamp?token=quiet",
+            "https://PRESS.example/?doi=10.5555%2Flamp&token=quiet",
+            &long,
+        ] {
+            assert_eq!(dois_in(&format!("Paper ({link}). More.")), ["10.5555/lamp"], "{link}");
+        }
+        for doi in ["10.5555/a/b", "10.5555/(sici)1234<12:3>2.0;2-#", "10.5555/a?b#c"] {
+            assert_eq!(dois_in(&format!("See [{doi}].")), [doi]);
+        }
+        assert_eq!(dois_in("See 10.5555/prime' here"), ["10.5555/prime'"]);
+    }
 
     #[test]
     fn chosen_doi_stops_at_the_address_boundary() {

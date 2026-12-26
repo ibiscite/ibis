@@ -643,17 +643,20 @@ impl PickerSession {
         if command == PickerActionId::LookupOnline
             && !confirmed
             && let Some(text) = self.online_inputs(engine).lookup
-            && crate::online::shows_first(&text)
         {
-            // The text can change right before a press, so the press sends only what stood on its screen.
             let sends = crate::online::sent(&text);
-            let seen = sends == self.online.shown || sends == self.online.asked;
-            if !seen || sends.as_deref() != pressed {
-                self.online.dismiss();
-                self.online.waiting = sends;
+            if pressed.is_some() && sends.as_deref() != pressed {
                 return Ok(());
             }
-            self.online.asked = sends;
+            if crate::online::shows_first(&text) {
+                let seen = sends == self.online.shown || sends == self.online.asked;
+                if !seen || pressed.is_none() {
+                    self.online.dismiss();
+                    self.online.waiting = sends;
+                    return Ok(());
+                }
+                self.online.asked = sends;
+            }
         }
         self.online.confirmation = None;
         self.online.waiting = None;

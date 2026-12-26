@@ -279,12 +279,27 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
             "",
             r#"{"type":"journal-article","title":["The invented lantern trial"],"author":[{"family":"Fen","given":"Rui"}],"issued":{"date-parts":[[2025]]},"container-title":"Invented Signals","volume":"3","page":"1-9","DOI":"10.5555/lanterns"}"#,
         ),
+        "/10.5555/group" => (
+            "200 OK",
+            "",
+            r#"{"type":"journal-article","title":"Invented harbour","author":[{"literal":"Lantern and Beacon Group"}],"issued":{"date-parts":[[2025]]},"DOI":"10.5555/group"}"#,
+        ),
+        "/10.5555/family" => (
+            "200 OK",
+            "",
+            r#"{"type":"journal-article","title":"Invented beacon study","author":[{"family":"Fen"}],"issued":{"date-parts":[[2025]]},"DOI":"10.5555/family"}"#,
+        ),
         "/10.5555/beacon" => (
             "200 OK",
             "",
             r#"{"type":"journal-article","title":["Invented beacon study"],"author":[{"family":"Fen","given":"Rui"}],"issued":{"date-parts":[[2025]]},"container-title":"Invented Signals","volume":"3","page":"1-9","DOI":"10.5555/beacon"}"#,
         ),
         "/10.5555/paused" => ("503 Service Unavailable", "", ""),
+        "/api/query" if target.contains("2601.00003") => (
+            "200 OK",
+            "",
+            r#"<feed><entry><id>https://arxiv.org/abs/2601.00003v3</id><title>Invented tides</title><author><name>Bo Vale</name></author></entry></feed>"#,
+        ),
         "/api/query" if target.contains("2601.00005v2") => ("503 Service Unavailable", "", ""),
         "/api/query" if target.contains("2601.00005") => (
             "200 OK",
@@ -3943,4 +3958,164 @@ fn chosen_offline_mid_request_stops_even_a_registry_redirect() {
     );
     assert_eq!(result.unwrap_err().reason, Some(ErrorReason::OnlineActionsOff));
     assert_eq!(server.requests.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn review_online_close_references_still_offer_the_paper() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let mut missing = Vec::new();
+    for (text, doi, ask) in [
+        (
+            "Fén, Ruí (2025). Invented beacon study. doi:10.5555/beacon",
+            "10.5555/beacon",
+            false,
+        ),
+        (
+            "Fen (2025). Invented beacon study. doi:10.5555/beacon",
+            "10.5555/beacon",
+            false,
+        ),
+        ("Fen et al. (2025). Invented beacon study.", "10.5555/beacon", false),
+        ("Fen, R. et al. (2025). Invented beacon study.", "10.5555/beacon", false),
+        (
+            "Lantern and Beacon Group (2025). Invented harbour. doi:10.5555/group",
+            "10.5555/group",
+            false,
+        ),
+        (
+            "Fen, R. (2025). Invented beacon study. doi:10.5555/family",
+            "10.5555/family",
+            true,
+        ),
+        (
+            "Fen, R. (2025). Invented beacon study: A survey.",
+            "10.5555/beacon",
+            true,
+        ),
+        (
+            "Fen, R. (2024). Invented beacon study. doi:10.5555/beacon",
+            "10.5555/beacon",
+            true,
+        ),
+        ("Fen, R. (2024). Invented beacon study.", "10.5555/beacon", true),
+    ] {
+        let found = engine.dispatch(Method::Lookup, &json!({"identifier": text}), &Cancellation::default());
+        if !found.is_ok_and(|answer| {
+            let data = answer.data;
+            (!ask && data["record"]["DOI"] == doi)
+                || (data["record"].is_null() && data["choices"][0]["record"]["DOI"] == doi)
+        }) {
+            missing.push(text);
+        }
+    }
+    assert!(missing.is_empty(), "{missing:#?}");
+}
+
+#[test]
+fn review_online_wrong_pages_cannot_be_added_with_yes() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let mut taken = Vec::new();
+    for text in [
+        "Fen, Rui (2025). Invented beacon study. Invented Signals, 3, 14-19. doi:10.5555/beacon",
+        "Fen, R. (2025). Invented beacon study. Invented Signals, 3, 14-19. https://press.example/10.5555/beacon",
+        "Fen et al. (2025). Invented beacon study. Invented Signals, 3, 14-19.",
+    ] {
+        if engine
+            .dispatch(Method::Lookup, &json!({"identifier":text}), &Cancellation::default())
+            .is_ok_and(|answer| !answer.data["record"].is_null())
+        {
+            taken.push(text);
+        }
+    }
+    assert!(taken.is_empty(), "{taken:#?}");
+}
+
+#[test]
+fn review_online_an_old_lookup_button_does_not_send_a_new_identifier() {
+    use ibis_core::contract::picker::*;
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let path = folder.path().join("invented.bib");
+    std::fs::write(&path, "@book{atlas,title={Quiet atlas}}").unwrap();
+    engine.open_file(&path, &Cancellation::default()).unwrap();
+    let mut session = over_a_file(&path, |_| {}, &engine);
+    let type_text = |query: &str| PickerIntent::Type { query: query.into() };
+    let old = session.act(&engine, type_text("pypi:lamp")).unwrap();
+    let button = |state: PickerState| *state.screen.empty.unwrap().primary.unwrap().intent.unwrap();
+    let enter = serde_json::from_value(json!({"intent":"enter","run_action":true,"shown":old.revision})).unwrap();
+    let new = session.act(&engine, type_text("npm:lamp")).unwrap();
+    session.act(&engine, enter).unwrap();
+    assert!(server.requests.lock().unwrap().is_empty());
+    session.act(&engine, button(old)).unwrap();
+    assert!(server.requests.lock().unwrap().is_empty());
+    session.act(&engine, button(new)).unwrap();
+    assert_eq!(server.requests.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn review_online_only_the_requested_preprint_is_held() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let mut wrong = Vec::new();
+    for (asked, number, doi, expected) in [
+        ("v3", "arXiv:2601.00003v3", "10.48550/arxiv.2601.00003", true),
+        ("v3", "arXiv:2601.00003", "10.48550/arxiv.2601.00003", false),
+        ("", "arXiv:2601.00003v1", "10.48550/arxiv.2601.00003", false),
+        ("v3", "3", "10.5555/tides", false),
+        ("", "3", "10.5555/tides", false),
+    ] {
+        let result = dispatch(
+            &engine,
+            Method::Lookup,
+            json!({"identifier":format!("arXiv:2601.00003{asked}")}),
+        );
+        let library = lookup_snapshot(&json!({"id":"tides","type":"article-journal","title":"Invented tides",
+                                               "number":number,"DOI":doi}))
+        .unwrap();
+        let (item, _) = crate::write::held(library.objects(), result["record"].as_object().unwrap());
+        if item.is_some() != expected {
+            wrong.push((asked, number, doi));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+#[test]
+fn review_online_notice_names_the_resolver_and_registry_hosts() {
+    use ibis_core::contract::Language;
+    for text in ["10.5555/alias", "Fen, R. (2025). Invented beacon study."] {
+        let line = say_sent(Language::English, "picker-online-sends", text, &[]).unwrap();
+        for host in ["doi.org", "data.crosscite.org"] {
+            assert!(line.contains(host), "{line}");
+        }
+    }
+}
+
+#[test]
+fn review_online_switching_off_stops_fallbacks_and_second_pages() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    for input in [
+        "Invented mirrors",
+        "pmid:7654321",
+        "pypi:lantern-tower",
+        "https://youtu.be/lantern#quiet",
+        "10.5555/unsafe",
+        "arxiv:2601.00005v2",
+    ] {
+        let mut engine = server.engine(folder.path(), true);
+        let mut fixture = server.connector();
+        fixture.switch_off = Some(folder.path().join("settings.json"));
+        engine.online_test_http = Some(Arc::new(Http::fixture(server.url.clone(), fixture)));
+        let _ = engine.dispatch(Method::Lookup, &json!({"identifier":input}), &Cancellation::default());
+        let sent = std::mem::take(&mut *server.requests.lock().unwrap());
+        assert_eq!(sent.len(), 1, "{input} {sent:?}");
+        assert!(!sent[0].line.contains("quiet"));
+    }
 }
