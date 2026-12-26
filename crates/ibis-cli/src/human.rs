@@ -787,17 +787,17 @@ fn check_report(result: &CheckResult) -> String {
     if checked.cites_everything {
         report.push(cli("cli-check-cites-everything", &[]));
     }
-    let mut coverage = if checked.bibliography.is_empty() {
-        cli("home-check-open-library", &[])
-    } else {
-        cli(
+    let mut coverage = Vec::new();
+    if !checked.bibliography.is_empty() {
+        coverage.push(cli(
             "home-check-bibliography",
             &[("files", &field(&checked.bibliography.join(", ")))],
-        )
-    };
+        ));
+    } else if checked.unread_bibliography.is_empty() {
+        coverage.push(cli("home-check-open-library", &[]));
+    }
     if !checked.unread_bibliography.is_empty() {
-        coverage.push(' ');
-        coverage.push_str(&cli(
+        coverage.push(cli(
             "check-unread-bibliography",
             &[("files", &field(&checked.unread_bibliography.join(", ")))],
         ));
@@ -809,9 +809,8 @@ fn check_report(result: &CheckResult) -> String {
             .map(|name| field(name))
             .collect::<Vec<_>>()
             .join(", ");
-        coverage.push(' ');
-        coverage.push_str(
-            &catalogue::counted(
+        coverage.push(
+            catalogue::counted(
                 "check-unread-files",
                 &[("files", &files)],
                 &[("count", checked.unread_files.len())],
@@ -819,7 +818,7 @@ fn check_report(result: &CheckResult) -> String {
             .unwrap_or_else(|| "check-unread-files".to_owned()),
         );
     }
-    report.push(coverage);
+    report.push(coverage.join(" "));
     report.extend(offers.iter().map(|offer| match offer {
         ibis_engine::SetOffer::Mint { key } => cli("cli-set-offer-mint", &[("key", &field(key))]),
         ibis_engine::SetOffer::MintItem { item } => {
@@ -1003,7 +1002,10 @@ fn check_finding(finding: &Finding) -> String {
         }
         // A likely typo is fixed in the manuscript; otherwise offer the add.
         let source = help.candidates.iter().find_map(|candidate| candidate.key.as_deref());
-        if let (true, Some(cited), Some(source)) = (help.near_keys.is_empty(), finding.key.as_deref(), source) {
+        if help.decided
+            && help.near_keys.is_empty()
+            && let (Some(cited), Some(source)) = (finding.key.as_deref(), source)
+        {
             line.push_str(&format!(
                 "\n\t\t{}",
                 cli("cli-check-add", &[("key", &field(cited)), ("source", &field(source))])
@@ -1588,6 +1590,7 @@ fn test_library(id: &str, objects: usize) -> LibraryInfo {
         zotero: None,
         zotero_web: None,
         duplicate_keys: Default::default(),
+        repeats: Vec::new(),
         damaged_keys: Default::default(),
         cut_short: false,
         zotero_read: None,

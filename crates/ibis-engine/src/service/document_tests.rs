@@ -1212,7 +1212,7 @@ fn check_reports_case_duplicate_keys_and_unclosed_entries_in_the_bibliography() 
         @book{Vale2024, title = {First}, year = {2024}}\n\
         @book{vale2024, title = {Second}, year = {2024}}\n";
     let fixture = Fixture::new(case_bib);
-    let draft = fixture.file("draft.md", "See [@Vale2024; @vale2024].\n");
+    let draft = fixture.file("draft.tex", r"See \cite{Vale2024,vale2024}.");
     assert!(
         fixture
             .engine
@@ -1251,6 +1251,294 @@ fn check_reports_case_duplicate_keys_and_unclosed_entries_in_the_bibliography() 
             .any(|finding| { finding.problem == Problem::BibliographyNotClosed && finding.line == Some(2) }),
         "{:?}",
         checked.findings
+    );
+}
+
+#[test]
+fn manuscript_check_distinguishes_lettered_pages() {
+    assert!(!on_page("12a", "12b"));
+    assert!(!on_page("12b", "12a"));
+    assert!(!on_page("12b-13c", "12a"));
+    assert!(!on_page("12b-13c", "13d"));
+    assert!(on_page("12a-12c", "12b"));
+    assert!(!on_page("12a-12c", "12d"));
+    assert!(on_page("12", "12a"));
+    assert!(on_page("12f", "13"));
+    assert!(on_page("387-8", "388"));
+}
+
+#[test]
+fn manuscript_check_offers_the_works_behind_an_ambiguous_typo() {
+    let fixture = Fixture::new(LIBRARY);
+    let draft = fixture.file("draft.md", "[@twic]");
+    let checked = read(fixture.check(&draft, None));
+    let help = checked.findings[0].help.as_ref().unwrap();
+    assert!(help.near_keys.is_empty());
+    assert!(!help.decided);
+    let mut titles: Vec<_> = help.candidates.iter().filter_map(|c| c.title.as_deref()).collect();
+    titles.sort();
+    assert_eq!(titles, ["One", "Two"]);
+}
+
+#[test]
+fn manuscript_check_counts_only_cited_latex_case_clashes() {
+    let fixture = Fixture::new("@book{Vale,title={One}}\n@book{vale,title={Two}}\n@book{sun,title={Sun}}");
+    for (name, text, count) in [
+        ("draft.tex", r"\cite{Vale,Vale}", 1),
+        ("draft.tex", r"\cite{vale}", 1),
+        ("draft.tex", r"\cite{sun}", 0),
+        ("draft.md", "[@Vale; @vale]", 0),
+        ("draft.typ", "@Vale @vale", 0),
+    ] {
+        let checked = read(fixture.check(&fixture.file(name, text), None));
+        assert_eq!(checked.findings.len(), count, "{text}");
+    }
+}
+
+#[test]
+fn manuscript_check_uses_the_same_duplicate_rule_as_a_citation() {
+    let book = "@book{vale,title={First}}\n";
+    let fixture = Fixture::new(&book.repeat(2));
+    let draft = fixture.file("draft.md", "[@val]");
+    let checked = read(fixture.check(&draft, None));
+    assert_eq!(checked.findings[0].help.as_ref().unwrap().near_keys, ["vale"]);
+
+    let other = fixture.file("more.bib", "@book{vale,title={Second}}");
+    fixture.engine.open_file(&other, &Cancellation::default()).unwrap();
+    let checked = read(fixture.check(&draft, None));
+    let help = checked.findings[0].help.as_ref().unwrap();
+    assert!(help.near_keys.is_empty());
+    assert!(!help.decided);
+    assert_eq!(help.candidates.len(), 2);
+}
+
+#[test]
+fn reread_ai_names_must_match_every_path_component() {
+    let fixture = Fixture::new(LIBRARY);
+    let engine = fixture.engine.for_ai_app();
+    let check = |name: &str| {
+        let text = format!("---\nbibliography: {name}\n---\n[@vale2024]");
+        read(
+            engine
+                .check_text(TextKind::Markdown, &text, None, &Cancellation::default())
+                .unwrap()
+                .value,
+        )
+    };
+    assert_eq!(check("another/refs.bib").unread_bibliography, ["refs.bib"]);
+    assert!(check("refs.bib").settled());
+    let project = fixture.folder.path().file_name().unwrap().to_str().unwrap();
+    assert!(check(&format!("{project}/refs.bib")).settled());
+}
+
+#[test]
+fn reread_pandoc_names_a_json_library_by_id() {
+    let fixture = Fixture::new(LIBRARY);
+    fixture.file(
+        "papers.json",
+        r#"[{"id":"lamp","type":"book","title":"North","citation-key":"other"}]"#,
+    );
+    let draft = fixture.file("paper.md", "---\nbibliography: papers.json\n---\n[@lamp]");
+    let check = fixture
+        .engine
+        .check_with_links(&draft, &Cancellation::default())
+        .unwrap();
+    let checked = read(check.result);
+    assert!(checked.settled(), "{checked:?}");
+    assert_eq!(checked.bibliography, ["papers.json"]);
+}
+
+#[test]
+fn manuscript_guard_does_not_mint_a_different_record() {
+    let fixture = Fixture::new(LIBRARY);
+    let json = fixture.file(
+        "papers.json",
+        r#"[{"id":"lamp","citation-key":"n","type":"book","title":"North"},
+            {"id":"s","citation-key":"lamp","type":"book","title":"South"}]"#,
+    );
+    fixture.engine.open_file(&json, &Cancellation::default()).unwrap();
+    let draft = fixture.file("draft.md", "---\nbibliography: papers.json\n---\n[@lamp]");
+    let CheckResult::Checked(check) = fixture.check(&draft, Some(&fixture.file("set.json", "[]"))) else {
+        panic!()
+    };
+    assert_eq!(check.read.findings[0].problem, Problem::NotInSet);
+    assert!(check.set_offers.is_empty());
+}
+
+#[test]
+fn manuscript_guard_keeps_malformed_declarations_local() {
+    let fixture = Fixture::new(LIBRARY);
+    let draft = fixture.file("draft.tex", "\\addbibresource{\nPrivate draft sentence");
+    let cancel = Cancellation::default();
+    let local = fixture.engine.check_with_links(&draft, &cancel).unwrap();
+    let ai = fixture.engine.for_ai_app().check_file(&draft, None, &cancel).unwrap();
+    let unread = read(ai.value).unread_bibliography;
+    assert_eq!(
+        unread,
+        [crate::catalogue::say(None, "bibliography-name-unreadable", &[])]
+    );
+    assert_eq!(read(local.result).unread_bibliography, [r"\addbibresource{"]);
+}
+
+#[test]
+fn manuscript_guard_reports_ris_as_unread_even_with_ids() {
+    let fixture = Fixture::new("@book{lam,title={Other}}");
+    fixture.file(
+        "books.ris",
+        "TY  - ADVS\nID  - lam\nTI  - North\nER  - \nTY  - BOOK\nID  - lamp\nTI  - South\nER  - \n",
+    );
+    let draft = fixture.file("draft.md", "---\nbibliography: books.ris\n---\n[@lam]");
+    let check = fixture
+        .engine
+        .check_with_links(&draft, &Cancellation::default())
+        .unwrap();
+    let checked = read(check.result);
+    assert_eq!(checked.unread_bibliography, ["books.ris"]);
+    assert!(checked.bibliography.is_empty());
+    assert!(checked.findings.is_empty());
+    assert!(!checked.settled());
+}
+
+#[test]
+fn manuscript_guard_skips_keyless_formats_beside_bibtex() {
+    let fixture = Fixture::new("@book{lamp,title={South}}");
+    let cancel = Cancellation::default();
+    for (name, contents) in [
+        ("books.ris", "TY  - BOOK\nID  - lam\nTI  - North\nER  - \n"),
+        ("books.csv", "type,title\nbook,North\n"),
+        ("books.enw", "%0 Book\n%T North\n"),
+        (
+            "books.xml",
+            "<xml><records><record><ref-type>6</ref-type><titles><title>North</title></titles></record></records></xml>",
+        ),
+    ] {
+        fixture.file(name, contents);
+        let draft = fixture.file(
+            "draft.md",
+            &format!("---\nbibliography: [refs.bib, {name}]\n---\n[@lam; @lamp]"),
+        );
+        let check = fixture.engine.check_with_links(&draft, &cancel).unwrap();
+        let checked = read(check.result);
+        assert_eq!(checked.unread_bibliography, [name]);
+        assert_eq!(checked.bibliography, ["refs.bib"]);
+        assert_eq!(check.citations[0].items.len(), 1);
+        assert!(checked.findings.is_empty());
+    }
+}
+
+#[test]
+fn manuscript_guard_reports_a_damaged_json_id_even_when_it_looks_like_a_cross_reference() {
+    let fixture = Fixture::new(LIBRARY);
+    fixture.file(
+        "papers.json",
+        r#"[{"id":"fig-lam","type":"book","title":"A","title":"B"},{"id":"ok","type":"book"}]"#,
+    );
+    let draft = fixture.file("draft.md", "---\nbibliography: papers.json\n---\n[@fig-lam]");
+    let check = fixture
+        .engine
+        .check_with_links(&draft, &Cancellation::default())
+        .unwrap();
+    assert_eq!(problems(&read(check.result)), [(4, Some("fig-lam"), Problem::Damaged)]);
+}
+
+#[test]
+fn manuscript_guard_keeps_only_unambiguous_names_of_unreadable_records() {
+    let fixture = Fixture::new(LIBRARY);
+    fixture.file(
+        "papers.json",
+        r#"[
+            {"id":"one","citation-key":"first","type":"book","title":"A","title":"B"},
+            {"id":"two","id":"other","citation-key":"second","type":"book"},
+            {"id":"three","citation-key":"a","citation-key":"b","type":"book"},
+            {"id":"ok","type":"book"}
+        ]"#,
+    );
+    let draft = fixture.file(
+        "draft.qmd",
+        "---\nbibliography: papers.json\n---\n[@one; @first; @two; @other; @second; @three; @a; @b]",
+    );
+    let check = fixture
+        .engine
+        .check_with_links(&draft, &Cancellation::default())
+        .unwrap();
+    assert_eq!(
+        problems(&read(check.result)),
+        [
+            (4, Some("one"), Problem::Damaged),
+            (4, Some("first"), Problem::Damaged),
+            (4, Some("two"), Problem::Missing),
+            (4, Some("other"), Problem::Missing),
+            (4, Some("second"), Problem::Damaged),
+            (4, Some("three"), Problem::Damaged),
+            (4, Some("a"), Problem::Missing),
+            (4, Some("b"), Problem::Missing),
+        ]
+    );
+}
+
+#[test]
+fn manuscript_guard_keeps_findings_for_skipped_records_without_a_correction() {
+    let fixture = Fixture::new("@book{lamp,title={South}}");
+    let cancel = Cancellation::default();
+    for (name, contents, problem) in [
+        ("more.bib", "@book{lam, title=}", Problem::Damaged),
+        (
+            "more.bib",
+            "@book{lam,title={North}}\n@book{lam,title={West}}",
+            Problem::Duplicate,
+        ),
+        (
+            "more.json",
+            r#"[{"id":"lam","type":"book"},{"id":"lam","type":"book"}]"#,
+            Problem::Duplicate,
+        ),
+        (
+            "more.json",
+            r#"[{"id":"lam","type":"unknown","title":"North"},{"id":"other","type":"book","title":"West"}]"#,
+            Problem::Damaged,
+        ),
+    ] {
+        fixture.file(name, contents);
+        let draft = fixture.file(
+            "draft.md",
+            &format!("---\nbibliography: [refs.bib, {name}]\n---\n[@lam]"),
+        );
+        let checked = read(fixture.engine.check_with_links(&draft, &cancel).unwrap().result);
+        assert_eq!(checked.findings[0].help, None, "{contents}");
+        assert_eq!(problems(&checked), [(4, Some("lam"), problem)], "{contents}");
+    }
+}
+
+#[test]
+fn manuscript_guard_limits_ai_lookups_to_named_libraries() {
+    let fixture = Fixture::new("@book{other,title={South}}");
+    let json = fixture.file(
+        "papers.json",
+        r#"[{"id":"lamp","citation-key":"other","type":"book","title":"North"}]"#,
+    );
+    let cancel = Cancellation::default();
+    fixture.engine.open_file(&json, &cancel).unwrap();
+    let text = "---\nbibliography: papers.json\n---\n[@other]";
+    let check = fixture
+        .engine
+        .for_ai_app()
+        .check_text(TextKind::Markdown, text, None, &cancel)
+        .unwrap();
+    let checked = read(check.value);
+    assert_eq!(problems(&checked), [(4, Some("other"), Problem::Missing)]);
+    assert_eq!(checked.bibliography, ["papers.json"]);
+}
+
+#[test]
+fn manuscript_guard_rejects_an_unreadable_draft() {
+    let fixture = Fixture::new(LIBRARY);
+    let draft = fixture.file("draft.md", "[@lam]");
+    std::fs::remove_file(&draft).unwrap();
+    assert!(
+        fixture
+            .engine
+            .bibliography_for_check(&draft, &Cancellation::default())
+            .is_err()
     );
 }
 

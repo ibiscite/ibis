@@ -588,7 +588,7 @@ impl Session {
 }
 
 /// The text, its fingerprint, and the places of the keys it cites.
-type Manuscript = (String, Fingerprint, Vec<std::ops::Range<usize>>);
+type Manuscript = (String, Fingerprint, crate::write::manuscript::Keys);
 
 struct Work {
     shown: Shown,
@@ -720,7 +720,8 @@ impl Work {
                     ..
                 } => crate::chosen::file(Path::new(path))
                     .ok()
-                    .is_some_and(|file| crate::own_bibliography(&file).iter().any(|bib| bib.is_file())),
+                    .and_then(|file| crate::bibliography_files(&file, &self.cancel).ok())
+                    .is_some_and(|(files, _)| !files.is_empty()),
                 _ => false,
             };
             if let Err(error) = self.engine.open_chosen(source.as_ref(), profile, &self.cancel)

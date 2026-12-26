@@ -767,6 +767,15 @@ fn key_owners<'a>(snapshot: &'a Snapshot, caps: &SyntaxCapabilities) -> HashMap<
     owners
 }
 
+fn valid_key(key: &str, latex: bool) -> bool {
+    !key.is_empty()
+        && key.len() <= 64 * 1024
+        && !key
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || matches!(c, ',' | '{' | '}'))
+        && !(latex && key.contains(['%', '#', '\\', '~', '^', '$', '&']))
+}
+
 fn resolve<'a>(
     record: &'a Record,
     item: &CitationItem,
@@ -809,13 +818,8 @@ fn resolve<'a>(
         if !matches!(owners.get(key), Some(Some(_))) {
             return Err(CitationError::AmbiguousKey);
         }
-        if key.is_empty()
-            || key.len() > 64 * 1024
-            || key
-                .chars()
-                .any(|c| c.is_whitespace() || c.is_control() || matches!(c, ',' | '{' | '}'))
+        if !valid_key(key, caps.escaping == Escaping::Latex)
             || caps.syntax == "bibtex" && !bibtex::valid_key(key)
-            || caps.escaping == Escaping::Latex && key.contains(['%', '#', '\\', '~', '^', '$', '&'])
             || !escape::key_fits(caps.escaping, key)
         {
             return Err(CitationError::InvalidKey);
