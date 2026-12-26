@@ -1,6 +1,6 @@
 //! Long reads use a generation and a condition variable, outside delivery turns.
 use ibis_os::sync::MutexExt;
-use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{Config, Event, EventKind, PollWatcher, RecursiveMode, Watcher};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{
@@ -8,6 +8,11 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 use std::time::Duration;
+
+/// How often the waiting additions are read when the system has no watcher left.
+const POLL: Duration = Duration::from_secs(2);
+
+type Handler = Box<dyn FnMut(notify::Result<Event>) + Send>;
 
 #[derive(Default)]
 pub(crate) struct Changes {
@@ -56,16 +61,26 @@ impl Generation {
 /// The settings owner already watches settings and their backups. These
 /// registrations follow the files that a dedicated watch connection reads.
 pub(super) struct Files {
-    watcher: RecommendedWatcher,
+    watcher: Box<dyn Watcher + Send>,
     folders: BTreeSet<PathBuf>,
     targets: Arc<Mutex<BTreeSet<PathBuf>>>,
 }
 
 impl Files {
-    pub fn new(changed: impl Fn() + Send + 'static, proposals: bool) -> notify::Result<Self> {
+    pub fn new(changed: impl Fn() + Send + Sync + 'static, proposals: bool) -> notify::Result<Self> {
+        Self::watched_by(changed, proposals, |handler| {
+            Ok(Box::new(notify::recommended_watcher(handler)?))
+        })
+    }
+
+    fn watched_by(
+        changed: impl Fn() + Send + Sync + 'static,
+        proposals: bool,
+        native: impl FnOnce(Handler) -> notify::Result<Box<dyn Watcher + Send>>,
+    ) -> notify::Result<Self> {
         let targets = Arc::new(Mutex::new(BTreeSet::<PathBuf>::new()));
         let watched = targets.clone();
-        let watcher = notify::recommended_watcher(move |event: notify::Result<Event>| {
+        let notice = Arc::new(move |event: notify::Result<Event>| {
             let Ok(event) = event else { return };
             if matches!(event.kind, EventKind::Access(_))
                 && !matches!(
@@ -89,7 +104,21 @@ impl Files {
             {
                 changed();
             }
-        })?;
+        });
+        let handler = || -> Handler {
+            let notice = notice.clone();
+            Box::new(move |event| notice(event))
+        };
+        let watcher = match native(handler()) {
+            // Linux gives each person 128 watchers for all apps together. Waiting additions
+            // still arrive without one, and citing never depends on it. Contents are compared,
+            // since a poll sees times only in whole seconds.
+            Err(_) if proposals => {
+                let polled = Config::default().with_poll_interval(POLL).with_compare_contents(true);
+                Box::new(PollWatcher::new(handler(), polled)?)
+            }
+            watcher => watcher?,
+        };
         Ok(Self {
             watcher,
             folders: BTreeSet::new(),
@@ -189,5 +218,25 @@ mod tests {
             std::fs::write(file, "invented contents").unwrap();
             assert_ne!(changes.wait(after, Duration::from_secs(5), None), after);
         }
+    }
+
+    #[test]
+    fn waiting_additions_are_noticed_when_the_system_has_no_watcher_left() {
+        let temp = tempfile::tempdir().unwrap();
+        let proposals = temp.path().join("proposals");
+        std::fs::create_dir(&proposals).unwrap();
+        let none_left = |_: Handler| Err(notify::Error::io(std::io::Error::other("no watcher left")));
+        let changes = Arc::new(Generation::default());
+        let notify = changes.clone();
+        let mut files = Files::watched_by(move || notify.advance(), true, none_left).unwrap();
+        files.bind([proposals.clone()], true);
+        // Added, then answered within the same second.
+        for contents in ["invented", "answered"] {
+            let after = changes.wait(0, Duration::ZERO, None);
+            std::fs::write(proposals.join("0123456789abcdef.json"), contents).unwrap();
+            assert_ne!(changes.wait(after, Duration::from_secs(20), None), after);
+        }
+        // Library folders can be large or online, so they are never polled.
+        assert!(Files::watched_by(|| (), false, none_left).is_err());
     }
 }
