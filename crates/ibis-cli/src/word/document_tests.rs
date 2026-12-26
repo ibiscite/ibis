@@ -596,11 +596,11 @@ const MOST_STOPS: usize = 50;
 fn word_style_undo_checks_the_paper_before_and_after_every_stop() {
     use ibis_engine::word_undo::{Checkpoint, History, Mark, Outcome as Undo, undo};
 
-    // Code, result, story, prose and formatting. Word doesn't report bold in the snapshot.
-    type Body = [&'static str; 5];
+    // Body code, result, note, prose, note reference and formatting. Word doesn't report bold.
+    type Body = [&'static str; 6];
     type Step = (usize, &'static str);
-    const BEFORE: Body = ["ADDIN A ", "Vale, by hand", "note", "earlier", ""];
-    const AFTER: Body = ["ADDIN B  ", "[1]", "body", "earlier", ""];
+    const BEFORE: Body = ["ADDIN A ", "Vale, by hand", "", "earlier", "", ""];
+    const AFTER: Body = ["", "[1]", "ADDIN B  ", "earlier", "mark", ""];
     const OLD: [&str; 3] = ["<data>APA", "</data>", ""];
     const NEW: [&str; 3] = ["<data>", "IEEE", "</data>"];
 
@@ -634,12 +634,9 @@ fn word_style_undo_checks_the_paper_before_and_after_every_stop() {
                 Checkpoint::BeforeWithNewPreferences => (BEFORE, NEW),
                 Checkpoint::Before => (BEFORE, OLD),
             };
-            self.body[..4] == body[..4] && self.prefs.concat() == prefs.concat()
+            self.body[..5] == body[..5] && self.prefs.concat() == prefs.concat()
         }
         fn first(&self) -> Option<Mark> {
-            if self.body[2] != BEFORE[2] {
-                return Some(Mark::Other);
-            }
             Some(match self.body[0] {
                 "ADDIN A  " => Mark::Present,
                 "ADDIN A " => Mark::Removed,
@@ -647,7 +644,7 @@ fn word_style_undo_checks_the_paper_before_and_after_every_stop() {
             })
         }
         fn last(&self) -> Option<Mark> {
-            Some(if self.body[0] == "ADDIN B " {
+            Some(if self.body[2] == "ADDIN B " {
                 Mark::Removed
             } else {
                 Mark::Present
@@ -662,7 +659,7 @@ fn word_style_undo_checks_the_paper_before_and_after_every_stop() {
             assert_ne!(step, (3, ""), "crossed the person's earlier edit");
             let inverse = self.swap(step);
             self.future.push(inverse);
-            if step.0 == 2 {
+            if step.0 == 4 {
                 if self.typing {
                     self.edit((3, "typed"));
                 }
@@ -710,15 +707,19 @@ fn word_style_undo_checks_the_paper_before_and_after_every_stop() {
     };
     for step in [
         (0, "ADDIN A  "),
-        (2, "body"),
+        // Word undoes the field, the default text and the reference separately.
+        (4, "mark"),
+        (2, "No Reference"),
+        (2, "ADDIN A  "),
+        (0, ""),
         (1, "[1]"),
-        (0, "ADDIN B "),
-        (0, "ADDIN B  "),
+        (2, "ADDIN B "),
+        (2, "ADDIN B  "),
     ] {
         word.edit(step);
     }
     let steps = word.past.len() - 1;
-    for index in 0..4 {
+    for index in 0..5 {
         let mut w = word.clone();
         w.edit((index, "mine"));
         assert_eq!(undo(&mut w), Undo::Refused);
@@ -732,9 +733,9 @@ fn word_style_undo_checks_the_paper_before_and_after_every_stop() {
     w.prefs[1] = "changed";
     assert_eq!(undo(&mut w), Undo::Refused);
     let mut w = word.clone();
-    w.edit((4, "bold"));
+    w.edit((5, "bold"));
     assert_eq!(undo(&mut w), Undo::Refused);
-    assert_eq!(w.body[4], "bold");
+    assert_eq!(w.body[5], "bold");
     assert_eq!(w.past.len(), steps + 2);
     for stop in 0..steps {
         let mut w = Word { stop, ..word.clone() };

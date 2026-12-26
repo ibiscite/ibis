@@ -540,6 +540,15 @@ fn at_caret(p: i32, local: i32, global: i32) -> bool {
     local == global && p.checked_add(1) == Some(local)
 }
 
+fn new_note(counts: (i32, i32), p: i32, reference: i32, fields: i32, text: &str, adjacent: &[String]) -> bool {
+    let (before, now) = counts;
+    before >= 0
+        && before.checked_add(1) == Some(now)
+        && reference == p
+        && fields == 0
+        && !adjacent.iter().any(|old| old == text)
+}
+
 fn advance(p: i32, text: &str) -> Result<i32> {
     let units = i32::try_from(text.encode_utf16().count()).map_err(|_| Problem::Changed)?;
     p.checked_add(units).ok_or(Problem::Changed)
@@ -561,11 +570,10 @@ impl Sender {
         .map(drop)
     }
 
-    fn verify_field(&self, field: &Desc, p: i32, local: i32, code: &str) -> Result<Desc> {
+    fn verify_field(&self, field: &Desc, code: &str) -> Result<Desc> {
         let c = prop(b"2469", field)?;
         let result = prop(b"2475", field)?;
-        if !at_caret(p, local, self.position(START, &c)?)
-            || self.value(b"wFtP", field)?.enumCodeValue() != 0x02470051
+        if self.value(b"wFtP", field)?.enumCodeValue() != 0x02470051
             || self.shown(CONTENT, &c)? != code
             || !self.shown(CONTENT, &result)?.is_empty()
         {
@@ -603,34 +611,49 @@ impl Sender {
         self.set(b"1695", p, &choice(0x02470000 | u32::from(id as u16)))
     }
 
-    fn insert(&self, d: &Desc, p: i32, code: &str, footnote: bool) -> Result<(String, Desc)> {
+    fn insert(&self, b: &Bound, d: &Desc, p: i32, code: &str, footnote: bool) -> Result<(String, Desc)> {
         let point = self.range(d, p, p)?;
         if footnote {
-            let note = self
-                .event(b"core", b"crel", &[(b"kocl", &class(NOTES[0])), (b"insh", &point)])?
-                .ok_or(Problem::ChangeUnconfirmed)?;
-            let j = self.position(b"MSix", &note)?;
+            let notes = self.count(NOTES[0], d)?;
+            let fields = self.count(FIELD, d)?;
+            let left = self.count(NOTES[0], &self.range(d, 0, p)?)?;
+            // A click elsewhere can leave an old, field-free note at p.
+            let mut adjacent = Vec::new();
+            for i in left.max(1)..=(left + 1).min(notes) {
+                let note = item(NOTES[0], i, d)?;
+                let at = self.position(START, &prop(b"2342", &note)?)?;
+                if at == p || at == p - 1 {
+                    adjacent.push(self.shown(CONTENT, &prop(TEXT, &note)?)?);
+                }
+            }
+            // Word uses the selection and returns a note relative to the empty range.
+            self.select_point(d, p)?;
+            if b.coordinates(self)? != (p, p) {
+                return Err(Problem::ChangeUnconfirmed);
+            }
+            self.event(b"core", b"crel", &[(b"kocl", &class(NOTES[0])), (b"insh", &point)])?;
+            let j = self.count(NOTES[0], &self.range(d, 0, p + 1)?)?;
             let note = item(NOTES[0], j, d)?;
             let mark = prop(b"2342", &note)?;
             let body = prop(TEXT, &note)?;
-            if self.position(START, &mark)? != p
-                || self.count(FIELD, &body)? != 0
-                || !self
-                    .shown(CONTENT, &body)?
-                    .trim_matches(|c: char| c.is_whitespace() || c.is_control())
-                    .is_empty()
+            if j != left + 1
+                || !new_note(
+                    (notes, self.count(NOTES[0], d)?),
+                    p,
+                    self.position(START, &mark)?,
+                    self.count(FIELD, &body)?,
+                    &self.shown(CONTENT, &body)?,
+                    &adjacent,
+                )
             {
                 return Err(Problem::ChangeUnconfirmed);
             }
-            let at = self
-                .event(b"sTXT", b"1737", &[(b"----", &body), (b"5417", &choice(0x02140001))])?
-                .ok_or(Problem::ChangeUnconfirmed)?;
-            let start = self.position(START, &at)?;
-            self.make_field(&at, code)?;
-            if self.position(START, &mark)? != p || self.count(FIELD, &body)? != 1 {
+            // Only the whole note replaces Word's default text. A collapsed range writes in the body.
+            self.make_field(&body, code)?;
+            if self.count(FIELD, d)? != fields || self.position(START, &mark)? != p || self.count(FIELD, &body)? != 1 {
                 return Err(Problem::ChangeUnconfirmed);
             }
-            self.verify_field(&item(FIELD, 1, &body)?, start, start + 1, code)?;
+            self.verify_field(&item(FIELD, 1, &body)?, code)?;
             return Ok((format!("n{j}.1"), mark));
         }
         self.make_field(&point, code)?;
@@ -638,8 +661,11 @@ impl Sender {
         let f = item(FIELD, 1, &zone)?;
         let local = self.position(START, &prop(b"2469", &f)?)?;
         let i = self.position(b"MSix", &f)?;
-        let result = self.verify_field(&item(FIELD, i, d)?, p, local, code)?;
-        Ok((format!("b{i}"), result))
+        let field = item(FIELD, i, d)?;
+        if !at_caret(p, local, self.position(START, &prop(b"2469", &field)?)?) {
+            return Err(Problem::ChangeUnconfirmed);
+        }
+        Ok((format!("b{i}"), self.verify_field(&field, code)?))
     }
 }
 impl Bound {
@@ -663,7 +689,7 @@ impl Bound {
                 WordStep::SetStyle { id } => s.style(&s.paragraph(&d, pos)?, id)?,
                 WordStep::InsertText { text } => pos = s.insert_text(&d, pos, &text)?,
                 WordStep::InsertField { code, footnote } => {
-                    let (id, target) = s.insert(&d, pos, &code, footnote)?;
+                    let (id, target) = s.insert(self, &d, pos, &code, footnote)?;
                     // Failure to place the cursor must not strand a verified field.
                     if let Ok(end) = s.position(END, &target)
                         && s.front().is_ok_and(|file| file == self.file)
@@ -736,6 +762,20 @@ mod tests {
         assert_eq!(budget(3, 2), -1);
         assert_eq!(budget(2, 2), 2);
         assert_eq!(budget(-1, 2), -1);
+    }
+    #[test]
+    fn only_the_new_footnote_can_have_its_text_replaced() {
+        let adjacent = ["earlier note".into(), "next note".into()];
+        let accepts = |count, at, fields, text| new_note((2, count), 4572, at, fields, text, &adjacent);
+        assert!(accepts(3, 4572, 0, "No Reference"));
+        assert!(accepts(3, 4572, 0, "Sin referencia"));
+        assert!(!accepts(2, 4572, 0, "No Reference"));
+        assert!(!accepts(4, 4572, 0, "No Reference"));
+        assert!(!accepts(3, 100, 0, "No Reference"));
+        assert!(!accepts(3, 4573, 0, "No Reference"));
+        assert!(!accepts(3, 4572, 1, ""));
+        assert!(!accepts(3, 4572, 0, "earlier note"));
+        assert!(!accepts(3, 4572, 0, "next note"));
     }
     #[test]
     fn both_field_references_must_start_at_the_caret() {

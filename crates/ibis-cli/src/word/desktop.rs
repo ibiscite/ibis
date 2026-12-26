@@ -523,32 +523,52 @@ end newFieldText
 on insertField(d, code, p, inNote)
   set code to my newFieldText(code)
   tell application "Microsoft Word"
-    set pointRange to create range d start p end p
+    set bodyFields to count of fields of d
     if inNote then
+      set noteCount to count of footnotes of d
+      set leftCount to count of footnotes of (create range d start 0 end p)
+      -- After a stray click, either neighbour could be at p.
+      set adjacent to {}
+      repeat with k from leftCount to (leftCount + 1)
+        if k > 0 and k <= noteCount then
+          set prior to footnote k of d
+          set atMark to start of content of note reference of prior
+          if atMark is p or atMark is (p - 1) then set end of adjacent to my shownText(content of text object of prior)
+        end if
+      end repeat
+      set pointRange to create range d start p end p
+      select pointRange
+      set sel to selection of active window of d
+      if story type of sel is not main text story or selection start of sel is not p or selection end of sel is not p then error number -2700
       my checkFront(d)
-      set newNote to make new footnote at pointRange
-      set j to entry_index of newNote
-      set holder to text object of footnote j of d
-      if (start of content of note reference of footnote j of d) is not p or (count of fields of holder) is not 0 then error number -2700
-      if my shownText(content of holder) is not "" then error number -2700
-      set pointRange to collapse range holder direction collapse start
+      make new footnote at pointRange
+      set j to count of footnotes of (create range d start 0 end (p + 1))
+      if (count of footnotes of d) is not (noteCount + 1) or j is not (leftCount + 1) then error number -2700
+      if (start of content of note reference of footnote j of d) is not p then error number -2700
+      -- Collapsing the note would send the field into the main text.
+      set pointRange to text object of footnote j of d
+      if (count of fields of pointRange) is not 0 or my shownText(content of pointRange) is in adjacent then error number -2700
+    else
+      set pointRange to create range d start p end p
+      if (start of content of pointRange) is not p or (end of content of pointRange) is not p then error number -2700
     end if
-    set here to start of content of pointRange
-    if here is not (end of content of pointRange) then error number -2700
     create new field text range pointRange field type field empty field text code without preserve formatting
     if inNote then
+      if (count of fields of d) is not bodyFields then error number -2700
       set holder to text object of footnote j of d
       if (start of content of note reference of footnote j of d) is not p or (count of fields of holder) is not 1 then error number -2700
       set made to field 1 of holder
       set placed to "n" & j & ".1"
     else
+      if (count of fields of d) is not (bodyFields + 1) then error number -2700
       set fieldZone to create range d start p end (end of content of text object of d)
       if (start of content of field code of field 1 of fieldZone) is not (p + 1) then error number -2700
       set i to entry_index of field 1 of fieldZone
       set made to field i of d
+      if (start of content of field code of made) is not (p + 1) then error number -2700
       set placed to "b" & i
     end if
-    if (start of content of field code of made) is not (here + 1) or field type of made is not field addin then error number -2700
+    if field type of made is not field addin then error number -2700
     set madeCode to content of field code of made
     if my shownText(content of result range of made) is not "" then error number -2700
   end tell
@@ -672,6 +692,9 @@ on moveToNote(d, n, gapText, said)
     my showAs(result range of field 1 of text object of footnote j of d, result range of field n of d, shown)
     if inserted then my trackInsertion(d, false)
     -- Where it is now: words typed before it meanwhile have moved it.
+    my requireSame(my shownText(content of result range of field 1 of text object of footnote j of d), shown, -2700)
+    my requireSame(content of field code of field n of d, said, -2700)
+    my requireSame(my shownText(content of result range of field n of d), shown, -2700)
     set p to (start of content of field code of field n of d) - 1
     delete field n of d
     if gapText is not "" and p is not less than (length of gapText) then
@@ -707,18 +730,28 @@ on moveToText(d, kind, j, said, citations)
       set shown to my shownText(content of result range of field n of text object of holder)
       -- The mark moves on with each citation put in front of it.
       set p to start of content of note reference of holder
+      my checkFront(d)
+      select (create range d start p end p)
       if gapText is not "" then
         insert text gapText at (create range d start p end p)
-        set p to start of content of note reference of holder
+        set p to p + (length of gapText)
+        if (start of content of note reference of my noteOf(d, kind, j)) is not p then error number -2700
       end if
       set placed to my insertField(d, code, p, false)
-      my showAs(result range of field ((text 2 thru -1 of placed) as integer) of d, result range of field n of text object of my noteOf(d, kind, j), shown)
+      set movedIndex to (text 2 thru -1 of placed) as integer
       set holder to my noteOf(d, kind, j)
+      my showAs(result range of field movedIndex of d, result range of field n of text object of holder, shown)
+      set holder to my noteOf(d, kind, j)
+      my requireSame(my shownText(content of result range of field movedIndex of d), shown, -2700)
+      if (start of content of note reference of holder) is not ((end of content of result range of field movedIndex of d) + 1) then error number -2700
     end repeat
     if inserted then my trackInsertion(d, false)
     set p to start of content of note reference of holder
     -- Text put beside a mark can take on its raised look.
     set superscript of font object of (create range d start begun end p) to false
+    select (create range d start p end p)
+    set holder to my noteOf(d, kind, j)
+    if (start of content of note reference of holder) is not p then error number -2700
     -- Words added to the note meanwhile stay, and the person hears of it.
     try
       my requireSame(my noteState(holder), said, -128)
@@ -1156,11 +1189,24 @@ end run"#,
         }
     }
 
+    #[test]
+    fn word_puts_the_field_in_the_whole_new_note() {
+        let (before, after) = INSERT_FIELD
+            .split_once("create new field text range pointRange")
+            .unwrap();
+        let (_, made) = before.split_once("select pointRange").unwrap();
+        let (_, checked) = made.split_once("make new footnote at pointRange").unwrap();
+        assert!(checked.contains("count of footnotes of (create range d start 0 end (p + 1))"));
+        assert!(checked.contains("set pointRange to text object of footnote j of d"));
+        assert!(!checked.contains("entry_index") && !checked.contains("collapse range"));
+        assert!(after.contains("(count of fields of d) is not bodyFields"));
+    }
+
     #[cfg(test)]
     #[test]
     fn insertion_only_claims_the_field_at_the_caret() {
         assert!(INSERT_FIELD.contains("start of content of field code of field 1 of fieldZone) is not (p + 1)"));
-        assert!(INSERT_FIELD.contains("start of content of field code of made) is not (here + 1)"));
+        assert!(INSERT_FIELD.contains("start of content of field code of made) is not (p + 1)"));
         assert!(!CONVERT.contains("selection"));
         let handler = edit_handler(0, "n1.1").unwrap();
         assert!(!handler.contains("of selection to"));
