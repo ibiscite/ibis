@@ -636,14 +636,7 @@ impl SnapshotIndex {
         options: SearchOptions<'_>,
         stop: &dyn Fn() -> bool,
     ) -> Option<(Vec<RecordHit<'_>>, usize)> {
-        self.search_matching(
-            query,
-            limit,
-            scope.items.is_some() && query.raw.trim().is_empty(),
-            |entry| scope.allows(entry),
-            options,
-            stop,
-        )
+        self.search_matching(query, limit, scope, |entry| scope.allows(entry), options, stop)
     }
 
     /// Count the picker's alternatives in one pass. Keep only the few rows it can draw.
@@ -698,7 +691,7 @@ impl SnapshotIndex {
                 } else if !super::tells_texts_apart(query) {
                     continue;
                 } else if let Some(marks) = marks
-                    && let Some(pages) = highlight_pages(marks, query, &[term], stop)?
+                    && let Some(pages) = highlight_pages(marks, query, &[term], |_| true, stop)?
                 {
                     (0, MatchField::Highlight, Some(pages))
                 } else if let Some(doc) = document
@@ -816,7 +809,7 @@ impl SnapshotIndex {
         self.search_matching(
             &ParsedQuery::parse(query, stop)?,
             limit,
-            false,
+            SearchScope::default(),
             |entry| {
                 scope.allows(entry)
                     && matches!(
@@ -836,7 +829,7 @@ impl SnapshotIndex {
         &self,
         query: &ParsedQuery<'_>,
         limit: usize,
-        scoped: bool,
+        scope: SearchScope<'_>,
         allowed: impl Fn(&Entry) -> bool,
         options: SearchOptions<'_>,
         stop: &dyn Fn() -> bool,
@@ -856,7 +849,7 @@ impl SnapshotIndex {
                 &self.texts,
                 query,
                 limit,
-                scoped,
+                scope,
                 Ranking {
                     exact_keys: &if query.has_filters() {
                         Vec::new()

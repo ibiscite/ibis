@@ -2096,6 +2096,12 @@ impl PickerSession {
         for (entry, shown) in self.added.iter_mut().zip(added) {
             entry.origin.read |= self.read_query && filled.iter().any(|(id, _)| id == &entry.row.id);
             entry.details = shown.details;
+            if filled
+                .iter()
+                .any(|(id, typed)| *id == entry.row.id && typed.locator.is_some())
+            {
+                entry.proposed = None;
+            }
         }
         for (row, details) in pending {
             if details.locator.is_some() && details.locator.as_ref() == self.proposed_page(&row.id) {
@@ -2185,6 +2191,20 @@ impl PickerSession {
         }
     }
 
+    /// Repeated segments cite a row once. The first locator typed for that
+    /// row wins over a proposal, even while the last segment is being typed.
+    fn typed_locator(&self, item: &ItemRef) -> Option<&Locator> {
+        self.found.as_ref()?.segments.iter().find_map(|segment| {
+            let locator = segment.locator.as_ref()?;
+            let target = if segment.complete {
+                &segment.row.as_ref()?.id
+            } else {
+                self.highlight.as_ref()?
+            };
+            (segment.list.is_none() && target == item).then_some(locator)
+        })
+    }
+
     /// What was typed for a work that is in the citation already, as the work's own details allow.
     fn typed_for_added(&self) -> Vec<(ItemRef, PickerDetails)> {
         self.typed_again()
@@ -2248,7 +2268,7 @@ impl PickerSession {
         if let Some(segment) = found.segments.iter().find(|segment| {
             segment.complete && segment.list.is_none() && segment.row.as_ref().is_some_and(|row| &row.id == item)
         }) {
-            return segment.proposed.as_ref().filter(|_| segment.locator.is_none());
+            return segment.proposed.as_ref().filter(|_| self.typed_locator(item).is_none());
         }
         found
             .evidence
@@ -2346,8 +2366,13 @@ impl PickerSession {
         let segments = self.found.iter().flat_map(|found| &found.segments);
         // A pasted list cites every reference it names, in order, wherever it was typed.
         for segment in segments.filter(|segment| segment.complete || segment.list.is_some()) {
+            let locator = segment
+                .locator
+                .as_ref()
+                .or_else(|| self.typed_locator(&segment.row.as_ref().filter(|_| segment.list.is_none())?.id))
+                .or(segment.proposed.as_ref());
             let details = PickerDetails {
-                locator: segment.locator.clone().or_else(|| segment.proposed.clone()),
+                locator: locator.cloned(),
                 prefix: segment.prefix.clone(),
                 ..PickerDetails::default()
             };
@@ -2388,17 +2413,23 @@ impl PickerSession {
                 .highlight
                 .as_ref()
                 .and_then(|id| self.rows().find(|row| &row.id == id))
-            && !has(&entries, &row.id)
         {
-            let best = self
-                .found
-                .as_ref()
-                .and_then(|found| found.segments.last())
-                .filter(|segment| !segment.complete)
-                .and_then(|segment| segment.row.as_ref());
-            decided = !self.unconfirmed(&row.id)
-                && (self.chosen.as_ref() == Some(&row.id) || best.is_some_and(|best| best.id == row.id));
-            entries.push(proposed(entries.len(), row, self.cited_details(&row.id)));
+            let repeated = has(&entries, &row.id);
+            // The last segment can supply a page to an earlier row. It still
+            // needs a choice if the words fit several papers equally well.
+            if !repeated || self.typed_details(&row.id).locator.is_some() {
+                let best = self
+                    .found
+                    .as_ref()
+                    .and_then(|found| found.segments.last())
+                    .filter(|segment| !segment.complete)
+                    .and_then(|segment| segment.row.as_ref());
+                decided = !self.unconfirmed(&row.id)
+                    && (self.chosen.as_ref() == Some(&row.id) || best.is_some_and(|best| best.id == row.id));
+            }
+            if !repeated {
+                entries.push(proposed(entries.len(), row, self.cited_details(&row.id)));
+            }
         }
         (entries, decided)
     }
