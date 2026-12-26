@@ -1,0 +1,92 @@
+# What is decided, and why
+
+The product decisions behind Ibis. Where a detail is written elsewhere, this page links it.
+A decision can change, but by asking the maintainer, not by building something else.
+
+## What Ibis is
+
+You press a shortcut, type two words, press Return, and the right citation is in your text.
+Ibis is a thin layer on Zotero, a `.bib` file or another manager. It has no library of its
+own, and for someone without a manager it is the way into a bibliography file.
+
+- **The citation never goes wrong.** That comes before everything else, speed included.
+- The Mac, Windows and Linux are equal. When features and three equal systems clash,
+  features give way. Behavior is the same everywhere; looks belong to each system.
+- For everyone who cites, academic or not, and every user is new to it. Beginners first.
+  Power features stay in quieter places and never slow anyone.
+- Many people have no Zotero, so everything essential works without it.
+- Removing something a person would notice is the maintainer's choice.
+- Until 1.0 there are no migrations and no compatibility layers.
+
+## The first release
+
+Eight parts, each good on all three systems and tried in the real app: citing (picker, Word,
+LibreOffice, keys for LaTeX, Markdown and Typst); a PDF beside the picker and in a window;
+searching highlights, collections and tags; adding from a DOI, a link or a PDF; Obsidian and
+code editors; checking a document's references; AI apps and the command line; handing over
+a paper's references. The Library window, pasting into Google Docs, Welcome, Settings and
+backup only need to be simple and right.
+
+What is built but rests is hidden in one place, `crates/ibis-core/src/contract/resting.rs`.
+No app hides anything by itself.
+
+## Citing
+
+- Return cites, everywhere. Shift+Return adds and keeps going, and never removes.
+  Cmd or Ctrl+Return opens the paper. Option or Alt+Return cites differently. Tab only
+  moves. Escape never clears the citation or its Undo.
+- A key pressed counts for the row that was on the screen when it was pressed.
+- One picker, no modes. When the app in front gives a clue, one row at the top offers it;
+  typing hides it, and a late suggestion never takes the highlight.
+- A source's own citation key stands. Ibis never hands out a key another reference has or
+  had, and of two entries under one key the first is read. When a co-author's file already
+  has the paper, its key is used.
+- Two different works under one DOI or title wait for a choice.
+- The PDF's own page count is never cited as a printed page.
+- In doubt, Ibis leaves the document as it is and says so. Text that only looks like a
+  citation is never made a live one by itself.
+
+## Changing files
+
+- Every addition, edit or removal shows before and after and has Undo. Undo is better than
+  "Are you sure?".
+- Undo never deletes a PDF, and an equal entry that was added later is never taken out.
+- A yes is for what was shown. If the file has changed since, Ibis asks again.
+- Zotero is read only, apart from adding through its own local interface. Ibis works with
+  Zotero 10 and reads a copy of its file, so it never blocks Zotero.
+- Ibis changes no other app's settings, apart from its own entry when a person connects
+  an AI app.
+
+## Online, privacy and AI apps
+
+- Lookups by DOI are on from the start, said in Welcome with a switch. Everything else
+  online is off until chosen. The exact text that leaves is shown first.
+- "Not found" is said only when every identifier was really tried, otherwise "Not checked".
+  A name Ibis doesn't know is refused, never searched as words.
+- No Ibis server, no automatic crash reports, no AI inside Ibis.
+- AI apps get citation data. Text of files, page images and whole files need a yes for each
+  library; highlights and comments need one for each app. They never get a path, and they
+  can add but not edit or delete. What they add is marked and can be undone.
+
+## Design
+
+The rules are in [design.md](design.md) and [the patterns](patterns.md). Behind them:
+
+- Each system's own newest components, with care for proportion and purpose: every part of
+  a screen has a reason or goes. No design is frozen.
+- Nothing moves on hover or click. The selection follows the system's accent color; the
+  scarlet quotation marks and the bird stay.
+- Everyday settings first, rare ones under More Options at the foot of the page, and no
+  global "advanced" switch.
+- One tip at a time, only in the empty picker, and it stops after three without an answer.
+- A question about design is asked with pictures of the real app.
+
+## Not wanted
+
+A browser connector, a hosted service, a merge queue on GitHub, plugins that run other
+people's code, services one has to pay for as a requirement, code under the AGPL beyond what
+is in Ibis today without asking first, and the source of Zotero's own add-in as a model for ours.
+
+Looked at and dropped: the core inside each app, a database for small files, replacing the
+`.bib` parser, the installer on Windows or the protocol layer for AI apps with a package
+(each did worse in a trial), and rereading a whole document after each write.
