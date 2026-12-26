@@ -20,6 +20,8 @@ pub(super) struct Online {
     confirmation: Option<String>,
     /// Text from another app or Add Reference, waiting for Look Up Online.
     waiting: Option<String>,
+    /// What the last screen said a lookup sends, on its card or in its message.
+    pub(super) shown: Option<String>,
     pdf: Option<PathBuf>,
     pdf_lookup: Option<Identifier>,
     review: Option<Review>,
@@ -148,7 +150,22 @@ impl Online {
         self.lookup.is_some()
     }
 
-    pub(super) fn notice(&self, language: Language, offered: &[PickerActionId], card: bool) -> Option<PickerNotice> {
+    /// Whether text waits for Look Up Online.
+    pub(super) fn waits(&self) -> bool {
+        self.waiting.is_some()
+    }
+
+    /// Whether its message is there to dismiss.
+    pub(super) fn notices_something(&self) -> bool {
+        self.confirmation.is_some() || self.waiting.is_some() || self.result.is_some()
+    }
+
+    pub(super) fn notice(
+        &self,
+        language: Language,
+        offered: &[PickerActionId],
+        sends: Option<&str>,
+    ) -> Option<PickerNotice> {
         let (text, command) = if let Some(text) = &self.confirmation {
             (
                 self.pdf_lookup.as_ref().map_or_else(
@@ -165,8 +182,8 @@ impl Online {
                 Some(PickerActionId::EnableOnlineLookup),
             )
         } else if let Some(query) = &self.waiting {
-            // With no match, the card has the same line and button.
-            if card {
+            // It is about this text only, and only while the lookup is offered.
+            if sends != Some(query) {
                 return None;
             }
             (
@@ -609,15 +626,15 @@ impl PickerSession {
         if self.practice || !accepts_query(&text) || !crate::online::accepts_text(&text) {
             return Err(crate::online::input());
         }
-        // Asked again with the line on screen, it goes.
-        let shown = self.query.trim() == text.trim()
-            && (self.online.waiting.is_some() || self.offers_lookup_on_card(&self.offered_online(engine)));
+        // Asked again with the line for this very text on screen, it goes.
+        let sends = crate::online::sent(&text);
+        let shown = sends.is_some() && self.online.shown == sends;
         self.online.reset();
         self.leave_palette();
         self.query = text;
         self.search(engine)?;
         if !shown && engine.online_actions_enabled() && crate::online::shows_first(&self.query) {
-            self.online.waiting = crate::online::sent(&self.query);
+            self.online.waiting = sends;
             return Ok(());
         }
         self.run_online(engine, PickerActionId::LookupOnline)

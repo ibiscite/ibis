@@ -665,8 +665,7 @@ fn a_new_paper_is_saved_and_cited_by_one_return_as_the_card_showed_it() {
 /// Text from another app, or Add Reference: what leaves shows first, and one press sends it.
 #[test]
 fn text_from_elsewhere_shows_what_it_sends_and_only_an_identifier_goes_at_once() {
-    use crate::picker::{PickerOpening, PickerSession, read_format};
-    use ibis_core::contract::{Language, LibraryKind, picker::*};
+    use ibis_core::contract::picker::*;
 
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
@@ -674,23 +673,7 @@ fn text_from_elsewhere_shows_what_it_sends_and_only_an_identifier_goes_at_once()
     let path = folder.path().join("invented.bib");
     std::fs::write(&path, "@book{mirrors, title={Invented mirrors of the quay}}\n").unwrap();
     engine.open_file(&path, &Cancellation::default()).unwrap();
-    let owner = crate::settings::Owner::open(folder.path().join("settings.json"));
-    let opening = || {
-        let mut opening = PickerOpening::default();
-        opening.library = Some(PickerLibrary {
-            name: "Invented references".into(),
-            kind: LibraryKind::File,
-            condition: PickerLibraryCondition::Ready,
-            file: Some(path.to_string_lossy().into_owned()),
-        });
-        opening
-    };
-    let open = || {
-        let mut session = PickerSession::default();
-        let scope = read_format(&owner, None, None).unwrap();
-        session.open(&engine, opening(), scope, Vec::new(), Language::English, None);
-        session
-    };
+    let open = || over_a_file(&path, |_| {}, &engine);
     let asked = || std::mem::take(&mut *server.requests.lock().unwrap());
     let look_up = |text: &str| PickerIntent::LookupText { text: text.into() };
     let press = || PickerIntent::Online {
@@ -727,8 +710,13 @@ fn text_from_elsewhere_shows_what_it_sends_and_only_an_identifier_goes_at_once()
     assert!(!sent.is_empty() && !format!("{sent:?}").contains("Secret"), "{sent:?}");
 
     // A page's address waits as well; a DOI goes at once, and an entry is read here.
-    let page = "https://example.org/a?token=quiet";
-    session.act(&engine, look_up(page)).unwrap();
+    let page = "https://example.org/a?token=quiet#my-note";
+    let shown = session.act(&engine, look_up(page)).unwrap();
+    let detail = crate::catalogue::unmarked(&shown.screen.empty.unwrap().detail.unwrap());
+    assert!(
+        detail.ends_with("sends “https://example.org/a?token=quiet”."),
+        "{detail}"
+    );
     assert!(asked().is_empty());
     let doi = session.act(&engine, look_up("10.5555/lanterns")).unwrap();
     assert!(doi.screen.addition.is_some() && !asked().is_empty());
@@ -736,6 +724,95 @@ fn text_from_elsewhere_shows_what_it_sends_and_only_an_identifier_goes_at_once()
         .act(&engine, look_up("@book{atlas, title={Invented Atlas}}"))
         .unwrap();
     assert!(entry.screen.addition.is_some() && asked().is_empty());
+}
+
+/// Asking again counts only when the screen showed the line for that very text.
+#[test]
+fn a_lookup_goes_only_after_its_own_line_was_on_screen() {
+    use ibis_core::contract::picker::*;
+
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let path = folder.path().join("invented.bib");
+    std::fs::write(&path, "@book{mirrors, title={Invented mirrors of the quay}}\n").unwrap();
+    engine.open_file(&path, &Cancellation::default()).unwrap();
+    let asked = || !std::mem::take(&mut *server.requests.lock().unwrap()).is_empty();
+    let look_up = |text: &str| PickerIntent::LookupText { text: text.into() };
+    let says = |state: &PickerState, text: &str| {
+        let notice = state.screen.notice.as_ref();
+        notice.is_some_and(|notice| crate::catalogue::unmarked(&notice.text).ends_with(&format!("sends “{text}”.")))
+    };
+
+    // The library is still opening, and that is what the message says.
+    let loading = |opening: &mut crate::picker::PickerOpening| {
+        opening.library.as_mut().unwrap().condition = PickerLibraryCondition::Loading;
+    };
+    let mut session = over_a_file(&path, loading, &engine);
+    for _ in 0..2 {
+        let state = session.act(&engine, look_up("Invented mirrors")).unwrap();
+        assert!(!says(&state, "Invented mirrors"));
+        assert!(!asked());
+    }
+
+    // A library that couldn't be read again has a message too. The line stands before it.
+    let failed = |opening: &mut crate::picker::PickerOpening| {
+        let cause = PickerProblemKind::LibraryRefreshFailed;
+        opening.problem = Some(PickerStatus {
+            kind: cause.kind(),
+            cause,
+            subject: None,
+            text: "Zotero closed".into(),
+            fix: None,
+            item: None,
+            occurrence: None,
+        });
+    };
+    let mut session = over_a_file(&path, failed, &engine);
+    let state = session.act(&engine, look_up("Invented mirrors")).unwrap();
+    assert!(says(&state, "Invented mirrors"));
+    let state = session.act(&engine, PickerIntent::DismissOnlineResult).unwrap();
+    assert_eq!(state.screen.notice.unwrap().text, "Zotero closed");
+    session.act(&engine, look_up("Invented mirrors")).unwrap();
+    assert!(!asked(), "the line was put away");
+
+    // Another text typed in Commands is not what the line was about.
+    let mut session = over_a_file(&path, |_| {}, &engine);
+    session.act(&engine, look_up("Invented mirrors")).unwrap();
+    session
+        .act(&engine, PickerIntent::OpenPalette { target: None })
+        .unwrap();
+    let other = "mirrors of the quay";
+    session
+        .act(&engine, PickerIntent::Type { query: other.into() })
+        .unwrap();
+    let state = session.act(&engine, look_up(other)).unwrap();
+    assert!(says(&state, other) && !asked());
+    session.act(&engine, look_up(other)).unwrap();
+    assert!(asked());
+}
+
+/// A picker over the .bib file at `path`, its opening changed by `change`.
+fn over_a_file(
+    path: &std::path::Path,
+    change: impl Fn(&mut crate::picker::PickerOpening),
+    engine: &Engine,
+) -> crate::picker::PickerSession {
+    use ibis_core::contract::{Language, LibraryKind, picker::*};
+
+    let mut opening = crate::picker::PickerOpening::default();
+    opening.library = Some(PickerLibrary {
+        name: "Invented references".into(),
+        kind: LibraryKind::File,
+        condition: PickerLibraryCondition::Ready,
+        file: Some(path.to_string_lossy().into_owned()),
+    });
+    change(&mut opening);
+    let owner = crate::settings::Owner::open(path.with_file_name("settings.json"));
+    let scope = crate::picker::read_format(&owner, None, None).unwrap();
+    let mut session = crate::picker::PickerSession::default();
+    session.open(engine, opening, scope, Vec::new(), Language::English, None);
+    session
 }
 
 /// The file changed under the card: nothing is written or cited until the new card is seen.

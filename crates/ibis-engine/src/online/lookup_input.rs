@@ -94,7 +94,8 @@ impl Route {
             Self::Software(package) => package.name,
             Self::OpenAlex(digits) => format!("W{digits}"),
             Self::Identifier(id) => id.value,
-            Self::Page(page) => page,
+            // What follows # stays here.
+            Self::Page(page) => page.split('#').next()?.to_owned(),
             Self::Here(_) => return None,
         })
     }
