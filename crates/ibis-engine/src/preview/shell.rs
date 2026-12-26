@@ -1812,9 +1812,11 @@ fn goes_on(piece: &str) -> bool {
     else {
         return false;
     };
+    // "e.g. Norway" and "i.e. Norway"
+    let latin = ["e.g.", "i.e."].iter().any(|short| piece.ends_with(short));
     let mut letters = word.chars();
     let initial = letters.next().is_some_and(char::is_uppercase) && letters.next().is_none();
-    initial || SHORT.contains(&word.to_lowercase().as_str())
+    latin || initial || SHORT.contains(&word.to_lowercase().as_str())
 }
 
 /// The sentences the found words are in, as they read, with every searched word in them marked. Two
@@ -2612,6 +2614,13 @@ mod tests {
                 &["banks"]
             ),
             "Vale et al. The [banks] in Fig. 3A held, as J. Marsh wrote."
+        );
+        assert_eq!(
+            shown(
+                "It rained. Readers by a west window (e.g. Norway; Vale et al. 2016) read for lon-\nger. Dusk came.",
+                &["west window", "lon"]
+            ),
+            "Readers by a [west window] (e.g. Norway; Vale et al. 2016) read for [lon]ger."
         );
     }
 
