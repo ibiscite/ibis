@@ -37,6 +37,13 @@ impl Owners {
         let owner = sure.next().filter(|_| self.complete)?;
         sure.next().is_none().then_some(&owner.item)
     }
+
+    /// Whether `item` has the PDF attached, also when another library could
+    /// not be read.
+    pub(crate) fn hold(&self, item: &ItemRef) -> bool {
+        let mut sure = self.all.iter().filter(|owner| owner.because <= Because::Kept);
+        sure.any(|owner| owner.item == *item)
+    }
 }
 
 /// What a PDF says about its work, compared by the one duplicate rule.

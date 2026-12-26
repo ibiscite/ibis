@@ -424,13 +424,27 @@ refusal-backup-failed = A backup of the file couldn’t be written; nothing was 
     .app = Check that Ibis can write to its settings folder and that there is free disk space, then try again.
 refusal-not-written = The file couldn’t be written; nothing was changed.
     .app = Check that the library file is writable and that there is free disk space, then try again.
+refusal-files-replaced = Ibis couldn’t check that these files still match the originals. The library is unchanged. Check { $files } before trying again.
+    .app = Make sure you can open the original files in the same folder.
+refusal-no-safe-rename = This drive can’t rename a file without the risk of replacing another one, so nothing was changed.
+    .app = Rename the PDFs yourself, or keep them on another drive.
 refusal-not-put-back = The library file wasn’t changed, but these PDFs no longer have the names it uses: { $files }
     .app = Close any app that has them open and start Ibis again, or rename them yourself.
-refusal-pdfs-stay = { $files ->
-        [none] The library file couldn’t be changed. The new PDF stays in the folder with its PDFs.
-       *[other] The library file couldn’t be changed. These new PDFs stay beside it: { $files }.
+attachments-written = The entries are in { $library }.
+attachments-unwritten = The entries weren’t added to { $library }. Try adding them again.
+attachments-interrupted = Ibis stopped while adding PDFs to { $library }. Open the library and check the entries before trying again.
+attachments-present = Ibis found matching copies of { $files }.
+attachments-missing = Check that you can open the right files for { $files }. Ibis couldn’t confirm they match.
+rename-interrupted = Ibis couldn’t confirm the file names in { $library }. Check the attachments for { $files } and reconnect the drive if needed.
+recovered-undo-done = Undo finished in { $file }. The entry was removed.
+recovered-undo-ready = Undo stopped before the entry was removed from { $file }. You can try Undo again.
+recovered-undo-changed = The library changed after Undo started. Check the entry in { $file }. Ibis won’t try to remove it again.
+recovered-rename = Ibis checked the attachment names in { $file } after a rename stopped.
+recovered-damaged = Ibis couldn’t read a recovery note. Check your latest changes and attachments. Ibis kept the note at { $file }.
+failed-pdfs-stay = { $files ->
+        [none] The new PDF stays in the folder with its PDFs.
+       *[other] New PDFs that stay beside it: { $files }
     }
-    .app = Check that the library file is writable and that there is free disk space, then try again.
 refusal-not-downloaded = None of the free PDFs could be downloaded; nothing was changed.
     .cli = The sites may show the PDF only on their web page. Open the reference's link to save it yourself.
     .app = The sites may show the PDF only on their web page. Open the reference's link to save it yourself.
