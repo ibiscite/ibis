@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # The add-on's own commands on real documents in a private, headless Writer.
-# Run with a Python that imports UNO and IBIS set to the program to test:
-#   IBIS=/path/to/ibis /usr/bin/python3 plugins/libreoffice/writer_live_test.py
+#   IBIS=/path/to/ibis node plugins/libreoffice/writer_live.test.mjs
+# Append one or more unittest names, like WriterLiveTest.test_a_comment_on_a_citation_stays.
 # It needs no script provider: the menu runs here and drives Writer through UNO,
 # with only its message boxes and dialogs replaced by what a person would see
 # or answer.
@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -52,7 +53,8 @@ class WriterLiveTest(unittest.TestCase):
         os.environ.update(IBIS_CONFIG_DIR=str(cls.folder / "ibis"), IBIS_TEST_PROFILE="1")
         # `setup` writes the add-on, words and all, and hands it to a program that ignores it.
         subprocess.run([IBIS, "libreoffice", "setup"], check=True, stdout=subprocess.DEVNULL,
-                       env={**os.environ, "IBIS_LIBREOFFICE_PROGRAM": "/bin/true"})
+                       env={**os.environ, "IBIS_LIBREOFFICE_PROGRAM": "/bin/true",
+                            "IBIS_LIBREOFFICE_PROFILE": str(cls.folder / "office/user")})
         oxt = next((cls.folder / "ibis").rglob("ibis.oxt"))
         cls.requests = oxt.parent / "libreoffice"
         cls.requests.mkdir(mode=0o700, exist_ok=True)
@@ -1312,5 +1314,20 @@ while header := ibis.stdout.readline():
         self.assertEqual((self.body.getString(), sorted(self.names()), self.writer.Writer(self.document).read()), before)
 
 
+class WriterRunner(unittest.TextTestRunner):
+    def run(self, test):
+        result = super().run(test)
+        failed = set()
+        for case, _ in result.failures + result.errors:
+            # Repeat the whole method once, even if several subtests failed.
+            case = getattr(case, "test_case", case)
+            if isinstance(case, WriterLiveTest):
+                failed.add(case.id().removeprefix("__main__."))
+        if failed:
+            command = shlex.join(["node", str(HERE / "writer_live.test.mjs"), *sorted(failed)])
+            print(f"IBIS={shlex.quote(IBIS)} {command}", file=sys.stderr)
+        return result
+
+
 if __name__ == "__main__":
-    unittest.main()
+    unittest.main(testRunner=WriterRunner)
