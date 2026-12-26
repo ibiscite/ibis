@@ -486,6 +486,8 @@ pub(super) fn plan(
                 _ => None,
             });
             return Ok(Err(BibResult::Refused {
+                files: Vec::new(),
+                pdfs: Vec::new(),
                 refusal: WriteProblem::Repeated,
                 key: Some(key),
                 take: choice.cloned(),
@@ -502,6 +504,8 @@ pub(super) fn plan(
         return Ok(Err(refused(WriteProblem::Damaged.into())));
     };
     let bad = |error: BadChoice| BibResult::Refused {
+        files: Vec::new(),
+        pdfs: Vec::new(),
         message: merged
             .differences
             .iter()
@@ -554,6 +558,8 @@ pub(super) fn plan(
                 )
             };
             return Ok(Err(BibResult::Refused {
+                files: Vec::new(),
+                pdfs: Vec::new(),
                 refusal: WriteProblem::Invalid,
                 message: Some(message),
                 take: Some(choice),
@@ -719,6 +725,8 @@ pub(super) fn plan(
     if let Some(key) = replacements.keys().find(|key| repeated.contains(*key)) {
         if *change_text {
             return Ok(Err(BibResult::Refused {
+                files: Vec::new(),
+                pdfs: Vec::new(),
                 refusal: WriteProblem::Repeated,
                 key: Some(key.clone()),
                 take: None,
@@ -736,6 +744,8 @@ pub(super) fn plan(
                 let message = words("bib-merge-uneditable", &[("places", &blocked.join(", "))]);
                 if *change_text {
                     return Ok(Err(BibResult::Refused {
+                        files: Vec::new(),
+                        pdfs: Vec::new(),
                         message: Some(message),
                         refusal: WriteProblem::Invalid,
                         refreshed: None,
