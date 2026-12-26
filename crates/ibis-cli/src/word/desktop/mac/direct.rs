@@ -387,7 +387,11 @@ impl Word {
                 if let Some(value) = on {
                     s.set(b"1410", &d, &boolean(value))?;
                 }
-                s.flag(b"1410", &d)
+                let now = s.flag(b"1410", &d)?;
+                if on.is_some_and(|value| value != now) {
+                    return Err(Problem::ChangeUnconfirmed);
+                }
+                Ok(now)
             },
         )
     }
@@ -541,6 +545,19 @@ impl Sender {
         self.event(b"sWRD", b"3023", &[(b"----", sel), (b"5418", &string(text))])
             .map(drop)
     }
+    /// What Ibis just made is still empty. After an Undo the same place can
+    /// hold a note or a field that was there before.
+    fn blank(&self, made: &Desc) -> Result<()> {
+        if self
+            .shown(CONTENT, made)?
+            .trim_matches(|c: char| c.is_whitespace() || c.is_control())
+            .is_empty()
+        {
+            Ok(())
+        } else {
+            Err(Problem::ChangeUnconfirmed)
+        }
+    }
     fn style(&self, p: &Desc, id: i16) -> Result<()> {
         if !(-10..=-1).contains(&id) {
             return Err(Problem::Engine);
@@ -553,20 +570,20 @@ impl Sender {
                 .event(b"core", b"crel", &[(b"kocl", &class(NOTES[0])), (b"insh", d)])?
                 .ok_or(Problem::ChangeUnconfirmed)?;
             let body = prop(TEXT, &note)?;
+            self.blank(&body)?;
             self.set(CONTENT, &body, &string(""))?;
             self.make_field(&body)?;
             let j = self.position(b"MSix", &note)?;
             let note = item(NOTES[0], j, d)?;
             let field = item(FIELD, 1, &prop(TEXT, &note)?)?;
-            self.set(CONTENT, &prop(b"2469", &field)?, &string(code))?;
+            let c = prop(b"2469", &field)?;
+            self.blank(&c)?;
+            self.set(CONTENT, &c, &string(code))?;
             // Word leaves the cursor before the number, and writing goes on behind it.
             // The citation already stands, so a refusal here is no failed insertion.
-            optional(
-                prop(b"2342", &note)
-                    .and_then(|mark| self.position(END, &mark))
-                    .and_then(|q| self.select_point(d, q)),
-                (),
-            )?;
+            let _ = prop(b"2342", &note)
+                .and_then(|mark| self.position(END, &mark))
+                .and_then(|q| self.select_point(d, q));
             return Ok(format!("n{j}.1"));
         }
         let p = self.position(b"2903", sel)?;
@@ -583,6 +600,7 @@ impl Sender {
             if !at_caret(p, local, self.position(START, &c)?) {
                 break;
             }
+            self.blank(&c)?;
             self.set(CONTENT, &c, &string(code))?;
             return Ok(format!("b{i}"));
         }
@@ -590,10 +608,9 @@ impl Sender {
     }
 }
 impl Bound {
-    fn apply(&self, s: &Sender, end: i32, steps: Vec<WordStep>) -> Result<String> {
+    fn apply(&self, s: &Sender, steps: Vec<WordStep>) -> Result<String> {
         let d = self.doc()?;
         let sel = self.selection()?;
-        s.set(b"2903", &sel, &number(end))?;
         for step in steps {
             if s.window()? != self.window {
                 return Err(Problem::ChangeUnconfirmed);
@@ -633,7 +650,15 @@ impl Word {
             if b.coordinates(s)? != (start, end) || s.window()? != b.window {
                 return Err(Problem::Changed);
             }
-            b.apply(s, end, steps).map_err(|error| match error {
+            if start != end {
+                // Typing replaces what is selected, so nothing may be.
+                s.select_point(&b.doc()?, end)?;
+                let sel = b.selection()?;
+                if (s.position(b"2903", &sel)?, s.position(b"2905", &sel)?) != (end, end) {
+                    return Err(Problem::Changed);
+                }
+            }
+            b.apply(s, steps).map_err(|error| match error {
                 Problem::Switched | Problem::Changed | Problem::Engine => Problem::ChangeUnconfirmed,
                 other => other,
             })

@@ -227,19 +227,28 @@ impl Snapshot {
     }
 
     /// What a write must find unchanged: the preferences, and each field's
-    /// id, code, text and note, but not where it sits.
+    /// id, code, text, note and whether tracked changes hold it, but not where
+    /// it sits.
     fn shape(&self) -> Shape<'_> {
         (
             &self.prefs,
             self.fields
                 .iter()
-                .map(|field| (field.id.as_str(), field.code.as_str(), field.text.as_str(), field.note))
+                .map(|field| {
+                    (
+                        field.id.as_str(),
+                        field.code.as_str(),
+                        field.text.as_str(),
+                        field.note,
+                        field.held,
+                    )
+                })
                 .collect(),
         )
     }
 }
 
-type Shape<'a> = (&'a Option<String>, Vec<(&'a str, &'a str, &'a str, u32)>);
+type Shape<'a> = (&'a Option<String>, Vec<(&'a str, &'a str, &'a str, u32, bool)>);
 
 fn writer_suffix<'a>(now: &'a str, bare: &str) -> Option<&'a str> {
     let suffix = now.strip_prefix(bare)?.strip_prefix(' ')?;
