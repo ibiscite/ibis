@@ -255,6 +255,9 @@ class WriterLiveTest(unittest.TestCase):
         time.sleep(0.02)
         self.document.getCurrentController().getFrame().activate()  # The picker closed.
         self.cite(VALE, pressed=pressed)
+        helper = self.session.idle[0][1]
+        self.assertEqual(self.command("refresh"), [])
+        self.assertIs(self.session.idle[0][1], helper)
         self.assertEqual(self.body.getString(), "(Vale, 2024)")
 
     def test_an_add_on_that_was_not_loaded_yet_guesses_no_document(self):

@@ -32,18 +32,7 @@ pub(super) fn command() -> Command {
         .subcommand(
             Command::new("edit")
                 .about("Change the front Writer document; the Ibis add-on runs this")
-                .hide(true)
-                .subcommand_required(true)
-                .subcommand(Command::new("insert").about("The citation the picker sent, at the cursor"))
-                .subcommand(Command::new("bibliography").about("A bibliography at the cursor"))
-                .subcommand(Command::new("entries").about("The person's own words for entries of the bibliography"))
-                .subcommand(Command::new("restyle"))
-                .subcommand(Command::new("change").about("The citation at the cursor, for the picker to open on"))
-                .subcommand(Command::new("refresh").about("Every citation and bibliography brought up to date"))
-                .subcommand(Command::new("restore").about("The same, also what the person changed by hand"))
-                .subcommand(Command::new("refresh-library").about("The same, with details from the current library"))
-                .subcommand(Command::new("to-word").about("Citations as Word's fields, while Writer saves a Word file"))
-                .subcommand(Command::new("to-writer").about("Citations from a Word file as Writer's own marks")),
+                .hide(true),
         )
 }
 
@@ -66,20 +55,15 @@ pub(super) fn run(
             report(&status(), json, output)?;
             Ok(ExitCode::Ok)
         }
-        Some(("edit", edit)) => {
+        Some(("edit", _)) => {
             let output = RefCell::new(output);
-            let name = edit.subcommand_name().ok_or(EngineError::new(ErrorCode::Usage))?;
-            // Only the engine lasts between insertions. Each token starts a new
-            // edit with its own snapshot, library choices and undo step.
-            loop {
-                let token = if name == "insert" {
-                    let Some(frame) = protocol::read_frame(input).map_err(|_| EngineError::new(ErrorCode::BadInput))?
-                    else {
-                        return Ok(ExitCode::Ok);
-                    };
-                    Some(frame)
-                } else {
-                    None
+            let bad_input = || EngineError::new(ErrorCode::BadInput);
+            while let Some(request) = protocol::read_frame(input).map_err(|_| bad_input())? {
+                let name = request["command"].as_str().ok_or_else(bad_input)?;
+                let token = match (name, request.get("token")) {
+                    ("insert", Some(Value::String(token))) => Some(token.as_str()),
+                    ("insert", _) | (_, Some(_)) => return Err(bad_input().into()),
+                    (_, None) => None,
                 };
                 let mut writer = Writer {
                     input: &mut *input,
@@ -87,14 +71,7 @@ pub(super) fn run(
                     shown: None,
                     corrects: false,
                 };
-                let answer = change(
-                    engine,
-                    matches,
-                    defaults,
-                    name,
-                    token.as_ref().and_then(Value::as_str),
-                    &mut writer,
-                );
+                let answer = change(engine, matches, defaults, name, token, &mut writer);
                 let line = match &answer {
                     Ok(outcome) => json!({ "done": outcome, "corrected": writer.corrects }),
                     Err(problem) => json!({ "failed": refusal(problem) }),
@@ -104,10 +81,8 @@ pub(super) fn run(
                 if answer.is_err() {
                     return Ok(ExitCode::Internal);
                 }
-                if token.is_none() {
-                    return Ok(ExitCode::Ok);
-                }
             }
+            Ok(ExitCode::Ok)
         }
         _ => Err(EngineError::new(ErrorCode::Usage).into()),
     }
@@ -209,7 +184,8 @@ fn change(
         "to-word" => return document::carry(writer, FieldsApp::Word),
         "to-writer" => return document::carry(writer, FieldsApp::Libreoffice),
         "refresh-library" => Edit::RefreshFromLibrary,
-        _ => Edit::Refresh,
+        "refresh" | "restore" => Edit::Refresh,
+        _ => return Err(Problem::Word(None)),
     };
     let result = document::run_in(
         writer,
