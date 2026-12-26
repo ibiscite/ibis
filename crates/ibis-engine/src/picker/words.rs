@@ -203,6 +203,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("readerPage", "locator-page"),
         ("readerPrintedPage", "reader-printed-page"),
         ("readerPrintedTip", "reader-printed-tip"),
+        ("readerSelectionRequired", "pdf-selection-required"),
         ("readerCloseFind", "reader-close-find"),
         ("readerRecentlyCited", "reader-recently-cited"),
         ("addReferenceMenu", "picker-add-reference"),

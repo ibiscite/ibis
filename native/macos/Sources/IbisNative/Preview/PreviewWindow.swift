@@ -525,7 +525,7 @@ final class PreviewReader: ObservableObject {
                     result = .cleared
                 }
             } catch PreviewClientError.emptySelection {
-                result = .refused("Ibis needs the selected passage. Select it again or clear the selection.")
+                result = .refused(PickerWords.text(.readerSelectionRequired))
             } catch {
                 result = .refused(previewError(error))
             }

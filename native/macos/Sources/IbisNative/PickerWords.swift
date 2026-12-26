@@ -139,6 +139,7 @@ enum PickerWord {
     case readerPrintedPage
     case readerPrintedTip
     case readerRecentlyCited
+    case readerSelectionRequired
     case readingScreenText
     case recentPickerCitations
     case recentlyAdded
@@ -1078,6 +1079,7 @@ enum PickerWords {
             .readerPrintedPage: "الصفحة المطبوعة",
             .readerPrintedTip: "أدخل الرقم المطبوع على الصفحة",
             .readerRecentlyCited: "استُشهد به مؤخرًا في",
+            .readerSelectionRequired: "Ibis needs the selected passage. Select it again or clear the selection.",
             .readingScreenText: "تجري القراءة…",
             .recentPickerCitations: "الاستشهادات الأخيرة",
             .recentlyAdded: "أُضيف مؤخرًا",
@@ -1953,6 +1955,7 @@ enum PickerWords {
             .readerPrintedPage: "Printed page",
             .readerPrintedTip: "Enter the number printed on the page",
             .readerRecentlyCited: "Recently cited in",
+            .readerSelectionRequired: "Ibis needs the selected passage. Select it again or clear the selection.",
             .readingScreenText: "Reading…",
             .recentPickerCitations: "Recent Citations",
             .recentlyAdded: "Recently added",
@@ -2828,6 +2831,7 @@ enum PickerWords {
             .readerPrintedPage: "Número de página impreso",
             .readerPrintedTip: "Introduce el número impreso en la página",
             .readerRecentlyCited: "Citado recientemente en",
+            .readerSelectionRequired: "Ibis needs the selected passage. Select it again or clear the selection.",
             .readingScreenText: "Leyendo el texto de la pantalla…",
             .recentPickerCitations: "Citas recientes",
             .recentlyAdded: "Añadidas recientemente",
@@ -3703,6 +3707,7 @@ enum PickerWords {
             .readerPrintedPage: "印刷ページ番号",
             .readerPrintedTip: "ページに印刷されている番号を入力",
             .readerRecentlyCited: "最近の引用先",
+            .readerSelectionRequired: "Ibis needs the selected passage. Select it again or clear the selection.",
             .readingScreenText: "読み取り中…",
             .recentPickerCitations: "最近の引用",
             .recentlyAdded: "最近追加した参考文献",
@@ -4578,6 +4583,7 @@ enum PickerWords {
             .readerPrintedPage: "印刷页码",
             .readerPrintedTip: "输入页面上印的页码",
             .readerRecentlyCited: "最近引用于",
+            .readerSelectionRequired: "Ibis needs the selected passage. Select it again or clear the selection.",
             .readingScreenText: "正在读取…",
             .recentPickerCitations: "最近的引用",
             .recentlyAdded: "最近添加",
