@@ -4,8 +4,8 @@
 //   node scripts/gen.mjs --check   # fail, naming each one, if any is stale; the
 //                                  # current ones go to target/generated
 //   node scripts/gen.mjs --native  # write the native shell bindings
-// Each crate writes its own files from an ignored test into one temporary
-// folder. This script places them and builds the client bindings and Settings
+// Ignored tests write files into one temporary folder.
+// This script places them and builds the client bindings and Settings
 // declarations from those files.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -23,8 +23,8 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 // Building the whole workspace, as every check does, keeps one set of Cargo
 // features. Naming one crate would compile the outside packages again.
 const writers = {
-  all: [["--lib", "--test", "all", "--test", "native_generation"],
-    ["engine_contract::write_schema_snapshot", "mcp::tools::write_tool_list", "generated::write_generated", "write_native_inputs"]],
+  all: [["--lib", "--test", "native_generation"],
+    ["write_schema_snapshot", "mcp::tools::write_tool_list", "generated::write_generated", "write_native_inputs"]],
   native: [["--test", "native_generation"], ["write_native_inputs"]],
 };
 
