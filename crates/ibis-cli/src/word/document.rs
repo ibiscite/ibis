@@ -352,7 +352,7 @@ pub(crate) enum Problem {
     /// An interrupted mutation may still have reached Word.
     ChangeUnconfirmed,
     /// Word stopped answering while Ibis had turned Track Changes off.
-    #[cfg(any(target_os = "macos", test))]
+    #[cfg(any(target_os = "macos", windows, test))]
     TrackingOff,
     /// A change stopped with only a part of it in the document.
     Halfway,
@@ -384,7 +384,7 @@ impl Problem {
                 };
             }
             Self::ChangeUnconfirmed | Self::Halfway => return WordInsertion::Unconfirmed {},
-            #[cfg(any(target_os = "macos", test))]
+            #[cfg(any(target_os = "macos", windows, test))]
             Self::TrackingOff => return WordInsertion::TrackingOff {},
             #[cfg(target_os = "macos")]
             Self::Automation => WordRefusal::Automation,
@@ -426,9 +426,9 @@ impl Problem {
 
     /// Whether Track Changes may still be off, which a person has to know.
     fn tracking_off(&self) -> bool {
-        #[cfg(any(target_os = "macos", test))]
+        #[cfg(any(target_os = "macos", windows, test))]
         return matches!(self, Self::TrackingOff);
-        #[cfg(not(any(target_os = "macos", test)))]
+        #[cfg(not(any(target_os = "macos", windows, test)))]
         false
     }
 
@@ -443,7 +443,7 @@ impl Problem {
             Self::Switched => "Another document came to the front; nothing more was changed.".to_owned(),
             Self::Changed => "The document changed while Ibis worked. Try again.".to_owned(),
             Self::ChangeUnconfirmed => "Word didn’t confirm the change. Check the document before retrying.".to_owned(),
-            #[cfg(any(target_os = "macos", test))]
+            #[cfg(any(target_os = "macos", windows, test))]
             Self::TrackingOff => "Word stopped answering. Check the document: the change can be incomplete, and Track Changes can be off now.".to_owned(),
             Self::Halfway => ibis_engine::catalogue::text("word-pane-action-halfway", None, &[])
                 .unwrap_or_else(|| Self::Changed.sentence()),
@@ -498,6 +498,11 @@ pub(crate) trait Document {
     /// Check every field's code and text before writing any edit. Write
     /// preferences last because Undo does not bring them back.
     fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<(), Problem>;
+    /// Whether both convert and write check the entire last read themselves
+    /// and places uses the field ids from that same read.
+    fn checks_last_read(&self) -> bool {
+        false
+    }
     /// What stands around the citations `ids`, in document order: each in the
     /// text when they go into `notes`, or else by the note holding them.
     fn places(&mut self, notes: bool, ids: &[String]) -> Result<Vec<CitationPlace>, Problem>;
@@ -506,7 +511,9 @@ pub(crate) trait Document {
     fn convert(&mut self, steps: &[MoveStep]) -> Result<(), Problem>;
     /// Starts (`true`) or ends one Undo step around a command's writes, where
     /// the app can group them.
-    fn undo_step(&mut self, _open: bool) {}
+    fn undo_step(&mut self, _open: bool) -> Result<(), Problem> {
+        Ok(())
+    }
 }
 
 /// What a command asks of the document.
@@ -666,9 +673,12 @@ pub(crate) fn run_in(
     restyle: bool,
     fields: &mut dyn FnMut(&FieldsRequest) -> Result<FieldsResult, Problem>,
 ) -> Result<Outcome, Problem> {
-    document.undo_step(true);
+    document.undo_step(true)?;
     let outcome = run_steps(document, app, command, style, restyle, fields);
-    document.undo_step(false);
+    let closed = document.undo_step(false);
+    if outcome.is_ok() && closed.is_err() {
+        return Err(Problem::ChangeUnconfirmed);
+    }
     outcome
 }
 
@@ -711,7 +721,10 @@ fn run_steps(
                     })
                     .collect(),
             };
-            answered(fields(&request)?)
+            let started = crate::mcp::operation_start();
+            let result = fields(&request);
+            crate::mcp::operation_status(started, "word", "engine");
+            answered(result?)
         };
     let mut ask = |snapshot: &Snapshot, set: Option<(&str, FieldSet)>, adopt| ask_with(snapshot, set, adopt, None);
     if empty {
@@ -749,7 +762,9 @@ fn run_steps(
             }
             // Field numbers are positions. A newly inserted field must never
             // inherit a move intended for the previous occupant.
-            snapshot.check(&document.read()?)?;
+            if !document.checks_last_read() {
+                snapshot.check(&document.read()?)?;
+            }
             let places = document.places(answer.notes, &answer.move_fields)?;
             // This answer is whole: the moves, and every field as they leave the
             // document. So once the document starts to change, only the document
@@ -905,8 +920,10 @@ fn store(
     answer: &FieldsAnswer,
     inserted: Option<&str>,
 ) -> Result<Outcome, Problem> {
-    snapshot.check(&document.read()?)?;
     let prefs = (Some(&answer.prefs) != snapshot.prefs.as_ref()).then(|| pref_pieces(&answer.prefs));
+    if !document.checks_last_read() || (prefs.is_none() && answer.edits.is_empty()) {
+        snapshot.check(&document.read()?)?;
+    }
     let edits: Vec<Edit> = answer
         .edits
         .iter()

@@ -1946,7 +1946,14 @@ mod windows {
             })
         }
 
-        fn ask(&mut self, action: &str, data: Value) -> Result<Value, Problem> {
+        fn ask(&mut self, action: &'static str, data: Value) -> Result<Value, Problem> {
+            let started = crate::mcp::operation_start();
+            let reply = self.request(action, data, started.is_some());
+            crate::mcp::operation_status(started, "word", action);
+            reply
+        }
+
+        fn request(&mut self, action: &str, data: Value, timing: bool) -> Result<Value, Problem> {
             let mut request = json!({
                 "action": action, "pref": PREF, "placeholderText": self.placeholder, "window": self.window,
             });
@@ -1968,6 +1975,13 @@ mod windows {
             if !reply.is_object() {
                 return Err(Problem::Word(None));
             }
+            if timing {
+                for phase in ["check", "move", "notes", "format", "repaint", "preferences"] {
+                    if let Some(ms) = reply["times"][phase].as_u64() {
+                        let _ = writeln!(std::io::stderr(), "ibis operation=word status={phase} elapsed_ms={ms}");
+                    }
+                }
+            }
             if reply["switched"] == true {
                 return Err(Problem::Switched);
             }
@@ -1982,6 +1996,12 @@ mod windows {
             }
             if reply["protected"] == true {
                 return Err(Problem::Protected);
+            }
+            if reply["trackingOff"] == true {
+                return Err(Problem::TrackingOff);
+            }
+            if reply["unconfirmed"] == true {
+                return Err(Problem::ChangeUnconfirmed);
             }
             if let Some(error) = reply.get("error") {
                 // Word is not running: MK_E_UNAVAILABLE.
@@ -2064,6 +2084,11 @@ mod windows {
                 .map(|_| ())
         }
 
+        fn checks_last_read(&self) -> bool {
+            // Both mutations build their field index while checking the snapshot.
+            true
+        }
+
         fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<(), Problem> {
             let edits: Vec<Value> = edits
                 .iter()
@@ -2103,9 +2128,8 @@ mod windows {
             self.ask("convert", json!({ "steps": steps })).map(drop)
         }
 
-        fn undo_step(&mut self, open: bool) {
-            // Word without UndoRecord still writes; only the grouping is lost.
-            let _ = self.ask(if open { "begin" } else { "end" }, json!({}));
+        fn undo_step(&mut self, open: bool) -> Result<(), Problem> {
+            self.ask(if open { "begin" } else { "end" }, json!({})).map(drop)
         }
     }
 
