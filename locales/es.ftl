@@ -1291,7 +1291,6 @@ picker-delivery-ctrl-and-v-held = Ibis ha enviado el comando Pegar. Pulsa y suel
 picker-delivery-write-failed = El portapapeles no aceptó la cita. Inténtalo de nuevo.
 picker-delivery-not-taken = No se insertó. { $app } no respondió. La cita sigue en el selector.
 picker-delivery-waiting = Esperando a { $app }…
-picker-word-insert-editable = Insertar cita editable
 picker-word-inserted = Se insertó una cita editable en Word.
 picker-word-insert-failed = No se insertó. Word no pudo añadir la cita. Sigue en el selector.
 picker-damaged-kept = No se pudo leer la cita { $position } «{ $text }» y quedó intacta — revísala antes de actualizar.

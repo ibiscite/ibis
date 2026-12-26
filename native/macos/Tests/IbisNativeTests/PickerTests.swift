@@ -157,7 +157,7 @@ final class PickerTests: XCTestCase {
             store.useFormatOnce("apa")
             store.type("north")
             try await eventually { store.settled && store.canRun(.deliver) }
-            XCTAssertEqual(store.deliveryTitle, "Insert Editable Citation")
+            XCTAssertEqual(store.deliveryTitle, PickerWords.text(.paste, "Word"))
             store.deliver()
             try await eventually { !store.returnPending && !store.isDelivering }
             if expected == .writeFailed {

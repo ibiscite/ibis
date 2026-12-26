@@ -5440,23 +5440,19 @@ fn a_return_before_the_citation_is_formatted_keeps_what_the_button_will_say() {
     use ibis_core::contract::picker::DeliveryIntent;
     use ibis_core::destination::CopyReason;
     let (_dir, engine) = two_books();
-    for (app, refusal) in [
-        ("soffice.bin", Some(CopyReason::PasteOff)),
-        ("soffice.bin", None),
-        ("winword.exe", None),
+    for (app, refusal, title) in [
+        ("soffice.bin", Some(CopyReason::PasteOff), "Paste into LibreOffice"),
+        ("soffice.bin", None, "Paste into LibreOffice"),
+        ("winword.exe", None, "Paste into Word"),
     ] {
         let (mut picker, pending) = pending_over(&engine, app, "apa", refusal, "lanterns");
         let said = |state: &PickerState| {
             (
                 state.screen.delivery_plan.action,
-                state.screen.delivery_plan.title.clone(),
+                state.screen.delivery_plan.title.replace(['\u{2068}', '\u{2069}'], ""),
             )
         };
-        assert_eq!(
-            said(&pending),
-            (DeliveryAction::Paste, "Insert Editable Citation".into()),
-            "{app}"
-        );
+        assert_eq!(said(&pending), (DeliveryAction::Paste, title.into()), "{app}");
         let entered = returns_on(&engine, &mut picker, &pending);
         assert_eq!(said(&entered), said(&pending), "{app}");
         let intent = entered.deliver.expect(app).intent;
@@ -5496,13 +5492,13 @@ fn a_citation_that_turns_out_plain_is_shown_before_it_goes_anywhere() {
         let redrawn = returns_on(&engine, &mut picker, &pending);
         assert!(redrawn.deliver.is_none(), "{app}");
         assert_eq!(redrawn.screen.delivery_plan.action, then, "{app}");
-        assert_ne!(redrawn.screen.delivery_plan.title, "Insert Editable Citation", "{app}");
+        assert!(!picker.promises_editable(), "{app}");
         assert_eq!(redrawn.screen.preview.as_ref().unwrap().text, "(Vale, 2024)", "{app}");
         assert!(returns_on(&engine, &mut picker, &redrawn).deliver.is_some(), "{app}");
     }
     // A format without fields never promises them.
-    let (_, keys) = pending_over(&engine, "winword.exe", "pandoc", None, "lanterns");
-    assert_ne!(keys.screen.delivery_plan.title, "Insert Editable Citation");
+    let (keys, _) = pending_over(&engine, "winword.exe", "pandoc", None, "lanterns");
+    assert!(!keys.promises_editable());
 }
 
 /// A Zotero with `Invented lanterns`, which has no citation key, and `other`,

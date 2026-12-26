@@ -47,7 +47,7 @@ automation.
    Automation** if access was previously denied.
 2. Type `Evidence` in the document and put the caret after it. Summon the
    desktop picker, choose APA, search for `Vale 2024 p7` and press Return on
-   **Insert Editable Citation**. Check for one space and one citation.
+   **Paste into Word**. Check for one space and one citation.
    Option+F9 (Fn if needed) should show one `ADDIN ZOTERO_ITEM CSL_CITATION`
    containing the locator. Toggle codes back.
 3. Press Command+Z once and check that only `Evidence` remains. Redo, add a

@@ -95,7 +95,7 @@ Switch focus away from Word before the first command-line call so Word
 registers for automation.
 
 1. Summon Ibis from Word with Ctrl+Shift+Y, search for `Reed islands` in APA,
-   and press Return on **Insert Editable Citation**. In the same disposable
+   and press Return on **Paste into Word**. In the same disposable
    profile, use the bundled `ibis.exe` to insert `vale2024lanterns` and
    `fen2023clouds` with `ibis word insert KEY`.
 2. From the repository root run `node plugins/word/windows.mjs read`. Verify

@@ -7489,7 +7489,7 @@ fn writer_takes_a_citation_without_permission_to_paste() {
         let screen = &state["screen"];
         assert_eq!(screen["delivery_plan"]["action"], shown, "{settings}");
         assert_eq!(
-            screen["delivery_plan"]["title"] == "Insert Editable Citation",
+            screen["delivery_plan"]["title"] == "Paste into \u{2068}LibreOffice\u{2069}",
             shown == "paste",
             "{settings}"
         );

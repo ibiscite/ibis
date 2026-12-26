@@ -1685,7 +1685,6 @@ picker-delivery-no-answer = Ibis can’t say whether the citation went in. Check
 picker-delivery-write-failed = The clipboard didn’t accept the citation. Try again.
 picker-delivery-not-taken = Not inserted. { $app } didn’t answer. The citation is still in the picker.
 picker-delivery-waiting = Waiting for { $app }…
-picker-word-insert-editable = Insert Editable Citation
 picker-word-inserted = Inserted an editable citation in Word.
 picker-word-insert-failed = Not inserted. Word couldn’t add the citation. It’s still in the picker.
 picker-damaged-kept = Citation { $position } “{ $text }” couldn’t be read and was left unchanged — check it before refreshing.

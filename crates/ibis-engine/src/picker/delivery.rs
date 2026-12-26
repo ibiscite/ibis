@@ -88,6 +88,8 @@ pub(super) fn target_label(
     name.filter(|name| !name.trim().is_empty() && !name.chars().any(char::is_control))
         .map(str::to_owned)
         .or_else(|| app.map(|app| lookup(app).map_or_else(|| app.normalized(), |known| known.name.to_owned())))
+        // Word, as people call it.
+        .map(|name| name.strip_prefix("Microsoft ").map_or(name.clone(), str::to_owned))
         .or_else(|| {
             (system == System::Linux)
                 .then(|| crate::catalogue::say(language, "picker-native-linux-paste-destination", &[]))
@@ -230,12 +232,6 @@ pub(super) fn copy_title(language: Language, shares_references: bool) -> String 
         },
         &[],
     )
-}
-
-pub(super) fn label_word_field(plan: &mut DeliveryPlan, language: Language) {
-    let title = crate::catalogue::say(language, "picker-word-insert-editable", &[]);
-    plan.title = title.clone();
-    plan.short_title = title;
 }
 
 pub(super) fn label_correction(plan: &mut DeliveryPlan, language: Language) {
@@ -930,9 +926,6 @@ pub(super) fn deliver(
         let give_back = plan.action == DeliveryAction::Paste
             && matches!(context.system, System::Macos | System::Windows)
             && saved.is_some_and(|settings| settings.portable.give_back_clipboard());
-        if word.is_some() {
-            label_word_field(&mut plan, context.language);
-        }
         let plain_bibliography = (bibliography.is_some()
             || checked.citation().request_form() == ibis_core::contract::CitationForm::BibliographyOnly)
             && saved.is_some_and(|saved| {
@@ -1285,7 +1278,6 @@ mod tests {
                     live,
                     "{system:?}: {intent:?}, fields {fields:?}, format {format}"
                 );
-                assert_eq!(grant.plan.title == "Insert Editable Citation", live);
                 if let Some(word) = grant.word {
                     assert_eq!(word.style, "apa");
                     assert_eq!(word.references.len(), 1);

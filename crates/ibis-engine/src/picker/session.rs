@@ -2778,7 +2778,6 @@ impl PickerSession {
                 delivery_plan =
                     super::delivery::plan(language, crate::SYSTEM, self.delivery_target(), None, false, false);
             }
-            super::delivery::label_word_field(&mut delivery_plan, language);
         }
         if self.corrects() {
             super::delivery::label_correction(&mut delivery_plan, language);

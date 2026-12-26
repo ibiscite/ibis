@@ -466,7 +466,6 @@ picker-delivery-ctrl-and-v-held = Ibis 已发送粘贴。请按下并松开 Ctrl
 picker-delivery-write-failed = 剪贴板未接受该引用。请重试。
 picker-delivery-not-taken = 未插入。{ $app } 没有响应。引用仍在选取器中。
 picker-delivery-waiting = 正在等待 { $app }…
-picker-word-insert-editable = 插入可编辑引用
 picker-word-inserted = 已在 Word 中插入可编辑的引用。
 picker-word-insert-failed = 未插入。Word 无法添加此引用。引用仍在选取器中。
 picker-damaged-kept = 无法读取第 { $position } 条引文“{ $text }”，已保留原文，请在刷新前检查。

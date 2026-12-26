@@ -1258,7 +1258,6 @@ picker-delivery-ctrl-and-v-held = ペーストの操作を送信しました。C
 picker-delivery-write-failed = 引用をクリップボードに書き込めませんでした。もう一度お試しください。
 picker-delivery-not-taken = 挿入されませんでした。{ $app }が応答しませんでした。引用はピッカーに残っています。
 picker-delivery-waiting = { $app }を待っています…
-picker-word-insert-editable = 編集可能な引用を挿入
 picker-word-inserted = Wordに編集可能な引用を挿入しました。
 picker-word-insert-failed = 挿入されませんでした。Wordで引用を追加できませんでした。引用はピッカーに残っています。
 picker-damaged-kept = 引用 { $position }「{ $text }」は読み取れず変更していないため、更新前に確認してください。
