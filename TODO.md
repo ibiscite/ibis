@@ -72,3 +72,8 @@ Linux; removing Import from Word and Return to Word in Google Docs.
 Everything in `resting.rs`, and web, EPUB and Office previews; free copies through a
 university's library; checking a quote against a free copy; KRunner and Walker; a Microsoft
 Store package; Wikipedia's `{{cite Q}}`.
+
+Two rare cases of saving an export, both only when its name is taken in the very moment it is
+saved: it can be read by others in its folder for that moment; and on a disk that has neither
+an exclusive rename nor links, as most USB sticks, the other new file is overwritten. Taking
+the name first with an empty file would make the second rarer.
