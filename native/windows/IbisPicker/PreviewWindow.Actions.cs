@@ -259,10 +259,11 @@ public sealed partial class PreviewWindow
 
     private void FitWidth()
     {
-        if (page is null || document is null || Viewport.ViewportWidth <= 2 * PageGap)
+        if (page is null || document is null || Viewport.ViewportWidth <= 2 * LayoutTokens.ReaderPageMargin)
             return;
-        var factor = zoom.FitWidth(Viewport.ViewportWidth - 2 * PageGap, PageWidth(place.Page));
+        var factor = zoom.FitWidth(Viewport.ViewportWidth, PageWidth(place.Page));
         ShowPlace((Strip.Width * factor - Viewport.ViewportWidth) / 2, factor);
+        zoom.ObserveZoom(Viewport.ZoomFactor, settled: false);
     }
 
     private void StepPage(int delta)
