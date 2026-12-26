@@ -22,6 +22,8 @@ struct Person<'a> {
     mode: &'a str,
     window: PrivateEngine,
     kept: Kept,
+    /// The Undo of this person's last change.
+    own: Value,
 }
 
 impl<'a> Person<'a> {
@@ -34,6 +36,7 @@ impl<'a> Person<'a> {
             mode,
             window,
             kept: Kept::new(),
+            own: Value::Null,
         }
     }
 
@@ -68,7 +71,11 @@ impl<'a> Person<'a> {
                 None => {
                     self.window = open(self.home, self.mode);
                     let now = shown(self.file, self.name);
-                    assert!(now == self.kept || now == after, "half of {change} is there: {now:?}");
+                    let differs: Vec<_> = now.symmetric_difference(&self.kept).collect();
+                    assert!(
+                        now == self.kept || now == after,
+                        "after {change}, the file differs from what was said in {differs:?}"
+                    );
                     self.kept = now;
                 }
             }
@@ -85,20 +92,24 @@ impl<'a> Person<'a> {
             assert!(!frame["error"].is_object(), "{frame}");
             let job = [&frame["result"], &frame["params"]["event"]["job"]];
             if let Some(done) = job.into_iter().find(|job| job["id"] == id && job["running"] == false) {
+                self.own = done["result"]["undo"]["change"].clone();
                 return Some(done["result"]["outcome"] == "library-changed");
             }
             frame = read_response_frame(&mut self.window.output).ok()??;
         }
     }
 
-    /// The change this window offers to take back.
+    /// The change this window offers to take back. Windows that share the background
+    /// process also share its last change, which can be the other person's.
     fn undo(&mut self) -> Option<Value> {
         let browse = json!({"language":"en-US","query":{"query":"","offset":0}});
         let Some(reply) = ask(&mut self.window, "home/browse", &browse) else {
             self.window = open(self.home, self.mode);
             return None;
         };
-        reply["result"]["undo"].get("change").cloned()
+        (reply["result"]["undo"].get("change"))
+            .filter(|offered| **offered == self.own)
+            .cloned()
     }
 }
 
