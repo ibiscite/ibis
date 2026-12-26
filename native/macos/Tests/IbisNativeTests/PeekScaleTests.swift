@@ -208,6 +208,13 @@ final class PeekScaleTests: XCTestCase {
             XCTAssertEqual(store.textSize, size)
             try await eventually { renderedInWindow(first) }
             try await checkFrame(size: size)
+            // Over the list Peek has the list's height, and a new text size lays that out a moment later.
+            var (last, unchanged) = (peek.frame, 0)
+            try await eventually(details: "Peek comes to rest at \(size)") {
+                unchanged = peek.frame == last ? unchanged + 1 : 0
+                last = peek.frame
+                return unchanged >= 20
+            }
             let firstPreview = try XCTUnwrap(store.renderedPeek)
             let firstHeight = peek.frame.height
 
