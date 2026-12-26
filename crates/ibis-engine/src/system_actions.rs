@@ -335,6 +335,8 @@ pub(crate) fn perform(
                         &cancel,
                     )?
                     .data
+                    .found
+                    .ok_or_else(crate::online::not_found)?
                     .citation
                 }
                 _ => return Err(ErrorCode::BadInput.into()),

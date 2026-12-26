@@ -3,8 +3,8 @@
 use super::*;
 use crate::method::methods;
 use crate::online::{
-    AddRequest, AddUndo, Added, AdditionPreview, ArchiveRequest, CheckOnlineRequest, CheckScope, Destination,
-    LookupChoice, LookupRequest, LookupResult, UndoRequest,
+    AddRequest, AddUndo, Added, AdditionPreview, ArchiveRequest, CheckOnlineRequest, CheckScope, Destination, LookedUp,
+    LookupChoice, LookupRequest, UndoRequest,
 };
 use crate::picker::RowDetails;
 use crate::picker::commands::{self, Run, command};
@@ -757,9 +757,26 @@ impl PickerSession {
         self.search(engine)
     }
 
+    /// Every way of citing, adding or copying a row asks this first: on one of several
+    /// works found it only chooses that one, and answers true. Without an `item` it is
+    /// about the row the citation would end with.
+    pub(super) fn chooses_first(&mut self, engine: &Engine, item: Option<&ItemRef>) -> Result<bool, EngineError> {
+        let meant = match item {
+            Some(item) => Some(item.clone()),
+            None => (self.pending().into_iter())
+                .find(|entry| !entry.added && self.online.awaits_choice(&entry.row.id))
+                .map(|entry| entry.row.id),
+        };
+        let Some(item) = meant.filter(|item| self.online.awaits_choice(item)) else {
+            return Ok(false);
+        };
+        self.choose_work(engine, &item)?;
+        Ok(true)
+    }
+
     /// The person chose one of the works found. From here it is like a work an
     /// identifier named: what saving it writes shows next.
-    pub(super) fn choose_work(&mut self, engine: &Engine, item: &ItemRef) -> Result<(), EngineError> {
+    fn choose_work(&mut self, engine: &Engine, item: &ItemRef) -> Result<(), EngineError> {
         let offered = self.online.offered.as_ref();
         let chosen = offered.and_then(|offered| Some((offered, offered.works.iter().find(|work| work.item == *item)?)));
         let (offered, chosen) = chosen.ok_or_else(crate::online::input)?;
@@ -774,7 +791,7 @@ impl PickerSession {
         &mut self,
         engine: &Engine,
         identifier: String,
-        result: LookupResult,
+        result: LookedUp,
         cancel: &Cancellation,
     ) -> Result<(), EngineError> {
         let held = held(engine.snapshot().ok().as_deref(), &result.record);
@@ -934,8 +951,8 @@ impl PickerSession {
                 let result = engine.call::<methods::Lookup>(request, cancel)?;
                 self.online.pdf_lookup = None;
                 let result = result.data;
-                if result.choices.is_empty() {
-                    self.take_lookup(engine, identifier, result, cancel)?;
+                if let Some(found) = result.found {
+                    self.take_lookup(engine, identifier, found, cancel)?;
                 } else {
                     self.online.offered = Some(Offered::new(engine, identifier, result.choices)?);
                     self.search(engine)?;

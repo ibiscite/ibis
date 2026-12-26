@@ -1397,10 +1397,10 @@ impl PickerSession {
                 target: Some(target),
             } => {
                 if target.item == item && self.current_target(&target) {
-                    self.toggle(&item, target.occurrence);
+                    self.toggle(engine, &item, target.occurrence)?;
                 }
             }
-            Toggle { item, target: None } => self.toggle(&item, None),
+            Toggle { item, target: None } => self.toggle(engine, &item, None)?,
             Repeat { occurrence } => {
                 if self.can_repeat(self.format().as_deref())
                     && let Some(entry) = self.added.iter().find(|entry| entry.occurrence == occurrence)
@@ -1893,21 +1893,27 @@ impl PickerSession {
         }
     }
 
-    fn toggle(&mut self, item: &ItemRef, occurrence: Option<u64>) {
-        if self.lookup_item(item) {
-            self.set_remark(crate::catalogue::say(self.language, "picker-online-save-to-stage", &[]));
-        } else if let Some(index) = self
+    fn toggle(&mut self, engine: &Engine, item: &ItemRef, occurrence: Option<u64>) -> Result<(), EngineError> {
+        if let Some(index) = self
             .added_index(item, occurrence.or(self.focused_occurrence))
             .or_else(|| self.added_index(item, None))
         {
             self.remove_added(index);
+            return Ok(());
+        }
+        if self.chooses_first(engine, Some(item))? {
+            return Ok(());
+        }
+        if self.lookup_item(item) {
+            self.set_remark(crate::catalogue::say(self.language, "picker-online-save-to-stage", &[]));
         } else {
             let Some(row) = self.rows().find(|row| &row.id == item).cloned() else {
-                return;
+                return Ok(());
             };
             self.save_undo();
             self.stage_row(row);
         }
+        Ok(())
     }
 
     /// Stage a row with what was typed for it, or with the page its highlight gives.
@@ -1922,7 +1928,7 @@ impl PickerSession {
 
     /// Moves the pending references onto the shelf in a single undoable edit.
     fn add_pending(&mut self, engine: &Engine, keep_search: bool) -> Result<(), EngineError> {
-        if self.blocked() {
+        if self.blocked() || self.chooses_first(engine, None)? {
             return Ok(());
         }
         let filled = self.typed_for_added();
@@ -2679,7 +2685,9 @@ impl PickerSession {
             !preview.ticket.is_empty() && !preview.content_hash.is_empty() && !preview.text.is_empty()
         });
         // One of several works found is not cited before the person chooses it.
-        let unchosen = entries.iter().any(|entry| self.online.awaits_choice(&entry.row.id));
+        let unchosen = entries
+            .iter()
+            .any(|entry| !entry.added && self.online.awaits_choice(&entry.row.id));
         let can_deliver = shows_citation && !gets_key && !unchosen;
         // Return saves the reviewed addition and cites it, in the format the person chose.
         let saves_and_cites = shows_citation

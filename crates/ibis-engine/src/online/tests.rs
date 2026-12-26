@@ -1309,6 +1309,7 @@ fn a_publisher_link_and_title_send_only_the_doi_or_submitted_text() {
     );
     assert_eq!(pubmed["record"]["PMID"], "1234567");
     let free = dispatch(&engine, Method::Lookup, json!({"identifier":"Invented open lanterns"}));
+    let free = &free["choices"][0];
     assert_eq!(free["record"]["title"], "Invented open lanterns");
     assert_eq!(free["open_pdf"], "https://example.invalid/lanterns.pdf");
     let requests = server.requests.lock().unwrap();
@@ -2476,7 +2477,9 @@ fn an_unknown_identifier_or_title_is_never_answered_with_another_work() {
         look_up("Lanterns: a study of tides"),
         Err(Some(ErrorReason::OnlineNotFound))
     );
-    assert_eq!(look_up("Lanterns: open").unwrap()["title"], "Invented open lanterns");
+    let offered = json!({"identifier": "Lanterns: open"});
+    let offered = dispatch(&engine, Method::Lookup, offered);
+    assert_eq!(offered["choices"][0]["record"]["title"], "Invented open lanterns");
 
     // A package whose full answer is too long is asked about by version.
     assert_eq!(look_up("pypi:lantern-tower").unwrap()["version"], "1.9");
@@ -2662,7 +2665,10 @@ fn words_offer_the_works_that_fit_in_one_question_and_never_just_one() {
         .map(|choice| choice["record"]["id"].as_str().unwrap())
         .collect();
     assert_eq!(ids, ["https://openalex.org/W43", "10.5555/open-lanterns"]);
-    assert_eq!(found.data["record"], choices[0]["record"]);
+    // None of them is the answer, so a script or an AI app can take none for it.
+    for answer in ["id", "record", "citation", "open_pdf"] {
+        assert!(found.data.get(answer).is_none(), "{answer}");
+    }
     let text = crate::catalogue::unmarked(&found.text.unwrap());
     assert!(
         text.contains("1. Invented open lanterns (Fen, 2019) https://openalex.org/W43"),
@@ -2740,6 +2746,77 @@ fn a_work_found_by_words_is_cited_or_saved_only_once_chosen() {
             .unwrap()
             .contains("Invented open lanterns")
     );
+}
+
+/// Shift+Return, the row's button, copying and dragging on a work nobody chose. One of
+/// the two found is in the library already, where it looks like any other reference.
+#[test]
+fn no_way_of_using_a_row_takes_a_work_nobody_chose() {
+    use ibis_core::contract::picker::*;
+
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let path = folder.path().join("invented.bib");
+    let held = "@article{vale2026, title={Invented open lanterns}, author={Vale, Bo}, year={2026}, doi={10.5555/open-lanterns}}\n";
+    std::fs::write(
+        &path,
+        format!("@book{{atlas, title={{Quiet atlas}}, year={{2020}}}}\n{held}"),
+    )
+    .unwrap();
+    engine.open_file(&path, &Cancellation::default()).unwrap();
+    let before = std::fs::read_to_string(&path).unwrap();
+
+    for at in [0, 1] {
+        for way in [
+            "add",
+            "toggle",
+            "copy-citation",
+            "copy-entry",
+            "copy-bibtex",
+            "reference-list",
+        ] {
+            let mut session = over_a_file(&path, |_| {}, &engine);
+            let mut act = |intent: Value| session.act(&engine, serde_json::from_value(intent).unwrap());
+            act(json!({"intent":"lookup-text","text":"Invented open lanterns"})).unwrap();
+            let mut found = act(json!({"intent":"online","command":"lookup-online"})).unwrap();
+            let rows = &found.screen.sections[0].rows;
+            assert_eq!(rows.len(), 2, "{way}");
+            let (item, year) = (rows[at].id.clone(), rows[at].year.clone());
+            if at > 0 {
+                found = act(json!({"intent":"move","step":1,"shown":found.revision})).unwrap();
+            }
+            assert_eq!(found.highlight.as_ref(), Some(&item));
+            let used = match way {
+                "add" => json!({"intent":"add","shown":found.revision}),
+                "toggle" => json!({"intent":"toggle","item":item}),
+                "reference-list" => {
+                    json!({"intent":"enter","run_action":true,"shown":found.revision,"variant":"reference-list"})
+                }
+                copy => json!({"intent":"row-action","item":item,"action":copy}),
+            };
+            let chosen = act(used).unwrap_or_else(|error| panic!("{way}: {error:?}"));
+            // It chose the work and did nothing else with it.
+            assert!(chosen.effect.is_none() && chosen.deliver.is_none(), "{way}");
+            assert!(chosen.citation.iter().all(|entry| !entry.added), "{way}");
+            assert_eq!(chosen.screen.sections[0].rows.len(), 1, "{way}");
+            assert_eq!(chosen.screen.sections[0].rows[0].year, year, "{way}");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), before, "{way}");
+        }
+
+        let mut session = over_a_file(&path, |_| {}, &engine);
+        let mut act = |intent: Value| session.act(&engine, serde_json::from_value(intent).unwrap()).unwrap();
+        act(json!({"intent":"lookup-text","text":"Invented open lanterns"}));
+        let found = act(json!({"intent":"online","command":"lookup-online"}));
+        let item = found.screen.sections[0].rows[at].id.clone();
+        for item in [Some(item), None] {
+            let request = PickerDragRequest {
+                revision: found.revision,
+                item,
+            };
+            assert!(session.drag(&engine, request).is_err());
+        }
+    }
 }
 
 #[test]
@@ -3099,9 +3176,9 @@ fn a_pasted_reference_becomes_the_one_work_it_names_or_nothing() {
 
     // A plain title is still a search, and so is one that only has a year.
     let found = lookup("Invented open lanterns").unwrap().data;
-    assert_eq!(found["record"]["title"], "Invented open lanterns");
+    assert_eq!(found["choices"][0]["record"]["title"], "Invented open lanterns");
     let found = lookup("Lanterns (2024). Invented open").unwrap().data;
-    assert_eq!(found["record"]["title"], "Invented open lanterns");
+    assert_eq!(found["choices"][0]["record"]["title"], "Invented open lanterns");
 
     // Several references are never folded into the first one.
     let list = "1. Fen, R. (2025). The invented lantern trial. doi:10.5555/lanterns\n\

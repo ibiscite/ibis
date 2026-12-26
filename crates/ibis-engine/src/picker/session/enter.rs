@@ -335,6 +335,11 @@ impl PickerSession {
             return Ok(state);
         }
         if press.variant == DeliveryVariant::ReferenceList {
+            if self.chooses_first(engine, None)? {
+                let state = self.state(engine);
+                self.retire_presses(&state);
+                return Ok(state);
+            }
             self.prepare_reference_list(engine)?;
             let mut state = self.state(engine);
             state.deliver = self.delivery(&state, press);
@@ -345,8 +350,9 @@ impl PickerSession {
             .seen
             .as_ref()
             .filter(|seen| self.highlight.as_ref() == Some(*seen)));
-        if let Some(item) = meant.filter(|item| self.online.awaits_choice(item)).cloned() {
-            self.choose_work(engine, &item)?;
+        if let Some(item) = meant.cloned()
+            && self.chooses_first(engine, Some(&item))?
+        {
             let state = self.state(engine);
             self.retire_presses(&state);
             return Ok(state);
