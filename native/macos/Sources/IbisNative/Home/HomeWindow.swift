@@ -133,10 +133,11 @@ private struct HomeStyleChoice: View {
 /// how it stands.
 private struct HomeRoot: View {
     @State private var addingRecord = false
+    @State private var columns = NavigationSplitViewVisibility.all
     @ObservedObject var store: HomeStore
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             HomeSidebar(store: store)
                 .navigationSplitViewColumnWidth(min: MacLayout.homeSidebarWidth.lowerBound,
                                                 ideal: MacLayout.homeSidebarWidth.lowerBound,
@@ -146,6 +147,8 @@ private struct HomeRoot: View {
                 .navigationTitle(title)
                 .navigationSubtitle(subtitle)
         }
+        .foldsSidebar($columns, below: MacLayout.homeSidebarWidth.lowerBound + MacLayout.homeListMinimum
+            + (store.section == .library && store.libraryPane != nil ? MacLayout.homeDetailsMinimum : 0))
         .toolbar { toolbar }
         .sheet(isPresented: $addingRecord) {
             if let library = store.library { RecordFields(store: store, cancel: library.words.cancel) }
@@ -203,12 +206,15 @@ private struct HomeRoot: View {
             .disabled(store.section != .library || store.library == nil || store.busy
                       || store.libraryLoading || store.libraryReadError != nil)
         }
+        .visibilityPriority(.high)
         ToolbarItem(placement: .primaryAction) {
             HomeStyleChoice(store: store).disabled(store.busy || words == nil || store.shownItems.isEmpty)
         }
+        .visibilityPriority(.low)
         // Keep Add and the style apart from actions on the shown list.
         ToolbarSpacer(.fixed, placement: .primaryAction)
-        ToolbarItemGroup(placement: .primaryAction) {
+        // With less room the style leaves first, then Copy and Refresh. The rest stays in sight.
+        ToolbarItem(placement: .primaryAction) {
             let check = document?.checkAction
             let refresh = check?.label ?? words?.refresh ?? ""
             Button(refresh, systemImage: "arrow.clockwise") {
@@ -216,18 +222,28 @@ private struct HomeRoot: View {
             }
             .help(check?.help ?? refresh)
             .disabled(store.busy || words == nil || (store.section == .thisDocument && check == nil))
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button(words?.copyBibliography ?? "", systemImage: "document.on.document", action: store.copyBibliography)
+                .help(words?.copyBibliography ?? "")
+                .disabled(store.busy || store.shownItems.isEmpty
+                          || (store.section == .thisDocument && store.bibliography == nil))
+        }
+        ToolbarItem(placement: .primaryAction) {
             Button(words?.share ?? "", systemImage: "square.and.arrow.up", action: store.shareShown)
                 .help(words?.share ?? "")
                 .disabled(store.busy || (store.section == .library
                     ? store.libraryLoading || store.libraryReadError != nil || (store.chosen.isEmpty && store.libraryRows.isEmpty)
                     : store.reports[.thisDocument]?.tools?.pack == nil))
-            Button(words?.copyBibliography ?? "", systemImage: "document.on.document", action: store.copyBibliography)
-                .help(words?.copyBibliography ?? "")
-                .disabled(store.busy || store.shownItems.isEmpty
-                          || (store.section == .thisDocument && store.bibliography == nil))
+        }
+        .visibilityPriority(.high)
+        ToolbarItem(placement: .primaryAction) {
             Button(store.library?.words.details ?? "", systemImage: "info.circle", action: store.toggleReferencePane)
                 .help(store.library?.words.details ?? "")
                 .disabled(store.section != .library || (store.librarySelection == nil && store.libraryPane == nil))
+        }
+        .visibilityPriority(.high)
+        ToolbarItem(placement: .primaryAction) {
             Menu {
                 if let document, let words {
                     HomeDocumentActions(store: store, document: document, words: words)
@@ -240,6 +256,7 @@ private struct HomeRoot: View {
             .help(PickerWords.text(.actionsTitle))
             .disabled(store.busy || (document == nil && (store.section != .library || store.library == nil)))
         }
+        .visibilityPriority(.high)
     }
 }
 

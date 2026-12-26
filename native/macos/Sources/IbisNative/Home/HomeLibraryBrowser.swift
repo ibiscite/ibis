@@ -28,7 +28,7 @@ struct HomeLibraryBrowser: View {
                         ProgressView()
                     }
                 }
-                .inspectorColumnWidth(min: 280, ideal: 330)
+                .inspectorColumnWidth(min: MacLayout.homeDetailsMinimum, ideal: 330)
             }
             .onChange(of: store.libraryPane) { _, pane in
                 if pane == nil, store.librarySearch?.hasFocus != true { listFocused = true }
@@ -87,6 +87,7 @@ struct HomeLibraryBrowser: View {
                     }
                 }
                 .pickerStyle(.menu)
+                .fixedSize()
                 filters(library)
                 Spacer()
                 if let keepAll = library.keepAll {

@@ -832,6 +832,7 @@ private struct PreviewRoot: View {
             .navigationTitle(reader.title)
             .navigationSubtitle([reader.document?.authors, reader.document?.year].compactMap { $0 }.joined(separator: " · "))
         }
+        .foldsSidebar($reader.columns, below: 650)
         .sheet(item: $reader.linking, onDismiss: reader.linkClosed) { state in
             PreviewLinkSheet(state: state)
         }

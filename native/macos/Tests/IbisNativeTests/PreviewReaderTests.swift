@@ -187,6 +187,29 @@ final class PreviewReaderTests: XCTestCase {
     }
 
     @MainActor
+    func testSidebarFoldsInASmallWindowUnlessThePersonClosedIt() async throws {
+        let fixture = try Fixture()
+        let request = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("Atlas.pdf")))
+        let reader = PreviewReader(client: PreviewClient(engine: fixture.client()), request: request)
+        let window = try XCTUnwrap(PreviewWindow(reader: reader) {}.window)
+        func resize(_ width: CGFloat) async throws {
+            window.setContentSize(NSSize(width: width, height: 600))
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        try await resize(1000)
+        XCTAssertEqual(reader.columns, .all)
+        try await resize(580)
+        XCTAssertEqual(reader.columns, .detailOnly)
+        try await resize(1000)
+        XCTAssertEqual(reader.columns, .all)
+        reader.columns = .detailOnly
+        try await resize(580)
+        try await resize(1000)
+        XCTAssertEqual(reader.columns, .detailOnly)
+    }
+
+    @MainActor
     func testPreviewHandoffKeepsThePlace() throws {
         let fixture = try Fixture()
         let request = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("Atlas.pdf")))

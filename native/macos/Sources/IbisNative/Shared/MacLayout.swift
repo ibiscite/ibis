@@ -35,6 +35,9 @@ enum MacLayout {
     /// sidebar opens at the narrow end and widens up to Settings' sidebar.
     static let homeSize = CGSize(width: 900, height: 600)
     static let homeMinimumSize = CGSize(width: 720, height: 480)
+    /// The list keeps a readable width beside the details; the sidebar folds first.
+    static let homeListMinimum: CGFloat = 340
+    static let homeDetailsMinimum: CGFloat = 280
     static let homeSidebarWidth = CGFloat(196)...CGFloat(LayoutTokens.settingsMacSidebar)
 
     static func selection(_ emphasized: Bool) -> Color {
@@ -80,5 +83,34 @@ struct MacBrandMark: View {
                 .frame(width: size, height: size)
                 .accessibilityHidden(true)
         }
+    }
+}
+
+extension View {
+    /// Folds the sidebar while the window is too narrow for it and the content, and brings it back with the room.
+    /// A sidebar the person opens or closes stays as they left it.
+    func foldsSidebar(_ columns: Binding<NavigationSplitViewVisibility>, below width: CGFloat) -> some View {
+        modifier(SidebarFolding(columns: columns, needed: width))
+    }
+}
+
+private struct SidebarFolding: ViewModifier {
+    @Binding var columns: NavigationSplitViewVisibility
+    let needed: CGFloat
+    @State private var width = CGFloat.infinity
+    @State private var folded = false
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .onChange(of: width < needed) { _, narrow in
+                if narrow, columns != .detailOnly {
+                    columns = .detailOnly
+                    folded = true
+                } else if !narrow, folded {
+                    columns = .all
+                    folded = false
+                }
+            }
     }
 }
