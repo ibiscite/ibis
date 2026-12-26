@@ -1691,7 +1691,7 @@ fn a_pdf_is_named_in_its_entry_where_it_is_and_undo_only_takes_out_the_name() {
             panic!("expected the change")
         };
         // The reference stays open, and the words say what was undone.
-        assert_eq!(stays, [item.item.clone()]);
+        assert_eq!(stays, std::slice::from_ref(&item.item));
         assert!(
             message.contains("Moon") && message.ends_with("no longer attached."),
             "{message}"
