@@ -568,7 +568,7 @@ impl Session {
 }
 
 /// The text, its fingerprint, and the places of the keys it cites.
-type Manuscript = (String, Fingerprint, Vec<std::ops::Range<usize>>);
+type Manuscript = (String, Fingerprint, crate::write::manuscript::Keys);
 
 struct Work {
     shown: Shown,

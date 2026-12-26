@@ -931,7 +931,10 @@ fn check_finding(finding: &Finding) -> String {
         }
         // A likely typo is fixed in the manuscript; otherwise offer the add.
         let source = help.candidates.iter().find_map(|candidate| candidate.key.as_deref());
-        if let (true, Some(cited), Some(source)) = (help.near_keys.is_empty(), finding.key.as_deref(), source) {
+        if help.decided
+            && help.near_keys.is_empty()
+            && let (Some(cited), Some(source)) = (finding.key.as_deref(), source)
+        {
             line.push_str(&format!(
                 "\n\t\t{}",
                 cli("cli-check-add", &[("key", &field(cited)), ("source", &field(source))])
@@ -1511,6 +1514,7 @@ fn test_library(id: &str, objects: usize) -> LibraryInfo {
         zotero: None,
         zotero_web: None,
         duplicate_keys: Default::default(),
+        repeats: Vec::new(),
         damaged_keys: Default::default(),
         cut_short: false,
         zotero_read: None,

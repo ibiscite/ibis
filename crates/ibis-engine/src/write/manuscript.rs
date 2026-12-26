@@ -4,7 +4,9 @@
 use super::{Proposals, Target, WriteError, WriteProblem, bib};
 use crate::Cancellation;
 use crate::chosen::Chosen;
-use ibis_core::contract::{Fingerprint, TextKind};
+use ibis_core::contract::{Fingerprint, MAX_TEXT_BYTES, TextKind};
+use ibis_core::syntax::manuscript;
+use ibis_sources::document::without_bom;
 use std::ops::Range;
 use std::path::Path;
 
@@ -23,12 +25,15 @@ pub(crate) fn target(path: &Path) -> Result<Target, WriteError> {
     Target::standing(Chosen::saved(path))
 }
 
-/// Where a manuscript's text cites each key, read as the check that found the
-/// key reads it: never its words, comments or code.
-pub(crate) fn keys(path: &Path, text: &str, cancel: &Cancellation) -> Vec<Range<usize>> {
-    TextKind::of(path).map_or_else(Vec::new, |kind| {
-        ibis_core::syntax::manuscript::keys(kind, text, &|| cancel.is_cancelled())
-    })
+pub(crate) struct Keys {
+    kind: TextKind,
+    cited: Vec<manuscript::Key>,
+}
+
+pub(crate) fn keys(path: &Path, text: &str, cancel: &Cancellation) -> Option<Keys> {
+    let kind = TextKind::of(path)?;
+    let cited = manuscript::keys(kind, without_bom(text), &|| cancel.is_cancelled())?;
+    Some(Keys { kind, cited })
 }
 
 /// One line with a key changed where it is cited.
@@ -38,30 +43,68 @@ pub(crate) struct Renamed {
     pub after: String,
     /// Where on the line the first change is.
     pub at: usize,
+    pub replaced: usize,
+    pub written: usize,
 }
 
 /// `line` of `text` (counted from 1) with `to` for each `from` it cites, whose
 /// `keys` stand there. `None` when the line does not cite `from`.
-pub(crate) fn renamed(text: &str, keys: &[Range<usize>], line: usize, from: &str, to: &str) -> Option<Renamed> {
+pub(crate) fn renamed(
+    original: &str,
+    keys: &Keys,
+    line: usize,
+    from: &str,
+    to: &str,
+    cancel: &Cancellation,
+) -> Option<Renamed> {
+    let text = without_bom(original);
+    let bom = original.len() - text.len();
     let mut lines = text.split_inclusive('\n');
     let start: usize = lines.by_ref().take(line.checked_sub(1)?).map(str::len).sum();
     let body = lines.next()?;
     let body = body.strip_suffix('\n').unwrap_or(body);
     let line = start..start + body.strip_suffix('\r').unwrap_or(body).len();
-    let mut cited = keys
-        .iter()
-        .filter(|key| line.start <= key.start && key.end <= line.end && &text[(*key).clone()] == from)
-        .peekable();
-    let at = cited.peek()?.start - line.start;
-    let mut after = String::with_capacity(line.len() + to.len());
-    let mut done = line.start;
-    for key in cited {
-        after.push_str(&text[done..key.start]);
-        after.push_str(to);
-        done = key.end;
+    let changed = |key: &manuscript::Key| {
+        key.value == from
+            && key
+                .range
+                .as_ref()
+                .is_some_and(|range| line.start <= range.start && range.end <= line.end && &text[range.clone()] == from)
+    };
+    let mut after = String::new();
+    let mut done = start;
+    let mut first = None;
+    for key in keys.cited.iter().filter(|key| changed(key)) {
+        let (range, written) = manuscript::replacement(keys.kind, text, key.range.clone()?, to)?;
+        first.get_or_insert((range.start - start, range.len(), written.len()));
+        after.push_str(&text[done..range.start]);
+        if after.len() + written.len() > MAX_TEXT_BYTES {
+            return None;
+        }
+        after.push_str(&written);
+        done = range.end;
     }
+    let (at, replaced, written) = first?;
     after.push_str(&text[done..line.end]);
-    Some(Renamed { line, after, at })
+
+    if text.len() - line.len() + after.len() > MAX_TEXT_BYTES {
+        return None;
+    }
+    // A label elsewhere in the manuscript can change what this line cites.
+    let mut draft = text.to_owned();
+    draft.replace_range(line.clone(), &after);
+    let read = manuscript::keys(keys.kind, &draft, &|| cancel.is_cancelled())?;
+    let expected = keys.cited.iter().map(|key| if changed(key) { to } else { &key.value });
+    read.iter()
+        .map(|key| key.value.as_str())
+        .eq(expected)
+        .then_some(Renamed {
+            line: bom + start..bom + line.end,
+            after,
+            at,
+            replaced,
+            written,
+        })
 }
 
 /// Write `from` as `to` on `line` of the manuscript, keeping the earlier
@@ -81,7 +124,8 @@ pub(crate) fn rename_key(
     if Fingerprint::of_bytes(before.as_bytes()) != *original {
         return Err(WriteProblem::Changed.into());
     }
-    let change = renamed(&before, &keys(path, &before, cancel), line, from, to).ok_or(WriteProblem::Changed)?;
+    let keys = keys(path, &before, cancel).ok_or(WriteProblem::Changed)?;
+    let change = renamed(&before, &keys, line, from, to, cancel).ok_or(WriteProblem::Changed)?;
     let mut after = before.clone();
     after.replace_range(change.line, &change.after);
     bib::replace(store, &target, &before, &after, cancel)
@@ -108,12 +152,32 @@ mod tests {
     use super::*;
 
     fn change(name: &str, text: &str, line: usize, to: &str) -> Option<String> {
-        let keys = keys(Path::new(name), text, &Cancellation::default());
-        let change = renamed(text, &keys, line, "lantern2025", to)?;
-        assert!(change.after[change.at..].starts_with(to));
+        let cancel = Cancellation::default();
+        let keys = keys(Path::new(name), text, &cancel)?;
+        let change = renamed(text, &keys, line, "lantern2025", to, &cancel)?;
         let mut after = text.to_owned();
         after.replace_range(change.line, &change.after);
         Some(after)
+    }
+
+    #[test]
+    fn manuscript_check_writes_keys_in_the_manuscript_syntax() {
+        assert_eq!(
+            change("a.md", "[@lantern2025; @{lantern2025}; @other]", 1, "o'brien2020").as_deref(),
+            Some("[@{o'brien2020}; @{o'brien2020}; @other]")
+        );
+        assert_eq!(
+            change("a.typ", "@lantern2025 #cite(<lantern2025>)", 1, "o'brien2020").as_deref(),
+            Some(r#"#cite(label("o'brien2020")) #cite(label("o'brien2020"))"#)
+        );
+        assert_eq!(
+            change("a.typ", r#"@lantern2025 #cite(label("a\\b"))"#, 1, "é\"x").as_deref(),
+            Some(r#"#cite(label("é\"x")) #cite(label("a\\b"))"#)
+        );
+        assert!(change("a.typ", "@lantern2025[p. 5]", 1, "o'brien2020").is_none());
+        assert!(change("a.qmd", "[@lantern2025; @other]", 1, "fig-new").is_none());
+        assert!(change("a.tex", r"\cite{lantern2025,other}", 1, "a%b").is_none());
+        assert!(change("a.typ", "@lantern2025\n= Heading <new>", 1, "new").is_none());
     }
 
     #[test]

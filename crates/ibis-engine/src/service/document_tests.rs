@@ -1122,7 +1122,7 @@ fn check_reports_case_duplicate_keys_and_unclosed_entries_in_the_bibliography() 
         @book{Vale2024, title = {First}, year = {2024}}\n\
         @book{vale2024, title = {Second}, year = {2024}}\n";
     let fixture = Fixture::new(case_bib);
-    let draft = fixture.file("draft.md", "See [@Vale2024; @vale2024].\n");
+    let draft = fixture.file("draft.tex", r"See \cite{Vale2024,vale2024}.");
     assert!(
         fixture
             .engine
@@ -1162,4 +1162,62 @@ fn check_reports_case_duplicate_keys_and_unclosed_entries_in_the_bibliography() 
         "{:?}",
         checked.findings
     );
+}
+
+#[test]
+fn manuscript_check_distinguishes_lettered_pages() {
+    assert!(!on_page("12a", "12b"));
+    assert!(!on_page("12b", "12a"));
+    assert!(!on_page("12b-13c", "12a"));
+    assert!(!on_page("12b-13c", "13d"));
+    assert!(on_page("12a-12c", "12b"));
+    assert!(!on_page("12a-12c", "12d"));
+    assert!(on_page("12", "12a"));
+    assert!(on_page("12f", "13"));
+    assert!(on_page("387-8", "388"));
+}
+
+#[test]
+fn manuscript_check_offers_the_works_behind_an_ambiguous_typo() {
+    let fixture = Fixture::new(LIBRARY);
+    let draft = fixture.file("draft.md", "[@twic]");
+    let checked = read(fixture.check(&draft, None));
+    let help = checked.findings[0].help.as_ref().unwrap();
+    assert!(help.near_keys.is_empty());
+    assert!(!help.decided);
+    let mut titles: Vec<_> = help.candidates.iter().filter_map(|c| c.title.as_deref()).collect();
+    titles.sort();
+    assert_eq!(titles, ["One", "Two"]);
+}
+
+#[test]
+fn manuscript_check_counts_only_cited_latex_case_clashes() {
+    let fixture = Fixture::new("@book{Vale,title={One}}\n@book{vale,title={Two}}\n@book{sun,title={Sun}}");
+    for (name, text, count) in [
+        ("draft.tex", r"\cite{Vale,Vale}", 1),
+        ("draft.tex", r"\cite{vale}", 1),
+        ("draft.tex", r"\cite{sun}", 0),
+        ("draft.md", "[@Vale; @vale]", 0),
+        ("draft.typ", "@Vale @vale", 0),
+    ] {
+        let checked = read(fixture.check(&fixture.file(name, text), None));
+        assert_eq!(checked.findings.len(), count, "{text}");
+    }
+}
+
+#[test]
+fn manuscript_check_uses_the_same_duplicate_rule_as_a_citation() {
+    let book = "@book{vale,title={First}}\n";
+    let fixture = Fixture::new(&book.repeat(2));
+    let draft = fixture.file("draft.md", "[@val]");
+    let checked = read(fixture.check(&draft, None));
+    assert_eq!(checked.findings[0].help.as_ref().unwrap().near_keys, ["vale"]);
+
+    let other = fixture.file("more.bib", "@book{vale,title={Second}}");
+    fixture.engine.open_file(&other, &Cancellation::default()).unwrap();
+    let checked = read(fixture.check(&draft, None));
+    let help = checked.findings[0].help.as_ref().unwrap();
+    assert!(help.near_keys.is_empty());
+    assert!(!help.decided);
+    assert_eq!(help.candidates.len(), 2);
 }

@@ -750,18 +750,18 @@ impl Work {
             .get_or_init(|| {
                 let text = std::fs::read_to_string(&document.path).ok()?;
                 let original = Fingerprint::of_bytes(text.as_bytes());
-                let keys = crate::write::manuscript::keys(Path::new(&document.path), &text, &self.cancel);
+                let keys = crate::write::manuscript::keys(Path::new(&document.path), &text, &self.cancel)?;
                 Some((text, original, keys))
             })
             .as_ref()?;
-        let change = crate::write::manuscript::renamed(text, keys, line, from, &to)?;
+        let change = crate::write::manuscript::renamed(text, keys, line, from, &to, &self.cancel)?;
         Some(Rename {
             path: document.path.clone(),
             line,
             from: from.to_owned(),
             shown: HomeLineChange {
-                before: excerpt(&text[change.line], change.at, from.len()),
-                after: excerpt(&change.after, change.at, to.len()),
+                before: excerpt(&text[change.line], change.at, change.replaced),
+                after: excerpt(&change.after, change.at, change.written),
             },
             to,
             original: original.clone(),
@@ -982,7 +982,7 @@ impl Words {
         if !help.near_keys.is_empty() {
             hints.push(self.with("home-check-near", &[("keys", &help.near_keys.join(", "))]));
         }
-        if let Some(candidate) = help.candidates.first() {
+        for candidate in &help.candidates {
             hints.push(self.with("home-check-candidate", &[("work", &crate::missing_work(candidate))]));
         }
         if hints.is_empty() {

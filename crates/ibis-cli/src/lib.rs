@@ -1474,9 +1474,8 @@ fn open_libraries_using(
         // Beside the real manuscript, wherever the person's link to it is.
         && let Some(document) = commands::chosen(args, "document")?
     {
-        let declared = ibis_engine::own_bibliography(&document);
-        allow_partial = verb == "check" && declared.len() > 1;
-        (files, unread_bibliography) = declared.into_iter().partition(|file| file.is_file());
+        (files, unread_bibliography) = ibis_engine::bibliography_files(&document);
+        allow_partial = verb == "check" && files.len() + unread_bibliography.len() > 1;
         if let Some(missing) = unread_bibliography.first()
             && !(allow_partial && !files.is_empty())
         {

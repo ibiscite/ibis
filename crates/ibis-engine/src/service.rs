@@ -66,7 +66,8 @@ pub use document::{
     KeptField, KeptReason, ManuscriptKind, MissingHelp, MoveStep, PlacementRequest, PlacementResult,
     Problem as DocumentProblem, QuotedFile, Read as DocumentRead, ReferenceSetEdit, ReferenceSetRequest,
     ReferenceSetResult, ReviewRequest, SetOffer, SpacedCitation, Which, WordInsertion, WordParagraph, WordPlacement,
-    WordSelection, WordStep, citation_spaces, missing_work, own_bibliography, plan_placement, plan_word_placement,
+    WordSelection, WordStep, bibliography_files, citation_spaces, missing_work, own_bibliography, plan_placement,
+    plan_word_placement,
 };
 pub(crate) use document::{CitedInField, bibliography_heading};
 pub(crate) use document::{DocumentCheck, OnlineDocument};
@@ -118,6 +119,10 @@ pub struct LibraryInfo {
     #[serde(skip)]
     #[schemars(skip)]
     pub duplicate_keys: std::collections::BTreeMap<String, Vec<ibis_sources::SourceWarning>>,
+    /// Later entries under a repeated key are absent from the search index.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub repeats: Vec<ClueCandidate>,
     /// Each skipped entry whose header names its key, with why it was skipped.
     #[serde(skip)]
     #[schemars(skip)]
@@ -148,6 +153,7 @@ impl LibraryInfo {
             zotero: None,
             zotero_web: None,
             duplicate_keys: Default::default(),
+            repeats: Vec::new(),
             damaged_keys: Default::default(),
             cut_short: false,
             zotero_read: None,

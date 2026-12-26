@@ -170,9 +170,7 @@ pub(crate) fn typst_simple_label(key: &str) -> bool {
     key.chars()
         .next()
         .is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
-        && key
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ':' | '.'))
+        && key.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
         && key
             .chars()
             .last()

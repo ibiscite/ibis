@@ -409,7 +409,7 @@ type Manuscripts = (
     Manuscript,
     ibis_sources::document::DirectLinks,
     Vec<ibis_sources::document::LiveCitation>,
-    Vec<PathBuf>,
+    Vec<own_bibliography::Name>,
 );
 
 /// The record a citation names. `keyless`: it names it by other means than a key.
@@ -587,8 +587,10 @@ fn resolve(
     let mut unclosed_lines = BTreeSet::new();
     for info in state.libraries.values() {
         for warning in &info.warnings {
-            if warning.code == ibis_sources::WarningCode::KeyCase
+            if kind == ManuscriptKind::Latex
+                && warning.code == ibis_sources::WarningCode::KeyCase
                 && let (Some(first), Some(second)) = (warning.entry.as_deref(), warning.key.as_deref())
+                && (known.contains_key(&(first, false, false)) || known.contains_key(&(second, false, false)))
                 && case_duplicates.insert((first.to_owned(), second.to_owned()))
             {
                 findings.push(Finding {
@@ -646,7 +648,7 @@ pub(super) struct Scanned {
     keys: Vec<(String, Result<ResolvedKey, Problem>)>,
     findings: Vec<Finding>,
     links: ibis_sources::document::DirectLinks,
-    named_bibliography: Vec<PathBuf>,
+    named_bibliography: Vec<own_bibliography::Name>,
 }
 
 /// One citation the window lists, in document order.
@@ -1032,6 +1034,7 @@ impl Engine {
         let Some(reader) = &self.documents else {
             return Ok(Err(Refusal::Unavailable));
         };
+        let text = ibis_sources::document::without_bom(text);
         let read = reader.scan_text(kind, text, &*stop(cancel));
         cancel.check()?;
         match read {
@@ -1260,7 +1263,8 @@ impl Engine {
                 if !unread.is_empty() {
                     // Resolve only an already-open library, never a name from the manuscript.
                     let real = path.canonicalize().ok();
-                    unread.retain(|file| {
+                    unread.retain(|name_or_error| {
+                        let Ok(file) = name_or_error else { return true };
                         if file.is_absolute() {
                             file != &path && Some(file) != real.as_ref()
                         } else {
@@ -1281,6 +1285,7 @@ impl Engine {
                 Vec::new()
             },
         }));
+        let unread: Vec<_> = unread.into_iter().map(|name| name.unwrap_or_else(|raw| raw)).collect();
         result.note_unread_bibliography(&unread);
         checked(result)
     }
@@ -1605,31 +1610,36 @@ fn on_page(locator: &str, page: &str) -> bool {
         if first == page || last == Some(page) {
             return true;
         }
-        let (Some(first), Some((roman, page))) = (page_number(first), printed) else {
+        let (Some((roman, start, lower)), Some((printed_roman, page, letter))) = (page_number(first), printed) else {
             return false;
         };
-        let last = match last.map(page_number) {
+        let (end_roman, end, upper) = match last.map(page_number) {
             Some(Some(last)) => last,
             Some(None) => return false,
-            None => (first.0, first.1.saturating_add(more)),
+            None => (roman, start.saturating_add(more), lower),
         };
         // Arabic and Roman pages are two sequences: `ii` is never page 2.
-        first.0 == roman && last.0 == roman && (first.1..=last.1.max(first.1)).contains(&page)
+        roman == printed_roman
+            && end_roman == roman
+            && (start..=end.max(start)).contains(&page)
+            && (page != start || letter.zip(lower).is_none_or(|(p, lo)| p >= lo))
+            && (page != end || letter.zip(upper).is_none_or(|(p, hi)| p <= hi))
     })
 }
 
 /// A printed page as a number, and whether it is a Roman numeral: `12`,
 /// `12a` (a lettered part of page 12) or `xiv`.
-fn page_number(text: &str) -> Option<(bool, u64)> {
+fn page_number(text: &str) -> Option<(bool, u64, Option<u8>)> {
     let text = text.trim();
     let digits = text.trim_end_matches(|c: char| c.is_ascii_lowercase());
     if !digits.is_empty() && digits.len() + 1 >= text.len() && digits.bytes().all(|b| b.is_ascii_digit()) {
-        return digits.parse().ok().map(|page| (false, page));
+        let letter = text.as_bytes().get(digits.len()).copied();
+        return digits.parse().ok().map(|page| (false, page, letter));
     }
     if text.bytes().any(|c| c.is_ascii_lowercase()) && text.bytes().any(|c| c.is_ascii_uppercase()) {
         return None;
     }
-    ibis_core::locator::roman(text).map(|page| (true, page))
+    ibis_core::locator::roman(text).map(|page| (true, page, None))
 }
 
 /// CSL-JSON records by citation key, without the file-local `id`.
@@ -1667,7 +1677,7 @@ pub use fields::{
 pub use format::{FormatIssue, FormatRefusal, FormatReport, FormatRequest, FormatResult, Issue as FormatIssueKind};
 pub use missing::{MissingHelp, missing_work};
 mod own_bibliography;
-pub use own_bibliography::own_bibliography;
+pub use own_bibliography::{bibliography_files, own_bibliography};
 mod reference_set;
 mod written;
 pub use reference_set::{ReferenceSetEdit, ReferenceSetRequest, ReferenceSetResult, SetOffer};

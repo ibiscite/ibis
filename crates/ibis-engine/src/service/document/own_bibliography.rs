@@ -3,16 +3,26 @@
 //! matter, `#bibliography("refs.bib")` in Typst. Paths are relative to the manuscript.
 //! The app also needs the names of files it could not open.
 
-use ibis_core::contract::TextKind;
+use ibis_core::contract::{MAX_TEXT_BYTES, TextKind};
+use ibis_core::syntax::manuscript::{latex_bibliography, typst_bibliography as typst};
 use std::path::{Path, PathBuf};
 
-/// Manuscripts larger than this are not read for their bibliography.
-const MAX_TEXT: u64 = 8 << 20;
-
-/// The `.bib` files the manuscript at `document` names, also those that don't exist:
-/// a check without one of them would call its references missing.
+/// Paths a local manuscript names, including files that do not exist.
 pub fn own_bibliography(document: &Path) -> Vec<PathBuf> {
-    read_names(document).unwrap_or_default()
+    read_names(document).into_iter().flatten().collect()
+}
+
+/// Keep malformed names out of the paths the window and CLI try to open.
+pub fn bibliography_files(document: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let mut files = Vec::new();
+    let mut failed = Vec::new();
+    for name in read_names(document) {
+        match name {
+            Ok(path) if path.is_file() => files.push(path),
+            Ok(path) | Err(path) => failed.push(path),
+        }
+    }
+    (files, failed)
 }
 
 pub(crate) struct Bibliography {
@@ -41,20 +51,19 @@ impl crate::Engine {
         document: &Path,
         cancel: &crate::Cancellation,
     ) -> Result<Bibliography, ibis_core::contract::EngineError> {
-        let files = read_names(document).unwrap_or_default();
-        if files.is_empty() {
+        let (files, mut failed) = bibliography_files(document);
+        if files.is_empty() && failed.is_empty() {
             return Ok(Bibliography {
                 engine: None,
                 first: None,
-                failed: Vec::new(),
+                failed,
             });
         }
         let engine = self.isolated()?;
         let first = files.first().cloned();
-        let mut failed = Vec::new();
         for file in files {
             cancel.check()?;
-            if !file.is_file() || engine.open_file(&file, cancel).is_err() {
+            if engine.open_file(&file, cancel).is_err() {
                 cancel.check()?;
                 failed.push(file);
             }
@@ -69,135 +78,200 @@ impl crate::Engine {
     }
 }
 
-fn read_names(document: &Path) -> Option<Vec<PathBuf>> {
-    let kind = TextKind::of(document)?;
-    if std::fs::metadata(document).ok()?.len() > MAX_TEXT {
-        return None;
-    }
-    let text = std::fs::read_to_string(document).ok()?;
-    Some(named(kind, &text, document.parent()?))
+pub(super) type Name = Result<PathBuf, PathBuf>;
+
+fn read_names(document: &Path) -> Vec<Name> {
+    let Some(kind) = TextKind::of(document) else {
+        return Vec::new();
+    };
+    let Ok(text) = ibis_sources::document::read_text(document, MAX_TEXT_BYTES as u64, std::sync::Arc::new(|| false))
+    else {
+        return Vec::new();
+    };
+    named(kind, &text, document.parent().unwrap_or(Path::new("")))
 }
 
 /// Resolve the names as written. Never probe a path supplied by an AI app.
-pub(super) fn named(kind: TextKind, text: &str, folder: &Path) -> Vec<PathBuf> {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+pub(super) fn named(kind: TextKind, text: &str, folder: &Path) -> Vec<Name> {
     let names = match kind {
-        TextKind::Latex => latex(text),
+        TextKind::Latex => latex_bibliography(text),
         TextKind::Markdown | TextKind::Quarto => front_matter(text),
-        TextKind::Typst => typst(text),
+        TextKind::Typst => typst(text).into_iter().map(Ok).collect(),
     };
-    let mut files = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
-    for path in names.into_iter().filter_map(|name| {
-        let name = name.trim();
-        if name.is_empty() || name.contains("://") {
-            return None;
-        }
-        let mut path = folder.join(name);
-        if path.extension().is_none() {
-            path.set_extension("bib");
-        }
-        path.extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("bib"))
-            .then_some(path)
-    }) {
-        if seen.insert(path.clone()) {
-            files.push(path);
-        }
-    }
-    files
-}
-
-/// Names in `\addbibresource[…]{…}` and `\bibliography{a,b}`, outside comments.
-fn latex(text: &str) -> Vec<String> {
-    let mut names = Vec::new();
-    let active = ibis_core::syntax::manuscript::active_latex(text).unwrap_or_default();
-    for command in ["\\addbibresource", "\\bibliography"] {
-        // A name or a list of them can be written over several lines.
-        for rest in active.split(command).skip(1) {
-            // `\bibliographystyle` is another command.
-            let rest = rest.trim_start();
-            let rest = if let Some(options) = rest.strip_prefix('[') {
-                options.split_once(']').map_or("", |(_, rest)| rest.trim_start())
-            } else {
-                rest
-            };
-            if let Some(argument) = rest.strip_prefix('{').and_then(|rest| rest.split_once('}')) {
-                names.extend(argument.0.split(',').map(str::to_owned));
-            }
-        }
-    }
     names
+        .into_iter()
+        .filter_map(|name| {
+            let name = match name {
+                Ok(name) => name,
+                Err(raw) => return Some(Err(folder.join(raw))),
+            };
+            if name.is_empty() || name.contains("://") {
+                return None;
+            }
+            let mut path = folder.join(name);
+            if path.extension().is_none() {
+                path.set_extension("bib");
+            }
+            Some(if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")) {
+                Ok(path)
+            } else {
+                Err(path)
+            })
+        })
+        .filter(|path| seen.insert(path.clone()))
+        .collect()
 }
 
-/// `bibliography: refs.bib` or a list under it, in leading `---` front matter.
-fn front_matter(text: &str) -> Vec<String> {
+/// Read just the bibliography so unrelated front matter cannot hide it.
+fn front_matter(text: &str) -> Vec<Result<String, String>> {
     let mut lines = text.lines();
     if lines.next().map(str::trim_end) != Some("---") {
         return Vec::new();
     }
-    let unquote = |value: &str| value.trim().trim_matches(['"', '\'']).to_owned();
     let mut names = Vec::new();
     let mut listing = false;
     for line in lines {
         if matches!(line.trim_end(), "---" | "...") {
             break;
         }
-        if listing {
-            if let Some(item) = line.trim_start().strip_prefix("- ") {
-                names.push(unquote(item));
+        let trimmed = line.trim_start();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let value = if let Some(value) = line.strip_prefix("bibliography:") {
+            let value = value.trim();
+            listing = value.is_empty() || value.starts_with('#');
+            if listing {
                 continue;
             }
+            value
+        } else if listing && let Some(item) = trimmed.strip_prefix('-').filter(|s| s.starts_with(char::is_whitespace)) {
+            item.trim()
+        } else {
             listing = false;
-        }
-        if let Some(value) = line.strip_prefix("bibliography:") {
-            let value = value.trim();
-            if value.is_empty() {
-                listing = true;
-            } else if let Some(list) = value.strip_prefix('[').and_then(|list| list.strip_suffix(']')) {
-                names.extend(list.split(',').map(unquote));
-            } else {
-                names.push(unquote(value));
-            }
+            continue;
+        };
+        match yaml_names(value) {
+            Some(files) => names.extend(files.into_iter().map(Ok)),
+            None => names.push(Err(value.to_owned())),
         }
     }
     names
 }
 
-/// The file or file list in the first argument of `bibliography(…)`, outside comments.
-fn typst(text: &str) -> Vec<String> {
-    let code = ibis_core::syntax::manuscript::active_typst(text).unwrap_or_default();
-    code.split("bibliography(")
-        .skip(1)
-        .flat_map(|rest| {
-            let mut rest = rest.trim_start();
-            let list = rest.starts_with('(');
-            if list {
-                rest = &rest[1..];
-            }
-            let mut names = Vec::new();
-            while let Some((name, after)) = rest.trim_start().strip_prefix('"').and_then(|s| s.split_once('"')) {
-                names.push(name.to_owned());
-                if !list {
-                    break;
-                }
-                let Some(next) = after.trim_start().strip_prefix(',') else {
-                    break;
-                };
-                rest = next;
-            }
-            names
-        })
-        .collect()
+/// Accept only literal scalars and flat lists, without expanding YAML aliases.
+fn yaml_names(value: &str) -> Option<Vec<String>> {
+    use yaml_rust2::parser::{Event, Parser};
+    let mut parser = Parser::new_from_str(value);
+    let mut files = Vec::new();
+    let mut list = false;
+    loop {
+        match parser.next_token().ok()?.0 {
+            Event::StreamStart | Event::DocumentStart => {}
+            Event::SequenceStart(0, None) if !list => list = true,
+            Event::Scalar(name, _, 0, None) if !name.is_empty() => files.push(name),
+            Event::SequenceEnd => list = false,
+            Event::DocumentEnd => return Some(files),
+            _ => return None,
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn latex(text: &str) -> Vec<String> {
+        latex_bibliography(text).into_iter().map(Result::unwrap).collect()
+    }
+
+    fn front_matter(text: &str) -> Vec<String> {
+        super::front_matter(text).into_iter().map(Result::unwrap).collect()
+    }
+
+    #[test]
+    fn manuscript_check_reads_the_same_front_matter_as_the_document() {
+        let folder = tempfile::tempdir().unwrap();
+        let draft = folder.path().canonicalize().unwrap().join("draft.md");
+        for value in [
+            "refs.bib # sources",
+            "refs # sources",
+            "[refs.bib] # sources",
+            "# sources\n- \"refs.bib\"  # x",
+        ] {
+            std::fs::write(&draft, format!("\u{feff}---\r\nbibliography: {value}\r\n---\r\n")).unwrap();
+            assert_eq!(own_bibliography(&draft), [draft.with_file_name("refs.bib")]);
+        }
+    }
+
+    #[test]
+    fn manuscript_check_reads_quoted_names_and_list_comments() {
+        assert_eq!(front_matter("---\nbibliography: a#b.bib # x\n---"), ["a#b.bib"]);
+        for value in [
+            r#"['a,#]''s.bib', "b\".bib"] # sources"#,
+            " # sources\n  - 'a,#]''s.bib'\n\n  # more\n  - \"b\\\".bib\"  # x",
+            "\n- 'a,#]''s.bib'\n# more\n- \"b\\\".bib\"",
+        ] {
+            assert_eq!(
+                front_matter(&format!("---\nbibliography: {value}\n---")),
+                ["a,#]'s.bib", "b\".bib"]
+            );
+        }
+    }
+
+    #[test]
+    fn manuscript_check_keeps_unreadable_names() {
+        let folder = tempfile::tempdir().unwrap();
+        let engine = crate::Engine::new().unwrap();
+        for (name, text, raw) in [
+            ("draft.md", "---\nbibliography: 'broken.bib\n---", "'broken.bib"),
+            ("draft.tex", "\\bibliography{broken.bib", "broken.bib"),
+        ] {
+            let draft = folder.path().canonicalize().unwrap().join(name);
+            std::fs::write(&draft, text).unwrap();
+            std::fs::write(draft.with_file_name("broken.bib"), "@book{x,title={Wrong}}").unwrap();
+            let opened = engine
+                .bibliography_for_check(&draft, &crate::Cancellation::default())
+                .unwrap();
+            assert_eq!(opened.failed, [draft.with_file_name(raw)]);
+            assert!(opened.engine.unwrap().libraries().unwrap().libraries.is_empty());
+        }
+    }
+
+    #[test]
+    fn manuscript_check_reads_active_latex_across_lines() {
+        let text = r"\bibliographystyle{plain} \bibliographyunit{bad}
+\addbibresource
+  [location=remote]{bad.bib}
+\addbibresource
+  [datatype=bibtex]
+  {lan% join
+    tern.bib}
+\bibliography
+ {two,
+   three, https://example.org/no.bib}";
+        assert_eq!(
+            named(TextKind::Latex, text, Path::new("")),
+            ["lantern.bib", "two.bib", "three.bib"].map(|name| Ok(PathBuf::from(name)))
+        );
+    }
+
+    #[test]
+    fn manuscript_check_skips_typst_named_arguments() {
+        assert_eq!(
+            typst(
+                r#"#bibliography(title: none, "refs.bib")
+bibliography(style: "apa", title: text("skip,).bib"), ("a.bib", "b.bib"))"#
+            ),
+            ["refs.bib", "a.bib", "b.bib"]
+        );
+    }
+
     #[test]
     fn all_named_bibliographies_are_read() {
         let folder = tempfile::tempdir().unwrap();
+        let folder = folder.path().canonicalize().unwrap();
         let names = [
             "one.bib",
             "二 本.bib",
@@ -205,7 +279,7 @@ mod tests {
             r#"<span class="nocase">X</span>.bib"#,
         ];
         for name in &names[..2] {
-            std::fs::write(folder.path().join(name), "").unwrap();
+            std::fs::write(folder.join(name), "").unwrap();
         }
         for (kind, text) in [
             ("tex", r"\bibliography{one,二 本}"),
@@ -213,10 +287,10 @@ mod tests {
             ("typ", r#"#bibliography(("one.bib","二 本.bib"), style: "apa")"#),
             ("typ", "#bibliography((\n \"one.bib\", // first\n \"二 本.bib\",\n))"),
         ] {
-            let draft = folder.path().join(format!("draft.{kind}"));
+            let draft = folder.join(format!("draft.{kind}"));
             std::fs::write(&draft, text).unwrap();
             let files = own_bibliography(&draft);
-            assert_eq!(files, [folder.path().join(names[0]), folder.path().join(names[1])]);
+            assert_eq!(files, [folder.join(names[0]), folder.join(names[1])]);
         }
         assert_eq!(latex(&format!("\\bibliography{{{}}}", names.join(","))), names);
     }
@@ -233,7 +307,7 @@ mod tests {
         );
         assert_eq!(
             latex("\\bibliographystyle{plain}\n% \\bibliography{old}\n\\bibliography{refs, more}\n"),
-            ["refs", " more"]
+            ["refs", "more"]
         );
         assert_eq!(latex("\\addbibresource[datatype=bibtex]{thesis.bib}"), ["thesis.bib"]);
         assert_eq!(
@@ -279,12 +353,13 @@ mod tests {
     #[test]
     fn a_missing_bib_beside_the_manuscript_is_named_too() {
         let folder = tempfile::tempdir().unwrap();
-        let draft = folder.path().join("draft.tex");
+        let folder = folder.path().canonicalize().unwrap();
+        let draft = folder.join("draft.tex");
         std::fs::write(&draft, "\\bibliography{gone,refs}\n").unwrap();
-        std::fs::write(folder.path().join("refs.bib"), "").unwrap();
+        std::fs::write(folder.join("refs.bib"), "").unwrap();
         assert_eq!(
             own_bibliography(&draft),
-            ["gone.bib", "refs.bib"].map(|name| folder.path().join(name))
+            ["gone.bib", "refs.bib"].map(|name| folder.join(name))
         );
     }
 }
