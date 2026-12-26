@@ -882,7 +882,8 @@ impl Read<'_> {
         if let Some(found) = self.proposal.inputs.found.get(input) {
             return Some(Ok(found.clone()));
         }
-        if !send {
+        // A page's address can hold more than the page's name, so it shows in its row first.
+        if !send || !self.proposal.inputs.online && online::shows_first(input) {
             return None;
         }
         let request = online::LookupRequest {

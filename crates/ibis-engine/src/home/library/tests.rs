@@ -1131,6 +1131,32 @@ fn paper_that_says(dir: &Path, name: &str, title: &str, said: ibis_sources::pdf:
     path.display().to_string()
 }
 
+/// A page's address can hold more than the page's name. A DOI goes at once, as Welcome says.
+#[test]
+fn a_pasted_link_shows_in_its_row_before_it_is_sent() {
+    let mut page = Page::new("");
+    let (http, requests) = catalogue();
+    page.work.engine.online_test_http = Some(Arc::new(http));
+    page.settings(json!({"online_actions":true,"online_services":["crossref","openalex","websites"]}));
+    let link = "https://example.org/tides?token=private";
+    let first = page.review(ReadIntake {
+        paths: vec![],
+        text: format!("10.5555/reeds\n{link}"),
+    });
+    let asked = requests.try_iter().collect::<Vec<_>>();
+    assert!(!asked.is_empty(), "the DOI goes at once");
+    assert!(asked.iter().all(|line| line.contains("reeds")), "{asked:?}");
+    assert!(first.look_up.is_some());
+    let at = first.rows.iter().position(|row| row.title.contains(link)).unwrap();
+
+    page.review(LookUpIntake {
+        revision: first.revision,
+        picks: vec![at],
+    });
+    let asked = requests.try_iter().collect::<Vec<_>>().join("\n");
+    assert!(asked.contains("tides?token=private"), "{asked}");
+}
+
 #[test]
 fn a_lookup_sends_only_the_ticked_rows() {
     let mut page = Page::new("");

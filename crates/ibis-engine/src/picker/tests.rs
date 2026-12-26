@@ -2380,7 +2380,7 @@ fn picker_screen_does_not_offer_paste_without_a_citation() {
     );
     assert_eq!(
         empty.detail.as_deref().map(crate::catalogue::unmarked).as_deref(),
-        Some("Nothing in “references” matches. Looking it up online sends “zzznevermatched”.")
+        Some("Nothing in “references” matches. Looking it up online sends “zzznevermatched” to OpenAlex.")
     );
     assert!(matches!(empty.secondary.unwrap().id, PickerActionId::ClearSearch));
     let deliver = missed
@@ -2401,17 +2401,26 @@ fn the_very_words_a_lookup_sends_show_before_anyone_presses() {
     // The words that name a work, at most six.
     let words = "zebras northern marsh return invented quiet";
     let doi = "10.5555/zzz.never.matched";
-    for (typed, sent) in [
-        (long.to_owned(), words),
+    for (typed, sent, to) in [
+        (long.to_owned(), words, "OpenAlex"),
         // A search's own places and tags stay here.
-        (format!("{long} #private in:Secret"), words),
-        (doi.to_owned(), doi),
+        (format!("{long} #private in:Secret"), words, "OpenAlex"),
+        (doi.to_owned(), doi, "Crossref and DataCite"),
         // An identifier goes in its plain form, without the address it was copied as.
-        (format!("https://doi.org/{}", doi.to_uppercase()), doi),
-        ("ISBN 978-0-306-40615-7".to_owned(), "9780306406157"),
+        (
+            format!("https://doi.org/{}", doi.to_uppercase()),
+            doi,
+            "Crossref and DataCite",
+        ),
+        (
+            "ISBN 978-0-306-40615-7".to_owned(),
+            "9780306406157",
+            "Open Library, Crossref and DataCite",
+        ),
         (
             "Vale, M., & Okafor, T. (2020). Zebras of the quiet marsh. Journal of Invented Birds, 4, 1-9.".to_owned(),
             "Zebras of the quiet marsh vale 2020",
+            "Crossref and DataCite, OpenAlex",
         ),
     ] {
         let missed = act(&mut picker, &engine, json!({"intent":"type","query":typed}));
@@ -2423,9 +2432,22 @@ fn the_very_words_a_lookup_sends_show_before_anyone_presses() {
         );
         assert_eq!(
             empty.detail.as_deref().map(crate::catalogue::unmarked).unwrap(),
-            format!("Nothing in “references” matches. Looking it up online sends “{sent}”.")
+            format!("Nothing in “references” matches. Looking it up online sends “{sent}” to {to}.")
         );
     }
+
+    // A very long address says how much more goes than the line holds.
+    let address = format!("https://example.org/page?private={}", "a".repeat(400));
+    let missed = act(&mut picker, &engine, json!({"intent":"type","query":address}));
+    let line = crate::catalogue::unmarked(&missed.screen.empty.unwrap().detail.unwrap());
+    let more = address.len() - 300;
+    assert!(
+        line.ends_with(&format!(
+            "{}… and {more} more characters” to example.org.",
+            &address[280..300]
+        )),
+        "{line}"
+    );
 
     // When a filter hides the match, the lookup is still offered, so the line stays.
     let hidden = act(
@@ -2437,7 +2459,7 @@ fn the_very_words_a_lookup_sends_show_before_anyone_presses() {
     assert_eq!(empty.secondary.unwrap().id, PickerActionId::LookupOnline);
     assert_eq!(
         empty.detail.as_deref().map(crate::catalogue::unmarked).unwrap(),
-        "1 reference matches without that filter. Looking it up online sends “lanterns”."
+        "1 reference matches without that filter. Looking it up online sends “lanterns” to OpenAlex."
     );
 
     // An entry is read here: nothing leaves, so nothing is named.

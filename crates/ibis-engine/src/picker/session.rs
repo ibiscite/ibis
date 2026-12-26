@@ -2897,7 +2897,7 @@ impl PickerSession {
             .is_none()
             .then(|| {
                 self.online
-                    .notice(language, &online, sends.as_deref().filter(|_| !card))
+                    .notice(language, &online, sends.as_deref().filter(|_| !card), &self.query)
             })
             .flatten();
         // The line answers what the person just did; the library's message can wait.
@@ -3041,8 +3041,8 @@ impl PickerSession {
             && let Some(message) = self.found.as_ref().and_then(|found| found.empty_search.as_ref())
         {
             empty.title.clone_from(message);
-            let line = |query: &String| crate::catalogue::say(language, "picker-online-sends", &[("query", query)]);
-            empty.detail = sends.as_ref().map(line);
+            empty.detail = (sends.as_ref())
+                .and_then(|_| crate::online::say_sent(language, "picker-online-sends", &self.query, &[]));
         }
         self.notice_prompt = notice.as_ref().and_then(|notice| notice.prompt);
         let mut sections = self

@@ -1584,9 +1584,10 @@ palette-word = Este documento de Word
 picker-online-lookup = Buscar en línea
 picker-online-enable-lookup = Activar y buscar
 picker-online-confirm-lookup = ¿Quieres activar las acciones en línea para añadir referencias? Las consultas en línea envían el identificador, la URL o las palabras que introduzcas. Ibis interpreta en este equipo las citas jurídicas que pegues.
-picker-online-sends = La búsqueda en línea envía «{ $query }».
-picker-online-confirm-sends = ¿Quieres activar las acciones en línea para añadir referencias? Esta consulta envía «{ $query }».
-picker-online-confirm-pdf = ¿Buscar { $id } en línea? Ibis envía el identificador que ha leído en el PDF.
+picker-online-sends = La búsqueda en línea envía «{ $query }» a { $to }.
+picker-online-confirm-sends = ¿Quieres activar las acciones en línea para añadir referencias? Esta consulta envía «{ $query }» a { $to }.
+picker-online-confirm-pdf = ¿Buscar { $query } en línea? Ibis envía a { $to } el identificador que ha leído en el PDF.
+picker-online-longer = { $start }… y { $count } caracteres más
 picker-online-save-to-stage = Guardar esta referencia para añadirla a un borrador
 # A search result's flag from the last online check, shown as a card while the row is selected.
 picker-flag-unfinished = Referencia incompleta
