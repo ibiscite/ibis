@@ -15,8 +15,7 @@ text, loses work or stops a person goes before every line here.
   computer, then in `ci.yml`.
 - **Write a change to a .bib down before it starts**, attached PDFs included, and let the
   kept .bib use the same way (`write/`, `service/bibfile.rs`, `kept.rs`). A stop halfway
-  then leaves all old or all new. Proven by `tests/stopped` on all three systems. Undo
-  too: stopped before it is noted, the same Undo could later take out an equal new entry.
+  then leaves all old or all new. Proven by `tests/stopped` on all three systems.
 - **Name an added PDF the same every time** (`write/saved.rs`): add, undo and add can leave
   "Atlas 2" beside "Atlas 3", and an entry that names its file in parts gets no PDF.
 - **Show only the core's Undo.** It outlives the window (`home/library/adding.rs`), but

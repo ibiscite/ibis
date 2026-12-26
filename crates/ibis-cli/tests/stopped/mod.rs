@@ -365,6 +365,88 @@ fn a_new_reference_with_its_pdf() {
     .holds();
 }
 
+fn add(home: &Home, mut command: Command) -> std::process::Output {
+    let work = std::fs::File::open(home.0.path().join("beacon.json")).unwrap();
+    command
+        .stdin(work)
+        .args(["--json", "add", "--yes", "--bib"])
+        .arg(bib(home));
+    command.output().unwrap()
+}
+
+/// The library with a reference added, and the id that undoes it.
+fn added(home: &Home) -> String {
+    std::fs::write(bib(home), BIB).unwrap();
+    let work = home.0.path().join("beacon.json");
+    std::fs::write(work, r#"{"type":"book","title":"Invented Beacon"}"#).unwrap();
+    let said: Value = serde_json::from_slice(&add(home, alone(home)).stdout).unwrap();
+    said["data"]["undo"]["addition"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{said}"))
+        .to_owned()
+}
+
+fn undo(_: &Home, id: &str, mut command: Command) -> Answer {
+    command.args(["undo", "--yes", id]);
+    run(command)
+}
+
+#[test]
+fn an_undo_of_a_new_reference() {
+    Save {
+        arrange: added,
+        save: undo,
+        look: |home| {
+            use ibis_engine::write::{Proposals, Status};
+            let settings = home.config().join(PICKER_PROFILE).join("settings.json");
+            let store = Proposals::beside(&settings);
+            let mut desktop = PrivateEngine::start(home);
+            desktop.call("changes/subscribe", json!({"desktop":true}));
+            desktop.close();
+            let entries = store.list().unwrap();
+            assert_eq!(entries.len(), 1);
+            let entry = &entries[0];
+            let kept = text(home);
+            assert!(entry.undoing.is_none());
+            assert_eq!(entry.status, if kept == BIB { Status::Undone } else { Status::Kept });
+            kept
+        },
+    }
+    .holds();
+}
+
+/// The undo stops, the reference is added again, and the same undo comes once more.
+#[test]
+fn a_reference_added_again_after_an_undo_that_stopped() {
+    if !ibis_engine::test_support::has_program("strace") {
+        return;
+    }
+    let mut gone = 0;
+    for call in ["rename", "fsync"] {
+        for step in 1.. {
+            let home = Home::new();
+            let id = added(&home);
+            let with = text(&home);
+            if undo(&home, &id, stopping(&home, (CRASH, call), step)) != Answer::Gone {
+                break;
+            }
+            if text(&home) == with {
+                continue;
+            }
+            gone += 1;
+            assert!(add(&home, alone(&home)).status.success(), "{call} {step}");
+            let again = text(&home);
+            assert_eq!(again, with, "{call} {step}");
+            assert!(
+                matches!(undo(&home, &id, alone(&home)), Answer::Refused(_)),
+                "{call} {step}"
+            );
+            assert_eq!(text(&home), again, "{call} {step}");
+        }
+    }
+    assert!(gone > 0, "no undo stopped after it changed the file");
+}
+
 fn set_appearance(home: &Home, value: &str) {
     let mut set = alone(home);
     set.args(["settings", "set", "appearance", value]);
@@ -445,4 +527,84 @@ fn a_backup_put_back_by_a_daemon_that_stops() {
     for step in 1..=4 {
         assert!(by_daemon.stopped_at((CRASH, "fsync"), step, &before, &after));
     }
+}
+
+#[test]
+fn a_batch_stopped_between_pdfs_names_the_copies_on_restart() {
+    if !ibis_engine::test_support::has_program("strace") {
+        return;
+    }
+    for call in ["renameat2", "link", "linkat"] {
+        for step in 1.. {
+            let home = Home::new();
+            choose(&home);
+            let incoming = home.0.path().join("incoming");
+            std::fs::create_dir(&incoming).unwrap();
+            let import = incoming.join("papers.bib");
+            let mut entries = String::new();
+            for name in ["Reef", "Harbor"] {
+                let paper = ibis_sources::pdf::invented::invented_pdf(&[name], None);
+                std::fs::write(incoming.join(format!("{name}.pdf")), paper).unwrap();
+                entries.push_str(&format!(
+                    "@book{{{name},title={{Invented {name}}},file={{{name}.pdf}}}}\n"
+                ));
+            }
+            std::fs::write(&import, entries).unwrap();
+            let intake = json!({"action":"read-intake","paths":[import],"text":""});
+            let answer = change(&home, stopping(&home, (CRASH, call), step), &intake);
+            if answer == Answer::Saved {
+                break;
+            }
+            assert_eq!(answer, Answer::Gone);
+            let folder = home.0.path().join("PDFs");
+            if !folder.is_dir() || std::fs::read_dir(&folder).unwrap().count() != 1 {
+                continue;
+            }
+            assert_eq!(text(&home), BIB);
+            let mut desktop = PrivateEngine::start(&home);
+            let start = desktop.call("changes/subscribe", json!({"desktop":true}));
+            desktop.close();
+            let said = start["changes"].to_string();
+            assert!(said.contains("Reef.pdf") && said.contains("Harbor.pdf"), "{said}");
+            assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+            assert_eq!(change(&home, alone(&home), &intake), Answer::Saved);
+            assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2);
+            let saved = text(&home);
+            assert!(saved.contains("Reef.pdf") && saved.contains("Harbor.pdf"));
+            return;
+        }
+    }
+    panic!("no stop between PDF placements");
+}
+
+#[test]
+fn a_drive_without_exclusive_rename_keeps_the_paper() {
+    if !ibis_engine::test_support::has_program("strace") {
+        return;
+    }
+    let home = Home::new();
+    let before = "@book{lake,title={Invented Lake},file={paper.pdf}}\n";
+    let paper = home.0.path().join("paper.pdf");
+    std::fs::write(&paper, "invented").unwrap();
+    std::fs::write(bib(&home), before).unwrap();
+    let output = apart(&home, Path::new("strace"))
+        .args([
+            "-f",
+            "-qq",
+            "-etrace=renameat2",
+            "-einject=renameat2:error=EINVAL",
+            IBIS,
+        ])
+        .args(["--json", "bib", "fix", "--rename-files", "--yes"])
+        .arg(bib(&home))
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        said.contains("no-safe-rename"),
+        "{said} {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(text(&home), before);
+    assert_eq!(std::fs::read_to_string(paper).unwrap(), "invented");
 }
