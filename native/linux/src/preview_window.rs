@@ -1,6 +1,7 @@
 //! GNOME's native PDF Preview window.
 use crate::{
     design,
+    layout_tokens::{READER_PAGE_MARGIN, READER_PAGE_MAX},
     preview_client::Client,
     preview_page::{Page, PageRange},
     word, word_with,
@@ -77,7 +78,8 @@ fn page_marks(
 const PAGE_GAP: f64 = 44.0;
 
 fn page_width(viewport: i32, manual: Option<i32>) -> i32 {
-    manual.unwrap_or_else(|| (viewport - 36).max(300))
+    let (margin, most) = (READER_PAGE_MARGIN as i32, READER_PAGE_MAX as i32);
+    manual.unwrap_or_else(|| (viewport - 2 * margin).clamp(300, most))
 }
 
 #[derive(Default)]
@@ -607,8 +609,8 @@ pub fn open(
         .title(word("preview-window"))
         .build();
     let split = adw::OverlaySplitView::builder()
-        .min_sidebar_width(155.0)
-        .max_sidebar_width(225.0)
+        .min_sidebar_width(260.0)
+        .max_sidebar_width(260.0)
         .show_sidebar(true)
         .build();
     let header = adw::HeaderBar::new();
@@ -630,10 +632,14 @@ pub fn open(
     header.pack_end(&pages_field.row);
     let link = gtk::Button::new();
     link.set_visible(false);
-    header.pack_end(&link);
+    // Cite asks for the reference itself, so a small window can do without this one.
+    let linking = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    linking.append(&link);
+    header.pack_end(&linking);
+    // A narrow window leaves these to the menu, which has them all.
+    let tools = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_RELATED);
     let zotero = gtk::Button::with_label(&word("preview-open-zotero"));
     zotero.set_visible(false);
-    header.pack_end(&zotero);
     let share = button("document-send-symbolic", "preview-share");
     let print = button("document-print-symbolic", "preview-print");
     let find_button = button("edit-find-symbolic", "preview-find");
@@ -641,21 +647,23 @@ pub fn open(
     let handoff = button("document-open-symbolic", "preview-open-in");
     print.set_sensitive(false);
     handoff.set_sensitive(false);
-    header.pack_end(&share);
-    header.pack_end(&print);
-    header.pack_end(&handoff);
+    tools.append(&handoff);
+    tools.append(&print);
+    tools.append(&share);
+    tools.append(&zotero);
+    header.pack_end(&tools);
     header.pack_end(&find_button);
 
     let contents = column();
     let pages = gtk::StringList::new(&[]);
     let (page_list, thumbnails, page_selection) = page_list(&pages);
     let matches = column();
-    let switcher = gtk::StackSwitcher::new();
-    let stack = gtk::Stack::new();
+    let stack = adw::ViewStack::new();
+    // Shrinks, so the three names never widen the sidebar at the page's cost.
+    let switcher = adw::InlineViewSwitcher::builder().stack(&stack).can_shrink(true).build();
     stack.add_titled(&scroller(&contents), Some("contents"), &word("preview-contents"));
     stack.add_titled(&scroller(&page_list), Some("pages"), &word("preview-pages"));
     stack.add_titled(&scroller(&matches), Some("matches"), &word("preview-matches"));
-    switcher.set_stack(Some(&stack));
     let navigation = column();
     navigation.append(&switcher);
     navigation.append(&stack);
@@ -726,13 +734,21 @@ pub fn open(
     let layout = adw::BreakpointBin::new();
     layout.set_child(Some(&body));
     window.set_content(Some(&layout));
-    let compact = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
-        adw::BreakpointConditionLengthType::MaxWidth,
-        650.0,
-        adw::LengthUnit::Sp,
-    ));
-    compact.add_setter(&split, "collapsed", Some(&true.to_value()));
-    layout.add_breakpoint(compact);
+    // Everything that citing needs stays in view down to this size.
+    layout.set_size_request(540, 320);
+    for (width, collapsed) in [(800.0, false), (650.0, true)] {
+        let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+            adw::BreakpointConditionLengthType::MaxWidth,
+            width,
+            adw::LengthUnit::Sp,
+        ));
+        narrow.add_setter(&tools, "visible", Some(&false.to_value()));
+        if collapsed {
+            narrow.add_setter(&linking, "visible", Some(&false.to_value()));
+            narrow.add_setter(&split, "collapsed", Some(&true.to_value()));
+        }
+        layout.add_breakpoint(narrow);
+    }
     let reader = Rc::new(Reader {
         client,
         window: window.downgrade(),
@@ -1281,7 +1297,7 @@ impl Reader {
         let actions = gio::SimpleActionGroup::new();
         let (passage, document) = (gio::Menu::new(), gio::Menu::new());
         for (index, command) in self.commands.borrow().iter().enumerate() {
-            if command.needs == Needs::Zotero && !self.zotero.is_visible() {
+            if command.needs == Needs::Zotero && !self.zotero.get_visible() {
                 continue;
             }
             let allowed = allows(
@@ -1658,7 +1674,7 @@ impl Reader {
 
     fn layout_strip(&self) {
         let flow = self.flow.borrow();
-        let width = (flow.width + 24).max(flow.viewport);
+        let width = (flow.width + 2 * READER_PAGE_MARGIN as i32).max(flow.viewport);
         let height = flow.heights.iter().sum::<f64>().ceil() as i32;
         self.strip.set_size_request(width, height);
         let x = f64::from(width - flow.width) / 2.0;
@@ -2220,7 +2236,7 @@ impl Reader {
     fn send_action(self: &Rc<Self>, params: PreviewActRequest) {
         let Some(doc) = self.doc.get() else { return };
         let proposing =
-            (matches!(params.action, Action::LinkReference) || params.action.cites()) && self.link.is_visible();
+            (matches!(params.action, Action::LinkReference) || params.action.cites()) && self.link.get_visible();
         if proposing && self.linking.replace(true) {
             return;
         }
@@ -2619,8 +2635,9 @@ mod tests {
 
     #[test]
     fn manual_zoom_keeps_its_width_until_reset() {
-        assert_eq!(page_width(836, None), 800);
-        assert_eq!(page_width(1036, None), 1000);
+        assert_eq!(page_width(580, None), 548);
+        assert_eq!(page_width(832, None), 800);
+        assert_eq!(page_width(1500, None), 850);
         assert_eq!(page_width(1036, Some(1200)), 1200);
         assert_eq!(page_width(836, Some(1200)), 1200);
     }

@@ -842,7 +842,14 @@ fn sent_text_lists_each_citation_with_its_parts_and_end() {
         panic!("{:?}", checked.cited);
     };
     assert_eq!((cited.place.line, cited.place.column), (1, 7));
-    assert_eq!(cited.end, Some(Place { line: 1, column: 38 }));
+    assert_eq!(
+        cited.end,
+        Some(Place {
+            aside: false,
+            line: 1,
+            column: 38
+        })
+    );
     assert_eq!(cited.cites[0].prefix, "see");
     assert_eq!(cited.cites[0].locator.as_ref().unwrap().value, "4");
     assert_eq!(cited.cites[1].key, "fen2023");
@@ -1042,6 +1049,22 @@ fn a_missing_key_suggests_the_likely_typo_and_the_work_its_words_name() {
             .filter(|finding| finding.key.as_deref() == Some("okafor2019tidl"))
             .all(|finding| finding.help.is_some())
     );
+}
+
+/// The Library offers to add a decided work under the missing key.
+#[test]
+fn a_missing_key_with_a_year_letter_is_offered_but_never_decided() {
+    let fixture = Fixture::new("@article{lanterns, title={Invented lanterns}, author={Moss, Tern}, year={2020}}\n");
+    let draft = fixture.file("draft.tex", "\\cite{moss2020a} and \\cite{moss2020lanterns}.\n");
+    let read = read(fixture.check(&draft, None));
+    let decided = |key: &str| {
+        let finding = read.findings.iter().find(|finding| finding.key.as_deref() == Some(key));
+        let help = finding.unwrap().help.as_ref().unwrap();
+        assert_eq!(help.candidates[0].title.as_deref(), Some("Invented lanterns"));
+        help.decided
+    };
+    assert!(!decided("moss2020a"));
+    assert!(decided("moss2020lanterns"));
 }
 
 #[test]

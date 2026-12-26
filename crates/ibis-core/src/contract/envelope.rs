@@ -224,6 +224,8 @@ pub enum ErrorReason {
     OnlineInput,
     /// The text looks like the path of a file, and a path never goes online.
     OnlinePath,
+    /// An identifier of a kind Ibis can't look up, such as `gem:lamp`.
+    OnlineUnknownPrefix,
     OnlinePdf,
     OnlineZotero,
     OnlineBib,

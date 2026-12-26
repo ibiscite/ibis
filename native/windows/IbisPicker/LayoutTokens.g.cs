@@ -23,6 +23,8 @@ internal static class LayoutTokens
     internal const int WelcomeHeight = 540;
     internal const int WelcomeSidePercent = 38;
     internal const int WelcomeMark = 44;
+    internal const int ReaderPageMargin = 16;
+    internal const int ReaderPageMax = 850;
 
     internal static (int Width, int Height) PickerFrame(PickerSize size) => size switch
     {

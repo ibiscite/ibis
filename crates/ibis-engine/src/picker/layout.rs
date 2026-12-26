@@ -51,6 +51,10 @@ layout! {
     WELCOME_SIDE_PERCENT = 38 => All,
     WELCOME_MARK = 44 => All,
     SHEET_HEIGHT = 440 => Mac,
+    // A PDF's page fits the width it has, less this on each side, up to the largest width.
+    // It fits again whenever its window or sidebar changes, until the person zooms.
+    READER_PAGE_MARGIN = 16 => All,
+    READER_PAGE_MAX = 850 => All,
 }
 
 /// What stays below the results, top to bottom. Each app pins Search above and gives

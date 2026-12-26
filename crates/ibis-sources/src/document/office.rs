@@ -109,6 +109,7 @@ fn read(bytes: &[u8], online_links: bool) -> Result<Read, Refusal> {
             live: Vec::new(),
             problems: Vec::new(),
             left: Vec::new(),
+            aside: Default::default(),
             placed: false,
         },
         spans: Vec::new(),
@@ -170,27 +171,39 @@ fn read(bytes: &[u8], online_links: bool) -> Result<Read, Refusal> {
                     .ok_or(Refusal::TooLarge)?;
             }
             match found {
-                Found::Marker(marker) if paragraph.part == Part::Body => {
-                    read.spans.push((index, marker.start, marker.end));
-                    read.scan.citations.push(OfficeCited {
-                        place: place(marker.start, marker.end),
-                        narrative: marker.narrative,
-                        scan: marker.scan,
-                        cites: marker.cites,
-                        // Pandoc markers sit in prose, as in Markdown.
-                        quote: ibis_core::syntax::manuscript::quote_before(
-                            &paragraph.text,
-                            marker.start,
-                            ibis_core::contract::TextKind::Markdown,
-                        ),
+                Found::Marker(marker) => {
+                    let body = paragraph.part == Part::Body;
+                    if body {
+                        read.spans.push((index, marker.start, marker.end));
+                    } else {
+                        read.scan.left.push(place(marker.start, marker.end));
+                    }
+                    if let Some(cited) = cited(&mut read.scan, paragraph.part) {
+                        cited.push(OfficeCited {
+                            place: place(marker.start, marker.end),
+                            narrative: marker.narrative,
+                            scan: marker.scan,
+                            cites: marker.cites,
+                            // Pandoc markers sit in prose, as in Markdown.
+                            quote: ibis_core::syntax::manuscript::quote_before(
+                                &paragraph.text,
+                                marker.start,
+                                ibis_core::contract::TextKind::Markdown,
+                            ),
+                        });
+                    }
+                }
+                Found::Problem(problem) => {
+                    let problems = match paragraph.part {
+                        Part::Body => &mut read.scan.problems,
+                        Part::Note | Part::TextBox => &mut read.scan.aside.problems,
+                        _ => continue,
+                    };
+                    problems.push(OfficeProblem {
+                        place: place(problem.start, problem.end),
+                        issue: OfficeIssue::Marker { problem: problem.kind },
                     });
                 }
-                Found::Marker(marker) => read.scan.left.push(place(marker.start, marker.end)),
-                Found::Problem(problem) if paragraph.part == Part::Body => read.scan.problems.push(OfficeProblem {
-                    place: place(problem.start, problem.end),
-                    issue: OfficeIssue::Marker { problem: problem.kind },
-                }),
-                Found::Problem(_) => {}
             }
         }
     }
@@ -198,6 +211,15 @@ fn read(bytes: &[u8], online_links: bool) -> Result<Read, Refusal> {
     read.scan.placed = read.bibliography.is_some();
     read.paragraphs = paragraphs;
     Ok(read)
+}
+
+/// Where the citations of `part` go. Headers and comments aren't the work's own text.
+fn cited(scan: &mut OfficeScan, part: Part) -> Option<&mut Vec<OfficeCited>> {
+    match part {
+        Part::Body => Some(&mut scan.citations),
+        Part::Note | Part::TextBox => Some(&mut scan.aside.citations),
+        Part::Header | Part::Comment | Part::Hidden => None,
+    }
 }
 
 /// The citations a word processor keeps up to date, in document order. A

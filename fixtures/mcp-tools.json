@@ -438,7 +438,7 @@
             "additionalProperties": false,
             "properties": {
               "locator": {
-                "description": "Such as \"p. 12\", \"ch. 3\" or \"12-14\".",
+                "description": "Such as \"p. 12\", \"12-14\" or \"section 7.1.5\".",
                 "type": "string"
               },
               "omit_author": {
@@ -1057,7 +1057,7 @@
       "properties": {
         "online": {
           "default": false,
-          "description": "Resolve missing DOIs and case citations online, and check every matched DOI for retractions, if Online actions are enabled.",
+          "description": "Look up identifiers and cases the library lacks online, and check every matched DOI for retractions, if Online actions are enabled.",
           "type": "boolean"
         },
         "related": {
@@ -1070,7 +1070,7 @@
         },
         "search": {
           "default": false,
-          "description": "With `online`: also search Crossref, then OpenAlex, by title for references that have no identifier or whose DOI no registry knows.",
+          "description": "With `online`: also search Crossref, then OpenAlex, by title for references that have no identifier or one no service knows.",
           "type": "boolean"
         },
         "text": {

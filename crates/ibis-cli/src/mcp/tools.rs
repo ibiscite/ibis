@@ -1292,7 +1292,7 @@ fn cite_input() -> Value {
         "type": "object",
         "properties": {
             "ref": {"type": "string", "description": "A ref from search."},
-            "locator": {"type": "string", "description": "Such as \"p. 12\", \"ch. 3\" or \"12-14\"."},
+            "locator": {"type": "string", "description": "Such as \"p. 12\", \"12-14\" or \"section 7.1.5\"."},
             "prefix": {"type": "string", "description": "Such as \"see\"."},
             "suffix": {"type": "string", "description": "Text after this item."},
             "omit_author": {"type": "boolean", "description": "The sentence already names the author."},
@@ -1651,7 +1651,7 @@ fn citation_item(engine: &Engine, item: &Value, cancel: &Cancellation) -> Result
         Some(locator) => Some(
             locator
                 .as_str()
-                .and_then(ibis_core::locator::read_given)
+                .and_then(ibis_core::locator::read_alone)
                 .ok_or_else(|| Refusal::bad(ToolProblem::Locator, &[]))?,
         ),
     };

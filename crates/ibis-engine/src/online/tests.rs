@@ -40,7 +40,7 @@ impl<In: Transport> Connector<In> for Fixture {
         assert_eq!(details.uri.host(), Some("127.0.0.1"));
         Ok(Some(Exchange {
             requests: self.0.upgrade().ok_or(ureq::Error::ConnectionFailed)?,
-            buffers: LazyBuffers::new(65536, 8192),
+            buffers: LazyBuffers::new(4 << 20, 8192),
             sent: Vec::new(),
         }))
     }
@@ -247,6 +247,13 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
         ),
         "/10.5555/unsafe" => ("302 Found", "Location: https://api.openalex.org/works/W42\r\n", ""),
         "/10.5555/again" => ("302 Found", "Location: https://api.crossref.org/10.5555/alias\r\n", ""),
+        "/pypi/lantern-tower/json" => ("200 OK", "", &*Box::leak(" ".repeat(3 << 20).into_boxed_str())),
+        "/rss/project/lantern-tower/releases.xml" => (
+            "200 OK",
+            "",
+            "<rss><channel><title>Updates</title><item><title>2.0rc1</title></item><item><title>1.9</title></item></channel></rss>",
+        ),
+        "/pypi/lantern-tower/1.9/json" => ("200 OK", "", r#"{"info":{"name":"lantern-tower","version":"1.9"}}"#),
         "/pypi/lantern-kit/json" => ("200 OK", "", r#"{"info":{"name":"lantern-kit"}}"#),
         "/glowplot" => ("200 OK", "", r#"{"Package":"glowplot"}"#),
         "/@invented%2Flamp/latest" => ("200 OK", "", r#"{"name":"@invented/lamp"}"#),
@@ -261,6 +268,13 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
             "200 OK",
             "",
             r#"{"type":"journal-article","title":["Invented beacon study"],"author":[{"family":"Fen","given":"Rui"}],"issued":{"date-parts":[[2025]]},"container-title":"Invented Signals","DOI":"10.5555/beacon"}"#,
+        ),
+        "/10.5555/paused" => ("503 Service Unavailable", "", ""),
+        "/api/query" if target.contains("2601.00005v2") => ("503 Service Unavailable", "", ""),
+        "/api/query" if target.contains("2601.00005") => (
+            "200 OK",
+            "",
+            r#"<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>http://arxiv.org/abs/2601.00005v5</id><title>Invented tides</title><author><name>Bo Vale</name></author><published>2026-01-05T12:00:00Z</published></entry></feed>"#,
         ),
         "/api/query" if target.contains("2601.00001") => (
             "200 OK",
@@ -2248,6 +2262,95 @@ fn a_title_that_looks_like_a_path_is_not_sent_and_says_why() {
     assert!(server.requests.lock().unwrap().is_empty());
 }
 
+/// A search always has a first hit, and an unrelated one is no answer.
+#[test]
+fn an_unknown_identifier_or_title_is_never_answered_with_another_work() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let look_up = |text: &str| {
+        let answer = engine.dispatch(Method::Lookup, &json!({"identifier": text}), &Cancellation::default());
+        answer
+            .map(|answer| answer.data["record"].clone())
+            .map_err(|error| error.reason)
+    };
+    for text in ["gem:lanterns", "pypi:../lanterns", "Lanterns:open"] {
+        assert_eq!(look_up(text), Err(Some(ErrorReason::OnlineUnknownPrefix)), "{text}");
+    }
+    assert!(server.requests.lock().unwrap().is_empty());
+    assert_eq!(
+        look_up("Lanterns: a study of tides"),
+        Err(Some(ErrorReason::OnlineNotFound))
+    );
+    assert_eq!(look_up("Lanterns: open").unwrap()["title"], "Invented open lanterns");
+
+    // A package whose full answer is too long is asked about by version.
+    assert_eq!(look_up("pypi:lantern-tower").unwrap()["version"], "1.9");
+    assert_eq!(look_up("pypi:lantern-tower==1.9").unwrap()["version"], "1.9");
+}
+
+/// A real paper is never called missing while an identifier it gives was not
+/// asked about, and the version asked for is the one that answers.
+#[test]
+fn every_identifier_of_a_reference_is_asked_about_before_it_is_not_found() {
+    use crate::service::verification::{
+        VerificationProblem as Problem, VerificationSource as Source, VerificationStatus as Status,
+    };
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let request = crate::VerifyRequest {
+        text: "Vale, B. (2026). Invented preprint. arXiv:9999.12345\n\
+               Vale, B. (2026). Invented preprint. CoRR, abs/9999.12345v2.\n\
+               Fen, R. (2025). Invented Lantern Atlas. Invented Press. ISBN 978-0-0000-0042-2.\n\
+               Moss, T. (2024). An invented lamp that never was. PMCID: PMC12345."
+            .into(),
+        online: true,
+        search: true,
+        related: None,
+    };
+    let rows = engine
+        .verify(&request, &Cancellation::default())
+        .unwrap()
+        .value
+        .citations;
+    let found: Vec<_> = rows.iter().map(|row| (row.status, row.source)).collect();
+    assert_eq!(
+        found,
+        [
+            (Status::FoundOnline, Some(Source::Arxiv)),
+            (Status::FoundOnline, Some(Source::Arxiv)),
+            (Status::FoundOnline, Some(Source::OpenLibrary)),
+            (Status::NotChecked, None),
+        ]
+    );
+    assert_eq!(rows[0].doi.as_deref(), Some("10.48550/arxiv.9999.12345"));
+    assert_eq!(rows[3].problems, [Problem::IdentifierNotTried]);
+
+    let look_up = |text: &str| engine.dispatch(Method::Lookup, &json!({"identifier": text}), &Cancellation::default());
+    let asked = look_up("arXiv:9999.12345v2").unwrap().data["record"].clone();
+    assert_eq!(asked["number"], "arXiv:9999.12345v2");
+    let (stored, _) = through_zotero(&asked);
+    assert_eq!(stored["archiveID"], "arXiv:9999.12345v2");
+    assert_eq!(look_up("arXiv:9999.12345v1").unwrap_err().code, ErrorCode::NotFound);
+
+    // The library knows it by the same number, whatever the version.
+    let path = folder.path().join("invented.bib");
+    let entry = "@misc{vale, author={Vale, Bo}, title={Invented preprint}, year={2026}, eprint={9999.12345}, \
+                 archivePrefix={arXiv}}\n";
+    std::fs::write(&path, entry).unwrap();
+    engine.open_file(&path, &Cancellation::default()).unwrap();
+    let rows = engine
+        .verify(&request, &Cancellation::default())
+        .unwrap()
+        .value
+        .citations;
+    assert!(
+        rows[..2].iter().all(|row| row.status == Status::FoundInLibrary),
+        "{rows:?}"
+    );
+}
+
 #[test]
 fn verify_searches_titles_only_when_asked_and_flags_retractions() {
     use crate::service::verification::{VerificationProblem as Problem, VerificationSource as Source};
@@ -2732,7 +2835,7 @@ fn a_pasted_reference_becomes_the_one_work_it_names_or_nothing() {
     // A plain title is still a search, and so is one that only has a year.
     let found = lookup("Invented open lanterns").unwrap().data;
     assert_eq!(found["record"]["title"], "Invented open lanterns");
-    let found = lookup("Python (2024). Pattern matching").unwrap().data;
+    let found = lookup("Lanterns (2024). Invented open").unwrap().data;
     assert_eq!(found["record"]["title"], "Invented open lanterns");
 
     // Several references are never folded into the first one.
@@ -2848,7 +2951,7 @@ fn legal_terms_in_titles_allow_lookup() {
     let statute = "Fen, R. (2025). Reading 12 U.S.C. § 345. Invented Signals, 3, 1-9. https://doi.org/10.5555/statute";
     assert_eq!(lookup(statute).unwrap().data["record"]["DOI"], "10.5555/statute");
 
-    for title in ["Reading § 230 again", "Invented open lanterns v. mirrors"] {
+    for title in ["Open lanterns under § 230", "Invented open lanterns v. mirrors"] {
         lookup(title).unwrap();
     }
 }
@@ -3033,4 +3136,146 @@ fn an_orcid_person_must_fit_only_one_author() {
         );
         assert_eq!(names["changes"], json!([]));
     }
+}
+
+/// What a check says of `text`, and every request it sent, in order.
+fn checked_online(text: &str) -> (Vec<crate::verification::VerifiedCitation>, Vec<String>, String) {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let request = crate::VerifyRequest {
+        text: text.into(),
+        online: true,
+        search: false,
+        related: None,
+    };
+    let checked = server
+        .engine(folder.path(), true)
+        .verify(&request, &Cancellation::default())
+        .unwrap()
+        .value;
+    let said = checked.report(ibis_core::contract::Language::default());
+    let sent = server.requests.lock().unwrap();
+    let sent = sent
+        .iter()
+        .map(|request| request.line.split_whitespace().nth(1).unwrap().to_owned())
+        .collect();
+    (checked.citations, sent, said)
+}
+
+/// PubMed copies a reference with its DOI, PMID and PMCID on one line.
+#[test]
+fn one_identifier_of_each_kind_on_a_line_is_one_work() {
+    use crate::service::verification::VerificationStatus as Status;
+    let copied = "Vale B, Moss T. Invented lantern use. Inv Signals. 2025 Jan;1(2):3-4. \
+                  doi: 10.5555/lanterns. PMID: 1234567; PMCID: PMC12345.";
+    let (rows, sent, _) = checked_online(copied);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].status, Status::FoundOnline);
+    assert_eq!(sent, ["/10.5555/lanterns", "/works/10.5555/lanterns"]);
+
+    // Two DOIs are two works.
+    let (rows, sent, _) = checked_online("Compare 10.5555/lanterns and 10.5555/beacon, PMID: 1234567.");
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    assert_eq!(
+        sent,
+        [
+            "/10.5555/lanterns",
+            "/10.5555/beacon",
+            "/lit/ctxp/v1/pubmed/?id=1234567&format=csl",
+            "/works/10.5555/lanterns",
+            "/works/10.5555/beacon"
+        ]
+    );
+}
+
+#[test]
+fn a_service_that_failed_is_remembered_when_another_answers_with_other_work() {
+    use crate::service::verification::{VerificationProblem as Problem, VerificationStatus as Status};
+    let (rows, sent, _) =
+        checked_online("Vale, B. (2025). An invented lamp. https://doi.org/10.5555/paused PMID:1234567");
+    assert_eq!(rows[0].status, Status::NotChecked, "{rows:?}");
+    assert_eq!(rows[0].problems, [Problem::TitleMismatch, Problem::OnlineUnavailable]);
+    assert_eq!(sent, ["/10.5555/paused", "/lit/ctxp/v1/pubmed/?id=1234567&format=csl"]);
+}
+
+#[test]
+fn a_wrong_identifier_is_shown_beside_the_work_the_next_one_finds() {
+    use crate::service::verification::{
+        VerificationProblem as Problem, VerificationSource as Source, VerificationStatus as Status,
+    };
+    let text = "Vale, B. (2025). Invented lantern use. https://doi.org/10.5555/beacon PMID:1234567";
+    let (rows, sent, _) = checked_online(text);
+    assert_eq!(
+        (rows[0].status, rows[0].source),
+        (Status::FoundOnline, Some(Source::Pubmed)),
+        "{rows:?}"
+    );
+    assert_eq!(rows[0].problems, [Problem::DoiMismatch]);
+    assert_eq!(sent, ["/10.5555/beacon", "/lit/ctxp/v1/pubmed/?id=1234567&format=csl"]);
+
+    let text = "Vale, B. (2026). Invented tides. PMID:1234567 arXiv:2601.00005";
+    let (rows, sent, _) = checked_online(text);
+    assert_eq!(rows[0].source, Some(Source::Arxiv), "{rows:?}");
+    assert_eq!(rows[0].problems, [Problem::IdentifierMismatch]);
+    assert_eq!(
+        sent,
+        [
+            "/lit/ctxp/v1/pubmed/?id=1234567&format=csl",
+            "/api/query?id_list=2601.00005",
+            "/works/10.48550/arxiv.2601.00005"
+        ]
+    );
+
+    // Alone, it finds nothing.
+    let (rows, ..) = checked_online("Vale, B. (2025). An invented lamp. https://doi.org/10.5555/beacon");
+    assert_eq!(rows[0].status, Status::NotFound);
+}
+
+#[test]
+fn a_version_arxiv_did_not_answer_for_is_never_said_to_be_found() {
+    use crate::service::verification::{VerificationProblem as Problem, VerificationStatus as Status};
+    let text = "Vale, B. (2026). Invented tides. arXiv:2601.00005v2\narXiv:2601.00005v2";
+    let (rows, sent, said) = checked_online(text);
+    for row in &rows {
+        assert_eq!(row.status, Status::FoundOnline, "{row:?}");
+        assert_eq!(row.problems, [Problem::VersionNotChecked]);
+        assert_eq!(row.online_identifier.as_deref(), Some("arxiv:2601.00005"));
+    }
+    assert!(
+        said.contains("arXiv:2601.00005\u{2069}") || said.ends_with("arXiv:2601.00005"),
+        "{said}"
+    );
+    // Two rows ask once. The last is Crossref, about retractions.
+    assert_eq!(
+        sent,
+        [
+            "/api/query?id_list=2601.00005v2",
+            "/api/query?id_list=2601.00005",
+            "/works/10.48550/arxiv.2601.00005"
+        ]
+    );
+}
+
+#[test]
+fn a_pasted_reference_with_a_wrong_doi_is_found_by_its_next_identifier() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let look_up = |text: &str| engine.dispatch(Method::Lookup, &json!({"identifier": text}), &Cancellation::default());
+    let found = look_up("Vale, B. (2025). Invented lantern use. https://doi.org/10.5555/beacon PMID:1234567").unwrap();
+    assert_eq!(found.data["record"]["title"], "Invented lantern use");
+    let error = look_up("Vale, B. (2025). An invented lamp. https://doi.org/10.5555/paused PMID:1234567").unwrap_err();
+    assert_eq!(error.code, ErrorCode::SourceUnavailable);
+    let sent: Vec<_> = (server.requests.lock().unwrap().iter())
+        .map(|request| request.line.split_whitespace().nth(1).unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        sent,
+        [
+            "/10.5555/beacon",
+            "/lit/ctxp/v1/pubmed/?id=1234567&format=csl",
+            "/10.5555/paused",
+            "/lit/ctxp/v1/pubmed/?id=1234567&format=csl"
+        ]
+    );
 }

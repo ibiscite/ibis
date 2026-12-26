@@ -1,8 +1,9 @@
 use super::*;
-use ibis_core::identifier::{arxiv_doi, parse_lookup};
+use ibis_core::identifier::{Identifier, arxiv_doi, parse_asked, parse_lookup};
 
 pub(super) const SOURCE: Catalogue = Catalogue::service(ID, OnlineService::Arxiv, &["export.arxiv.org"]);
 
+/// The record of `id`, of the version it names or else the latest.
 pub(super) fn record(http: &Http, id: &str) -> Result<Value, EngineError> {
     let mut endpoint = http.endpoint("https://export.arxiv.org/api/query")?;
     endpoint.query_pairs_mut().append_pair("id_list", id);
@@ -36,7 +37,10 @@ fn project(bytes: &[u8], id: &str) -> Result<Value, EngineError> {
     let entry = feed
         .entry
         .into_iter()
-        .find(|entry| parse_lookup(&entry.id).is_some_and(|entry| entry.kind == "arxiv" && entry.value == id))
+        .find(|entry| {
+            let asked = Some(Identifier::new("arxiv", id.to_owned()));
+            parse_lookup(&entry.id) == asked || parse_asked(&entry.id) == asked
+        })
         .ok_or_else(not_found)?;
     let mut record = json!({
         "type":"article",
@@ -52,7 +56,10 @@ fn project(bytes: &[u8], id: &str) -> Result<Value, EngineError> {
             .map_err(|_| service())?;
         record["issued"] = json!({"date-parts":[parts]});
     }
-    normalize_record(record, &arxiv_doi(id))
+    let work = parse_lookup(id).ok_or_else(not_found)?.value;
+    let mut record = normalize_record(record, &arxiv_doi(&work))?;
+    record["number"] = json!(format!("arXiv:{id}"));
+    Ok(record)
 }
 
 #[cfg(test)]
@@ -65,6 +72,10 @@ mod tests {
         <title>Lanterns &amp;   signals</title></entry></feed>"#;
         assert_eq!(project(feed, "2601.00001").unwrap()["title"], "Lanterns & signals");
         assert_eq!(project(feed, "2601.00002").unwrap_err().code, ErrorCode::NotFound);
+        let asked = project(feed, "2601.00001v3").unwrap();
+        assert_eq!(asked["number"], "arXiv:2601.00001v3");
+        assert_eq!(asked["DOI"], "10.48550/arxiv.2601.00001");
+        assert_eq!(project(feed, "2601.00001v1").unwrap_err().code, ErrorCode::NotFound);
         assert_eq!(
             project(&feed[..feed.len() - 10], "2601.00001").unwrap_err().reason,
             Some(ErrorReason::OnlineService)
