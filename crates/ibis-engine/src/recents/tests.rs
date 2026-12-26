@@ -30,7 +30,7 @@ fn stalled_storage_does_not_hold_enter_and_forget_wins_after_restart() -> Result
     let old = Arc::clone(&epoch);
     let copy = std::thread::spawn(move || {
         // This is called only after the clipboard has accepted the citation.
-        worker.record(&old, Some("invented.writer"), None, &[item("a")]);
+        worker.record(&old, Some("invented.writer"), None, &[item("a")], None);
         returned
             .send("copied; ready for delivery")
             .unwrap_or_else(|e| panic!("{e:?}"));
@@ -39,7 +39,7 @@ fn stalled_storage_does_not_hold_enter_and_forget_wins_after_restart() -> Result
     let delivered = copied.recv_timeout(Duration::from_secs(3));
     let forgetting = delivered.as_ref().ok().map(|_| {
         assert_eq!(history.lock().ids(Some("invented.writer")), [item("a")]);
-        history.record(&epoch, Some("invented.writer"), None, &[item("newer")]);
+        history.record(&epoch, Some("invented.writer"), None, &[item("newer")], None);
         assert_eq!(history.lock().ids(Some("invented.writer")), [item("newer"), item("a")]);
         let history = Arc::clone(&history);
         std::thread::spawn(move || history.forget())
@@ -51,7 +51,7 @@ fn stalled_storage_does_not_hold_enter_and_forget_wins_after_restart() -> Result
     }
     let cleared_while_stalled = delivered.is_ok() && !history.lock().has_history();
     if delivered.is_ok() {
-        history.record(&epoch, Some("invented.writer"), None, &[item("delayed")]);
+        history.record(&epoch, Some("invented.writer"), None, &[item("delayed")], None);
     }
     // Always release the worker, including on the old blocking implementation.
     release.send(())?;
@@ -103,17 +103,19 @@ fn app_isolation_after_restart() {
         Some("invented.writer"),
         Some(&document),
         &[item("a"), item("b")],
+        None,
     );
     history.flush().unwrap_or_else(|error| panic!("{error}"));
-    history.record(&epoch, Some("invented.editor"), None, &[item("b")]);
+    history.record(&epoch, Some("invented.editor"), None, &[item("b")], None);
     history.flush().unwrap_or_else(|error| panic!("{error}"));
-    history.record(&epoch, None, None, &[item("unknown")]);
+    history.record(&epoch, None, None, &[item("unknown")], None);
     history.flush().unwrap_or_else(|error| panic!("{error}"));
     history.record(
         &epoch,
         Some("invented.writer"),
         Some(&document),
         &[item("b"), item("b")],
+        None,
     );
     history.flush().unwrap_or_else(|error| panic!("{error}"));
     let reopened = List::open(saved(&history), true);
@@ -127,24 +129,24 @@ fn app_isolation_after_restart() {
 fn forget_and_disable_retire_delayed_writes_without_replaying_on_enable() {
     let (_dir, history) = history();
     let old = history.lock().epoch();
-    history.record(&old, Some("invented.writer"), None, &[item("a")]);
+    history.record(&old, Some("invented.writer"), None, &[item("a")], None);
     history.flush().unwrap_or_else(|error| panic!("{error}"));
     history.forget().unwrap_or_else(|error| panic!("{error}"));
-    history.record(&old, Some("invented.writer"), None, &[item("delayed")]);
+    history.record(&old, Some("invented.writer"), None, &[item("delayed")], None);
     history.flush().unwrap_or_else(|error| panic!("{error}"));
     assert!(!history.lock().has_history());
     let old = history.lock().epoch();
     history.set_enabled(false).unwrap_or_else(|error| panic!("{error}"));
     let current = history.lock().epoch();
-    history.record(&current, Some("invented.writer"), None, &[item("while-off")]);
+    history.record(&current, Some("invented.writer"), None, &[item("while-off")], None);
     history.flush().unwrap_or_else(|error| panic!("{error}"));
     assert!(!history.lock().has_history());
     history.set_enabled(true).unwrap_or_else(|error| panic!("{error}"));
-    history.record(&old, Some("invented.writer"), None, &[item("delayed")]);
+    history.record(&old, Some("invented.writer"), None, &[item("delayed")], None);
     history.flush().unwrap_or_else(|error| panic!("{error}"));
     assert!(!history.lock().has_history());
     let current = history.lock().epoch();
-    history.record(&current, Some("invented.writer"), None, &[item("fresh")]);
+    history.record(&current, Some("invented.writer"), None, &[item("fresh")], None);
     history.flush().unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(history.lock().ids(Some("invented.writer")), [item("fresh")]);
     history.set_enabled(false).unwrap_or_else(|e| panic!("{e:?}"));
@@ -208,14 +210,14 @@ fn two_engines_keep_each_others_history() -> Result<(), Box<dyn std::error::Erro
     let second = SessionReferences::default();
     *second.lock() = List::open(dir.path().join("recents.json"), true);
     let (one, two) = (first.lock().epoch(), second.lock().epoch());
-    first.record(&one, Some("invented.writer"), None, &[item("a")]);
+    first.record(&one, Some("invented.writer"), None, &[item("a")], None);
     first.flush()?;
     // The second engine read the file before the first wrote to it.
-    second.record(&two, Some("invented.editor"), None, &[item("b")]);
+    second.record(&two, Some("invented.editor"), None, &[item("b")], None);
     second.flush()?;
-    second.record(&two, Some("invented.writer"), None, &[item("d")]);
+    second.record(&two, Some("invented.writer"), None, &[item("d")], None);
     second.flush()?;
-    first.record(&one, Some("invented.writer"), None, &[item("c")]);
+    first.record(&one, Some("invented.writer"), None, &[item("c")], None);
     first.flush()?;
     let reopened = List::open(dir.path().join("recents.json"), true);
     assert_eq!(reopened.ids(Some("invented.writer")), [item("c"), item("d"), item("a")]);

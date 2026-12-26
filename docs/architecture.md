@@ -583,7 +583,9 @@ writer as the CLI. The window’s check can collect links and citation keys
 in one scan. Online checks use the existing policy and client for web
 links and Crossref. Cited projects the acknowledged delivery history with
 the open library’s records. When macOS can identify a local document for a
-delivery, history holds its file name and a digest of its path. The
+delivery, history holds its file name and a digest of its path, and the
+last five citations made in it with their pages, for the picker to offer
+again. It holds works and pages, never the written citation. The
 `recent_citations` setting gates the history and the saved picker draft.
 
 ### AI additions

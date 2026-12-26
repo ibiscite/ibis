@@ -1025,6 +1025,36 @@ picker-results = Resultados
 picker-native-read-date = leído el { $date }
 picker-add-named = Añadir { $name } a la cita
 picker-remove-named = Eliminar { $name } de la cita
+picker-cited-heading =
+    { $place ->
+        [document] Citado en este documento
+       *[app] Citado en esta app
+    }
+picker-cited-now = ahora mismo
+picker-cited-works =
+    { $count ->
+        [one] { $title } y 1 más
+        [many] { $title } y { $count } más
+       *[other] { $title } y { $count } más
+    }
+picker-cited-minutes =
+    { $count ->
+        [one] hace 1 minuto
+        [many] hace { $count } minutos
+       *[other] hace { $count } minutos
+    }
+picker-cited-hours =
+    { $count ->
+        [one] hace 1 hora
+        [many] hace { $count } horas
+       *[other] hace { $count } horas
+    }
+picker-cited-days =
+    { $count ->
+        [one] hace 1 día
+        [many] hace { $count } días
+       *[other] hace { $count } días
+    }
 picker-best-matches = Mejores coincidencias
 picker-pasted-list = lista pegada
 # The delivery bar's one action: what Enter does, naming where the citation goes and never its format.
@@ -2170,7 +2200,7 @@ settings-custom-style-load = Cargar estilo…
 settings-custom-style-folder = Archivos de estilo instalados
 settings-open-folder = Abrir carpeta
 settings-recent-citations = Historial de citas
-settings-recent-citations-line = Guarda un historial de las referencias citadas recientemente en este equipo.
+settings-recent-citations-line = Recuerda en este equipo lo que citaste hace poco, con sus páginas.
 settings-clear-history = Borrar historial de citas
 settings-clear-history-line = Elimina las referencias recientes que Ibis ha guardado.
 settings-learn-search = Aprender de mis citas

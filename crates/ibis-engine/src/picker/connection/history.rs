@@ -180,6 +180,20 @@ impl History {
         }
     }
 
+    /// The citations made before in this document, or in this app where the document isn't known.
+    pub(super) fn cited(
+        &self,
+        path: &Path,
+        app: Option<&AppId>,
+        document: Option<&PickerHistoryDocument>,
+    ) -> Vec<Cited> {
+        if !self.enabled(path) {
+            return Vec::new();
+        }
+        let app = app.map(AppId::normalized);
+        self.refs.lock().cited(app.as_deref(), document)
+    }
+
     /// Saved before the delivery turn ends, so an engine that exits next,
     /// drained or closed, keeps what was copied.
     pub(super) fn record(
@@ -199,8 +213,22 @@ impl History {
             list.record(&epoch, &draft.items);
         }
         let epoch = self.refs.lock().epoch();
+        let cited = citation.as_ref().map(|(draft, ..)| Cited {
+            // The person saw each page as they cited it, so none is a proposal any more.
+            items: draft
+                .items
+                .iter()
+                .cloned()
+                .map(|kept| KeptItem {
+                    page_proposed: false,
+                    ..kept
+                })
+                .collect(),
+            keep_order: draft.keep_order && draft.items.len() > 1,
+            at_ms: crate::service::now_ms(),
+        });
         self.refs
-            .record(&epoch, app.map(AppId::normalized).as_deref(), document, items);
+            .record(&epoch, app.map(AppId::normalized).as_deref(), document, items, cited);
         let _ = self.refs.flush();
         if let Some((draft, mut citation, mut bibliography)) = citation
             && !draft.is_empty()

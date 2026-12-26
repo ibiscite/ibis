@@ -24,7 +24,7 @@ impl super::PickerSession {
     /// Commands has its own highlight. Peek and Reference Actions keep following
     /// the underlying result, or the chosen work on the shelf after Add.
     pub(super) fn reference_target(&self) -> Option<&PickerRow> {
-        if self.practice || !self.opening.ready() || self.marks_command() {
+        if self.practice || !self.opening.ready() || self.marks_command() || self.marked_again().is_some() {
             return None;
         }
         if let Some(item) = &self.highlight {

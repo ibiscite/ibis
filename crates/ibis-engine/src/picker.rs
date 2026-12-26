@@ -298,6 +298,7 @@ fn open_result(
             target_app: app.cloned(),
             reference_list: None,
             history_document: None,
+            cited: Vec::new(),
             paste_refusal: None,
             writer_ready: false,
             corrects: false,
@@ -434,6 +435,8 @@ pub struct PickerOpening {
     pub target_app: Option<AppId>,
     pub(crate) reference_list: Option<reference_list::AppReferenceList>,
     pub(crate) history_document: Option<PickerHistoryDocument>,
+    /// What was cited before in that document, or in the app without one, the newest first.
+    pub(crate) cited: Vec<crate::recents::Cited>,
     pub(crate) paste_refusal: Option<CopyReason>,
     /// Writer is in front and its Ibis add-on can insert without a paste.
     pub(crate) writer_ready: bool,
@@ -819,6 +822,7 @@ pub(crate) fn row(item: &SnapshotObject, language: Language, details: RowDetails
         title,
         first_author: summary.authors.first().map(|author| author.short.clone()),
         author_count: summary.authors.len(),
+        citation: None,
         authors: summary.authors.into_iter().map(|author| author.name).collect(),
         year: summary.year,
         date_text,

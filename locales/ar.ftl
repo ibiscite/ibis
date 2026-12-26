@@ -243,6 +243,48 @@ picker-bar-paste = الصق في { $app }
 picker-copied = نُسخ
 picker-clear-search = امسح البحث
 picker-commands = الأوامر
+picker-cited-heading =
+    { $place ->
+        [document] الاستشهادات في هذا المستند
+       *[app] الاستشهادات في هذا التطبيق
+    }
+picker-cited-now = الآن
+picker-cited-works =
+    { $count ->
+        [zero] { $title }
+        [one] { $title }، ومرجع آخر
+        [two] { $title }، ومرجعان آخران
+        [few] { $title }، و{ $count } مراجع أخرى
+        [many] { $title }، و{ $count } مرجعًا آخر
+       *[other] { $title }، و{ $count } مرجعًا آخر
+    }
+picker-cited-minutes =
+    { $count ->
+        [zero] الآن
+        [one] قبل دقيقة
+        [two] قبل دقيقتين
+        [few] قبل { $count } دقائق
+        [many] قبل { $count } دقيقة
+       *[other] قبل { $count } دقيقة
+    }
+picker-cited-hours =
+    { $count ->
+        [zero] قبل أقل من ساعة
+        [one] قبل ساعة
+        [two] قبل ساعتين
+        [few] قبل { $count } ساعات
+        [many] قبل { $count } ساعة
+       *[other] قبل { $count } ساعة
+    }
+picker-cited-days =
+    { $count ->
+        [zero] اليوم
+        [one] قبل يوم
+        [two] قبل يومين
+        [few] قبل { $count } أيام
+        [many] قبل { $count } يومًا
+       *[other] قبل { $count } يومًا
+    }
 picker-best-matches = أفضل التطابقات
 picker-closest-matches = أقرب التطابقات
 picker-references = المراجع
@@ -1349,7 +1391,7 @@ settings-custom-style-load = حمّل نمطًا…
 settings-custom-style-folder = ملفات الأنماط المثبّتة
 settings-open-folder = افتح المجلد
 settings-recent-citations = سجل الاستشهادات
-settings-recent-citations-line = تذكّر المراجع المستشهد بها مؤخرًا على هذا الحاسوب.
+settings-recent-citations-line = تذكّر ما استشهدت به مؤخرًا، مع أرقام صفحاته، على هذا الحاسوب.
 settings-clear-history = امسح سجل الاستشهادات
 settings-clear-history-line = أزل المراجع الأخيرة التي حفظها Ibis.
 settings-learn-search = تعلّم مما أستشهد به

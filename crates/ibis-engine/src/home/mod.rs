@@ -514,7 +514,7 @@ impl Session {
                 }))
                 .unwrap_or_else(|_| Err(words.error(ErrorCode::Internal.into())));
                 if let (Ok(HomeResult::Copied { .. }), Some((cited, epoch, app, items))) = (&result, copied) {
-                    cited.record(&epoch, Some(&app), None, &items);
+                    cited.record(&epoch, Some(&app), None, &items, None);
                     let _ = cited.flush();
                 }
                 progress.finish(result, |result, memory| {

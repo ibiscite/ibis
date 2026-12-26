@@ -17,6 +17,7 @@ use super::actions::ScreenInput;
 use super::draft::Missing;
 use super::{Bibliography, PickerChoices, PickerOpening, RenderedPreview};
 
+mod again;
 mod drag;
 mod enter;
 mod notice;
@@ -112,6 +113,9 @@ pub struct PickerSession {
     presentation: PickerPresentation,
     prepared_reference_list: Option<std::sync::Arc<()>>,
     recent: Vec<ItemRef>,
+    /// The citations of this document that the list offers to make again, and their format.
+    again: Vec<again::Again>,
+    again_format: Option<String>,
     pub(super) has_last_citation: bool,
     scope: Option<PickerFormatScope>,
     held: Option<String>,
@@ -322,6 +326,8 @@ impl PickerSession {
             presentation: std::mem::take(&mut opening.presentation),
             opening,
             recent,
+            again: Vec::new(),
+            again_format: None,
             has_last_citation: self.has_last_citation,
             scope: Some(scope),
             not_taken: resume.not_taken.take(),
@@ -761,7 +767,7 @@ impl PickerSession {
                     super::draft::KeptItem::new(&entry.row, &entry.details, self.proposed_in(&entry).is_some())
                 })
                 .collect(),
-            keep_order: self.keep_order,
+            keep_order: self.pending_order(),
             held: self.format(),
             waiting: None,
         }
@@ -1698,6 +1704,7 @@ impl PickerSession {
         self.searched = Some(found.words.clone());
         self.early = early;
         self.found = Some(found);
+        self.list_cited(engine);
         self.move_hidden_highlight_to_shelf();
         let shelf_selected = self.highlight.is_none()
             && self.query.trim().is_empty()
@@ -1854,10 +1861,11 @@ impl PickerSession {
             .flat_map(|found| &found.sections)
             .flat_map(|section| &section.rows)
             .filter(|row| self.visible_result(&row.id))
+            .chain(self.cited_rows())
     }
 
     fn visible_result(&self, item: &ItemRef) -> bool {
-        !self.reference_query().trim().is_empty() || self.added_index(item, None).is_none()
+        !self.offers_cited() && (!self.reference_query().trim().is_empty() || self.added_index(item, None).is_none())
     }
 
     fn move_hidden_highlight_to_shelf(&mut self) {
@@ -1925,6 +1933,7 @@ impl PickerSession {
             return Ok(());
         }
         let filled = self.typed_for_added();
+        let keep_order = self.pending_order();
         let (added, pending): (Vec<_>, Vec<_>) = self.pending().into_iter().partition(|entry| entry.added);
         let pending: Vec<_> = pending.into_iter().map(|entry| (entry.row, entry.details)).collect();
         if pending.iter().any(|(row, _)| self.lookup_item(&row.id)) {
@@ -1950,6 +1959,7 @@ impl PickerSession {
         }
         if !pending.is_empty() || !filled.is_empty() {
             self.save_undo();
+            self.keep_order = keep_order;
         }
         for (entry, shown) in self.added.iter_mut().zip(added) {
             entry.details = shown.details;
@@ -2208,7 +2218,12 @@ impl PickerSession {
             .is_some_and(|segment| !segment.complete && segment.list.is_none());
         let mut decided = true;
         let chose_from_empty_search = self.reference_query().trim().is_empty() && self.chosen == self.highlight;
-        if !self.blocked()
+        if let Some(again) = self.marked_again().filter(|_| !self.blocked() && !self.marks_command()) {
+            decided = chose_from_empty_search && !self.highlight.as_ref().is_some_and(|id| self.unconfirmed(id));
+            for (row, details) in &again.entries {
+                entries.push(proposed(entries.len(), row, details.clone()));
+            }
+        } else if !self.blocked()
             && !self.marks_command()
             && (typing || entries.is_empty() || chose_from_empty_search)
             && let Some(row) = self
@@ -2452,7 +2467,7 @@ impl PickerSession {
             let mut draft = super::citation_draft(
                 entries.iter().map(|entry| (&entry.row, &entry.details)),
                 &id,
-                self.keep_order && entries.len() > 1,
+                self.pending_order() && entries.len() > 1,
             );
             draft.output_locale.clone_from(&self.choices.citation_locale);
             for item in &mut draft.items {
@@ -2468,13 +2483,14 @@ impl PickerSession {
                 .map(crate::PreparedCitation::into_result)
                 .filter(|result| result.copy_content(entries.len()).is_some())
                 .map(|result| show(result.text, result.display));
+            let keep_order = self.pending_order();
             let entry = citation.as_ref().and_then(|citation| {
                 super::bibliography(
                     engine,
                     &mut self.entries,
                     entries.iter().map(|entry| &entry.row),
                     &id,
-                    self.keep_order,
+                    keep_order,
                     self.choices.citation_locale.as_deref(),
                     self.language,
                     self.online.lookup(),
@@ -2523,6 +2539,7 @@ impl PickerSession {
         self.revision += 1;
         self.format_previews.clear();
         self.peeks = peek::Peeks::default();
+        self.keep_cited(engine);
         let language = self.language;
         let (mut entries, citation_decided) = self.pending_decided();
         for entry in &mut entries {
@@ -2539,7 +2556,7 @@ impl PickerSession {
             .is_some_and(|output| matches!(output.output, OutputSpec::Key { .. }) && !output.exports_records)
             && entries.iter().any(|entry| self.online.gets_key(&entry.row.id));
         let format = if gets_key { raw_format.clone() } else { self.format() };
-        let keep_order = self.keep_order && entries.len() > 1;
+        let keep_order = self.pending_order() && entries.len() > 1;
         let defer = std::mem::take(&mut self.defer_preview) && !self.practice;
         let mut pending = false;
         let (mut preview, render_problem) = match &format {

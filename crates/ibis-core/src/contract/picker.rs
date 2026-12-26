@@ -494,6 +494,10 @@ pub struct PickerRow {
     pub cite: Fingerprint,
     /// The record's title, else its citation key, else the word for untitled.
     pub title: String,
+    /// The row is a whole citation made here before, written out in `title`; pressing
+    /// it cites that again. This is the same text with its italics.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub citation: Option<DisplayTree>,
     pub authors: Vec<String>,
     pub first_author: Option<String>,
     pub author_count: usize,

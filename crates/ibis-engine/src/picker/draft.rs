@@ -14,7 +14,7 @@ use crate::service::verification::ConfirmedWork;
 use crate::settings::{LibrarySetting, writer_lock};
 use crate::{Engine, request};
 use ibis_core::contract::picker::{PickerDetails, PickerRow};
-use ibis_core::contract::{Fingerprint, ItemRef, PICKER_DRAFT_RETENTION_SECONDS, Snapshot};
+use ibis_core::contract::{Fingerprint, ItemRef, Language, PICKER_DRAFT_RETENTION_SECONDS, Snapshot};
 use ibis_os::atomic_file::AtomicFile;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -53,6 +53,16 @@ impl KeptItem {
     pub(crate) fn located(&self, snapshot: &Snapshot) -> Option<ItemRef> {
         let record = snapshot.get(&self.item)?.object.as_record()?;
         self.work.still(record).then(|| record.id.clone())
+    }
+
+    /// This work as the open library shows it today.
+    pub(super) fn row(&self, engine: &Engine, language: Language, details: super::RowDetails) -> Option<PickerRow> {
+        let snapshot = engine.snapshot().ok()?;
+        let item = request::ItemSelector::Id(self.located(&snapshot)?);
+        let found = engine.show(&request::ShowRequest { item }).ok()?;
+        // The library can have been read again since the snapshot.
+        found.object.as_record().filter(|record| self.work.still(record))?;
+        super::row(&found, language, details)
     }
 }
 
@@ -273,21 +283,8 @@ impl PickerSession {
     /// have, or has another work for, stays in the draft, and the picker says so.
     pub(super) fn restore_citation(&mut self, engine: &Engine, draft: PickerDraft) {
         let (mut found, mut missing) = (Vec::<(ItemRef, PickerRow, PickerDetails, bool)>::new(), Vec::new());
-        let snapshot = engine.snapshot().ok();
         for (place, kept) in draft.items.into_iter().enumerate() {
-            let row = snapshot
-                .as_ref()
-                .and_then(|snapshot| kept.located(snapshot))
-                .and_then(|item| {
-                    let item = request::ItemSelector::Id(item);
-                    engine.show(&request::ShowRequest { item }).ok()
-                })
-                // The library can have been read again since the snapshot.
-                .filter(|found| {
-                    let record = found.object.as_record();
-                    record.is_some_and(|record| kept.work.still(record))
-                })
-                .and_then(|item| super::row(&item, self.language(), self.choices().details));
+            let row = kept.row(engine, self.language(), self.choices().details);
             let KeptItem { item, details, .. } = &kept;
             match row {
                 // Two that became one are cited once. One repeated on purpose stays.

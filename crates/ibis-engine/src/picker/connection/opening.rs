@@ -81,6 +81,7 @@ impl<'a> Connection<'a> {
         history.picked.library(source);
         self.session.shown_works = history.picked.clone();
         let recent = history.recent(&self.settings, self.target.as_ref());
+        let cited = history.cited(&self.settings, self.target.as_ref(), self.history_document.as_ref());
         self.session.has_last_citation = history.last(&self.settings).is_some();
         let editor = self.editor.clone();
         let reference_list = opening
@@ -133,6 +134,7 @@ impl<'a> Connection<'a> {
                 pending.writer_ready = writer_ready;
                 pending.corrects = corrects;
                 pending.history_document = history_document;
+                pending.cited = cited;
                 pending.presentation = presentation;
                 if let Some(failure) = degraded {
                     pending.problem = Some(crate::picker::refresh_failed(language, failure.reason));

@@ -215,6 +215,28 @@ picker-bar-paste = 粘贴到 { $app }
 picker-copied = 已拷贝
 picker-clear-search = 清除搜索
 picker-commands = 命令
+picker-cited-heading =
+    { $place ->
+        [document] 本文档中的引文
+       *[app] 此应用中的引文
+    }
+picker-cited-now = 刚刚
+picker-cited-works =
+    { $count ->
+       *[other] { $title }，以及另外 { $count } 篇
+    }
+picker-cited-minutes =
+    { $count ->
+       *[other] { $count } 分钟前
+    }
+picker-cited-hours =
+    { $count ->
+       *[other] { $count } 小时前
+    }
+picker-cited-days =
+    { $count ->
+       *[other] { $count } 天前
+    }
 picker-best-matches = 最佳匹配
 picker-closest-matches = 最接近的匹配
 picker-references = 参考文献
@@ -1248,7 +1270,7 @@ settings-custom-style-load = 载入样式…
 settings-custom-style-folder = 已安装的样式文件
 settings-open-folder = 打开文件夹
 settings-recent-citations = 引用历史
-settings-recent-citations-line = 在这台电脑上记住最近引用的参考文献。
+settings-recent-citations-line = 在这台电脑上记住最近的引文及其页码。
 settings-clear-history = 清除引用历史
 settings-clear-history-line = 移除 Ibis 保存的最近参考文献。
 settings-learn-search = 从我的引用中学习

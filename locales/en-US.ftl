@@ -1420,6 +1420,32 @@ picker-results = Results
 picker-native-read-date = read { $date }
 picker-add-named = Add { $name } to citation
 picker-remove-named = Remove { $name } from citation
+picker-cited-heading =
+    { $place ->
+        [document] Cited in this document
+       *[app] Cited in this app
+    }
+picker-cited-now = just now
+picker-cited-works =
+    { $count ->
+        [one] { $title }, and 1 more
+       *[other] { $title }, and { $count } more
+    }
+picker-cited-minutes =
+    { $count ->
+        [one] 1 minute ago
+       *[other] { $count } minutes ago
+    }
+picker-cited-hours =
+    { $count ->
+        [one] 1 hour ago
+       *[other] { $count } hours ago
+    }
+picker-cited-days =
+    { $count ->
+        [one] 1 day ago
+       *[other] { $count } days ago
+    }
 picker-best-matches = Best matches
 picker-pasted-list = Pasted list
 # The delivery bar's one action: what Enter does, naming where the citation goes and never its format.
@@ -3366,7 +3392,7 @@ settings-custom-style-load = Load Style…
 settings-custom-style-folder = Installed style files
 settings-open-folder = Open Folder
 settings-recent-citations = Citation history
-settings-recent-citations-line = Remember recently cited references on this computer.
+settings-recent-citations-line = Remember what you cited recently, with its pages, on this computer.
 settings-clear-history = Clear citation history
 settings-clear-history-line = Remove the recent references Ibis has saved.
 settings-learn-search = Learn from what I cite

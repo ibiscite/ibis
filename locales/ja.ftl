@@ -1014,6 +1014,28 @@ picker-results = 結果
 picker-native-read-date = 読み込み日時：{ $date }
 picker-add-named = { $name }を引用に追加
 picker-remove-named = { $name }を引用から削除
+picker-cited-heading =
+    { $place ->
+        [document] この文書での引用
+       *[app] このアプリでの引用
+    }
+picker-cited-now = たった今
+picker-cited-works =
+    { $count ->
+       *[other] { $title }、ほか { $count } 件
+    }
+picker-cited-minutes =
+    { $count ->
+       *[other] { $count } 分前
+    }
+picker-cited-hours =
+    { $count ->
+       *[other] { $count } 時間前
+    }
+picker-cited-days =
+    { $count ->
+       *[other] { $count } 日前
+    }
 picker-best-matches = 関連度の高い結果
 picker-pasted-list = ペーストしたリスト
 # The delivery bar's one action: what Enter does, naming where the citation goes and never its format.
@@ -2115,7 +2137,7 @@ settings-custom-style-load = スタイルを読み込む…
 settings-custom-style-folder = インストール済みのスタイルファイル
 settings-open-folder = フォルダを開く
 settings-recent-citations = 引用履歴
-settings-recent-citations-line = このコンピュータで最近引用した参考文献を記録します。
+settings-recent-citations-line = 最近の引用をページ番号とともにこのコンピュータに記録します。
 settings-clear-history = 引用履歴を消去
 settings-clear-history-line = Ibisが記録した最近の引用履歴を消去します。
 settings-learn-search = 引用履歴を検索に反映

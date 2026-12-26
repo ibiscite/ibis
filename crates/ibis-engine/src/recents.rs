@@ -1,4 +1,5 @@
 //! Bounded recent identities on disk.
+use crate::picker::KeptItem;
 use ibis_core::contract::picker::PickerHistoryDocument;
 use ibis_core::contract::{ItemRef, LibraryObject, Snapshot, SnapshotObject};
 use ibis_os::sync::MutexExt;
@@ -13,6 +14,7 @@ pub(crate) mod learning;
 
 const MAX_GROUPS: usize = 20;
 const MAX_RECENT: usize = 30;
+const MAX_CITED: usize = 5;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -20,6 +22,24 @@ pub(crate) struct RecentGroup {
     pub app: String,
     pub document: Option<PickerHistoryDocument>,
     pub items: Vec<ItemRef>,
+    /// The last citations made there, the newest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cited: Vec<Cited>,
+}
+
+/// A citation with its pages, to offer again where it was made.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Cited {
+    pub items: Vec<KeptItem>,
+    pub keep_order: bool,
+    pub at_ms: u64,
+}
+
+impl Cited {
+    fn valid(&self) -> bool {
+        !self.items.is_empty() && self.items.len() <= MAX_RECENT && self.items.iter().all(|kept| valid(&kept.item.key))
+    }
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -53,6 +73,8 @@ impl SavedHistory {
                     .iter()
                     .enumerate()
                     .all(|(i, item)| valid(&item.key) && !group.items[..i].contains(item))
+                && group.cited.len() <= MAX_CITED
+                && group.cited.iter().all(Cited::valid)
         });
         (valid_groups && saved.search.iter().all(learning::Citation::valid)).then_some(saved)
     }
@@ -60,7 +82,10 @@ impl SavedHistory {
     fn save(&mut self, path: &Path) -> io::Result<()> {
         let mut text = serde_json::to_string(self)?;
         while text.len() > MAX_BYTES {
-            if self.search.pop().is_none() {
+            let cited = self.groups.iter_mut().rev().find(|group| !group.cited.is_empty());
+            if let Some(group) = cited {
+                group.cited.pop();
+            } else if self.search.pop().is_none() {
                 self.groups.pop();
             }
             text = serde_json::to_string(self)?;
@@ -80,12 +105,19 @@ impl RecentGroup {
 
 fn merge_group(groups: &mut Vec<RecentGroup>, mut update: RecentGroup) {
     if let Some(at) = groups.iter().position(|group| group.scope() == update.scope()) {
-        for item in groups.remove(at).items {
+        let before = groups.remove(at);
+        for item in before.items {
             if update.items.len() == MAX_RECENT {
                 break;
             }
             if !update.items.contains(&item) {
                 update.items.push(item);
+            }
+        }
+        for cited in before.cited {
+            let again = |kept: &Cited| (&kept.items, kept.keep_order) == (&cited.items, cited.keep_order);
+            if update.cited.len() < MAX_CITED && !update.cited.iter().any(again) {
+                update.cited.push(cited);
             }
         }
     }
@@ -159,6 +191,13 @@ impl List {
         &self.entries
     }
 
+    /// What was cited in `document` of `app` before, or in the app where the document isn't known.
+    pub(crate) fn cited(&self, app: Option<&str>, document: Option<&PickerHistoryDocument>) -> Vec<Cited> {
+        let scope = app.map(|app| (app, document.map(|document| document.identity.as_str())));
+        let group = self.entries.iter().find(|group| Some(group.scope()) == scope);
+        group.map(|group| group.cited.clone()).unwrap_or_default()
+    }
+
     pub(crate) fn opening_groups(&self) -> Vec<RecentGroup> {
         self.opening.clone()
     }
@@ -180,6 +219,7 @@ impl List {
         app: Option<&str>,
         document: Option<&PickerHistoryDocument>,
         items: &[ItemRef],
+        cited: Option<Cited>,
     ) {
         let Some(app) = app.filter(|app| valid(app) && self.enabled && Arc::ptr_eq(epoch, &self.epoch)) else {
             return;
@@ -199,6 +239,7 @@ impl List {
         let update = RecentGroup {
             app: app.into(),
             document: document.filter(|document| valid_document(document)).cloned(),
+            cited: cited.filter(Cited::valid).into_iter().collect(),
             items: recent,
         };
         merge_group(Arc::make_mut(&mut self.entries), update.clone());
@@ -247,14 +288,15 @@ impl SessionReferences {
     pub fn lock(&self) -> std::sync::MutexGuard<'_, List> {
         self.list.recover_lock()
     }
-    pub fn record(
+    pub(crate) fn record(
         &self,
         epoch: &Arc<()>,
         app: Option<&str>,
         document: Option<&PickerHistoryDocument>,
         items: &[ItemRef],
+        cited: Option<Cited>,
     ) {
-        self.lock().record(epoch, app, document, items);
+        self.lock().record(epoch, app, document, items, cited);
         let _ = self.writer.try_send(None);
     }
     /// Wait for the serialized writer without holding the memory/clipboard lock.

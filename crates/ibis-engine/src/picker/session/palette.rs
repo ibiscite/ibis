@@ -156,6 +156,9 @@ impl PickerSession {
             section.rows.retain(|row| self.visible_result(&row.id));
         }
         sections.retain(|section| !section.rows.is_empty());
+        if self.offers_cited() {
+            return vec![self.cited_section()];
+        }
         // A lone list of matches needs no heading; any other list has one.
         let several = sections.len() > 1;
         for section in &mut sections {
@@ -459,6 +462,7 @@ pub(super) fn row(action: &PickerAction) -> PickerRow {
         id: command_id(action.id),
         cite: Fingerprint::of_bytes(b"picker actions"),
         title: action.label.clone(),
+        citation: None,
         authors: Vec::new(),
         first_author: None,
         author_count: 0,
