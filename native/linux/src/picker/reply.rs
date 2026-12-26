@@ -129,6 +129,7 @@ impl Picker {
         for filter in filters {
             let name = gtk::Label::new(Some(&filter.label));
             name.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            name.set_max_width_chars(32);
             let content = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_TIGHT);
             content.append(&name);
             content.append(&gtk::Image::from_icon_name("window-close-symbolic"));

@@ -91,8 +91,11 @@ impl Picker {
             .build();
         let scopes = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_TIGHT);
         scopes.set_visible(false);
-        let filters = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_TIGHT);
-        filters.set_visible(false);
+        let filters = adw::WrapBox::builder()
+            .child_spacing(design::GAP_TIGHT)
+            .line_spacing(design::GAP_TIGHT)
+            .visible(false)
+            .build();
         filters.set_margin_top(design::GAP_RELATED);
         filters.set_margin_bottom(design::GAP_RELATED);
         let hint = gtk::Label::builder().wrap(true).xalign(0.0).visible(false).build();
@@ -1137,6 +1140,9 @@ impl Picker {
                 if picker.adds(key, modifiers) {
                     picker.held_key.set(Some(code));
                     picker.add_found();
+                    return glib::Propagation::Stop;
+                }
+                if modifiers.is_empty() && key == gdk::Key::Tab && picker.focus_bars(gtk::DirectionType::TabForward) {
                     return glib::Propagation::Stop;
                 }
                 if modifiers.is_empty()
