@@ -1465,19 +1465,20 @@ fn open_libraries_using(
         !files.is_empty() || !named_groups.is_empty() || named_personal || !sources.is_empty() || !web.is_empty();
     let mut allow_partial = false;
     let mut unread_bibliography = Vec::new();
-    // A manuscript checked with no library named is checked against the .bib
-    // it names itself, as LaTeX, Pandoc or Typst would build it.
+    // A manuscript checked or packed with no library named goes by the .bib
+    // it names itself, as LaTeX, Pandoc or Typst would build it. A check can do
+    // with part of it; a pack can't, or it would leave papers out.
     if !named
         && !matches.get_flag("app-libraries")
-        && let Some(check) = matches.subcommand_matches("check")
+        && let Some((verb @ ("check" | "pack"), args)) = matches.subcommand()
         // Beside the real manuscript, wherever the person's link to it is.
-        && let Some(document) = commands::chosen(check, "document")?
+        && let Some(document) = commands::chosen(args, "document")?
     {
         let declared = ibis_engine::own_bibliography(&document);
-        allow_partial = declared.len() > 1;
+        allow_partial = verb == "check" && declared.len() > 1;
         (files, unread_bibliography) = declared.into_iter().partition(|file| file.is_file());
         if let Some(missing) = unread_bibliography.first()
-            && files.is_empty()
+            && !(allow_partial && !files.is_empty())
         {
             let shown = |path: &Path| human::field(&path.display().to_string());
             return Err(Failure::new(

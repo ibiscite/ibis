@@ -121,11 +121,7 @@ impl Work {
                 return Err(changed());
             }
             cited.clone_from(&doc.items);
-            own = self
-                .engine
-                .own_bibliography_engine(Path::new(&doc.path), &self.cancel)
-                .map_err(|e| self.words.error(e))?
-                .engine;
+            own = self.named_bibliography(Path::new(&doc.path))?;
         }
         let engine = own.as_ref().unwrap_or(&self.engine);
         let snapshot = engine.snapshot().map_err(|e| self.words.error(e))?;

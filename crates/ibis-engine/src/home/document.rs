@@ -57,6 +57,13 @@ pub(super) fn exports(words: Words, document: Option<&Path>) -> Vec<HomeExport> 
     .collect()
 }
 
+/// The names of `files`, as seen from the folder of `document`.
+fn beside(document: &Path, files: &[PathBuf]) -> String {
+    let folder = document.parent().unwrap_or(document);
+    let name = |file: &PathBuf| file.strip_prefix(folder).unwrap_or(file).display().to_string();
+    files.iter().map(name).collect::<Vec<_>>().join(", ")
+}
+
 impl Work {
     /// The document the person chose, resolved here once for the whole job.
     pub(super) fn document(&self, path: String) -> Result<HomeDocument, String> {
@@ -262,7 +269,7 @@ impl Work {
                 self.words
                     .with("home-check-bibliography", &[("files", &read.bibliography.join(", "))]),
             );
-        } else {
+        } else if read.unread_bibliography.is_empty() {
             notes.push(self.words.get("home-check-open-library"));
         }
         if !read.unread_files.is_empty() {
@@ -333,7 +340,7 @@ impl Work {
         let HomeResult::Report { mut report } = report(summary, findings, None) else {
             unreachable!()
         };
-        if read.complete && !read.cites_everything && read.citations > 0 {
+        if read.complete && !read.cites_everything && read.citations > 0 && read.unread_bibliography.is_empty() {
             use ibis_core::contract::diagnostics::ZoteroRead;
             let libraries = self.engine.libraries().map_err(|error| self.words.error(error))?;
             for info in libraries.libraries {
@@ -455,6 +462,20 @@ impl Work {
             .unwrap_or_else(|message| report(message, Vec::new(), None)))
     }
 
+    /// The references of the `.bib` files the document names, or `None` where it names none.
+    /// Without one of them, another paper with the same key could go out in its place.
+    pub(super) fn named_bibliography(&self, document: &Path) -> Result<Option<crate::Engine>, String> {
+        let own = self
+            .engine
+            .own_bibliography_engine(document, &self.cancel)
+            .map_err(|error| self.words.error(error))?;
+        if own.failed.is_empty() {
+            return Ok(own.engine);
+        }
+        let files = beside(document, &own.failed);
+        Err(self.words.with("home-bib-unopened", &[("files", &files)]))
+    }
+
     pub(super) fn export_document(
         &self,
         path: String,
@@ -467,11 +488,8 @@ impl Work {
         self.phase("home-exporting")?;
         let output = export_output(format, selected, saved);
         let list = matches!(output, OutputSpec::Csl { .. });
-        let own = self
-            .engine
-            .own_bibliography_engine(Path::new(&document.path), &self.cancel)
-            .map_err(|error| self.words.error(error))?;
-        let engine = own.engine.as_ref().unwrap_or(&self.engine);
+        let own = self.named_bibliography(Path::new(&document.path))?;
+        let engine = own.as_ref().unwrap_or(&self.engine);
         let result = engine
             .export_document(
                 &ExportRequest {

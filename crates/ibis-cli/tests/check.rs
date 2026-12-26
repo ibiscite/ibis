@@ -233,6 +233,29 @@ fn a_manuscript_with_no_library_named_is_checked_against_its_own_bib() {
 }
 
 #[test]
+fn a_pack_of_a_manuscript_goes_by_the_bib_it_names() {
+    let project = Project::new();
+    let pack = |to: &str| {
+        let output = project
+            .home
+            .command(env!("CARGO_BIN_EXE_ibis"))
+            .current_dir(project.home.path())
+            .args(["pack", "--document", "draft.tex", "--folder", "--to", to])
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        (output.status.code(), String::from_utf8(output.stderr).unwrap())
+    };
+    project.write("draft.tex", "See \\cite{atlas2026}.\n\\bibliography{refs,gone}\n");
+    let (status, said) = pack("one");
+    assert!(status != Some(0) && said.contains("gone.bib"), "{said}");
+    assert!(!project.home.path().join("one").exists());
+    project.write("draft.tex", "See \\cite{atlas2026}.\n\\bibliography{refs}\n");
+    let (_, said) = pack("two");
+    assert!(project.home.path().join("two").is_dir(), "{said}");
+}
+
+#[test]
 fn a_block_is_checked_against_the_cited_pdf() {
     let project = Project::new();
     project.write(
