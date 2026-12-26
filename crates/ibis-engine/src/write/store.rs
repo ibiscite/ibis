@@ -3,7 +3,7 @@
 //! and atomically with Unix mode 0600 in a folder with mode 0700. The oldest reviewed records are discarded when the journal fills. A file that cannot be read is left alone and listed as nothing.
 use super::{FORMAT, MAX_PENDING, MAX_PROPOSAL_BYTES, Proposal, Status, Target, WriteError, WriteProblem};
 use crate::service::now_ms;
-use ibis_core::contract::Fingerprint;
+use ibis_core::contract::{Fingerprint, Language};
 use ibis_os::atomic_file::{AtomicFile, lock_within, open_private};
 use std::fs;
 use std::io::Read;
@@ -13,6 +13,18 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// Reviewed or declined additions kept for history.
 const MAX_HISTORY: usize = 200;
 const ID_DIGITS: usize = 16;
+
+const RECOVERED: &str = "recovered-";
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(super) enum Recovered {
+    UndoDone,
+    UndoReady,
+    UndoChanged,
+    Rename,
+    Damaged,
+}
 
 /// The folder proposals are kept in.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -108,12 +120,57 @@ impl Proposals {
             .filter(|entry| {
                 entry.file_name().to_str().is_some_and(|name| {
                     name.strip_prefix(prefix)
-                        .and_then(|name| name.strip_suffix(".json"))
+                        .and_then(|name| name.strip_suffix(".json").or_else(|| name.strip_suffix(".waiting")))
                         .is_some_and(valid_id)
                 }) && entry.file_type().is_ok_and(|kind| kind.is_file())
             })
             .map(|entry| entry.path())
             .collect()
+    }
+
+    // A review or a new write may settle the change before a desktop listens.
+    pub(super) fn report(&self, what: Recovered, path: &Path) -> Result<(), WriteError> {
+        self.note(RECOVERED, &(what, path)).map(drop)
+    }
+
+    pub(super) fn read_note<T: serde::de::DeserializeOwned>(&self, path: &Path) -> Option<T> {
+        let bytes = fs::read(path).ok()?;
+        serde_json::from_slice(&bytes).ok().or_else(|| {
+            let damaged = path.with_extension("invalid");
+            self.report(Recovered::Damaged, &damaged).ok()?;
+            fs::rename(path, damaged).ok()?;
+            None
+        })
+    }
+
+    pub(crate) fn interrupted(&self, language: Language) -> Option<String> {
+        if !self.dir.is_dir() {
+            return None;
+        }
+        let _lock = self.lock().ok()?;
+        for mut proposal in self
+            .list()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(Proposal::undo_broke_off)
+        {
+            let _ = self.recover_undo(&mut proposal);
+        }
+        let mut messages = Vec::new();
+        for note in self.notes(super::files::UNFINISHED) {
+            messages.extend(super::files::settle(self, &note, Some(language)));
+        }
+        for note in self.notes(super::saved::ATTACHMENTS) {
+            messages.extend(super::saved::settle(self, &note, language));
+        }
+        for note in self.notes(RECOVERED) {
+            if let Some((what, path)) = self.read_note::<(Recovered, PathBuf)>(&note) {
+                let id = crate::catalogue::id("recovered", what);
+                messages.push(crate::catalogue::say(language, &id, &[("file", &super::place(&path))]));
+                let _ = fs::remove_file(note);
+            }
+        }
+        (!messages.is_empty()).then(|| messages.join("\n"))
     }
 
     /// Commit one library replacement and retain its newest backups together.
@@ -277,6 +334,15 @@ impl Proposals {
     fn folder(&self) -> Result<(), WriteError> {
         private_folder(&self.dir).map_err(|_| WriteProblem::NotSaved.into())
     }
+}
+
+/// Keep trying when the drive returns, without repeating the same warning.
+pub(super) fn first_warning(note: &Path) -> bool {
+    if note.extension().is_some_and(|ext| ext == "waiting") {
+        return false;
+    }
+    let _ = fs::rename(note, note.with_extension("waiting"));
+    true
 }
 
 fn text(proposal: &Proposal) -> Result<Vec<u8>, WriteError> {

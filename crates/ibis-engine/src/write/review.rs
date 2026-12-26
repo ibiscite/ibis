@@ -17,6 +17,36 @@ impl Proposals {
         self.decide(id, Status::Rejected)
     }
 
+    pub(super) fn recover_undo(&self, proposal: &mut Proposal) -> Result<(), WriteError> {
+        use super::store::Recovered;
+        let (Destination::Bibtex { file, .. }, Some(undo)) = (&proposal.target, &proposal.undoing) else {
+            return Ok(());
+        };
+        let Ok(text) = bib::read(&file.path) else { return Ok(()) };
+        let result = match undo.completed(file, &text) {
+            Ok(false) => Recovered::UndoReady,
+            Ok(true) => {
+                proposal.status = Status::Undone;
+                Recovered::UndoDone
+            }
+            Err(error) if error.kind() == WriteProblem::Changed => {
+                // Even an identical entry may have been pasted back since Undo.
+                let gone = proposal
+                    .receipt
+                    .as_ref()
+                    .and_then(Receipt::bibtex_key)
+                    .is_some_and(|key| BibFile::for_adding(&text).is_ok_and(|bib| !bib.key_taken(key)));
+                proposal.status = if gone { Status::Undone } else { Status::Kept };
+                proposal.receipt = None;
+                Recovered::UndoChanged
+            }
+            Err(_) => return Ok(()),
+        };
+        self.report(result, &file.resolved)?;
+        proposal.undoing = None;
+        self.save(proposal)
+    }
+
     /// A process may stop between publishing to the library and settling the
     /// journal. Resolve only entries in that interval, under the write lock.
     pub(super) fn recover(
@@ -32,16 +62,7 @@ impl Proposals {
                 continue;
             }
             if proposal.undo_broke_off() {
-                if let (Destination::Bibtex { file, .. }, Some(undo)) = (&proposal.target, &proposal.undoing)
-                    && let Ok(text) = bib::read(&file.path)
-                    && let Ok(done) = undo.completed(file, &text)
-                {
-                    if done {
-                        proposal.status = Status::Undone;
-                    }
-                    proposal.undoing = None;
-                    self.save(proposal)?;
-                }
+                self.recover_undo(proposal)?;
                 continue;
             }
             if proposal.status != Status::Writing && !proposal.broke_off() {
@@ -464,7 +485,7 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<Proposal, WriteError> {
         let mut proposal = store.get(id)?;
-        if !matches!(proposal.status, Status::Applied | Status::Kept) {
+        if !matches!(proposal.status, Status::Applied | Status::Kept) || proposal.receipt.is_none() {
             return Err(WriteProblem::Decided.into());
         }
         match (&proposal.target, proposal.receipt.as_ref()) {
