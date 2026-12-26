@@ -11,7 +11,7 @@ struct PickerResultsLayout {
     private let rows: [ItemRef: CGRect]
     private let first: ItemRef?
 
-    init(order: [ItemRef], rows: [ItemRef: CGRect], contentHeight: CGFloat, viewport: CGRect, offset: CGFloat) {
+    init(order: [ItemRef], commands: Set<ItemRef> = [], rows: [ItemRef: CGRect], contentHeight: CGFloat, viewport: CGRect, offset: CGFloat) {
         self.rows = rows
         first = order.first
         self.viewport = viewport
@@ -24,7 +24,7 @@ struct PickerResultsLayout {
             guard let row = rows[item] else { return false }
             return row.minY >= clipTop - Self.rounding && row.maxY <= clipBottom + Self.rounding
         }
-        numberedRows = Array(visibleRows.prefix(9))
+        numberedRows = Array(visibleRows.filter { !commands.contains($0) }.prefix(9))
     }
 
     private static let rounding: CGFloat = 0.5

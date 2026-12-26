@@ -40,7 +40,7 @@ use http::{Http, location};
 pub use integrate::{AddRequest, AddUndo, Added, AdditionPreview, Destination, UndoRequest, Undone};
 pub(crate) use integrate::{add, undo, zotero_item};
 pub(crate) use legal::identity as legal_identity;
-pub(crate) use lookup_input::{accepts_text, outgoing};
+pub(crate) use lookup_input::{accepts_text, outgoing, sent, shows_first};
 pub(crate) use lookup_input::{local_pdf_reference, pdf_draft, pdf_identifier};
 pub(crate) use lookup_wayback::archive;
 pub(crate) use place::may_leave;

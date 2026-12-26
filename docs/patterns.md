@@ -273,7 +273,8 @@ In Ibis now:
 - Command+1 to 9 / Alt+1 to 9 deliver a visible row (Alfred); holding the
   modifier for half a second shows the numbers (Raycast). On Windows and GNOME
   the keycaps cover the year, so the row does not move.
-- One actions list for the selected row on Cmd+K / Ctrl+K and `>` (Raycast).
+- One actions list for the selected row on Cmd+K / Ctrl+K (Raycast). Commands also
+  answer in Search, always below the references (Spotlight).
 - Peek beside the picker (Quick Look); reopen the last citation with Cmd+E /
   Ctrl+E (Alfred's "previous").
 - A daily tip, shortcut tips after a few uses, milestones and bird facts.

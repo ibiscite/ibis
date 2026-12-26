@@ -18,6 +18,10 @@ use std::sync::Arc;
 pub(super) struct Online {
     lookup: Option<Lookup>,
     confirmation: Option<String>,
+    /// Text from another app or Add Reference, waiting for Look Up Online.
+    waiting: Option<String>,
+    /// What the last screen said a lookup sends, on its card or in its message.
+    pub(super) shown: Option<String>,
     pdf: Option<PathBuf>,
     pdf_lookup: Option<Identifier>,
     review: Option<Review>,
@@ -86,6 +90,7 @@ impl Online {
 
     pub(super) fn dismiss(&mut self) {
         self.confirmation = None;
+        self.waiting = None;
         self.result = None;
         self.follow_up = None;
         self.cited = Cited::No;
@@ -145,16 +150,45 @@ impl Online {
         self.lookup.is_some()
     }
 
-    pub(super) fn notice(&self, language: Language, offered: &[PickerActionId]) -> Option<PickerNotice> {
-        let (text, command) = if self.confirmation.is_some() {
+    /// Whether text waits for Look Up Online.
+    pub(super) fn waits(&self) -> bool {
+        self.waiting.is_some()
+    }
+
+    /// Whether its message is there to dismiss.
+    pub(super) fn notices_something(&self) -> bool {
+        self.confirmation.is_some() || self.waiting.is_some() || self.result.is_some()
+    }
+
+    pub(super) fn notice(
+        &self,
+        language: Language,
+        offered: &[PickerActionId],
+        sends: Option<&str>,
+    ) -> Option<PickerNotice> {
+        let (text, command) = if let Some(text) = &self.confirmation {
             (
                 self.pdf_lookup.as_ref().map_or_else(
-                    || crate::catalogue::say(language, "picker-online-confirm-lookup", &[]),
+                    || match crate::online::sent(text) {
+                        Some(query) => {
+                            crate::catalogue::say(language, "picker-online-confirm-sends", &[("query", &query)])
+                        }
+                        None => crate::catalogue::say(language, "picker-online-confirm-lookup", &[]),
+                    },
                     |identifier| {
                         crate::catalogue::say(language, "picker-online-confirm-pdf", &[("id", &identifier.value)])
                     },
                 ),
                 Some(PickerActionId::EnableOnlineLookup),
+            )
+        } else if let Some(query) = &self.waiting {
+            // It is about this text only, and only while the lookup is offered.
+            if sends != Some(query) {
+                return None;
+            }
+            (
+                crate::catalogue::say(language, "picker-online-sends", &[("query", query)]),
+                Some(PickerActionId::LookupOnline),
             )
         } else {
             let (text, copy) = self.result.as_ref()?;
@@ -468,6 +502,7 @@ impl PickerSession {
             return Ok(());
         }
         self.online.confirmation = None;
+        self.online.waiting = None;
         self.online.follow_up = None;
         // The message is about this command from here on, not about the last addition.
         self.online.cited = Cited::No;
@@ -502,7 +537,7 @@ impl PickerSession {
             return Err(crate::online::input());
         }
         self.online.reset();
-        self.palette_from_key = false;
+        self.leave_palette();
         self.query = path
             .file_name()
             .and_then(|name| name.to_str())
@@ -591,11 +626,27 @@ impl PickerSession {
         if self.practice || !accepts_query(&text) || !crate::online::accepts_text(&text) {
             return Err(crate::online::input());
         }
+        // Asked again with the line for this very text on screen, it goes.
+        let sends = crate::online::sent(&text);
+        let shown = sends.is_some() && self.online.shown == sends;
         self.online.reset();
-        self.palette_from_key = false;
+        self.leave_palette();
         self.query = text;
         self.search(engine)?;
+        if !shown && engine.online_actions_enabled() && crate::online::shows_first(&self.query) {
+            self.online.waiting = sends;
+            return Ok(());
+        }
         self.run_online(engine, PickerActionId::LookupOnline)
+    }
+
+    /// Whether the card for no matches stands, with what the lookup sends and its button.
+    pub(super) fn offers_lookup_on_card(&self, offered: &[PickerActionId]) -> bool {
+        self.opening.ready()
+            && self.palette_input().is_none()
+            && !self.query.trim().is_empty()
+            && self.rows().next().is_none()
+            && offered.contains(&PickerActionId::LookupOnline)
     }
 
     pub(super) fn preview_bibtex(&mut self, engine: &Engine, path: PathBuf) -> Result<(), EngineError> {

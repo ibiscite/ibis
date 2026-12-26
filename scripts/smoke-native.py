@@ -324,7 +324,8 @@ class LibraryPage:
     def command(self, words):
         if words == say("picker-choose-library-menu"):
             words = say("picker-switch-library")  # What the Mac calls it once a library is chosen.
-        self.native.helper("type", ">" + words)
+        self.native.helper("key", "k", "cmd")
+        self.native.helper("type", words)
         wait_for(lambda: words in self.native.ibis_strings(), f"the picker offers {words}")
         self.native.helper("key", "return")
 

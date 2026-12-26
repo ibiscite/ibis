@@ -81,7 +81,7 @@ public sealed partial class PickerWindow
         container.Tapped += (_, args) =>
         {
             if (container.Content is not PickerResult { Toggles: false } command ||
-                palette is null || shownState?.Query != Search.Text || !Search.IsEnabled)
+                shownState?.Query != Search.Text || !Search.IsEnabled)
                 return;
             args.Handled = true;
             BeginInput();

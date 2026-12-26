@@ -438,7 +438,7 @@ private struct ResultsList: View {
 
     private func click(_ row: PickerRow) {
         let event = NSApp.currentEvent
-        if store.inPalette {
+        if row.command != nil {
             _ = store.runPalette(row: row.id)
         } else if !store.practicing, event?.modifierFlags.contains(.command) == true {
             store.toggle(row.id)

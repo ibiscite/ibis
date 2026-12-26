@@ -597,7 +597,7 @@ final class PickerStore: ObservableObject {
     var navigationLayout: PickerResultsLayout { currentLayout(offset: revealRequest) }
 
     private func currentLayout(offset: CGFloat? = nil) -> PickerResultsLayout {
-        PickerResultsLayout(order: rows.map(\.id), rows: measurements.rows,
+        PickerResultsLayout(order: rows.map(\.id), commands: Set(rows.filter { $0.command != nil }.map(\.id)), rows: measurements.rows,
                             contentHeight: measurements.bodyHeight, viewport: measurements.list,
                             offset: offset ?? resultsOffset)
     }

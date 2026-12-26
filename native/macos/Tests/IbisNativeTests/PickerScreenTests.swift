@@ -109,7 +109,9 @@ final class PickerScreenTests: XCTestCase {
         store.type("north")
         try await eventually { store.settled && store.canOpenCitationDetails }
 
-        store.searchInput("> sort date added")
+        XCTAssertTrue(store.run(.actions))
+        try await eventually { store.inPalette && store.settled }
+        store.searchInput("sort date added")
         try await eventually { store.inPalette && store.settled && store.rows.contains { $0.command == .sortDateAdded } }
         let sort = try XCTUnwrap(store.rows.first { $0.command == .sortDateAdded })
         XCTAssertTrue(store.runPalette(row: sort.id))

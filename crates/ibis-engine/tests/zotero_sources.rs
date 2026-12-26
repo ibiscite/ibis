@@ -1643,21 +1643,22 @@ fn palette_opens_the_selected_zotero_reference_or_pdf_page() {
         assert_eq!(picker.search("atlas 42"), ["Invented atlas"]);
         for (query, action, uri) in [
             (
-                ">reveal",
+                "reveal",
                 PickerActionId::RevealInZotero,
                 "zotero://select/library/items/SYNTH234",
             ),
             (
-                ">open reference",
+                "open reference",
                 PickerActionId::OpenReference,
                 "zotero://open-pdf/library/items/PDFA0001",
             ),
             (
-                ">open at page 2",
+                "open at page 2",
                 PickerActionId::OpenAtPage,
                 "zotero://open-pdf/library/items/PDFA0001?page=2",
             ),
         ] {
+            picker.act(PickerIntent::OpenPalette { target: None });
             let state = picker.act(PickerIntent::Type { query: query.into() });
             let palette = state.palette.unwrap();
             assert_eq!(palette.action, Some(action), "{query}");
@@ -1680,13 +1681,15 @@ fn palette_opens_the_selected_zotero_reference_or_pdf_page() {
                 details: None,
             });
             assert_eq!(picker.search("atlas"), ["Invented atlas"]);
+            picker.act(PickerIntent::OpenPalette { target: None });
             let state = picker.act(PickerIntent::Type {
-                query: ">open at page".into(),
+                query: "open at page".into(),
             });
             let entry = state.citation.last().unwrap();
             assert_eq!(entry.row.title, title);
             assert_eq!(entry.details.locator.as_ref().unwrap().value, printed_page);
             assert_eq!(state.palette.unwrap().action, None, "{title}");
+            picker.act(PickerIntent::ClosePalette);
         }
     });
 }

@@ -155,11 +155,7 @@ impl PickerSession {
                 .map(|choice| choice.query.clone())
                 .collect(),
             highlight: state.highlight.clone(),
-            rows: if state.palette.is_some() {
-                self.palette_rows.clone()
-            } else {
-                self.rows().map(|row| row.id.clone()).collect()
-            },
+            rows: self.listed(state.palette.is_some()),
             added: state
                 .citation
                 .iter()
@@ -317,8 +313,15 @@ impl PickerSession {
         page: Option<PickerEnterPage>,
         run_action: bool,
     ) -> Result<PickerState, EngineError> {
-        if self.palette_input().is_some() {
-            if !run_action {
+        let below = self.palette_input().is_none();
+        let command = match &clicked {
+            Some(item) => self.palette_rows.contains(item),
+            // Only the command that was on screen runs, as only a paper that was is cited.
+            None => run_action && self.marks_command(),
+        };
+        if command || !below {
+            let unseen = below && clicked.is_none() && press.seen != self.palette_highlight;
+            if unseen || !below && !run_action {
                 return Ok(self.state(engine));
             }
             let state = self.run_palette(engine, clicked.as_ref(), press)?;
@@ -465,7 +468,7 @@ impl PickerSession {
         let kind = self.reference_list_kind().ok_or(ErrorCode::BadInput)?;
         self.save_selection_undo(Some(self.held.clone()));
         self.query.clear();
-        self.palette_from_key = false;
+        self.leave_palette();
         self.palette_feedback = None;
         self.online.reset();
         self.search(engine)?;

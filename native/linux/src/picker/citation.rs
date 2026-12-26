@@ -87,6 +87,10 @@ impl Picker {
         self.close_peek();
         self.close_details();
         self.references_shown.set(false);
+        // Its key can come before the first preview, which fills the citation in once it is here.
+        if self.palette.borrow().is_none() && !self.practice.get() && !self.format.is_open() {
+            self.details_button.set_visible(true);
+        }
         if !self.details_button.is_mapped() {
             return;
         }

@@ -2529,7 +2529,7 @@ mod tests {
             .filter(|&command| crate::keys::rebindable(command, system))
             .collect::<HashSet<_>>();
         assert_eq!(picker_keys, rebindable, "{platform:?}");
-        assert_eq!(declaration.search("greater-than")[0].page, PageId::Citing);
+        assert_eq!(declaration.search("command palette")[0].page, PageId::Citing);
         let welcome = &declaration.onboarding;
         let apps: Vec<_> = welcome
             .writing

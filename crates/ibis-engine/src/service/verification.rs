@@ -946,11 +946,7 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<Option<Value>, EngineError> {
         let wanted = title_words(title);
-        let year = item.year.map(|year| year.to_string()).unwrap_or_default();
-        let query = [title, item.author.as_deref().unwrap_or_default(), &year]
-            .join(" ")
-            .trim()
-            .to_owned();
+        let query = search_words(title, item);
         let accept = |record: &Value| {
             let found = Metadata::read(|field| record.get(field), None);
             (found.title.as_ref() == Some(&wanted) || found.matches_variant(item))
@@ -1290,6 +1286,31 @@ pub(crate) fn written_record(text: &str) -> Option<serde_json::Map<String, Value
     Some(fields)
 }
 
+/// What a title search sends: the title, its first author and the year.
+fn search_words(title: &str, item: &Evidence<'_>) -> String {
+    let year = item.year.map(|year| year.to_string()).unwrap_or_default();
+    let words = [title, item.author.as_deref().unwrap_or_default(), &year].join(" ");
+    words.trim().to_owned()
+}
+
+/// The identifiers `pasted_reference` asks about, one after another until one fits.
+fn asked<'a>(item: &'a Evidence<'_>) -> impl Iterator<Item = &'a Identifier> {
+    (item.ids.iter()).filter(|id| registry(id).is_some() && id.kind != "isbn")
+}
+
+/// What `pasted_reference` can send for `text`: every identifier it may ask about, or
+/// the words of its search. `None` when that isn't a reference or its title may not leave.
+pub(crate) fn sent_for_reference(text: &str) -> Option<String> {
+    let line = one_reference(text)?;
+    let item = reference(&line)?;
+    let ids: Vec<_> = asked(&item).map(|id| id.value.as_str()).collect();
+    if !ids.is_empty() {
+        return Some(ids.join(", "));
+    }
+    let title = item.title.filter(|title| online::may_leave(title).is_ok())?;
+    Some(search_words(title, &item))
+}
+
 /// The work one pasted reference names, as a record to review before
 /// saving: the DOI it gives, when that DOI's work has its title and first
 /// author; otherwise the one work Crossref or OpenAlex holds with its
@@ -1312,9 +1333,8 @@ pub(crate) fn pasted_reference(
         })
     };
     Some((|| {
-        let ids = item.ids.iter().filter(|id| registry(id).is_some() && id.kind != "isbn");
         let mut missing = None;
-        for id in ids {
+        for id in asked(&item) {
             let error = match online::lookup_record(engine, id, cancel) {
                 Ok(record) => {
                     let doi = record["DOI"].as_str().and_then(public_doi);
