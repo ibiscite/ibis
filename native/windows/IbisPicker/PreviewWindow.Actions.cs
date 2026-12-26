@@ -630,8 +630,7 @@ public sealed partial class PreviewWindow
             || args.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse)
             return;
         Viewport.Focus(FocusState.Pointer);
-        selectionTurn++;
-        selection = null;
+        ForgetSelection();
         DrawMarks();
         int presses = Presses(args.GetCurrentPoint(Viewport));
         selectionMode = Held(VirtualKey.Menu) ? PreviewWireSelectionMode.Region
@@ -684,6 +683,13 @@ public sealed partial class PreviewWindow
 
     /// Reading what was just selected; false when it failed or another selection took its place.
     private Task<bool> selecting = Task.FromResult(true);
+
+    private void ForgetSelection()
+    {
+        selectionTurn++;
+        selection = null;
+        selecting = Task.FromResult(true);
+    }
 
     private void SelectionFinished(object sender, PointerRoutedEventArgs args)
     {
@@ -888,8 +894,17 @@ public sealed partial class PreviewWindow
         {
             bool ofSelection = action is "copy" or "copy-with-citation" or "cite" or "share";
             // Without the passage these mean the page or the whole PDF, which is not what was asked.
-            if (ofSelection && !selecting.IsCompleted && (!await selecting || !opened.SameHandle(document)))
-                return;
+            if (ofSelection)
+            {
+                bool lost = selecting.IsCompleted;
+                if (!await selecting)
+                {
+                    if (lost) ShowProblem(Word("requestFailed"));
+                    return;
+                }
+                if (!opened.SameHandle(document))
+                    return;
+            }
             uint physical = place.Page;
             ulong? selectionId = ofSelection ? selection?.Id : null;
             var reply = await engine.ActionReply(opened.Doc, action, physical, asShown ? null : new(pages.Text, filledPages), selectionId, token);

@@ -214,8 +214,7 @@ public sealed partial class PreviewWindow : Window
             if (transferred is null && registerDocument?.Invoke(this, opened) == false)
                 return;
             EmptyState.Visibility = Visibility.Collapsed;
-            selectionTurn++;
-            selection = null;
+            ForgetSelection();
             CancelDrag();
             back.Clear();
             forward.Clear();
@@ -492,8 +491,7 @@ public sealed partial class PreviewWindow : Window
         {
             back.Add(place);
             forward.Clear();
-            selectionTurn++;
-            selection = null;
+            ForgetSelection();
             CancelDrag();
         }
         if (move)

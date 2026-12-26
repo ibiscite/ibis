@@ -139,6 +139,8 @@ struct ReaderSelection {
     pending: Cell<bool>,
     /// Share was pressed meanwhile, and whether to save. It goes on with the selection.
     share_next: Cell<Option<bool>>,
+    /// What was last selected could not be read, so nothing stands for it.
+    lost: Cell<bool>,
 }
 
 impl ReaderSelection {
@@ -153,6 +155,7 @@ impl ReaderSelection {
         self.value.take();
         self.pending.set(false);
         self.share_next.take();
+        self.lost.set(false);
         let previous = self.anchor.take();
         let (from, to) = range.filter(|(from, to)| clicked || from != to)?;
         let start = PreviewPoint {
@@ -2249,6 +2252,9 @@ impl Reader {
         };
         let clicked = matches!(mode, PreviewSelectionMode::Word | PreviewSelectionMode::Line);
         let extend = matches!(mode, PreviewSelectionMode::Text) && modifiers.contains(gdk::ModifierType::SHIFT_MASK);
+        if self.selection.lost.get() {
+            self.say("");
+        }
         let points = self.selection.begin(self.place.get().page, range, clicked, extend);
         self.fill_pages();
         self.change_selection.set_visible(false);
@@ -2257,14 +2263,11 @@ impl Reader {
             return;
         };
         self.selection.pending.set(true);
-        let revision = self.page_revision.get();
         let generation = self.selection.generation.get();
         let reader = self.clone();
         glib::spawn_future_local(async move {
             let current = || {
-                reader.open.get()
-                    && reader.page_revision.get() == revision
-                    && reader.selection.generation.get() == generation
+                reader.open.get() && reader.doc.get() == Some(doc) && reader.selection.generation.get() == generation
             };
             let result = reader
                 .client
@@ -2286,8 +2289,8 @@ impl Reader {
                     reader.save_next.set(save);
                     reader.act(Action::Share);
                 }
-            } else if share.is_some() {
-                // Never the whole PDF in place of the passage.
+            } else {
+                reader.selection.lost.set(true);
                 reader.say(&word("picker-native-request-failed"));
             }
         });
@@ -2297,6 +2300,13 @@ impl Reader {
         let Some(doc) = self.doc.get() else { return };
         if matches!(action, Action::Share) && self.selection.pending.get() {
             return self.selection.share_next.set(Some(self.save_next.take()));
+        }
+        // Never the whole PDF or the page in place of the passage.
+        if self.selection.lost.get()
+            && matches!(action, Action::Share | Action::Copy | Action::CopyWithCitation | Action::Cite)
+        {
+            self.save_next.set(false);
+            return self.say(&word("picker-native-request-failed"));
         }
         let selection = action_selection(action, self.selection.value.borrow().as_ref());
         self.send_action(PreviewActRequest {
