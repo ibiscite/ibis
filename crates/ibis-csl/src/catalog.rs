@@ -469,37 +469,62 @@ pub fn styles(query: &str, limit: usize, offset: usize) -> Result<StylePage, For
     })
 }
 
-/// Every file with its manifest path, for the verification test.
-pub fn files() -> Result<Vec<(String, String)>, FormatError> {
-    let mut cache: Option<(usize, Vec<u8>)> = None;
-    let mut files = Vec::new();
-    let mut read = |path: String, block: usize, offset: usize, length: usize| {
-        files.push((path, file_in(block, offset, length, &mut cache)?));
-        Ok::<_, FormatError>(())
-    };
-    for row in rows()? {
-        let folder = if row.parent.is_some() { "dependent/" } else { "" };
-        read(
-            format!("styles/{folder}{}.csl", row.id),
-            row.block,
-            row.offset,
-            row.length,
-        )?;
-    }
-    for locale in &header()?.locales {
-        read(
-            format!("locales/locales-{}.xml", locale.0),
-            locale.3,
-            locale.4,
-            locale.5,
-        )?;
-    }
-    Ok(files)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sha2::{Digest, Sha256};
+    use std::{fs, path::Path};
+
+    // Every style and locale in the binary is exactly the upstream file the manifest
+    // names, at the pinned release, and the manifest names nothing else.
+    #[test]
+    fn the_bundle_matches_its_manifest_file_by_file() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("vendor");
+        let mut manifest: serde_json::Value =
+            serde_json::from_slice(&fs::read(dir.join("csl-bundle.json")).unwrap()).unwrap();
+        let bundle = fs::read(dir.join("csl-bundle.bin")).unwrap();
+        assert_eq!(bundle.len() as u64, manifest["bundle"]["bytes"].as_u64().unwrap());
+        assert_eq!(hex(&bundle), manifest["bundle"]["sha256"].as_str().unwrap());
+        let pins: serde_json::Value = serde_json::from_slice(&fs::read(dir.join("manifest.json")).unwrap()).unwrap();
+        for source in ["styles", "locales"] {
+            assert_eq!(manifest["releases"][source], pins["sources"][source], "{source}");
+            assert!(!pins["sources"][source]["tag"].as_str().unwrap().is_empty());
+        }
+        let page = styles("", 1, 0).unwrap();
+        assert_eq!(
+            page.styles_release.commit,
+            pins["sources"]["styles"]["commit"].as_str().unwrap()
+        );
+
+        // Keep only the file locations and paths so we can unpack each block once.
+        let mut files = Vec::new();
+        for row in SEARCH_ROWS.as_ref().unwrap() {
+            let folder = if row.parent.is_some() { "dependent/" } else { "" };
+            let path = format!("styles/{folder}{}.csl", row.id);
+            files.push((row.block, row.offset, row.length, path));
+        }
+        for locale in &header().unwrap().locales {
+            let path = format!("locales/locales-{}.xml", locale.0);
+            files.push((locale.3, locale.4, locale.5, path));
+        }
+        files.sort_unstable_by_key(|file| file.0);
+
+        let hashes = manifest["files"].as_object_mut().unwrap();
+        assert_eq!(files.len(), hashes.len());
+        let mut unpacked = None;
+        for (block, offset, length, path) in files {
+            let expected = hashes
+                .remove(&path)
+                .unwrap_or_else(|| panic!("unexpected or duplicate file: {path}"));
+            let text = file_in(block, offset, length, &mut unpacked).unwrap();
+            assert_eq!(hex(text.as_bytes()), expected.as_str().unwrap(), "{path}");
+        }
+        assert!(hashes.is_empty(), "missing files: {hashes:?}");
+    }
+
+    fn hex(bytes: &[u8]) -> String {
+        Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+    }
 
     #[test]
     fn a_dependent_style_runs_its_parents_rules_in_its_own_language() {
