@@ -467,6 +467,68 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
 }
 
 #[test]
+fn pack_review_names_the_files_left_out_without_their_folders() {
+    let mut fixture = Fixture::new();
+    fs::write(
+        &fixture.library,
+        "@book{a, title={Tide tables}, file={:local.pdf:PDF;:private/absent-supplement.pdf:PDF;:bad.pdf:PDF}}\n\
+         @book{b, title={Coastal survey}, file={:private/absent-primary.pdf:PDF}}\n\
+         @book{c, title={Field notes}}\n\
+         @book{d, title={Foreign file}, file={D:/private/foreign.pdf:PDF}}\n\
+         @book{e, title={A dot}, file={:.:PDF}}\n\
+         @book{f, title={A directory}, file={:folder.pdf:PDF}}\n",
+    )
+    .unwrap();
+    fs::write(fixture.path("local.pdf"), b"%PDF-1.7\ninvented").unwrap();
+    fs::write(fixture.path("bad.pdf"), b"no PDF here").unwrap();
+    fs::create_dir(fixture.path("folder.pdf")).unwrap();
+    let path = fixture.path("paper.md");
+    fs::write(&path, "Read [@b; @c; @a; @d; @e; @f].").unwrap();
+    let job = fixture.run(HomeWork::Share {
+        source: HomePackSource::Document { path },
+        options: HomePackOptions {
+            pdfs: true,
+            ..Default::default()
+        },
+    });
+    let Some(HomeResult::Pack { pack }) = job.result else {
+        panic!("{}", job.status)
+    };
+    assert!(pack.handoff.is_none());
+    let lines = &pack.exclusions;
+    for (title, file) in [
+        ("Tide tables", "absent-supplement.pdf"),
+        ("Tide tables", "bad.pdf"),
+        ("Coastal survey", "absent-primary.pdf"),
+        ("Foreign file", "foreign.pdf"),
+    ] {
+        assert!(
+            lines.iter().any(|line| line.contains(title) && line.contains(file)),
+            "{lines:?}"
+        );
+    }
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("Field notes") && !line.contains(".pdf"))
+    );
+    assert!(
+        !lines
+            .iter()
+            .any(|line| line.contains("private") || line.contains("local.pdf"))
+    );
+    let folder = fixture.library.parent().unwrap().file_name().unwrap().to_str().unwrap();
+    assert!(!lines.iter().any(|line| line.contains(folder)), "{lines:?}");
+    assert!(lines.iter().any(|line| line.contains("A directory")));
+    assert!(!lines.iter().any(|line| line.contains("folder.pdf")), "{lines:?}");
+    let Some(HomeResult::Pack { pack }) = fixture.run(HomeWork::AcknowledgePack { revision: job.id }).result else {
+        panic!()
+    };
+    let handoff = pack.handoff.unwrap();
+    fs::remove_dir_all(Path::new(&handoff.path).parent().unwrap()).unwrap();
+}
+
+#[test]
 fn excluded_files_hold_the_staged_pack_until_this_review_is_acknowledged() {
     let mut fixture = Fixture::new();
     fs::write(&fixture.library, LIBRARY.replace("Vale, Ada", "/home/ada/secret.pdf")).unwrap();
