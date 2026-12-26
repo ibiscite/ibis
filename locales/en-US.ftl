@@ -173,6 +173,7 @@ reason-quote-needs-pdf = Choose a PDF attachment to quote from.
 reason-quote-multiple-pages = These words appear on more than one PDF page. Choose a PDF page or give more of the quotation.
 reason-page-images-unavailable = Ibis can’t draw PDF pages here. On a Mac or Windows, install the Ibis app. On Linux, install Poppler.
 reason-destination-exists = Something is already there with that name. Choose another name or place; Ibis never replaces it.
+reason-destination-in-use = Ibis reads this file itself, so it never replaces it. Choose another name.
 reason-destination-changed = Someone changed this file, or an earlier Ibis wrote it, so Ibis left it alone. Move it or choose another name.
 reason-destination-unwritable = Ibis couldn’t write there. Choose a folder that exists and that you can write to, with room left on its disk.
 reason-document-citations = Ibis couldn’t read and resolve all the citation keys. Run ibis check on the manuscript for details.
@@ -4115,6 +4116,7 @@ preview-cite-through-page = Cite Through This Page
 preview-since-cited = From your last citation through this page
 preview-selection-no-text = Page { $page } has no text to read. Select text on one side of that page.
 preview-selection-gap = Ibis can’t read text on page { $page }. Select text on one side of that page.
+pdf-selection-required = Ibis needs the selected passage. Select it again or clear the selection.
 preview-cite-selection = Cite Selection
 preview-copy-selection = Copy
 preview-copy = Copy
@@ -4154,6 +4156,7 @@ preview-error-slow = This PDF took too long to open
 preview-error-unavailable = Ibis couldn’t open this PDF
 preview-error-page = Couldn’t draw this page
 preview-error-image = Part of this page is too large to draw
+preview-error-share-space = There isn’t enough disk space to share this file. Free some space and try again.
 preview-inferred = Inferred
 preview-choose-file = Choose PDF…
 preview-copied = Copied
@@ -4352,3 +4355,43 @@ home-export-short-dates = { $count ->
 }
 home-document-changed = The document changed. Check it again.
 home-reference-changed = “{ $title }” changed in your library. Choose it again.
+home-share-as = As
+home-share-format = File Format
+home-share-pdfs = Include PDFs and other attached files
+home-share-files = Include Reference Files
+home-share-folder = Folder Instead of ZIP
+home-share-continue = Continue Without Them
+home-share-file = Reference File
+home-share-bundle = Pack
+home-share-limit = Choose up to { $count } references at a time.
+home-share-no-link = “{ $title }” has no web address.
+home-share-more = and { $count } more
+home-share-selected = { $count ->
+    [one] 1 selected reference
+   *[other] { $count } selected references
+}
+home-share-picker = { $count ->
+    [one] 1 reference from the picker
+   *[other] { $count } references from the picker
+}
+home-share-library = { $count ->
+    [one] 1 reference in your library
+   *[other] { $count } references in your library
+}
+home-share-matching = { $count ->
+    [one] 1 matching reference
+   *[other] { $count } matching references
+}
+home-share-document = { $count ->
+    [one] 1 reference cited in { $name }
+   *[other] { $count } references cited in { $name }
+}
+home-share-file-count = { $count ->
+    [one] 1 file
+   *[other] { $count } files
+}
+home-share-no-links = None of these references have a web address. Choose another way to share.
+home-share-unresolved = { $count ->
+    [one] Ibis couldn’t find one cited reference.
+   *[other] Ibis couldn’t find { $count } cited references.
+}

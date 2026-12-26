@@ -2035,6 +2035,18 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&to).unwrap(), written);
         std::fs::remove_file(&to).unwrap();
         std::fs::rename(original, &to).unwrap();
+        // Exercise a changed creation time even when NTFS tunnelling is off.
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::FileTimesExt;
+            let times = std::fs::FileTimes::new().set_created(std::time::UNIX_EPOCH);
+            std::fs::File::options()
+                .write(true)
+                .open(&to)
+                .unwrap()
+                .set_times(times)
+                .unwrap();
+        }
         assert!(matches!(engine.bib(&undo, &cancel), Ok(BibResult::Undone { .. })));
         assert!(!to.exists());
     }

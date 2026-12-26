@@ -346,6 +346,15 @@ fn home(s: &mut Session<'_>, root: &Path, file: &str) {
         ["home-check-library", "home-tidy-file", "home-rename-files"]
     );
     s.case::<HomeStart>();
+    let save = s.case::<HomeSaveShare>();
+    let copy = root.join("copy.bib");
+    // Only a file the Share sheet has ready is saved, never one a caller names.
+    let refused = s.run(
+        save,
+        json!({"language":language,"library_file":file,"path":file,"destination":copy.to_str().unwrap(),"replace":false}),
+    );
+    assert!(refused["problem"].is_string(), "{refused}");
+    assert!(!copy.exists());
     let cited = |s: &mut Session<'_>, list: &str| {
         s.run(
             ShellMethod::HomeBrowse,

@@ -253,7 +253,10 @@ impl FileIdentity {
             {
                 return None;
             }
-            Some(Self(u64::from(info.dwVolumeSerialNumber), info.nFileIndex(), birth))
+            // NTFS can give a staged file the previous occupant's creation time
+            // on rename. Bind its length to the file ID and the Undo token's content.
+            let detail = if directory { birth } else { u128::from(info.nFileSize()) };
+            Some(Self(u64::from(info.dwVolumeSerialNumber), info.nFileIndex(), detail))
         }
         #[cfg(not(any(unix, windows)))]
         {

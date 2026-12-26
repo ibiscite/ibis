@@ -925,10 +925,14 @@ impl<'a> Connection<'a> {
                 self.home.browse.shown = history.shown.clone();
                 self.home.browse.last = history.last.clone();
                 self.home.picked = history.picked.clone();
+                self.home.owner = Some(self.owner());
                 self.home.checked_documents = history.checked_documents.clone();
                 self.home.cited = history.enabled(&self.settings).then(|| history.refs.clone());
                 self.home
                     .start(request, self.services.engine, self.settings.clone(), changes.clone())
+            }),
+            ShellMethod::HomeSaveShare => answer::<shell_methods::HomeSaveShare>(params, |request| {
+                Ok(crate::home::save_share(request, &self.engine, &self.settings))
             }),
             ShellMethod::HomeCancel => {
                 answer::<shell_methods::HomeCancel>(params, |request| self.home.cancel(request.id))

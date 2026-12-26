@@ -152,10 +152,11 @@ impl Drafts {
         library: Option<&LibrarySetting>,
         deliveries: &Deliveries,
     ) -> Option<(PickerDraft, Duration)> {
-        self.load(library).filter(|(draft, age)| {
-            let sent = |mark| deliveries.may_be_in_a_document(&mark, SystemTime::now() - *age);
-            !draft.fingerprint().is_some_and(sent)
-        })
+        let (saved, age) = self.saved(library)?;
+        // Reconstructing this from the age after a pause can put it after the handover.
+        let since = SystemTime::UNIX_EPOCH + Duration::from_millis(saved.at_ms);
+        let sent = |mark| deliveries.may_be_in_a_document(&mark, since);
+        (!saved.draft.fingerprint().is_some_and(sent)).then_some((saved.draft, age))
     }
 
     /// Forget every library's citation.
@@ -176,10 +177,14 @@ impl Drafts {
 
     /// The citation saved for `library`, when there is a recent one Ibis wrote.
     pub fn load(&self, library: Option<&LibrarySetting>) -> Option<(PickerDraft, Duration)> {
+        self.saved(library).map(|(saved, age)| (saved.draft, age))
+    }
+
+    fn saved(&self, library: Option<&LibrarySetting>) -> Option<(Saved, Duration)> {
         let mut drafts = self.read().ok()?.into_iter();
         let saved = drafts.find(|saved| saved.library.as_ref() == library)?;
         let age = saved.age()?;
-        Some((saved.draft, age))
+        Some((saved, age))
     }
 
     fn is_file(&self) -> bool {

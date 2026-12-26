@@ -186,6 +186,65 @@ final class PreviewReaderTests: XCTestCase {
         XCTAssertEqual(opened.frame.size, size)
     }
 
+    /// Share pressed before the engine has read the passage sends the passage, never the whole PDF.
+    @MainActor
+    func testShareWaitsForThePassageJustSelected() async throws {
+        guard ProcessInfo.processInfo.environment["IBIS_PDFIUM"] != nil else { throw XCTSkip("No PDFium here.") }
+        final class Shared: FileSharingPicker {
+            var files: [URL] = []
+            override func show(_ items: [Any], relativeTo rect: CGRect, of view: NSView, onFailure: (() -> Void)?) {
+                files += items.compactMap { $0 as? URL }
+            }
+        }
+        let fixture = try Fixture()
+        let papers = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../../fixtures/native-macos").standardizedFileURL
+        for name in ["Tidal Notebook.bib", "tidal-notebook.pdf"] {
+            try FileManager.default.copyItem(at: papers.appendingPathComponent(name),
+                                             to: fixture.root.appendingPathComponent(name))
+        }
+        try fixture.identifyDaemon()
+        let reader = PreviewReader(client: PreviewClient(engine: fixture.client()),
+            request: PreviewOpenRequest(target: .item(attachment: nil, item: .key(value: "tidal-notebook")),
+                                        libraryFile: fixture.root.appendingPathComponent("Tidal Notebook.bib").path))
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 400, height: 400), styleMask: [], backing: .buffered, defer: true)
+        let shared = Shared()
+        reader.window = window
+        reader.sharing = shared
+        reader.open()
+        defer { reader.close() }
+        try await eventually { reader.isReady }
+        let share = try XCTUnwrap(reader.commands.joined().first { $0.action == .share })
+        let page = reader.current.page
+        reader.setSelection(PreviewCanvasDrag(from: .init(page: page, point: CGPoint(x: 60, y: 60)),
+                                              to: .init(page: page, point: CGPoint(x: 500, y: 700)), mode: .text))
+        XCTAssertNil(reader.selection)
+        reader.run(share)
+        try await eventually(observed: reader.status) { !shared.files.isEmpty }
+        XCTAssertEqual(shared.files.first?.pathExtension, "txt")
+        // With nothing selected, Share is the PDF.
+        reader.setSelection(nil)
+        reader.run(share)
+        try await eventually(observed: reader.status) { shared.files.count == 2 }
+        XCTAssertEqual(shared.files.last?.pathExtension, "pdf")
+        // Another passage selected right after the press is not what was meant to go out.
+        let first = PreviewCanvasDrag(from: .init(page: page, point: CGPoint(x: 60, y: 60)),
+                                      to: .init(page: page, point: CGPoint(x: 500, y: 700)), mode: .text)
+        reader.setSelection(first)
+        reader.run(share)
+        reader.setSelection(PreviewCanvasDrag(from: first.from, to: .init(page: page, point: CGPoint(x: 300, y: 300)),
+                                              mode: .text))
+        try await eventually { reader.status != nil && reader.selection != nil }
+        XCTAssertEqual(shared.files.count, 2)
+        // A passage that could not be read never becomes the whole PDF, however late Share is pressed.
+        reader.setSelection(PreviewCanvasDrag(from: .init(page: 9_999, point: .zero),
+                                              to: .init(page: 9_999, point: CGPoint(x: 9, y: 9)), mode: .text))
+        try await Task.sleep(for: .milliseconds(500))
+        reader.run(share)
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(shared.files.count, 2)
+    }
+
     @MainActor
     func testPreviewHandoffKeepsThePlace() throws {
         let fixture = try Fixture()

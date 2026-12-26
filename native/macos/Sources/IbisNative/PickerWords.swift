@@ -106,6 +106,7 @@ enum PickerWord {
     case missingShortcut
     case moveEarlier
     case moveLater
+    case nameTaken
     case noEngine
     case noFormats
     case noLibrarySelected
@@ -810,6 +811,7 @@ enum PickerWord {
     case previewErrorPassword
     case previewErrorPrint
     case previewErrorScan
+    case previewErrorShareSpace
     case previewErrorSlow
     case previewErrorUnavailable
     case previewFind
@@ -1043,6 +1045,7 @@ enum PickerWords {
             .missingShortcut: "اختصار Ibis غير متاح.",
             .moveEarlier: "انقل إلى الأمام",
             .moveLater: "انقل إلى الخلف",
+            .nameTaken: "يوجد شيء بهذا الاسم هناك بالفعل. اختر اسمًا أو مكانًا آخر؛ لا يستبدله Ibis أبدًا.",
             .noEngine: "تعذّر على Ibis تشغيل محركه المحلي.",
             .noFormats: "لا تنسيقات مطابقة",
             .noLibrarySelected: "لم تُختر مكتبة",
@@ -1747,6 +1750,7 @@ enum PickerWords {
             .previewErrorPassword: "ملف PDF هذا محمي بكلمة سر",
             .previewErrorPrint: "تعذّرت طباعة ملف PDF هذا",
             .previewErrorScan: "تعذّر التعرّف على النص في هذه الصفحة",
+            .previewErrorShareSpace: "There isn’t enough disk space to share this file. Free some space and try again.",
             .previewErrorSlow: "استغرق فتح ملف PDF هذا وقتًا طويلًا جدًا",
             .previewErrorUnavailable: "تعذّر على Ibis فتح ملف PDF هذا",
             .previewFind: "بحث",
@@ -1916,6 +1920,7 @@ enum PickerWords {
             .missingShortcut: "The Ibis shortcut is unavailable.",
             .moveEarlier: "Move Earlier",
             .moveLater: "Move Later",
+            .nameTaken: "Something is already there with that name. Choose another name or place; Ibis never replaces it.",
             .noEngine: "Ibis couldn’t start its local engine.",
             .noFormats: "No matching formats",
             .noLibrarySelected: "No library chosen",
@@ -2620,6 +2625,7 @@ enum PickerWords {
             .previewErrorPassword: "This PDF is password-protected",
             .previewErrorPrint: "Couldn’t print this PDF",
             .previewErrorScan: "Couldn’t recognize text on this page",
+            .previewErrorShareSpace: "There isn’t enough disk space to share this file. Free some space and try again.",
             .previewErrorSlow: "This PDF took too long to open",
             .previewErrorUnavailable: "Ibis couldn’t open this PDF",
             .previewFind: "Find",
@@ -2789,6 +2795,7 @@ enum PickerWords {
             .missingShortcut: "El atajo de Ibis no está disponible.",
             .moveEarlier: "Mover a una posición anterior",
             .moveLater: "Mover a una posición posterior",
+            .nameTaken: "Ya hay algo con ese nombre. Elige otro nombre o lugar. Ibis nunca lo reemplaza.",
             .noEngine: "Ibis no pudo arrancar su motor local.",
             .noFormats: "No hay formatos coincidentes",
             .noLibrarySelected: "Ninguna biblioteca elegida",
@@ -3493,6 +3500,7 @@ enum PickerWords {
             .previewErrorPassword: "Este PDF está protegido con contraseña",
             .previewErrorPrint: "No se pudo imprimir este PDF",
             .previewErrorScan: "No se pudo reconocer el texto de esta página",
+            .previewErrorShareSpace: "There isn’t enough disk space to share this file. Free some space and try again.",
             .previewErrorSlow: "Este PDF tardó demasiado en abrirse",
             .previewErrorUnavailable: "Ibis no pudo abrir este PDF",
             .previewFind: "Buscar",
@@ -3662,6 +3670,7 @@ enum PickerWords {
             .missingShortcut: "Ibisのショートカットを利用できません。",
             .moveEarlier: "前に移動",
             .moveLater: "後ろに移動",
+            .nameTaken: "同じ名前の項目がすでにあります。Ibisは既存の項目を置き換えません。別の名前または場所を選択してください。",
             .noEngine: "このコンピュータのIbisエンジンを起動できませんでした。",
             .noFormats: "該当する形式はありません。",
             .noLibrarySelected: "ライブラリが選択されていません",
@@ -4366,6 +4375,7 @@ enum PickerWords {
             .previewErrorPassword: "このPDFはパスワードで保護されています",
             .previewErrorPrint: "このPDFをプリントできませんでした",
             .previewErrorScan: "このページのテキストを認識できませんでした",
+            .previewErrorShareSpace: "There isn’t enough disk space to share this file. Free some space and try again.",
             .previewErrorSlow: "このPDFを開くのに時間がかかりすぎました",
             .previewErrorUnavailable: "IbisでこのPDFを開けませんでした",
             .previewFind: "検索",
@@ -4535,6 +4545,7 @@ enum PickerWords {
             .missingShortcut: "Ibis 快捷键不可用。",
             .moveEarlier: "前移",
             .moveLater: "后移",
+            .nameTaken: "该位置已有同名项目。请选择其他名称或位置；Ibis 绝不会替换它。",
             .noEngine: "Ibis 无法启动其本地引擎。",
             .noFormats: "没有匹配的格式",
             .noLibrarySelected: "尚未选择文献库",
@@ -5239,6 +5250,7 @@ enum PickerWords {
             .previewErrorPassword: "此 PDF 受密码保护",
             .previewErrorPrint: "无法打印此 PDF",
             .previewErrorScan: "无法识别此页的文本",
+            .previewErrorShareSpace: "There isn’t enough disk space to share this file. Free some space and try again.",
             .previewErrorSlow: "打开此 PDF 超时",
             .previewErrorUnavailable: "Ibis 无法打开此 PDF",
             .previewFind: "查找",

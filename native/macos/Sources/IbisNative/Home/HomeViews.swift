@@ -116,10 +116,8 @@ struct HomeContent: View {
             }
             else { ProgressView().padding() }
         }
-        .sheet(isPresented: $store.sharing) {
-            if let model = store.model {
-                HomeShareSheet(store: store, words: model.words, title: model.words.share)
-            } else { ProgressView().padding() }
+        .sheet(isPresented: Binding { store.sharing != nil } set: { if !$0 { store.sharing = nil } }) {
+            if let model = store.model { HomeShareSheet(store: store, model: model) }
         }
         .sheet(item: $store.batchReview) { review in
             if let words = store.model?.words {
@@ -142,7 +140,9 @@ struct HomeStatusRows: View {
     private var message: String? { showsMessage ? store.messages[store.section] : nil }
 
     var body: some View {
-        if store.busy || message != nil || store.receipt != nil || store.savedFiles[store.section] != nil {
+        // The Share sheet says itself what it is doing.
+        let busy = store.busy && store.sharing == nil
+        if busy || message != nil || store.receipt != nil || store.savedFiles[store.section] != nil {
             if let result = store.savedFiles[store.section] {
                 Section {
                     Text(result.message)
@@ -158,7 +158,7 @@ struct HomeStatusRows: View {
                 }
             }
             Section {
-                if store.busy {
+                if busy {
                     LabeledContent {
                         if store.job != nil {
                             Button(words.cancel) { store.cancel() }
@@ -354,143 +354,6 @@ private struct HomeBibliographySection: View {
     }
 }
 
-/// Share, from the toolbar: a pack of references or of the document.
-private struct HomeShareSheet: View {
-    @ObservedObject var store: HomeStore
-    let words: HomeWords
-    let title: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title)
-                .macTextStyle(.headline)
-                .accessibilityAddTraits(.isHeader)
-                .padding(.horizontal, DesignTokens.gapPage)
-                .padding(.top, DesignTokens.gapSection)
-            Form {
-                HomeShareView(store: store, words: words)
-                if let pack = store.reviewedPack {
-                    Section(words.reviewPack) {
-                        LabeledContent(pack.filename, value: pack.summary)
-                        ForEach(pack.titles.indices, id: \.self) { Text(pack.titles[$0]) }
-                        ForEach(pack.files.indices, id: \.self) { Text(pack.files[$0]).textSelection(.enabled) }
-                        ForEach(pack.exclusions.indices, id: \.self) { Text(pack.exclusions[$0]) }
-                        if let revision = pack.acknowledge {
-                            Button(words.continueWithoutFiles) { store.acknowledgePack(revision) }
-                                .disabled(store.busy)
-                        }
-                        if let ready = store.handoffPack {
-                            let url = URL(fileURLWithPath: ready.path)
-                            HStack {
-                                HomePackFile(url: url)
-                                HomeShareButton(label: words.sharePack, url: url)
-                                Button(words.revealFile) { store.reveal(ready.path) }
-                            }
-                        }
-                    }
-                }
-                if let pack = store.handoffPack {
-                    ForEach(pack.uploads, id: \.self) { offer in
-                        DisclosureGroup(offer.destination) {
-                            Text(offer.review).textSelection(.enabled)
-                            if store.uploadConfirmation(for: offer) != nil {
-                                Button(offer.label) { store.upload(offer) }
-                            }
-                        }
-                    }
-                }
-                if let report = store.uploadReport {
-                    Section {
-                        Text(report.message).textSelection(.enabled)
-                        if let link = report.link, let url = URL(string: link), url.scheme == "https" {
-                            Link(words.openUpload, destination: url)
-                        }
-                    }
-                }
-                if let message = store.uploadMessage {
-                    Section { Text(message).textSelection(.enabled) }
-                }
-            }
-            .formStyle(.grouped)
-            .clipped()
-            Divider()
-            if let pack = store.handoffPack {
-                Text(pack.text == nil ? words.copyHintFiles : words.copyHintText)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, DesignTokens.gapSection)
-                    .padding(.top, DesignTokens.gapRelated)
-            }
-            HStack(spacing: DesignTokens.gapRelated) {
-                if store.busy { ProgressView().controlSize(.small) }
-                Spacer()
-                Button(words.cancel) { store.sharing = false }
-                    .keyboardShortcut(.cancelAction)
-                    .disabled(store.busy)
-                Button(words.savePack) { store.savePack() }
-                    .disabled(store.handoffPack == nil)
-                // Return copies: the quickest way into a chat, an email or a folder.
-                Button(words.copyPack) { store.copyPack() }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(store.handoffPack == nil)
-            }
-            .padding(DesignTokens.gapSection)
-        }
-        // Shorter than the window, so the buttons stay on screen.
-        .frame(width: MacLayout.sheetSize.width, height: MacLayout.sheetSize.height)
-        .interactiveDismissDisabled(store.busy)
-        .onChange(of: store.needsPackPreview, initial: true) { _, needed in
-            if needed { store.preparePack() }
-        }
-    }
-}
-
-private struct HomeShareView: View {
-    @ObservedObject var store: HomeStore
-    let words: HomeWords
-
-    var body: some View {
-        Section {
-            if let title = store.packTitle { Text(title).font(.headline) }
-            if let message = store.packMessage {
-                Text(message)
-                if store.packSource != nil, store.reviewedPack == nil {
-                    Button(words.reviewPack, action: store.preparePack)
-                }
-            }
-            CitationFormatChoice(label: words.citationStyle, prompt: words.searchStyles,
-                                 defaultLabel: words.defaultStyle, selection: $store.packStyle,
-                                 search: store.citationStyles)
-        }
-        .disabled(store.busy)
-        Section {
-            Toggle(words.packNumbered, isOn: $store.numbered)
-                .accessibilityLabel(words.packNumbered)
-            Toggle(words.includePdfs, isOn: $store.includeAttachments)
-                .accessibilityLabel(words.includePdfs)
-            Toggle(words.includeReferenceFiles, isOn: $store.includeReferenceFiles)
-                .accessibilityLabel(words.includeReferenceFiles)
-            Picker(words.packFormat, selection: $store.packFolder) {
-                Text(words.packZip).tag(false)
-                Text(words.packFolder).tag(true)
-            }
-        }
-        .disabled(store.busy)
-        if let folders = store.model?.cloudFolders, !folders.isEmpty {
-            Section {
-                Menu(words.shareLink) {
-                    ForEach(folders, id: \.path) { folder in
-                        Button(folder.name) { store.shareLink(in: folder) }
-                    }
-                }
-                .disabled(store.handoffPack == nil)
-            } footer: {
-                Text(words.shareLinkHelp).foregroundStyle(.secondary)
-            }
-        }
-    }
-}
-
 struct HomeExportOptions: View {
     let choices: [HomeExport]
     let export: (HomeExport) -> Void
@@ -572,49 +435,5 @@ struct CitationFormatChoice: View {
     private func select(_ style: SettingsCatalogueOption?) {
         selection = style
         choosing = false
-    }
-}
-
-/// The saved pack as Finder draws it: drag it into Mail, Messages or a folder.
-private struct HomePackFile: View {
-    let url: URL
-
-    var body: some View {
-        Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
-            .resizable()
-            .frame(width: MacLayout.iconWidth, height: MacLayout.iconWidth)
-            .help(url.lastPathComponent)
-            .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
-            .accessibilityLabel(url.lastPathComponent)
-    }
-}
-
-private struct HomeShareButton: NSViewRepresentable {
-    let label: String
-    let url: URL
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeNSView(context: Context) -> NSButton {
-        let button = NSButton(title: label, target: context.coordinator, action: #selector(Coordinator.show(_:)))
-        button.image = NSImage(systemSymbolName: "square.and.arrow.up", accessibilityDescription: nil)
-        button.imagePosition = .imageLeading
-        button.bezelStyle = .rounded
-        return button
-    }
-
-    func updateNSView(_ button: NSButton, context: Context) {
-        button.title = label
-        context.coordinator.url = url
-    }
-
-    @MainActor final class Coordinator: NSObject {
-        var url: URL?
-        private let picker = FileSharingPicker()
-
-        @objc func show(_ sender: NSButton) {
-            guard let url else { return }
-            picker.show(url, relativeTo: sender.bounds, of: sender)
-        }
     }
 }
