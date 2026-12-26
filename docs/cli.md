@@ -529,8 +529,8 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | Option | Does |
 | --- | --- |
 | `TEXT` | Citations or a reference list, or a text file that holds one. Omit to read stdin. |
-| `--online` | Resolve missing DOIs and case citations online, and check every matched DOI for retractions, if Online actions are enabled. |
-| `--search` | With `online`: also search Crossref, then OpenAlex, by title for references that have no identifier or whose DOI no registry knows. |
+| `--online` | Look up identifiers and cases the library lacks online, and check every matched DOI for retractions, if Online actions are enabled. |
+| `--search` | With `online`: also search Crossref, then OpenAlex, by title for references that have no identifier or one no service knows. |
 | `--related DIRECTION` | With --online and one DOI, ask OpenAlex for up to 25 references or citing works |
 
 **`ibis import-preview`**: Preview which entries a BibTeX, RIS or EndNote XML file can supply
@@ -1869,7 +1869,7 @@ as its command is: `bib_check` is `ibis bib check`, `attachments` is
 | `check` | A manuscript's `text` and its `kind` (`markdown`, `quarto`, `latex` or `typst`), or the absolute `path` of a saved `.md`, `.qmd`, `.Rmd`, `.tex`, `.typ`, `.docx` or `.odt` file; optional `set` (a [reference set](reference-set.md)'s records); `settled`, citations and keys read, and each finding with its `place`, `key` and `problem`, at most 200. A path is read under the local-file rules and its text never comes back; words in a broken citation that no key could be are left out, leaving their place. Quotations cited without a locator are named; looking quotations up in PDFs is `ibis check --quotes`. |
 | `bib_check` | The absolute `path` of a saved `.bib` file; at most 200 findings, each with its `code`, `line`, `key` and `field`, and `more`. The file is never changed. |
 | `styles` | Optional `query`, `limit` and `offset`; matching styles and total; without a `query` also the locales. |
-| `verify` | Citations or a reference list as `text`, optionally `online` to resolve explicit DOIs; each checked against the library, with a `message` and never an added reference. |
+| `verify` | Citations or a reference list as `text`, optionally `online` to look up its DOI, arXiv number, PubMed ID or ISBN; each checked against the library, with a `message` and never an added reference. |
 | `index_status` | No input; queued, ready and failed PDF text jobs and scan-recognition progress. |
 | `attachments` | `ref`; the reference's attachments, each with an `id` for `read`, `find` and `quote` and whether its text can be read. |
 | `read` | `attachment`, optional `first_page`, `last_page` and `offset`; at most 5 pages or 32 KiB, each with `pdf_page` and `cite_page`, and `next`. |

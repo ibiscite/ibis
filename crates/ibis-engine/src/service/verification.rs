@@ -11,7 +11,7 @@ use ibis_core::contract::{
     CitationKeySource, EngineError, ErrorCode, ErrorReason, ExitCode, Language, LocatorTerm, Record, TextKind,
     usable_citation_key,
 };
-use ibis_core::identifier::{Identifier, dois_in, public_doi, record_doi};
+use ibis_core::identifier::{Identifier, arxiv_doi, dois_in, identifiers_in, of_record, public_doi, record_doi};
 use ibis_core::search::normalize;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -31,12 +31,12 @@ const MAX_UPDATES: usize = 50;
 pub struct VerifyRequest {
     /// Pasted prose or a reference list, with one entry per line.
     pub text: String,
-    /// Resolve missing DOIs and case citations online, and check every matched
+    /// Look up identifiers and cases the library lacks online, and check every matched
     /// DOI for retractions, if Online actions are enabled.
     #[serde(default)]
     pub online: bool,
     /// With `online`: also search Crossref, then OpenAlex, by title for
-    /// references that have no identifier or whose DOI no registry knows.
+    /// references that have no identifier or one no service knows.
     #[serde(default)]
     pub search: bool,
     /// With `online` and one explicit DOI, ask OpenAlex for up to 25 works it
@@ -121,6 +121,10 @@ pub enum VerificationSource {
     Library,
     /// The registry that issued the DOI (doi.org, Crossref or DataCite).
     Doi,
+    Arxiv,
+    Pubmed,
+    /// Open Library, then Crossref, for an ISBN.
+    OpenLibrary,
     /// Crossref's bibliographic search.
     Crossref,
     /// OpenAlex's search.
@@ -144,6 +148,8 @@ pub enum VerificationProblem {
     LooksLikePath,
     /// This request's limit of online checks was reached first.
     LimitReached,
+    /// The reference has an identifier no service Ibis asks can answer for.
+    IdentifierNotTried,
     /// The work is retracted, partly retracted or withdrawn.
     Retracted,
     /// The work has an expression of concern.
@@ -155,6 +161,9 @@ struct Evidence<'a> {
     line: usize,
     shown: &'a str,
     key: Option<&'a str>,
+    /// All that the text gives, as it gives them.
+    ids: Vec<Identifier>,
+    /// The first of them that is a DOI.
     doi: Option<String>,
     author: Option<String>,
     coauthors: Vec<String>,
@@ -168,6 +177,28 @@ struct Evidence<'a> {
     page: Option<&'a str>,
     number: Option<u32>,
     reporter: Option<String>,
+}
+
+impl Evidence<'_> {
+    fn identified(ids: Vec<Identifier>) -> Self {
+        let doi = ids.iter().find(|id| id.kind == "doi").map(|id| id.value.clone());
+        Self {
+            ids,
+            doi,
+            ..Self::default()
+        }
+    }
+}
+
+/// The service that answers for this kind of identifier, if any does.
+fn registry(id: &Identifier) -> Option<VerificationSource> {
+    match id.kind.as_str() {
+        "doi" => Some(VerificationSource::Doi),
+        "arxiv" => Some(VerificationSource::Arxiv),
+        "pmid" => Some(VerificationSource::Pubmed),
+        "isbn" => Some(VerificationSource::OpenLibrary),
+        _ => None,
+    }
 }
 
 #[derive(Clone)]
@@ -603,6 +634,7 @@ impl Engine {
         evidence.sort_by_key(|item| item.line);
         complete &= evidence.len() <= MAX_CITATIONS;
         evidence.truncate(MAX_CITATIONS);
+        let identified = evidence.iter().any(|item| !item.ids.is_empty());
         let mut records = Vec::new();
         if evidence.iter().any(|item| item.key.is_none() && item.number.is_none()) {
             for object in snapshot.objects() {
@@ -611,6 +643,7 @@ impl Engine {
                     records.push((
                         record,
                         Metadata::read(|field| record.csl.get(field), record_doi(record)),
+                        if identified { of_record(record) } else { Vec::new() },
                     ));
                 }
             }
@@ -623,7 +656,7 @@ impl Engine {
         for item in evidence {
             cancel.check()?;
             let mut result = VerifiedCitation::new(&item);
-            let mut unknown_doi = false;
+            let (mut unknown, mut untried) = (false, false);
             let mut best = (0, 0);
             let mut candidates = BTreeSet::new();
             let mut found: Option<(&Record, Metadata<'_>)> = None;
@@ -661,7 +694,12 @@ impl Engine {
                 }
             } else {
                 let title = item.title.map(title_words);
-                for (record, metadata) in &records {
+                // An ISBN can be a chapter's, so it doesn't settle which work it is.
+                let ids: Vec<_> = (item.ids.iter())
+                    .filter(|id| id.kind != "isbn")
+                    .map(Identifier::of_work)
+                    .collect();
+                for (record, metadata, known) in &records {
                     cancel.check()?;
                     let author_matches = metadata.matches_author(&item);
                     if author_matches
@@ -681,7 +719,7 @@ impl Engine {
                             &record.csl["page"],
                         ) {
                         4
-                    } else if item.doi.is_some() && item.doi == metadata.doi {
+                    } else if ids.iter().any(|id| known.contains(id)) {
                         3
                     } else if author_matches
                         && title.is_some()
@@ -740,51 +778,85 @@ impl Engine {
                 pending.push((citations.len(), item));
                 citations.push(result);
                 continue;
-            } else if other_years == 1 && item.title.is_none() && item.doi.is_none() {
+            } else if other_years == 1 && item.title.is_none() && item.ids.is_empty() {
                 result.problems.push(VerificationProblem::YearMismatch);
-            } else if let Some(http) = &http
-                && let Some(doi) = &item.doi
-            {
-                if !online.contains_key(doi) && online.len() < MAX_ONLINE {
-                    let looked_up = http.identified(Identifier::new("doi", doi.clone()), cancel);
-                    cancel.check()?;
-                    online.insert(doi.clone(), looked_up);
-                }
-                if online.contains_key(doi) {
-                    result.checked.push(VerificationSource::Doi);
-                }
-                match online.get(doi) {
-                    Some(Ok(record)) => {
-                        let metadata =
-                            Metadata::read(|field| record.get(field), record["DOI"].as_str().and_then(public_doi));
-                        result.problems = metadata.problems(&item);
-                        if metadata.doi.as_ref() == Some(doi)
-                            && !result.problems.contains(&VerificationProblem::TitleMismatch)
+            } else if let Some(http) = &http {
+                let mut trouble = None;
+                for id in &item.ids {
+                    let Some(registry) = registry(id) else {
+                        untried = true;
+                        continue;
+                    };
+                    if !online.contains_key(id) && online.len() < MAX_ONLINE {
+                        let mut looked_up = http.identified(id.clone(), cancel);
+                        // arXiv may not say now what a version says. The work is no less real.
+                        let work = id.of_work();
+                        if work != *id
+                            && matches!(&looked_up, Err(error) if error.code != ErrorCode::NotFound)
+                            && let Ok(latest) = http.identified(work, cancel)
+                            && !Metadata::read(|field| latest.get(field), None)
+                                .problems(&item)
+                                .contains(&VerificationProblem::TitleMismatch)
                         {
-                            result.status = VerificationStatus::FoundOnline;
-                            result.source = Some(VerificationSource::Doi);
-                            result.doi = Some(doi.clone());
-                            result.fix = metadata.corrections(&request.text, &item, &result.problems);
-                            result.online_identifier = Some(doi.clone());
-                        } else if metadata.doi.as_ref() != Some(doi)
-                            && !result.problems.contains(&VerificationProblem::DoiMismatch)
-                        {
-                            result.problems.push(VerificationProblem::DoiMismatch);
+                            looked_up = Ok(latest);
                         }
+                        cancel.check()?;
+                        online.insert(id.clone(), looked_up);
                     }
-                    Some(Err(error)) if error.code == ErrorCode::NotFound => unknown_doi = true,
-                    Some(Err(error)) if error.code == ErrorCode::TimedOut => {
-                        result.problems.push(VerificationProblem::LimitReached)
+                    if online.contains_key(id) && !result.checked.contains(&registry) {
+                        result.checked.push(registry);
                     }
-                    Some(Err(_)) => result.problems.push(VerificationProblem::OnlineUnavailable),
-                    None => result.problems.push(VerificationProblem::LimitReached),
+                    let record = match online.get(id) {
+                        Some(Ok(record)) => record,
+                        Some(Err(error)) if error.code == ErrorCode::NotFound => {
+                            unknown = true;
+                            continue;
+                        }
+                        Some(Err(error)) if error.code != ErrorCode::TimedOut => {
+                            trouble = Some(VerificationProblem::OnlineUnavailable);
+                            continue;
+                        }
+                        _ => {
+                            trouble = Some(VerificationProblem::LimitReached);
+                            continue;
+                        }
+                    };
+                    let metadata =
+                        Metadata::read(|field| record.get(field), record["DOI"].as_str().and_then(public_doi));
+                    let mut problems = metadata.problems(&item);
+                    if id.kind == "isbn" && problems.contains(&VerificationProblem::TitleMismatch) {
+                        // The book of a chapter: its own title and author say nothing here.
+                        unknown = true;
+                        continue;
+                    }
+                    let other_doi = id.kind == "doi" && metadata.doi.as_ref() != Some(&id.value);
+                    if other_doi && !problems.contains(&VerificationProblem::DoiMismatch) {
+                        problems.push(VerificationProblem::DoiMismatch);
+                    }
+                    trouble = None;
+                    result.problems = problems;
+                    if !other_doi && !result.problems.contains(&VerificationProblem::TitleMismatch) {
+                        result.status = VerificationStatus::FoundOnline;
+                        result.source = Some(registry);
+                        result.doi = metadata
+                            .doi
+                            .clone()
+                            .or_else(|| (id.kind == "arxiv").then(|| arxiv_doi(&id.of_work().value)));
+                        result.fix = metadata.corrections(&request.text, &item, &result.problems);
+                        result.online_identifier = Some(match id.kind.as_str() {
+                            "doi" => id.value.clone(),
+                            kind => format!("{kind}:{}", id.value),
+                        });
+                    }
+                    break;
                 }
+                result.problems.extend(trouble);
             }
             if let Some(http) = searcher
                 && let Some(title) = item.title
                 && result.status == VerificationStatus::NotFound
                 && result.problems.is_empty()
-                && (item.doi.is_none() || unknown_doi)
+                && (unknown || item.ids.iter().all(|id| registry(id).is_none()))
             {
                 if searches < MAX_SEARCHES {
                     searches += 1;
@@ -794,6 +866,9 @@ impl Engine {
                     result.problems.push(VerificationProblem::LimitReached);
                 }
             }
+            if untried && result.status == VerificationStatus::NotFound {
+                result.problems.push(VerificationProblem::IdentifierNotTried);
+            }
             if result.status == VerificationStatus::NotFound
                 && (result.checked.is_empty()
                     || result.problems.iter().any(|problem| {
@@ -802,6 +877,7 @@ impl Engine {
                             VerificationProblem::OnlineUnavailable
                                 | VerificationProblem::LooksLikePath
                                 | VerificationProblem::LimitReached
+                                | VerificationProblem::IdentifierNotTried
                         )
                     }))
             {
@@ -1071,7 +1147,7 @@ fn one_reference(text: &str) -> Option<String> {
     let titled = item
         .title
         .is_some_and(|title| title_words(title).chars().filter(|c| c.is_alphabetic()).count() >= 3);
-    ((listed || item.doi.is_some()) && titled).then(|| rest.to_owned())
+    ((listed || !item.ids.is_empty()) && titled).then(|| rest.to_owned())
 }
 
 /// Several references: more than one numbered line, more than one line
@@ -1202,8 +1278,18 @@ pub(crate) fn pasted_reference(
         })
     };
     Some((|| {
-        if let Some(doi) = &item.doi {
-            let record = online::lookup_record(engine, &Identifier::new("doi", doi.clone()), cancel)?;
+        let ids = item.ids.iter().filter(|id| registry(id).is_some() && id.kind != "isbn");
+        let mut known = None;
+        for id in ids {
+            let looked_up = online::lookup_record(engine, id, cancel);
+            let unknown = matches!(&looked_up, Err(error) if error.code == ErrorCode::NotFound);
+            known = Some(looked_up);
+            if !unknown {
+                break;
+            }
+        }
+        if let Some(record) = known {
+            let record = record?;
             let found = Metadata::read(|field| record.get(field), record["DOI"].as_str().and_then(public_doi));
             // A DOI on someone else's work is a typo; saving that work would be wrong.
             return if disagrees(&found.problems(&item)) {
@@ -1270,11 +1356,10 @@ fn parse_text<'a>(
                 if number == 0 {
                     return None;
                 }
-                let [doi]: [String; 1] = dois_in(rest).try_into().ok()?;
-                Some(Evidence {
-                    doi: Some(doi),
-                    ..Evidence::default()
-                })
+                // One work can have several identifiers, but only one DOI.
+                let ids = identifiers_in(rest);
+                let dois = ids.iter().filter(|id| id.kind == "doi").count();
+                (dois == 1 || ids.len() == 1).then(|| Evidence::identified(ids))
             });
         if number != 0
             && let Some(item) = list
@@ -1299,12 +1384,11 @@ fn parse_text<'a>(
             });
             continue;
         }
-        for doi in dois_in(line) {
+        for id in identifiers_in(line) {
             citations.push(Evidence {
                 line: at,
                 shown: line,
-                doi: Some(doi),
-                ..Evidence::default()
+                ..Evidence::identified(vec![id])
             });
         }
         let mut remainder = line;
@@ -1464,14 +1548,14 @@ fn reference(text: &str) -> Option<Evidence<'_>> {
     let (title, rest) = title.split_at(boundary.unwrap_or(title.len()));
     let title = title.trim_matches(['"', '“', '”', '*', '.']);
     if title.is_empty()
-        || ["http:", "https:", "doi:"]
+        || ["http:", "https:", "doi:", "arxiv:"]
             .iter()
-            .any(|prefix| title.starts_with(prefix))
+            .any(|prefix| title.to_lowercase().starts_with(prefix))
     {
         return None;
     }
-    let doi = dois_in(text).into_iter().next();
-    let written_doi = doi.as_ref().and_then(|doi| {
+    let known = Evidence::identified(identifiers_in(text));
+    let written_doi = known.doi.as_ref().and_then(|doi| {
         text.split_whitespace()
             .map(|word| {
                 word.trim_matches(['<', '>', '"', '[', ']'])
@@ -1480,7 +1564,6 @@ fn reference(text: &str) -> Option<Evidence<'_>> {
             .find(|word| public_doi(word).as_ref() == Some(doi))
     });
     Some(Evidence {
-        doi,
         written_doi,
         written_year: Some(written_year),
         author: Some(author_name(before)?),
@@ -1494,7 +1577,7 @@ fn reference(text: &str) -> Option<Evidence<'_>> {
         year: Some(year),
         title: Some(title),
         title_variants,
-        ..Evidence::default()
+        ..known
     })
 }
 
@@ -1682,6 +1765,9 @@ impl Verification {
                         word(match source {
                             VerificationSource::Library => "verify-source-library",
                             VerificationSource::Doi => "verify-source-doi",
+                            VerificationSource::Arxiv => "verify-source-arxiv",
+                            VerificationSource::Pubmed => "verify-source-pubmed",
+                            VerificationSource::OpenLibrary => "verify-source-open-library",
                             VerificationSource::Crossref => "verify-source-crossref",
                             VerificationSource::Openalex => "verify-source-openalex",
                             VerificationSource::CourtListener => "verify-source-court-listener",
@@ -1736,6 +1822,7 @@ fn problem_labels(language: Language, problems: &[VerificationProblem]) -> Vec<S
                     OnlineUnavailable => "verify-online-unavailable",
                     LooksLikePath => "verify-path",
                     LimitReached => "verify-limit",
+                    IdentifierNotTried => "verify-identifier-not-tried",
                     Retracted => "verify-retracted",
                     ExpressionOfConcern => "verify-concern",
                 },

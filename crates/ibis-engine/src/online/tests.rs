@@ -2248,6 +2248,68 @@ fn a_title_that_looks_like_a_path_is_not_sent_and_says_why() {
     assert!(server.requests.lock().unwrap().is_empty());
 }
 
+/// A real paper is never called missing while an identifier it gives was not
+/// asked about, and the version asked for is the one that answers.
+#[test]
+fn every_identifier_of_a_reference_is_asked_about_before_it_is_not_found() {
+    use crate::service::verification::{
+        VerificationProblem as Problem, VerificationSource as Source, VerificationStatus as Status,
+    };
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let mut engine = server.engine(folder.path(), true);
+    let request = crate::VerifyRequest {
+        text: "Vale, B. (2026). Invented preprint. arXiv:9999.12345\n\
+               Vale, B. (2026). Invented preprint. CoRR, abs/9999.12345v2.\n\
+               Fen, R. (2025). Invented Lantern Atlas. Invented Press. ISBN 978-0-0000-0042-2.\n\
+               Moss, T. (2024). An invented lamp that never was. PMCID: PMC12345."
+            .into(),
+        online: true,
+        search: true,
+        related: None,
+    };
+    let rows = engine
+        .verify(&request, &Cancellation::default())
+        .unwrap()
+        .value
+        .citations;
+    let found: Vec<_> = rows.iter().map(|row| (row.status, row.source)).collect();
+    assert_eq!(
+        found,
+        [
+            (Status::FoundOnline, Some(Source::Arxiv)),
+            (Status::FoundOnline, Some(Source::Arxiv)),
+            (Status::FoundOnline, Some(Source::OpenLibrary)),
+            (Status::NotChecked, None),
+        ]
+    );
+    assert_eq!(rows[0].doi.as_deref(), Some("10.48550/arxiv.9999.12345"));
+    assert_eq!(rows[3].problems, [Problem::IdentifierNotTried]);
+
+    let look_up = |text: &str| engine.dispatch(Method::Lookup, &json!({"identifier": text}), &Cancellation::default());
+    let asked = look_up("arXiv:9999.12345v2").unwrap().data["record"].clone();
+    assert_eq!(asked["number"], "arXiv:9999.12345v2");
+    let (stored, _) = through_zotero(&asked);
+    assert_eq!(stored["archiveID"], "arXiv:9999.12345v2");
+    assert_eq!(look_up("arXiv:9999.12345v1").unwrap_err().code, ErrorCode::NotFound);
+
+    // The library knows it by the same number, whatever the version.
+    let path = folder.path().join("invented.bib");
+    let entry = "@misc{vale, author={Vale, Bo}, title={Invented preprint}, year={2026}, eprint={9999.12345}, \
+                 archivePrefix={arXiv}}\n";
+    std::fs::write(&path, entry).unwrap();
+    engine.open_file(&path, &Cancellation::default()).unwrap();
+    let rows = engine
+        .verify(&request, &Cancellation::default())
+        .unwrap()
+        .value
+        .citations;
+    assert!(
+        rows[..2].iter().all(|row| row.status == Status::FoundInLibrary),
+        "{rows:?}"
+    );
+}
+
 #[test]
 fn verify_searches_titles_only_when_asked_and_flags_retractions() {
     use crate::service::verification::{VerificationProblem as Problem, VerificationSource as Source};

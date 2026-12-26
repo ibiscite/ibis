@@ -5,6 +5,7 @@ use crate::{Cancellation, Engine, write};
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::change::ChangeSet;
 use ibis_core::contract::{EngineError, Fingerprint, ItemRef, LibraryId, LibraryObject, Record};
+use ibis_core::identifier::Identifier;
 use ibis_sources::pdf::PdfReader;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -430,7 +431,10 @@ pub(crate) fn zotero_item(fields: &CitableFields, arxiv: Option<&str>) -> Value 
         }
     }
     if let Some(arxiv) = arxiv {
-        item["archiveID"] = json!(format!("arXiv:{arxiv}"));
+        // With its version, when the reference names one.
+        let number = plain.get("number").and_then(Value::as_str);
+        let version = number.and_then(|number| Identifier::new("arxiv", arxiv.to_owned()).version_in(number));
+        item["archiveID"] = json!(format!("arXiv:{}", version.as_deref().unwrap_or(arxiv)));
         item["repository"] = json!("arXiv");
     }
     for (csl, zotero) in [
