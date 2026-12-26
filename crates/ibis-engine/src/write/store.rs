@@ -89,6 +89,33 @@ impl Proposals {
         Ok(file)
     }
 
+    /// A plan that must survive until both the attachments and the library
+    /// are in place. The writer holds the lock until it retires the note.
+    pub(super) fn note(&self, prefix: &str, plan: &impl serde::Serialize) -> Result<PathBuf, WriteError> {
+        let bytes = serde_json::to_vec(plan).map_err(|_| WriteProblem::NotSaved)?;
+        let note = self.dir.join(format!("{prefix}{}.json", new_id(&bytes, 0)));
+        AtomicFile::new(&note, &bytes)
+            .and_then(AtomicFile::create)
+            .map_err(|_| WriteProblem::NotSaved)?;
+        Ok(note)
+    }
+
+    pub(super) fn notes(&self, prefix: &str) -> Vec<PathBuf> {
+        fs::read_dir(&self.dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| {
+                entry.file_name().to_str().is_some_and(|name| {
+                    name.strip_prefix(prefix)
+                        .and_then(|name| name.strip_suffix(".json"))
+                        .is_some_and(valid_id)
+                }) && entry.file_type().is_ok_and(|kind| kind.is_file())
+            })
+            .map(|entry| entry.path())
+            .collect()
+    }
+
     /// Commit one library replacement and retain its newest backups together.
     /// The apply transaction already holds this store's writer lock. `undone`
     /// is the backup an undo puts back: the library holds that text again, so
@@ -99,7 +126,7 @@ impl Proposals {
         before: &[u8],
         after: &[u8],
         undone: Option<&Path>,
-        check: impl FnOnce() -> Result<(), WriteProblem>,
+        check: impl FnOnce() -> Result<(), WriteError>,
     ) -> Result<PathBuf, WriteError> {
         if after.len() as u64 > ibis_sources::MAX_LIBRARY_BYTES {
             return Err(WriteProblem::TooLarge.into());
@@ -113,7 +140,7 @@ impl Proposals {
             .map_err(|_| WriteProblem::BackupFailed)?;
         if let Err(problem) = check() {
             let _ = fs::remove_file(&backup);
-            return Err(problem.into());
+            return Err(problem);
         }
         staged.replace().map_err(|_| {
             let _ = fs::remove_file(&backup);
@@ -199,7 +226,10 @@ impl Proposals {
         }
         let mut decided: Vec<&Proposal> = kept
             .iter()
-            .filter(|proposal| matches!(proposal.status, Status::Kept | Status::Rejected | Status::Undone))
+            .filter(|proposal| {
+                !proposal.undo_broke_off()
+                    && matches!(proposal.status, Status::Kept | Status::Rejected | Status::Undone)
+            })
             .collect();
         decided.sort_by_key(|proposal| proposal.decided_ms.unwrap_or(proposal.created_ms));
         let excess = decided.len().saturating_sub(MAX_HISTORY);
@@ -224,6 +254,9 @@ impl Proposals {
     pub(super) fn decide(&self, id: &str, status: Status) -> Result<Proposal, WriteError> {
         let mut proposal = self.get(id)?;
         proposal.status = status;
+        if status == Status::Undone {
+            proposal.undoing = None;
+        }
         proposal.decided_ms = Some(now_ms());
         self.save(&proposal)?;
         Ok(proposal)
@@ -256,7 +289,7 @@ fn text(proposal: &Proposal) -> Result<Vec<u8>, WriteError> {
 }
 
 /// Unique on this computer, and saying nothing about what was proposed.
-pub(super) fn new_id(content: &[u8], attempt: u64) -> String {
+fn new_id(content: &[u8], attempt: u64) -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
