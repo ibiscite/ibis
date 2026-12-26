@@ -1,0 +1,158 @@
+diff --git a/crates/ibis-engine/tests/parity.rs b/crates/ibis-engine/tests/parity.rs
+index 9afea6943..1e3b8e579 100644
+--- a/crates/ibis-engine/tests/parity.rs
++++ b/crates/ibis-engine/tests/parity.rs
+@@ -563,24 +563,88 @@ fn the_docs_sidebar_reads_catalogue_labels_and_actions() {
+ 
+ #[test]
+ fn the_apps_write_no_english_of_their_own_and_the_list_only_shrinks() {
+-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/shell-literals.txt");
++    only_shrinks(
++        "shell-literals.txt",
++        &shell_literals(),
++        "English written in an app. Put it in locales/en-US.ftl and read it through the generated words, \
++         or mark a fixed name or review fixture in named_non_copy",
++    );
++}
++
++/// `found` is exactly what `fixtures/{file}` lists, so what is there can go and
++/// nothing new can come.
++fn only_shrinks(file: &str, found: &BTreeSet<String>, new_means: &str) {
++    let path = format!("{}/../../fixtures/{file}", env!("CARGO_MANIFEST_DIR"));
+     let listed: BTreeSet<String> = std::fs::read_to_string(path)
+         .unwrap()
+         .lines()
+         .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
+         .map(str::to_owned)
+         .collect();
+-    let found = shell_literals();
+     let new: Vec<_> = found.difference(&listed).collect();
+-    let gone: Vec<_> = listed.difference(&found).collect();
+-    assert!(
+-        new.is_empty(),
+-        "English written in an app. Put it in locales/en-US.ftl and read it through the generated words, \
+-         or mark a fixed name or review fixture in named_non_copy: {new:#?}"
+-    );
++    let gone: Vec<_> = listed.difference(found).collect();
++    assert!(new.is_empty(), "{new_means}: {new:#?}");
+     assert!(
+         gone.is_empty(),
+-        "These lines are gone from the apps. Delete them from {path}: {gone:#?}"
++        "These are fixed. Delete their lines from fixtures/{file}: {gone:#?}"
++    );
++}
++
++/// The fields of the engine's answers and requests that no app, plugin or
++/// command mentions, each with the types that have it.
++fn unread_fields() -> BTreeSet<String> {
++    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
++    let swift = root.join("native/macos/Sources/IbisNative");
++    let mut files = shell_sources();
++    for part in ["ibis-cli", "ibis-native", "ibis-native-ffi"] {
++        walk(&root.join("crates").join(part).join("src"), &mut files);
++    }
++    // Settings rows name the preference they change.
++    files.push(swift.join("Settings/SettingsDeclaration.swift"));
++    let word = regex::Regex::new(r"\w+").unwrap();
++    let mut read = BTreeSet::new();
++    for path in files {
++        for line in std::fs::read_to_string(path).unwrap().lines() {
++            // Each language spells a field its own way.
++            read.extend(
++                word.find_iter(line)
++                    .map(|found| found.as_str().replace('_', "").to_lowercase()),
++            );
++        }
++    }
++    let kind = regex::Regex::new(r"^\s*(?:indirect )?(?:struct|enum) (\w+)").unwrap();
++    let field = regex::Regex::new(r#"^\s+case \w+ = "([a-z][a-z0-9_]*)"$"#).unwrap();
++    let mut unread: std::collections::BTreeMap<String, BTreeSet<String>> = std::collections::BTreeMap::new();
++    let (mut owner, mut keys) = (String::new(), false);
++    for line in std::fs::read_to_string(swift.join("EngineContract.swift"))
++        .unwrap()
++        .lines()
++    {
++        if let Some(found) = kind.captures(line) {
++            keys = &found[1] == "CodingKeys";
++            if !keys {
++                owner = found[1].to_owned();
++            }
++        } else if keys
++            && let Some(found) = field.captures(line)
++            && !read.contains(&found[1].replace('_', ""))
++        {
++            unread.entry(found[1].to_owned()).or_default().insert(owner.clone());
++        }
++    }
++    unread
++        .into_iter()
++        .map(|(field, owners)| format!("{field} {}", owners.into_iter().collect::<Vec<_>>().join(" ")))
++        .collect()
++}
++
++#[test]
++fn every_field_an_app_is_sent_is_read_and_the_list_only_shrinks() {
++    only_shrinks(
++        "unread-fields.txt",
++        &unread_fields(),
++        "The engine sends these fields and nothing reads them. Show them in the apps, or delete them \
++         from crates/ibis-core/src/contract and run node scripts/gen.mjs",
+     );
+ }
+ 
+diff --git a/docs/patterns.md b/docs/patterns.md
+index f2b8d0e0d..d8a8b5f04 100644
+--- a/docs/patterns.md
++++ b/docs/patterns.md
+@@ -515,6 +515,7 @@ case fails to build until all three show it.
+ | Messages: kind, weight, place, lifetime | `PickerNoticeKind` and [Messages](#messages) | One notice band per app |
+ | Starting bounds, minima and collapse priority | `picker::layout` tokens | Generated layout constants for each token's applicable shells |
+ | Menu bar and tray menu: places and order | `declaration::status_menu` | Order test in the engine; exhaustive `StatusCommand` handling |
++| What the engine sends the apps | `ibis-core/src/contract` | `tests/parity.rs` refuses a field that nothing reads; `fixtures/unread-fields.txt` lists the old ones |
+ | What one system still lacks | `fixtures/parity-gaps.txt` | `tests/parity.rs` checks the ledger against current capabilities and the PR base. Native CI exercises picker command handlers. |
+ 
+ When a second app needs something the first app built by hand, move it into
+diff --git a/fixtures/unread-fields.txt b/fixtures/unread-fields.txt
+new file mode 100644
+index 000000000..1b3303c22
+--- /dev/null
++++ b/fixtures/unread-fields.txt
+@@ -0,0 +1,38 @@
++# Fields the engine sends to the apps that nothing reads, with the types that
++# have them. Each is a missing piece of a screen or a leftover: show it or delete it.
++# Keep the ones of SyncHealth: the screen for folder sync is still to come.
++# crates/ibis-engine/tests/parity.rs keeps this list exact; it may only shrink.
++adding_enabled SettingsAiApp
++allow_once SettingsAiResult
++build_channel SettingsResult
++build_number SettingsResult
++can_keep_order PickerState
++can_paste AppDelivery
++citation_decided PickerState
++compacted_through SyncHealth
++connect_for_controls SettingsAiResult
++copied_text DeliveryReceipt
++empty_search_hint PickerScreen
++format_owner PickerScreen
++highlights_grant SettingsAiApp
++last_folder_write SyncHealth
++last_peer_acknowledgement SyncHealth
++local_saved SyncHealth
++log_queries SettingsAiResult
++manual_adding SettingsAiResult
++manual_highlights SettingsAiResult
++not_syncing_since SyncHealth
++once_only PickerFormat
++outputs_enabled SettingsAiApp
++outputs_grant SettingsAiApp
++outside_files SettingsResult
++outstanding_files SyncHealth
++override_grant SettingsAiLibrary
++saved_at SettingsFolderOffer
++search_grant SettingsAiApp
++short_name PickerLocator
++sort_options PickerScreen
++suggestion_pending PickerState
++target_label DeliveryPlan
++version_label SettingsResult
++waiting_for_peers SyncHealth

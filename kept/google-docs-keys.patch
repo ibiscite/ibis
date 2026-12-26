@@ -1,0 +1,622 @@
+From 61337c424f246cbebda6a0e3cc4c077eecd4addb Mon Sep 17 00:00:00 2001
+Date: Thu, 24 Dec 2026 06:18:27 +0000
+Subject: [PATCH] feat(google-docs): the same four Enter keys, citation
+ details, and the PDF opens on the computer
+
+Can be left out until it is tried in a real Google Doc.
+
+---
+ crates/ibis-cli/src/word/gdocs.rs             |  10 +-
+ crates/ibis-engine/src/picker/words.rs        |  18 +--
+ locales/ar.from.json                          |   2 +-
+ locales/ar.ftl                                |   2 +-
+ locales/en-US.ftl                             |   2 +-
+ locales/es.from.json                          |   2 +-
+ locales/es.ftl                                |   2 +-
+ locales/ja.from.json                          |   2 +-
+ locales/ja.ftl                                |   2 +-
+ locales/zh-Hans.from.json                     |   2 +-
+ locales/zh-Hans.ftl                           |   2 +-
+ .../Sources/IbisNative/PickerWords.swift      |  10 +-
+ .../windows/IbisPicker/SettingsContract.g.cs  |  10 +-
+ plugins/google-docs/README.md                 |   7 +-
+ plugins/google-docs/connection.test.mjs       |  37 +++++-
+ plugins/google-docs/sidebar.html              |  14 +++
+ plugins/google-docs/sidebar.mjs               | 119 ++++++++++++++++--
+ 17 files changed, 200 insertions(+), 43 deletions(-)
+
+diff --git a/crates/ibis-cli/src/word/gdocs.rs b/crates/ibis-cli/src/word/gdocs.rs
+index 6c813e59..3a548afc 100644
+--- a/crates/ibis-cli/src/word/gdocs.rs
++++ b/crates/ibis-cli/src/word/gdocs.rs
+@@ -145,6 +145,8 @@ fn picker_turn(params: &Value) -> bool {
+                 "type" | "add" | "move" | "highlight" | "clear-search" | "start-over" | "use-format" | "details"
+                 | "remove",
+             ) => true,
++            // Opens on this computer's screen. The browser gets no path and no page.
++            Some("row-action") => p["action"] == "open-pdf",
+             _ => false,
+         },
+         _ => false,
+@@ -209,7 +211,7 @@ fn handle(
+             if !pairing.accepts(origin, authorization).map_err(unreadable)? {
+                 return Err(refuse("401 Unauthorized", "token"));
+             }
+-            // Pairing does not grant PDF or lookup access.
++            // Pairing does not let the browser read a PDF or look anything up.
+             match call["method"].as_str() {
+                 Some("disconnect") => {
+                     // A newer grant may have replaced this one while the body arrived.
+@@ -513,5 +515,11 @@ mod tests {
+         assert!(picker_turn(
+             &json!({"frame":{"method":"picker/act","params":{"intent":"type","query":"Lanterns"}}})
+         ));
++        for (action, allowed) in [("open-pdf", true), ("copy-pdf-path", false), ("save-pdf-copy", false)] {
++            assert_eq!(
++                picker_turn(&json!({"frame":{"method":"picker/act","params":{"intent":"row-action","action":action}}})),
++                allowed
++            );
++        }
+     }
+ }
+diff --git a/crates/ibis-engine/src/picker/words.rs b/crates/ibis-engine/src/picker/words.rs
+index ac638229..ac028045 100644
+--- a/crates/ibis-engine/src/picker/words.rs
++++ b/crates/ibis-engine/src/picker/words.rs
+@@ -405,14 +405,16 @@ pub fn obsidian_words(language: Language) -> BTreeMap<String, PluginWord> {
+ pub fn google_docs_words(language: Language) -> WordPaneWords {
+     let mut pane = word_pane_words(language);
+     pane.words.extend(plugin_words("google-docs-", language));
+-    pane.words.insert(
+-        "disconnect".into(),
+-        PluginWord::Text(crate::catalogue::say(language, "ai-apps-disconnect", &[])),
+-    );
+-    pane.words.insert(
+-        "app".into(),
+-        PluginWord::Text(crate::catalogue::say(language, "picker-native-app", &[])),
+-    );
++    for (name, id) in [
++        ("disconnect", "ai-apps-disconnect"),
++        ("app", "picker-native-app"),
++        ("details", "picker-details"),
++        ("openPdf", "picker-row-open-pdf"),
++        ("noPdf", "picker-row-no-local-pdf-open"),
++    ] {
++        pane.words
++            .insert(name.into(), PluginWord::Text(crate::catalogue::say(language, id, &[])));
++    }
+     pane
+ }
+ 
+diff --git a/locales/ar.from.json b/locales/ar.from.json
+index 44134223..6929d7ab 100644
+--- a/locales/ar.from.json
++++ b/locales/ar.from.json
+@@ -1987,7 +1987,7 @@
+   "picker-word-field-unconfirmed": "a964551fe6364dae",
+   "picker-word-insert-editable": "29536eed2ed4e25a",
+   "picker-word-insert-failed": "3058ec65ac9285bc",
+-  "picker-word-inserted": "71d0d2dc93e250fd",
++  "picker-word-inserted": "12883475ff9873fc",
+   "picker-word-not-done": "bbe787343ec1aab6",
+   "picker-word-refresh": "564c51ab7b3e4f2c",
+   "picker-word-restyle": "741cf05c91855ff1",
+diff --git a/locales/ar.ftl b/locales/ar.ftl
+index 9d78e6d1..ddaf4636 100644
+--- a/locales/ar.ftl
++++ b/locales/ar.ftl
+@@ -423,7 +423,7 @@ picker-delivery-v-held = أرسل Ibis اللصق. اضغط V وحرّره، ث
+ picker-delivery-ctrl-and-v-held = أرسل Ibis اللصق. اضغط Ctrl وحرّره، ثم V، واحذف حرف v الذي يكتبه.
+ picker-delivery-write-failed = لم تقبل الحافظة الاستشهاد. حاول مجددًا.
+ picker-word-insert-editable = أدرج استشهادًا قابلًا للتعديل
+-picker-word-inserted = أُدرج استشهاد قابل للتعديل في Word.
++picker-word-inserted = أُدرج استشهاد قابل للتعديل.
+ picker-word-insert-failed = تعذّر على Word إدراج الاستشهاد القابل للتعديل. أعد فتح المنتقي واختر «نسخ» لاستخدام نص عادي.
+ picker-word-field-unconfirmed = لم يؤكد Word الإدراج. تحقّق من وجود الاستشهاد في المستند قبل إعادة المحاولة.
+ picker-format-suggestion = مقترح إلى أن تختار تنسيقًا.
+diff --git a/locales/en-US.ftl b/locales/en-US.ftl
+index d5c88b93..28e418c1 100644
+--- a/locales/en-US.ftl
++++ b/locales/en-US.ftl
+@@ -1638,7 +1638,7 @@ picker-delivery-ctrl-and-v-held = Ibis sent paste. Press and release Ctrl, then
+ picker-delivery-partial-input = Ibis couldn’t finish sending paste. Check your document before retrying.
+ picker-delivery-write-failed = The clipboard didn’t accept the citation. Try again.
+ picker-word-insert-editable = Insert Editable Citation
+-picker-word-inserted = Inserted an editable citation in Word.
++picker-word-inserted = Inserted an editable citation.
+ picker-word-insert-failed = Word couldn’t insert the editable citation. Reopen the picker and choose Copy to use fixed text.
+ picker-word-field-unconfirmed = Word didn’t confirm the insert. Check whether the citation is in the document before retrying.
+ library-entries-to-check =
+diff --git a/locales/es.from.json b/locales/es.from.json
+index 44134223..6929d7ab 100644
+--- a/locales/es.from.json
++++ b/locales/es.from.json
+@@ -1987,7 +1987,7 @@
+   "picker-word-field-unconfirmed": "a964551fe6364dae",
+   "picker-word-insert-editable": "29536eed2ed4e25a",
+   "picker-word-insert-failed": "3058ec65ac9285bc",
+-  "picker-word-inserted": "71d0d2dc93e250fd",
++  "picker-word-inserted": "12883475ff9873fc",
+   "picker-word-not-done": "bbe787343ec1aab6",
+   "picker-word-refresh": "564c51ab7b3e4f2c",
+   "picker-word-restyle": "741cf05c91855ff1",
+diff --git a/locales/es.ftl b/locales/es.ftl
+index c535da28..48ff599b 100644
+--- a/locales/es.ftl
++++ b/locales/es.ftl
+@@ -1230,7 +1230,7 @@ picker-delivery-v-held = Ibis ha enviado el comando Pegar. Pulsa y suelta V y bo
+ picker-delivery-ctrl-and-v-held = Ibis ha enviado el comando Pegar. Pulsa y suelta Ctrl y después V. Borra la «v» que aparezca.
+ picker-delivery-write-failed = El portapapeles no aceptó la cita. Inténtalo de nuevo.
+ picker-word-insert-editable = Insertar cita editable
+-picker-word-inserted = Se insertó una cita editable en Word.
++picker-word-inserted = Se insertó una cita editable.
+ picker-word-insert-failed = Word no pudo insertar la cita editable. Vuelve a abrir el selector y elige Copiar para usar texto sin formato.
+ picker-word-field-unconfirmed = Word no ha confirmado la inserción. Comprueba si la cita está en el documento antes de volver a intentarlo.
+ library-entries-to-check =
+diff --git a/locales/ja.from.json b/locales/ja.from.json
+index 44134223..6929d7ab 100644
+--- a/locales/ja.from.json
++++ b/locales/ja.from.json
+@@ -1987,7 +1987,7 @@
+   "picker-word-field-unconfirmed": "a964551fe6364dae",
+   "picker-word-insert-editable": "29536eed2ed4e25a",
+   "picker-word-insert-failed": "3058ec65ac9285bc",
+-  "picker-word-inserted": "71d0d2dc93e250fd",
++  "picker-word-inserted": "12883475ff9873fc",
+   "picker-word-not-done": "bbe787343ec1aab6",
+   "picker-word-refresh": "564c51ab7b3e4f2c",
+   "picker-word-restyle": "741cf05c91855ff1",
+diff --git a/locales/ja.ftl b/locales/ja.ftl
+index f7ba7926..f2a20435 100644
+--- a/locales/ja.ftl
++++ b/locales/ja.ftl
+@@ -1213,7 +1213,7 @@ picker-delivery-v-held = ペーストの操作を送信しました。Vキーを
+ picker-delivery-ctrl-and-v-held = ペーストの操作を送信しました。Ctrlキーを押して放し、次にVキーを押して放してください。「v」が入力された場合は削除してください。
+ picker-delivery-write-failed = 引用をクリップボードに書き込めませんでした。もう一度お試しください。
+ picker-word-insert-editable = 編集可能な引用を挿入
+-picker-word-inserted = Wordに編集可能な引用を挿入しました。
++picker-word-inserted = 編集可能な引用を挿入しました。
+ picker-word-insert-failed = Wordで編集可能な引用を挿入できませんでした。プレーンテキストを使うには、ピッカーを開き直して「コピー」を選択してください。
+ picker-word-field-unconfirmed = Wordで引用の挿入を確認できませんでした。再試行する前に、書類に引用が入っているか確認してください。
+ library-entries-to-check =
+diff --git a/locales/zh-Hans.from.json b/locales/zh-Hans.from.json
+index 44134223..6929d7ab 100644
+--- a/locales/zh-Hans.from.json
++++ b/locales/zh-Hans.from.json
+@@ -1987,7 +1987,7 @@
+   "picker-word-field-unconfirmed": "a964551fe6364dae",
+   "picker-word-insert-editable": "29536eed2ed4e25a",
+   "picker-word-insert-failed": "3058ec65ac9285bc",
+-  "picker-word-inserted": "71d0d2dc93e250fd",
++  "picker-word-inserted": "12883475ff9873fc",
+   "picker-word-not-done": "bbe787343ec1aab6",
+   "picker-word-refresh": "564c51ab7b3e4f2c",
+   "picker-word-restyle": "741cf05c91855ff1",
+diff --git a/locales/zh-Hans.ftl b/locales/zh-Hans.ftl
+index 5f30b3e3..5d7dba8e 100644
+--- a/locales/zh-Hans.ftl
++++ b/locales/zh-Hans.ftl
+@@ -394,7 +394,7 @@ picker-delivery-v-held = Ibis 已发送粘贴。请按下并松开 V，然后删
+ picker-delivery-ctrl-and-v-held = Ibis 已发送粘贴。请按下并松开 Ctrl，再按下并松开 V，然后删除输入的 v。
+ picker-delivery-write-failed = 剪贴板未接受该引用。请重试。
+ picker-word-insert-editable = 插入可编辑引用
+-picker-word-inserted = 已在 Word 中插入可编辑的引用。
++picker-word-inserted = 已插入可编辑的引用。
+ picker-word-insert-failed = Word 无法插入可编辑引用。请重新打开选取器并选择“拷贝”，以使用纯文本。
+ picker-word-field-unconfirmed = Word 未确认插入。重试前请检查引用是否已在文稿中。
+ picker-format-suggestion = 在你选择格式之前使用建议格式。
+diff --git a/native/macos/Sources/IbisNative/PickerWords.swift b/native/macos/Sources/IbisNative/PickerWords.swift
+index 150548a0..aea505c0 100644
+--- a/native/macos/Sources/IbisNative/PickerWords.swift
++++ b/native/macos/Sources/IbisNative/PickerWords.swift
+@@ -1339,7 +1339,7 @@ enum PickerWords {
+             .windowShareEmpty: "أنشئ حزمة من المراجع وملف \u{200e}.bib وملفات PDF لمشاركتها.",
+             .wordFieldUnconfirmed: "لم يؤكد Word الإدراج. تحقّق من وجود الاستشهاد في المستند قبل إعادة المحاولة.",
+             .wordInsertFailed: "تعذّر على Word إدراج الاستشهاد القابل للتعديل. أعد فتح المنتقي واختر «نسخ» لاستخدام نص عادي.",
+-            .wordInserted: "أُدرج استشهاد قابل للتعديل في Word.",
++            .wordInserted: "أُدرج استشهاد قابل للتعديل.",
+             .wrongPeer: "تعذّر على Ibis التحقق من محركه المحلي.",
+             .zoteroLibraryHint: "مكتبتك في Zotero، مفتوحًا كان أو مغلقًا",
+             .zoteroPresenceUnknown: "تعذّر التحقق من Zotero.",
+@@ -2311,7 +2311,7 @@ enum PickerWords {
+             .windowShareEmpty: "Build a pack of references, a .bib file and PDFs to share.",
+             .wordFieldUnconfirmed: "Word didn’t confirm the insert. Check whether the citation is in the document before retrying.",
+             .wordInsertFailed: "Word couldn’t insert the editable citation. Reopen the picker and choose Copy to use fixed text.",
+-            .wordInserted: "Inserted an editable citation in Word.",
++            .wordInserted: "Inserted an editable citation.",
+             .wrongPeer: "Ibis couldn’t verify its local engine.",
+             .zoteroLibraryHint: "Your Zotero library, open or closed",
+             .zoteroPresenceUnknown: "Zotero couldn’t be checked.",
+@@ -3283,7 +3283,7 @@ enum PickerWords {
+             .windowShareEmpty: "Crea un paquete de referencias, un archivo .bib y archivos PDF para compartir.",
+             .wordFieldUnconfirmed: "Word no ha confirmado la inserción. Comprueba si la cita está en el documento antes de volver a intentarlo.",
+             .wordInsertFailed: "Word no pudo insertar la cita editable. Vuelve a abrir el selector y elige Copiar para usar texto sin formato.",
+-            .wordInserted: "Se insertó una cita editable en Word.",
++            .wordInserted: "Se insertó una cita editable.",
+             .wrongPeer: "Ibis no pudo verificar su motor local.",
+             .zoteroLibraryHint: "Tu biblioteca de Zotero, tanto si Zotero está abierto como si está cerrado",
+             .zoteroPresenceUnknown: "No se pudo consultar el estado de Zotero.",
+@@ -4255,7 +4255,7 @@ enum PickerWords {
+             .windowShareEmpty: "参考文献、.bibファイル、PDFをまとめて、共有用のパックを作成できます。",
+             .wordFieldUnconfirmed: "Wordで引用の挿入を確認できませんでした。再試行する前に、書類に引用が入っているか確認してください。",
+             .wordInsertFailed: "Wordで編集可能な引用を挿入できませんでした。プレーンテキストを使うには、ピッカーを開き直して「コピー」を選択してください。",
+-            .wordInserted: "Wordに編集可能な引用を挿入しました。",
++            .wordInserted: "編集可能な引用を挿入しました。",
+             .wrongPeer: "このコンピュータのIbisエンジンを確認できませんでした。",
+             .zoteroLibraryHint: "Zoteroを開いていても、閉じていてもライブラリを利用できます",
+             .zoteroPresenceUnknown: "Zoteroを確認できませんでした。",
+@@ -5227,7 +5227,7 @@ enum PickerWords {
+             .windowShareEmpty: "打包参考文献、.bib 文件和 PDF 以便共享。",
+             .wordFieldUnconfirmed: "Word 未确认插入。重试前请检查引用是否已在文稿中。",
+             .wordInsertFailed: "Word 无法插入可编辑引用。请重新打开选取器并选择“拷贝”，以使用纯文本。",
+-            .wordInserted: "已在 Word 中插入可编辑的引用。",
++            .wordInserted: "已插入可编辑的引用。",
+             .wrongPeer: "Ibis 无法验证其本地引擎。",
+             .zoteroLibraryHint: "你的 Zotero 文献库，无论 Zotero 是否打开",
+             .zoteroPresenceUnknown: "无法检查 Zotero。",
+diff --git a/native/windows/IbisPicker/SettingsContract.g.cs b/native/windows/IbisPicker/SettingsContract.g.cs
+index d130c222..56458f34 100644
+--- a/native/windows/IbisPicker/SettingsContract.g.cs
++++ b/native/windows/IbisPicker/SettingsContract.g.cs
+@@ -3532,7 +3532,7 @@ internal static partial class SettingsDeclaration {
+             ["deliveryPriorPaste"] = "ربما أُرسل لصقٌ بالفعل.",
+             ["copied"] = "نُسخ",
+             ["deliveryAppUnconfirmedGeneric"] = "أُرسل الاستشهاد. تحقّق من مستندك قبل إعادة المحاولة.",
+-            ["wordInserted"] = "أُدرج استشهاد قابل للتعديل في Word.",
++            ["wordInserted"] = "أُدرج استشهاد قابل للتعديل.",
+             ["deliveryAppConfirmedGeneric"] = "أُدرج الاستشهاد في التطبيق.",
+             ["deliverySentCopyFailed"] = "أُدرج الاستشهاد في التطبيق. تعذّر على Ibis نسخ الاستشهاد.",
+             ["deliveryAppUnconfirmedCopyFailed"] = "أُرسل الاستشهاد. تحقّق من مستندك. تعذّر على Ibis نسخ الاستشهاد.",
+@@ -4390,7 +4390,7 @@ internal static partial class SettingsDeclaration {
+             ["deliveryPriorPaste"] = "A paste may already have been sent.",
+             ["copied"] = "Copied",
+             ["deliveryAppUnconfirmedGeneric"] = "Citation sent. Check your document before trying again.",
+-            ["wordInserted"] = "Inserted an editable citation in Word.",
++            ["wordInserted"] = "Inserted an editable citation.",
+             ["deliveryAppConfirmedGeneric"] = "Cited in the app.",
+             ["deliverySentCopyFailed"] = "Cited in the app. Ibis couldn’t copy the citation.",
+             ["deliveryAppUnconfirmedCopyFailed"] = "Citation sent. Check your document. Ibis couldn’t copy the citation.",
+@@ -5248,7 +5248,7 @@ internal static partial class SettingsDeclaration {
+             ["deliveryPriorPaste"] = "Es posible que Ibis ya haya enviado el comando Pegar.",
+             ["copied"] = "Copiado",
+             ["deliveryAppUnconfirmedGeneric"] = "Cita enviada. Revisa el documento antes de volver a intentarlo.",
+-            ["wordInserted"] = "Se insertó una cita editable en Word.",
++            ["wordInserted"] = "Se insertó una cita editable.",
+             ["deliveryAppConfirmedGeneric"] = "Cita insertada en la aplicación.",
+             ["deliverySentCopyFailed"] = "Cita insertada en la aplicación. Ibis no pudo copiarla.",
+             ["deliveryAppUnconfirmedCopyFailed"] = "Cita enviada. Revisa el documento. Ibis no pudo copiar la cita.",
+@@ -6106,7 +6106,7 @@ internal static partial class SettingsDeclaration {
+             ["deliveryPriorPaste"] = "ペーストの操作はすでに送信されている可能性があります。",
+             ["copied"] = "コピー済み",
+             ["deliveryAppUnconfirmedGeneric"] = "引用を送信しました。再試行する前に書類を確認してください。",
+-            ["wordInserted"] = "Wordに編集可能な引用を挿入しました。",
++            ["wordInserted"] = "編集可能な引用を挿入しました。",
+             ["deliveryAppConfirmedGeneric"] = "アプリに引用を挿入しました。",
+             ["deliverySentCopyFailed"] = "アプリに引用を挿入しました。Ibisは引用をコピーできませんでした。",
+             ["deliveryAppUnconfirmedCopyFailed"] = "引用を送信しました。書類を確認してください。Ibisは引用をコピーできませんでした。",
+@@ -6964,7 +6964,7 @@ internal static partial class SettingsDeclaration {
+             ["deliveryPriorPaste"] = "可能已经发送过一次粘贴。",
+             ["copied"] = "已拷贝",
+             ["deliveryAppUnconfirmedGeneric"] = "已发送引用。重试前请检查文稿。",
+-            ["wordInserted"] = "已在 Word 中插入可编辑的引用。",
++            ["wordInserted"] = "已插入可编辑的引用。",
+             ["deliveryAppConfirmedGeneric"] = "已在应用中插入引用。",
+             ["deliverySentCopyFailed"] = "已在应用中插入引用。Ibis 未能拷贝引用。",
+             ["deliveryAppUnconfirmedCopyFailed"] = "已发送引用。请检查文稿。Ibis 未能拷贝引用。",
+diff --git a/plugins/google-docs/README.md b/plugins/google-docs/README.md
+index c8f9cf2f..b609f1c4 100644
+--- a/plugins/google-docs/README.md
++++ b/plugins/google-docs/README.md
+@@ -94,6 +94,9 @@ and deployment IDs outside the checkout.
+    sidebar should connect without asking. A second document should too.
+    Disconnect in Settings: both sidebars should show Connect. Pair again.
+    Accept an IME candidate with Enter and check that nothing was inserted.
++   Try the four Enter keys from the search and from the details: Enter
++   inserts, Shift+Enter adds and goes on, Command or Ctrl+Enter opens the
++   PDF on this computer, Option or Alt+Enter shows the citation's details.
+    Insert two references, edit a page, insert a bibliography at a paragraph
+    boundary, refresh, then change from APA to Chicago author-date. After
+    each change, undo once and refresh to check that both the visible text
+@@ -155,7 +158,9 @@ own storage, and Ibis keeps only its hash and origin in this computer's
+ settings. The connection outlives both, until Disconnect in the sidebar or in
+ Settings, or a new approval. A denial or timeout changes nothing. POST `/rpc`
+ checks that token and exposes only Disconnect, styles, field review,
+-shared placement, Google Docs fields and the sidebar's picker turns. The picker opens the app's chosen library without
++shared placement, Google Docs fields and the sidebar's picker turns. Opening
++a paper opens its PDF on this computer's screen and tells the sidebar only
++whether that worked. The picker opens the app's chosen library without
+ a native target. It always returns editable citations, even with editable
+ Word citations off, and cannot append to a project file. The shared session
+ acknowledges a grant, writes once and reports the outcome before reloading
+diff --git a/plugins/google-docs/connection.test.mjs b/plugins/google-docs/connection.test.mjs
+index 306a55b5..0d950407 100644
+--- a/plugins/google-docs/connection.test.mjs
++++ b/plugins/google-docs/connection.test.mjs
+@@ -126,6 +126,7 @@ test("a paired sidebar searches an isolated library and delivers a real field th
+       presentation: { word_pane: true }, file: bib,
+     } } } },
+     { method: "picker", params: { frame: { method: "picker/act", params: { intent: "save-pdf-copy" } } } },
++    { method: "picker", params: { frame: { method: "picker/act", params: { intent: "row-action", action: "copy-pdf-path" } } } },
+   ]) {
+     const denied = await http("/rpc", { method: "POST", headers: paired, body: JSON.stringify(call) });
+     assert.equal(denied.status, 403);
+@@ -150,16 +151,44 @@ test("a paired sidebar searches an isolated library and delivers a real field th
+   const quiet = traffic.length;
+   await pause(325);
+   assert.equal(traffic.length, quiet, "idle sidebar sends no refresh requests");
+-  const add = { key: "Enter", shiftKey: true, ctrlKey: false, metaKey: false, altKey: false, preventDefault() {} };
+-  await query.onkeydown(add);
++  // The four Enter keys, the same everywhere in Ibis.
++  const enter = held => ({ key: "Enter", shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, preventDefault() {}, ...held });
++  await query.onkeydown(enter({ metaKey: true }));
++  assert.equal(status.textContent, "This reference has no local PDF to open.");
++  assert.equal(elements.basket.childElementCount, 0);
++  const asked = traffic.length;
++  await query.onkeydown(enter({ shiftKey: true, repeat: true }));
++  await query.onkeydown(enter({ ctrlKey: true, altKey: true }));
++  assert.equal(traffic.length, asked, "a held key or an unknown chord does nothing");
++  await query.onkeydown(enter({ shiftKey: true }));
+   assert.equal(elements.basket.childElementCount, 1, status.textContent);
+   assert.equal(query.value, "");
+-  await query.onkeydown(add);
++  await query.onkeydown(enter({ shiftKey: true }));
+   assert.equal(elements.basket.childElementCount, 1, "Shift+Enter never removes");
+   assert.equal(doc.line.value, "");
++  await elements.basket.children[0].onclick();
++  assert.equal(elements.basket.childElementCount, 0, status.textContent);
++  query.value = "Lanterns";
++  await query.oninput();
++  const { details, locator, prefix } = elements;
++  await query.onkeydown(enter({ altKey: true }));
++  assert.equal(details.hidden, false);
++  assert.equal(document.activeElement, locator);
++  locator.value = "12";
++  prefix.value = "see";
++  await locator.oninput();
++  assert.match(elements.preview.textContent, /see Vale, 2024, p\. 12/);
++  await details.onkeydown(enter({ altKey: true }));
++  assert.equal(details.hidden, true);
++  assert.equal(document.activeElement, query);
++  await query.onkeydown(enter({ altKey: true }));
++  assert.equal(locator.value, "12", "the details are kept");
++  locator.value = prefix.value = "";
++  await locator.oninput();
+   events.length = 0;
+-  await insert.onclick();
++  await details.onkeydown(enter());
+   assert.equal(doc.line.value, "(Vale, 2024)", status.textContent);
++  assert.equal(details.hidden, true);
+   assert.deepEqual(events, ["held", "readDocument", "applyEdits", "word-inserted", "readDocument"]);
+   const [page, save] = citations.children.find(el => el.className === "page").children;
+   page.value = "7";
+diff --git a/plugins/google-docs/sidebar.html b/plugins/google-docs/sidebar.html
+index cbf2bca5..2d84bcd6 100644
+--- a/plugins/google-docs/sidebar.html
++++ b/plugins/google-docs/sidebar.html
+@@ -19,6 +19,7 @@
+   small { margin: 0; font-weight: 400 }
+   .actions, .page, #basket { display: flex; flex-wrap: wrap; gap: .4rem; margin-block: .5rem }
+   .page input { flex: 1 1 6rem }
++  .page select { flex: 0 1 8rem }
+   #status, #preview { white-space: pre-wrap; margin-block: .5rem }
+   #status:not(:empty) { border-inline-start: 3px solid Highlight; padding: .6rem }
+   #basket button { font-size: .9rem }
+@@ -35,6 +36,19 @@
+   <div class="actions">
+     <button id="insert" disabled class="primary" data-word="insert"></button>
+     <button id="add" disabled data-word="add"></button>
++    <button id="open-pdf" disabled data-word="openPdf"></button>
++    <button id="more" disabled aria-expanded="false" aria-controls="details" data-word="details"></button>
++  </div>
++  <div id="details" hidden>
++    <div class="page">
++      <select id="term"></select>
++      <input id="locator" autocomplete="off">
++    </div>
++    <label for="prefix" data-word="prefix"></label>
++    <input id="prefix" autocomplete="off">
++    <label for="suffix" data-word="suffix"></label>
++    <input id="suffix" autocomplete="off">
++    <label><input type="checkbox" id="omit-author"> <span data-word="omitAuthor"></span></label>
+   </div>
+   <h2 data-word="document"></h2>
+   <label for="style" data-word="style"></label>
+diff --git a/plugins/google-docs/sidebar.mjs b/plugins/google-docs/sidebar.mjs
+index e0fc1b07..09e5ef68 100644
+--- a/plugins/google-docs/sidebar.mjs
++++ b/plugins/google-docs/sidebar.mjs
+@@ -1,6 +1,6 @@
+ // SPDX-License-Identifier: MIT
+ import { bibliographyEditor, survey, documentOptions, documentStyle, engineCall, run, TimedOut } from "../word/client.mjs";
+-import { citationValues, pickerSession, addsReference, resultKey, reviewCitations, showPickerActions, watchQuery } from "../word/session.mjs";
++import { citationValues, pickerSession, resultKey, reviewCitations, showPickerActions, watchQuery } from "../word/session.mjs";
+ import { googleDocument } from "./gdocs.mjs";
+ 
+ // The build supplies catalogue. All document and library text stays text.
+@@ -14,13 +14,15 @@ for (const el of document.querySelectorAll("[data-word]")) el.textContent = word
+ query.placeholder = words.searchLibrary;
+ query.setAttribute("aria-label", words.searchLibrary);
+ get("results").setAttribute("aria-label", words.references);
++get("term").replaceChildren(...catalogue.terms.map(([value, label]) => new Option(label, value)));
++get("term").setAttribute("aria-label", words.locator);
+ const tell = message => { get("status").textContent = message; };
+ const element = (tag, text) => {
+   const el = document.createElement(tag);
+   el.textContent = text;
+   return el;
+ };
+-let token, session, state, busy = false, currentStyle;
++let token, session, state, busy = false, currentStyle, typing = Promise.resolve();
+ 
+ // Ibis keeps this connection until someone disconnects it. The key stays in
+ // this browser: Apps Script properties would send it to Google. A browser
+@@ -37,10 +39,12 @@ function disconnect() {
+   token = state = currentStyle = null;
+   session?.close();
+   session = null;
++  typing = Promise.resolve();
+   query.oncompositioncancel();
+   query.value = "";
+   query.setAttribute("aria-expanded", "false");
+   query.removeAttribute("aria-activedescendant");
++  showDetails(false);
+   for (const id of ["results", "basket", "preview", "empty", "citations", "entry-editor", "style"]) get(id).replaceChildren();
+   get("delay-updates").checked = false;
+   main.hidden = true;
+@@ -101,6 +105,9 @@ function render(next) {
+   state = next;
+   const screen = state.screen, list = get("results");
+   showPickerActions(screen, get("insert"), get("add"));
++  get("open-pdf").disabled = !opensPdf();
++  get("more").disabled = !detailed();
++  if (!get("details").hidden) fillDetails();
+   list.replaceChildren();
+   let active = null;
+   for (const section of screen.sections) {
+@@ -197,7 +204,75 @@ function write(name, options = {}, beginWrite) {
+ }
+ const command = (name, options) => write(name, options).then(listDocument);
+ 
++/** Whether Ibis has a PDF of the highlighted paper to open. */
++function opensPdf() {
++  const menu = state.highlight && state.screen.row_menus.find(m => m.items.some(item => same(item, state.highlight)));
++  return !!menu?.groups.some(group => group.commands.some(command => command.id === "open-pdf"));
++}
++/** Opens the PDF on this computer's screen. The sidebar never sees it. */
++async function openPdf() {
++  await typing;
++  if (!state.highlight) return;
++  if (!opensPdf()) return tell(words.noPdf);
++  const { effect } = render(await session.rowAction(state.revision, state.highlight, "open-pdf"));
++  if (effect?.effect !== "open") throw Error("pdfOpenFailed");
++}
++
++// The details belong to the highlighted paper, else to the last one added.
++const detailed = () => state.citation.find(e => same(e.row.id, state.highlight)) ?? state.citation.at(-1);
++const detailFields = ["locator", "term", "prefix", "suffix", "omit-author"].map(get);
++const [locator, term, prefix, suffix, omitAuthor] = detailFields;
++let filled, unsaved = false, saving = null;
++function fillDetails() {
++  const entry = detailed();
++  if (!entry) return showDetails(false);
++  // What the person types stays until another paper is highlighted.
++  if (same(filled, entry.row.id)) return;
++  filled = entry.row.id;
++  const { details } = entry;
++  locator.value = details.locator?.value ?? "";
++  term.value = details.locator?.term ?? "page";
++  prefix.value = details.prefix ?? "";
++  suffix.value = details.suffix ?? "";
++  omitAuthor.checked = details.form === "year-only";
++  locator.setAttribute("aria-label", words.locatorFor.replace("{title}", () => entry.row.title || words.untitled));
++}
++function showDetails(open) {
++  filled = null;
++  get("details").hidden = !open;
++  get("more").setAttribute("aria-expanded", String(open));
++  if (open) fillDetails();
++}
++async function toggleDetails() {
++  await typing;
++  const open = get("details").hidden && !!detailed();
++  await saving;
++  showDetails(open);
++  (open ? locator : query).focus();
++}
++/** Every change shows in the citation at once. One save runs at a time, with the latest text. */
++function saveDetails() {
++  unsaved = true;
++  return saving ??= (async () => {
++    try {
++      while (unsaved) {
++        unsaved = false;
++        const entry = state.citation.find(e => same(e.row.id, filled));
++        if (!entry) return;
++        const value = locator.value.trim();
++        await act({ intent: "details", target: entry.edit_target, details: { ...entry.details,
++          locator: value ? { term: term.value, value } : null,
++          prefix: prefix.value || null, suffix: suffix.value || null,
++          form: omitAuthor.checked ? "year-only" : entry.details.form === "year-only" ? null : entry.details.form,
++        } });
++      }
++    } catch (error) { failed(error); }
++    finally { saving = null; }
++  })();
++}
++
+ async function insert(clicked = null) {
++  await saving;
+   const seen = clicked ?? (state.query === query.value ? state.highlight : null);
+   const next = await act({ intent: "enter", seen, clicked, page: null, run_action: false });
+   if (!next.deliver || !next.screen.preview) return;
+@@ -211,6 +286,7 @@ async function insert(clicked = null) {
+     if (!word) throw Error("refusalCitation");
+     result = await write("insert", citationValues(word), beginWrite);
+   });
++  showDetails(false);
+   // The receipt covers the document write. Reading the sidebar back can fail independently.
+   query.value = "";
+   query.focus();
+@@ -220,28 +296,51 @@ async function insert(clicked = null) {
+   query.focus();
+ }
+ async function add() {
++  await typing;
++  await saving;
++  showDetails(false);
++  if (get("add").disabled) return query.focus();
+   query.value = (await act({ intent: "add" })).query || "";
+   query.focus();
+ }
+ const composing = watchQuery(query, () => {
+   const owner = session;
+-  return owner?.type(query.value).then(next => owner === session && render(next), failed);
++  return typing = owner?.type(query.value).then(next => owner === session && render(next), failed);
+ });
++/** The four Enter keys, the same everywhere in Ibis. A held key counts once. */
++function enterKey(event) {
++  event.preventDefault();
++  const held = [event.shiftKey, event.ctrlKey || event.metaKey, event.altKey];
++  if (event.repeat || held.filter(Boolean).length > 1) return;
++  const [adding, opening, details] = held;
++  return perform(adding ? add : opening ? openPdf : details ? toggleDetails : insert);
++}
+ query.onkeydown = event => {
+-  if (busy || !session || composing() || event.isComposing || event.keyCode === 229 || (event.key === "Enter" && event.repeat)) return;
++  if (busy || !session || composing() || event.isComposing || event.keyCode === 229) return;
++  if (event.key === "Enter") return enterKey(event);
+   const key = resultKey(event);
+   let work;
+-  if (addsReference(event, state?.screen)) {
+-    event.preventDefault();
+-    if (event.repeat || get("add").disabled) return;
+-    work = add;
+-  } else if (key === "choose") work = event.ctrlKey || event.metaKey ? add : insert;
+-  else if (key?.intent === "move") work = () => act(key);
++  if (key?.intent === "move") work = () => act(key);
+   else if (key === "clear" && query.value) work = () => { query.value = ""; return act({ intent: "clear-search" }); };
+   if (work) { event.preventDefault(); return perform(work); }
+ };
++get("details").onkeydown = event => {
++  if (busy || !session || event.isComposing || event.keyCode === 229) return;
++  // A menu keeps its own Enter.
++  if (event.key === "Enter" && event.target !== term) return enterKey(event);
++  if (event.key === "Escape") {
++    event.preventDefault();
++    return perform(toggleDetails);
++  }
++};
++for (const field of detailFields) field.oninput = saveDetails;
++const mac = /Mac/.test(globalThis.navigator?.platform);
++for (const [id, macKeys, keys] of [["insert", "↩", "Enter"], ["add", "⇧↩", "Shift+Enter"],
++  ["open-pdf", "⌘↩", "Ctrl+Enter"], ["more", "⌥↩", "Alt+Enter"]]) get(id).title = mac ? macKeys : keys;
+ get("insert").onclick = () => perform(insert);
+ get("add").onclick = () => perform(add);
++get("open-pdf").onclick = () => perform(openPdf);
++get("more").onclick = () => perform(toggleDetails);
+ get("edit-bibliography").onclick = () => perform(async () => {
+   const review = await write("review-bibliography");
+   if (!review.entries.length) return tell(words.noUpdates);
+-- 
+2.43.0
+

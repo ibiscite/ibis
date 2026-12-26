@@ -1,0 +1,2100 @@
+From 095d337c6bc2a2262daa1736e5e0785a118472b4 Mon Sep 17 00:00:00 2001
+Date: Thu, 24 Dec 2026 08:45:23 +0000
+Subject: [PATCH] fix: a change to a .bib and its PDFs is made whole, also when
+ Ibis stops
+
+A stop between renaming the PDFs and writing the .bib left it naming files that were gone, with no Undo. Each change now has a record, written before its first step. The .bib says what is true; after a stop its PDFs follow it. What is locked, read only or away for a moment waits, and holds up no other save.
+
+Undo goes by the number of the change and not by what the files hold, so the same text coming back never makes an old Undo work again.
+
+`bib check` names a PDF that is not where the .bib says. References an AI app added can be removed in any order, also after the text above them changed.
+
+---
+ PRIVACY.md                                   |   4 +-
+ crates/ibis-cli/src/headless.rs              |   1 +
+ crates/ibis-cli/src/mcp/tools/checking.rs    |   9 +
+ crates/ibis-cli/tests/stopped/mod.rs         | 201 ++++++++
+ crates/ibis-engine/src/write.rs              |   7 +-
+ crates/ibis-engine/src/write/bib.rs          | 114 +----
+ crates/ibis-engine/src/write/bibtools.rs     | 421 +++++++++++++++--
+ crates/ibis-engine/src/write/changes.rs      | 457 +++++++++++++++++++
+ crates/ibis-engine/src/write/files.rs        |  45 +-
+ crates/ibis-engine/src/write/folder.rs       |  28 +-
+ crates/ibis-engine/src/write/folder_tests.rs |   4 +-
+ crates/ibis-engine/src/write/manuscript.rs   |   6 +-
+ crates/ibis-engine/src/write/saved.rs        |  81 +---
+ crates/ibis-engine/src/write/store.rs        | 125 +----
+ crates/ibis-engine/src/write/tests.rs        |  42 +-
+ crates/ibis-os/src/atomic_file.rs            |   6 -
+ crates/ibis-sources/src/bibtex/edit.rs       |   5 +
+ crates/ibis-sources/src/bibtex/tools.rs      |   2 +
+ docs/architecture.md                         |   8 +
+ fixtures/cli-schema.json                     |  10 +
+ 20 files changed, 1164 insertions(+), 412 deletions(-)
+ create mode 100644 crates/ibis-engine/src/write/changes.rs
+
+diff --git a/PRIVACY.md b/PRIVACY.md
+index 0326faae..f3fb5d9e 100644
+--- a/PRIVACY.md
++++ b/PRIVACY.md
+@@ -77,7 +77,9 @@ device. Ibis uses Screen Recording only to capture the box you draw.
+   the catalogue. Every addition waits for your confirmation in Ibis,
+   including a catalogue match. Ibis labels additions and keeps
+   a private journal beside its settings, with bibliographic metadata, the app,
+-  the destination and an Undo receipt. BibTeX writes retain local backups.
++  the destination and an Undo receipt. BibTeX writes retain local backups,
++  each with a record of the change that names the files and keeps their
++  fingerprints.
+   Zotero 10 uses its authorized desktop API. The system password store keeps
+   the remembered local Zotero API key outside settings exports.
+   An AI app with terminal access can edit files its account can edit.
+diff --git a/crates/ibis-cli/src/headless.rs b/crates/ibis-cli/src/headless.rs
+index 98ac1142..35992485 100644
+--- a/crates/ibis-cli/src/headless.rs
++++ b/crates/ibis-cli/src/headless.rs
+@@ -57,6 +57,7 @@ fn pdf_reader() -> Option<ibis_sources::pdf::PdfReader> {
+ fn engine_with_pdf(pdf: Option<ibis_sources::pdf::PdfReader>) -> Result<Engine, EngineError> {
+     let mut engine = Engine::new()?;
+     if let Ok((_, path)) = settings_backup::settings_file() {
++        ibis_engine::write::Proposals::beside(&path).settle();
+         engine = engine.with_online_settings(path);
+     }
+     if let Some(pdf) = pdf {
+diff --git a/crates/ibis-cli/src/mcp/tools/checking.rs b/crates/ibis-cli/src/mcp/tools/checking.rs
+index 4e383037..dd4900db 100644
+--- a/crates/ibis-cli/src/mcp/tools/checking.rs
++++ b/crates/ibis-cli/src/mcp/tools/checking.rs
+@@ -8,6 +8,7 @@ use ibis_core::contract::TextKind;
+ use ibis_engine::request::BibRequest;
+ use ibis_engine::write::bibtools::BibResult;
+ use ibis_engine::{CheckRequest, CheckResult, DocumentChecked, Finding};
++use ibis_sources::bibtex_tools::FindingCode;
+ use std::path::PathBuf;
+ 
+ /// Findings one answer lists at most; `more` counts the rest.
+@@ -221,6 +222,14 @@ pub(super) fn check_bib(
+     let BibResult::Checked { findings } = engine.bib(&BibRequest::Check { path }, cancel)? else {
+         return Err(EngineError::new(ErrorCode::Internal).into());
+     };
++    // Where a person keeps their files is not for the agent.
++    let findings = findings.into_iter().map(|mut finding| {
++        if finding.code == FindingCode::MissingFile {
++            finding.with.clear();
++        }
++        finding
++    });
++    let findings: Vec<_> = findings.collect();
+     let shown: Vec<_> = findings
+         .iter()
+         .filter(|finding| finding.key.as_deref().is_none_or(keylike))
+diff --git a/crates/ibis-cli/tests/stopped/mod.rs b/crates/ibis-cli/tests/stopped/mod.rs
+index 2da9fc09..eeaaca15 100644
+--- a/crates/ibis-cli/tests/stopped/mod.rs
++++ b/crates/ibis-cli/tests/stopped/mod.rs
+@@ -210,6 +210,207 @@ fn an_undo_in_a_bib_file() {
+     .holds();
+ }
+ 
++const NAMED: &str = "@article{vale2026,\n  title = {An Invented Atlas},\n  author = {Vale, Mira},\n  year = {2026},\n  file = {scan.pdf},\n}\n\n\
++    @article{fen2025,\n  title = {Invented Bridges},\n  author = {Fen, Tavi},\n  year = {2025},\n  file = {papers/b.pdf},\n}\n";
++
++/// Each reference's PDF, by what the library says it is called.
++fn papers(home: &Home) -> (String, Vec<String>) {
++    // Ibis puts a stopped change right when it next starts.
++    alone(home).args(["bib", "check"]).arg(bib(home)).output().unwrap();
++    let text = std::fs::read_to_string(bib(home)).unwrap();
++    let names = text.lines().filter_map(|line| line.trim().strip_prefix("file = {"));
++    let found = names.map(|name| {
++        let name = name.trim_end_matches("},");
++        std::fs::read_to_string(home.0.path().join(name)).unwrap_or_else(|_| format!("{name} is not there"))
++    });
++    let found = found.collect();
++    (text, found)
++}
++
++fn rename(home: &Home, mut command: Command) -> Command {
++    command.args(["bib", "fix", "--rename-files", "--yes"]).arg(bib(home));
++    command
++}
++
++fn library_with_papers(home: &Home) {
++    std::fs::write(bib(home), NAMED).unwrap();
++    std::fs::create_dir(home.0.path().join("papers")).unwrap();
++    std::fs::write(home.0.path().join("scan.pdf"), "atlas").unwrap();
++    std::fs::write(home.0.path().join("papers/b.pdf"), "bridges").unwrap();
++}
++
++#[test]
++fn papers_renamed_with_their_library() {
++    Save {
++        arrange: |home| {
++            library_with_papers(home);
++            String::new()
++        },
++        save: |home, _, command| run(rename(home, command)),
++        look: papers,
++    }
++    .holds();
++}
++
++#[test]
++fn an_undo_that_renames_papers_back() {
++    Save {
++        arrange: |home| {
++            library_with_papers(home);
++            let done = rename(home, alone(home)).output().unwrap();
++            let said = String::from_utf8(done.stdout).unwrap();
++            said.split_whitespace().last().unwrap().to_owned()
++        },
++        save: |home, token, mut command| {
++            command.args(["bib", "undo"]).arg(bib(home)).arg(token);
++            run(command)
++        },
++        look: papers,
++    }
++    .holds();
++}
++
++/// Ibis stopped after the first of two PDFs has its new name. It starts again
++/// where it can't change a thing, and that is said; once it can, all is right.
++#[test]
++fn a_restart_that_cannot_put_papers_right_yet() {
++    if !ibis_engine::test_support::has_program("strace") {
++        return;
++    }
++    let check = |home: &Home, mut command: Command| {
++        let output = command.args(["bib", "check"]).arg(bib(home)).output().unwrap();
++        String::from_utf8(output.stdout).unwrap()
++    };
++    // The first rename places the record, the next two the PDFs.
++    let place = [("rename", 3), ("renameat2", 3), ("renameat", 3)];
++    for (stop, calls) in [
++        (
++            "error=EROFS",
++            vec!["rename", "renameat", "renameat2", "unlink", "unlinkat"],
++        ),
++        ("error=EACCES", vec!["rename", "renameat", "renameat2"]),
++        (
++            "error=ENOSPC",
++            vec!["write", "pwrite64", "fsync", "fdatasync", "mkdir", "mkdirat"],
++        ),
++    ] {
++        let home = Home::new();
++        library_with_papers(&home);
++        let before = papers(&home);
++        for (call, step) in place {
++            if run(rename(&home, stopping(&home, (CRASH, call), step))) == Answer::Gone {
++                break;
++            }
++        }
++        let half = std::fs::read_dir(home.0.path().join("papers"))
++            .unwrap()
++            .next()
++            .unwrap()
++            .unwrap();
++        assert_ne!(half.file_name(), "b.pdf", "the first PDF has its new name");
++        let mut strace = apart(&home, Path::new("strace"));
++        strace.args(["-f", "-qq", "-o", "/dev/null"]);
++        for call in &calls {
++            strace.arg(format!("-einject=?{call}:{stop}:when=1+"));
++        }
++        let said = check(&home, {
++            strace.arg(IBIS);
++            strace
++        });
++        if stop != "error=ENOSPC" {
++            assert!(
++                said.contains("missing-file") && said.contains("papers/b.pdf"),
++                "{stop}: {said}"
++            );
++        }
++        // Two start at once on the same record.
++        std::thread::scope(|scope| {
++            for _ in 0..4 {
++                scope.spawn(|| check(&home, alone(&home)));
++            }
++        });
++        assert_eq!(papers(&home), before, "{stop}");
++        assert_eq!(run(rename(&home, alone(&home))), Answer::Saved, "{stop}");
++    }
++}
++
++/// A sync service holds the library and its papers just when Ibis writes, and lets go.
++#[test]
++#[cfg(target_arch = "x86_64")]
++fn papers_held_for_a_moment() {
++    if !ibis_engine::test_support::has_program("strace") {
++        return;
++    }
++    let home = Home::new();
++    library_with_papers(&home);
++    let before = papers(&home);
++    // The record, two papers, the library, and the two papers put back.
++    let mut command = apart(&home, Path::new("strace"));
++    command.args([
++        "-f",
++        "-qq",
++        "-o",
++        "/dev/null",
++        "-einject=rename:error=EBUSY:when=4..6",
++        IBIS,
++    ]);
++    assert!(matches!(run(rename(&home, command)), Answer::Refused(_)));
++    let names = ["scan.pdf", "papers/b.pdf"].map(|name| home.0.path().join(name).exists());
++    assert_eq!(names, [true, true], "put back without another start");
++    assert_eq!(papers(&home), before);
++}
++
++fn cited(home: &Home) -> PathBuf {
++    home.0.path().join("cited.bib")
++}
++
++fn extract(home: &Home, mut command: Command) -> Command {
++    std::fs::write(home.0.path().join("thesis.md"), "Bridges [@fen2025].\n").unwrap();
++    command.args(["bib", "export", "--yes", "--from"]).arg(bib(home));
++    command
++        .arg("--document")
++        .arg(home.0.path().join("thesis.md"))
++        .arg("--to")
++        .arg(cited(home));
++    command
++}
++
++fn cited_file(home: &Home) -> Option<String> {
++    papers(home);
++    std::fs::read_to_string(cited(home)).ok()
++}
++
++#[test]
++fn a_new_bib_file() {
++    Save {
++        arrange: |home| {
++            library_with_papers(home);
++            String::new()
++        },
++        save: |home, _, command| run(extract(home, command)),
++        look: cited_file,
++    }
++    .holds();
++}
++
++#[test]
++fn an_undo_of_a_new_bib_file() {
++    Save {
++        arrange: |home| {
++            library_with_papers(home);
++            let done = extract(home, alone(home)).output().unwrap();
++            let said = String::from_utf8(done.stdout).unwrap();
++            said.split_whitespace().last().unwrap().to_owned()
++        },
++        save: |home, token, mut command| {
++            command.args(["bib", "undo"]).arg(cited(home)).arg(token);
++            run(command)
++        },
++        look: cited_file,
++    }
++    .holds();
++}
++
+ /// A change in the Library window, by an engine of its own. When Ibis shows what it
+ /// read first, everything it ticked is saved.
+ fn change(home: &Home, mut command: Command, change: &Value) -> Answer {
+diff --git a/crates/ibis-engine/src/write.rs b/crates/ibis-engine/src/write.rs
+index be2eed3e..ba51e62c 100644
+--- a/crates/ibis-engine/src/write.rs
++++ b/crates/ibis-engine/src/write.rs
+@@ -4,6 +4,7 @@
+ 
+ pub(crate) mod bib;
+ pub mod bibtools;
++mod changes;
+ mod files;
+ mod folder;
+ mod key;
+@@ -18,6 +19,7 @@ pub(crate) mod zotero;
+ pub(crate) use zotero::Pdf;
+ pub use zotero::{CollectionReceipt, CollectionReport, Route};
+ 
++pub use changes::MAX_BACKUPS;
+ pub(crate) use folder::csl as pdf_fields;
+ pub use folder::{KEEP_BATCH, Kept};
+ pub use ibis_core::contract::write::{
+@@ -26,7 +28,7 @@ pub use ibis_core::contract::write::{
+ pub use key::citation_key;
+ pub(crate) use key::{ImportKeys, KeyStyle};
+ pub(crate) use review::{authorize_zotero, state as review_state};
+-pub use store::{MAX_BACKUPS, Proposals};
++pub use store::Proposals;
+ 
+ use crate::chosen::Chosen;
+ use crate::settings::{self, agent_access};
+@@ -188,7 +190,7 @@ pub enum Receipt {
+     Bibtex {
+         key: String,
+         entry: Fingerprint,
+-        offset: usize,
++        /// The entry with the line breaks added around it.
+         length: usize,
+         appended: Fingerprint,
+     },
+@@ -671,7 +673,6 @@ impl Engine {
+                 let receipt = Receipt::Bibtex {
+                     key,
+                     entry: Fingerprint::of_bytes(appended.trim().as_bytes()),
+-                    offset: before.len(),
+                     length: appended.len(),
+                     appended: Fingerprint::of_bytes(appended.as_bytes()),
+                 };
+diff --git a/crates/ibis-engine/src/write/bib.rs b/crates/ibis-engine/src/write/bib.rs
+index 15914f4b..bb048bb2 100644
+--- a/crates/ibis-engine/src/write/bib.rs
++++ b/crates/ibis-engine/src/write/bib.rs
+@@ -1,4 +1,5 @@
+ //! Bounded reads and byte-preserving writes for bibliography files.
++use super::changes::{Change, Files};
+ use super::{Proposals, Target, WriteError, WriteProblem};
+ use crate::Cancellation;
+ use crate::chosen::Chosen;
+@@ -8,7 +9,7 @@ use ibis_core::syntax::BibDialect;
+ use ibis_sources::bibtex_edit::{BibFile, EditProblem};
+ use serde_json::{Map, Value};
+ use std::io::Read;
+-use std::path::{Path, PathBuf};
++use std::path::Path;
+ 
+ /// Read regular UTF-8 text within the library size bound, I/O pool and deadline.
+ /// Refuse links: replacement would put a file where the link was.
+@@ -90,30 +91,9 @@ pub(crate) fn target(path: Chosen) -> Result<Target, WriteError> {
+     Target::of(path)
+ }
+ 
+-/// Names one replacement of `before` by `after`, kept in `backup`.
+-pub(super) fn token(backup: &Path, before: &str, after: &str) -> Fingerprint {
+-    let before = Fingerprint::of_bytes(before.as_bytes());
+-    let after = Fingerprint::of_bytes(after.as_bytes());
+-    Fingerprint::of_bytes(
+-        &[
+-            backup.as_os_str().as_encoded_bytes(),
+-            before.as_str().as_bytes(),
+-            after.as_str().as_bytes(),
+-        ]
+-        .concat(),
+-    )
+-}
+-
+-/// Names the creation of `path` holding `after`: it may be removed while unchanged.
+-pub(super) fn created(path: &Path, object: &Path, after: &str) -> Result<Fingerprint, WriteError> {
+-    use super::folder::FileIdentity;
+-    let FileIdentity(volume, index, birth) = FileIdentity::of(object, false).ok_or(WriteProblem::Changed)?;
+-    Ok(token(path, &format!("\0created:{volume}:{index}:{birth}"), after))
+-}
+-
+ /// Replace `before` with `after` in `target`, keeping a backup, while the
+ /// file still holds `before`. The caller holds the store's writer lock. The
+-/// token returned undoes exactly this replacement with [`undo`].
++/// number returned undoes exactly this replacement with [`undo`].
+ pub(crate) fn replace(
+     store: &Proposals,
+     target: &Target,
+@@ -121,77 +101,25 @@ pub(crate) fn replace(
+     after: &str,
+     cancel: &Cancellation,
+ ) -> Result<Fingerprint, WriteError> {
+-    let backup = store.replace_library(target, before.as_bytes(), after.as_bytes(), None, || {
+-        check_write(target, before, cancel)
+-    })?;
+-    Ok(token(&backup, before, after))
+-}
+-
+-/// Put `before`, which `backup` holds, back in `target` for `current`.
+-pub(super) fn put_back(
+-    store: &Proposals,
+-    target: &Target,
+-    current: &str,
+-    backup: &Path,
+-    before: &str,
+-    cancel: &Cancellation,
+-) -> Result<(), WriteError> {
+-    store.replace_library(target, current.as_bytes(), before.as_bytes(), Some(backup), || {
+-        check_write(target, current, cancel)
+-    })?;
+-    Ok(())
++    let change = Change {
++        target,
++        before: Some(before),
++        after,
++        files: Files::None,
++    };
++    store.change(change, || check_write(target, before, cancel))
+ }
+ 
+-/// The one undo of a written `.bib` change: put back what the change `token`
+-/// names replaced, or remove the file it created, only while the file is
+-/// exactly as that change left it.
++/// The one undo of a written `.bib` change: put back what the change it names
++/// replaced, or remove the file it created.
+ pub(crate) fn undo(
+     store: &Proposals,
+     path: &Path,
+-    expected: &Fingerprint,
++    change: &Fingerprint,
+     cancel: &Cancellation,
+ ) -> Result<(), WriteError> {
+     let _lock = store.lock()?;
+-    let current = read(path)?;
+-    if created(path, path, &current).as_ref() == Ok(expected) {
+-        check_write(&target(Chosen::saved(path))?, &current, cancel)?;
+-        if created(path, path, &current)? != *expected {
+-            return Err(WriteProblem::Changed.into());
+-        }
+-        std::fs::remove_file(path).map_err(|_| WriteProblem::NotWritten)?;
+-        ibis_os::atomic_file::sync_directory(path);
+-        return Ok(());
+-    }
+-    let target = target(Chosen::saved(path))?;
+-    let (backup, before, change) = store.replaced_by(&target, |backup, before| {
+-        let text = token(backup, before, &current);
+-        if text == *expected {
+-            return Some(Undone::Text);
+-        }
+-        if super::files::token(&text) == *expected {
+-            return Some(Undone::Renamed);
+-        }
+-        // Saved files are removed only while each is as saved.
+-        let added = super::saved::added(path, before, &current)?;
+-        (!added.is_empty() && super::saved::token(&text, &added) == *expected).then_some(Undone::Saved(added))
+-    })?;
+-    let renamed = match &change {
+-        Undone::Renamed => super::files::rename(path, &super::files::differences(&current, &before))?,
+-        _ => Vec::new(),
+-    };
+-    put_back(store, &target, &current, &backup, &before, cancel)
+-        .inspect_err(|_| super::files::undo_renames(&renamed))?;
+-    if let Undone::Saved(added) = change {
+-        super::saved::remove(&added);
+-    }
+-    Ok(())
+-}
+-
+-/// What a change being undone did beside replacing the text.
+-enum Undone {
+-    Text,
+-    Renamed,
+-    Saved(Vec<(PathBuf, Fingerprint)>),
++    store.undo(&target(Chosen::saved(path))?, change, cancel)
+ }
+ 
+ /// Remove one appended entry its receipt names, while that entry is as it
+@@ -206,7 +134,6 @@ pub(crate) fn remove_appended(
+     let super::Receipt::Bibtex {
+         key,
+         entry,
+-        offset,
+         length,
+         appended,
+     } = receipt
+@@ -222,10 +149,15 @@ pub(crate) fn remove_appended(
+     if Fingerprint::of_bytes(current.text().as_bytes()) != *entry {
+         return Err(WriteProblem::Changed.into());
+     }
+-    let bounds = *offset..offset.checked_add(*length).ok_or(WriteProblem::Changed)?;
+-    let removed = before
+-        .get(bounds.clone())
+-        .filter(|text| Fingerprint::of_bytes(text.as_bytes()) == *appended)
++    // Text above it may have come or gone since, so it is found by where it is now.
++    let around = length.checked_sub(current.text().len()).ok_or(WriteProblem::Changed)?;
++    let (bounds, removed) = (0..=around)
++        .filter_map(|lead| {
++            let start = current.start().checked_sub(lead)?;
++            let bounds = start..start.checked_add(*length)?;
++            Some((bounds.clone(), before.get(bounds)?))
++        })
++        .find(|(_, text)| Fingerprint::of_bytes(text.as_bytes()) == *appended)
+         .ok_or(WriteProblem::Changed)?;
+     // Keep the text written after the entry off the line before it.
+     let separator = if bounds.start > 0
+diff --git a/crates/ibis-engine/src/write/bibtools.rs b/crates/ibis-engine/src/write/bibtools.rs
+index 22677d5b..f0dee27c 100644
+--- a/crates/ibis-engine/src/write/bibtools.rs
++++ b/crates/ibis-engine/src/write/bibtools.rs
+@@ -6,6 +6,7 @@
+ //! block, so BibDesk and JabRef groups survive, and refuses to write a file
+ //! the reader could not read back.
+ 
++use super::changes::{Change, Files};
+ pub use super::files::RenamedFile;
+ pub use super::saved::FreePdf;
+ use super::{KeyStyle, Proposals, Target, WriteError, WriteProblem, bib, files, saved};
+@@ -187,7 +188,15 @@ fn name(path: &Path) -> String {
+ 
+ /// Names exactly this change to this file.
+ pub(crate) fn confirm(path: &Path, before: &str, after: &str) -> Fingerprint {
+-    bib::token(path, before, after)
++    let texts = [before, after].map(|text| Fingerprint::of_bytes(text.as_bytes()));
++    Fingerprint::of_bytes(
++        &[
++            path.as_os_str().as_encoded_bytes(),
++            texts[0].as_str().as_bytes(),
++            texts[1].as_str().as_bytes(),
++        ]
++        .concat(),
++    )
+ }
+ 
+ /// An entry's title as people read it, without BibTeX's protective braces.
+@@ -410,10 +419,38 @@ fn findings(path: &Path, bytes: &[u8]) -> Vec<Finding> {
+     let mut findings = tools::check(bytes);
+     if let Ok(text) = std::str::from_utf8(bytes) {
+         findings.extend(key_findings(path, text));
++        findings.extend(file_findings(path, text));
+     }
+     findings
+ }
+ 
++/// Entries that name a file in the folder of the `.bib` which is not there. A
++/// `.bib` shared without its files has none of them, and that is no problem.
++fn file_findings(path: &Path, text: &str) -> Vec<Finding> {
++    let (Some(base), Ok(file)) = (files::folder(path), BibFile::read(text)) else {
++        return Vec::new();
++    };
++    let named = file.entries().iter().flat_map(|entry| {
++        let value = entry.literal("file").and_then(Result::ok).unwrap_or_default();
++        let tokens = ibis_sources::attachments::file_tokens(value).into_iter();
++        tokens.filter_map(move |token| Some((entry, token.relative?)))
++    });
++    let (there, missing): (Vec<_>, Vec<_>) = named
++        .filter_map(|(entry, relative)| Some((files::joined(&base, &relative)?.symlink_metadata(), entry, relative)))
++        .partition(|(seen, ..)| !matches!(seen, Err(error) if error.kind() == std::io::ErrorKind::NotFound));
++    if there.is_empty() {
++        return Vec::new();
++    }
++    let finding = |(_, entry, relative): (_, &ibis_sources::bibtex_edit::Entry<'_>, _)| Finding {
++        code: FindingCode::MissingFile,
++        line: Some(entry.line()),
++        key: Some(entry.key.clone()),
++        field: Some("file".into()),
++        with: vec![relative],
++    };
++    missing.into_iter().map(finding).collect()
++}
++
+ fn key_findings(path: &Path, text: &str) -> Vec<Finding> {
+     let Ok(loaded) = ibis_sources::load_text(ibis_sources::library_id(path), "library.bib", text) else {
+         return Vec::new();
+@@ -960,9 +997,9 @@ impl Engine {
+                 after = saved::attach(&file, &saved);
+                 change.free_pdfs = saved;
+             }
+-            Alongside::Saved(downloaded)
++            Files::Saved(downloaded)
+         } else {
+-            Alongside::Renamed(&change.files)
++            Files::Renamed(&change.files)
+         };
+         let written = self
+             .project_store()
+@@ -1005,12 +1042,6 @@ impl Engine {
+     }
+ }
+ 
+-/// Files a change moves or adds with the `.bib` it writes.
+-enum Alongside<'a> {
+-    Renamed(&'a [RenamedFile]),
+-    Saved(Vec<(FreePdf, tempfile::NamedTempFile)>),
+-}
+-
+ fn new_target(path: &Path) -> Result<Target, WriteError> {
+     let parent = path.parent().ok_or(WriteProblem::Invalid)?;
+     let resolved = std::fs::canonicalize(parent)
+@@ -1025,45 +1056,37 @@ fn new_target(path: &Path) -> Result<Target, WriteError> {
+     })
+ }
+ 
+-/// Write `after` in place of `before`, keeping a backup, or create the file;
+-/// rename `renamed` first, and name them back if the file is not written.
++/// Write `after` in place of `before`, keeping a backup, or create the file.
++/// Its PDFs change with it or not at all.
+ fn write(
+     store: &Proposals,
+     path: &Path,
+     before: &str,
+     after: &str,
+     create: bool,
+-    alongside: Alongside<'_>,
++    files: Files<'_>,
+     cancel: &Cancellation,
+ ) -> Result<Fingerprint, WriteError> {
+     let _lock = store.lock()?;
+     cancel.check().map_err(|_| WriteProblem::Cancelled)?;
+-    if create {
+-        new_target(path)?;
+-        let staged =
+-            ibis_os::atomic_file::AtomicFile::new(path, after.as_bytes()).map_err(|_| WriteProblem::NotWritten)?;
+-        let undo = bib::created(path, staged.staged_path(), after)?;
+-        staged.create().map_err(|_| WriteProblem::NotWritten)?;
+-        return Ok(undo);
+-    }
+-    let target = bib::target(Chosen::saved(path))?;
+-    match alongside {
+-        Alongside::Renamed([]) => bib::replace(store, &target, before, after, cancel),
+-        Alongside::Renamed(renamed) => {
+-            bib::check_write(&target, before, cancel)?;
+-            let done = files::rename(path, renamed)?;
+-            bib::replace(store, &target, before, after, cancel)
+-                .map(|token| files::token(&token))
+-                .inspect_err(|_| files::undo_renames(&done))
+-        }
+-        Alongside::Saved(downloaded) => {
+-            bib::check_write(&target, before, cancel)?;
+-            let done = saved::save(path, downloaded)?;
+-            bib::replace(store, &target, before, after, cancel)
+-                .map(|token| saved::token(&token, &done))
+-                .inspect_err(|_| saved::remove(&done))
+-        }
++    let target = if create {
++        new_target(path)?
++    } else {
++        bib::target(Chosen::saved(path))?
++    };
++    if !create {
++        bib::check_write(&target, before, cancel)?;
+     }
++    let change = Change {
++        target: &target,
++        before: (!create).then_some(before),
++        after,
++        files,
++    };
++    store.change(change, || match create {
++        true => bib::ours(&target.resolved),
++        false => bib::check_write(&target, before, cancel),
++    })
+ }
+ 
+ #[cfg(test)]
+@@ -1350,11 +1373,11 @@ mod tests {
+         let store = Proposals::beside(&dir.join("settings.json"));
+         let cancel = Cancellation::default();
+         let alongside = [
+-            Alongside::Renamed(&[]),
+-            Alongside::Renamed(&renamed),
+-            Alongside::Saved(vec![(saved, free)]),
+-            Alongside::Renamed(&[]),
+-            Alongside::Renamed(&[]),
++            Files::None,
++            Files::Renamed(&renamed),
++            Files::Saved(vec![(saved, free)]),
++            Files::None,
++            Files::None,
+         ];
+         let undos: Vec<_> = texts
+             .windows(2)
+@@ -1378,6 +1401,310 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn an_undo_is_for_one_change_and_not_for_what_the_file_says() {
++        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
++        let path = real(&dir).join("refs.bib");
++        let store = Proposals::beside(&dir.path().join("settings.json"));
++        let cancel = Cancellation::default();
++        let [a, b, c] = ["% a\n", "% b\n", "% c\n"];
++        let write = |before, after, create| {
++            write(&store, &path, before, after, create, Files::None, &cancel)
++                .unwrap_or_else(|error| panic!("{error:?}"))
++        };
++        let undo = |change: &Fingerprint| bib::undo(&store, &path, change, &cancel).is_ok();
++        let made = write("", a, true);
++        let first = write(a, b, false);
++        let second = write(b, c, false);
++        let third = write(c, b, false);
++        // The file says again what the first change wrote.
++        assert!(!undo(&first) && !undo(&second));
++        assert!(undo(&third) && undo(&second) && undo(&first));
++        // Someone puts the text back: the change is undone all the same.
++        std::fs::write(&path, b).unwrap();
++        assert!(!undo(&first));
++        std::fs::write(&path, a).unwrap();
++        assert!(undo(&made) && !path.exists() && !undo(&made));
++        let left = |folder: &str| {
++            let entries = std::fs::read_dir(dir.path().join(folder)).unwrap();
++            entries.map(|entry| entry.unwrap().path()).collect::<Vec<_>>()
++        };
++        assert!(left("changes-under-way").is_empty());
++        let kept = std::fs::read_dir(&left("library-backups")[0]).unwrap();
++        assert_eq!(kept.count(), 0);
++    }
++
++    #[test]
++    fn an_undo_keeps_what_someone_wrote_in_a_pdf() {
++        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
++        let dir = real(&dir);
++        let path = dir.join("refs.bib");
++        let entry = |file: &str| format!("@article{{lee2026,\n  title = {{Atlas}},\n  file = {{{file}}},\n}}\n");
++        let [scan, atlas, both] = ["scan.pdf", "Atlas.pdf", "Atlas.pdf;free.pdf"].map(entry);
++        std::fs::write(&path, &scan).unwrap();
++        std::fs::write(dir.join("scan.pdf"), "atlas").unwrap();
++        let store = Proposals::beside(&dir.join("settings.json"));
++        let cancel = Cancellation::default();
++        let renamed = [RenamedFile {
++            key: "lee2026".into(),
++            from: "scan.pdf".into(),
++            to: "Atlas.pdf".into(),
++        }];
++        let rename = write(&store, &path, &scan, &atlas, false, Files::Renamed(&renamed), &cancel).unwrap();
++        let free = tempfile::NamedTempFile::new_in(&dir).unwrap();
++        std::fs::write(free.path(), "free").unwrap();
++        let saved = FreePdf {
++            key: "lee2026".into(),
++            url: String::new(),
++            to: "free.pdf".into(),
++            version: None,
++            license: None,
++        };
++        let save = write(
++            &store,
++            &path,
++            &atlas,
++            &both,
++            false,
++            Files::Saved(vec![(saved, free)]),
++            &cancel,
++        )
++        .unwrap();
++        std::fs::write(dir.join("free.pdf"), "free, with a note").unwrap();
++        assert!(bib::undo(&store, &path, &save, &cancel).is_err());
++        assert_eq!(std::fs::read_to_string(&path).unwrap(), both);
++        assert!(dir.join("free.pdf").exists());
++        std::fs::write(dir.join("free.pdf"), "free").unwrap();
++        bib::undo(&store, &path, &save, &cancel).unwrap();
++        // A renamed PDF is the person's own, so it only gets its name back.
++        std::fs::write(dir.join("Atlas.pdf"), "atlas, with a note").unwrap();
++        // Its old name is taken: nothing changes, and the undo still works after.
++        std::fs::write(dir.join("scan.pdf"), "another").unwrap();
++        assert!(bib::undo(&store, &path, &rename, &cancel).is_err());
++        assert_eq!(std::fs::read_to_string(&path).unwrap(), atlas);
++        std::fs::remove_file(dir.join("scan.pdf")).unwrap();
++        bib::undo(&store, &path, &rename, &cancel).unwrap();
++        assert_eq!(
++            std::fs::read_to_string(dir.join("scan.pdf")).unwrap(),
++            "atlas, with a note"
++        );
++        assert_eq!(std::fs::read_to_string(&path).unwrap(), scan);
++    }
++
++    #[test]
++    fn a_stop_leaves_a_downloaded_pdf_with_its_reference_or_neither() {
++        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
++        let dir = real(&dir);
++        let path = dir.join("refs.bib");
++        let entry = |more: &str| format!("@article{{lee2026,\n  title = {{Atlas}},\n{more}}}\n");
++        let [bare, with] = ["", "  file = {PDFs/free.pdf},\n"].map(entry);
++        let store = Proposals::beside(&dir.join("settings.json"));
++        let pdf = dir.join("PDFs/free.pdf");
++        let files = || {
++            let free = tempfile::NamedTempFile::new_in(&dir).unwrap();
++            std::fs::write(free.path(), "free").unwrap();
++            let saved = FreePdf {
++                key: "lee2026".into(),
++                url: String::new(),
++                to: "PDFs/free.pdf".into(),
++                version: None,
++                license: None,
++            };
++            Files::Saved(vec![(saved, free)])
++        };
++        let cancel = Cancellation::default();
++        let target = || bib::target(Chosen::saved(&path)).unwrap();
++        // Ibis stops with the PDF saved and the reference not yet written.
++        let stop = || {
++            std::fs::write(&path, &bare).unwrap();
++            let target = target();
++            let change = Change {
++                target: &target,
++                before: Some(&bare),
++                after: &with,
++                files: files(),
++            };
++            let stopped = std::panic::AssertUnwindSafe(|| store.change(change, || panic!("an invented stop")));
++            assert!(std::panic::catch_unwind(stopped).is_err() && pdf.exists());
++        };
++        stop();
++        store.settle();
++        assert!(!pdf.exists());
++        // One that someone wrote in, or that another version of the file may use, stays.
++        stop();
++        std::fs::write(&pdf, "free, with a note").unwrap();
++        store.settle();
++        assert!(pdf.exists());
++        std::fs::remove_file(&pdf).unwrap();
++        stop();
++        std::fs::write(&path, format!("% mine\n{bare}")).unwrap();
++        store.settle();
++        assert!(pdf.exists());
++        std::fs::remove_file(&pdf).unwrap();
++        // It stops in the undo, with the reference put back and the PDF still there.
++        std::fs::write(&path, &bare).unwrap();
++        let change = write(&store, &path, &bare, &with, false, files(), &cancel).unwrap();
++        let records = |folder: &Path| -> Vec<PathBuf> {
++            let entries = std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path());
++            entries
++                .filter(|path| path.extension().is_some_and(|e| e == "json"))
++                .collect()
++        };
++        let backups = std::fs::read_dir(dir.join("library-backups")).unwrap();
++        let record = records(&backups.last().unwrap().unwrap().path()).pop().unwrap();
++        std::fs::rename(record, dir.join("changes-under-way/invented.json")).unwrap();
++        std::fs::write(&path, &bare).unwrap();
++        store.settle();
++        assert!(!pdf.exists() && records(&dir.join("changes-under-way")).is_empty());
++        assert!(bib::undo(&store, &path, &change, &cancel).is_err());
++    }
++
++    /// A library with one PDF, and a rename of it that Ibis is stopped in, with
++    /// the PDF renamed and the `.bib` not yet written.
++    fn stopped_rename(dir: &Path) -> (Proposals, PathBuf) {
++        let folder = dir.join("thesis");
++        std::fs::create_dir(&folder).unwrap();
++        let path = folder.join("refs.bib");
++        let entry = |file: &str| format!("@article{{lee2026,\n  title = {{Atlas}},\n  file = {{{file}}},\n}}\n");
++        let [before, after] = ["scan.pdf", "Atlas.pdf"].map(entry);
++        std::fs::write(&path, &before).unwrap();
++        std::fs::write(folder.join("scan.pdf"), "atlas").unwrap();
++        let store = Proposals::beside(&dir.join("settings.json"));
++        let target = bib::target(Chosen::saved(&path)).unwrap();
++        let renamed = [RenamedFile {
++            key: "lee2026".into(),
++            from: "scan.pdf".into(),
++            to: "Atlas.pdf".into(),
++        }];
++        let change = Change {
++            target: &target,
++            before: Some(&before),
++            after: &after,
++            files: Files::Renamed(&renamed),
++        };
++        let stopped = std::panic::AssertUnwindSafe(|| store.change(change, || panic!("an invented stop")));
++        assert!(std::panic::catch_unwind(stopped).is_err() && folder.join("Atlas.pdf").exists());
++        (store, folder)
++    }
++
++    fn under_way(store: &Proposals) -> usize {
++        let records = std::fs::read_dir(store.dir().with_file_name("changes-under-way")).unwrap();
++        records.count()
++    }
++
++    #[test]
++    fn a_stopped_change_waits_for_files_a_sync_service_has_taken_away() {
++        let dir = tempfile::tempdir().unwrap();
++        let dir = real(&dir);
++        let (store, folder) = stopped_rename(&dir);
++        let [bib, scan, atlas] = ["refs.bib", "scan.pdf", "Atlas.pdf"].map(|name| folder.join(name));
++        let away = dir.join("away");
++        // The .bib, the PDF and then the whole folder are gone for a moment.
++        for file in [&bib, &atlas, &folder] {
++            std::fs::rename(file, &away).unwrap();
++            store.settle();
++            assert_eq!(under_way(&store), 1);
++            // Nothing else has to wait for it.
++            let other = dir.join("other.bib");
++            std::fs::write(&other, "% a\n").unwrap();
++            let change = write(
++                &store,
++                &other,
++                "% a\n",
++                "% b\n",
++                false,
++                Files::None,
++                &Cancellation::default(),
++            );
++            bib::undo(&store, &other, &change.unwrap(), &Cancellation::default()).unwrap();
++            std::fs::rename(&away, file).unwrap();
++        }
++        // The service brings its own copy back, with another time.
++        std::fs::remove_file(&atlas).unwrap();
++        std::fs::write(&atlas, "atlas, with a note").unwrap();
++        store.settle();
++        assert_eq!(std::fs::read_to_string(&scan).unwrap(), "atlas, with a note");
++        assert!(!atlas.exists() && under_way(&store) == 0);
++    }
++
++    #[test]
++    fn a_stopped_change_replaces_nothing_a_sync_service_put_back() {
++        let dir = tempfile::tempdir().unwrap();
++        let (store, folder) = stopped_rename(&real(&dir));
++        std::fs::write(folder.join("scan.pdf"), "from another computer").unwrap();
++        store.settle();
++        let read = |name: &str| std::fs::read_to_string(folder.join(name)).unwrap();
++        assert_eq!(
++            (read("scan.pdf").as_str(), read("Atlas.pdf").as_str()),
++            ("from another computer", "atlas")
++        );
++        assert_eq!(under_way(&store), 0);
++    }
++
++    #[test]
++    fn a_record_that_cannot_be_read_holds_up_nothing() {
++        let dir = tempfile::tempdir().unwrap();
++        let dir = real(&dir);
++        let (store, folder) = stopped_rename(&dir);
++        let records = dir.join("changes-under-way");
++        let record = std::fs::read_dir(&records).unwrap().next().unwrap().unwrap().path();
++        let whole = std::fs::read_to_string(&record).unwrap();
++        std::fs::write(records.join("cut.json"), &whole[..whole.len() / 2]).unwrap();
++        std::fs::write(records.join("empty.json"), "").unwrap();
++        let newer = whole.replacen('{', "{\"invented\":true,", 1);
++        std::fs::write(records.join("newer.json"), newer).unwrap();
++        store.settle();
++        // The one it can read is put right, and the others are left for a newer Ibis.
++        assert!(folder.join("scan.pdf").exists() && !record.exists());
++        assert_eq!(under_way(&store), 3);
++        let path = folder.join("refs.bib");
++        let text = std::fs::read_to_string(&path).unwrap();
++        let cancel = Cancellation::default();
++        let change = write(&store, &path, &text, "% b\n", false, Files::None, &cancel).unwrap();
++        // A month is enough for a newer Ibis to have come.
++        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(31 * 24 * 60 * 60);
++        for record in std::fs::read_dir(&records).unwrap() {
++            let record = std::fs::File::options()
++                .write(true)
++                .open(record.unwrap().path())
++                .unwrap();
++            record.set_modified(old).unwrap();
++        }
++        bib::undo(&store, &path, &change, &cancel).unwrap();
++        assert_eq!(under_way(&store), 0);
++        // Undo never falls back to an earlier change when the last record is damaged.
++        let first = write(&store, &path, &text, "% b\n", false, Files::None, &cancel).unwrap();
++        write(&store, &path, "% b\n", "% c\n", false, Files::None, &cancel).unwrap();
++        write(&store, &path, "% c\n", "% b\n", false, Files::None, &cancel).unwrap();
++        let backups = std::fs::read_dir(dir.join("library-backups"))
++            .unwrap()
++            .next()
++            .unwrap()
++            .unwrap();
++        std::fs::write(backups.path().join("refs.bib.ibis-backup-3.json"), "{").unwrap();
++        assert!(bib::undo(&store, &path, &first, &cancel).is_err());
++    }
++
++    #[test]
++    fn check_names_a_file_that_is_not_there_when_others_are() {
++        let dir = tempfile::tempdir().unwrap();
++        let path = dir.path().join("refs.bib");
++        let text = "@book{a,\n title={A}, file={a.pdf}\n}\n\n@book{b,\n title={B}, file={b.pdf;PDFs/c.pdf}\n}\n";
++        std::fs::write(&path, text).unwrap();
++        // A co-author without the PDFs.
++        assert!(file_findings(&path, text).is_empty());
++        std::fs::write(dir.path().join("b.pdf"), "b").unwrap();
++        let found = file_findings(&path, text);
++        let found: Vec<_> = found
++            .iter()
++            .map(|f| (f.line, f.key.as_deref(), f.with[0].as_str()))
++            .collect();
++        assert_eq!(
++            found,
++            [(Some(1), Some("a"), "a.pdf"), (Some(5), Some("b"), "PDFs/c.pdf")]
++        );
++    }
++
+     #[test]
+     fn a_fix_is_previewed_applied_only_as_confirmed_and_undone_exactly() {
+         let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+@@ -1495,13 +1822,11 @@ mod tests {
+             path: to.clone(),
+             token: applied.undo.unwrap_or_else(|| panic!("no undo")),
+         };
+-        let original = to.with_extension("original");
+-        std::fs::rename(&to, &original).unwrap();
+-        std::fs::copy(&original, &to).unwrap();
++        let edited = format!("{written}% mine\n");
++        std::fs::write(&to, &edited).unwrap();
+         assert!(matches!(engine.bib(&undo, &cancel), Ok(BibResult::Refused { .. })));
+-        assert_eq!(std::fs::read_to_string(&to).unwrap(), written);
+-        std::fs::remove_file(&to).unwrap();
+-        std::fs::rename(original, &to).unwrap();
++        assert_eq!(std::fs::read_to_string(&to).unwrap(), edited);
++        std::fs::write(&to, &written).unwrap();
+         assert!(matches!(engine.bib(&undo, &cancel), Ok(BibResult::Undone {})));
+         assert!(!to.exists());
+     }
+diff --git a/crates/ibis-engine/src/write/changes.rs b/crates/ibis-engine/src/write/changes.rs
+new file mode 100644
+index 00000000..a35209a7
+--- /dev/null
++++ b/crates/ibis-engine/src/write/changes.rs
+@@ -0,0 +1,457 @@
++//! Every change Ibis makes to a `.bib` or a manuscript, with the PDFs that
++//! change along with it: written down before its first step, undone by its
++//! own number, and put right when Ibis stopped halfway.
++//!
++//! Replacing the file is one step that happens or does not. That is when a
++//! change is done, so what the file says is the truth: after a stop its PDFs
++//! are brought in line with it, at the next write or start of Ibis. A renamed
++//! PDF gets the name the file uses, whatever a sync service or a person did in
++//! it since; a downloaded one goes only as it came; nothing is ever replaced.
++//! What can't be reached or moved yet waits, for a month at most, and holds up no
++//! other change.
++//!
++//! The record of a change under way is in `changes-under-way`. Once the change
++//! is in the file, its record is beside the backup of the text before it.
++
++use super::files::{self, RenamedFile, folder, inside, joined, target};
++use super::saved::{self, FreePdf, fingerprint};
++use super::store::{new_id, private_folder};
++use super::{Proposals, Target, WriteError, WriteProblem, bib};
++use ibis_core::contract::Fingerprint;
++use ibis_os::atomic_file::{AtomicFile, sync_directory};
++use ibis_sources::attachments::file_tokens;
++use ibis_sources::bibtex_edit::BibFile;
++use ibis_sources::bibtex_tools::field_values;
++use serde::{Deserialize, Serialize};
++use std::collections::{BTreeMap, BTreeSet};
++use std::io::ErrorKind;
++use std::path::{Path, PathBuf};
++use std::sync::{Mutex, PoisonError};
++use std::time::{Duration, Instant};
++
++/// Changes kept for each file, with the text before them.
++pub const MAX_BACKUPS: usize = 5;
++/// How long a stopped change waits for a file that never comes back.
++const GIVE_UP: Duration = Duration::from_secs(30 * 24 * 60 * 60);
++
++/// One change to make. The caller holds the store's writer lock.
++pub(super) struct Change<'a> {
++    pub target: &'a Target,
++    /// `None` when the file is new.
++    pub before: Option<&'a str>,
++    pub after: &'a str,
++    pub files: Files<'a>,
++}
++
++/// PDFs a change renames or adds with the `.bib` it writes.
++pub(super) enum Files<'a> {
++    None,
++    Renamed(&'a [RenamedFile]),
++    Saved(Vec<(FreePdf, tempfile::NamedTempFile)>),
++}
++
++#[derive(Debug, Serialize, Deserialize)]
++#[serde(deny_unknown_fields)]
++struct Record {
++    /// Never made from what the files hold: the same text can come back.
++    id: Fingerprint,
++    file: PathBuf,
++    /// Where the text before is, and where this record goes, with `.json`.
++    backup: PathBuf,
++    before: Option<Fingerprint>,
++    after: Fingerprint,
++    renamed: Vec<Renamed>,
++    added: Vec<Added>,
++}
++
++/// Paths are from the folder of the `.bib`, as it writes them.
++#[derive(Debug, Serialize, Deserialize)]
++#[serde(deny_unknown_fields)]
++struct Renamed {
++    from: String,
++    to: String,
++}
++
++/// A PDF Ibis downloaded, which goes when the change does.
++#[derive(Debug, Serialize, Deserialize)]
++#[serde(deny_unknown_fields)]
++struct Added {
++    path: String,
++    bytes: Fingerprint,
++}
++
++impl Proposals {
++    /// Make `change`, all or nothing. `check` is the last look, right before
++    /// the file is put in place. The number returned undoes it.
++    pub(super) fn change(
++        &self,
++        change: Change<'_>,
++        check: impl FnOnce() -> Result<(), WriteProblem>,
++    ) -> Result<Fingerprint, WriteError> {
++        let Change {
++            target,
++            before,
++            after,
++            files,
++        } = change;
++        if after.len() as u64 > ibis_sources::MAX_LIBRARY_BYTES {
++            return Err(WriteProblem::TooLarge.into());
++        }
++        let staged = AtomicFile::new(&target.path, after.as_bytes())
++            .and_then(AtomicFile::stored)
++            .map_err(|_| WriteProblem::NotWritten)?;
++        let base = folder(&target.path).ok_or(WriteProblem::Changed)?;
++        let record = Record {
++            id: Fingerprint::of_bytes(new_id(after.as_bytes(), 0).as_bytes()),
++            file: target.resolved.clone(),
++            backup: self.next_backup(target)?,
++            before: before.map(|text| Fingerprint::of_bytes(text.as_bytes())),
++            after: Fingerprint::of_bytes(after.as_bytes()),
++            renamed: match &files {
++                Files::Renamed(files) => files
++                    .iter()
++                    .map(|file| Renamed {
++                        from: file.from.clone(),
++                        to: file.to.clone(),
++                    })
++                    .collect(),
++                _ => Vec::new(),
++            },
++            added: match &files {
++                Files::Saved(files) => files
++                    .iter()
++                    .map(|(pdf, file)| {
++                        Some(Added {
++                            path: pdf.to.clone(),
++                            bytes: fingerprint(file.path())?,
++                        })
++                    })
++                    .collect::<Option<_>>()
++                    .ok_or(WriteProblem::NotWritten)?,
++                _ => Vec::new(),
++            },
++        };
++        if let Some(before) = before {
++            AtomicFile::new(&record.backup, before.as_bytes())
++                .and_then(AtomicFile::create)
++                .map_err(|_| WriteProblem::BackupFailed)?;
++        }
++        let id = record.id.clone();
++        self.carry_out(record, true, |record| {
++            match files {
++                Files::None => {}
++                Files::Renamed(_) => files::rename(&base, record.renamed.iter().map(|file| (&*file.from, &*file.to)))?,
++                Files::Saved(files) => saved::save(&base, files)?,
++            }
++            check()?;
++            if before.is_some() {
++                staged.replace().map_err(|_| WriteProblem::NotWritten)?;
++            } else {
++                staged.create().map_err(|error| match error.kind() {
++                    ErrorKind::AlreadyExists => WriteProblem::Changed,
++                    _ => WriteProblem::NotWritten,
++                })?;
++            }
++            Ok(())
++        })?;
++        Ok(id)
++    }
++
++    /// Undo the change `id` names: the last one to this file that was not
++    /// undone, while the file is exactly as that change left it.
++    pub(super) fn undo(
++        &self,
++        target: &Target,
++        id: &Fingerprint,
++        cancel: &crate::Cancellation,
++    ) -> Result<(), WriteError> {
++        let changed = WriteProblem::Changed;
++        let last = kept(&self.backup_directory(target))?
++            .into_iter()
++            .rev()
++            .map(|(_, backup)| beside(&backup))
++            .find(|record| record.exists());
++        let record = last
++            .and_then(|record| Record::read(&record))
++            .filter(|record| record.id == *id && record.file == target.resolved)
++            .ok_or(changed)?;
++        let current = bib::read(&target.path)?;
++        if Fingerprint::of_bytes(current.as_bytes()) != record.after {
++            return Err(changed.into());
++        }
++        let staged = match &record.before {
++            None => None,
++            Some(before) => {
++                let text = bib::read(&record.backup).map_err(|_| changed)?;
++                if Fingerprint::of_bytes(text.as_bytes()) != *before {
++                    return Err(changed.into());
++                }
++                let staged = AtomicFile::new(&target.path, text.as_bytes()).and_then(AtomicFile::stored);
++                Some(staged.map_err(|_| WriteProblem::NotWritten)?)
++            }
++        };
++        let base = folder(&target.path).ok_or(changed)?;
++        // Someone may have written in a downloaded PDF. It goes only as it came.
++        let as_it_came = |file: &Added| fingerprint(&inside(&base, &file.path)?).filter(|bytes| *bytes == file.bytes);
++        if record.added.iter().any(|file| as_it_came(file).is_none()) {
++            return Err(changed.into());
++        }
++        self.carry_out(record, false, |record| {
++            files::rename(&base, record.renamed.iter().map(|file| (&*file.to, &*file.from)))?;
++            bib::check_write(target, &current, cancel)?;
++            match staged {
++                Some(staged) => staged.replace().map_err(|_| WriteProblem::NotWritten)?,
++                None => {
++                    std::fs::remove_file(&target.path).map_err(|_| WriteProblem::NotWritten)?;
++                    sync_directory(&target.path);
++                }
++            }
++            Ok(())
++        })
++    }
++
++    /// Run `steps` with `record` on the disk. They end with the change in the
++    /// file, or for an undo with it out.
++    fn carry_out(
++        &self,
++        record: Record,
++        makes: bool,
++        steps: impl FnOnce(&Record) -> Result<(), WriteError>,
++    ) -> Result<(), WriteError> {
++        let under_way = self.under_way().join(format!("{}.json", record.id.as_str()));
++        let written = private_folder(&self.under_way()).and_then(|()| record.save(&under_way));
++        if written.is_err() {
++            if makes {
++                let _ = std::fs::remove_file(&record.backup);
++            }
++            return Err(WriteProblem::BackupFailed.into());
++        }
++        let _ = std::fs::remove_file(beside(&record.backup));
++        let done = steps(&record);
++        if record.renamed.is_empty() && record.added.is_empty() {
++            record.close(&under_way, makes == done.is_ok());
++        } else {
++            // A sync service or a virus scanner lets go of a PDF within moments.
++            for wait in [0, 100, 400] {
++                std::thread::sleep(Duration::from_millis(wait));
++                if record.settle(&under_way, false) {
++                    break;
++                }
++            }
++        }
++        done
++    }
++
++    /// Put right the changes that stopped halfway, when Ibis starts. Every
++    /// later write does the same first.
++    pub fn settle(&self) {
++        if std::fs::read_dir(self.under_way()).is_ok_and(|mut records| records.next().is_some()) {
++            let _ = self.lock();
++        }
++    }
++
++    /// The caller holds the writer lock, so nothing is really under way.
++    pub(super) fn settle_stopped(&self) {
++        /// Files on a drive that didn't answer, and when to ask again. Until
++        /// then they don't hold up changes elsewhere.
++        static SLOW: Mutex<BTreeMap<PathBuf, Instant>> = Mutex::new(BTreeMap::new());
++        let mut slow = SLOW.lock().unwrap_or_else(PoisonError::into_inner);
++        slow.retain(|_, again| *again > Instant::now());
++        for entry in std::fs::read_dir(self.under_way()).into_iter().flatten().flatten() {
++            let path = entry.path();
++            if path.extension().is_none_or(|extension| extension != "json") || slow.contains_key(&path) {
++                continue;
++            }
++            let started = Instant::now();
++            // One that can't be read is damaged, or from a newer Ibis, which can
++            // still put it right.
++            if Record::read(&path).is_some_and(|record| record.settle(&path, true)) {
++                continue;
++            }
++            if started.elapsed() > Duration::from_secs(1) {
++                slow.insert(path.clone(), Instant::now() + Duration::from_secs(60));
++            }
++            let written = std::fs::metadata(&path).and_then(|record| record.modified());
++            let age = written.ok().and_then(|written| written.elapsed().ok());
++            if age.is_some_and(|age| age > GIVE_UP) {
++                ibis_os::sync::log(format_args!(
++                    "Ibis could not put a stopped change right, and left its files alone"
++                ));
++                let _ = std::fs::remove_file(&path);
++            }
++        }
++    }
++
++    fn under_way(&self) -> PathBuf {
++        self.dir().with_file_name("changes-under-way")
++    }
++
++    /// Backups live in Ibis's data folder, apart for each real file.
++    fn backup_directory(&self, target: &Target) -> PathBuf {
++        let identity = Fingerprint::of_bytes(target.resolved.as_os_str().as_encoded_bytes());
++        self.dir().with_file_name("library-backups").join(identity.as_str())
++    }
++
++    fn next_backup(&self, target: &Target) -> Result<PathBuf, WriteError> {
++        let failed = WriteProblem::BackupFailed;
++        let dir = self.backup_directory(target);
++        private_folder(&dir).map_err(|_| failed)?;
++        let last = kept(&dir)?.last().map_or(0, |(number, _)| *number);
++        let next = last.checked_add(1).ok_or(failed)?;
++        let mut name = target.resolved.file_name().ok_or(failed)?.to_os_string();
++        name.push(format!(".ibis-backup-{next}"));
++        Ok(dir.join(name))
++    }
++}
++
++impl Record {
++    fn read(path: &Path) -> Option<Self> {
++        serde_json::from_slice(&std::fs::read(path).ok()?).ok()
++    }
++
++    fn save(&self, path: &Path) -> std::io::Result<()> {
++        AtomicFile::new(path, &serde_json::to_vec(self)?)?.replace()
++    }
++
++    /// Bring the PDFs in line with what the file says. False, and the record
++    /// stays, while something has to wait: a drive that is away, a folder that
++    /// can't be changed, or a PDF another app holds.
++    fn settle(&self, path: &Path, stopped: bool) -> bool {
++        let Some((base, text)) = self.now() else { return false };
++        let current = text.as_ref().map(|text| Fingerprint::of_bytes(text.as_bytes()));
++        let in_file = current != self.before;
++        if !(self.renamed.is_empty() && self.added.is_empty()) {
++            let Ok(file) = BibFile::read(text.as_deref().unwrap_or_default()) else {
++                return false;
++            };
++            let named: BTreeSet<String> = field_values(&file, "file")
++                .into_iter()
++                .flat_map(|(_, value)| file_tokens(value))
++                .filter_map(|token| token.relative)
++                .collect();
++            let renamed = self.renamed.iter().map(|file| file.settled(&base, &named, stopped));
++            // After a stop someone may have begun to use a downloaded PDF.
++            let removes = !(stopped && in_file);
++            let added = self.added.iter().map(|file| file.settled(&base, &named, removes));
++            if renamed.chain(added).filter(|settled| !settled).count() > 0 {
++                return false;
++            }
++            // The PDFs are on the disk before the record of them goes.
++            let paths = self.renamed.iter().flat_map(|file| [&file.from, &file.to]);
++            let paths = paths.chain(self.added.iter().map(|file| &file.path));
++            let folders: BTreeSet<_> = paths
++                .filter_map(|file| Some(joined(&base, file)?.parent()?.join("file")))
++                .collect();
++            folders.iter().for_each(|file| sync_directory(file));
++        }
++        self.close(path, in_file);
++        true
++    }
++
++    /// Keep the record for its undo while the change is in the file.
++    fn close(&self, path: &Path, in_file: bool) {
++        if in_file {
++            if std::fs::rename(path, beside(&self.backup)).is_ok() {
++                prune(&self.backup);
++            }
++        } else {
++            let _ = std::fs::remove_file(&self.backup);
++            let _ = std::fs::remove_file(path);
++        }
++        sync_directory(path);
++    }
++
++    /// The file's folder and text, with no text when a file this change made is
++    /// gone. A file it changed can be gone for a moment while a service syncs.
++    fn now(&self) -> Option<(PathBuf, Option<String>)> {
++        let (file, made) = (self.file.clone(), self.before.is_none());
++        let (base, gone) = ibis_sources::inspect_io(move || {
++            let base = folder(&file).filter(|base| file.parent() == Some(base))?;
++            let seen = std::fs::symlink_metadata(&file);
++            Some((base, seen.is_err_and(|error| error.kind() == ErrorKind::NotFound)))
++        })??;
++        match gone {
++            true => made.then_some((base, None)),
++            false => Some((base, Some(bib::read(&self.file).ok()?))),
++        }
++    }
++}
++
++impl Renamed {
++    /// Give the PDF the name the `.bib` uses. False when it has to wait.
++    fn settled(&self, base: &Path, named: &BTreeSet<String>, stopped: bool) -> bool {
++        let (now, name) = match (named.contains(&self.from), named.contains(&self.to)) {
++            (true, false) => (&self.to, &self.from),
++            (false, true) => (&self.from, &self.to),
++            _ => return true,
++        };
++        if joined(base, name).is_some_and(|name| name.symlink_metadata().is_ok()) {
++            return true;
++        }
++        match inside(base, now).zip(target(base, name)) {
++            Some((file, name)) => std::fs::rename(file, name).is_ok(),
++            // It can be away for a moment too.
++            None => !stopped,
++        }
++    }
++}
++
++impl Added {
++    /// Remove the PDF when the `.bib` does not name it. False when it has to wait.
++    fn settled(&self, base: &Path, named: &BTreeSet<String>, removes: bool) -> bool {
++        let Some(file) = inside(base, &self.path).filter(|_| removes && !named.contains(&self.path)) else {
++            return true;
++        };
++        match fingerprint(&file) {
++            Some(bytes) => bytes != self.bytes || std::fs::remove_file(file).is_ok(),
++            None => false,
++        }
++    }
++}
++
++/// The record of the change that made `backup`.
++fn beside(backup: &Path) -> PathBuf {
++    let mut name = backup.as_os_str().to_owned();
++    name.push(".json");
++    name.into()
++}
++
++/// Only called after a change, while holding the writer lock.
++fn prune(backup: &Path) {
++    let backups = backup.parent().map(kept);
++    let Some(Ok(backups)) = backups else {
++        return ibis_os::sync::log(format_args!("Ibis could not list old library backups"));
++    };
++    let excess = backups.len().saturating_sub(MAX_BACKUPS);
++    for (_, backup) in backups.into_iter().take(excess) {
++        for file in [beside(&backup), backup] {
++            if std::fs::remove_file(file).is_err_and(|error| error.kind() != ErrorKind::NotFound) {
++                ibis_os::sync::log(format_args!("Ibis could not remove an old library backup"));
++            }
++        }
++    }
++}
++
++/// Every change kept in `dir` by its number, oldest first, as where its backup
++/// is. A change that made the file has only a record.
++fn kept(dir: &Path) -> Result<Vec<(u64, PathBuf)>, WriteError> {
++    let entries = match std::fs::read_dir(dir) {
++        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
++        entries => entries.map_err(|_| WriteProblem::BackupFailed)?,
++    };
++    let mut found = Vec::new();
++    for entry in entries {
++        let name = entry.map_err(|_| WriteProblem::BackupFailed)?.file_name();
++        let Some(name) = name.to_str().map(|name| name.strip_suffix(".json").unwrap_or(name)) else {
++            continue;
++        };
++        if let Some((_, number)) = name.rsplit_once(".ibis-backup-")
++            && let Ok(number) = number.parse::<u64>()
++        {
++            found.push((number, dir.join(name)));
++        }
++    }
++    found.sort();
++    found.dedup();
++    Ok(found)
++}
+diff --git a/crates/ibis-engine/src/write/files.rs b/crates/ibis-engine/src/write/files.rs
+index bc90db75..df1c7949 100644
+--- a/crates/ibis-engine/src/write/files.rs
++++ b/crates/ibis-engine/src/write/files.rs
+@@ -7,7 +7,7 @@
+ //! `.bib` files Ibis writes.
+ 
+ use super::{WriteError, WriteProblem};
+-use ibis_core::contract::{Fingerprint, LibraryObject, Record};
++use ibis_core::contract::{LibraryObject, Record};
+ use ibis_sources::attachments::{file_tokens, relocated};
+ use ibis_sources::bibtex_edit::BibFile;
+ use ibis_sources::bibtex_tools as tools;
+@@ -105,41 +105,14 @@ pub(super) fn differences(before: &str, after: &str) -> Vec<RenamedFile> {
+     renamed
+ }
+ 
+-/// Make `renamed` in the folder of `bib`, all or none: a file that moved or
+-/// a name now taken refuses the lot.
+-pub(super) fn rename(bib: &Path, renamed: &[RenamedFile]) -> Result<Vec<(PathBuf, PathBuf)>, WriteError> {
+-    let base = folder(bib).ok_or(WriteProblem::Changed)?;
+-    let mut done = Vec::new();
+-    for file in renamed {
+-        let step = inside(&base, &file.from)
+-            .zip(target(&base, &file.to))
+-            .ok_or(WriteError::from(WriteProblem::Changed))
+-            .and_then(|(from, to)| {
+-                std::fs::rename(&from, &to).map_err(|_| WriteProblem::NotWritten)?;
+-                Ok((from, to))
+-            });
+-        match step {
+-            Ok(pair) => done.push(pair),
+-            Err(error) => {
+-                undo_renames(&done);
+-                return Err(error);
+-            }
+-        }
++/// Rename each PDF in `base`, up to one that moved or a name now taken. The
++/// record of the change puts back the ones before it.
++pub(super) fn rename<'a>(base: &Path, renamed: impl Iterator<Item = (&'a str, &'a str)>) -> Result<(), WriteError> {
++    for (from, to) in renamed {
++        let (from, to) = inside(base, from).zip(target(base, to)).ok_or(WriteProblem::Changed)?;
++        std::fs::rename(from, to).map_err(|_| WriteProblem::NotWritten)?;
+     }
+-    Ok(done)
+-}
+-
+-/// Put back renames already made, latest first.
+-pub(super) fn undo_renames(done: &[(PathBuf, PathBuf)]) {
+-    for (from, to) in done.iter().rev() {
+-        let _ = std::fs::rename(to, from);
+-    }
+-}
+-
+-/// The undo token of a change that also renamed files: an undo of a text
+-/// change alone never renames a file.
+-pub(super) fn token(text_token: &Fingerprint) -> Fingerprint {
+-    Fingerprint::of_bytes(&[text_token.as_str().as_bytes(), b"\0renamed files"].concat())
++    Ok(())
+ }
+ 
+ pub(super) fn folder(bib: &Path) -> Option<PathBuf> {
+@@ -183,7 +156,7 @@ pub(super) fn inside(base: &Path, relative: &str) -> Option<PathBuf> {
+ }
+ 
+ /// Where a file at `relative` under `base` may go: nothing there yet.
+-fn target(base: &Path, relative: &str) -> Option<PathBuf> {
++pub(super) fn target(base: &Path, relative: &str) -> Option<PathBuf> {
+     let full = joined(base, relative)?;
+     let parent = full.parent()?.to_path_buf();
+     (std::fs::canonicalize(&parent).ok()? == parent
+diff --git a/crates/ibis-engine/src/write/folder.rs b/crates/ibis-engine/src/write/folder.rs
+index d75811f5..a2caf8a4 100644
+--- a/crates/ibis-engine/src/write/folder.rs
++++ b/crates/ibis-engine/src/write/folder.rs
+@@ -7,10 +7,10 @@
+ //! since it was read, and backups before replacing an existing bibliography.
+ 
+ use super::bib;
++use super::changes::{Change, Files};
+ use super::{Proposals, Target, WriteError, WriteProblem};
+ use crate::{Cancellation, Engine};
+ use ibis_core::citable::CitableFields;
+-use ibis_os::atomic_file::AtomicFile;
+ use ibis_sources::bibtex_edit::BibFile;
+ use ibis_sources::folder::{LIBRARY_FILE, file_value, list, unkept};
+ use ibis_sources::pdf::{PdfDetails, PdfReader, Refusal};
+@@ -18,7 +18,6 @@ use schemars::JsonSchema;
+ use serde::{Deserialize, Serialize};
+ use serde_json::{Map, Value, json};
+ use std::collections::BTreeSet;
+-use std::io::ErrorKind;
+ use std::path::Path;
+ use std::sync::Arc;
+ 
+@@ -174,25 +173,22 @@ fn publish_library(
+     after: &str,
+     check: impl FnOnce() -> Result<(), WriteProblem>,
+ ) -> Result<(), WriteError> {
+-    let Some(before) = before else {
+-        let staged = AtomicFile::new(path, after.as_bytes()).map_err(|_| WriteProblem::NotWritten)?;
+-        check()?;
+-        // An external writer can take the name after the recheck.
+-        return staged.create().map_err(|error| {
+-            if error.kind() == ErrorKind::AlreadyExists {
+-                WriteProblem::FolderChanged.into()
+-            } else {
+-                WriteProblem::NotWritten.into()
+-            }
+-        });
+-    };
+     let target = Target {
+         library: ibis_sources::folder::library_id(path),
+         path: path.to_path_buf(),
+         resolved: path.to_path_buf(),
+     };
+-    store.replace_library(&target, before.as_bytes(), after.as_bytes(), None, check)?;
+-    Ok(())
++    let change = Change {
++        target: &target,
++        before,
++        after,
++        files: Files::None,
++    };
++    match store.change(change, check) {
++        // An external writer can take the name after the check.
++        Err(error) if error.kind() == WriteProblem::Changed => Err(WriteProblem::FolderChanged.into()),
++        done => done.map(|_| ()),
++    }
+ }
+ 
+ /// The library file's text, or `None` when there is none; any other failure
+diff --git a/crates/ibis-engine/src/write/folder_tests.rs b/crates/ibis-engine/src/write/folder_tests.rs
+index 15304d52..7462911e 100644
+--- a/crates/ibis-engine/src/write/folder_tests.rs
++++ b/crates/ibis-engine/src/write/folder_tests.rs
+@@ -41,8 +41,8 @@ fn first_keep_preserves_a_bibliography_created_after_its_final_check() {
+     assert_eq!(std::fs::read_to_string(&path).unwrap(), appended);
+     let backups = root.path().join("library-backups");
+     let library = std::fs::read_dir(backups).unwrap().next().unwrap().unwrap();
+-    let backup = std::fs::read_dir(library.path()).unwrap().next().unwrap().unwrap();
+-    assert_eq!(std::fs::read_to_string(backup.path()).unwrap(), competing);
++    let backup = library.path().join(format!("{LIBRARY_FILE}.ibis-backup-1"));
++    assert_eq!(std::fs::read_to_string(backup).unwrap(), competing);
+ }
+ 
+ fn details() -> PdfDetails {
+diff --git a/crates/ibis-engine/src/write/manuscript.rs b/crates/ibis-engine/src/write/manuscript.rs
+index f06ea802..c4a30f7e 100644
+--- a/crates/ibis-engine/src/write/manuscript.rs
++++ b/crates/ibis-engine/src/write/manuscript.rs
+@@ -96,11 +96,7 @@ pub(crate) fn undo(
+ ) -> Result<(), WriteError> {
+     let target = target(path)?;
+     let _lock = store.lock()?;
+-    let current = bib::read(path)?;
+-    let (backup, before, ()) = store.replaced_by(&target, |backup, before| {
+-        (bib::token(backup, before, &current) == *token).then_some(())
+-    })?;
+-    bib::put_back(store, &target, &current, &backup, &before, cancel)
++    store.undo(&target, token, cancel)
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/ibis-engine/src/write/saved.rs b/crates/ibis-engine/src/write/saved.rs
+index f5575c9b..f7ee4171 100644
+--- a/crates/ibis-engine/src/write/saved.rs
++++ b/crates/ibis-engine/src/write/saved.rs
+@@ -5,7 +5,7 @@
+ //! The PDF goes in the folder the library's attachments already use, or a
+ //! `PDFs` folder beside the `.bib`, under its reference's name.
+ 
+-use super::files::{folder, free_name, inside, joined, once_each, records, split};
++use super::files::{folder, free_name, inside, joined, records, split};
+ use super::{WriteError, WriteProblem};
+ use crate::online::OpenAccess;
+ use ibis_core::contract::Fingerprint;
+@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
+ use sha2::{Digest, Sha256};
+ use std::collections::{BTreeMap, BTreeSet};
+ use std::io::Read;
+-use std::path::{Path, PathBuf};
++use std::path::Path;
+ 
+ /// The folder beside the `.bib` for PDFs when its attachments use none yet.
+ const NEW_FOLDER: &str = "PDFs/";
+@@ -127,85 +127,24 @@ pub(super) fn attach(file: &BibFile<'_>, pdfs: &[FreePdf]) -> String {
+     file.with_entries(&replaced)
+ }
+ 
+-/// Put each downloaded PDF at its place, never over a file; all or none.
+-/// Each saved file comes back with its fingerprint, for the undo token.
+-pub(super) fn save(
+-    bib: &Path,
+-    downloaded: Vec<(FreePdf, tempfile::NamedTempFile)>,
+-) -> Result<Vec<(PathBuf, Fingerprint)>, WriteError> {
+-    let base = folder(bib).ok_or(WriteProblem::Changed)?;
+-    let mut saved = Vec::new();
++/// Put each downloaded PDF at its place, never over a file. The record of the
++/// change removes them again when it is not made.
++pub(super) fn save(base: &Path, downloaded: Vec<(FreePdf, tempfile::NamedTempFile)>) -> Result<(), WriteError> {
+     for (pdf, file) in downloaded {
+-        let placed = place(&base, &pdf.to, file);
+-        match placed {
+-            Ok(done) => saved.push(done),
+-            Err(error) => {
+-                remove(&saved);
+-                return Err(error);
+-            }
+-        }
++        place(base, &pdf.to, file)?;
+     }
+-    Ok(saved)
++    Ok(())
+ }
+ 
+-fn place(base: &Path, relative: &str, file: tempfile::NamedTempFile) -> Result<(PathBuf, Fingerprint), WriteError> {
++fn place(base: &Path, relative: &str, file: tempfile::NamedTempFile) -> Result<(), WriteError> {
+     let to = joined(base, relative).ok_or(WriteProblem::Invalid)?;
+     let parent = to.parent().ok_or(WriteProblem::Invalid)?;
+     std::fs::create_dir_all(parent).map_err(|_| WriteProblem::NotWritten)?;
+     if std::fs::canonicalize(parent).ok().as_deref() != Some(parent) {
+         return Err(WriteProblem::Changed.into());
+     }
+-    let fingerprint = fingerprint(file.path()).ok_or(WriteProblem::NotWritten)?;
+     file.persist_noclobber(&to).map_err(|_| WriteProblem::Changed)?;
+-    Ok((to, fingerprint))
+-}
+-
+-/// Remove files this change saved.
+-pub(super) fn remove(saved: &[(PathBuf, Fingerprint)]) {
+-    for (path, _) in saved {
+-        let _ = std::fs::remove_file(path);
+-    }
+-}
+-
+-/// The undo token of a change that saved files: it names each file's bytes,
+-/// so the undo removes them only while they are as saved.
+-pub(super) fn token(text_token: &Fingerprint, saved: &[(PathBuf, Fingerprint)]) -> Fingerprint {
+-    let mut bytes = text_token.as_str().as_bytes().to_vec();
+-    bytes.extend_from_slice(b"\0saved files");
+-    for (_, fingerprint) in saved {
+-        bytes.extend_from_slice(fingerprint.as_str().as_bytes());
+-    }
+-    Fingerprint::of_bytes(&bytes)
+-}
+-
+-/// The files `after` attaches that `before` did not, in the folder of
+-/// `bib`, with their fingerprints now.
+-pub(super) fn added(bib: &Path, before: &str, after: &str) -> Option<Vec<(PathBuf, Fingerprint)>> {
+-    let base = folder(bib)?;
+-    let (Ok(old), Ok(new)) = (BibFile::read(before), BibFile::read(after)) else {
+-        return None;
+-    };
+-    let old = once_each(tools::field_values(&old, "file"));
+-    let mut added = Vec::new();
+-    for (key, value) in once_each(tools::field_values(&new, "file")) {
+-        let earlier: BTreeSet<String> = old
+-            .get(key)
+-            .map(|value| {
+-                file_tokens(value)
+-                    .into_iter()
+-                    .filter_map(|token| token.relative)
+-                    .collect()
+-            })
+-            .unwrap_or_default();
+-        for relative in file_tokens(value).into_iter().filter_map(|token| token.relative) {
+-            if !earlier.contains(&relative) {
+-                let path = inside(&base, &relative)?;
+-                let fingerprint = fingerprint(&path)?;
+-                added.push((path, fingerprint));
+-            }
+-        }
+-    }
+-    Some(added)
++    Ok(())
+ }
+ 
+ /// The folder most of the library's attachments are in, from its folder,
+@@ -225,7 +164,7 @@ fn attachments_folder(base: &Path, file: &BibFile<'_>) -> String {
+         .map_or_else(|| NEW_FOLDER.to_owned(), |(folder, _)| folder)
+ }
+ 
+-fn fingerprint(path: &Path) -> Option<Fingerprint> {
++pub(super) fn fingerprint(path: &Path) -> Option<Fingerprint> {
+     let mut file = std::fs::File::open(path).ok()?;
+     let mut digest = Sha256::new();
+     let mut buffer = vec![0u8; 64 * 1024];
+diff --git a/crates/ibis-engine/src/write/store.rs b/crates/ibis-engine/src/write/store.rs
+index f0cbf93d..98dd12c2 100644
+--- a/crates/ibis-engine/src/write/store.rs
++++ b/crates/ibis-engine/src/write/store.rs
+@@ -1,7 +1,7 @@
+ //! Proposals on disk: one private JSON file each, `proposals/ID.json` beside
+ //! the app's settings, as recent citations are. Each file is written whole
+ //! and atomically with Unix mode 0600 in a folder with mode 0700. The oldest reviewed records are discarded when the journal fills. A file that cannot be read is left alone and listed as nothing.
+-use super::{FORMAT, MAX_PENDING, MAX_PROPOSAL_BYTES, Proposal, Status, Target, WriteError, WriteProblem};
++use super::{FORMAT, MAX_PENDING, MAX_PROPOSAL_BYTES, Proposal, Status, WriteError, WriteProblem};
+ use ibis_core::contract::Fingerprint;
+ use ibis_os::atomic_file::{AtomicFile, lock_within, open_private};
+ use std::fs;
+@@ -80,109 +80,16 @@ impl Proposals {
+     }
+ 
+     /// Exclusively hold the journal and library writer across Ibis processes.
+-    /// A stuck writer leaves other requests free to retry.
++    /// A stuck writer leaves other requests free to retry. A change to files
++    /// that stopped halfway is put right before the next one.
+     pub(crate) fn lock(&self) -> Result<fs::File, WriteError> {
+         self.folder()?;
+         let file = open_private(&self.dir.join(".lock")).map_err(|_| WriteProblem::NotSaved)?;
+         lock_within(&file, std::time::Duration::from_secs(3)).map_err(|_| WriteProblem::NotSaved)?;
++        self.settle_stopped();
+         Ok(file)
+     }
+ 
+-    /// Commit one library replacement and retain its newest backups together.
+-    /// The apply transaction already holds this store's writer lock. `undone`
+-    /// is the backup an undo puts back: the library holds that text again, so
+-    /// it makes room instead of the backup an earlier change needs.
+-    pub(super) fn replace_library(
+-        &self,
+-        target: &Target,
+-        before: &[u8],
+-        after: &[u8],
+-        undone: Option<&Path>,
+-        check: impl FnOnce() -> Result<(), WriteProblem>,
+-    ) -> Result<PathBuf, WriteError> {
+-        if after.len() as u64 > ibis_sources::MAX_LIBRARY_BYTES {
+-            return Err(WriteProblem::TooLarge.into());
+-        }
+-        let staged = AtomicFile::new(&target.path, after)
+-            .and_then(AtomicFile::stored)
+-            .map_err(|_| WriteProblem::NotWritten)?;
+-        let backup = self.backup_path(target)?;
+-        AtomicFile::new(&backup, before)
+-            .and_then(AtomicFile::create)
+-            .map_err(|_| WriteProblem::BackupFailed)?;
+-        if let Err(problem) = check() {
+-            let _ = fs::remove_file(&backup);
+-            return Err(problem.into());
+-        }
+-        staged.replace().map_err(|_| {
+-            let _ = fs::remove_file(&backup);
+-            WriteProblem::NotWritten
+-        })?;
+-        if let Some(undone) = undone {
+-            let _ = fs::remove_file(undone);
+-        }
+-        self.prune_backups(&backup);
+-        Ok(backup)
+-    }
+-
+-    /// Backups live in Ibis's data folder, isolated by resolved library identity.
+-    fn backup_path(&self, target: &Target) -> Result<PathBuf, WriteError> {
+-        let dir = self.backup_directory(target);
+-        private_folder(&dir).map_err(|_| WriteProblem::BackupFailed)?;
+-        let next = backups(&dir)?
+-            .last()
+-            .map_or(Some(1), |(number, _)| number.checked_add(1))
+-            .ok_or(WriteProblem::BackupFailed)?;
+-        let mut name = target
+-            .resolved
+-            .file_name()
+-            .ok_or(WriteProblem::BackupFailed)?
+-            .to_os_string();
+-        name.push(format!(".ibis-backup-{next}"));
+-        Ok(dir.join(name))
+-    }
+-
+-    fn backup_directory(&self, target: &Target) -> PathBuf {
+-        let identity = Fingerprint::of_bytes(target.resolved.as_os_str().as_encoded_bytes());
+-        self.dir.with_file_name("library-backups").join(identity.as_str())
+-    }
+-
+-    /// The backup of the change that `names` recognizes, its text, and what
+-    /// `names` says of the change. An undo keeps a backup too, so the change
+-    /// before the one just undone is not the newest.
+-    pub(super) fn replaced_by<T>(
+-        &self,
+-        target: &Target,
+-        names: impl Fn(&Path, &str) -> Option<T>,
+-    ) -> Result<(PathBuf, String, T), WriteError> {
+-        backups(&self.backup_directory(target))?
+-            .into_iter()
+-            .rev()
+-            .find_map(|(_, backup)| {
+-                let before = super::bib::read(&backup).ok()?;
+-                let change = names(&backup, &before)?;
+-                Some((backup, before, change))
+-            })
+-            .ok_or_else(|| WriteProblem::Changed.into())
+-    }
+-
+-    /// Only called after replacement, while holding the proposal writer lock.
+-    fn prune_backups(&self, backup: &Path) {
+-        if let Some(dir) = backup.parent() {
+-            match backups(dir) {
+-                Ok(backups) => {
+-                    let excess = backups.len().saturating_sub(MAX_BACKUPS);
+-                    for (_, path) in backups.into_iter().take(excess) {
+-                        if fs::remove_file(path).is_err() {
+-                            ibis_os::sync::log(format_args!("Ibis could not remove an old library backup"));
+-                        }
+-                    }
+-                }
+-                Err(_) => ibis_os::sync::log(format_args!("Ibis could not list old library backups")),
+-            }
+-        }
+-    }
+-
+     /// Insert within the journal's bounds while holding its writer lock.
+     pub(super) fn create(&self, mut proposal: Proposal, kept: Vec<Proposal>) -> Result<Proposal, WriteError> {
+         if proposal.source.is_some()
+@@ -253,7 +160,7 @@ fn text(proposal: &Proposal) -> Result<Vec<u8>, WriteError> {
+ }
+ 
+ /// Unique on this computer, and saying nothing about what was proposed.
+-fn new_id(content: &[u8], attempt: u64) -> String {
++pub(super) fn new_id(content: &[u8], attempt: u64) -> String {
+     static COUNTER: AtomicU64 = AtomicU64::new(0);
+     let nanos = std::time::SystemTime::now()
+         .duration_since(std::time::UNIX_EPOCH)
+@@ -279,10 +186,7 @@ pub(super) fn now_ms() -> u64 {
+         .unwrap_or(0)
+ }
+ 
+-/// Applied library versions retained per library.
+-pub const MAX_BACKUPS: usize = 5;
+-
+-fn private_folder(dir: &Path) -> std::io::Result<()> {
++pub(super) fn private_folder(dir: &Path) -> std::io::Result<()> {
+     let mut builder = fs::DirBuilder::new();
+     builder.recursive(true);
+     #[cfg(unix)]
+@@ -294,20 +198,3 @@ fn private_folder(dir: &Path) -> std::io::Result<()> {
+         Err(std::io::ErrorKind::InvalidInput.into())
+     }
+ }
+-
+-fn backups(dir: &Path) -> Result<Vec<(u64, PathBuf)>, WriteError> {
+-    let mut found = Vec::new();
+-    for entry in fs::read_dir(dir).map_err(|_| WriteProblem::BackupFailed)? {
+-        let entry = entry.map_err(|_| WriteProblem::BackupFailed)?;
+-        if let Some(number) = entry
+-            .file_name()
+-            .to_str()
+-            .and_then(|name| name.rsplit_once(".ibis-backup-").map(|(_, number)| number))
+-            .and_then(|number| number.parse::<u64>().ok())
+-        {
+-            found.push((number, entry.path()));
+-        }
+-    }
+-    found.sort_by_key(|(number, _)| *number);
+-    Ok(found)
+-}
+diff --git a/crates/ibis-engine/src/write/tests.rs b/crates/ibis-engine/src/write/tests.rs
+index 3e72c1cc..852fe6bc 100644
+--- a/crates/ibis-engine/src/write/tests.rs
++++ b/crates/ibis-engine/src/write/tests.rs
+@@ -132,8 +132,14 @@ fn a_folder_swapped_after_the_last_look_gets_no_write() {
+     }
+     let target = Target::standing(Chosen::file(&folder.join("refs.bib")).unwrap()).unwrap();
+     let store = Proposals::beside(&work.settings);
++    let change = changes::Change {
++        target: &target,
++        before: Some(BIB),
++        after: "@book{b,title={Invented}}",
++        files: changes::Files::None,
++    };
+     // The new text waits in the first folder, so it can't reach the second.
+-    let swapped = store.replace_library(&target, BIB.as_bytes(), b"@book{b,title={Invented}}", None, || {
++    let swapped = store.change(change, || {
+         fs::rename(&folder, &away).unwrap();
+         std::os::unix::fs::symlink(&other, &folder).unwrap();
+         Ok(())
+@@ -457,19 +463,6 @@ fn every_write_refusal_reaches_front_ends_as_itself() {
+     }
+ }
+ 
+-#[test]
+-fn a_relocated_copy_is_not_the_append_named_by_undo() {
+-    use AiAdditionDecision::*;
+-    let fixture = Fixture::new();
+-    let id = fixture.add("codex", "Quiet signals").unwrap().id;
+-    fixture.decide(Add { id: id.clone() }).unwrap();
+-    let written = fs::read_to_string(&fixture.bib).unwrap();
+-    let replacement = format!("% replacement\n{written}");
+-    fs::write(&fixture.bib, &replacement).unwrap();
+-    assert_eq!(fixture.decide(Remove { id }).unwrap_err().kind, WriteProblem::Changed);
+-    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), replacement);
+-}
+-
+ #[test]
+ fn an_unconfirmed_zotero_addition_has_no_undo_or_replay() {
+     let fixture = Fixture::new();
+@@ -508,3 +501,24 @@ fn an_article_and_its_preprint_are_two_works() {
+     // The title still answers where a DOI is missing.
+     assert!(article.matches(&of(None)) && article.matches(&of(Some("https://doi.org/10.5555/LANTERNS"))));
+ }
++
++#[test]
++fn ai_additions_can_be_removed_in_any_order() {
++    use AiAdditionDecision::{Add, Remove};
++    let fixture = Fixture::new();
++    let ids = ["Quiet signals", "Loud signals", "Late signals"].map(|title| {
++        let id = fixture.add("codex", title).unwrap().id;
++        fixture.decide(Add { id: id.clone() }).unwrap();
++        id
++    });
++    // A co-author writes above them all.
++    let text = fs::read_to_string(&fixture.bib).unwrap();
++    fs::write(&fixture.bib, format!("% Invented note\n{text}")).unwrap();
++    for id in ids {
++        fixture.decide(Remove { id }).unwrap();
++    }
++    assert_eq!(
++        fs::read_to_string(&fixture.bib).unwrap(),
++        format!("% Invented note\n{BIB}")
++    );
++}
+diff --git a/crates/ibis-os/src/atomic_file.rs b/crates/ibis-os/src/atomic_file.rs
+index 09de1cff..22e7660c 100644
+--- a/crates/ibis-os/src/atomic_file.rs
++++ b/crates/ibis-os/src/atomic_file.rs
+@@ -36,12 +36,6 @@ impl AtomicFile {
+         Ok(StoredFile(self))
+     }
+ 
+-    /// Inspect the file identity before publication, while the destination
+-    /// name is still free. The staged name is private to this write.
+-    pub fn staged_path(&self) -> &Path {
+-        &self.temporary.path
+-    }
+-
+     /// Refuse a read-only target with `PermissionDenied`, even if the folder
+     /// permits renaming over it. Keep an existing target's permissions.
+     pub fn replace(self) -> io::Result<()> {
+diff --git a/crates/ibis-sources/src/bibtex/edit.rs b/crates/ibis-sources/src/bibtex/edit.rs
+index cdcab8fb..1ede0078 100644
+--- a/crates/ibis-sources/src/bibtex/edit.rs
++++ b/crates/ibis-sources/src/bibtex/edit.rs
+@@ -235,6 +235,11 @@ impl<'a> Entry<'a> {
+         file
+     }
+ 
++    /// Where the entry starts in the file.
++    pub fn start(&self) -> usize {
++        self.block.start
++    }
++
+     /// The 1-based line the entry starts on.
+     pub fn line(&self) -> usize {
+         self.text[..self.block.start].matches('\n').count() + 1
+diff --git a/crates/ibis-sources/src/bibtex/tools.rs b/crates/ibis-sources/src/bibtex/tools.rs
+index 8d7e3df7..0aef3ea5 100644
+--- a/crates/ibis-sources/src/bibtex/tools.rs
++++ b/crates/ibis-sources/src/bibtex/tools.rs
+@@ -47,6 +47,8 @@ pub enum FindingCode {
+     UnprotectedCapitals,
+     /// A key that does not follow the pattern most of the file's keys follow.
+     KeyPattern,
++    /// The entry names a file that is not there, though others are.
++    MissingFile,
+ }
+ 
+ impl Finding {
+diff --git a/docs/architecture.md b/docs/architecture.md
+index 48127ec3..907f9231 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -462,6 +462,14 @@ observed entry inside the writer lock before staging a private backup and
+ replacement. The engine prepares the manual setup text and shells write it
+ to the system clipboard on request.
+ 
++Every change to a `.bib` or a manuscript goes through `write/changes.rs`. It is
++written down in `changes-under-way` before its first step, with the PDFs it
++renames or adds, and named by a number of its own. Replacing the file is the
++step that makes it done; the record then moves beside the backup, where Undo
++finds it by that number. When Ibis stopped halfway, its next start or write
++brings the PDFs in line with what the file says. What it can't reach yet waits,
++and holds up no other change.
++
+ The engine chooses one output: the selected project, the app's remembered format, the person's
+ format for its kind (keys or documents), then a suggestion, naming its source. Key formats come first: an app Ibis does not list is suggested the engine's default key output; Word, LibreOffice and other listed document apps a style.
+ First run asks nothing; the first successful suggested paste remembers the
+diff --git a/fixtures/cli-schema.json b/fixtures/cli-schema.json
+index 2e9465b9..b4df559d 100644
+--- a/fixtures/cli-schema.json
++++ b/fixtures/cli-schema.json
+@@ -15434,6 +15434,11 @@
+                 "const": "key-pattern",
+                 "description": "A key that does not follow the pattern most of the file's keys follow.",
+                 "type": "string"
++              },
++              {
++                "const": "missing-file",
++                "description": "The entry names a file that is not there, though others are.",
++                "type": "string"
+               }
+             ]
+           },
+@@ -36866,6 +36871,11 @@
+                 "const": "key-pattern",
+                 "description": "A key that does not follow the pattern most of the file's keys follow.",
+                 "type": "string"
++              },
++              {
++                "const": "missing-file",
++                "description": "The entry names a file that is not there, though others are.",
++                "type": "string"
+               }
+             ]
+           },
+-- 
+2.43.0
+

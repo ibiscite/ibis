@@ -1,0 +1,617 @@
+diff --git a/crates/ibis-core/src/same_paper.rs b/crates/ibis-core/src/same_paper.rs
+index a357164a..a753cb10 100644
+--- a/crates/ibis-core/src/same_paper.rs
++++ b/crates/ibis-core/src/same_paper.rs
+@@ -126,6 +126,21 @@ impl Description {
+             && names(&self.translators, &other.translators)
+     }
+ 
++    /// For one entry of one file, then and now: whether it still names the same
++    /// work. A correction changes one fact. More than that, or another title
++    /// without a DOI to hold on to, is another work under the same key.
++    pub fn corrects(&self, other: &Self) -> bool {
++        let title = self.title.starts_with(&other.title) || other.title.starts_with(&self.title);
++        let changed = [
++            !title,
++            differ(self.year.as_slice(), other.year.as_slice()),
++            differ(&self.edition, &other.edition),
++            others(&self.authors, &other.authors),
++            differ(self.doi.as_slice(), other.doi.as_slice()),
++        ];
++        (title || self.doi.is_some() && self.doi == other.doi) && changed.iter().filter(|one| **one).count() <= 1
++    }
++
+     /// Whether they are sure to be one paper: one DOI under one title, in one
+     /// year and edition, by the same people, and nothing against it. A paper
+     /// without an author, such as an editorial, is known by its pages.
+@@ -311,6 +326,29 @@ mod tests {
+         Description::of(&csl.as_object().unwrap().clone().into())
+     }
+ 
++    #[test]
++    fn an_entry_is_corrected_one_fact_at_a_time() {
++        for (change, expected) in [
++            (json!({}), true),
++            (json!({"abstract": "Added", "volume": "4", "page": "9"}), true),
++            (json!({"issued": {"date-parts": [[2025]]}}), true),
++            (json!({"DOI": "10.5555/corrected"}), true),
++            (json!({"title": "Signals from invented shores: a review"}), true),
++            (json!({"title": "Rivers"}), true),
++            (json!({"title": "Rivers", "DOI": null}), false),
++            (json!({"title": "Rivers", "issued": {"date-parts": [[2025]]}}), false),
++            (json!({"issued": {"date-parts": [[2025]]}, "edition": "2"}), true),
++            (
++                json!({"issued": {"date-parts": [[2025]]}, "author": [{"family": "Reed"}]}),
++                false,
++            ),
++        ] {
++            let (then, now) = (description(&json!({})), description(&change));
++            assert_eq!(then.corrects(&now), expected, "{change}");
++            assert_eq!(now.corrects(&then), expected, "{change}");
++        }
++    }
++
+     /// Each pair with whether it is sure to be one paper, and whether it
+     /// cannot be. Neither means that nobody can tell.
+     #[test]
+diff --git a/crates/ibis-engine/src/home/library/intake.rs b/crates/ibis-engine/src/home/library/intake.rs
+index a7c7ed10..7257b212 100644
+--- a/crates/ibis-engine/src/home/library/intake.rs
++++ b/crates/ibis-engine/src/home/library/intake.rs
+@@ -178,6 +178,8 @@ struct Candidate {
+     offered: Vec<Option<IntakeChoice>>,
+     /// Its place in what was read. The first to state a key keeps it.
+     order: usize,
++    /// The entries of files it came from, each with what it said.
++    entries: Vec<(ItemRef, merge::Base)>,
+ }
+ impl Candidate {
+     fn key_taken(&self, keys: &crate::write::ImportKeys) -> bool {
+@@ -558,6 +560,8 @@ impl Read<'_> {
+         if self.full() {
+             return;
+         }
++        let entry = source.filter(|_| origin == Origin::Entry);
++        let entries = entry.map(|_| (record.id.clone(), merge::Base::of(&record)));
+         if field(&record, "type").is_empty() {
+             record.csl.insert("type".into(), json!(fields::DEFAULT_TYPE));
+         }
+@@ -587,6 +591,7 @@ impl Read<'_> {
+             key_taken: false,
+             offered: vec![],
+             order: self.proposal.candidates.len(),
++            entries: entries.into_iter().collect(),
+         };
+         let works = &mut self.proposal.candidates;
+         // One PDF can hold several works, so entries that name it stay apart.
+@@ -621,6 +626,7 @@ impl Read<'_> {
+                     }
+                 }
+                 one.lines.append(&mut found.lines);
++                one.entries.append(&mut found.entries);
+                 return;
+             }
+             found.repeat = true;
+@@ -1547,6 +1553,18 @@ impl Proposal {
+                 added += 1;
+                 id
+             };
++            for (entry, said) in c.entries.iter().filter(|_| !revs.key_only(&id)) {
++                let LibraryObject::Record(record) = &objects[*places.get(&id).ok_or_else(stale_edit)?] else {
++                    return Err(bad());
++                };
++                let named = record.citation_keys.first().map_or("", |key| &key.value);
++                let said = serde_json::to_string(said).map_err(unavailable)?;
++                tx.execute(
++                    "INSERT OR REPLACE INTO imported VALUES (?1, ?2, ?3, ?4, ?5)",
++                    params![entry.library.as_str(), entry.key, id.key, said, named],
++                )
++                .map_err(unavailable)?;
++            }
+             for file in &c.files {
+                 let data = reread(&file.path, work)?;
+                 if Fingerprint::of_bytes(&data) != file.hash {
+diff --git a/crates/ibis-engine/src/home/library/tests.rs b/crates/ibis-engine/src/home/library/tests.rs
+index b76f1a44..ba9cb704 100644
+--- a/crates/ibis-engine/src/home/library/tests.rs
++++ b/crates/ibis-engine/src/home/library/tests.rs
+@@ -2842,3 +2842,181 @@ fn two_papers_never_complete_one_reference() {
+     assert_eq!(field(&stored(dir.path(), &held), "DOI"), "10.5555/first");
+     assert!(dois.contains(&"10.5555/second".to_owned()), "{dois:?}");
+ }
++
++/// A .bib whose entries were added to Ibis before it is chosen as the library.
++struct Chosen {
++    dir: tempfile::TempDir,
++    w: Work,
++}
++const LAMP: &str = "@book{lamp,title={Lamp},author={Reed, Ada},year=2020}";
++impl Chosen {
++    fn new() -> Self {
++        let dir = tempfile::tempdir().unwrap();
++        let w = window(dir.path());
++        Self { dir, w }
++    }
++    fn imported(text: &str) -> Self {
++        let it = Self::new();
++        let open = it.offered(text);
++        it.w.change_library(ticked(&open)).unwrap();
++        it
++    }
++    fn file(&self, text: &str) -> PathBuf {
++        let path = self.dir.path().join("refs.bib");
++        std::fs::write(&path, text).unwrap();
++        path
++    }
++    fn offered(&self, text: &str) -> IntakeReview {
++        let read = ReadIntake {
++            target: None,
++            paths: vec![self.file(text).display().to_string()],
++            text: String::new(),
++        };
++        review(&self.w, read)
++    }
++    fn open(&self, source: Option<&LibrarySetting>, view: LibraryView) -> std::sync::Arc<Snapshot> {
++        std::fs::write(&self.w.settings, json!({"library":source}).to_string()).unwrap();
++        let engine = window(self.dir.path()).engine;
++        engine
++            .open_chosen(&self.w.settings, source, None, view, &Default::default())
++            .unwrap();
++        engine.snapshot().unwrap()
++    }
++    /// Choose the file, now saying `text`. What is listed, and what each key
++    /// finds: the same in the app, a document and a command, before and after.
++    fn choose(&self, text: &str, keys: &[&str]) -> String {
++        let source = LibrarySetting::Bibtex(self.file(text));
++        let cited = |view| {
++            let now = self.open(Some(&source), view);
++            let found = keys.iter().map(|key| {
++                let record = now.unique_key_owner(key).and_then(|id| now.get(id)?.object.as_record());
++                let said = record.map_or("nothing".into(), |r| {
++                    format!("{} {}", field(r, "title"), field(r, "volume"))
++                });
++                format!("{key}: {}", said.trim())
++            });
++            found.collect::<Vec<_>>().join(", ")
++        };
++        let before = [cited(LibraryView::Document), cited(LibraryView::Command)];
++        let app = cited(LibraryView::App);
++        for one in before
++            .into_iter()
++            .chain([cited(LibraryView::Document), cited(LibraryView::Command)])
++        {
++            assert_eq!(one, app);
++        }
++        format!("{} | {app}", self.listed())
++    }
++    fn listed(&self) -> String {
++        let mut rows: Vec<_> = read(&self.w, Default::default())
++            .rows
++            .into_iter()
++            .map(|r| r.title)
++            .collect();
++        rows.sort();
++        rows.join(", ")
++    }
++    fn item(&self, title: &str) -> HomeLibraryItem {
++        let page = read(&self.w, Default::default());
++        let id = &page.rows.iter().find(|row| row.title == title).unwrap().item;
++        page.selection.iter().find(|item| item.item == *id).unwrap().clone()
++    }
++    fn correct(&self, title: &str, field: &str, value: &str) {
++        let mut draft = typed(&form(&self.w, Some(self.item(title).item), None));
++        set(&mut draft, field, value);
++        save(&self.w, draft);
++    }
++}
++
++#[test]
++fn a_file_imported_and_then_chosen_lists_each_work_once() {
++    let text = format!("{LAMP}\n@book{{tide,title={{Tide}},doi={{10.5555/tide}}}}");
++    let it = Chosen::imported(&text);
++    let lamp = it.item("Lamp").item;
++    let once = "Lamp, Tide | lamp: Lamp, tide: Tide";
++    assert_eq!(it.choose(&text, &["lamp", "tide"]), once);
++    assert_eq!(it.item("Lamp").item, lamp);
++    // It says which file it comes from, and that file is read.
++    let page = read(&it.w, Default::default());
++    assert_eq!(page.sources.len(), 1);
++    assert!(page.sources[0].problem.is_none());
++    assert!(page.rows.iter().all(|row| row.sources.len() == 1));
++    // The file adds nothing a second time, and its works stay without it.
++    assert!(
++        it.offered(&text)
++            .rows
++            .iter()
++            .all(|row| row.state != IntakeState::Selected)
++    );
++    it.open(None, LibraryView::App);
++    assert_eq!(it.listed(), "Lamp, Tide");
++    assert_eq!(it.choose(&text, &["lamp", "tide"]), once);
++    assert_eq!(it.item("Lamp").item, lamp);
++}
++
++#[test]
++fn a_file_chosen_after_its_import_brings_its_news_and_keeps_corrections() {
++    let it = Chosen::imported(LAMP);
++    it.correct("Lamp", "publisher", "Harbour");
++    let news = LAMP.replace("year=2020", "year=2021,volume=3");
++    assert_eq!(it.choose(&news, &["lamp"]), "Lamp | lamp: Lamp 3");
++    let now = stored(it.dir.path(), &it.item("Lamp").item);
++    assert_eq!(field(&now, "publisher"), "Harbour");
++    assert_eq!(now.csl["issued"]["date-parts"][0][0], 2021);
++}
++
++/// The key names another work in the file by now, or the entry has the same key
++/// and is not from this file: both stay, and the key finds the file's.
++#[test]
++fn a_chosen_file_never_joins_what_differs_and_its_key_finds_its_own() {
++    let it = Chosen::imported(LAMP);
++    let other = "@book{lamp,title={Harbour},author={Moss, Ira},year=1999}";
++    assert_eq!(it.choose(other, &["lamp"]), "Harbour, Lamp | lamp: Harbour");
++
++    let it = Chosen::new();
++    it.w.change_library(ticked(&pasted(&it.w, LAMP))).unwrap();
++    let second = LAMP.replace("year=2020", "year=2020,volume=2");
++    assert_eq!(it.choose(&second, &["lamp"]), "Lamp, Lamp | lamp: Lamp 2");
++    // Without the file, the key is the person's again.
++    let alone = it.open(None, LibraryView::App);
++    assert_eq!(it.listed(), "Lamp");
++    assert!(alone.unique_key_owner("lamp").is_some());
++}
++
++#[test]
++fn an_entry_that_says_the_same_in_every_field_is_the_persons_own() {
++    let it = Chosen::new();
++    it.w.change_library(ticked(&pasted(&it.w, LAMP))).unwrap();
++    assert_eq!(it.choose(LAMP, &["lamp"]), "Lamp | lamp: Lamp");
++
++    // Under another key it is the same work too, and the document's key works.
++    let it = Chosen::new();
++    it.w.change_library(ticked(&pasted(&it.w, LAMP))).unwrap();
++    let renamed = LAMP.replace("{lamp", "{reed2020");
++    assert_eq!(
++        it.choose(&renamed, &["reed2020", "lamp"]),
++        "Lamp | reed2020: Lamp, lamp: Lamp"
++    );
++}
++
++/// An import taken back, or a work deleted, does not hide the file's entry. A
++/// work merged into another stays merged.
++#[test]
++fn a_chosen_file_shows_what_was_undone_and_keeps_what_was_merged() {
++    let it = Chosen::imported(LAMP);
++    take_back(&it.w);
++    assert_eq!(it.listed(), "");
++    assert_eq!(it.choose(LAMP, &["lamp"]), "Lamp | lamp: Lamp");
++
++    let text = format!("{LAMP}\n@book{{shoal,title={{Shoal}},year=1999}}");
++    let it = Chosen::imported(&text);
++    it.w.change_library(Merge {
++        keep: it.item("Shoal"),
++        retire: it.item("Lamp"),
++    })
++    .unwrap();
++    assert_eq!(
++        it.choose(&text, &["shoal", "lamp"]),
++        "Shoal | shoal: Shoal, lamp: Shoal"
++    );
++}
+diff --git a/crates/ibis-engine/src/library/merge.rs b/crates/ibis-engine/src/library/merge.rs
+index ab6d0359..e0348671 100644
+--- a/crates/ibis-engine/src/library/merge.rs
++++ b/crates/ibis-engine/src/library/merge.rs
+@@ -9,6 +9,7 @@ use ibis_core::contract::{
+     CitationItem, CitationKey, CitationKeySource, Collection, EngineError, ErrorCode, ErrorReason, Fingerprint,
+     ItemRef, LibraryId, LibraryObject, Record, Snapshot, SnapshotObject, Tag, usable_citation_key,
+ };
++use ibis_core::same_paper::Description;
+ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+ use serde::{Deserialize, Serialize};
+ use serde_json::{Value, json};
+@@ -383,13 +384,21 @@ impl Review {
+ 
+     /// Reviewed as if `source` were connected.
+     fn beside(db: &Connection, source: Option<&str>, objects: &[LibraryObject]) -> Result<Self> {
+-        let away = away(db, source)?;
+-        let ids = objects.iter().map(LibraryObject::id);
+-        Self::reviewed(db, objects, ids.filter(|id| away.contains(&id.key)).cloned().collect())
++        let (away, here) = (away(db, source)?, here(db, source)?);
++        let among = |found: &BTreeSet<String>| {
++            let ids = objects.iter().map(LibraryObject::id);
++            ids.filter(|id| found.contains(&id.key)).cloned().collect()
++        };
++        Self::reviewed(db, objects, among(&away), &among(&here))
+     }
+ 
+-    /// Reviewed with what a read has just found to be away.
+-    pub(crate) fn reviewed(db: &Connection, objects: &[LibraryObject], away: BTreeSet<ItemRef>) -> Result<Self> {
++    /// Reviewed with what a read has just found to be away, and to be `here`.
++    pub(crate) fn reviewed(
++        db: &Connection,
++        objects: &[LibraryObject],
++        away: BTreeSet<ItemRef>,
++        here: &BTreeSet<ItemRef>,
++    ) -> Result<Self> {
+         let mut review = Self {
+             away,
+             ..Self::default()
+@@ -505,7 +514,9 @@ impl Review {
+                     ids.retain(|id| !review.away.contains(id));
+                 }
+             }
+-            let sole = [&owners, &current].into_iter().find(|ids| ids.len() == 1);
++            // A key two of them go by finds the one in the connected source.
++            let chosen: BTreeSet<_> = current.intersection(here).cloned().collect();
++            let sole = [&owners, &current, &chosen].into_iter().find(|ids| ids.len() == 1);
+             if let Some(owner) = sole.and_then(BTreeSet::first) {
+                 review.owners.insert(key, owner.clone());
+             } else if owners.is_disjoint(&review.away) {
+@@ -602,6 +613,19 @@ fn away(db: &Connection, source: Option<&str>) -> Result<BTreeSet<String>> {
+     rows.and_then(Iterator::collect).map_err(unavailable)
+ }
+ 
++/// What `source` names now. An entry that lost its key to another is linked
++/// under its own id.
++fn here(db: &Connection, source: Option<&str>) -> Result<BTreeSet<String>> {
++    let mut rows = db
++        .prepare(
++            "SELECT item FROM source_links WHERE iif(projection IS NULL, source, ?2) = ?1 AND external<>item
++             AND item NOT IN (SELECT item FROM source_items WHERE gone)",
++        )
++        .map_err(unavailable)?;
++    let rows = rows.query_map(params![source.unwrap_or_default(), ZOTERO], |row| row.get(0));
++    rows.and_then(Iterator::collect).map_err(unavailable)
++}
++
+ /// A person claimed it, so no source takes it away. Whether it was gone from
+ /// its source comes back, for [`disown`], or `None` when it was theirs already.
+ pub(crate) fn own(db: &Connection, item: &str) -> Result<Option<bool>> {
+@@ -729,8 +753,9 @@ pub(crate) fn review(db: &Connection, id: &LibraryId) -> Result<Review> {
+     inspect(db, id)
+ }
+ 
+-/// A key that cites `now`, and cited another work, `before`, in a source that
+-/// is not connected. A document that has it may name the wrong one.
++/// A key that cites `now`, and cited another work, `before`: one in a source
++/// that is not connected, or the person's own. A document that has it may name
++/// the wrong one.
+ pub(crate) struct ReusedKey {
+     pub key: String,
+     pub now: Record,
+@@ -747,14 +772,13 @@ pub(crate) fn reused_keys(db: &Connection, id: &LibraryId) -> Result<Vec<ReusedK
+         .map(|record| (&record.id, record))
+         .collect();
+     let mut found = Vec::new();
+-    for before in records
+-        .values()
+-        .filter(|r| review.away.contains(&r.id) && !review.set_aside(&r.id))
+-    {
+-        for key in before.lookup_keys() {
++    for before in records.values().filter(|r| !review.set_aside(&r.id)) {
++        let away = review.away.contains(&before.id);
++        let own = |key: &&str| before.citation_keys.iter().any(|own| own.value == *key);
++        for key in before.lookup_keys().filter(|key| away || own(key)) {
+             let owner = review.owners.get(&key.to_ascii_lowercase());
+             if let Some(now) = owner
+-                .filter(|id| !review.away.contains(*id))
++                .filter(|id| !review.away.contains(*id) && **id != before.id)
+                 .and_then(|id| records.get(id))
+                 && !crate::write::same_work(now, before)
+             {
+@@ -978,6 +1002,10 @@ pub(crate) struct Base {
+     added_at: Option<String>,
+ }
+ 
++pub(crate) fn title(csl: &ibis_core::contract::Csl) -> Option<String> {
++    csl.get("title")?.as_str().map(str::to_lowercase)
++}
++
+ impl Base {
+     pub(crate) fn doi(&self) -> Option<String> {
+         ibis_core::identifier::csl_doi(&self.csl)
+@@ -996,8 +1024,18 @@ impl Base {
+         }
+     }
+ 
++    /// Whether one entry of a file, read again, still names the work it named.
++    pub(crate) fn corrects(&self, before: &Self) -> bool {
++        Description::of(&self.csl).corrects(&Description::of(&before.csl))
++    }
++
++    /// Whether a saved reference says exactly this, in every field.
++    pub(crate) fn is(&self, record: &Record) -> bool {
++        self.csl == Self::of(record).csl
++    }
++
+     pub(crate) fn title(&self) -> Option<String> {
+-        self.csl.get("title")?.as_str().map(str::to_lowercase)
++        title(&self.csl)
+     }
+ 
+     pub(crate) fn into_csl(self) -> ibis_core::contract::Csl {
+diff --git a/crates/ibis-engine/src/library/store.rs b/crates/ibis-engine/src/library/store.rs
+index e2d7d6db..9ba7924c 100644
+--- a/crates/ibis-engine/src/library/store.rs
++++ b/crates/ibis-engine/src/library/store.rs
+@@ -71,7 +71,7 @@ const TRIGGERS: [&str; 2] = ["highlights_go", "anchors_go"];
+ 
+ /// Every table in the library. Nothing else creates one, so a new table has to
+ /// say here whether a backup keeps it.
+-pub(super) const TABLES: [(&str, Kept, &str); 14] = [
++pub(super) const TABLES: [(&str, Kept, &str); 15] = [
+     (
+         "preferred_pdfs",
+         Kept::Rows,
+@@ -123,6 +123,14 @@ pub(super) const TABLES: [(&str, Kept, &str); 14] = [
+         Kept::Sources,
+         "item TEXT PRIMARY KEY NOT NULL REFERENCES objects(id) ON DELETE CASCADE, gone INTEGER NOT NULL",
+     ),
++    // The entry of a file that a person's own reference was added from, with what
++    // it said and the key Ibis gave it. The file may be chosen as the library later.
++    (
++        "imported",
++        Kept::Here,
++        "source TEXT NOT NULL, external TEXT NOT NULL, item TEXT NOT NULL REFERENCES objects(id) ON DELETE CASCADE,
++         base TEXT NOT NULL, named TEXT NOT NULL, PRIMARY KEY(source, external)",
++    ),
+     // The one source whose references show beside the person's own.
+     (
+         "connected",
+diff --git a/crates/ibis-engine/src/service/sources/import.rs b/crates/ibis-engine/src/service/sources/import.rs
+index aca02ef4..5801b1e3 100644
+--- a/crates/ibis-engine/src/service/sources/import.rs
++++ b/crates/ibis-engine/src/service/sources/import.rs
+@@ -97,6 +97,13 @@ enum Recognized {
+     Rehomed,
+     /// The same key and contents in a file that has moved.
+     Moved,
++    /// The person added this very entry of this file to Ibis before the file
++    /// was chosen as the library.
++    Imported,
++    /// The person's own reference says the same in every field, under this key.
++    Same,
++    /// The same, under another key.
++    Alike,
+     /// Two files can cite one work by two keys, so a reference from another
+     /// file is only this one if it goes by the same key there.
+     Doi,
+@@ -255,6 +262,23 @@ impl LocalLibrary {
+                 }
+             }
+         }
++        // What the person added from this file before it was the library.
++        let mut imported = HashMap::new();
++        if let Some(file) = file {
++            let mut stmt = tx
++                .prepare("SELECT external, item, base, named FROM imported WHERE source=?1")
++                .map_err(unavailable)?;
++            let mut rows = stmt.query([file.as_str()]).map_err(unavailable)?;
++            while let Some(row) = rows.next().map_err(unavailable)? {
++                let (external, item): (String, String) =
++                    (row.get(0).map_err(unavailable)?, row.get(1).map_err(unavailable)?);
++                let (base, named): (String, String) =
++                    (row.get(2).map_err(unavailable)?, row.get(3).map_err(unavailable)?);
++                let index = *ids.get(&item).ok_or(ErrorCode::SourceUnavailable)?;
++                let base: Base = serde_json::from_str(&base).map_err(unavailable)?;
++                imported.insert(external, (index, base, named));
++            }
++        }
+         // A reference from another source is away, so its keys are free here.
+         let borrowed: HashMap<String, bool> = tx
+             .prepare("SELECT item, gone FROM source_items")
+@@ -298,6 +322,19 @@ impl LocalLibrary {
+                     .flatten(),
+             });
+         }
++        // The person's own references by title, where an entry can say the same.
++        let mut own: HashMap<String, Vec<usize>> = HashMap::new();
++        for (index, object) in objects.iter().enumerate().filter(|_| !private) {
++            if let Some(record) = object.as_record()
++                && !bases.contains_key(&index)
++                && !borrowed.contains_key(&record.id.key)
++                && !projections.contains(&index)
++                && !review.set_aside(&record.id)
++                && let Some(title) = merge::title(&record.csl).filter(|title| !title.trim().is_empty())
++            {
++                own.entry(title).or_default().push(index);
++            }
++        }
+         let mut matched: Vec<Option<usize>> = vec![None; entries.len()];
+         for way in [
+             Recognized::Unchanged,
+@@ -305,6 +342,9 @@ impl LocalLibrary {
+             Recognized::Linked,
+             Recognized::Rehomed,
+             Recognized::Moved,
++            Recognized::Imported,
++            Recognized::Same,
++            Recognized::Alike,
+             Recognized::Doi,
+         ] {
+             cancel.check()?;
+@@ -328,6 +368,27 @@ impl LocalLibrary {
+                     },
+                     Recognized::Rehomed => elsewhere.get(&id.key).copied().flatten(),
+                     Recognized::Moved => known(false, &id.key),
++                    Recognized::Imported => imported.get(&id.key).and_then(|(index, base, _)| {
++                        let item = objects[*index].id();
++                        // One the person merged stays merged, and one they deleted comes from the file again.
++                        let theirs = !borrowed.contains_key(&item.key)
++                            && (!review.set_aside(item) || review.redirects.contains_key(item));
++                        (theirs && entry.incoming.corrects(base)).then_some(*index)
++                    }),
++                    Recognized::Same | Recognized::Alike => {
++                        let title = entry.incoming.title();
++                        let same = title.and_then(|title| own.get(&title)).into_iter().flatten();
++                        let mut same = same.copied().filter(|index| {
++                            let record = objects[*index].as_record();
++                            let key = entry_name(&id.key);
++                            !linked.contains_key(index)
++                                && record.is_some_and(|record| {
++                                    (matches!(way, Recognized::Alike) || record.answers_to(key))
++                                        && entry.incoming.is(record)
++                                })
++                        });
++                        same.next().filter(|_| same.next().is_none())
++                    }
+                     Recognized::Doi => {
+                         let mut owners: Vec<_> = entry.doi.iter().filter_map(|doi| dois.get(doi)).flatten().collect();
+                         owners.retain(|index| {
+@@ -371,7 +432,13 @@ impl LocalLibrary {
+                     continue;
+                 }
+                 unchanged = !private && base.as_ref() == Some(&encoded) && links.get(&observed.id) == Some(&index);
+-                if let Some(base) = base.or_else(|| moved.remove(&(index, observed.id.key.clone())).flatten()) {
++                let entry = imported.get(&observed.id.key).filter(|(was, ..)| *was == index);
++                if let Some((_, base, named)) = entry.filter(|_| base.is_none()) {
++                    incoming.apply(&mut record, base);
++                    // The key Ibis gave it was never the person's choice.
++                    let name = entry_name(&observed.id.key).to_owned();
++                    names.entry(index).or_default().extend([name, named.clone()]);
++                } else if let Some(base) = base.or_else(|| moved.remove(&(index, observed.id.key.clone())).flatten()) {
+                     incoming.apply(&mut record, &serde_json::from_str(&base).map_err(unavailable)?);
+                 }
+                 record
+@@ -501,7 +568,7 @@ impl LocalLibrary {
+                 merge::connect(&tx, Some(file.map_or(merge::ZOTERO, LibraryId::as_str)))?;
+             }
+             // Again, because a saved entry changes who answers to a key.
+-            merge::Review::reviewed(&tx, &objects, away)?
++            merge::Review::reviewed(&tx, &objects, away, &refs.keys().cloned().collect())?
+         };
+         let mut command = CommandView::default();
+         let mut snapshot = merge::offered(
+@@ -596,13 +663,28 @@ impl CommandView {
+             .filter(|row| !active.contains(row.object.id()))
+             .map(|row| row.object.clone())
+             .collect();
++        // A key finds the chosen library's own entry, also before the app has
++        // read it, as [`merge::Review`] decides afterwards.
++        let stated: HashSet<_> = rows
++            .iter()
++            .filter_map(LibraryObject::as_record)
++            .flat_map(|record| &record.citation_keys)
++            .map(|key| key.value.to_ascii_lowercase())
++            .collect();
+         for row in local.objects() {
+-            if view == LibraryView::Granted && !refs.contains_key(row.object.id()) {
++            let ours = !refs.contains_key(row.object.id());
++            if view == LibraryView::Granted && ours {
+                 continue;
+             }
+-            rows.push(translate(row.object.clone(), |id| {
+-                Some(refs.get(id).unwrap_or(id).clone())
+-            }));
++            let mut object = translate(row.object.clone(), |id| Some(refs.get(id).unwrap_or(id).clone()));
++            if let LibraryObject::Record(record) = &mut object
++                && ours
++            {
++                let free = |key: &str| !stated.contains(&key.to_ascii_lowercase());
++                record.citation_keys.retain(|key| free(&key.value));
++                record.aliases.retain(|key| free(key));
++            }
++            rows.push(object);
+         }
+         let snapshot = Snapshot::new(rows).map_err(unavailable)?;
+         for original in source.objects() {

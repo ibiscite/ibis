@@ -1,0 +1,1703 @@
+diff --git a/locales/ar.from.json b/locales/ar.from.json
+index b98f0a9..94e1cb7 100644
+--- a/locales/ar.from.json
++++ b/locales/ar.from.json
+@@ -1341,6 +1341,7 @@
+   "obsidian-add-undone": "4cb4fd9c617a1790",
+   "obsidian-add-where": "d94d2db37da2b492",
+   "obsidian-added": "33b266a76e7c4a81",
++  "obsidian-advanced": "08e44d5c9755f98a",
+   "obsidian-after": "fe37bf40abf85d50",
+   "obsidian-after-example": "6326d054c52709e5",
+   "obsidian-author": "17d69a337d9a10ac",
+@@ -1380,6 +1381,7 @@
+   "obsidian-folder": "79dd7b3e02d12ade",
+   "obsidian-folder-about": "34c3fa78af7d01a3",
+   "obsidian-folder-not-note": "63d2085b5137c71c",
++  "obsidian-go-to-line": "8a2809e36a82d86a",
+   "obsidian-in-this-note": "dc11af1cfe2891da",
+   "obsidian-in-use": "85f999b52e9b02cb",
+   "obsidian-insert": "d8736b54a8828cf4",
+@@ -1398,9 +1400,10 @@
+   "obsidian-key-open": "d3d7dc0ab02a18c3",
+   "obsidian-key-update": "7f0a868909f4ff42",
+   "obsidian-library-files": "e6415f0af27278af",
+-  "obsidian-library-files-about": "7e6aff24b36e13d2",
++  "obsidian-library-files-about": "413405f307cb5060",
+   "obsidian-library-gone": "7bc81d39435403bb",
+   "obsidian-library-not-found": "14511b96d53bcef3",
++  "obsidian-lines": "8fba43cebf732ace",
+   "obsidian-link-note": "0f4059c254a846e8",
+   "obsidian-list-copied": "08fb6ba14beaa993",
+   "obsidian-look-up": "97e9885bf8d65dad",
+@@ -1416,6 +1419,7 @@
+   "obsidian-no-library": "6863344222b93a8e",
+   "obsidian-no-library-chosen": "604c0200584a3bd7",
+   "obsidian-no-matches": "8fa7c83759ea2a71",
++  "obsidian-no-matches-add": "a829bce36fdbd5f0",
+   "obsidian-no-note-at": "a2dfda4067de8402",
+   "obsidian-no-note-named": "19f5ed53a93d1969",
+   "obsidian-not-in-libraries": "1c2bd3c3be2e1fa9",
+@@ -1424,15 +1428,16 @@
+   "obsidian-note-changed": "2f579a93a98d3cfb",
+   "obsidian-note-cites-nothing": "9badd815f6baeabb",
+   "obsidian-note-copied": "7e65938ad824c23b",
+-  "obsidian-note-link": "5d078ca34bd61667",
+   "obsidian-note-unreadable": "60a83e8fabda4aed",
+   "obsidian-notes-cite-nothing": "a8cb7621cc3ce032",
+   "obsidian-notes-heading": "7fc8e2acc96f768d",
+   "obsidian-online-off": "6b759200b602f70c",
+   "obsidian-open-a-note": "fd308332f0cc7cb7",
+   "obsidian-open-base": "cac04bff01b14535",
++  "obsidian-open-in-zotero": "267f4e2e0977e2a4",
+   "obsidian-open-note-for": "b6d671ac557858c3",
+   "obsidian-open-note-placeholder": "80ccb01d7672a43e",
++  "obsidian-open-paper": "d3578a976307431e",
+   "obsidian-open-reference-note": "0b0e5b18fca31e30",
+   "obsidian-open-references-base": "a163325ec5d6ab4e",
+   "obsidian-page-or-place": "ced6bcef093918f6",
+@@ -1460,15 +1465,20 @@
+   "obsidian-references-heading": "ec27308ebf61906d",
+   "obsidian-remove": "321f28cc063798c2",
+   "obsidian-render": "ecf6e5c09602cd1e",
+-  "obsidian-render-about": "1b03a52ad6618eb2",
++  "obsidian-render-about": "14b9212f2f3e5754",
+   "obsidian-search-placeholder": "ba17b165a7e61301",
+   "obsidian-service-off": "eefdffd532966399",
+   "obsidian-show-references": "22a9d5b12ee60ac2",
+   "obsidian-stopped-because": "8f3d4da19e9b866e",
+   "obsidian-stopped-unexpectedly": "afb59716929ab92c",
+   "obsidian-style": "606349731e606299",
+-  "obsidian-style-about": "01bb3994e6f07e22",
++  "obsidian-style-about": "7dc6f81af20b5a10",
++  "obsidian-style-author": "761c68ce9d47ac46",
++  "obsidian-style-author-date": "97a73ef5994357b1",
+   "obsidian-style-default": "ae1399e024e48645",
++  "obsidian-style-label": "eb5379ebe1e3e44d",
++  "obsidian-style-note": "a3dcf60cb8dd4239",
++  "obsidian-style-numeric": "5ffc186324162e97",
+   "obsidian-style-placeholder": "6bef554dd0fceda0",
+   "obsidian-style-set": "3f9334f91d179ded",
+   "obsidian-suggest": "d78f6e896e8b7f65",
+diff --git a/locales/ar.ftl b/locales/ar.ftl
+index 2dfbd52..c6ca7c0 100644
+--- a/locales/ar.ftl
++++ b/locales/ar.ftl
+@@ -1600,6 +1600,7 @@ obsidian-missing-count =
+     }
+ 
+ obsidian-no-matches = لا مراجع مطابقة
++obsidian-no-matches-add = لا مراجع مطابقة. ألصق DOI أو معرّف arXiv أو ISBN للبحث عنه على الإنترنت.
+ obsidian-type-to-search = اكتب للبحث في مراجعك
+ obsidian-too-long = هذه الملاحظة أطول مما تقرؤه اللوحة دفعة واحدة (64 كيلوبايت)، لذا لا تُسرد استشهاداتها.
+ obsidian-update-ibis = Ibis: يحتاج هذا إلى أمر ibis أحدث. حدّث Ibis، ثم حاول مجددًا.
+@@ -1666,13 +1667,20 @@ obsidian-list-copied = Ibis: نُسخت قائمة المراجع.
+ obsidian-insert-list-text = أدرج قائمة المراجع كنص
+ obsidian-written-in-full = مكتوب كاملًا.
+ obsidian-partly-read = الملاحظة أطول مما يقرؤه Ibis دفعة واحدة؛ لا تُسرد الاستشهادات اللاحقة.
+-obsidian-note-link = ملاحظة
++obsidian-lines = { $count ->
++    [one] السطر { $lines }
++    [two] السطران { $lines }
++   *[other] الأسطر { $lines }
++}
++obsidian-go-to-line = انتقل إلى السطر { $line }
++obsidian-open-paper = افتح الورقة
++obsidian-open-in-zotero = افتح في Zotero
+ obsidian-template-not-found = Ibis: لم يُعثر على القالب { $path }.
+ obsidian-folder-not-note = Ibis: { $path } مجلد، وليس ملاحظة.
+ obsidian-open-note-placeholder = افتح ملاحظة مرجع: ابحث بالمؤلف أو العنوان أو السنة أو المفتاح
+ obsidian-no-key-to-name = Ibis: لا مفتاح استشهاد لهذا المرجع لتسمية ملاحظته.
+ obsidian-library-files = ملفات المكتبة
+-obsidian-library-files-about = ملف ‎.bib أو CSL-JSON أو RIS للبحث فيه، مسار واحد في كل سطر: مسار كامل، أو مسار يبدأ بـ ~/، أو ملف في هذا المخزن مثل References/library.bib. اتركه فارغًا لاستخدام المكتبات المختارة في تطبيق Ibis.
++obsidian-library-files-about = ملف ‎.bib أو CSL-JSON أو RIS، مسار واحد في كل سطر. ابدأ المسار من هذه الخزنة، مثل References/library.bib، أو بـ ‎~/. اتركه فارغًا لاستخدام المكتبات المختارة في تطبيق Ibis.
+ obsidian-zotero-about = ابحث أيضًا في مكتبة Zotero المحلية، مفتوحة كانت أو مغلقة.
+ obsidian-command = أمر ibis
+ obsidian-command-about = اتركه فارغًا لاستخدام أمر تطبيق Ibis نفسه، أو للعثور عليه في PATH أو حيث يثبّته Ibis وHomebrew. يُحفظ على هذا الحاسوب فقط.
+@@ -1681,9 +1689,9 @@ obsidian-suggest = اقترح المراجع أثناء الكتابة
+ obsidian-suggest-about = كتابة المحفّز في ملاحظة تسرد المراجع المطابقة، الأكثر استشهادًا مؤخرًا أولًا؛ يكتب Enter الرمز @ ومفتاح الاستشهاد. اختر [@ أو @@ إن كان مكوّن إضافي آخر يستجيب أيضًا لـ @.
+ obsidian-trigger-brackets = [@ داخل أقواس
+ obsidian-style = نمط الاستشهاد
+-obsidian-style-about = كيف تعرض الملاحظات الاستشهادات، وكيف تكتبها قائمة لوحة المراجع و«أدرج قائمة المراجع». تحلّ خاصيتا csl وlang في الملاحظة نفسها، كما يقرؤهما Pandoc، محلّه في تلك الملاحظة.
++obsidian-style-about = شكل الاستشهادات وقوائم المراجع. وتُقدَّم خاصيتا csl وlang في الملاحظة نفسها إن وُجدتا.
+ obsidian-render = اعرض الاستشهادات بالنمط
+-obsidian-render-about = في عرض القراءة والمعاينة الحية، اعرض كل استشهاد كما يطبعه النمط في الملاحظة، مثل (Vale, 2024a, p. 4) أو رقم حاشية. يظهر المصدر حين يدخله المؤشر.
++obsidian-render-about = اعرض (Vale, 2024, p. 4) بدلًا من [@vale2024, p. 4]. ويعود النص الأصلي عندما يدخله المؤشر.
+ obsidian-reference-notes = ملاحظات المراجع
+ obsidian-folder = المجلد
+ obsidian-folder-about = حيث يحفظ «افتح ملاحظة المرجع» ملاحظة واحدة لكل مرجع، مسمّاة بمفتاح استشهاده.
+@@ -1726,6 +1734,12 @@ obsidian-browse-styles = تصفّح كل الأنماط
+ obsidian-style-placeholder = ابحث عن أنماط الاستشهاد بالاسم أو المجال أو اسم المجلة
+ obsidian-style-default = استخدم النمط الافتراضي ({ $style })
+ obsidian-in-use = قيد الاستخدام
++obsidian-style-author-date = المؤلف والسنة، مثل (Vale, 2024)
++obsidian-style-numeric = أرقام، مثل 1 أو [1]
++obsidian-style-note = حواشٍ سفلية
++obsidian-style-author = المؤلف، مثل (Vale)
++obsidian-style-label = رموز، مثل [Val24]
++obsidian-advanced = متقدم
+ obsidian-style-set = Ibis: تستخدم هذه الملاحظة الآن نمط { $style } للاستشهاد.
+ obsidian-copy-note = انسخ الملاحظة باستشهاداتها المنسّقة
+ obsidian-note-copied = Ibis: نُسخت الملاحظة باستشهاداتها ومراجعها بنمط { $style }.
+diff --git a/locales/en-US.ftl b/locales/en-US.ftl
+index b3f63b5..ae920f1 100644
+--- a/locales/en-US.ftl
++++ b/locales/en-US.ftl
+@@ -3316,6 +3316,7 @@ cli-bib-damaged-at = The entry at line { $line } can’t be read, so Ibis leaves
+ ## picks by the number. Write the number as `{ $count }`, not as a word.
+ 
+ obsidian-no-matches = No matching references
++obsidian-no-matches-add = No matching references. Paste a DOI, arXiv ID or ISBN to look it up online.
+ obsidian-type-to-search = Type to search your references
+ obsidian-too-long = This note is longer than the panel reads at once (64 KB), so its citations aren’t listed.
+ obsidian-update-ibis = Ibis: this needs a newer ibis command. Update Ibis, then try again.
+@@ -3382,13 +3383,19 @@ obsidian-list-copied = Ibis: reference list copied.
+ obsidian-insert-list-text = Insert reference list as text
+ obsidian-written-in-full = Written out in full.
+ obsidian-partly-read = The note is longer than Ibis reads at once; later citations aren’t listed.
+-obsidian-note-link = note
++obsidian-lines = { $count ->
++    [one] Line { $lines }
++   *[other] Lines { $lines }
++}
++obsidian-go-to-line = Go to line { $line }
++obsidian-open-paper = Open the paper
++obsidian-open-in-zotero = Open in Zotero
+ obsidian-template-not-found = Ibis: the template { $path } wasn’t found.
+ obsidian-folder-not-note = Ibis: { $path } is a folder, not a note.
+ obsidian-open-note-placeholder = Open the note for a reference: search by author, title, year or key
+ obsidian-no-key-to-name = Ibis: this reference has no citation key to name its note.
+ obsidian-library-files = Library files
+-obsidian-library-files-about = A .bib, CSL-JSON or RIS file to search, one path per line: a full path, one starting with ~/, or one in this vault, such as References/library.bib. Leave empty to use the libraries chosen in the Ibis app.
++obsidian-library-files-about = A .bib, CSL-JSON or RIS file, one path per line. Start it from this vault, such as References/library.bib, or with ~/. Leave empty to use the libraries chosen in the Ibis app.
+ obsidian-zotero-about = Also search the local Zotero library, open or closed.
+ obsidian-command = ibis command
+ obsidian-command-about = Leave empty to use the Ibis app’s own, or find it on PATH or where Ibis and Homebrew install it. Kept on this computer only.
+@@ -3397,9 +3404,9 @@ obsidian-suggest = Suggest references as you type
+ obsidian-suggest-about = Typing the trigger in a note lists matching references, most cited lately first; Enter writes @ and the citation key. Choose [@ or @@ if another plugin also answers @.
+ obsidian-trigger-brackets = [@ inside brackets
+ obsidian-style = Citation style
+-obsidian-style-about = How notes show citations, and the references panel’s list and Insert reference list write them. A note’s own csl and lang properties, as Pandoc reads them, take its place in that note.
++obsidian-style-about = How citations and reference lists look. A note’s own csl and lang properties come first.
+ obsidian-render = Show citations in the style
+-obsidian-render-about = In reading view and Live Preview, show each citation as the style prints it in the note, such as (Vale, 2024a, p. 4) or a note’s number. The source shows when the cursor enters it.
++obsidian-render-about = Show (Vale, 2024, p. 4) in place of [@vale2024, p. 4]. The source comes back when the cursor enters it.
+ obsidian-reference-notes = Reference notes
+ obsidian-folder = Folder
+ obsidian-folder-about = Where Open reference note keeps one note for each reference, named by its citation key.
+@@ -3471,6 +3478,12 @@ obsidian-browse-styles = Browse all
+ obsidian-style-placeholder = Search citation styles by name, field or journal
+ obsidian-style-default = Use the default style ({ $style })
+ obsidian-in-use = in use
++obsidian-style-author-date = Author and year, such as (Vale, 2024)
++obsidian-style-numeric = Numbers, such as 1 or [1]
++obsidian-style-note = Footnotes
++obsidian-style-author = Author, such as (Vale)
++obsidian-style-label = Labels, such as [Val24]
++obsidian-advanced = Advanced
+ obsidian-style-set = Ibis: this note now cites in { $style }.
+ obsidian-copy-note = Copy note with formatted citations
+ obsidian-note-copied = Ibis: note copied with its citations and references in { $style }.
+diff --git a/locales/es.from.json b/locales/es.from.json
+index b98f0a9..94e1cb7 100644
+--- a/locales/es.from.json
++++ b/locales/es.from.json
+@@ -1341,6 +1341,7 @@
+   "obsidian-add-undone": "4cb4fd9c617a1790",
+   "obsidian-add-where": "d94d2db37da2b492",
+   "obsidian-added": "33b266a76e7c4a81",
++  "obsidian-advanced": "08e44d5c9755f98a",
+   "obsidian-after": "fe37bf40abf85d50",
+   "obsidian-after-example": "6326d054c52709e5",
+   "obsidian-author": "17d69a337d9a10ac",
+@@ -1380,6 +1381,7 @@
+   "obsidian-folder": "79dd7b3e02d12ade",
+   "obsidian-folder-about": "34c3fa78af7d01a3",
+   "obsidian-folder-not-note": "63d2085b5137c71c",
++  "obsidian-go-to-line": "8a2809e36a82d86a",
+   "obsidian-in-this-note": "dc11af1cfe2891da",
+   "obsidian-in-use": "85f999b52e9b02cb",
+   "obsidian-insert": "d8736b54a8828cf4",
+@@ -1398,9 +1400,10 @@
+   "obsidian-key-open": "d3d7dc0ab02a18c3",
+   "obsidian-key-update": "7f0a868909f4ff42",
+   "obsidian-library-files": "e6415f0af27278af",
+-  "obsidian-library-files-about": "7e6aff24b36e13d2",
++  "obsidian-library-files-about": "413405f307cb5060",
+   "obsidian-library-gone": "7bc81d39435403bb",
+   "obsidian-library-not-found": "14511b96d53bcef3",
++  "obsidian-lines": "8fba43cebf732ace",
+   "obsidian-link-note": "0f4059c254a846e8",
+   "obsidian-list-copied": "08fb6ba14beaa993",
+   "obsidian-look-up": "97e9885bf8d65dad",
+@@ -1416,6 +1419,7 @@
+   "obsidian-no-library": "6863344222b93a8e",
+   "obsidian-no-library-chosen": "604c0200584a3bd7",
+   "obsidian-no-matches": "8fa7c83759ea2a71",
++  "obsidian-no-matches-add": "a829bce36fdbd5f0",
+   "obsidian-no-note-at": "a2dfda4067de8402",
+   "obsidian-no-note-named": "19f5ed53a93d1969",
+   "obsidian-not-in-libraries": "1c2bd3c3be2e1fa9",
+@@ -1424,15 +1428,16 @@
+   "obsidian-note-changed": "2f579a93a98d3cfb",
+   "obsidian-note-cites-nothing": "9badd815f6baeabb",
+   "obsidian-note-copied": "7e65938ad824c23b",
+-  "obsidian-note-link": "5d078ca34bd61667",
+   "obsidian-note-unreadable": "60a83e8fabda4aed",
+   "obsidian-notes-cite-nothing": "a8cb7621cc3ce032",
+   "obsidian-notes-heading": "7fc8e2acc96f768d",
+   "obsidian-online-off": "6b759200b602f70c",
+   "obsidian-open-a-note": "fd308332f0cc7cb7",
+   "obsidian-open-base": "cac04bff01b14535",
++  "obsidian-open-in-zotero": "267f4e2e0977e2a4",
+   "obsidian-open-note-for": "b6d671ac557858c3",
+   "obsidian-open-note-placeholder": "80ccb01d7672a43e",
++  "obsidian-open-paper": "d3578a976307431e",
+   "obsidian-open-reference-note": "0b0e5b18fca31e30",
+   "obsidian-open-references-base": "a163325ec5d6ab4e",
+   "obsidian-page-or-place": "ced6bcef093918f6",
+@@ -1460,15 +1465,20 @@
+   "obsidian-references-heading": "ec27308ebf61906d",
+   "obsidian-remove": "321f28cc063798c2",
+   "obsidian-render": "ecf6e5c09602cd1e",
+-  "obsidian-render-about": "1b03a52ad6618eb2",
++  "obsidian-render-about": "14b9212f2f3e5754",
+   "obsidian-search-placeholder": "ba17b165a7e61301",
+   "obsidian-service-off": "eefdffd532966399",
+   "obsidian-show-references": "22a9d5b12ee60ac2",
+   "obsidian-stopped-because": "8f3d4da19e9b866e",
+   "obsidian-stopped-unexpectedly": "afb59716929ab92c",
+   "obsidian-style": "606349731e606299",
+-  "obsidian-style-about": "01bb3994e6f07e22",
++  "obsidian-style-about": "7dc6f81af20b5a10",
++  "obsidian-style-author": "761c68ce9d47ac46",
++  "obsidian-style-author-date": "97a73ef5994357b1",
+   "obsidian-style-default": "ae1399e024e48645",
++  "obsidian-style-label": "eb5379ebe1e3e44d",
++  "obsidian-style-note": "a3dcf60cb8dd4239",
++  "obsidian-style-numeric": "5ffc186324162e97",
+   "obsidian-style-placeholder": "6bef554dd0fceda0",
+   "obsidian-style-set": "3f9334f91d179ded",
+   "obsidian-suggest": "d78f6e896e8b7f65",
+diff --git a/locales/es.ftl b/locales/es.ftl
+index 4519ea2..c1f537d 100644
+--- a/locales/es.ftl
++++ b/locales/es.ftl
+@@ -2261,6 +2261,7 @@ bib-change-none = Sin cambios.
+ ## picks by the number. Write the number as `{ $count }`, not as a word.
+ 
+ obsidian-no-matches = No hay referencias coincidentes
++obsidian-no-matches-add = No hay referencias que coincidan. Pega un DOI, un ID de arXiv o un ISBN para buscarlo en línea.
+ obsidian-type-to-search = Escribe para buscar tus referencias
+ obsidian-too-long = Esta nota es más larga de lo que el panel lee de una vez (64 KB), por lo que sus citas no figuran en la lista.
+ obsidian-update-ibis = Ibis: esta función necesita una versión más reciente del comando ibis. Actualiza Ibis y vuelve a intentarlo.
+@@ -2327,13 +2328,19 @@ obsidian-list-copied = Ibis: lista de referencias copiada.
+ obsidian-insert-list-text = Insertar lista de referencias como texto
+ obsidian-written-in-full = Se ha generado la lista completa.
+ obsidian-partly-read = La nota supera el tamaño que Ibis puede leer de una vez. La lista solo incluye las citas de la parte que se ha leído.
+-obsidian-note-link = nota
++obsidian-lines = { $count ->
++    [one] Línea { $lines }
++   *[other] Líneas { $lines }
++}
++obsidian-go-to-line = Ir a la línea { $line }
++obsidian-open-paper = Abrir el artículo
++obsidian-open-in-zotero = Abrir en Zotero
+ obsidian-template-not-found = Ibis: no se encontró la plantilla { $path }.
+ obsidian-folder-not-note = Ibis: { $path } es una carpeta, no una nota.
+ obsidian-open-note-placeholder = Busca por autor, título, año o clave de cita para abrir la nota de una referencia
+ obsidian-no-key-to-name = Ibis: esta referencia no tiene clave de cita que se pueda usar como nombre de la nota.
+ obsidian-library-files = Archivos de biblioteca
+-obsidian-library-files-about = Indica una ruta por línea para cada archivo .bib, CSL-JSON o RIS en el que quieras buscar. Usa una ruta absoluta, una que empiece por ~/ o una relativa a esta bóveda, como References/library.bib. Deja el campo vacío para usar las bibliotecas elegidas en Ibis.
++obsidian-library-files-about = Un archivo .bib, CSL-JSON o RIS, una ruta por línea. Empiézala desde esta bóveda, como References/library.bib, o con ~/. Déjalo vacío para usar las bibliotecas elegidas en la app Ibis.
+ obsidian-zotero-about = Incluye en la búsqueda la biblioteca local de Zotero, tanto si Zotero está abierto como si está cerrado.
+ obsidian-command = Comando ibis
+ obsidian-command-about = Deja el campo vacío para usar el comando que incluye la app de Ibis o para que se busque en PATH y en las ubicaciones donde lo instalan Ibis y Homebrew. El ajuste solo se guarda en este equipo.
+@@ -2342,9 +2349,9 @@ obsidian-suggest = Sugerir referencias mientras escribes
+ obsidian-suggest-about = Al escribir la secuencia de activación en una nota, se muestran las referencias que coinciden, empezando por las más citadas últimamente. Pulsa Intro para insertar @ y la clave de cita. Elige [@ o @@ si otro complemento también usa @.
+ obsidian-trigger-brackets = [@ entre corchetes
+ obsidian-style = Estilo de cita
+-obsidian-style-about = Este estilo determina cómo se muestran las citas en las notas y cómo se genera la lista del panel de referencias y del comando «Insertar lista de referencias». Las propiedades csl y lang de cada nota, interpretadas según las reglas de Pandoc, tienen prioridad en esa nota.
++obsidian-style-about = El aspecto de las citas y las listas de referencias. Las propiedades csl y lang de una nota tienen prioridad.
+ obsidian-render = Mostrar las citas con el estilo elegido
+-obsidian-render-about = En la vista de lectura y en la vista previa en vivo, muestra las citas con el estilo de la nota, por ejemplo, (Vale, 2024a, p. 4) o el número de una nota al pie. El código de la cita se muestra al colocar el cursor dentro de ella.
++obsidian-render-about = Muestra (Vale, 2024, p. 4) en lugar de [@vale2024, p. 4]. El texto original vuelve cuando el cursor entra en la cita.
+ obsidian-reference-notes = Notas de referencia
+ obsidian-folder = Carpeta
+ obsidian-folder-about = Carpeta en la que «Abrir nota de referencia» guarda una nota por referencia, con la clave de cita como nombre.
+@@ -2409,6 +2416,12 @@ obsidian-browse-styles = Ver todos
+ obsidian-style-placeholder = Busca estilos de cita por nombre, disciplina o revista
+ obsidian-style-default = Usar el estilo predeterminado ({ $style })
+ obsidian-in-use = en uso
++obsidian-style-author-date = Autor y año, como (Vale, 2024)
++obsidian-style-numeric = Números, como 1 o [1]
++obsidian-style-note = Notas al pie
++obsidian-style-author = Autor, como (Vale)
++obsidian-style-label = Etiquetas, como [Val24]
++obsidian-advanced = Avanzado
+ obsidian-style-set = Ibis: esta nota ahora usa el estilo { $style }.
+ obsidian-copy-note = Copiar nota con las citas formateadas
+ obsidian-note-copied = Ibis: se ha copiado la nota con las citas y las referencias en el estilo { $style }.
+diff --git a/locales/ja.from.json b/locales/ja.from.json
+index b98f0a9..94e1cb7 100644
+--- a/locales/ja.from.json
++++ b/locales/ja.from.json
+@@ -1341,6 +1341,7 @@
+   "obsidian-add-undone": "4cb4fd9c617a1790",
+   "obsidian-add-where": "d94d2db37da2b492",
+   "obsidian-added": "33b266a76e7c4a81",
++  "obsidian-advanced": "08e44d5c9755f98a",
+   "obsidian-after": "fe37bf40abf85d50",
+   "obsidian-after-example": "6326d054c52709e5",
+   "obsidian-author": "17d69a337d9a10ac",
+@@ -1380,6 +1381,7 @@
+   "obsidian-folder": "79dd7b3e02d12ade",
+   "obsidian-folder-about": "34c3fa78af7d01a3",
+   "obsidian-folder-not-note": "63d2085b5137c71c",
++  "obsidian-go-to-line": "8a2809e36a82d86a",
+   "obsidian-in-this-note": "dc11af1cfe2891da",
+   "obsidian-in-use": "85f999b52e9b02cb",
+   "obsidian-insert": "d8736b54a8828cf4",
+@@ -1398,9 +1400,10 @@
+   "obsidian-key-open": "d3d7dc0ab02a18c3",
+   "obsidian-key-update": "7f0a868909f4ff42",
+   "obsidian-library-files": "e6415f0af27278af",
+-  "obsidian-library-files-about": "7e6aff24b36e13d2",
++  "obsidian-library-files-about": "413405f307cb5060",
+   "obsidian-library-gone": "7bc81d39435403bb",
+   "obsidian-library-not-found": "14511b96d53bcef3",
++  "obsidian-lines": "8fba43cebf732ace",
+   "obsidian-link-note": "0f4059c254a846e8",
+   "obsidian-list-copied": "08fb6ba14beaa993",
+   "obsidian-look-up": "97e9885bf8d65dad",
+@@ -1416,6 +1419,7 @@
+   "obsidian-no-library": "6863344222b93a8e",
+   "obsidian-no-library-chosen": "604c0200584a3bd7",
+   "obsidian-no-matches": "8fa7c83759ea2a71",
++  "obsidian-no-matches-add": "a829bce36fdbd5f0",
+   "obsidian-no-note-at": "a2dfda4067de8402",
+   "obsidian-no-note-named": "19f5ed53a93d1969",
+   "obsidian-not-in-libraries": "1c2bd3c3be2e1fa9",
+@@ -1424,15 +1428,16 @@
+   "obsidian-note-changed": "2f579a93a98d3cfb",
+   "obsidian-note-cites-nothing": "9badd815f6baeabb",
+   "obsidian-note-copied": "7e65938ad824c23b",
+-  "obsidian-note-link": "5d078ca34bd61667",
+   "obsidian-note-unreadable": "60a83e8fabda4aed",
+   "obsidian-notes-cite-nothing": "a8cb7621cc3ce032",
+   "obsidian-notes-heading": "7fc8e2acc96f768d",
+   "obsidian-online-off": "6b759200b602f70c",
+   "obsidian-open-a-note": "fd308332f0cc7cb7",
+   "obsidian-open-base": "cac04bff01b14535",
++  "obsidian-open-in-zotero": "267f4e2e0977e2a4",
+   "obsidian-open-note-for": "b6d671ac557858c3",
+   "obsidian-open-note-placeholder": "80ccb01d7672a43e",
++  "obsidian-open-paper": "d3578a976307431e",
+   "obsidian-open-reference-note": "0b0e5b18fca31e30",
+   "obsidian-open-references-base": "a163325ec5d6ab4e",
+   "obsidian-page-or-place": "ced6bcef093918f6",
+@@ -1460,15 +1465,20 @@
+   "obsidian-references-heading": "ec27308ebf61906d",
+   "obsidian-remove": "321f28cc063798c2",
+   "obsidian-render": "ecf6e5c09602cd1e",
+-  "obsidian-render-about": "1b03a52ad6618eb2",
++  "obsidian-render-about": "14b9212f2f3e5754",
+   "obsidian-search-placeholder": "ba17b165a7e61301",
+   "obsidian-service-off": "eefdffd532966399",
+   "obsidian-show-references": "22a9d5b12ee60ac2",
+   "obsidian-stopped-because": "8f3d4da19e9b866e",
+   "obsidian-stopped-unexpectedly": "afb59716929ab92c",
+   "obsidian-style": "606349731e606299",
+-  "obsidian-style-about": "01bb3994e6f07e22",
++  "obsidian-style-about": "7dc6f81af20b5a10",
++  "obsidian-style-author": "761c68ce9d47ac46",
++  "obsidian-style-author-date": "97a73ef5994357b1",
+   "obsidian-style-default": "ae1399e024e48645",
++  "obsidian-style-label": "eb5379ebe1e3e44d",
++  "obsidian-style-note": "a3dcf60cb8dd4239",
++  "obsidian-style-numeric": "5ffc186324162e97",
+   "obsidian-style-placeholder": "6bef554dd0fceda0",
+   "obsidian-style-set": "3f9334f91d179ded",
+   "obsidian-suggest": "d78f6e896e8b7f65",
+diff --git a/locales/ja.ftl b/locales/ja.ftl
+index 8334665..0f20a62 100644
+--- a/locales/ja.ftl
++++ b/locales/ja.ftl
+@@ -2210,6 +2210,7 @@ bib-change-none = 変更はありません。
+ ## picks by the number. Write the number as `{ $count }`, not as a word.
+ 
+ obsidian-no-matches = 一致する参考文献がありません
++obsidian-no-matches-add = 一致する文献がありません。DOI、arXiv ID、ISBNを貼り付けるとオンラインで検索できます。
+ obsidian-type-to-search = 入力して参考文献を検索
+ obsidian-too-long = このノートはパネルが一度に読み込めるサイズ（64 KB）を超えているため、引用は一覧に表示されません。
+ obsidian-update-ibis = Ibis：新しいバージョンの ibisコマンドが必要です。Ibisをアップデートしてから、もう一度お試しください。
+@@ -2276,13 +2277,16 @@ obsidian-list-copied = Ibis：文献リストをコピーしました。
+ obsidian-insert-list-text = 文献リストをテキストとして挿入
+ obsidian-written-in-full = 省略せずに記載しています。
+ obsidian-partly-read = ノートが長くて一度に読み込めないため、後半の引用は表示されません。
+-obsidian-note-link = ノート
++obsidian-lines = { $lines }行目
++obsidian-go-to-line = { $line }行目に移動
++obsidian-open-paper = 論文を開く
++obsidian-open-in-zotero = Zoteroで開く
+ obsidian-template-not-found = Ibis：テンプレート { $path } が見つかりませんでした。
+ obsidian-folder-not-note = Ibis：{ $path } はフォルダです。ノートを指定してください。
+ obsidian-open-note-placeholder = 著者、タイトル、年、キーで検索して参考文献のノートを開く
+ obsidian-no-key-to-name = Ibis：この参考文献には、ノートの名前に使う引用キーがありません。
+ obsidian-library-files = ライブラリファイル
+-obsidian-library-files-about = 検索する .bib、CSL-JSON、RISファイルを1行に1パスずつ指定します。絶対パス、~/ から始まるパス、この保管庫内のパス（例：References/library.bib）が使えます。空欄の場合は、Ibisアプリで選んだライブラリを使います。
++obsidian-library-files-about = .bib、CSL-JSON、RISファイルのパスを1行に1つ入力します。References/library.bibのようにこの保管庫から始めるか、~/で始めます。空欄にすると、Ibisアプリで選んだライブラリを使います。
+ obsidian-zotero-about = Zoteroの起動状態にかかわらず、ローカルのZoteroライブラリも検索します。
+ obsidian-command = ibisコマンド
+ obsidian-command-about = 空欄の場合は、Ibisアプリに付属するコマンドか、PATHまたはIbisや Homebrewのインストール先にあるコマンドを使います。この設定はこのコンピュータだけに保存されます。
+@@ -2291,9 +2295,9 @@ obsidian-suggest = 入力中に参考文献を表示
+ obsidian-suggest-about = ノートに起動文字を入力すると、一致する参考文献が最近よく引用された順に表示されます。Enterキーを押すと、@ と引用キーが挿入されます。別のプラグインも @ に反応する場合は、[@ または @@ を選んでください。
+ obsidian-trigger-brackets = 括弧内の [@
+ obsidian-style = 引用スタイル
+-obsidian-style-about = ノートに表示する引用や、「参考文献」パネルと「文献リストを挿入」で使う引用スタイルです。ノートにPandocが読み取れる csl や lang のプロパティがある場合、そのノートではそちらが優先されます。
++obsidian-style-about = 引用と文献リストの見た目です。ノート自身のcslとlangプロパティが優先されます。
+ obsidian-render = スタイルを適用して引用を表示
+-obsidian-render-about = 閲覧ビューとライブプレビューで、(Vale, 2024a, p. 4) や注番号のように、指定したスタイルで引用を表示します。カーソルを引用に置くと、元の記述が表示されます。
++obsidian-render-about = [@vale2024, p. 4]の代わりに(Vale, 2024, p. 4)と表示します。カーソルを入れると元の記述に戻ります。
+ obsidian-reference-notes = 参考文献ノート
+ obsidian-folder = フォルダ
+ obsidian-folder-about = 「参考文献ノートを開く」で作成したノートの保存先です。参考文献ごとに、引用キーを名前にしたノートを保存します。
+@@ -2354,6 +2358,12 @@ obsidian-browse-styles = すべて見る
+ obsidian-style-placeholder = 名前、分野、学術誌で引用スタイルを検索
+ obsidian-style-default = 既定のスタイル（{ $style }）を使用
+ obsidian-in-use = 使用中
++obsidian-style-author-date = 著者と年（例: (Vale, 2024)）
++obsidian-style-numeric = 番号（例: 1、[1]）
++obsidian-style-note = 脚注
++obsidian-style-author = 著者（例: (Vale)）
++obsidian-style-label = ラベル（例: [Val24]）
++obsidian-advanced = 詳細
+ obsidian-style-set = Ibis：このノートの引用スタイルを { $style } に変更しました。
+ obsidian-copy-note = 引用を整形してノートをコピー
+ obsidian-note-copied = Ibis：引用と参考文献を { $style } で整形してノートをコピーしました。
+diff --git a/locales/zh-Hans.from.json b/locales/zh-Hans.from.json
+index b98f0a9..94e1cb7 100644
+--- a/locales/zh-Hans.from.json
++++ b/locales/zh-Hans.from.json
+@@ -1341,6 +1341,7 @@
+   "obsidian-add-undone": "4cb4fd9c617a1790",
+   "obsidian-add-where": "d94d2db37da2b492",
+   "obsidian-added": "33b266a76e7c4a81",
++  "obsidian-advanced": "08e44d5c9755f98a",
+   "obsidian-after": "fe37bf40abf85d50",
+   "obsidian-after-example": "6326d054c52709e5",
+   "obsidian-author": "17d69a337d9a10ac",
+@@ -1380,6 +1381,7 @@
+   "obsidian-folder": "79dd7b3e02d12ade",
+   "obsidian-folder-about": "34c3fa78af7d01a3",
+   "obsidian-folder-not-note": "63d2085b5137c71c",
++  "obsidian-go-to-line": "8a2809e36a82d86a",
+   "obsidian-in-this-note": "dc11af1cfe2891da",
+   "obsidian-in-use": "85f999b52e9b02cb",
+   "obsidian-insert": "d8736b54a8828cf4",
+@@ -1398,9 +1400,10 @@
+   "obsidian-key-open": "d3d7dc0ab02a18c3",
+   "obsidian-key-update": "7f0a868909f4ff42",
+   "obsidian-library-files": "e6415f0af27278af",
+-  "obsidian-library-files-about": "7e6aff24b36e13d2",
++  "obsidian-library-files-about": "413405f307cb5060",
+   "obsidian-library-gone": "7bc81d39435403bb",
+   "obsidian-library-not-found": "14511b96d53bcef3",
++  "obsidian-lines": "8fba43cebf732ace",
+   "obsidian-link-note": "0f4059c254a846e8",
+   "obsidian-list-copied": "08fb6ba14beaa993",
+   "obsidian-look-up": "97e9885bf8d65dad",
+@@ -1416,6 +1419,7 @@
+   "obsidian-no-library": "6863344222b93a8e",
+   "obsidian-no-library-chosen": "604c0200584a3bd7",
+   "obsidian-no-matches": "8fa7c83759ea2a71",
++  "obsidian-no-matches-add": "a829bce36fdbd5f0",
+   "obsidian-no-note-at": "a2dfda4067de8402",
+   "obsidian-no-note-named": "19f5ed53a93d1969",
+   "obsidian-not-in-libraries": "1c2bd3c3be2e1fa9",
+@@ -1424,15 +1428,16 @@
+   "obsidian-note-changed": "2f579a93a98d3cfb",
+   "obsidian-note-cites-nothing": "9badd815f6baeabb",
+   "obsidian-note-copied": "7e65938ad824c23b",
+-  "obsidian-note-link": "5d078ca34bd61667",
+   "obsidian-note-unreadable": "60a83e8fabda4aed",
+   "obsidian-notes-cite-nothing": "a8cb7621cc3ce032",
+   "obsidian-notes-heading": "7fc8e2acc96f768d",
+   "obsidian-online-off": "6b759200b602f70c",
+   "obsidian-open-a-note": "fd308332f0cc7cb7",
+   "obsidian-open-base": "cac04bff01b14535",
++  "obsidian-open-in-zotero": "267f4e2e0977e2a4",
+   "obsidian-open-note-for": "b6d671ac557858c3",
+   "obsidian-open-note-placeholder": "80ccb01d7672a43e",
++  "obsidian-open-paper": "d3578a976307431e",
+   "obsidian-open-reference-note": "0b0e5b18fca31e30",
+   "obsidian-open-references-base": "a163325ec5d6ab4e",
+   "obsidian-page-or-place": "ced6bcef093918f6",
+@@ -1460,15 +1465,20 @@
+   "obsidian-references-heading": "ec27308ebf61906d",
+   "obsidian-remove": "321f28cc063798c2",
+   "obsidian-render": "ecf6e5c09602cd1e",
+-  "obsidian-render-about": "1b03a52ad6618eb2",
++  "obsidian-render-about": "14b9212f2f3e5754",
+   "obsidian-search-placeholder": "ba17b165a7e61301",
+   "obsidian-service-off": "eefdffd532966399",
+   "obsidian-show-references": "22a9d5b12ee60ac2",
+   "obsidian-stopped-because": "8f3d4da19e9b866e",
+   "obsidian-stopped-unexpectedly": "afb59716929ab92c",
+   "obsidian-style": "606349731e606299",
+-  "obsidian-style-about": "01bb3994e6f07e22",
++  "obsidian-style-about": "7dc6f81af20b5a10",
++  "obsidian-style-author": "761c68ce9d47ac46",
++  "obsidian-style-author-date": "97a73ef5994357b1",
+   "obsidian-style-default": "ae1399e024e48645",
++  "obsidian-style-label": "eb5379ebe1e3e44d",
++  "obsidian-style-note": "a3dcf60cb8dd4239",
++  "obsidian-style-numeric": "5ffc186324162e97",
+   "obsidian-style-placeholder": "6bef554dd0fceda0",
+   "obsidian-style-set": "3f9334f91d179ded",
+   "obsidian-suggest": "d78f6e896e8b7f65",
+diff --git a/locales/zh-Hans.ftl b/locales/zh-Hans.ftl
+index 9305bb2..c1cb5db 100644
+--- a/locales/zh-Hans.ftl
++++ b/locales/zh-Hans.ftl
+@@ -1480,6 +1480,7 @@ obsidian-picked-count = { $count ->
+ obsidian-cited-count = 已引用 { $count } 条
+ obsidian-missing-count = 缺少 { $count } 条
+ obsidian-no-matches = 没有匹配的参考文献
++obsidian-no-matches-add = 没有匹配的文献。粘贴 DOI、arXiv ID 或 ISBN 可在线查找。
+ obsidian-type-to-search = 输入以搜索你的参考文献
+ obsidian-too-long = 此笔记超过面板一次能读取的长度（64 KB），因此不会列出其引用。
+ obsidian-update-ibis = Ibis：这需要更新版本的 ibis 命令。请更新 Ibis 后重试。
+@@ -1546,13 +1547,16 @@ obsidian-list-copied = Ibis：已拷贝参考文献列表。
+ obsidian-insert-list-text = 以文本形式插入参考文献列表
+ obsidian-written-in-full = 已完整写出。
+ obsidian-partly-read = 此笔记超过 Ibis 一次能读取的长度；后面的引用不会列出。
+-obsidian-note-link = 笔记
++obsidian-lines = 第 { $lines } 行
++obsidian-go-to-line = 转到第 { $line } 行
++obsidian-open-paper = 打开论文
++obsidian-open-in-zotero = 在 Zotero 中打开
+ obsidian-template-not-found = Ibis：找不到模板 { $path }。
+ obsidian-folder-not-note = Ibis：{ $path } 是文件夹，不是笔记。
+ obsidian-open-note-placeholder = 打开参考文献的笔记：按作者、标题、年份或键搜索
+ obsidian-no-key-to-name = Ibis：此参考文献没有可用于命名其笔记的引用键。
+ obsidian-library-files = 文献库文件
+-obsidian-library-files-about = 要搜索的 .bib、CSL-JSON 或 RIS 文件，每行一个路径：完整路径、以 ~/ 开头的路径，或此仓库中的文件，例如 References/library.bib。留空则使用 Ibis 应用中选择的文献库。
++obsidian-library-files-about = .bib、CSL-JSON 或 RIS 文件，每行一个路径。可从此仓库开始，如 References/library.bib，或以 ~/ 开头。留空则使用在 Ibis 应用中选择的库。
+ obsidian-zotero-about = 同时搜索本地 Zotero 文献库，无论 Zotero 是否打开。
+ obsidian-command = ibis 命令
+ obsidian-command-about = 留空则使用 Ibis 应用自带的命令，或在 PATH 中以及 Ibis 和 Homebrew 的安装位置查找。仅保存在这台电脑上。
+@@ -1561,9 +1565,9 @@ obsidian-suggest = 输入时建议参考文献
+ obsidian-suggest-about = 在笔记中输入触发符会列出匹配的参考文献，最近引用最多的排在前面；按 Enter 会写入 @ 和引用键。如果其他插件也响应 @，请选择 [@ 或 @@。
+ obsidian-trigger-brackets = 括号内的 [@
+ obsidian-style = 引用样式
+-obsidian-style-about = 笔记如何显示引用，以及参考文献面板的列表和“插入参考文献列表”如何写出引用。笔记自身的 csl 和 lang 属性（按 Pandoc 的读法）会在该笔记中取而代之。
++obsidian-style-about = 引用和参考文献列表的样式。笔记自身的 csl 和 lang 属性优先。
+ obsidian-render = 按样式显示引用
+-obsidian-render-about = 在阅读视图和实时预览中，按样式在笔记中的显示方式呈现每条引用，例如 (Vale, 2024a, p. 4) 或注释编号。光标进入时会显示源码。
++obsidian-render-about = 显示 (Vale, 2024, p. 4)，而不是 [@vale2024, p. 4]。光标进入时恢复原文。
+ obsidian-reference-notes = 参考文献笔记
+ obsidian-folder = 文件夹
+ obsidian-folder-about = “打开参考文献笔记”为每条参考文献保存一条笔记的位置，笔记以其引用键命名。
+@@ -1604,6 +1608,12 @@ obsidian-browse-styles = 浏览所有样式
+ obsidian-style-placeholder = 按名称、学科或期刊搜索引文样式
+ obsidian-style-default = 使用默认样式（{ $style }）
+ obsidian-in-use = 正在使用
++obsidian-style-author-date = 作者和年份，如 (Vale, 2024)
++obsidian-style-numeric = 编号，如 1 或 [1]
++obsidian-style-note = 脚注
++obsidian-style-author = 作者，如 (Vale)
++obsidian-style-label = 标签，如 [Val24]
++obsidian-advanced = 高级
+ obsidian-style-set = Ibis：此笔记现在使用 { $style } 样式引用。
+ obsidian-copy-note = 复制笔记及格式化后的引文
+ obsidian-note-copied = Ibis：已复制笔记，其中的引文和参考文献均采用 { $style } 样式。
+diff --git a/plugins/obsidian/README.md b/plugins/obsidian/README.md
+index e7b9029..441d6d3 100644
+--- a/plugins/obsidian/README.md
++++ b/plugins/obsidian/README.md
+@@ -179,10 +179,11 @@ Use Obsidian's Undo to restore the citation after an edit.
+ 
+ Each citation shows as the style prints it in this note, with numbers, year
+ letters and short forms counted across the whole note. The source shows when
+-the cursor enters it. Red means no library has the reference. Amber means
++the cursor enters it. Point at a citation for its references, with buttons
++that open each paper in Ibis and its note. Red means no library has the reference. Amber means
+ the style cannot write it, and its tooltip says why.
+ 
+-**Ibis: Choose citation style for this note**, or the palette button in the
++**Ibis: Choose citation style for this note**, or the style's name in the
+ panel, searches every style by name, field or journal and writes the note's
+ `csl` property. A `lang` property, such as `lang: en-GB`, sets the language.
+ Both work the way Pandoc reads them.
+@@ -210,8 +211,9 @@ references in this note**, for a panel listing each reference once with the
+ lines that cite it, missing ones first. Under a missing key it names the
+ library key you likely meant, such as `@vale2024lanterns` for a mistyped
+ `@vale2024lantern`: click it to write that key wherever the note cites the
+-mistyped one, and **Undo** in the message puts it back. Its buttons copy or
+-insert the list, choose the style, and copy the note.
++mistyped one, and **Undo** in the message puts it back. Click a line number to
++go there. The buttons beside a reference open its paper in Ibis, its note, and
++Zotero. The buttons at the top copy or insert the list and copy the note.
+ 
+ ### Share a finished note
+ 
+diff --git a/plugins/obsidian/main.js b/plugins/obsidian/main.js
+index c83b24b..2d5f6db 100644
+--- a/plugins/obsidian/main.js
++++ b/plugins/obsidian/main.js
+@@ -39,6 +39,7 @@ const WORDS = {
+     "addUndone": "أُزيل \u2068{key}\u2069 مجددًا.",
+     "addWhere": "\u200fIbis: لإضافة مرجع، سمِّ ملف \u200e.bib تحت «ملفات المكتبة»، أو فعّل Zotero، في إعدادات هذا المكوّن الإضافي.",
+     "added": "أُضيف \u2068{key}\u2069 إلى \u2068{library}\u2069.",
++    "advanced": "متقدم",
+     "after": "بعده",
+     "afterExample": "التشديد مضاف",
+     "author": "المؤلف",
+@@ -99,6 +100,7 @@ const WORDS = {
+     "folder": "المجلد",
+     "folderAbout": "حيث يحفظ «افتح ملاحظة المرجع» ملاحظة واحدة لكل مرجع، مسمّاة بمفتاح استشهاده.",
+     "folderNotNote": "\u200fIbis: \u2068{path}\u2069 مجلد، وليس ملاحظة.",
++    "goToLine": "انتقل إلى السطر \u2068{line}\u2069",
+     "inThisNote": "في هذه الملاحظة",
+     "inUse": "قيد الاستخدام",
+     "insert": "أدرج",
+@@ -118,9 +120,20 @@ const WORDS = {
+     "keyUpdate": "حدّث",
+     "languagePreview": "نسخة تجريبية مترجمة آليًا.",
+     "libraryFiles": "ملفات المكتبة",
+-    "libraryFilesAbout": "ملف \u200e.bib أو CSL-JSON أو RIS للبحث فيه، مسار واحد في كل سطر: مسار كامل، أو مسار يبدأ بـ ~/، أو ملف في هذا المخزن مثل References/library.bib. اتركه فارغًا لاستخدام المكتبات المختارة في تطبيق Ibis.",
++    "libraryFilesAbout": "ملف \u200e.bib أو CSL-JSON أو RIS، مسار واحد في كل سطر. ابدأ المسار من هذه الخزنة، مثل References/library.bib، أو بـ \u200e~/. اتركه فارغًا لاستخدام المكتبات المختارة في تطبيق Ibis.",
+     "libraryGone": "\u200fIbis: لم يُعثر على أحد ملفات المكتبة. راجع «ملفات المكتبة» في إعدادات هذه الإضافة.",
+     "libraryNotFound": "\u200fIbis: لم يُعثر على \u2068{path}\u2069، لذا استُبعد. راجع «ملفات المكتبة» في إعدادات هذه الإضافة.",
++    "lines": {
++      "forms": {
++        "few": "الأسطر \u2068{lines}\u2069",
++        "many": "الأسطر \u2068{lines}\u2069",
++        "one": "السطر \u2068{lines}\u2069",
++        "other": "الأسطر \u2068{lines}\u2069",
++        "two": "السطران \u2068{lines}\u2069",
++        "zero": "الأسطر \u2068{lines}\u2069"
++      },
++      "rules": "ar"
++    },
+     "linkNote": "اربط بملاحظته",
+     "listCopied": "\u200fIbis: نُسخت قائمة المراجع.",
+     "locatorTerms": [
+@@ -266,6 +279,7 @@ const WORDS = {
+     "noLibrary": "لم يُعثر على أي ملف مكتبة: \u2068{path}\u2069. راجع «ملفات المكتبة» في إعدادات هذه الإضافة.",
+     "noLibraryChosen": "\u200fIbis: لم تُختر مكتبة بعد. اختر مكتبة في تطبيق Ibis، أو حدّد ملف مكتبة أو فعّل Zotero في إعدادات هذا المكوّن الإضافي.",
+     "noMatches": "لا مراجع مطابقة",
++    "noMatchesAdd": "لا مراجع مطابقة. ألصق DOI أو معرّف arXiv أو ISBN للبحث عنه على الإنترنت.",
+     "noNoteAt": "\u200fIbis: لا ملاحظة في \u2068{path}\u2069.",
+     "noNoteNamed": "لا ملاحظة باسم \u2068{links}\u2069.",
+     "notInLibraries": "\u200fIbis: \u2068{key}\u2069 ليس في مكتباتك.",
+@@ -274,15 +288,16 @@ const WORDS = {
+     "noteChanged": "\u200fIbis: تغيّرت الملاحظة أثناء الاستشهاد، لذا لم يُدرج شيء. حاول مجددًا.",
+     "noteCitesNothing": "لا تستشهد هذه الملاحظة بشيء من مكتباتك بعد.",
+     "noteCopied": "\u200fIbis: نُسخت الملاحظة باستشهاداتها ومراجعها بنمط \u2068{style}\u2069.",
+-    "noteLink": "ملاحظة",
+     "noteUnreadable": "تعذّر على Ibis قراءة استشهادات هذه الملاحظة: \u2068{reason}\u2069",
+     "notesCiteNothing": "لا تستشهد هذه الملاحظات بشيء من مكتباتك بعد.",
+     "notesHeading": "ملاحظات",
+     "onlineOff": "\u200fIbis: البحث عن المراجع عبر الإنترنت معطّل. فعّل الإجراءات عبر الإنترنت في Ibis › الإعدادات › المكتبات، ثم حاول مجددًا.",
+     "openANote": "افتح ملاحظة لترى ما تستشهد به.",
+     "openBase": "افتح القاعدة",
++    "openInZotero": "افتح في Zotero",
+     "openNoteFor": "افتح ملاحظة \u2068{key}\u2069",
+     "openNotePlaceholder": "افتح ملاحظة مرجع: ابحث بالمؤلف أو العنوان أو السنة أو المفتاح",
++    "openPaper": "افتح الورقة",
+     "openReferenceNote": "افتح ملاحظة المرجع",
+     "openReferencesBase": "افتح قاعدة المراجع",
+     "pageOrPlace": "الصفحة أو الموضع",
+@@ -321,15 +336,20 @@ const WORDS = {
+     "remove": "أزل",
+     "removeWork": "أزل \u2068{title}\u2069",
+     "render": "اعرض الاستشهادات بالنمط",
+-    "renderAbout": "في عرض القراءة والمعاينة الحية، اعرض كل استشهاد كما يطبعه النمط في الملاحظة، مثل (Vale, 2024a, p. 4) أو رقم حاشية. يظهر المصدر حين يدخله المؤشر.",
++    "renderAbout": "اعرض (Vale, 2024, p. 4) بدلًا من [@vale2024, p. 4]. ويعود النص الأصلي عندما يدخله المؤشر.",
+     "searchPlaceholder": "ابحث بالمؤلف أو العنوان أو السنة أو المفتاح؛ أضف صفحة مثل p 12",
+     "serviceOff": "\u200fIbis: الخدمة عبر الإنترنت التي يحتاجها هذا البحث معطّلة. فعّلها في Ibis › الإعدادات › المكتبات › الخدمات عبر الإنترنت، ثم حاول مجددًا.",
+     "showReferences": "اعرض المراجع في هذه الملاحظة",
+     "stoppedBecause": "توقف Ibis: \u2068{reason}\u2069",
+     "stoppedUnexpectedly": "توقف Ibis على نحو غير متوقع. حاول مجددًا، أو حدّث Ibis.",
+     "style": "نمط الاستشهاد",
+-    "styleAbout": "كيف تعرض الملاحظات الاستشهادات، وكيف تكتبها قائمة لوحة المراجع و«أدرج قائمة المراجع». تحلّ خاصيتا csl وlang في الملاحظة نفسها، كما يقرؤهما Pandoc، محلّه في تلك الملاحظة.",
++    "styleAbout": "شكل الاستشهادات وقوائم المراجع. وتُقدَّم خاصيتا csl وlang في الملاحظة نفسها إن وُجدتا.",
++    "styleAuthor": "المؤلف، مثل (Vale)",
++    "styleAuthorDate": "المؤلف والسنة، مثل (Vale, 2024)",
+     "styleDefault": "استخدم النمط الافتراضي (\u2068{style}\u2069)",
++    "styleLabel": "رموز، مثل [Val24]",
++    "styleNote": "حواشٍ سفلية",
++    "styleNumeric": "أرقام، مثل 1 أو [1]",
+     "stylePlaceholder": "ابحث عن أنماط الاستشهاد بالاسم أو المجال أو اسم المجلة",
+     "styleSet": "\u200fIbis: تستخدم هذه الملاحظة الآن نمط \u2068{style}\u2069 للاستشهاد.",
+     "suggest": "اقترح المراجع أثناء الكتابة",
+@@ -358,6 +378,7 @@ const WORDS = {
+     "addUndone": "Removed \u2068{key}\u2069 again.",
+     "addWhere": "Ibis: to add a reference, name a .bib file under Library files, or turn on Zotero, in this plugin’s settings.",
+     "added": "Added \u2068{key}\u2069 to \u2068{library}\u2069.",
++    "advanced": "Advanced",
+     "after": "After",
+     "afterExample": "emphasis added",
+     "author": "Author",
+@@ -410,6 +431,7 @@ const WORDS = {
+     "folder": "Folder",
+     "folderAbout": "Where Open reference note keeps one note for each reference, named by its citation key.",
+     "folderNotNote": "Ibis: \u2068{path}\u2069 is a folder, not a note.",
++    "goToLine": "Go to line \u2068{line}\u2069",
+     "inThisNote": "in this note",
+     "inUse": "in use",
+     "insert": "Insert",
+@@ -429,9 +451,16 @@ const WORDS = {
+     "keyUpdate": "update",
+     "languagePreview": "",
+     "libraryFiles": "Library files",
+-    "libraryFilesAbout": "A .bib, CSL-JSON or RIS file to search, one path per line: a full path, one starting with ~/, or one in this vault, such as References/library.bib. Leave empty to use the libraries chosen in the Ibis app.",
++    "libraryFilesAbout": "A .bib, CSL-JSON or RIS file, one path per line. Start it from this vault, such as References/library.bib, or with ~/. Leave empty to use the libraries chosen in the Ibis app.",
+     "libraryGone": "Ibis: a library file wasn’t found. Check Library files in this plugin’s settings.",
+     "libraryNotFound": "Ibis: \u2068{path}\u2069 wasn’t found, so it is left out. Check Library files in this plugin’s settings.",
++    "lines": {
++      "forms": {
++        "one": "Line \u2068{lines}\u2069",
++        "other": "Lines \u2068{lines}\u2069"
++      },
++      "rules": "en-US"
++    },
+     "linkNote": "Link to Its Note",
+     "listCopied": "Ibis: reference list copied.",
+     "locatorTerms": [
+@@ -573,6 +602,7 @@ const WORDS = {
+     "noLibrary": "No library file was found: \u2068{path}\u2069. Check Library files in this plugin’s settings.",
+     "noLibraryChosen": "Ibis: no library is chosen yet. Choose one in the Ibis app, or name a library file or turn on Zotero in this plugin’s settings.",
+     "noMatches": "No matching references",
++    "noMatchesAdd": "No matching references. Paste a DOI, arXiv ID or ISBN to look it up online.",
+     "noNoteAt": "Ibis: no note at \u2068{path}\u2069.",
+     "noNoteNamed": "No note named \u2068{links}\u2069.",
+     "notInLibraries": "Ibis: \u2068{key}\u2069 isn’t in your libraries.",
+@@ -581,15 +611,16 @@ const WORDS = {
+     "noteChanged": "Ibis: the note changed while citing, so nothing was inserted. Try again.",
+     "noteCitesNothing": "This note cites nothing in your libraries yet.",
+     "noteCopied": "Ibis: note copied with its citations and references in \u2068{style}\u2069.",
+-    "noteLink": "note",
+     "noteUnreadable": "Ibis couldn’t read this note’s citations: \u2068{reason}\u2069",
+     "notesCiteNothing": "These notes cite nothing in your libraries yet.",
+     "notesHeading": "Notes",
+     "onlineOff": "Ibis: looking up references online is off. Turn on Online actions in Ibis › Settings › Libraries, then try again.",
+     "openANote": "Open a note to see what it cites.",
+     "openBase": "Open base",
++    "openInZotero": "Open in Zotero",
+     "openNoteFor": "Open note for \u2068{key}\u2069",
+     "openNotePlaceholder": "Open the note for a reference: search by author, title, year or key",
++    "openPaper": "Open the paper",
+     "openReferenceNote": "Open reference note",
+     "openReferencesBase": "Open references base",
+     "pageOrPlace": "Page or place",
+@@ -624,15 +655,20 @@ const WORDS = {
+     "remove": "Remove",
+     "removeWork": "Remove \u2068{title}\u2069",
+     "render": "Show citations in the style",
+-    "renderAbout": "In reading view and Live Preview, show each citation as the style prints it in the note, such as (Vale, 2024a, p. 4) or a note’s number. The source shows when the cursor enters it.",
++    "renderAbout": "Show (Vale, 2024, p. 4) in place of [@vale2024, p. 4]. The source comes back when the cursor enters it.",
+     "searchPlaceholder": "Search by author, title, year or key; add a page such as p 12",
+     "serviceOff": "Ibis: the online service this lookup needs is off. Turn it on in Ibis › Settings › Libraries › Online services, then try again.",
+     "showReferences": "Show references in this note",
+     "stoppedBecause": "Ibis stopped: \u2068{reason}\u2069",
+     "stoppedUnexpectedly": "Ibis stopped unexpectedly. Try again, or update Ibis.",
+     "style": "Citation style",
+-    "styleAbout": "How notes show citations, and the references panel’s list and Insert reference list write them. A note’s own csl and lang properties, as Pandoc reads them, take its place in that note.",
++    "styleAbout": "How citations and reference lists look. A note’s own csl and lang properties come first.",
++    "styleAuthor": "Author, such as (Vale)",
++    "styleAuthorDate": "Author and year, such as (Vale, 2024)",
+     "styleDefault": "Use the default style (\u2068{style}\u2069)",
++    "styleLabel": "Labels, such as [Val24]",
++    "styleNote": "Footnotes",
++    "styleNumeric": "Numbers, such as 1 or [1]",
+     "stylePlaceholder": "Search citation styles by name, field or journal",
+     "styleSet": "Ibis: this note now cites in \u2068{style}\u2069.",
+     "suggest": "Suggest references as you type",
+@@ -661,6 +697,7 @@ const WORDS = {
+     "addUndone": "Se quitó \u2068{key}\u2069 de nuevo.",
+     "addWhere": "Ibis: para añadir una referencia, indica un archivo .bib en «Archivos de biblioteca» o activa Zotero en los ajustes del complemento.",
+     "added": "Se añadió \u2068{key}\u2069 a \u2068{library}\u2069.",
++    "advanced": "Avanzado",
+     "after": "Después",
+     "afterExample": "énfasis añadido",
+     "author": "Autor",
+@@ -713,6 +750,7 @@ const WORDS = {
+     "folder": "Carpeta",
+     "folderAbout": "Carpeta en la que «Abrir nota de referencia» guarda una nota por referencia, con la clave de cita como nombre.",
+     "folderNotNote": "Ibis: \u2068{path}\u2069 es una carpeta, no una nota.",
++    "goToLine": "Ir a la línea \u2068{line}\u2069",
+     "inThisNote": "en esta nota",
+     "inUse": "en uso",
+     "insert": "Insertar",
+@@ -732,9 +770,16 @@ const WORDS = {
+     "keyUpdate": "actualizar",
+     "languagePreview": "Versión preliminar con traducción automática.",
+     "libraryFiles": "Archivos de biblioteca",
+-    "libraryFilesAbout": "Indica una ruta por línea para cada archivo .bib, CSL-JSON o RIS en el que quieras buscar. Usa una ruta absoluta, una que empiece por ~/ o una relativa a esta bóveda, como References/library.bib. Deja el campo vacío para usar las bibliotecas elegidas en Ibis.",
++    "libraryFilesAbout": "Un archivo .bib, CSL-JSON o RIS, una ruta por línea. Empiézala desde esta bóveda, como References/library.bib, o con ~/. Déjalo vacío para usar las bibliotecas elegidas en la app Ibis.",
+     "libraryGone": "Ibis: no se ha encontrado un archivo de biblioteca. Revisa «Archivos de biblioteca» en los ajustes del complemento.",
+     "libraryNotFound": "Ibis: se ha omitido \u2068{path}\u2069 porque no se ha encontrado. Revisa «Archivos de biblioteca» en los ajustes del complemento.",
++    "lines": {
++      "forms": {
++        "one": "Línea \u2068{lines}\u2069",
++        "other": "Líneas \u2068{lines}\u2069"
++      },
++      "rules": "es"
++    },
+     "linkNote": "Enlazar su nota",
+     "listCopied": "Ibis: lista de referencias copiada.",
+     "locatorTerms": [
+@@ -876,6 +921,7 @@ const WORDS = {
+     "noLibrary": "No se ha encontrado el archivo de biblioteca \u2068{path}\u2069. Revisa «Archivos de biblioteca» en los ajustes del complemento.",
+     "noLibraryChosen": "Ibis: aún no has elegido una biblioteca. Elige una en la aplicación Ibis, o indica un archivo de biblioteca o activa Zotero en los ajustes de este complemento.",
+     "noMatches": "No hay referencias coincidentes",
++    "noMatchesAdd": "No hay referencias que coincidan. Pega un DOI, un ID de arXiv o un ISBN para buscarlo en línea.",
+     "noNoteAt": "Ibis: no hay ninguna nota en \u2068{path}\u2069.",
+     "noNoteNamed": "Ninguna nota denominada \u2068{links}\u2069.",
+     "notInLibraries": "Ibis: \u2068{key}\u2069 no está en tus bibliotecas.",
+@@ -884,15 +930,16 @@ const WORDS = {
+     "noteChanged": "Ibis: la nota ha cambiado mientras se preparaba la cita. No se ha insertado nada. Inténtalo de nuevo.",
+     "noteCitesNothing": "Esta nota aún no cita ninguna referencia de tus bibliotecas.",
+     "noteCopied": "Ibis: se ha copiado la nota con las citas y las referencias en el estilo \u2068{style}\u2069.",
+-    "noteLink": "nota",
+     "noteUnreadable": "Ibis no pudo leer las citas de esta nota: \u2068{reason}\u2069",
+     "notesCiteNothing": "Estas notas aún no citan ninguna referencia de tus bibliotecas.",
+     "notesHeading": "Notas",
+     "onlineOff": "Ibis: las búsquedas en línea están desactivadas. Activa «Acciones en línea» en Ibis › Ajustes › Bibliotecas y vuelve a intentarlo.",
+     "openANote": "Abre una nota para ver qué referencias cita.",
+     "openBase": "Abrir base",
++    "openInZotero": "Abrir en Zotero",
+     "openNoteFor": "Abrir la nota de \u2068{key}\u2069",
+     "openNotePlaceholder": "Busca por autor, título, año o clave de cita para abrir la nota de una referencia",
++    "openPaper": "Abrir el artículo",
+     "openReferenceNote": "Abrir nota de referencia",
+     "openReferencesBase": "Abrir base de referencias",
+     "pageOrPlace": "Página o ubicación",
+@@ -927,15 +974,20 @@ const WORDS = {
+     "remove": "Quitar",
+     "removeWork": "Quitar \u2068{title}\u2069",
+     "render": "Mostrar las citas con el estilo elegido",
+-    "renderAbout": "En la vista de lectura y en la vista previa en vivo, muestra las citas con el estilo de la nota, por ejemplo, (Vale, 2024a, p. 4) o el número de una nota al pie. El código de la cita se muestra al colocar el cursor dentro de ella.",
++    "renderAbout": "Muestra (Vale, 2024, p. 4) en lugar de [@vale2024, p. 4]. El texto original vuelve cuando el cursor entra en la cita.",
+     "searchPlaceholder": "Busca por autor, título, año o clave de cita. Para indicar una página, escribe, por ejemplo, p 12",
+     "serviceOff": "Ibis: el servicio en línea que necesita esta consulta está desactivado. Actívalo en Ibis › Ajustes › Bibliotecas › Servicios en línea y vuelve a intentarlo.",
+     "showReferences": "Mostrar referencias en esta nota",
+     "stoppedBecause": "Ibis se detuvo: \u2068{reason}\u2069",
+     "stoppedUnexpectedly": "Ibis se detuvo inesperadamente. Inténtalo de nuevo o actualiza Ibis.",
+     "style": "Estilo de cita",
+-    "styleAbout": "Este estilo determina cómo se muestran las citas en las notas y cómo se genera la lista del panel de referencias y del comando «Insertar lista de referencias». Las propiedades csl y lang de cada nota, interpretadas según las reglas de Pandoc, tienen prioridad en esa nota.",
++    "styleAbout": "El aspecto de las citas y las listas de referencias. Las propiedades csl y lang de una nota tienen prioridad.",
++    "styleAuthor": "Autor, como (Vale)",
++    "styleAuthorDate": "Autor y año, como (Vale, 2024)",
+     "styleDefault": "Usar el estilo predeterminado (\u2068{style}\u2069)",
++    "styleLabel": "Etiquetas, como [Val24]",
++    "styleNote": "Notas al pie",
++    "styleNumeric": "Números, como 1 o [1]",
+     "stylePlaceholder": "Busca estilos de cita por nombre, disciplina o revista",
+     "styleSet": "Ibis: esta nota ahora usa el estilo \u2068{style}\u2069.",
+     "suggest": "Sugerir referencias mientras escribes",
+@@ -964,6 +1016,7 @@ const WORDS = {
+     "addUndone": "追加した \u2068{key}\u2069 を削除しました。",
+     "addWhere": "Ibis：参考文献を追加するには、このプラグインの設定で「ライブラリファイル」に .bibファイルを指定するか、Zoteroをオンにしてください。",
+     "added": "\u2068{key}\u2069 を \u2068{library}\u2069 に追加しました。",
++    "advanced": "詳細",
+     "after": "後ろに付けるテキスト",
+     "afterExample": "強調は引用者",
+     "author": "著者",
+@@ -1014,6 +1067,7 @@ const WORDS = {
+     "folder": "フォルダ",
+     "folderAbout": "「参考文献ノートを開く」で作成したノートの保存先です。参考文献ごとに、引用キーを名前にしたノートを保存します。",
+     "folderNotNote": "Ibis：\u2068{path}\u2069 はフォルダです。ノートを指定してください。",
++    "goToLine": "\u2068{line}\u2069行目に移動",
+     "inThisNote": "このノート内",
+     "inUse": "使用中",
+     "insert": "挿入",
+@@ -1033,9 +1087,15 @@ const WORDS = {
+     "keyUpdate": "更新",
+     "languagePreview": "機械翻訳によるプレビュー版です。",
+     "libraryFiles": "ライブラリファイル",
+-    "libraryFilesAbout": "検索する .bib、CSL-JSON、RISファイルを1行に1パスずつ指定します。絶対パス、~/ から始まるパス、この保管庫内のパス（例：References/library.bib）が使えます。空欄の場合は、Ibisアプリで選んだライブラリを使います。",
++    "libraryFilesAbout": ".bib、CSL-JSON、RISファイルのパスを1行に1つ入力します。References/library.bibのようにこの保管庫から始めるか、~/で始めます。空欄にすると、Ibisアプリで選んだライブラリを使います。",
+     "libraryGone": "Ibis：ライブラリファイルが見つかりませんでした。このプラグインの設定で「ライブラリファイル」を確認してください。",
+     "libraryNotFound": "Ibis：\u2068{path}\u2069 が見つからなかったため、読み込みをスキップしました。このプラグインの設定で「ライブラリファイル」を確認してください。",
++    "lines": {
++      "forms": {
++        "other": "\u2068{lines}\u2069行目"
++      },
++      "rules": "ja"
++    },
+     "linkNote": "ノートにリンク",
+     "listCopied": "Ibis：文献リストをコピーしました。",
+     "locatorTerms": [
+@@ -1176,6 +1236,7 @@ const WORDS = {
+     "noLibrary": "ライブラリファイルが見つかりませんでした：\u2068{path}\u2069。このプラグインの設定で「ライブラリファイル」を確認してください。",
+     "noLibraryChosen": "Ibis：ライブラリがまだ選択されていません。Ibisアプリで選ぶか、このプラグインの設定でライブラリファイルを指定するか、Zoteroをオンにしてください。",
+     "noMatches": "一致する参考文献がありません",
++    "noMatchesAdd": "一致する文献がありません。DOI、arXiv ID、ISBNを貼り付けるとオンラインで検索できます。",
+     "noNoteAt": "Ibis：\u2068{path}\u2069 にノートがありません。",
+     "noNoteNamed": "\u2068{links}\u2069 というノートがありません。",
+     "notInLibraries": "Ibis：\u2068{key}\u2069 はライブラリにありません。",
+@@ -1184,15 +1245,16 @@ const WORDS = {
+     "noteChanged": "Ibis：引用中にノートが変更されたため、挿入できませんでした。もう一度お試しください。",
+     "noteCitesNothing": "このノートでは、ライブラリの参考文献をまだ引用していません。",
+     "noteCopied": "Ibis：引用と参考文献を \u2068{style}\u2069 で整形してノートをコピーしました。",
+-    "noteLink": "ノート",
+     "noteUnreadable": "Ibisはこのノートの引用を読み込めませんでした。\u2068{reason}\u2069",
+     "notesCiteNothing": "これらのノートでは、ライブラリの参考文献をまだ引用していません。",
+     "notesHeading": "メモ",
+     "onlineOff": "Ibis：オンラインでの照会はオフです。Ibisの「設定」＞「ライブラリ」で「オンライン操作」をオンにしてから、もう一度お試しください。",
+     "openANote": "ノートを開くと、引用している参考文献が表示されます。",
+     "openBase": "ベースを開く",
++    "openInZotero": "Zoteroで開く",
+     "openNoteFor": "\u2068{key}\u2069 のノートを開く",
+     "openNotePlaceholder": "著者、タイトル、年、キーで検索して参考文献のノートを開く",
++    "openPaper": "論文を開く",
+     "openReferenceNote": "参考文献ノートを開く",
+     "openReferencesBase": "参考文献ベースを開く",
+     "pageOrPlace": "ページまたは箇所",
+@@ -1226,15 +1288,20 @@ const WORDS = {
+     "remove": "削除",
+     "removeWork": "\u2068{title}\u2069 を削除",
+     "render": "スタイルを適用して引用を表示",
+-    "renderAbout": "閲覧ビューとライブプレビューで、(Vale, 2024a, p. 4) や注番号のように、指定したスタイルで引用を表示します。カーソルを引用に置くと、元の記述が表示されます。",
++    "renderAbout": "[@vale2024, p. 4]の代わりに(Vale, 2024, p. 4)と表示します。カーソルを入れると元の記述に戻ります。",
+     "searchPlaceholder": "著者、タイトル、年、キーで検索。p 12のようにページを追加",
+     "serviceOff": "Ibis：照会に必要なサービスがオフです。Ibisの「設定」＞「ライブラリ」＞「オンラインサービス」でオンにしてから、もう一度お試しください。",
+     "showReferences": "このノートの参考文献を表示",
+     "stoppedBecause": "Ibisは停止しました。\u2068{reason}\u2069",
+     "stoppedUnexpectedly": "Ibisは予期せず終了しました。もう一度試すか、Ibisをアップデートしてください。",
+     "style": "引用スタイル",
+-    "styleAbout": "ノートに表示する引用や、「参考文献」パネルと「文献リストを挿入」で使う引用スタイルです。ノートにPandocが読み取れる csl や lang のプロパティがある場合、そのノートではそちらが優先されます。",
++    "styleAbout": "引用と文献リストの見た目です。ノート自身のcslとlangプロパティが優先されます。",
++    "styleAuthor": "著者（例: (Vale)）",
++    "styleAuthorDate": "著者と年（例: (Vale, 2024)）",
+     "styleDefault": "既定のスタイル（\u2068{style}\u2069）を使用",
++    "styleLabel": "ラベル（例: [Val24]）",
++    "styleNote": "脚注",
++    "styleNumeric": "番号（例: 1、[1]）",
+     "stylePlaceholder": "名前、分野、学術誌で引用スタイルを検索",
+     "styleSet": "Ibis：このノートの引用スタイルを \u2068{style}\u2069 に変更しました。",
+     "suggest": "入力中に参考文献を表示",
+@@ -1263,6 +1330,7 @@ const WORDS = {
+     "addUndone": "已移除刚添加的 \u2068{key}\u2069。",
+     "addWhere": "Ibis：若要添加参考文献，请在此插件的设置中，在“文献库文件”下指定一个 .bib 文件，或打开 Zotero。",
+     "added": "已将 \u2068{key}\u2069 添加到 \u2068{library}\u2069。",
++    "advanced": "高级",
+     "after": "后置",
+     "afterExample": "着重号为引者所加",
+     "author": "作者",
+@@ -1313,6 +1381,7 @@ const WORDS = {
+     "folder": "文件夹",
+     "folderAbout": "“打开参考文献笔记”为每条参考文献保存一条笔记的位置，笔记以其引用键命名。",
+     "folderNotNote": "Ibis：\u2068{path}\u2069 是文件夹，不是笔记。",
++    "goToLine": "转到第 \u2068{line}\u2069 行",
+     "inThisNote": "在此笔记中",
+     "inUse": "正在使用",
+     "insert": "插入",
+@@ -1332,9 +1401,15 @@ const WORDS = {
+     "keyUpdate": "更新",
+     "languagePreview": "此预览版采用机器翻译。",
+     "libraryFiles": "文献库文件",
+-    "libraryFilesAbout": "要搜索的 .bib、CSL-JSON 或 RIS 文件，每行一个路径：完整路径、以 ~/ 开头的路径，或此仓库中的文件，例如 References/library.bib。留空则使用 Ibis 应用中选择的文献库。",
++    "libraryFilesAbout": ".bib、CSL-JSON 或 RIS 文件，每行一个路径。可从此仓库开始，如 References/library.bib，或以 ~/ 开头。留空则使用在 Ibis 应用中选择的库。",
+     "libraryGone": "Ibis：有一个文献库文件未找到。请检查此插件设置中的“文献库文件”。",
+     "libraryNotFound": "Ibis：未找到 \u2068{path}\u2069，已将其略过。请检查此插件设置中的“文献库文件”。",
++    "lines": {
++      "forms": {
++        "other": "第 \u2068{lines}\u2069 行"
++      },
++      "rules": "zh-Hans"
++    },
+     "linkNote": "链接其笔记",
+     "listCopied": "Ibis：已拷贝参考文献列表。",
+     "locatorTerms": [
+@@ -1475,6 +1550,7 @@ const WORDS = {
+     "noLibrary": "未找到任何文献库文件：\u2068{path}\u2069。请检查此插件设置中的“文献库文件”。",
+     "noLibraryChosen": "Ibis：尚未选择文献库。请在 Ibis 应用中选择，或在此插件的设置中指定文献库文件或启用 Zotero。",
+     "noMatches": "没有匹配的参考文献",
++    "noMatchesAdd": "没有匹配的文献。粘贴 DOI、arXiv ID 或 ISBN 可在线查找。",
+     "noNoteAt": "Ibis：\u2068{path}\u2069 处没有笔记。",
+     "noNoteNamed": "没有名为 \u2068{links}\u2069 的笔记。",
+     "notInLibraries": "Ibis：\u2068{key}\u2069 不在你的文献库中。",
+@@ -1483,15 +1559,16 @@ const WORDS = {
+     "noteChanged": "Ibis：引用期间笔记发生了变化，因此没有插入任何内容。请重试。",
+     "noteCitesNothing": "此笔记尚未引用你文献库中的任何内容。",
+     "noteCopied": "Ibis：已复制笔记，其中的引文和参考文献均采用 \u2068{style}\u2069 样式。",
+-    "noteLink": "笔记",
+     "noteUnreadable": "Ibis 无法读取此笔记的引用：\u2068{reason}\u2069",
+     "notesCiteNothing": "这些笔记尚未引用你文献库中的任何内容。",
+     "notesHeading": "笔记",
+     "onlineOff": "Ibis：在线查询参考文献已关闭。请在 Ibis ›“设置”›“文献库”中打开“在线操作”，然后重试。",
+     "openANote": "打开一条笔记以查看其引用的内容。",
+     "openBase": "打开数据库",
++    "openInZotero": "在 Zotero 中打开",
+     "openNoteFor": "打开 \u2068{key}\u2069 的笔记",
+     "openNotePlaceholder": "打开参考文献的笔记：按作者、标题、年份或键搜索",
++    "openPaper": "打开论文",
+     "openReferenceNote": "打开参考文献笔记",
+     "openReferencesBase": "打开参考文献数据库",
+     "pageOrPlace": "页码或位置",
+@@ -1525,15 +1602,20 @@ const WORDS = {
+     "remove": "移除",
+     "removeWork": "移除 \u2068{title}\u2069",
+     "render": "按样式显示引用",
+-    "renderAbout": "在阅读视图和实时预览中，按样式在笔记中的显示方式呈现每条引用，例如 (Vale, 2024a, p. 4) 或注释编号。光标进入时会显示源码。",
++    "renderAbout": "显示 (Vale, 2024, p. 4)，而不是 [@vale2024, p. 4]。光标进入时恢复原文。",
+     "searchPlaceholder": "按作者、标题、年份或键搜索；可添加页码，例如 p 12",
+     "serviceOff": "Ibis：此查询所需的在线服务已关闭。请在 Ibis ›“设置”›“文献库”›“在线服务”中将其打开，然后重试。",
+     "showReferences": "显示此笔记中的参考文献",
+     "stoppedBecause": "Ibis 已停止：\u2068{reason}\u2069",
+     "stoppedUnexpectedly": "Ibis 意外停止。请重试，或更新 Ibis。",
+     "style": "引用样式",
+-    "styleAbout": "笔记如何显示引用，以及参考文献面板的列表和“插入参考文献列表”如何写出引用。笔记自身的 csl 和 lang 属性（按 Pandoc 的读法）会在该笔记中取而代之。",
++    "styleAbout": "引用和参考文献列表的样式。笔记自身的 csl 和 lang 属性优先。",
++    "styleAuthor": "作者，如 (Vale)",
++    "styleAuthorDate": "作者和年份，如 (Vale, 2024)",
+     "styleDefault": "使用默认样式（\u2068{style}\u2069）",
++    "styleLabel": "标签，如 [Val24]",
++    "styleNote": "脚注",
++    "styleNumeric": "编号，如 1 或 [1]",
+     "stylePlaceholder": "按名称、学科或期刊搜索引文样式",
+     "styleSet": "Ibis：此笔记现在使用 \u2068{style}\u2069 样式引用。",
+     "suggest": "输入时建议参考文献",
+@@ -2251,6 +2333,19 @@ function iconButton(el, cls, icon, label, action) {
+   return button;
+ }
+ 
++/** One reference as every list shows it: title, author, year and container, with its key at the side, which this returns. */
++function referenceRow(el, item) {
++  el.addClass?.("ibis-row");
++  const main = el.createDiv({ cls: "ibis-row-main" });
++  main.createDiv({ cls: "ibis-row-title", text: item.title });
++  const meta = main.createDiv({ cls: "ibis-row-meta" });
++  if (item.details) meta.createSpan({ text: item.details });
++  if (item.container) meta.createSpan({ cls: "ibis-row-container", text: item.container });
++  const side = el.createDiv({ cls: "ibis-row-side" });
++  side.createSpan({ cls: "ibis-key", text: item.key || word("noKey") });
++  return side;
++}
++
+ /**
+  * The citation picker. Search by author, title, year or key, with a page and
+  * a signal typed after: `see vale lanterns p 12`. Chosen references wait as
+@@ -2437,11 +2532,7 @@ class CiteModal extends SuggestModal {
+       this.chipButtons[this.openChip]?.setText(picked(pick));
+       this.preview();
+     };
+-    const top = el.createDiv({ cls: "ibis-row" });
+-    const main = top.createDiv({ cls: "ibis-row-main" });
+-    main.createDiv({ cls: "ibis-row-title", text: pick.title });
+-    this.byline(main, pick);
+-    top.createDiv({ cls: "ibis-row-side" }).createSpan({ cls: "ibis-key", text: pick.key });
++    referenceRow(el.createDiv(), pick);
+ 
+     const fields = el.createDiv({ cls: "ibis-fields" });
+     const field = (label, value, example, change) => {
+@@ -2491,7 +2582,7 @@ class CiteModal extends SuggestModal {
+     }
+ 
+     const end = el.createDiv({ cls: "ibis-details-end" });
+-    this.previewEl = end.createDiv({ cls: "ibis-preview" });
++    this.previewEl = end.createDiv({ cls: "ibis-preview", attr: { dir: "auto" } });
+     const button = (label, act, cls = "") =>
+       end.createEl("button", { cls, text: word(label), attr: { type: "button" } }).addEventListener("click", act);
+     if (this.picks.length === 1) button("linkNote", () => this.link(pick));
+@@ -2499,13 +2590,6 @@ class CiteModal extends SuggestModal {
+     button(this.editing ? "update" : "insert", () => this.choose(), "mod-cta");
+   }
+ 
+-  /** A reference's author, year and where it appeared. */
+-  byline(el, item) {
+-    const meta = el.createDiv({ cls: "ibis-row-meta" });
+-    if (item.details) meta.createSpan({ text: item.details });
+-    if (item.container) meta.createSpan({ cls: "ibis-row-container", text: item.container });
+-  }
+-
+   /** The first row's words with references chosen. */
+   label(citation = this.picks.map(picked).join("; ")) {
+     return word(this.editing ? "updateRow" : "insertRow", { citation });
+@@ -2553,7 +2637,7 @@ class CiteModal extends SuggestModal {
+     if (this.ticket.id) this.plugin.engine.cancel(this.ticket.id);
+     this.ticket = {};
+     let found = [];
+-    let message = NO_MATCHES;
++    let message = word("noMatchesAdd");
+     if (!query.trim()) {
+       // An empty search offers the chosen references, those this note cites, then those cited lately.
+       try {
+@@ -2602,11 +2686,7 @@ class CiteModal extends SuggestModal {
+       el.createDiv({ cls: "ibis-row-meta", text: word("pickedCount", { count: this.picks.length }) });
+       return;
+     }
+-    const main = el.createDiv({ cls: "ibis-row-main" });
+-    main.createDiv({ cls: "ibis-row-title", text: item.title });
+-    this.byline(main, item);
+-    const side = el.createDiv({ cls: "ibis-row-side" });
+-    side.createSpan({ cls: "ibis-key", text: item.key || word("noKey") });
++    const side = referenceRow(el, item);
+     const shape = [item.prefix, item.suppress ? word("authorLeftOut") : "", item.locator ? typed(item.locator) : item.typed].filter(Boolean).join(" · ");
+     if (shape) side.createSpan({ cls: "ibis-badge is-accent", text: shape });
+     if (this.picks.some((pick) => pick.key && pick.key === item.key)) side.createSpan({ cls: "ibis-badge", text: word("chosen") });
+@@ -2879,12 +2959,8 @@ class KeySuggest extends EditorSuggest {
+   }
+ 
+   renderSuggestion(item, el) {
+-    el.addClass?.("ibis-row");
+     el.addClass?.("ibis-suggest");
+-    const main = el.createDiv({ cls: "ibis-row-main" });
+-    main.createDiv({ cls: "ibis-row-title", text: item.title });
+-    main.createDiv({ cls: "ibis-row-meta", text: [item.details, item.container].filter(Boolean).join(" · ") });
+-    el.createDiv({ cls: "ibis-row-side" }).createSpan({ cls: "ibis-key", text: item.key });
++    referenceRow(el, item);
+   }
+ 
+   /**
+@@ -3074,6 +3150,22 @@ async function lookUp(plugin, key, whole = false) {
+   }
+ }
+ 
++/** Buttons that open a reference's paper in Ibis, and its note. */
++function opens(el, plugin, key, record) {
++  const actions = el.createDiv({ cls: "ibis-actions" });
++  const action = (icon, label, act) => iconButton(actions, "clickable-icon", icon, label, act);
++  if (DESKTOP) action("file-text", word("openPaper"), () => openPaper(plugin, { key, id: record.id }));
++  action("notebook-pen", word("openReferenceNote"), () => openNote(plugin, key, record.csl || {}));
++  return actions;
++}
++
++/** One reference in a hover card: what its record says, with what opens it. */
++function hoverItem(el, plugin, key, record) {
++  const item = el.createDiv({ cls: "ibis-hover-item" });
++  card(item.createDiv({ cls: "ibis-hover-text" }), key, record);
++  if (record) opens(item, plugin, key, record);
++}
++
+ /** Fills `el` with what a record says, as text: never the library's markup. */
+ function card(el, key, record) {
+   if (!record) {
+@@ -3229,6 +3321,23 @@ function noteStyle(plugin, path, text = null) {
+   return { style: styleName(front.csl) || plugin.settings.style || DEFAULT_STYLE, locale: localeName(front.lang) };
+ }
+ 
++/** A style's own title, such as APA (7th edition); its id until Ibis answers or when it has no such style. */
++async function styleTitle(plugin, id) {
++  plugin.styleTitles ??= new Map();
++  if (!plugin.styleTitles.has(id)) {
++    try {
++      const { styles } = await plugin.engine.call("styles", { query: id, limit: 60 });
++      for (const one of styles) plugin.styleTitles.set(one.id, one.title);
++    } catch {
++      // Asked again the next time.
++    }
++  }
++  return plugin.styleTitles.get(id) || id;
++}
++
++/** How a style cites, by its CSL citation format. */
++const STYLE_FORMATS = { "author-date": "styleAuthorDate", numeric: "styleNumeric", note: "styleNote", author: "styleAuthor", label: "styleLabel" };
++
+ /** The `csl` and `lang` a note's text names in its front matter, or null without one. */
+ function frontOf(text) {
+   const block = typeof text === "string" && /^---\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)\s*(?:\r?\n|$)/.exec(text);
+@@ -3428,7 +3537,7 @@ class Bibliography extends MarkdownRenderChild {
+     el.addClass("ibis-bibliography");
+     for (const entry of found.entries) {
+       const runs = entryRuns(entry);
+-      runsInto(el.createDiv({ cls: "ibis-entry-text" }), runs);
++      runsInto(el.createDiv({ cls: "ibis-entry-text", attr: { dir: "auto" } }), runs);
+     }
+     const missing = new Set(found.citations.flatMap((one) => one.missing));
+     const notes = [];
+@@ -3471,9 +3580,11 @@ function citationHover(plugin, el, one) {
+     }, 500);
+     const body = popover.hoverEl.createDiv({ cls: "ibis-hover" });
+     if (one.note && one.runs) runsInto(body.createDiv({ cls: "ibis-hover-note" }), one.runs);
+-    body.createEl("code", { cls: "ibis-hover-source", text: one.source });
++    const items = body.createDiv();
++    // Last, what the note says there.
++    body.createEl("code", { cls: "ibis-hover-source", text: one.source, attr: { dir: "auto" } });
+     Promise.all(keys.map((key) => lookUp(plugin, key)))
+-      .then((records) => keys.forEach((key, index) => card(body.createDiv({ cls: "ibis-hover-item" }), key, records[index])))
++      .then((records) => keys.forEach((key, index) => hoverItem(items, plugin, key, records[index])))
+       .catch(() => {});
+   });
+ }
+@@ -3754,7 +3865,7 @@ function hover(plugin) {
+       above: true,
+       create() {
+         const dom = createDiv({ cls: "ibis-hover" });
+-        found.keys.forEach((one, index) => card(dom.createDiv({ cls: "ibis-hover-item" }), one, records[index]));
++        found.keys.forEach((one, index) => hoverItem(dom, plugin, one, records[index]));
+         // Marks the tooltip around the card, for styles.css, without a :has selector.
+         return { dom, mount: () => dom.closest(".cm-tooltip")?.classList.add("ibis-hover-host") };
+       },
+@@ -3854,7 +3965,9 @@ class ReferencesView extends ItemView {
+     let entries = null;
+     let zotero = new Set();
+     let help = {};
++    let style = "";
+     try {
++      style = await styleTitle(this.plugin, noteStyle(this.plugin, note.file?.path, note.editor.getValue()).style);
+       entries = await noteEntries(this.plugin, note.editor.getValue(), answer.rows, note.file?.path);
+       // The same reading noteEntries asked for, kept, so no second request.
+       help = (await written(this.plugin, note.editor.getValue(), note.file?.path)).help || {};
+@@ -3879,31 +3992,39 @@ class ReferencesView extends ItemView {
+       });
+       button("list-plus", word("insertListText"), () => this.plugin.note?.editor?.replaceSelection(`${text}\n`));
+     }
+-    if (note.file) button("palette", word("chooseStyle"), () => this.plugin.note?.file && chooseNoteStyle(this.plugin, this.plugin.note.file, this.plugin.note.editor.getValue()));
+     if (entries && entries.length) button("clipboard-check", word("copyNote"), () => this.plugin.note && copyFinished(this.plugin, this.plugin.note));
+     if (!note.editor.getValue().includes(`\`\`\`${BLOCK}`)) {
+       button("list-restart", word("insertLiveList"), () => this.plugin.note?.editor?.replaceSelection(`\`\`\`${BLOCK}\n\`\`\`\n`));
+     }
+     // A reference note that cites nothing shows only who cites it.
+     const reference = note.file && this.app.metadataCache.getFileCache(note.file)?.frontmatter?.citekey;
+-    if (answer.rows.length || !reference) el.createDiv({ cls: "ibis-panel-summary", text: summary });
++    if (answer.rows.length || !reference) {
++      const line = el.createDiv({ cls: "ibis-panel-summary" });
++      line.createSpan({ text: summary });
++      // The style the list below is in, by name; it changes there.
++      if (note.file && entries?.length) {
++        const change = line.createEl("button", { cls: "ibis-quiet", text: style, attr: { type: "button", "aria-label": `${style}. ${word("chooseStyle")}` } });
++        setIcon(change.createSpan(), "chevron-down");
++        change.addEventListener("click", () => this.plugin.note?.file && chooseNoteStyle(this.plugin, this.plugin.note.file, this.plugin.note.editor.getValue()));
++      }
++    }
+     // Keys no library has come first: they are what needs doing.
+     for (const row of answer.rows) {
+       if (row.status !== "not-found") continue;
+       const item = el.createDiv({ cls: "ibis-reference is-missing" });
+-      item.createEl("div", { text: row.key ? `@${row.key}` : row.citation.replace(/^@?/, "@") });
+-      item.createEl("small", { text: word("missing") });
++      item.createEl("div").createEl("bdi", { text: row.key ? `@${row.key}` : row.citation.replace(/^@?/, "@") });
++      const about = item.createEl("small", { text: word("missing") });
+       // Ibis's reading gives a key no library holds as the citation's text.
+       const missing = row.key || row.citation.replace(/^@/, "");
+-      this.suggestions(item, missing, suggestedKeys(help[missing]));
+-      this.links(item.createEl("small", { cls: "ibis-links" }), row, false);
++      this.suggestions(about, missing, suggestedKeys(help[missing]));
++      this.foot(item, row, false);
+     }
+     const listed = new Set(answer.rows.filter((row) => row.status === "not-found"));
+     for (const entry of entries || []) {
+       listed.add(entry.row);
+       const item = el.createDiv({ cls: "ibis-reference ibis-entry" });
+-      runsInto(item.createDiv({ cls: "ibis-entry-text" }), entry.runs);
+-      this.links(item.createEl("small", { cls: "ibis-links" }), entry.row, zotero.has(entry.row.record.id.library));
++      runsInto(item.createDiv({ cls: "ibis-entry-text", attr: { dir: "auto" } }), entry.runs);
++      this.foot(item, entry.row, zotero.has(entry.row.record.id.library));
+     }
+     for (const row of answer.rows) {
+       if (listed.has(row)) continue;
+@@ -3913,7 +4034,7 @@ class ReferencesView extends ItemView {
+         item.createEl("div", { text: row.citation });
+         item.createEl("small", { text: word(row.status === "not-found" ? "missing" : "writtenInFull") });
+       }
+-      this.links(item.createEl("small", { cls: "ibis-links" }), row, false);
++      this.foot(item, row, false);
+     }
+     if (!answer.complete) el.createEl("small", { text: word("partlyRead") });
+     await this.citedIn(el, note.file, asked);
+@@ -3923,15 +4044,15 @@ class ReferencesView extends ItemView {
+    * Under a missing key, the keys it likely meant, each a button that writes
+    * it wherever the note cites the missing one, with Undo.
+    */
+-  suggestions(item, missing, keys) {
++  suggestions(el, missing, keys) {
+     if (!keys.length) return;
+-    const el = item.createEl("small", { cls: "ibis-suggestions" });
++    el.appendText(" ");
+     // The sentence around the keys, as the language words it.
+     const [before, after = ""] = word("didYouMean", { keys: "\u0000" }).split("\u0000");
+     el.appendText(before);
+     keys.forEach((key, index) => {
+       if (index) el.appendText(", ");
+-      const button = el.createEl("button", { text: `@${key}`, attr: { type: "button", "aria-label": word("useKey", { key: `@${key}` }) } });
++      const button = el.createEl("button", { cls: "ibis-quiet is-accent", text: `@${key}`, attr: { type: "button", dir: "auto", "aria-label": word("useKey", { key: `@${key}` }) } });
+       button.addEventListener("click", () => {
+         const editor = this.plugin.note?.editor;
+         if (editor) changeKey(editor, missing, key);
+@@ -3958,31 +4079,16 @@ class ReferencesView extends ItemView {
+     }
+   }
+ 
+-  /** A reference's note, Zotero and the lines citing it, as links. */
+-  links(el, row, inZotero) {
+-    const parts = [];
+-    if (row.key && row.record) {
+-      const open = createEl("a", { text: word("noteLink"), href: "#" });
+-      open.addEventListener("click", (event) => {
+-        event.preventDefault();
+-        openNote(this.plugin, row.key, row.record.csl || {});
+-      });
+-      parts.push(open);
+-    }
+-    if (inZotero) {
+-      const zotero = createEl("a", { text: "Zotero", href: "#" });
+-      zotero.addEventListener("click", (event) => {
+-        event.preventDefault();
+-        openInZotero(this.plugin, row.key);
+-      });
+-      parts.push(zotero);
+-    }
+-    const lines = createSpan({ text: row.lines.length > 1 ? "lines " : "line " });
++  /** Under a reference: the lines citing it, each a link there, and its paper, note and Zotero. */
++  foot(item, row, inZotero) {
++    const foot = item.createDiv({ cls: "ibis-foot" });
++    const lines = foot.createSpan({ cls: "ibis-lines" });
++    const [before, after = ""] = word("lines", { count: row.lines.length, lines: "\u0000" }).split("\u0000");
++    lines.appendText(before);
+     row.lines.forEach((number, index) => {
+       if (index) lines.appendText(", ");
+-      const link = lines.createEl("a", { text: String(number), href: "#" });
+-      link.addEventListener("click", (event) => {
+-        event.preventDefault();
++      const link = lines.createEl("button", { cls: "ibis-quiet", text: String(number), attr: { type: "button", "aria-label": word("goToLine", { line: number }) } });
++      link.addEventListener("click", () => {
+         const editor = this.plugin.note?.editor;
+         if (!editor) return;
+         editor.setCursor({ line: number - 1, ch: 0 });
+@@ -3990,11 +4096,10 @@ class ReferencesView extends ItemView {
+         this.app.workspace.setActiveLeaf(this.plugin.note.leaf, { focus: true });
+       });
+     });
+-    parts.push(lines);
+-    parts.forEach((part, index) => {
+-      if (index) el.appendText(" · ");
+-      el.appendChild(part);
+-    });
++    lines.appendText(after);
++    if (!row.key || !row.record) return;
++    const actions = opens(foot, this.plugin, row.key, row.record);
++    if (inZotero) iconButton(actions, "clickable-icon", "external-link", word("openInZotero"), () => openInZotero(this.plugin, row.key));
+   }
+ }
+ 
+@@ -4157,12 +4262,15 @@ class NoteModal extends SuggestModal {
+ 
+   async getSuggestions(query) {
+     const asked = ++this.asked;
+-    if (!query.trim()) return [];
+-    await new Promise((resolve) => window.setTimeout(resolve, PAUSE_MS));
++    const words = query.trim();
++    if (words) await new Promise((resolve) => window.setTimeout(resolve, PAUSE_MS));
+     if (asked !== this.asked) return [];
++    this.emptyStateText = words ? NO_MATCHES : word("typeToSearch");
+     try {
++      // An empty search offers what the open note cites, then what was cited lately.
++      if (!words) return await offered(this.plugin, this.plugin.note?.editor?.getValue() || "");
+       const answer = await this.plugin.engine.call("search", { query, limit: 20 });
+-      return asked === this.asked ? answer.hits.map((hit) => ({ ...reference(hit), csl: plain(hit.item, hit.title).csl || {} })) : [];
++      return asked === this.asked ? answer.hits.map((hit) => reference(hit)) : [];
+     } catch (error) {
+       if (asked === this.asked) this.emptyStateText = error.message === NOT_INSTALLED ? NOT_INSTALLED : word("failed", { reason: error.message });
+       return [];
+@@ -4170,14 +4278,17 @@ class NoteModal extends SuggestModal {
+   }
+ 
+   renderSuggestion(item, el) {
+-    el.createEl("div", { text: item.title });
+-    el.createEl("small", { text: [item.details, item.key || word("noKey")].filter(Boolean).join(" · ") });
++    referenceRow(el, item);
+   }
+ 
+   async onChooseSuggestion(item) {
+     if (this.chosen) return this.chosen(item);
+     if (!item.key) return new Notice(word("noKeyToName"));
+-    await openNote(this.plugin, item.key, item.csl);
++    try {
++      await openNote(this.plugin, item.key, (await lookUp(this.plugin, item.key))?.csl || {});
++    } catch (error) {
++      new Notice(error.message);
++    }
+   }
+ }
+ 
+@@ -4296,7 +4407,7 @@ class StyleModal extends SuggestModal {
+       const answer = await this.plugin.engine.call("styles", words ? { query: words, limit: 60 } : { limit: 60 });
+       if (asked !== this.asked) return [];
+       const styles = words ? answer.styles : answer.styles.filter((one) => one.curated);
+-      return [...(this.fallback && !words ? [{ fallback: true, id: this.fallback }] : []), ...styles];
++      return [...(this.fallback && !words ? [{ fallback: true, id: this.fallback, title: await styleTitle(this.plugin, this.fallback) }] : []), ...styles];
+     } catch (error) {
+       if (asked === this.asked) this.emptyStateText = error.message === NOT_INSTALLED ? NOT_INSTALLED : word("failed", { reason: error.message });
+       return [];
+@@ -4306,8 +4417,9 @@ class StyleModal extends SuggestModal {
+   renderSuggestion(one, el) {
+     el.addClass?.("ibis-row");
+     const main = el.createDiv({ cls: "ibis-row-main" });
+-    main.createDiv({ cls: "ibis-row-title", text: one.fallback ? word("styleDefault", { style: one.id }) : one.title });
+-    if (!one.fallback) main.createDiv({ cls: "ibis-row-meta", text: one.id });
++    main.createDiv({ cls: "ibis-row-title", text: one.fallback ? word("styleDefault", { style: one.title }) : one.title });
++    const format = STYLE_FORMATS[one.format];
++    if (format) main.createDiv({ cls: "ibis-row-meta", text: word(format) });
+     if (one.id === this.current && !one.fallback) el.createDiv({ cls: "ibis-row-side" }).createSpan({ cls: "ibis-badge", text: word("inUse") });
+   }
+ 
+@@ -4326,7 +4438,7 @@ function chooseNoteStyle(plugin, file, text) {
+         if (one) front.csl = one.id;
+         else delete front.csl;
+       });
+-      new Notice(word("styleSet", { style: one ? one.title : fallback }));
++      new Notice(word("styleSet", { style: one ? one.title : await styleTitle(plugin, fallback) }));
+     } catch (error) {
+       new Notice(error.message);
+     }
+@@ -4398,7 +4510,7 @@ async function copyFinished(plugin, view) {
+   } catch {
+     await navigator.clipboard.writeText(done);
+   }
+-  new Notice(word("noteCopied", { style: noteStyle(plugin, path, text).style }));
++  new Notice(word("noteCopied", { style: await styleTitle(plugin, noteStyle(plugin, path, text).style) }));
+ }
+ 
+ class IbisSettings extends PluginSettingTab {
+@@ -4440,12 +4552,6 @@ class IbisSettings extends PluginSettingTab {
+             desc: word("zoteroAbout"),
+             render: (setting) => setting.addToggle((toggle) => toggle.setValue(settings.zotero).onChange(save("zotero"))),
+           },
+-          {
+-            name: word("command"),
+-            desc: word("commandAbout"),
+-            aliases: ["ibis", "PATH"],
+-            render: (setting) => setting.addText((text) => text.setPlaceholder("ibis").setValue(settings.command).onChange(save("command"))),
+-          },
+         ],
+       },
+       {
+@@ -4518,6 +4624,17 @@ class IbisSettings extends PluginSettingTab {
+           },
+         ],
+       },
++      {
++        heading: word("advanced"),
++        items: [
++          {
++            name: word("command"),
++            desc: word("commandAbout"),
++            aliases: ["ibis", "PATH"],
++            render: (setting) => setting.addText((text) => text.setPlaceholder("ibis").setValue(settings.command).onChange(save("command"))),
++          },
++        ],
++      },
+     ];
+   }
+ 
+@@ -4853,6 +4970,7 @@ module.exports.QuoteModal = QuoteModal;
+ module.exports.onlineProblem = onlineProblem;
+ module.exports.cited = cited;
+ module.exports.citedSummary = citedSummary;
++module.exports.ReferencesView = ReferencesView;
+ module.exports.fill = fill;
+ module.exports.Citing = Citing;
+ module.exports.referencesBase = referencesBase;
+diff --git a/plugins/obsidian/main.test.mjs b/plugins/obsidian/main.test.mjs
+index 248f566..6214090 100644
+--- a/plugins/obsidian/main.test.mjs
++++ b/plugins/obsidian/main.test.mjs
+@@ -1014,6 +1014,33 @@ test("a note's counts take the language's plural forms", () => {
+   assert.equal(citedSummary(3, 2), "3 cited · 2 missing");
+ });
+ 
++test("a reference in the panel goes to the lines citing it and opens its note", () => {
++  const made = [];
++  const element = (tag, options = {}) => {
++    const el = {
++      tag, ...options, text: options.text || "",
++      createEl: element, createDiv: (more) => element("div", more), createSpan: (more) => element("span", more),
++      appendText(text) { this.text += text; },
++      addEventListener(event, action) { this[event] = action; },
++    };
++    made.push(el);
++    return el;
++  };
++  const moved = [];
++  const editor = { setCursor: (place) => moved.push(place.line), scrollIntoView() {} };
++  const panel = Object.assign(new IbisPlugin.ReferencesView(null, { note: { editor, leaf: {} } }), { app: { workspace: { setActiveLeaf() {} } } });
++  const labels = () => made.filter((el) => el.tag === "button").map((el) => el.attr["aria-label"].replace(/[\u2068\u2069]/g, ""));
++  panel.foot(element("div"), { key: "vale2024", record: { id: {} }, lines: [2, 9] }, true);
++  assert.equal(made.find((el) => el.cls === "ibis-lines").text.replace(/[\u2068\u2069]/g, ""), "Lines , ");
++  assert.deepEqual(labels(), ["Go to line 2", "Go to line 9", "Open the paper", "Open reference note", "Open in Zotero"]);
++  made.find((el) => el.text === "9").click();
++  assert.deepEqual(moved, [8]);
++  // A key no library holds has only its lines.
++  made.length = 0;
++  panel.foot(element("div"), { key: "vale2023", lines: [4] }, false);
++  assert.deepEqual(labels(), ["Go to line 4"]);
++});
++
+ test("cited references rank by how often and how lately they were cited", () => {
+   const { ranked } = IbisPlugin;
+   const now = Date.UTC(2026, 11, 8);
+diff --git a/plugins/obsidian/styles.css b/plugins/obsidian/styles.css
+index a2a671d..a7ea0a0 100644
+--- a/plugins/obsidian/styles.css
++++ b/plugins/obsidian/styles.css
+@@ -196,6 +196,10 @@ button.ibis-cited-in-note {
+   overflow-wrap: anywhere;
+ }
+ 
++.mod-rtl .ibis-preview {
++  text-align: right;
++}
++
+ .ibis-preview.is-error,
+ .ibis-row-insert .ibis-row-title.is-error {
+   color: var(--text-error);
+@@ -303,7 +307,74 @@ button.ibis-cited-in-note {
+ }
+ 
+ .ibis-reference {
+-  margin-bottom: var(--size-4-3);
++  margin-bottom: var(--size-4-4);
++}
++
++/* Words that act: plain text until pointed at, so a list stays a list. */
++button.ibis-quiet {
++  display: inline;
++  height: auto;
++  padding: 0;
++  border-radius: var(--radius-s);
++  background: none;
++  box-shadow: none;
++  font: inherit;
++  color: inherit;
++  white-space: normal;
++  text-align: start;
++  cursor: var(--cursor-link);
++}
++
++button.ibis-quiet.is-accent {
++  color: var(--text-accent);
++}
++
++button.ibis-quiet:hover {
++  color: var(--text-accent-hover);
++  text-decoration: underline;
++}
++
++button.ibis-quiet:focus-visible {
++  outline: 2px solid var(--interactive-accent);
++  outline-offset: 2px;
++}
++
++.ibis-panel-summary .ibis-quiet svg {
++  width: var(--icon-xs);
++  height: var(--icon-xs);
++  margin-inline-start: var(--size-2-1);
++  vertical-align: middle;
++}
++
++/* Under a reference: where it is cited, and what opens it. */
++.ibis-foot {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: var(--size-4-2);
++  min-height: var(--size-4-6);
++  color: var(--text-muted);
++  font-size: var(--font-ui-smaller);
++}
++
++.ibis-actions {
++  display: flex;
++  flex: 0 0 auto;
++}
++
++.ibis-actions .clickable-icon {
++  height: auto;
++  padding: var(--size-2-1) var(--size-2-2);
++  color: var(--text-faint);
++  background: none;
++  box-shadow: none;
++  --icon-size: var(--icon-s);
++}
++
++.ibis-actions .clickable-icon:hover,
++.ibis-actions .clickable-icon:focus-visible {
++  color: var(--text-normal);
++  background-color: var(--background-modifier-hover);
+ }
+ 
+ .suggestion-item.ibis-row-insert {
+@@ -317,6 +388,10 @@ button.ibis-cited-in-note {
+ }
+ 
+ .ibis-panel-summary {
++  display: flex;
++  flex-wrap: wrap;
++  justify-content: space-between;
++  gap: 0 var(--size-4-3);
+   margin-bottom: var(--size-4-3);
+   color: var(--text-muted);
+   font-size: var(--font-ui-small);
+@@ -331,7 +406,7 @@ button.ibis-cited-in-note {
+   padding-inline-start: var(--size-4-2);
+ }
+ 
+-.ibis-reference.is-missing > div {
++.ibis-reference.is-missing > div:first-child {
+   color: var(--text-error);
+ }
+ 
+@@ -340,32 +415,35 @@ button.ibis-cited-in-note {
+   color: var(--text-error);
+ }
+ 
++.ibis-hover-item {
++  display: flex;
++  align-items: flex-start;
++  justify-content: space-between;
++  gap: var(--size-4-3);
++}
++
++.ibis-hover-text {
++  min-width: 0;
++}
++
+ .ibis-hover-item + .ibis-hover-item {
+   margin-top: var(--size-4-2);
+   padding-top: var(--size-4-2);
+   border-top: var(--border-width) solid var(--background-modifier-border);
+ }
+ 
++/* A reference reads in its own direction, whatever Obsidian's is. */
+ .ibis-entry-text {
+   padding-inline-start: 1.5em;
++  text-indent: -1.5em;
+   line-height: var(--line-height-normal);
+   /* A DOI or URL breaks to fit a narrow side panel. */
+   overflow-wrap: anywhere;
+ }
+ 
+-/* Keep the hanging indent on the leading edge in Obsidian's text direction. */
+-.ibis-entry-text::before {
+-  content: "";
+-  margin-inline-start: -1.5em;
+-}
+-
+-.ibis-links,
+-.ibis-suggestions {
+-  display: block;
+-}
+-
+-.ibis-entry .ibis-links {
+-  padding-inline-start: 1.5em;
++.ibis-entry .ibis-foot {
++  /* In line with the hanging indent of the entry's own, larger text. */
++  padding-inline-start: calc(1.5 * var(--font-text-size));
+ }
+ 
+ /* A citation shown as the style prints it; its source shows on hover. */
+@@ -405,7 +483,7 @@ button.ibis-cited-in-note {
+ 
+ .ibis-hover-source {
+   display: block;
+-  margin-bottom: var(--size-4-2);
++  margin-top: var(--size-4-2);
+   color: var(--text-muted);
+   font-size: var(--font-ui-smaller);
+ }

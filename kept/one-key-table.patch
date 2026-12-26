@@ -1,0 +1,3637 @@
+diff --git a/crates/ibis-cli/tests/daemon.rs b/crates/ibis-cli/tests/daemon.rs
+index fc80d73..049e271 100644
+--- a/crates/ibis-cli/tests/daemon.rs
++++ b/crates/ibis-cli/tests/daemon.rs
+@@ -2249,7 +2249,7 @@ fn shell_replies_are_captured_for_the_shells() {
+     let peek = json!({"operation":"set","key":"preview_panel","value":true});
+     let saved = shell_turn(engine, "settings/change", peek);
+     assert_eq!(reply(&saved)["result"]["preferences"]["preview_panel"], true);
+-    let key = json!({"operation":"set-key","command":"peek","binding":"F8"});
++    let key = json!({"operation":"set-key","row":"key-peek","binding":"F8"});
+     transcripts.push(("settings-change.set-key", shell_turn(engine, "settings/change", key)));
+     transcripts.push((
+         "picker-hello",
+diff --git a/crates/ibis-core/src/contract/preview.rs b/crates/ibis-core/src/contract/preview.rs
+index a8fe148..ea260c3 100644
+--- a/crates/ibis-core/src/contract/preview.rs
++++ b/crates/ibis-core/src/contract/preview.rs
+@@ -86,7 +86,27 @@ pub struct PreviewCatalogueWord {
+     pub text: String,
+ }
+ 
+-#[derive(Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
++/// What a key does in the Reader. A Reader key and a picker key may be the same.
++#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize, JsonSchema)]
++#[serde(rename_all = "kebab-case")]
++pub enum ReaderCommand {
++    OpenPreview,
++    Find,
++    NextMatch,
++    PreviousMatch,
++    GoToPage,
++    ZoomIn,
++    ZoomOut,
++    ZoomReset,
++    CitePage,
++    CiteThroughPage,
++    Sidebar,
++    Print,
++    Back,
++    Forward,
++}
++
++#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+ #[schemars(rename = "PreviewWireShortcut")]
+ pub struct PreviewShortcut {
+     pub id: String,
+diff --git a/crates/ibis-core/src/contract/settings.rs b/crates/ibis-core/src/contract/settings.rs
+index 8aad721..9bf37c9 100644
+--- a/crates/ibis-core/src/contract/settings.rs
++++ b/crates/ibis-core/src/contract/settings.rs
+@@ -114,6 +114,12 @@ macro_rules! settings_rows {
+             WordPane,
+             ObsidianVaults,
+             EditorEndpoint,
++            KeyReaderNextMatch,
++            KeyReaderPreviousMatch,
++            KeyReaderGoToPage,
++            KeyReaderSidebar,
++            KeyReaderBack,
++            KeyReaderForward,
+             $($($row,)?)*
+         }
+     };
+@@ -666,10 +672,11 @@ pub enum SettingsChangeRequest {
+     SetEditorEndpoint {
+         on: bool,
+     },
+-    /// Save one picker command's key here; none returns to the default.
+-    /// The engine refuses a key the system or another Ibis key uses.
++    /// Save the key of one Shortcuts row here; none returns to the default,
++    /// and Backspace or Delete alone takes the key away. The engine refuses a
++    /// key the system or another Ibis key uses.
+     SetKey {
+-        command: super::picker::PickerActionId,
++        row: SettingsRowId,
+         binding: Option<String>,
+     },
+     /// Change a remembered app's choice, or forget it when the choice is absent.
+@@ -1343,9 +1350,9 @@ pub struct SettingsLibrary {
+ 
+ #[derive(Serialize, Deserialize, JsonSchema)]
+ pub struct SettingsKey {
+-    pub command: super::picker::PickerActionId,
++    pub row: SettingsRowId,
+     pub keys: Vec<super::picker::PickerKeyChord>,
+-    /// The primary key is a custom one; Reset returns to the default.
++    /// The primary key is a custom one, or was taken away; Reset returns to the default.
+     pub custom: bool,
+ }
+ 
+diff --git a/crates/ibis-engine/src/keys.rs b/crates/ibis-engine/src/keys.rs
+index df17875..4d99518 100644
+--- a/crates/ibis-engine/src/keys.rs
++++ b/crates/ibis-engine/src/keys.rs
+@@ -1,5 +1,5 @@
+ //! Keyboard bindings. One grammar serves the opening shortcut and every
+-//! picker command: modifiers in the order `Control`, `Alt`, `Shift`,
++//! command of the picker and the Reader: modifiers in the order `Control`, `Alt`, `Shift`,
+ //! `Command`, then one key, joined by `+`, such as `Control+Shift+y`.
+ //! Letters are lower case; `Alt` is the Option key on a Mac and `Command` is
+ //! the Mac's ⌘ (Windows and Linux bind no Super or Windows key).
+@@ -13,7 +13,11 @@
+ pub use crate::picker::commands::COMMANDS;
+ use crate::picker::commands::{Run, Section, command};
+ use ibis_core::contract::picker::{KeyModifier as Modifier, PickerActionId, PickerKeyChord};
++use ibis_core::contract::preview::ReaderCommand;
++use ibis_core::contract::settings::SettingsRowId;
+ use ibis_core::destination::System;
++use schemars::JsonSchema;
++use serde::{Deserialize, Serialize};
+ use std::collections::BTreeMap;
+ use std::fmt;
+ 
+@@ -183,69 +187,155 @@ fn key_name(key: &str) -> Option<String> {
+         .then(|| character.to_ascii_lowercase().to_string())
+ }
+ 
+-/// What a shortcut row changes: the opening shortcut or one picker command.
++/// A command with keys: in the picker or in the Reader. Settings write its
++/// name, such as `peek` or `sidebar`.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
++#[serde(untagged)]
++pub enum KeyCommand {
++    Picker(PickerActionId),
++    Reader(ReaderCommand),
++}
++
++impl From<PickerActionId> for KeyCommand {
++    fn from(id: PickerActionId) -> Self {
++        Self::Picker(id)
++    }
++}
++
++impl From<ReaderCommand> for KeyCommand {
++    fn from(id: ReaderCommand) -> Self {
++        Self::Reader(id)
++    }
++}
++
++impl KeyCommand {
++    pub fn all() -> impl Iterator<Item = Self> {
++        COMMANDS
++            .into_iter()
++            .map(Self::Picker)
++            .chain(READER.iter().map(|row| Self::Reader(row.command)))
++    }
++
++    /// The Settings row that changes this key. A command without one keeps
++    /// its default keys.
++    pub fn row(self) -> Option<SettingsRowId> {
++        match self {
++            Self::Picker(id) => command(id).shortcut.map(|(.., row)| row),
++            Self::Reader(id) => reader(id).row,
++        }
++    }
++
++    pub fn of_row(row: SettingsRowId) -> Option<Self> {
++        Self::all().find(|command| command.row() == Some(row))
++    }
++
++    pub fn label_id(self) -> &'static str {
++        match self {
++            Self::Picker(id) => label_id(id),
++            Self::Reader(id) => reader(id).label,
++        }
++    }
++
++    pub fn defaults(self, system: System) -> &'static [&'static str] {
++        match self {
++            Self::Picker(id) => defaults(id, system),
++            Self::Reader(id) => {
++                let (mac, others) = reader(id).keys;
++                if system == System::Macos { mac } else { others }
++            }
++        }
++    }
++
++    pub fn rebindable(self, system: System) -> bool {
++        match self {
++            Self::Picker(id) => rebindable(id, system),
++            Self::Reader(id) => reader(id).row.is_some(),
++        }
++    }
++
++    /// Both are in front of a person at once, so one key cannot do both.
++    fn shares_a_place(self, other: Self) -> bool {
++        matches!(
++            (self, other),
++            (Self::Picker(_), Self::Picker(_)) | (Self::Reader(_), Self::Reader(_))
++        )
++    }
++}
++
++/// What a shortcut row changes: the opening shortcut or one command.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+ pub enum Target {
+     Open,
+-    Command(PickerActionId),
++    Command(KeyCommand),
+ }
+ 
++/// Settings write this for a command whose key the person took away.
++const NO_KEY: &str = "";
++
+ /// Tab adds the pending references and clears the search on every system
+ /// and in the Word pane. With nothing typed, Tab moves on.
+ pub const TYPED_ADD: &str = "Tab";
+ 
+-/// Preview keys are scoped to the PDF window or its Peek. The same chord
+-/// can keep its existing meaning in the picker's search field.
+-pub(crate) fn preview_shortcuts() -> Vec<crate::preview::contract::PreviewShortcut> {
+-    preview_shortcuts_for(crate::SYSTEM)
++/// One Reader command: its wire name, label and default keys on the Mac and
++/// on Windows and Linux. A command with a Settings row can take another key;
++/// the rest are the same in every app that shows documents, or cite.
++pub struct ReaderKey {
++    pub command: ReaderCommand,
++    id: &'static str,
++    label: &'static str,
++    keys: (&'static [&'static str], &'static [&'static str]),
++    pub row: Option<SettingsRowId>,
+ }
+ 
+-pub(crate) fn preview_shortcuts_for(system: System) -> Vec<crate::preview::contract::PreviewShortcut> {
+-    let main = if system == System::Macos { "Command" } else { "Control" };
+-    // A Mac keeps F3 for Mission Control.
+-    let next = if system == System::Macos { "Command+g" } else { "F3" };
+-    let rows = [
+-        ("open-preview", "preview-open", format!("{main}+Return")),
+-        ("find", "preview-find", format!("{main}+f")),
+-        ("next-match", "preview-next-match", next.to_owned()),
+-        ("previous-match", "preview-previous-match", format!("Shift+{next}")),
+-        (
+-            "go-to-page",
+-            "preview-go-to-page",
+-            if system == System::Macos {
+-                "Alt+Command+g".to_owned()
+-            } else {
+-                "Control+g".to_owned()
+-            },
+-        ),
+-        ("zoom-in", "preview-zoom-in", format!("{main}++")),
+-        ("zoom-out", "preview-zoom-out", format!("{main}+-")),
+-        ("zoom-reset", "preview-zoom-reset", format!("{main}+0")),
+-        ("cite-page", "preview-cite-page", format!("{main}+Return")),
+-        (
+-            "cite-through-page",
+-            "preview-cite-through-page",
+-            format!("{main}+Shift+Return"),
+-        ),
+-        (
+-            "sidebar",
+-            "preview-sidebar",
+-            if system == System::Macos {
+-                "Alt+Command+2".to_owned()
+-            } else {
+-                "Control+2".to_owned()
+-            },
+-        ),
+-        ("print", "preview-print", format!("{main}+p")),
+-        ("back", "preview-back", "Alt+Left".to_owned()),
+-        ("forward", "preview-forward", "Alt+Right".to_owned()),
+-    ];
+-    rows.into_iter()
+-        .filter_map(|(id, title, binding)| {
+-            let binding = Binding::parse(&binding)?;
++#[rustfmt::skip]
++pub const READER: [ReaderKey; 14] = {
++    use ReaderCommand as R;
++    use SettingsRowId as Row;
++    const fn key(
++        command: R, id: &'static str, label: &'static str,
++        mac: &'static [&'static str], others: &'static [&'static str], row: Option<Row>,
++    ) -> ReaderKey {
++        ReaderKey { command, id, label, keys: (mac, others), row }
++    }
++    [
++        key(R::OpenPreview, "open-preview", "preview-open", &["Command+Return"], &["Control+Return"], None),
++        key(R::Find, "find", "preview-find", &["Command+f"], &["Control+f"], None),
++        // A Mac keeps F3 for Mission Control.
++        key(R::NextMatch, "next-match", "preview-next-match", &["Command+g"], &["F3"], Some(Row::KeyReaderNextMatch)),
++        key(R::PreviousMatch, "previous-match", "preview-previous-match", &["Shift+Command+g"], &["Shift+F3"], Some(Row::KeyReaderPreviousMatch)),
++        key(R::GoToPage, "go-to-page", "preview-go-to-page", &["Alt+Command+g"], &["Control+g"], Some(Row::KeyReaderGoToPage)),
++        key(R::ZoomIn, "zoom-in", "preview-zoom-in", &["Command++"], &["Control++"], None),
++        key(R::ZoomOut, "zoom-out", "preview-zoom-out", &["Command+-"], &["Control+-"], None),
++        key(R::ZoomReset, "zoom-reset", "preview-zoom-reset", &["Command+0"], &["Control+0"], None),
++        key(R::CitePage, "cite-page", "preview-cite-page", &["Command+Return"], &["Control+Return"], None),
++        key(R::CiteThroughPage, "cite-through-page", "preview-cite-through-page", &["Shift+Command+Return"], &["Control+Shift+Return"], None),
++        key(R::Sidebar, "sidebar", "preview-sidebar", &["Alt+Command+2"], &["Control+2"], Some(Row::KeyReaderSidebar)),
++        key(R::Print, "print", "preview-print", &["Command+p"], &["Control+p"], None),
++        key(R::Back, "back", "preview-back", &["Alt+Left"], &["Alt+Left"], Some(Row::KeyReaderBack)),
++        key(R::Forward, "forward", "preview-forward", &["Alt+Right"], &["Alt+Right"], Some(Row::KeyReaderForward)),
++    ]
++};
++
++fn reader(id: ReaderCommand) -> &'static ReaderKey {
++    static ROWS: &[ReaderKey] = &READER;
++    // The table lists every command, which a test proves.
++    ROWS.iter().find(|row| row.command == id).unwrap_or(&ROWS[0])
++}
++
++/// The Reader's keys, for its window and Peek. A command the person took the
++/// key from is not among them.
++pub(crate) fn preview_shortcuts(
++    custom: &BTreeMap<KeyCommand, String>,
++    system: System,
++) -> Vec<crate::preview::contract::PreviewShortcut> {
++    let keys = effective(system, None, custom);
++    READER
++        .iter()
++        .filter_map(|row| {
++            let binding = keys.get(&Target::Command(row.command.into()))?.first()?;
+             Some(crate::preview::contract::PreviewShortcut {
+-                id: id.to_owned(),
+-                title: crate::catalogue::text(title, None, &[]).unwrap_or_default(),
++                id: row.id.to_owned(),
++                title: crate::catalogue::text(row.label, None, &[]).unwrap_or_default(),
+                 key: binding.chord(),
+                 label: binding.label(system),
+             })
+@@ -373,18 +463,21 @@ fn reserved(binding: &Binding, system: System) -> bool {
+ pub fn effective(
+     system: System,
+     open: Option<&str>,
+-    custom: &BTreeMap<PickerActionId, String>,
++    custom: &BTreeMap<KeyCommand, String>,
+ ) -> BTreeMap<Target, Vec<Binding>> {
+     let mut keys = BTreeMap::new();
+     let open = open
+         .and_then(Binding::parse)
+         .or_else(|| Binding::parse(open_default(system)));
+     keys.insert(Target::Open, open.into_iter().collect());
+-    for command in COMMANDS {
+-        let defaults = defaults(command, system);
++    for command in KeyCommand::all() {
++        let defaults = command.defaults(system);
++        let custom = custom.get(&command).filter(|_| command.rebindable(system));
++        if custom.is_some_and(|key| key == NO_KEY) {
++            keys.insert(Target::Command(command), Vec::new());
++            continue;
++        }
+         let primary = custom
+-            .get(&command)
+-            .filter(|_| rebindable(command, system))
+             .and_then(|key| Binding::parse(key))
+             .or_else(|| defaults.first().and_then(|key| Binding::parse(key)));
+         let aliases = defaults.iter().skip(1).filter_map(|key| Binding::parse(key));
+@@ -393,16 +486,20 @@ pub fn effective(
+     keys
+ }
+ 
+-/// Check a custom key for `target` against the system and every other
+-/// effective key; the accepted key comes back in its written form.
++/// Check a custom key for a command against the system and every other key
++/// that works in the same place; the accepted key comes back in its written
++/// form. Backspace or Delete alone means no key, as in macOS and GNOME.
+ pub fn check(
+-    target: Target,
++    target: KeyCommand,
+     key: &str,
+     system: System,
+     open: Option<&str>,
+-    custom: &BTreeMap<PickerActionId, String>,
++    custom: &BTreeMap<KeyCommand, String>,
+ ) -> Result<String, Refusal> {
+     let binding = Binding::parse(key).ok_or(Refusal::Unreadable)?;
++    if binding.modifiers.is_empty() && matches!(binding.key.as_str(), "Backspace" | "Delete") {
++        return Ok(NO_KEY.to_owned());
++    }
+     let typed = !binding.has(Modifier::Control) && !binding.has(Modifier::Alt) && !binding.has(Modifier::Command);
+     if typed && !binding.is_function_key() {
+         return Err(Refusal::NeedsModifier);
+@@ -412,7 +509,10 @@ pub fn check(
+     }
+     if let Some((other, _)) = effective(system, open, custom)
+         .into_iter()
+-        .filter(|(other, _)| *other != target)
++        .filter(|(other, _)| match *other {
++            Target::Open => true,
++            Target::Command(other) => other != target && other.shares_a_place(target),
++        })
+         .find(|(_, keys)| keys.contains(&binding))
+     {
+         return Err(Refusal::Taken(other));
+@@ -482,13 +582,13 @@ pub(crate) fn written(chords: &[PickerKeyChord]) -> Vec<String> {
+ pub fn picker_keys(
+     system: System,
+     open: Option<&str>,
+-    custom: &BTreeMap<PickerActionId, String>,
++    custom: &BTreeMap<KeyCommand, String>,
+ ) -> BTreeMap<PickerActionId, Vec<Binding>> {
+     effective(system, open, custom)
+         .into_iter()
+         .filter_map(|(target, keys)| match target {
+-            Target::Command(command) => Some((command, keys)),
+-            Target::Open => None,
++            Target::Command(KeyCommand::Picker(command)) => Some((command, keys)),
++            _ => None,
+         })
+         .collect()
+ }
+@@ -542,7 +642,7 @@ mod tests {
+         }
+     }
+ 
+-    /// Command names    /// Command names read as titles in menus, Commands and Settings >
++    /// Command names read as titles in menus, Commands and Settings >
+     /// Shortcuts on every system: each word capitalised except short joining
+     /// words, as Apple and Microsoft style them.
+     fn assert_title(command: PickerActionId) {
+@@ -608,12 +708,21 @@ mod tests {
+                 Binding::parse(open_default(system)).unwrap().to_string(),
+                 open_default(system)
+             );
+-            let mut seen = BTreeMap::new();
+-            for (target, keys) in effective(system, None, &BTreeMap::new()) {
+-                for key in keys {
+-                    if let Some(other) = seen.insert(key.clone(), target) {
+-                        panic!("{system:?}: {key} is both {other:?} and {target:?}");
+-                    }
++            let keys: Vec<_> = effective(system, None, &BTreeMap::new()).into_iter().collect();
++            for (at, (target, mine)) in keys.iter().enumerate() {
++                for (other, theirs) in &keys[at + 1..] {
++                    let together = match (*target, *other) {
++                        (Target::Command(one), Target::Command(two)) => one.shares_a_place(two),
++                        _ => true,
++                    };
++                    let both = mine.iter().find(|key| theirs.contains(key));
++                    // From the search this key opens the Reader, and there it cites.
++                    let opens = *target == Target::Command(ReaderCommand::OpenPreview.into())
++                        && *other == Target::Command(ReaderCommand::CitePage.into());
++                    assert!(
++                        !together || opens || both.is_none(),
++                        "{system:?}: {both:?} is both {target:?} and {other:?}"
++                    );
+                 }
+             }
+         }
+@@ -624,13 +733,7 @@ mod tests {
+         for system in [System::Windows, System::Linux] {
+             for key in ["Control+Alt+p", "Command+p", "Alt+Space", "Control+c"] {
+                 assert_eq!(
+-                    check(
+-                        Target::Command(PickerActionId::Peek),
+-                        key,
+-                        system,
+-                        None,
+-                        &BTreeMap::new()
+-                    ),
++                    check(PickerActionId::Peek.into(), key, system, None, &BTreeMap::new()),
+                     Err(Refusal::System),
+                     "{system:?} {key}"
+                 );
+@@ -638,7 +741,7 @@ mod tests {
+         }
+         assert_eq!(
+             check(
+-                Target::Command(PickerActionId::Peek),
++                PickerActionId::Peek.into(),
+                 "Command+q",
+                 System::Macos,
+                 None,
+@@ -651,7 +754,7 @@ mod tests {
+     #[test]
+     fn a_custom_key_must_be_free_and_need_a_modifier() {
+         let none = BTreeMap::new();
+-        let peek = Target::Command(PickerActionId::Peek);
++        let peek = KeyCommand::from(PickerActionId::Peek);
+         assert_eq!(
+             check(peek, "p", System::Windows, None, &none),
+             Err(Refusal::NeedsModifier)
+@@ -662,17 +765,17 @@ mod tests {
+         );
+         assert_eq!(
+             check(peek, "Control+r", System::Windows, None, &none),
+-            Err(Refusal::Taken(Target::Command(PickerActionId::Reload)))
++            Err(Refusal::Taken(Target::Command(PickerActionId::Reload.into())))
+         );
+         // A fixed alias stays taken when its command's primary key changes.
+-        let moved = BTreeMap::from([(PickerActionId::Reload, "Control+Shift+r".to_owned())]);
++        let moved = BTreeMap::from([(PickerActionId::Reload.into(), "Control+Shift+r".to_owned())]);
+         assert_eq!(
+             check(peek, "Control+r", System::Windows, None, &moved),
+             Ok("Control+r".into())
+         );
+         assert_eq!(
+             check(peek, "F5", System::Windows, None, &moved),
+-            Err(Refusal::Taken(Target::Command(PickerActionId::Reload)))
++            Err(Refusal::Taken(Target::Command(PickerActionId::Reload.into())))
+         );
+         assert_eq!(
+             check(peek, "Control+Shift+y", System::Windows, None, &none),
+@@ -689,13 +792,13 @@ mod tests {
+ 
+     #[test]
+     fn keys_that_move_or_deliver_keep_their_defaults() {
+-        let custom = BTreeMap::from([(PickerActionId::Deliver, "Control+d".to_owned())]);
++        let custom = BTreeMap::from([(PickerActionId::Deliver.into(), "Control+d".to_owned())]);
+         let keys = effective(System::Windows, None, &custom);
+         assert_eq!(
+-            keys[&Target::Command(PickerActionId::Deliver)],
++            keys[&Target::Command(PickerActionId::Deliver.into())],
+             [Binding::parse("Return").unwrap()]
+         );
+-        assert!(keys[&Target::Command(PickerActionId::StartOver)].is_empty());
++        assert!(keys[&Target::Command(PickerActionId::StartOver.into())].is_empty());
+     }
+ 
+     #[test]
+@@ -703,15 +806,9 @@ mod tests {
+         use PickerActionId::*;
+         for system in SYSTEMS {
+             assert!(defaults(WhyFormat, system).is_empty());
+-            let custom = BTreeMap::from([(WhyFormat, "Control+Shift+w".to_owned())]);
++            let custom = BTreeMap::from([(WhyFormat.into(), "Control+Shift+w".to_owned())]);
+             assert_eq!(
+-                check(
+-                    Target::Command(WhyFormat),
+-                    "Control+Shift+w",
+-                    system,
+-                    None,
+-                    &BTreeMap::new()
+-                ),
++                check(WhyFormat.into(), "Control+Shift+w", system, None, &BTreeMap::new()),
+                 Ok("Control+Shift+w".into()),
+                 "{system:?}"
+             );
+@@ -722,8 +819,8 @@ mod tests {
+             );
+             // A key given to one command is taken for every other.
+             assert_eq!(
+-                check(Target::Command(Practice), "Control+Shift+w", system, None, &custom),
+-                Err(Refusal::Taken(Target::Command(WhyFormat)))
++                check(Practice.into(), "Control+Shift+w", system, None, &custom),
++                Err(Refusal::Taken(Target::Command(WhyFormat.into())))
+             );
+         }
+     }
+@@ -731,7 +828,7 @@ mod tests {
+     #[test]
+     fn each_system_keeps_the_keys_its_desktop_owns() {
+         let none = BTreeMap::new();
+-        let peek = Target::Command(PickerActionId::Peek);
++        let peek = KeyCommand::from(PickerActionId::Peek);
+         for (system, keys) in [
+             (
+                 System::Macos,
+@@ -754,4 +851,73 @@ mod tests {
+         // GNOME's run dialog key is free on Windows.
+         assert_eq!(check(peek, "Alt+F2", System::Windows, None, &none), Ok("Alt+F2".into()));
+     }
++
++    #[test]
++    fn the_reader_has_a_row_for_every_command_and_its_own_place_for_keys() {
++        for row in &READER {
++            assert_eq!(reader(row.command).id, row.id);
++            // Settings, the wire and the shells use one name.
++            assert_eq!(serde_json::to_value(row.command).unwrap(), row.id);
++            assert_eq!(serde_json::to_value(KeyCommand::from(row.command)).unwrap(), row.id);
++            for system in SYSTEMS {
++                let written: Vec<_> = KeyCommand::from(row.command)
++                    .defaults(system)
++                    .iter()
++                    .map(|key| Binding::parse(key).unwrap().to_string())
++                    .collect();
++                assert_eq!(written, KeyCommand::from(row.command).defaults(system));
++            }
++        }
++        for command in KeyCommand::all() {
++            assert_eq!(
++                command.row().and_then(KeyCommand::of_row),
++                command.row().map(|_| command)
++            );
++            let name = serde_json::to_string(&command).unwrap();
++            assert_eq!(
++                serde_json::from_str::<KeyCommand>(&name).unwrap(),
++                command,
++                "two commands are {name}"
++            );
++        }
++
++        let none = BTreeMap::new();
++        let sidebar = KeyCommand::from(ReaderCommand::Sidebar);
++        for system in SYSTEMS {
++            // The picker's own key for its page field is free in the Reader.
++            let page = defaults(PickerActionId::Page, system)[0];
++            assert_eq!(check(sidebar, page, system, None, &none), Ok(page.into()));
++            let find = KeyCommand::from(ReaderCommand::Find);
++            assert_eq!(
++                check(sidebar, find.defaults(system)[0], system, None, &none),
++                Err(Refusal::Taken(Target::Command(find)))
++            );
++            assert_eq!(
++                check(sidebar, open_default(system), system, None, &none),
++                Err(Refusal::Taken(Target::Open))
++            );
++            let custom = BTreeMap::from([(sidebar, "F8".to_owned())]);
++            let shown = preview_shortcuts(&custom, system);
++            assert_eq!(shown.iter().find(|key| key.id == "sidebar").unwrap().label, "F8");
++        }
++    }
++
++    #[test]
++    fn a_key_can_be_taken_away_and_is_then_free() {
++        let peek = KeyCommand::from(PickerActionId::Peek);
++        let page = KeyCommand::from(PickerActionId::Page);
++        for system in SYSTEMS {
++            for press in ["Backspace", "Delete"] {
++                assert_eq!(check(peek, press, system, None, &BTreeMap::new()), Ok(NO_KEY.into()));
++            }
++            let custom = BTreeMap::from([(peek, NO_KEY.to_owned())]);
++            // The fixed second keys go with it.
++            assert!(effective(system, None, &custom)[&Target::Command(peek)].is_empty());
++            for key in peek.defaults(system) {
++                assert_eq!(check(page, key, system, None, &custom), Ok((*key).into()), "{system:?}");
++            }
++            let custom = BTreeMap::from([(ReaderCommand::Back.into(), NO_KEY.to_owned())]);
++            assert!(preview_shortcuts(&custom, system).iter().all(|key| key.id != "back"));
++        }
++    }
+ }
+diff --git a/crates/ibis-engine/src/picker.rs b/crates/ibis-engine/src/picker.rs
+index 5795f15..660419f 100644
+--- a/crates/ibis-engine/src/picker.rs
++++ b/crates/ibis-engine/src/picker.rs
+@@ -433,6 +433,8 @@ pub struct PickerOpening {
+ pub struct PickerChoices {
+     /// Each command's keys; a command missing here has its default keys.
+     pub keys: std::collections::BTreeMap<PickerActionId, Vec<crate::keys::Binding>>,
++    /// The Reader's keys, which the keyboard guide lists.
++    pub reader_keys: Vec<crate::preview::contract::PreviewShortcut>,
+     pub text_size: settings_contract::TextSize,
+     pub picker_size: settings_contract::PickerSize,
+     pub details: RowDetails,
+@@ -447,6 +449,7 @@ impl Default for PickerChoices {
+     fn default() -> Self {
+         Self {
+             keys: Default::default(),
++            reader_keys: crate::keys::preview_shortcuts(&Default::default(), crate::SYSTEM),
+             text_size: Default::default(),
+             picker_size: Default::default(),
+             details: RowDetails::default(),
+diff --git a/crates/ibis-engine/src/picker/actions.rs b/crates/ibis-engine/src/picker/actions.rs
+index f4e8bd3..c1978f0 100644
+--- a/crates/ibis-engine/src/picker/actions.rs
++++ b/crates/ibis-engine/src/picker/actions.rs
+@@ -46,6 +46,7 @@ pub(super) struct ScreenInput<'a> {
+     pub notice: Option<&'a PickerNotice>,
+     pub citation_problem: Option<&'a PickerStatus>,
+     pub keys: &'a std::collections::BTreeMap<PickerActionId, Vec<crate::keys::Binding>>,
++    pub reader_keys: &'a [crate::preview::contract::PreviewShortcut],
+     pub online: &'a [PickerActionId],
+     pub text_size: Size,
+     pub surface: &'a Surface,
+@@ -461,12 +462,12 @@ impl ScreenInput<'_> {
+             )
+             .chain(
+                 (!self.practice && !self.presentation.word_pane)
+-                    .then(crate::keys::preview_shortcuts)
++                    .then_some(self.reader_keys)
+                     .into_iter()
+                     .flatten()
+                     .map(|shortcut| PickerKey {
+-                        label: shortcut.title,
+-                        keys: vec![shortcut.key],
++                        label: shortcut.title.clone(),
++                        keys: vec![shortcut.key.clone()],
+                         group: Some(w("preview-shortcuts")),
+                     }),
+             )
+diff --git a/crates/ibis-engine/src/picker/session.rs b/crates/ibis-engine/src/picker/session.rs
+index 04e310c..d5a9ebd 100644
+--- a/crates/ibis-engine/src/picker/session.rs
++++ b/crates/ibis-engine/src/picker/session.rs
+@@ -2240,6 +2240,7 @@ impl PickerSession {
+             notice: notice.as_ref(),
+             citation_problem: problem.as_ref(),
+             keys: &self.choices.keys,
++            reader_keys: &self.choices.reader_keys,
+             online: &online,
+             sort: self.sort,
+             text_size: self.choices.text_size,
+diff --git a/crates/ibis-engine/src/picker/tests.rs b/crates/ibis-engine/src/picker/tests.rs
+index 6838d54..656174b 100644
+--- a/crates/ibis-engine/src/picker/tests.rs
++++ b/crates/ibis-engine/src/picker/tests.rs
+@@ -2216,7 +2216,7 @@ fn every_action_carries_this_systems_keys_and_a_custom_key_comes_first() {
+     if cfg!(windows) {
+         assert_eq!(keys(&state, PickerActionId::Copy), ["Control+Shift+c", "Alt+Return"]);
+     }
+-    let custom = std::collections::BTreeMap::from([(Peek, "F8".to_owned())]);
++    let custom = std::collections::BTreeMap::from([(Peek.into(), "F8".to_owned())]);
+     picker.set_choices(
+         &engine,
+         PickerChoices {
+diff --git a/crates/ibis-engine/src/preview/shell.rs b/crates/ibis-engine/src/preview/shell.rs
+index 4aabe1a..58ceaa0 100644
+--- a/crates/ibis-engine/src/preview/shell.rs
++++ b/crates/ibis-engine/src/preview/shell.rs
+@@ -342,8 +342,9 @@ impl Shell {
+                 return Ok(Reply::Empty {});
+             }
+             ShellMethod::PreviewKeys => {
++                let custom = crate::settings::load(cx.settings).settings.portable.keys_here();
+                 return Ok(Reply::Keys {
+-                    shortcuts: crate::keys::preview_shortcuts(),
++                    shortcuts: crate::keys::preview_shortcuts(&custom, crate::SYSTEM),
+                     commands: commands(),
+                 });
+             }
+diff --git a/crates/ibis-engine/src/settings.rs b/crates/ibis-engine/src/settings.rs
+index 9ead39f..708b079 100644
+--- a/crates/ibis-engine/src/settings.rs
++++ b/crates/ibis-engine/src/settings.rs
+@@ -442,9 +442,10 @@ macro_rules! portable {
+             /// Explicit global shortcut per system; none stays unwritten.
+             #[serde(skip_serializing_if = "Shortcuts::is_empty")]
+             pub shortcut: Shortcuts,
+-            /// Custom picker keys per command and system; defaults stay unwritten.
++            /// Custom picker and Reader keys per command and system; an empty one
++            /// is a key taken away, and defaults stay unwritten.
+             #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+-            pub keys: BTreeMap<ibis_core::contract::picker::PickerActionId, Shortcuts>,
++            pub keys: BTreeMap<crate::keys::KeyCommand, Shortcuts>,
+             /// Optional provider to refresh. Removing it leaves the Ibis library intact.
+             #[serde(skip_serializing_if = "Option::is_none")]
+             pub library: Option<LibrarySetting>,
+@@ -716,8 +717,8 @@ impl Portable {
+             && (service != OnlineService::Unpaywall || self.unpaywall_email.is_some())
+     }
+ 
+-    /// This system's custom picker keys.
+-    pub fn keys_here(&self) -> BTreeMap<ibis_core::contract::picker::PickerActionId, String> {
++    /// This system's custom keys.
++    pub fn keys_here(&self) -> BTreeMap<crate::keys::KeyCommand, String> {
+         self.keys
+             .iter()
+             .filter_map(|(command, keys)| Some((*command, keys.here()?.to_owned())))
+@@ -728,6 +729,7 @@ impl Portable {
+     pub fn picker_choices(&self) -> crate::picker::PickerChoices {
+         crate::picker::PickerChoices {
+             keys: crate::keys::picker_keys(crate::SYSTEM, self.shortcut.here(), &self.keys_here()),
++            reader_keys: crate::keys::preview_shortcuts(&self.keys_here(), crate::SYSTEM),
+             text_size: self.text_size(),
+             picker_size: self.picker_size(),
+             commands_in_search: self.commands_in_search(),
+@@ -1122,7 +1124,7 @@ fn write_editor_schema(path: &Path) -> Result<(), SettingsError> {
+             .and_then(Value::as_object_mut)
+             .ok_or_else(|| SettingsError::Invalid("settings schema has no keys property".into()))?;
+         let binding_schema = keys.get("additionalProperties").cloned().unwrap_or(Value::Null);
+-        let descriptions = declaration::picker_key_help_lines()
++        let descriptions = declaration::key_help_lines()
+             .filter_map(|(command, id)| {
+                 let Value::String(command) = serde_json::to_value(command).ok()? else {
+                     return None;
+diff --git a/crates/ibis-engine/src/settings/backup.rs b/crates/ibis-engine/src/settings/backup.rs
+index 6b1154a..7b7d81b 100644
+--- a/crates/ibis-engine/src/settings/backup.rs
++++ b/crates/ibis-engine/src/settings/backup.rs
+@@ -267,7 +267,11 @@ fn value_words(setting: &str, value: Option<&Value>) -> String {
+             .map_or_else(|| tag.clone(), |locale| locale.native),
+         (_, Value::String(text)) if per_system(setting).is_some() => {
+             let system = per_system(setting).map_or(crate::SYSTEM, |(_, system)| system);
+-            crate::keys::Binding::parse(text).map_or_else(|| text.clone(), |binding| binding.label(system))
++            if text.is_empty() {
++                say("settings-key-none")
++            } else {
++                crate::keys::Binding::parse(text).map_or_else(|| text.clone(), |binding| binding.label(system))
++            }
+         }
+         (_, Value::Bool(on)) => say(if *on {
+             "settings-backup-on"
+diff --git a/crates/ibis-engine/src/settings/declaration.rs b/crates/ibis-engine/src/settings/declaration.rs
+index 94bdaad..5040006 100644
+--- a/crates/ibis-engine/src/settings/declaration.rs
++++ b/crates/ibis-engine/src/settings/declaration.rs
+@@ -3,12 +3,14 @@
+ //! declared here needs no shell code on any system.
+ use super::paste_default;
+ use crate::catalogue;
++use crate::keys::KeyCommand;
+ use crate::system_actions::destinations;
+ use ibis_core::contract::Language;
+ use ibis_core::contract::diagnostics::FeedbackKind;
+ use ibis_core::contract::picker::{
+     PickerActionId, PickerFix, TrayLibrary, TrayLibraryAction, TrayLibraryCommand, TrayPaste,
+ };
++use ibis_core::contract::preview::ReaderCommand;
+ use ibis_core::contract::settings::{
+     Accent, Appearance, BibliographyFormat, Density, InterfaceLanguage, OpeningPlacement, OptionLabel, PickerSize,
+     Preference, SearchIcon, SettingsDetailTarget as Detail, TextSize, WritingPlace,
+@@ -184,6 +186,10 @@ pub enum Binding {
+     PickerKey {
+         command: PickerActionId,
+     },
++    /// One Reader command's key, saved the same way.
++    ReaderKey {
++        command: ReaderCommand,
++    },
+ }
+ 
+ /// When a row can be changed.
+@@ -506,12 +512,13 @@ pub(super) fn library_help_line_id() -> &'static str {
+     library_row().help_line
+ }
+ 
+-pub(super) fn picker_key_help_lines() -> impl Iterator<Item = (PickerActionId, &'static str)> {
++pub(super) fn key_help_lines() -> impl Iterator<Item = (KeyCommand, &'static str)> {
+     shortcut_groups(Platform::HERE)
+         .into_iter()
+         .flat_map(|group| group.rows)
+         .filter_map(|row| match row.binding {
+-            Binding::PickerKey { command } => Some((command, row.help_line)),
++            Binding::PickerKey { command } => Some((command.into(), row.help_line)),
++            Binding::ReaderKey { command } => Some((command.into(), row.help_line)),
+             _ => None,
+         })
+ }
+@@ -1130,6 +1137,17 @@ fn shortcut_groups(platform: Platform) -> Vec<Group> {
+         unkeyed.extend(rest.into_iter().map(key_row));
+         let rows: Vec<_> = keyed.into_iter().map(key_row).collect();
+         groups.push(group(id, Some(title), rows));
++        if section == Section::View {
++            let rows = crate::keys::READER.iter().filter_map(|key| {
++                Some(Row {
++                    help_line: "settings-key-reader-line",
++                    label: KeyCommand::from(key.command).label_id(),
++                    binding: Binding::ReaderKey { command: key.command },
++                    ..key_row((PickerActionId::Peek, key.row?))
++                })
++            });
++            groups.push(group("reader", Some("preview-shortcuts"), rows.collect()));
++        }
+     }
+     unkeyed.push(detail(
+         RowId::ResetPickerKeys,
+@@ -1215,8 +1233,9 @@ fn settings_key(row: &Row, platform: Platform) -> Option<Cow<'static, str>> {
+         Binding::Native {
+             key: Native::OpeningShortcut,
+         } => return Some(format!("shortcut.{system}").into()),
+-        Binding::PickerKey { command } => {
+-            return Some(format!("keys.{}.{system}", serde_json::to_value(command).ok()?.as_str()?).into());
++        Binding::PickerKey { .. } | Binding::ReaderKey { .. } => {
++            let command = serde_json::to_value(KeyCommand::of_row(row.id)?).ok()?;
++            return Some(format!("keys.{}.{system}", command.as_str()?).into());
+         }
+         Binding::Native {
+             key: Native::AutomaticUpdates | Native::Updates,
+@@ -2117,7 +2136,7 @@ impl Declaration {
+                         }
+                         3
+                     };
+-                    let rank = if matches!(row.binding, Binding::PickerKey { .. }) {
++                    let rank = if matches!(row.binding, Binding::PickerKey { .. } | Binding::ReaderKey { .. }) {
+                         rank + 4
+                     } else {
+                         rank
+@@ -2634,6 +2653,7 @@ mod tests {
+                     | Binding::OpenLink { .. }
+                     | Binding::Action { .. }
+                     | Binding::PickerKey { .. }
++                    | Binding::ReaderKey { .. }
+                     | Binding::Control
+                     | Binding::DetailLink => None,
+                 })
+diff --git a/crates/ibis-engine/src/settings/native.rs b/crates/ibis-engine/src/settings/native.rs
+index 627911a..80d7127 100644
+--- a/crates/ibis-engine/src/settings/native.rs
++++ b/crates/ibis-engine/src/settings/native.rs
+@@ -1,10 +1,11 @@
+ use super::declaration::{self, Binding, Native, Platform};
+ use super::{Device, LibrarySetting, Owner, Portable, Settings, SettingsError, ZoteroLibrary, unless_default};
++use crate::keys::KeyCommand;
+ use crate::{Cancellation, discovery, health::InspectionPolicy};
+ use crate::{catalogue, format, integrations, outputs};
+ use ibis_core::contract::OutputSpec;
+ use ibis_core::contract::integration::{SourceControl, SourceInfo};
+-use ibis_core::contract::picker::{PickerActionId, PickerFix};
++use ibis_core::contract::picker::PickerFix;
+ use ibis_core::contract::settings::*;
+ use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
+ use std::path::{Path, PathBuf};
+@@ -548,28 +549,31 @@ pub fn change_settings(
+         | SettingsChangeRequest::Enter { .. } => {
+             return Err(ErrorCode::BadInput.into());
+         }
+-        SettingsChangeRequest::SetKey { command, binding } => {
+-            if !crate::keys::rebindable(command, crate::SYSTEM) {
+-                return Err(ErrorCode::BadInput.into());
+-            }
++        SettingsChangeRequest::SetKey { row, binding } => {
++            let command = KeyCommand::of_row(row)
++                .filter(|command| command.rebindable(crate::SYSTEM))
++                .ok_or(ErrorCode::BadInput)?;
+             let (saved, refusal) = owner
+                 .change(|settings| {
+                     let portable = &mut settings.portable;
+                     let binding = if let Some(key) = binding {
+                         match crate::keys::check(
+-                            crate::keys::Target::Command(command),
++                            command,
+                             &key,
+                             crate::SYSTEM,
+                             portable.shortcut.here(),
+                             &portable.keys_here(),
+                         ) {
+-                            Ok(key) => Some(key),
++                            // Nothing to take away from a command that has no key.
++                            Ok(key) => {
++                                Some(key).filter(|key| !key.is_empty() || !command.defaults(crate::SYSTEM).is_empty())
++                            }
+                             Err(refusal) => return Ok::<_, SettingsError>(Some(refusal)),
+                         }
+                     } else {
+                         None
+                     };
+-                    set_picker_key(portable, command, binding);
++                    save_key(portable, command, binding);
+                     Ok(None)
+                 })
+                 .map_err(EngineError::from)?;
+@@ -1000,7 +1004,7 @@ fn matches_choice(query: &str, fields: &[&str]) -> bool {
+         .all(|term| fields.iter().any(|field| field.to_lowercase().contains(term)))
+ }
+ 
+-fn set_picker_key(portable: &mut Portable, command: PickerActionId, binding: Option<String>) {
++fn save_key(portable: &mut Portable, command: KeyCommand, binding: Option<String>) {
+     let keys = portable.keys.entry(command).or_default();
+     keys.set_here(binding);
+     if keys.is_empty() {
+@@ -1047,7 +1051,8 @@ fn reset_row(portable: &mut Portable, device: &mut Device, row: &declaration::Ro
+             }
+             reset_preference(portable, *key);
+         }
+-        (Binding::PickerKey { command }, _) => set_picker_key(portable, *command, None),
++        (Binding::PickerKey { command }, _) => save_key(portable, (*command).into(), None),
++        (Binding::ReaderKey { command }, _) => save_key(portable, (*command).into(), None),
+         (_, R::ResetPickerKeys) => reset_picker_keys(portable),
+         (_, R::PinnedStyles) => portable.pinned_styles.clear(),
+         (_, R::DefaultFormat) => portable.output = None,
+@@ -1105,7 +1110,9 @@ fn changed_rows(
+                     },
+                     _,
+                 ) => settings.portable.shortcut.here().is_some(),
+-                (Binding::PickerKey { command }, _) => keys.iter().any(|key| key.command == *command && key.custom),
++                (Binding::PickerKey { .. } | Binding::ReaderKey { .. }, id) => {
++                    keys.iter().any(|key| key.row == id && key.custom)
++                }
+                 (_, R::PinnedStyles) => !settings.portable.pinned_styles.is_empty(),
+                 (_, R::DefaultFormat) => settings.portable.output.is_some(),
+                 (_, R::DefaultKeyFormat) => settings.portable.key_output.is_some(),
+@@ -1223,17 +1230,19 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Result<S
+     let custom = portable.keys_here();
+     let mut effective = portable.effective_keys();
+     let preferences = preferences(portable);
+-    let keys: Vec<_> = crate::keys::COMMANDS
+-        .into_iter()
+-        .map(|command| SettingsKey {
+-            command,
+-            keys: effective
+-                .remove(&crate::keys::Target::Command(command))
+-                .unwrap_or_default()
+-                .iter()
+-                .map(crate::keys::Binding::chord)
+-                .collect(),
+-            custom: crate::keys::rebindable(command, crate::SYSTEM) && custom.contains_key(&command),
++    let keys: Vec<_> = KeyCommand::all()
++        .filter(|command| command.rebindable(crate::SYSTEM))
++        .filter_map(|command| {
++            Some(SettingsKey {
++                row: command.row()?,
++                keys: effective
++                    .remove(&crate::keys::Target::Command(command))
++                    .unwrap_or_default()
++                    .iter()
++                    .map(crate::keys::Binding::chord)
++                    .collect(),
++                custom: custom.contains_key(&command),
++            })
+         })
+         .collect();
+     let app_formats: Vec<_> = settings
+@@ -1602,8 +1611,8 @@ pub fn set_key(owner: &Owner, key: &str, value: serde_json::Value) -> Result<(),
+                     Binding::Native {
+                         key: Native::OpeningShortcut,
+                     } => SettingsChangeRequest::SetShortcut { binding: choice()? },
+-                    Binding::PickerKey { command } => SettingsChangeRequest::SetKey {
+-                        command,
++                    Binding::PickerKey { .. } | Binding::ReaderKey { .. } => SettingsChangeRequest::SetKey {
++                        row: row.id,
+                         binding: choice()?,
+                     },
+                     _ => return Err(ErrorCode::BadInput.into()),
+@@ -1783,10 +1792,7 @@ fn key_refusal(refusal: crate::keys::Refusal) -> String {
+         Refusal::Taken(Target::Command(command)) => crate::catalogue::text(
+             "settings-key-taken",
+             None,
+-            &[(
+-                "command",
+-                &crate::catalogue::say(None, crate::keys::label_id(command), &[]),
+-            )],
++            &[("command", &crate::catalogue::say(None, command.label_id(), &[]))],
+         )
+         .unwrap_or_default(),
+     }
+@@ -1795,6 +1801,7 @@ fn key_refusal(refusal: crate::keys::Refusal) -> String {
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++    use ibis_core::contract::picker::PickerActionId;
+ 
+     use std::sync::{
+         Arc,
+@@ -1910,30 +1917,35 @@ mod tests {
+ 
+     #[test]
+     fn resetting_one_shortcut_restores_its_default() {
+-        use PickerActionId::{Peek, Reload};
++        use SettingsRowId::{KeyPeek as Peek, KeyReload as Reload};
+         let directory = tempfile::tempdir().unwrap();
+         let owner = Owner::open(directory.path().join("settings.json"));
+         let change = |request| change_settings(request, &owner, None, |_, _| unreachable!()).unwrap();
+ 
+-        for (command, binding) in [(Peek, "F8"), (Reload, "F7")] {
++        for (row, binding) in [(Peek, "F8"), (Reload, "F7")] {
+             let saved = change(SettingsChangeRequest::SetKey {
+-                command,
++                row,
+                 binding: Some(binding.into()),
+             });
+             assert!(saved.key_refusal.is_none());
+-            assert!(saved.keys.iter().any(|key| key.command == command && key.custom));
++            assert!(saved.keys.iter().any(|key| key.row == row && key.custom));
+         }
+-        let restored = change(SettingsChangeRequest::ResetRow {
+-            row: SettingsRowId::KeyPeek,
+-        });
+-        let peek = restored.keys.iter().find(|key| key.command == Peek).unwrap();
++        let restored = change(SettingsChangeRequest::ResetRow { row: Peek });
++        let peek = restored.keys.iter().find(|key| key.row == Peek).unwrap();
+         assert!(!peek.custom);
+         assert_eq!(
+             crate::keys::written(&peek.keys),
+-            crate::keys::defaults(Peek, crate::SYSTEM)
++            crate::keys::defaults(PickerActionId::Peek, crate::SYSTEM)
++        );
++        assert!(restored.keys.iter().any(|key| key.row == Reload && key.custom));
++        assert!(
++            !owner
++                .read()
++                .settings
++                .portable
++                .keys
++                .contains_key(&PickerActionId::Peek.into())
+         );
+-        assert!(restored.keys.iter().any(|key| key.command == Reload && key.custom));
+-        assert!(!owner.read().settings.portable.keys.contains_key(&Peek));
+ 
+         if matches!(Platform::HERE, Platform::MacOS) {
+             let saved = change(SettingsChangeRequest::SetShortcut {
+@@ -1944,7 +1956,7 @@ mod tests {
+                 row: SettingsRowId::GeneralShortcut,
+             });
+             assert!(restored.shortcut.is_none());
+-            assert!(restored.keys.iter().any(|key| key.command == Reload && key.custom));
++            assert!(restored.keys.iter().any(|key| key.row == Reload && key.custom));
+         }
+     }
+ 
+@@ -2063,13 +2075,13 @@ mod tests {
+ 
+     #[test]
+     fn a_custom_key_is_saved_here_refused_when_taken_and_reset_to_the_default() {
+-        use ibis_core::contract::picker::PickerActionId::{Peek, Reload, Toggle};
++        use SettingsRowId::KeyPeek as Peek;
+         let directory = tempfile::tempdir().unwrap();
+         let owner = Owner::open(directory.path().join("settings.json"));
+-        let set = |command, binding: Option<&str>| {
++        let set = |row, binding: Option<&str>| {
+             change_settings(
+                 SettingsChangeRequest::SetKey {
+-                    command,
++                    row,
+                     binding: binding.map(str::to_owned),
+                 },
+                 &owner,
+@@ -2078,14 +2090,19 @@ mod tests {
+             )
+             .unwrap()
+         };
+-        let keys = |result: &SettingsResult, command| {
+-            let key = result.keys.iter().find(|key| key.command == command).unwrap();
++        let keys = |result: &SettingsResult, row| {
++            let key = result.keys.iter().find(|key| key.row == row).unwrap();
+             (crate::keys::written(&key.keys), key.custom)
+         };
+-        let reload = crate::keys::defaults(Reload, crate::SYSTEM)[0];
++        let reload = crate::keys::defaults(PickerActionId::Reload, crate::SYSTEM)[0];
+         // A custom key replaces the primary key; fixed aliases such as Linux's F9 stay.
+         let custom: Vec<String> = std::iter::once("F8")
+-            .chain(crate::keys::defaults(Peek, crate::SYSTEM).iter().copied().skip(1))
++            .chain(
++                crate::keys::defaults(PickerActionId::Peek, crate::SYSTEM)
++                    .iter()
++                    .copied()
++                    .skip(1),
++            )
+             .map(str::to_owned)
+             .collect();
+ 
+@@ -2103,7 +2120,7 @@ mod tests {
+         assert_eq!(keys(&refused, Peek), (custom, true));
+ 
+         let reset = set(Peek, None);
+-        let defaults = crate::keys::defaults(Peek, crate::SYSTEM);
++        let defaults = crate::keys::defaults(PickerActionId::Peek, crate::SYSTEM);
+         assert_eq!(
+             keys(&reset, Peek),
+             (defaults.iter().map(|key| key.to_string()).collect(), false)
+@@ -2112,11 +2129,21 @@ mod tests {
+             serde_json::from_str(&std::fs::read_to_string(directory.path().join("settings.json")).unwrap()).unwrap();
+         assert!(written.get("keys").is_none(), "a reset key leaves no entry: {written}");
+ 
+-        // Keys that move the picker or deliver are not changed here.
++        // Backspace takes the key away, and a Reader key saves the same way.
++        assert_eq!(keys(&set(Peek, Some("Backspace")), Peek), (Vec::new(), true));
++        let sidebar = SettingsRowId::KeyReaderSidebar;
++        assert_eq!(keys(&set(sidebar, Some("F8")), sidebar), (vec!["F8".into()], true));
++        let written = std::fs::read_to_string(directory.path().join("settings.json")).unwrap();
++        assert_eq!(owner.read().settings.portable.keys.len(), 2, "{written}");
++        // A command that never had a key has none to take away.
++        let practice = SettingsRowId::KeyPractice;
++        assert_eq!(keys(&set(practice, Some("Delete")), practice), (Vec::new(), false));
++
++        // Only a row with a key takes one.
+         assert!(
+             change_settings(
+                 SettingsChangeRequest::SetKey {
+-                    command: Toggle,
++                    row: SettingsRowId::Library,
+                     binding: Some("F8".into())
+                 },
+                 &owner,
+diff --git a/locales/ar.from.json b/locales/ar.from.json
+index 36baddd..205873c 100644
+--- a/locales/ar.from.json
++++ b/locales/ar.from.json
+@@ -2465,10 +2465,12 @@
+   "settings-kept-bib-waiting": "433c83f0d8ca6c29",
+   "settings-kept-bib-written": "46f6bdf274b8fe25",
+   "settings-key-deliver": "7a7712503bebc325",
+-  "settings-key-help": "139d7cc5ef656631",
++  "settings-key-help": "ec6de28dc2dcf4a3",
+   "settings-key-line": "d3de1f6081089da2",
+   "settings-key-needs-modifier": "e5d615faedd8b969",
++  "settings-key-none": "c36f2bde953e36a2",
+   "settings-key-notice-action": "038236602d09f4f3",
++  "settings-key-reader-line": "eb1b3388c803944c",
+   "settings-key-system": "40c8cd5d8601c08f",
+   "settings-key-taken": "7dd6060b618255c2",
+   "settings-key-taken-open": "e382ed06a9de414e",
+@@ -2477,7 +2479,7 @@
+   "settings-keys-citing": "5b0826d2aca1ed07",
+   "settings-keys-help": "387dcc81b3127140",
+   "settings-keys-library": "4bbe5d13612aad59",
+-  "settings-keys-more-footer": "b763e881bde4bd86",
++  "settings-keys-more-footer": "b7ac91557aba91a4",
+   "settings-keys-navigation": "38863bbbdb09d6af",
+   "settings-keys-view": "e23384f5f7ff3719",
+   "settings-keys-word": "1befc575649d312f",
+@@ -2656,8 +2658,8 @@
+   "settings-reset-page": "4220bc7e8e2dc039",
+   "settings-reset-page-confirm": "497110605cad14fe",
+   "settings-reset-page-line": "435707416043c944",
+-  "settings-reset-picker-keys": "120f72c5cba059a3",
+-  "settings-reset-picker-keys-line": "b79578ee577cee84",
++  "settings-reset-picker-keys": "bb063aeb9eef1f93",
++  "settings-reset-picker-keys-line": "6cff48b1b2df6b54",
+   "settings-reset-row": "964a81b9285ed701",
+   "settings-results": "365e245e9ff5bf30",
+   "settings-resume-ai": "885ac0ade91ffaa9",
+diff --git a/locales/ar.ftl b/locales/ar.ftl
+index 2e8b949..c5a0dad 100644
+--- a/locales/ar.ftl
++++ b/locales/ar.ftl
+@@ -831,7 +831,9 @@ settings-shortcuts = الاختصارات
+ settings-startup = بدء التشغيل
+ settings-shortcut-line = يفتح Ibis من أي تطبيق.
+ settings-key-line = يعمل حين يكون المنتقي مفتوحًا.
+-settings-key-help = اضغط تركيبة مفاتيح جديدة لتغييره، أو أعِده إلى الافتراضي. يرفض Ibis تركيبة يستخدمها النظام أو مفتاح آخر في Ibis.
++settings-key-none = بلا مفتاح
++settings-key-reader-line = يعمل حين يكون ملف PDF مفتوحًا في Ibis.
++settings-key-help = اضغط تركيبة مفاتيح جديدة لتغييره، أو اضغط Backspace لإزالة المفتاح، أو أعِده إلى الافتراضي. يرفض Ibis تركيبة يستخدمها النظام أو مفتاح آخر في Ibis.
+ settings-key-words = اختصار مفتاح لوحة المفاتيح تركيبة ربط shortcut key keyboard hotkey
+ settings-key-notice-action = إجراء الإشعار
+ settings-key-deliver = الصق الاستشهاد أو انسخه
+@@ -1051,8 +1053,8 @@ settings-keys-navigation = التنقل
+ settings-keys-library = المكتبة
+ settings-keys-view = العرض
+ settings-keys-help = المساعدة والأوامر
+-settings-reset-picker-keys = أعد ضبط كل مفاتيح المنتقي
+-settings-reset-picker-keys-line = استعد المفاتيح الافتراضية لكل أوامر المنتقي على هذا الحاسوب.
++settings-reset-picker-keys = أعد ضبط كل المفاتيح
++settings-reset-picker-keys-line = استعد المفتاح الافتراضي لكل أمر على هذا الحاسوب.
+ settings-reset-keys-button = أعد ضبط مفاتيح المنتقي
+ settings-permission-portal = الاختصار العام
+ settings-permission-portal-line = يتيح لسطح المكتب فتح Ibis من أي تطبيق.
+@@ -2904,7 +2906,7 @@ settings-remove-ibis-words = إزالة إلغاء التثبيت حذف تنظ
+ settings-default-key-format = تنسيق مفتاح الاستشهاد الافتراضي
+ settings-default-key-format-line = حدّد الطريقة المعتادة لإدراج مفاتيح الاستشهاد في LaTeX وMarkdown ومحررات النصوص الأخرى.
+ settings-keys-word = Word
+-settings-keys-more-footer = تجد الأوامر التي بلا اختصار دائمًا في «{ -commands-name }». عيّن اختصارًا لما تستخدمه كثيرًا.
++settings-keys-more-footer = تجد الأوامر التي بلا اختصار دائمًا في «{ -commands-name }». عيّن اختصارًا لما تستخدمه كثيرًا. ولإزالة اختصار، اضغط Backspace أثناء تعيينه.
+ settings-state-on = مفعّل
+ settings-state-off = معطّل
+ settings-state-paused = متوقف مؤقتًا
+diff --git a/locales/en-US.ftl b/locales/en-US.ftl
+index 53b1e9d..72d261d 100644
+--- a/locales/en-US.ftl
++++ b/locales/en-US.ftl
+@@ -549,7 +549,9 @@ settings-shortcuts = Shortcuts
+ settings-startup = Startup
+ settings-shortcut-line = Opens Ibis from any app.
+ settings-key-line = Works while the picker is open.
+-settings-key-help = Press a new key combination to change it, or reset it to the default. Ibis refuses a combination the system or another Ibis key already uses.
++settings-key-none = No key
++settings-key-reader-line = Works while a PDF is open in Ibis.
++settings-key-help = Press a new key combination to change it, press Backspace to take the key away, or reset it to the default. Ibis refuses a combination the system or another Ibis key already uses.
+ settings-key-words = shortcut key keyboard hotkey accelerator binding
+ settings-key-notice-action = Notice Action
+ settings-key-deliver = Paste or Copy Citation
+@@ -825,9 +827,9 @@ settings-keys-library = Library
+ settings-keys-view = View
+ settings-keys-help = Help and commands
+ settings-keys-word = Word
+-settings-keys-more-footer = Commands without a key are always in { -commands-name }. Give one a key if you use it often.
+-settings-reset-picker-keys = Reset all picker keys
+-settings-reset-picker-keys-line = Restore the default keys for all picker commands on this computer.
++settings-keys-more-footer = Commands without a key are always in { -commands-name }. Give one a key if you use it often. To take a key away, press Backspace while setting it.
++settings-reset-picker-keys = Reset all keys
++settings-reset-picker-keys-line = Restore every key to its default on this computer.
+ settings-reset-keys-button = Reset Picker Keys
+ settings-permission-portal = Global shortcut
+ settings-permission-portal-line = Lets the desktop open Ibis from any app.
+diff --git a/locales/es.from.json b/locales/es.from.json
+index 36baddd..205873c 100644
+--- a/locales/es.from.json
++++ b/locales/es.from.json
+@@ -2465,10 +2465,12 @@
+   "settings-kept-bib-waiting": "433c83f0d8ca6c29",
+   "settings-kept-bib-written": "46f6bdf274b8fe25",
+   "settings-key-deliver": "7a7712503bebc325",
+-  "settings-key-help": "139d7cc5ef656631",
++  "settings-key-help": "ec6de28dc2dcf4a3",
+   "settings-key-line": "d3de1f6081089da2",
+   "settings-key-needs-modifier": "e5d615faedd8b969",
++  "settings-key-none": "c36f2bde953e36a2",
+   "settings-key-notice-action": "038236602d09f4f3",
++  "settings-key-reader-line": "eb1b3388c803944c",
+   "settings-key-system": "40c8cd5d8601c08f",
+   "settings-key-taken": "7dd6060b618255c2",
+   "settings-key-taken-open": "e382ed06a9de414e",
+@@ -2477,7 +2479,7 @@
+   "settings-keys-citing": "5b0826d2aca1ed07",
+   "settings-keys-help": "387dcc81b3127140",
+   "settings-keys-library": "4bbe5d13612aad59",
+-  "settings-keys-more-footer": "b763e881bde4bd86",
++  "settings-keys-more-footer": "b7ac91557aba91a4",
+   "settings-keys-navigation": "38863bbbdb09d6af",
+   "settings-keys-view": "e23384f5f7ff3719",
+   "settings-keys-word": "1befc575649d312f",
+@@ -2656,8 +2658,8 @@
+   "settings-reset-page": "4220bc7e8e2dc039",
+   "settings-reset-page-confirm": "497110605cad14fe",
+   "settings-reset-page-line": "435707416043c944",
+-  "settings-reset-picker-keys": "120f72c5cba059a3",
+-  "settings-reset-picker-keys-line": "b79578ee577cee84",
++  "settings-reset-picker-keys": "bb063aeb9eef1f93",
++  "settings-reset-picker-keys-line": "6cff48b1b2df6b54",
+   "settings-reset-row": "964a81b9285ed701",
+   "settings-results": "365e245e9ff5bf30",
+   "settings-resume-ai": "885ac0ade91ffaa9",
+diff --git a/locales/es.ftl b/locales/es.ftl
+index dff9084..2bed54a 100644
+--- a/locales/es.ftl
++++ b/locales/es.ftl
+@@ -405,7 +405,9 @@ settings-shortcuts = Atajos
+ settings-startup = Inicio
+ settings-shortcut-line = Abre Ibis desde cualquier app.
+ settings-key-line = Funciona mientras el selector está abierto.
+-settings-key-help = Pulsa una combinación de teclas para cambiar el atajo o restablece el valor por omisión. Ibis no acepta combinaciones que ya usa el sistema u otro atajo de Ibis.
++settings-key-none = Sin atajo
++settings-key-reader-line = Funciona mientras hay un PDF abierto en Ibis.
++settings-key-help = Pulsa una combinación de teclas para cambiar el atajo, pulsa Retroceso para quitarlo o restablece el valor por omisión. Ibis no acepta combinaciones que ya usa el sistema u otro atajo de Ibis.
+ settings-key-words = atajo teclas teclado tecla rápida combinación asignación
+ settings-key-notice-action = Acción del aviso
+ settings-key-deliver = Pegar o copiar cita
+@@ -626,8 +628,8 @@ settings-keys-navigation = Navegación
+ settings-keys-library = Biblioteca
+ settings-keys-view = Vista
+ settings-keys-help = Ayuda y comandos
+-settings-reset-picker-keys = Restablecer todos los atajos del selector
+-settings-reset-picker-keys-line = Restaura los atajos por omisión de todos los comandos del selector en este equipo.
++settings-reset-picker-keys = Restablecer todos los atajos
++settings-reset-picker-keys-line = Restaura todos los atajos por omisión en este equipo.
+ settings-reset-keys-button = Restablecer atajos del selector
+ settings-permission-portal = Atajo global
+ settings-permission-portal-line = Permite que el escritorio abra Ibis desde cualquier app.
+@@ -2876,7 +2878,7 @@ settings-remove-ibis-words = quitar desinstalar eliminar limpiar
+ settings-default-key-format = Formato predeterminado de clave de cita
+ settings-default-key-format-line = Elige cómo insertar las claves de cita en LaTeX, Markdown y otros editores de texto.
+ settings-keys-word = Word
+-settings-keys-more-footer = Los comandos sin atajo siempre están en { -commands-name }. Asigna un atajo a los que uses a menudo.
++settings-keys-more-footer = Los comandos sin atajo siempre están en { -commands-name }. Asigna un atajo a los que uses a menudo. Para quitar un atajo, pulsa Retroceso mientras lo asignas.
+ settings-state-on = Activado
+ settings-state-off = Desactivado
+ settings-state-paused = En pausa
+diff --git a/locales/ja.from.json b/locales/ja.from.json
+index 36baddd..205873c 100644
+--- a/locales/ja.from.json
++++ b/locales/ja.from.json
+@@ -2465,10 +2465,12 @@
+   "settings-kept-bib-waiting": "433c83f0d8ca6c29",
+   "settings-kept-bib-written": "46f6bdf274b8fe25",
+   "settings-key-deliver": "7a7712503bebc325",
+-  "settings-key-help": "139d7cc5ef656631",
++  "settings-key-help": "ec6de28dc2dcf4a3",
+   "settings-key-line": "d3de1f6081089da2",
+   "settings-key-needs-modifier": "e5d615faedd8b969",
++  "settings-key-none": "c36f2bde953e36a2",
+   "settings-key-notice-action": "038236602d09f4f3",
++  "settings-key-reader-line": "eb1b3388c803944c",
+   "settings-key-system": "40c8cd5d8601c08f",
+   "settings-key-taken": "7dd6060b618255c2",
+   "settings-key-taken-open": "e382ed06a9de414e",
+@@ -2477,7 +2479,7 @@
+   "settings-keys-citing": "5b0826d2aca1ed07",
+   "settings-keys-help": "387dcc81b3127140",
+   "settings-keys-library": "4bbe5d13612aad59",
+-  "settings-keys-more-footer": "b763e881bde4bd86",
++  "settings-keys-more-footer": "b7ac91557aba91a4",
+   "settings-keys-navigation": "38863bbbdb09d6af",
+   "settings-keys-view": "e23384f5f7ff3719",
+   "settings-keys-word": "1befc575649d312f",
+@@ -2656,8 +2658,8 @@
+   "settings-reset-page": "4220bc7e8e2dc039",
+   "settings-reset-page-confirm": "497110605cad14fe",
+   "settings-reset-page-line": "435707416043c944",
+-  "settings-reset-picker-keys": "120f72c5cba059a3",
+-  "settings-reset-picker-keys-line": "b79578ee577cee84",
++  "settings-reset-picker-keys": "bb063aeb9eef1f93",
++  "settings-reset-picker-keys-line": "6cff48b1b2df6b54",
+   "settings-reset-row": "964a81b9285ed701",
+   "settings-results": "365e245e9ff5bf30",
+   "settings-resume-ai": "885ac0ade91ffaa9",
+diff --git a/locales/ja.ftl b/locales/ja.ftl
+index bfd0c78..35096a2 100644
+--- a/locales/ja.ftl
++++ b/locales/ja.ftl
+@@ -398,7 +398,9 @@ settings-shortcuts = ショートカット
+ settings-startup = スタートアップ
+ settings-shortcut-line = どのアプリからでも、このショートカットでIbisを開けます。
+ settings-key-line = ピッカーを開いている間に使えます。
+-settings-key-help = 新しいキーの組み合わせを押すと変更できます。デフォルトに戻すこともできます。システムやIbisがすでに使っている組み合わせは設定できません。
++settings-key-none = キーなし
++settings-key-reader-line = IbisでPDFを開いている間に使えます。
++settings-key-help = 新しいキーの組み合わせを押すと変更できます。Backspaceキーを押すとキーを外せます。デフォルトに戻すこともできます。システムやIbisがすでに使っている組み合わせは設定できません。
+ settings-key-words = ショートカット キー キーボード ホットキー アクセラレータ キー割り当て
+ settings-key-notice-action = 通知のアクション
+ settings-key-deliver = 引用をペーストまたはコピー
+@@ -617,8 +619,8 @@ settings-keys-navigation = ナビゲーション
+ settings-keys-library = ライブラリ
+ settings-keys-view = 表示
+ settings-keys-help = ヘルプとコマンド
+-settings-reset-picker-keys = ピッカーの全ショートカットをリセット
+-settings-reset-picker-keys-line = このコンピュータでピッカーのすべてのショートカットをデフォルトに戻します。
++settings-reset-picker-keys = すべてのショートカットをリセット
++settings-reset-picker-keys-line = このコンピュータですべてのショートカットをデフォルトに戻します。
+ settings-reset-keys-button = ピッカーのショートカットをリセット
+ settings-permission-portal = グローバルショートカット
+ settings-permission-portal-line = デスクトップのショートカットで、どのアプリからでもIbisを開けるようにします。
+@@ -2797,7 +2799,7 @@ settings-remove-ibis-words = 削除 アンインストール 消去 クリーン
+ settings-default-key-format = デフォルトの引用キー形式
+ settings-default-key-format-line = LaTeX、Markdownなどのテキストエディタで引用キーを挿入する標準の方法を設定します。
+ settings-keys-word = Word
+-settings-keys-more-footer = キーを割り当てていないコマンドも「{ -commands-name }」から使えます。よく使うものにキーを割り当ててください。
++settings-keys-more-footer = キーを割り当てていないコマンドも「{ -commands-name }」から使えます。よく使うものにキーを割り当ててください。キーを外すには、設定中にBackspaceキーを押します。
+ settings-state-on = オン
+ settings-state-off = オフ
+ settings-state-paused = 一時停止中
+diff --git a/locales/zh-Hans.from.json b/locales/zh-Hans.from.json
+index 36baddd..205873c 100644
+--- a/locales/zh-Hans.from.json
++++ b/locales/zh-Hans.from.json
+@@ -2465,10 +2465,12 @@
+   "settings-kept-bib-waiting": "433c83f0d8ca6c29",
+   "settings-kept-bib-written": "46f6bdf274b8fe25",
+   "settings-key-deliver": "7a7712503bebc325",
+-  "settings-key-help": "139d7cc5ef656631",
++  "settings-key-help": "ec6de28dc2dcf4a3",
+   "settings-key-line": "d3de1f6081089da2",
+   "settings-key-needs-modifier": "e5d615faedd8b969",
++  "settings-key-none": "c36f2bde953e36a2",
+   "settings-key-notice-action": "038236602d09f4f3",
++  "settings-key-reader-line": "eb1b3388c803944c",
+   "settings-key-system": "40c8cd5d8601c08f",
+   "settings-key-taken": "7dd6060b618255c2",
+   "settings-key-taken-open": "e382ed06a9de414e",
+@@ -2477,7 +2479,7 @@
+   "settings-keys-citing": "5b0826d2aca1ed07",
+   "settings-keys-help": "387dcc81b3127140",
+   "settings-keys-library": "4bbe5d13612aad59",
+-  "settings-keys-more-footer": "b763e881bde4bd86",
++  "settings-keys-more-footer": "b7ac91557aba91a4",
+   "settings-keys-navigation": "38863bbbdb09d6af",
+   "settings-keys-view": "e23384f5f7ff3719",
+   "settings-keys-word": "1befc575649d312f",
+@@ -2656,8 +2658,8 @@
+   "settings-reset-page": "4220bc7e8e2dc039",
+   "settings-reset-page-confirm": "497110605cad14fe",
+   "settings-reset-page-line": "435707416043c944",
+-  "settings-reset-picker-keys": "120f72c5cba059a3",
+-  "settings-reset-picker-keys-line": "b79578ee577cee84",
++  "settings-reset-picker-keys": "bb063aeb9eef1f93",
++  "settings-reset-picker-keys-line": "6cff48b1b2df6b54",
+   "settings-reset-row": "964a81b9285ed701",
+   "settings-results": "365e245e9ff5bf30",
+   "settings-resume-ai": "885ac0ade91ffaa9",
+diff --git a/locales/zh-Hans.ftl b/locales/zh-Hans.ftl
+index cf0d30c..a1cf8e6 100644
+--- a/locales/zh-Hans.ftl
++++ b/locales/zh-Hans.ftl
+@@ -779,7 +779,9 @@ settings-shortcuts = 快捷键
+ settings-startup = 启动
+ settings-shortcut-line = 从任意应用打开 Ibis。
+ settings-key-line = 在选取器打开时有效。
+-settings-key-help = 按下新的组合键进行更改，或将其恢复为默认值。如果系统或 Ibis 的其他按键已使用某个组合，Ibis 会拒绝它。
++settings-key-none = 无按键
++settings-key-reader-line = 在 Ibis 中打开 PDF 时有效。
++settings-key-help = 按下新的组合键进行更改，按 Backspace 移除按键，或将其恢复为默认值。如果系统或 Ibis 的其他按键已使用某个组合，Ibis 会拒绝它。
+ settings-key-words = 快捷键 按键 键盘 热键 加速键 绑定 shortcut key keyboard hotkey accelerator binding
+ settings-key-notice-action = 通知操作
+ settings-key-deliver = 粘贴或拷贝引用
+@@ -989,8 +991,8 @@ settings-keys-navigation = 导航
+ settings-keys-library = 文献库
+ settings-keys-view = 显示
+ settings-keys-help = 帮助与命令
+-settings-reset-picker-keys = 重置所有选取器按键
+-settings-reset-picker-keys-line = 在这台电脑上将所有选取器命令的按键恢复为默认。
++settings-reset-picker-keys = 重置所有按键
++settings-reset-picker-keys-line = 在这台电脑上将所有按键恢复为默认。
+ settings-reset-keys-button = 重置选取器按键
+ settings-permission-portal = 全局快捷键
+ settings-permission-portal-line = 允许桌面从任意应用打开 Ibis。
+@@ -2619,7 +2621,7 @@ settings-remove-ibis-words = 移除 卸载 删除 清理
+ settings-default-key-format = 默认引用键格式
+ settings-default-key-format-line = 设置在 LaTeX、Markdown 和其他文本编辑器中插入引用键的常用方式。
+ settings-keys-word = Word
+-settings-keys-more-footer = 没有快捷键的命令始终可以在“{ -commands-name }”中找到。可为常用命令设置快捷键。
++settings-keys-more-footer = 没有快捷键的命令始终可以在“{ -commands-name }”中找到。可为常用命令设置快捷键。要移除快捷键，请在设置时按 Backspace。
+ settings-state-on = 开
+ settings-state-off = 关
+ settings-state-paused = 已暂停
+diff --git a/native/linux/src/engine.rs b/native/linux/src/engine.rs
+index ce86eef..3678963 100644
+--- a/native/linux/src/engine.rs
++++ b/native/linux/src/engine.rs
+@@ -19,7 +19,7 @@ use ibis_core::contract::picker::{
+ };
+ use ibis_core::contract::settings::{
+     Preference, PreferenceValue, SettingsChangeRequest, SettingsFile, SettingsFileRequest, SettingsReadRequest,
+-    SettingsResult, ZoteroPresence,
++    SettingsResult, SettingsRowId, ZoteroPresence,
+ };
+ use ibis_core::contract::system_actions::{
+     AiAdditionState, CitationReview, IntegrationAction, IntegrationRequest, IntegrationResult, RecentAction,
+@@ -133,7 +133,7 @@ pub enum Turn {
+     /// Where the person writes, from Welcome; the first that takes keys sets the key format.
+     ChooseWritingPlaces(Vec<ibis_core::contract::settings::WritingPlace>),
+     SetUnpaywallEmail(Option<String>),
+-    SetKey(PickerActionId, Option<String>),
++    SetKey(SettingsRowId, Option<String>),
+     OpenSettingsFile,
+     ResetSettings,
+     ClearHistory,
+@@ -258,8 +258,8 @@ impl Stream {
+                 .request_settings_change(&SettingsChangeRequest::SetUnpaywallEmail { email })
+                 .map(Box::new)
+                 .map(Reply::Settings),
+-            Turn::SetKey(command, binding) => self
+-                .request_settings_change(&SettingsChangeRequest::SetKey { command, binding })
++            Turn::SetKey(row, binding) => self
++                .request_settings_change(&SettingsChangeRequest::SetKey { row, binding })
+                 .map(Box::new)
+                 .map(Reply::Settings),
+             Turn::OpenSettingsFile => self
+diff --git a/native/linux/src/main.rs b/native/linux/src/main.rs
+index 34a0d22..d5a88db 100644
+--- a/native/linux/src/main.rs
++++ b/native/linux/src/main.rs
+@@ -46,7 +46,8 @@ use ibis_core::contract::picker::{
+     PickerState, PickerStayRule, PickerSuggestionKind, TrayLibraryCommand,
+ };
+ use ibis_core::contract::settings::{
+-    Accent, Appearance, Density, PickerSize, Preference, PreferenceValue, SearchIcon, SettingsResult, TextSize,
++    Accent, Appearance, Density, PickerSize, Preference, PreferenceValue, SearchIcon, SettingsResult,
++    SettingsRowId, TextSize,
+ };
+ use ibis_core::contract::system_actions::RecentAction;
+ use ibis_core::contract::{Direction, ItemRef};
+@@ -1501,7 +1502,7 @@ enum Input {
+     SetEditorEndpoint(bool),
+     ChooseWritingPlaces(Vec<ibis_core::contract::settings::WritingPlace>),
+     SetUnpaywallEmail(Option<String>),
+-    SetKey(PickerActionId, Option<String>),
++    SetKey(SettingsRowId, Option<String>),
+     OpenSettingsFile,
+     ResetSettings,
+     ClearHistory,
+@@ -3010,7 +3011,7 @@ impl Picker {
+                 glib::clone!(
+                     #[weak(rename_to = picker)]
+                     self,
+-                    move |command, binding| picker.enqueue(Input::SetKey(command, binding))
++                    move |row, binding| picker.enqueue(Input::SetKey(row, binding))
+                 ),
+                 glib::clone!(
+                     #[weak(rename_to = picker)]
+@@ -3805,7 +3806,7 @@ impl Picker {
+                 Input::SetEditorEndpoint(on) => Turn::SetEditorEndpoint(on),
+                 Input::ChooseWritingPlaces(places) => Turn::ChooseWritingPlaces(places),
+                 Input::SetUnpaywallEmail(email) => Turn::SetUnpaywallEmail(email),
+-                Input::SetKey(command, binding) => Turn::SetKey(command, binding),
++                Input::SetKey(row, binding) => Turn::SetKey(row, binding),
+                 Input::OpenSettingsFile => Turn::OpenSettingsFile,
+                 Input::ResetSettings => Turn::ResetSettings,
+                 Input::ClearHistory => Turn::ClearHistory,
+diff --git a/native/linux/src/preview_window.rs b/native/linux/src/preview_window.rs
+index fae7993..2cc9729 100644
+--- a/native/linux/src/preview_window.rs
++++ b/native/linux/src/preview_window.rs
+@@ -454,21 +454,13 @@ impl Drop for PeekDocument {
+     }
+ }
+ 
+-thread_local! {
+-    static PREVIEW_KEYS: RefCell<Option<(Vec<Shortcut>, Vec<Command>)>> = const { RefCell::new(None) };
+-}
+-
+ /// The Reader's shortcuts and menu commands, which the engine decides.
+ async fn read_keys(client: &Client) -> (Vec<Shortcut>, Vec<Command>) {
+-    if let Some(keys) = PREVIEW_KEYS.with(|slot| slot.borrow().clone()) {
+-        return keys;
+-    }
+     let Ok(Reply::Keys { shortcuts, commands }) =
+         client.request_preview_keys(&PreviewCatalogueRequest {}, || true).await
+     else {
+         return Default::default();
+     };
+-    PREVIEW_KEYS.with(|slot| slot.replace(Some((shortcuts.clone(), commands.clone()))));
+     (shortcuts, commands)
+ }
+ 
+@@ -502,27 +494,6 @@ pub fn append_shortcuts(dialog: &adw::ShortcutsDialog) {
+     });
+ }
+ 
+-pub fn append_preferences(page: &adw::PreferencesPage) {
+-    let page = page.downgrade();
+-    glib::spawn_future_local(async move {
+-        let (shortcuts, _) = read_keys(&Client::standalone()).await;
+-        let Some(page) = page.upgrade().filter(|_| !shortcuts.is_empty()) else {
+-            return;
+-        };
+-        let group = adw::PreferencesGroup::builder().title(word("preview-window")).build();
+-        for shortcut in shortcuts {
+-            let row = adw::ActionRow::builder().title(shortcut.title).build();
+-            let keys = gtk::Label::builder()
+-                .label(crate::keys::shown(&shortcut.key))
+-                .css_classes(["dim-label"])
+-                .build();
+-            row.add_suffix(&keys);
+-            group.add(&row);
+-        }
+-        page.add(&group);
+-    });
+-}
+-
+ pub fn choose_file(app: &adw::Application) {
+     let filter = gtk::FileFilter::new();
+     filter.add_mime_type("application/pdf");
+diff --git a/native/linux/src/settings.rs b/native/linux/src/settings.rs
+index d39440a..2a2194a 100644
+--- a/native/linux/src/settings.rs
++++ b/native/linux/src/settings.rs
+@@ -14,10 +14,9 @@ use crate::layout_tokens::design;
+ use crate::word;
+ use adw::prelude::*;
+ use gtk::{gdk, gio, glib};
+-use ibis_core::contract::picker::PickerActionId;
+ use ibis_core::contract::settings::{
+     Preference, PreferenceValue, SettingsDetailTarget, SettingsEditorEndpoint, SettingsFile, SettingsLibrarySourceId,
+-    SettingsLibrarySources, SettingsResult,
++    SettingsLibrarySources, SettingsResult, SettingsRowId,
+ };
+ use ibis_core::contract::system_actions::{
+     IntegrationAction, IntegrationButton, IntegrationResult, MaintenanceAction, MaintenanceOutcome, MaintenanceRequest,
+@@ -213,7 +212,7 @@ impl Settings {
+         declaration: Rc<Declaration>,
+         select: impl Fn(LibraryChoice) + 'static,
+         select_preference: impl Fn(Preference, PreferenceValue) + 'static,
+-        set_key: impl Fn(PickerActionId, Option<String>) + 'static,
++        set_key: impl Fn(SettingsRowId, Option<String>) + 'static,
+         settings_act: impl Fn(SettingsAct) + 'static,
+         allow_paste: impl Fn(&gtk::Window) + 'static,
+     ) -> Self {
+@@ -304,8 +303,10 @@ impl Settings {
+                         _ => None,
+                     };
+                     let rendered = match row.control {
+-                        Control::Shortcut { .. } if let Binding::PickerKey { command } = row.binding => {
+-                            let key = KeyRow::new(row, &declaration.words, command);
++                        Control::Shortcut { .. }
++                            if matches!(row.binding, Binding::PickerKey { .. } | Binding::ReaderKey { .. }) =>
++                        {
++                            let key = KeyRow::new(row, &declaration.words);
+                             let rendered = key.row.clone();
+                             keys.push(key);
+                             rendered
+@@ -554,9 +555,6 @@ impl Settings {
+                     shown.add(inline);
+                 }
+             }
+-            if page.id == PageId::Shortcuts {
+-                crate::preview_window::append_preferences(&shown);
+-            }
+             pages.add_titled_with_icon(&shown, Some(page.title), text(page.title), page.symbol);
+         }
+ 
+@@ -1197,18 +1195,18 @@ fn show_shortcut(row: &adw::ActionRow, status: Option<&str>) {
+     row.set_subtitle(&value);
+ }
+ 
+-/// The picker's keys: each row's button records a new key, and Reset returns to the default.
++/// The picker's and the Reader's keys: each row's button records a new key, and Reset returns to the default.
+ struct KeyRows {
+     rows: Vec<KeyRow>,
+-    /// The command whose button waits for a key.
+-    recording: Cell<Option<PickerActionId>>,
+-    /// The command last changed, whose row shows the engine's refusal.
+-    asked: Cell<Option<PickerActionId>>,
+-    set_key: Box<dyn Fn(PickerActionId, Option<String>)>,
++    /// The row whose button waits for a key.
++    recording: Cell<Option<SettingsRowId>>,
++    /// The row last changed, which shows the engine's refusal.
++    asked: Cell<Option<SettingsRowId>>,
++    set_key: Box<dyn Fn(SettingsRowId, Option<String>)>,
+ }
+ 
+ struct KeyRow {
+-    command: PickerActionId,
++    id: SettingsRowId,
+     row: adw::ActionRow,
+     record: gtk::Button,
+     reset: gtk::Button,
+@@ -1218,7 +1216,7 @@ struct KeyRow {
+ }
+ 
+ impl KeyRow {
+-    fn new(row: &Row, words: &BTreeMap<&'static str, String>, command: PickerActionId) -> Self {
++    fn new(row: &Row, words: &BTreeMap<&'static str, String>) -> Self {
+         let help_line = words[row.help_line].clone();
+         let shown = word("shortcuts-not-assigned");
+         let record = gtk::Button::builder()
+@@ -1242,7 +1240,7 @@ impl KeyRow {
+         shown_row.add_suffix(&record);
+         shown_row.set_activatable_widget(Some(&record));
+         Self {
+-            command,
++            id: row.id,
+             row: shown_row,
+             record,
+             reset,
+@@ -1256,7 +1254,7 @@ impl KeyRows {
+     fn new(
+         rows: Vec<KeyRow>,
+         window: &adw::Window,
+-        set_key: impl Fn(PickerActionId, Option<String>) + 'static,
++        set_key: impl Fn(SettingsRowId, Option<String>) + 'static,
+     ) -> Rc<Self> {
+         let keys = Rc::new(Self {
+             rows,
+@@ -1265,22 +1263,22 @@ impl KeyRows {
+             set_key: Box::new(set_key),
+         });
+         for row in &keys.rows {
+-            let command = row.command;
++            let id = row.id;
+             let weak = Rc::downgrade(&keys);
+             row.record.connect_clicked(move |_| {
+                 if let Some(keys) = weak.upgrade() {
+-                    let next = (keys.recording.get() != Some(command)).then_some(command);
++                    let next = (keys.recording.get() != Some(id)).then_some(id);
+                     keys.record(next);
+                 }
+             });
+             let weak = Rc::downgrade(&keys);
+             row.reset.connect_clicked(move |_| {
+                 if let Some(keys) = weak.upgrade() {
+-                    keys.change(command, None);
++                    keys.change(id, None);
+                 }
+             });
+         }
+-        // The next key pressed while a button waits becomes that command's key.
++        // The next key pressed while a button waits becomes that row's key.
+         let pressed = gtk::EventControllerKey::new();
+         pressed.set_propagation_phase(gtk::PropagationPhase::Capture);
+         let weak = Rc::downgrade(&keys);
+@@ -1288,7 +1286,7 @@ impl KeyRows {
+             let Some(keys) = weak.upgrade() else {
+                 return glib::Propagation::Proceed;
+             };
+-            let Some(command) = keys.recording.get() else {
++            let Some(id) = keys.recording.get() else {
+                 return glib::Propagation::Proceed;
+             };
+             if crate::keys::is_modifier(key) {
+@@ -1298,7 +1296,7 @@ impl KeyRows {
+             if key == gdk::Key::Escape && modifiers.is_empty() {
+                 keys.record(None);
+             } else {
+-                keys.change(command, Some(crate::keys::binding(key, modifiers)));
++                keys.change(id, Some(crate::keys::binding(key, modifiers)));
+             }
+             glib::Propagation::Stop
+         });
+@@ -1312,10 +1310,10 @@ impl KeyRows {
+         keys
+     }
+ 
+-    fn record(&self, command: Option<PickerActionId>) {
+-        self.recording.set(command);
++    fn record(&self, id: Option<SettingsRowId>) {
++        self.recording.set(id);
+         for row in &self.rows {
+-            let label = if command == Some(row.command) {
++            let label = if id == Some(row.id) {
+                 word("shortcuts-record")
+             } else {
+                 row.shown.borrow().clone()
+@@ -1324,11 +1322,11 @@ impl KeyRows {
+         }
+     }
+ 
+-    fn change(&self, command: PickerActionId, binding: Option<String>) {
++    fn change(&self, id: SettingsRowId, binding: Option<String>) {
+         self.record(None);
+-        self.asked.set(Some(command));
++        self.asked.set(Some(id));
+         self.set_enabled(false);
+-        (self.set_key)(command, binding);
++        (self.set_key)(id, binding);
+     }
+ 
+     fn set_enabled(&self, enabled: bool) {
+@@ -1340,7 +1338,7 @@ impl KeyRows {
+ 
+     fn saved(&self, state: &SettingsResult) {
+         for row in &self.rows {
+-            let saved = state.keys.iter().find(|key| key.command == row.command);
++            let saved = state.keys.iter().find(|key| key.row == row.id);
+             row.shown.replace(
+                 saved
+                     .and_then(|key| key.keys.first())
+@@ -1350,7 +1348,7 @@ impl KeyRows {
+             let refusal = state
+                 .key_refusal
+                 .as_deref()
+-                .filter(|_| self.asked.get() == Some(row.command));
++                .filter(|_| self.asked.get() == Some(row.id));
+             row.row.set_subtitle(refusal.unwrap_or(&row.help_line));
+         }
+         self.record(self.recording.get());
+@@ -1358,7 +1356,7 @@ impl KeyRows {
+     }
+ 
+     fn rejected(&self) {
+-        if let Some(row) = self.rows.iter().find(|row| Some(row.command) == self.asked.get()) {
++        if let Some(row) = self.rows.iter().find(|row| Some(row.id) == self.asked.get()) {
+             row.row.set_subtitle(&word("settings-choice-failed"));
+         }
+         self.set_enabled(true);
+@@ -1814,7 +1812,7 @@ mod tests {
+             .keys
+             .rows
+             .iter()
+-            .find(|row| row.command == PickerActionId::ResetTextSize)
++            .find(|row| row.id == SettingsRowId::KeyResetTextSize)
+             .unwrap()
+             .row;
+         search.set_text("text size");
+diff --git a/native/macos/Sources/IbisNative/Engine/EngineClient.swift b/native/macos/Sources/IbisNative/Engine/EngineClient.swift
+index e3b27c0..d363e61 100644
+--- a/native/macos/Sources/IbisNative/Engine/EngineClient.swift
++++ b/native/macos/Sources/IbisNative/Engine/EngineClient.swift
+@@ -657,8 +657,8 @@ final class EngineClient: @unchecked Sendable {
+     }
+ 
+     /// A refused key comes back with `keyRefusal` and changes nothing.
+-    func setKey(_ command: PickerActionId, _ binding: String?) async throws -> SettingsResult {
+-        try await changeSettings(.setKey(binding: binding, command: command))
++    func setKey(_ row: SettingsRowId, _ binding: String?) async throws -> SettingsResult {
++        try await changeSettings(.setKey(binding: binding, row: row))
+     }
+ 
+     func setAppDelivery(_ app: String, _ choice: AppPaste?) async throws -> SettingsResult {
+diff --git a/native/macos/Sources/IbisNative/EngineContract.swift b/native/macos/Sources/IbisNative/EngineContract.swift
+index 5ee4bc1..cc3b6d9 100644
+--- a/native/macos/Sources/IbisNative/EngineContract.swift
++++ b/native/macos/Sources/IbisNative/EngineContract.swift
+@@ -6393,7 +6393,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
+     case set(key: SettingsPreference, value: PreferenceValue)
+     case setShortcut(binding: String?)
+     case setEditorEndpoint(on: Bool)
+-    case setKey(binding: String?, command: PickerActionId)
++    case setKey(binding: String?, row: SettingsRowId)
+     case setAppDelivery(app: String, choice: AppPaste?)
+     case chooseFile(file: String)
+     case chooseZotero
+@@ -6451,12 +6451,11 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
+         case value = "value"
+         case binding = "binding"
+         case on = "on"
+-        case command = "command"
++        case row = "row"
+         case app = "app"
+         case choice = "choice"
+         case file = "file"
+         case page = "page"
+-        case row = "row"
+         case paused = "paused"
+         case enabled = "enabled"
+         case grant = "grant"
+@@ -6487,7 +6486,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
+         case "set": self = .set(key: try container.decode(SettingsPreference.self, forKey: .key), value: try container.decode(PreferenceValue.self, forKey: .value))
+         case "set-shortcut": self = .setShortcut(binding: try container.decodeIfPresent(String.self, forKey: .binding))
+         case "set-editor-endpoint": self = .setEditorEndpoint(on: try container.decode(Bool.self, forKey: .on))
+-        case "set-key": self = .setKey(binding: try container.decodeIfPresent(String.self, forKey: .binding), command: try container.decode(PickerActionId.self, forKey: .command))
++        case "set-key": self = .setKey(binding: try container.decodeIfPresent(String.self, forKey: .binding), row: try container.decode(SettingsRowId.self, forKey: .row))
+         case "set-app-delivery": self = .setAppDelivery(app: try container.decode(String.self, forKey: .app), choice: try container.decodeIfPresent(AppPaste.self, forKey: .choice))
+         case "choose-file": self = .chooseFile(file: try container.decode(String.self, forKey: .file))
+         case "choose-zotero": self = .chooseZotero
+@@ -6560,10 +6559,10 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
+         case let .setEditorEndpoint(on):
+             try container.encode("set-editor-endpoint", forKey: .operation)
+             try container.encode(on, forKey: .on)
+-        case let .setKey(binding, command):
++        case let .setKey(binding, row):
+             try container.encode("set-key", forKey: .operation)
+             try container.encodeIfPresent(binding, forKey: .binding)
+-            try container.encode(command, forKey: .command)
++            try container.encode(row, forKey: .row)
+         case let .setAppDelivery(app, choice):
+             try container.encode("set-app-delivery", forKey: .operation)
+             try container.encode(app, forKey: .app)
+@@ -7143,9 +7142,9 @@ struct SettingsHit: Codable, Hashable, Sendable {
+ }
+ 
+ struct SettingsKey: Codable, Hashable, Sendable {
+-    let command: PickerActionId
+     let custom: Bool
+     let keys: [PickerKeyChord]
++    let row: SettingsRowId
+ }
+ 
+ struct SettingsLibrary: Codable, Hashable, Sendable {
+@@ -7548,6 +7547,12 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
+     case wordPane = "word-pane"
+     case obsidianVaults = "obsidian-vaults"
+     case editorEndpoint = "editor-endpoint"
++    case keyReaderNextMatch = "key-reader-next-match"
++    case keyReaderPreviousMatch = "key-reader-previous-match"
++    case keyReaderGoToPage = "key-reader-go-to-page"
++    case keyReaderSidebar = "key-reader-sidebar"
++    case keyReaderBack = "key-reader-back"
++    case keyReaderForward = "key-reader-forward"
+     case keyPage = "key-page"
+     case keyCitationDetails = "key-citation-details"
+     case keyAddReference = "key-add-reference"
+diff --git a/native/macos/Sources/IbisNative/PickerWords.swift b/native/macos/Sources/IbisNative/PickerWords.swift
+index e308e6c..bf91902 100644
+--- a/native/macos/Sources/IbisNative/PickerWords.swift
++++ b/native/macos/Sources/IbisNative/PickerWords.swift
+@@ -549,6 +549,13 @@ enum PickerWord {
+     case pickerWordNotDone
+     case pickerWordRefresh
+     case pickerWordRestyle
++    case previewBack
++    case previewForward
++    case previewGoToPage
++    case previewNextMatch
++    case previewPreviousMatch
++    case previewShortcuts
++    case previewSidebar
+     case settingsAboutAppName
+     case settingsAboutCreator
+     case settingsAboutLicence
+@@ -647,6 +654,7 @@ enum PickerWord {
+     case settingsKeyHelp
+     case settingsKeyLine
+     case settingsKeyNoticeAction
++    case settingsKeyReaderLine
+     case settingsKeyWords
+     case settingsKeysCiting
+     case settingsKeysHelp
+@@ -886,7 +894,6 @@ enum PickerWord {
+     case shortcutsUseDefault
+     case verifyCommand
+     case previewActualSize
+-    case previewBack
+     case previewChooseFile
+     case previewCite
+     case previewCitePage
+@@ -913,8 +920,6 @@ enum PickerWord {
+     case previewExportPassages
+     case previewFind
+     case previewFitWidth
+-    case previewForward
+-    case previewGoToPage
+     case previewHighlight
+     case previewInferred
+     case previewLink
+@@ -929,7 +934,6 @@ enum PickerWord {
+     case previewLinkUnavailable
+     case previewLoading
+     case previewMatches
+-    case previewNextMatch
+     case previewNextPage
+     case previewNoMatches
+     case previewNoText
+@@ -948,7 +952,6 @@ enum PickerWord {
+     case previewPageThumbnail
+     case previewPages
+     case previewPassages
+-    case previewPreviousMatch
+     case previewPreviousPage
+     case previewPrint
+     case previewRecent
+@@ -957,8 +960,6 @@ enum PickerWord {
+     case previewReviewScan
+     case previewSaveAs
+     case previewShare
+-    case previewShortcuts
+-    case previewSidebar
+     case previewTryAgain
+     case previewUsePage
+     case previewUsePrintedPage
+@@ -1584,6 +1585,13 @@ enum PickerWords {
+             .pickerWordNotDone: "لم ينفّذ Word العملية.",
+             .pickerWordRefresh: "حدّث الاستشهادات",
+             .pickerWordRestyle: "غيّر نمط المستند",
++            .previewBack: "رجوع",
++            .previewForward: "تقدّم",
++            .previewGoToPage: "انتقل إلى صفحة",
++            .previewNextMatch: "النتيجة التالية",
++            .previewPreviousMatch: "النتيجة السابقة",
++            .previewShortcuts: "في المعاينة",
++            .previewSidebar: "إظهار الشريط الجانبي أو إخفاؤه",
+             .settingsAboutAppName: "Ibis",
+             .settingsAboutCreator: "أنشأه Diyanko Bhowmik",
+             .settingsAboutLicence: "ترخيص Ibis",
+@@ -1679,14 +1687,15 @@ enum PickerWords {
+             .settingsItemTypeWords: "أيقونة كتاب مقال نوع حقول الصف icon book article type",
+             .settingsKeptBib: "الاحتفاظ بملف \u{200e}.bib لمكتباتك",
+             .settingsKeptBibLine: "ملف \u{200e}.bib واحد تقرؤه محررات Zettlr وTypst وLaTeX، ويُعاد إنشاؤه عند تغيّر مكتباتك.",
+-            .settingsKeyHelp: "اضغط تركيبة مفاتيح جديدة لتغييره، أو أعِده إلى الافتراضي. يرفض Ibis تركيبة يستخدمها النظام أو مفتاح آخر في Ibis.",
++            .settingsKeyHelp: "اضغط تركيبة مفاتيح جديدة لتغييره، أو اضغط Backspace لإزالة المفتاح، أو أعِده إلى الافتراضي. يرفض Ibis تركيبة يستخدمها النظام أو مفتاح آخر في Ibis.",
+             .settingsKeyLine: "يعمل حين يكون المنتقي مفتوحًا.",
+             .settingsKeyNoticeAction: "إجراء الإشعار",
++            .settingsKeyReaderLine: "يعمل حين يكون ملف PDF مفتوحًا في Ibis.",
+             .settingsKeyWords: "اختصار مفتاح لوحة المفاتيح تركيبة ربط shortcut key keyboard hotkey",
+             .settingsKeysCiting: "الاستشهاد",
+             .settingsKeysHelp: "المساعدة والأوامر",
+             .settingsKeysLibrary: "المكتبة",
+-            .settingsKeysMoreFooter: "تجد الأوامر التي بلا اختصار دائمًا في «الأوامر». عيّن اختصارًا لما تستخدمه كثيرًا.",
++            .settingsKeysMoreFooter: "تجد الأوامر التي بلا اختصار دائمًا في «الأوامر». عيّن اختصارًا لما تستخدمه كثيرًا. ولإزالة اختصار، اضغط Backspace أثناء تعيينه.",
+             .settingsKeysNavigation: "التنقل",
+             .settingsKeysView: "العرض",
+             .settingsLearnSearch: "تعلّم مما أستشهد به",
+@@ -1797,8 +1806,8 @@ enum PickerWords {
+             .settingsResetPage: "أعد ضبط هذه الصفحة",
+             .settingsResetPageConfirm: "أتعيد ضبط هذه الصفحة إلى قيمها الافتراضية؟",
+             .settingsResetPageLine: "استعد القيم الافتراضية لإعدادات هذه الصفحة.",
+-            .settingsResetPickerKeys: "أعد ضبط كل مفاتيح المنتقي",
+-            .settingsResetPickerKeysLine: "استعد المفاتيح الافتراضية لكل أوامر المنتقي على هذا الحاسوب.",
++            .settingsResetPickerKeys: "أعد ضبط كل المفاتيح",
++            .settingsResetPickerKeysLine: "استعد المفتاح الافتراضي لكل أمر على هذا الحاسوب.",
+             .settingsResetRow: "أعد إلى الافتراضي",
+             .settingsResumeAi: "استأنف وصول الذكاء الاصطناعي",
+             .settingsResumePaste: "استأنف اللصق",
+@@ -1921,7 +1930,6 @@ enum PickerWords {
+             .shortcutsUseDefault: "استخدم الافتراضي",
+             .verifyCommand: "تحقّق من الاستشهادات",
+             .previewActualSize: "الحجم الفعلي",
+-            .previewBack: "رجوع",
+             .previewChooseFile: "اختر ملف PDF…",
+             .previewCite: "استشهد",
+             .previewCitePage: "استشهد بهذه الصفحة",
+@@ -1948,8 +1956,6 @@ enum PickerWords {
+             .previewExportPassages: "تصدير المقتطفات…",
+             .previewFind: "بحث",
+             .previewFitWidth: "ملاءمة العرض",
+-            .previewForward: "تقدّم",
+-            .previewGoToPage: "انتقل إلى صفحة",
+             .previewHighlight: "حفظ التمييز",
+             .previewInferred: "مستنتج",
+             .previewLink: "ربط بمرجع",
+@@ -1964,7 +1970,6 @@ enum PickerWords {
+             .previewLinkUnavailable: "المكتبة المحددة غير متاحة. لا يزال بإمكانك استخدام المراجع المحفوظة في Ibis.",
+             .previewLoading: "جارٍ فتح ملف PDF…",
+             .previewMatches: "النتائج",
+-            .previewNextMatch: "النتيجة التالية",
+             .previewNextPage: "الصفحة التالية",
+             .previewNoMatches: "لا توجد نتائج",
+             .previewNoText: "هذه الصفحة صورة بلا نص",
+@@ -1983,7 +1988,6 @@ enum PickerWords {
+             .previewPageThumbnail: "صورة مصغّرة للصفحة",
+             .previewPages: "الصفحات",
+             .previewPassages: "المقتطفات",
+-            .previewPreviousMatch: "النتيجة السابقة",
+             .previewPreviousPage: "الصفحة السابقة",
+             .previewPrint: "طباعة…",
+             .previewRecent: "افتح المعاينة…",
+@@ -1992,8 +1996,6 @@ enum PickerWords {
+             .previewReviewScan: "مراجعة النص المتعرّف عليه",
+             .previewSaveAs: "احفظ باسم…",
+             .previewShare: "مشاركة",
+-            .previewShortcuts: "في المعاينة",
+-            .previewSidebar: "إظهار الشريط الجانبي أو إخفاؤه",
+             .previewTryAgain: "حاول مجددًا",
+             .previewUsePage: "استخدم للصفحات المجاورة",
+             .previewUsePrintedPage: "استخدم للصفحات المجاورة",
+@@ -2551,6 +2553,13 @@ enum PickerWords {
+             .pickerWordNotDone: "Word didn’t do it.",
+             .pickerWordRefresh: "Update Citations",
+             .pickerWordRestyle: "Restyle Document",
++            .previewBack: "Back",
++            .previewForward: "Forward",
++            .previewGoToPage: "Go to Page",
++            .previewNextMatch: "Next Match",
++            .previewPreviousMatch: "Previous Match",
++            .previewShortcuts: "In Preview",
++            .previewSidebar: "Toggle Sidebar",
+             .settingsAboutAppName: "Ibis",
+             .settingsAboutCreator: "Created by Diyanko Bhowmik",
+             .settingsAboutLicence: "Ibis license",
+@@ -2646,14 +2655,15 @@ enum PickerWords {
+             .settingsItemTypeWords: "icon book article kind type row fields",
+             .settingsKeptBib: "Keep a .bib of Your Libraries",
+             .settingsKeptBibLine: "One .bib that Zettlr, Typst and LaTeX editors read, rewritten as your libraries change.",
+-            .settingsKeyHelp: "Press a new key combination to change it, or reset it to the default. Ibis refuses a combination the system or another Ibis key already uses.",
++            .settingsKeyHelp: "Press a new key combination to change it, press Backspace to take the key away, or reset it to the default. Ibis refuses a combination the system or another Ibis key already uses.",
+             .settingsKeyLine: "Works while the picker is open.",
+             .settingsKeyNoticeAction: "Notice Action",
++            .settingsKeyReaderLine: "Works while a PDF is open in Ibis.",
+             .settingsKeyWords: "shortcut key keyboard hotkey accelerator binding",
+             .settingsKeysCiting: "Citing",
+             .settingsKeysHelp: "Help and commands",
+             .settingsKeysLibrary: "Library",
+-            .settingsKeysMoreFooter: "Commands without a key are always in Commands. Give one a key if you use it often.",
++            .settingsKeysMoreFooter: "Commands without a key are always in Commands. Give one a key if you use it often. To take a key away, press Backspace while setting it.",
+             .settingsKeysNavigation: "Navigation",
+             .settingsKeysView: "View",
+             .settingsLearnSearch: "Learn from what I cite",
+@@ -2764,8 +2774,8 @@ enum PickerWords {
+             .settingsResetPage: "Reset This Page",
+             .settingsResetPageConfirm: "Reset this page to its defaults?",
+             .settingsResetPageLine: "Restore the defaults for the settings on this page.",
+-            .settingsResetPickerKeys: "Reset all picker keys",
+-            .settingsResetPickerKeysLine: "Restore the default keys for all picker commands on this computer.",
++            .settingsResetPickerKeys: "Reset all keys",
++            .settingsResetPickerKeysLine: "Restore every key to its default on this computer.",
+             .settingsResetRow: "Reset to Default",
+             .settingsResumeAi: "Resume AI Access",
+             .settingsResumePaste: "Resume Pasting",
+@@ -2888,7 +2898,6 @@ enum PickerWords {
+             .shortcutsUseDefault: "Use Default",
+             .verifyCommand: "Check Citations",
+             .previewActualSize: "Actual Size",
+-            .previewBack: "Back",
+             .previewChooseFile: "Choose PDF…",
+             .previewCite: "Cite",
+             .previewCitePage: "Cite This Page",
+@@ -2915,8 +2924,6 @@ enum PickerWords {
+             .previewExportPassages: "Export Passages…",
+             .previewFind: "Find",
+             .previewFitWidth: "Fit Width",
+-            .previewForward: "Forward",
+-            .previewGoToPage: "Go to Page",
+             .previewHighlight: "Save Highlight",
+             .previewInferred: "Inferred",
+             .previewLink: "Link to Reference",
+@@ -2931,7 +2938,6 @@ enum PickerWords {
+             .previewLinkUnavailable: "The selected library is unavailable. You can still use references saved in Ibis.",
+             .previewLoading: "Opening PDF…",
+             .previewMatches: "Matches",
+-            .previewNextMatch: "Next Match",
+             .previewNextPage: "Next Page",
+             .previewNoMatches: "No matches",
+             .previewNoText: "This page is an image without text",
+@@ -2950,7 +2956,6 @@ enum PickerWords {
+             .previewPageThumbnail: "Page thumbnail",
+             .previewPages: "Pages",
+             .previewPassages: "Passages",
+-            .previewPreviousMatch: "Previous Match",
+             .previewPreviousPage: "Previous Page",
+             .previewPrint: "Print…",
+             .previewRecent: "Open Preview…",
+@@ -2959,8 +2964,6 @@ enum PickerWords {
+             .previewReviewScan: "Review recognized text",
+             .previewSaveAs: "Save As…",
+             .previewShare: "Share",
+-            .previewShortcuts: "In Preview",
+-            .previewSidebar: "Toggle Sidebar",
+             .previewTryAgain: "Try Again",
+             .previewUsePage: "Use for Nearby Pages",
+             .previewUsePrintedPage: "Use for Nearby Pages",
+@@ -3518,6 +3521,13 @@ enum PickerWords {
+             .pickerWordNotDone: "Word no realizó la acción.",
+             .pickerWordRefresh: "Actualizar citas",
+             .pickerWordRestyle: "Cambiar el estilo del documento",
++            .previewBack: "Atrás",
++            .previewForward: "Adelante",
++            .previewGoToPage: "Ir a la página",
++            .previewNextMatch: "Coincidencia siguiente",
++            .previewPreviousMatch: "Coincidencia anterior",
++            .previewShortcuts: "En la vista previa",
++            .previewSidebar: "Mostrar u ocultar la barra lateral",
+             .settingsAboutAppName: "Ibis",
+             .settingsAboutCreator: "Creado por Diyanko Bhowmik",
+             .settingsAboutLicence: "Licencia de Ibis",
+@@ -3613,14 +3623,15 @@ enum PickerWords {
+             .settingsItemTypeWords: "icono libro artículo tipo fila campos",
+             .settingsKeptBib: "Mantener un .bib de tus bibliotecas",
+             .settingsKeptBibLine: "Un único .bib para Zettlr, Typst y editores de LaTeX que se actualiza al cambiar tus bibliotecas.",
+-            .settingsKeyHelp: "Pulsa una combinación de teclas para cambiar el atajo o restablece el valor por omisión. Ibis no acepta combinaciones que ya usa el sistema u otro atajo de Ibis.",
++            .settingsKeyHelp: "Pulsa una combinación de teclas para cambiar el atajo, pulsa Retroceso para quitarlo o restablece el valor por omisión. Ibis no acepta combinaciones que ya usa el sistema u otro atajo de Ibis.",
+             .settingsKeyLine: "Funciona mientras el selector está abierto.",
+             .settingsKeyNoticeAction: "Acción del aviso",
++            .settingsKeyReaderLine: "Funciona mientras hay un PDF abierto en Ibis.",
+             .settingsKeyWords: "atajo teclas teclado tecla rápida combinación asignación",
+             .settingsKeysCiting: "Citar",
+             .settingsKeysHelp: "Ayuda y comandos",
+             .settingsKeysLibrary: "Biblioteca",
+-            .settingsKeysMoreFooter: "Los comandos sin atajo siempre están en Comandos. Asigna un atajo a los que uses a menudo.",
++            .settingsKeysMoreFooter: "Los comandos sin atajo siempre están en Comandos. Asigna un atajo a los que uses a menudo. Para quitar un atajo, pulsa Retroceso mientras lo asignas.",
+             .settingsKeysNavigation: "Navegación",
+             .settingsKeysView: "Vista",
+             .settingsLearnSearch: "Aprender de mis citas",
+@@ -3731,8 +3742,8 @@ enum PickerWords {
+             .settingsResetPage: "Restablecer esta página",
+             .settingsResetPageConfirm: "¿Restablecer los valores por omisión de esta página?",
+             .settingsResetPageLine: "Restaura los valores por omisión de los ajustes de esta página.",
+-            .settingsResetPickerKeys: "Restablecer todos los atajos del selector",
+-            .settingsResetPickerKeysLine: "Restaura los atajos por omisión de todos los comandos del selector en este equipo.",
++            .settingsResetPickerKeys: "Restablecer todos los atajos",
++            .settingsResetPickerKeysLine: "Restaura todos los atajos por omisión en este equipo.",
+             .settingsResetRow: "Restablecer el valor por omisión",
+             .settingsResumeAi: "Reanudar el acceso de las apps de IA a Ibis",
+             .settingsResumePaste: "Reanudar el pegado",
+@@ -3855,7 +3866,6 @@ enum PickerWords {
+             .shortcutsUseDefault: "Usar valor por omisión",
+             .verifyCommand: "Comprobar citas",
+             .previewActualSize: "Tamaño real",
+-            .previewBack: "Atrás",
+             .previewChooseFile: "Elegir PDF…",
+             .previewCite: "Citar",
+             .previewCitePage: "Citar esta página",
+@@ -3882,8 +3892,6 @@ enum PickerWords {
+             .previewExportPassages: "Exportar pasajes…",
+             .previewFind: "Buscar",
+             .previewFitWidth: "Ajustar al ancho",
+-            .previewForward: "Adelante",
+-            .previewGoToPage: "Ir a la página",
+             .previewHighlight: "Guardar resaltado",
+             .previewInferred: "Inferido",
+             .previewLink: "Vincular a una referencia",
+@@ -3898,7 +3906,6 @@ enum PickerWords {
+             .previewLinkUnavailable: "La biblioteca seleccionada no está disponible. Puedes seguir usando las referencias guardadas en Ibis.",
+             .previewLoading: "Abriendo PDF…",
+             .previewMatches: "Coincidencias",
+-            .previewNextMatch: "Coincidencia siguiente",
+             .previewNextPage: "Página siguiente",
+             .previewNoMatches: "Sin coincidencias",
+             .previewNoText: "Esta página es una imagen sin texto",
+@@ -3917,7 +3924,6 @@ enum PickerWords {
+             .previewPageThumbnail: "Miniatura de página",
+             .previewPages: "Páginas",
+             .previewPassages: "Pasajes",
+-            .previewPreviousMatch: "Coincidencia anterior",
+             .previewPreviousPage: "Página anterior",
+             .previewPrint: "Imprimir…",
+             .previewRecent: "Abrir vista previa…",
+@@ -3926,8 +3932,6 @@ enum PickerWords {
+             .previewReviewScan: "Revisar texto reconocido",
+             .previewSaveAs: "Guardar como…",
+             .previewShare: "Compartir",
+-            .previewShortcuts: "En la vista previa",
+-            .previewSidebar: "Mostrar u ocultar la barra lateral",
+             .previewTryAgain: "Volver a intentarlo",
+             .previewUsePage: "Usar para páginas cercanas",
+             .previewUsePrintedPage: "Usar para páginas cercanas",
+@@ -4485,6 +4489,13 @@ enum PickerWords {
+             .pickerWordNotDone: "Wordで実行できませんでした。",
+             .pickerWordRefresh: "引用を更新",
+             .pickerWordRestyle: "書類の引用スタイルを変更",
++            .previewBack: "戻る",
++            .previewForward: "進む",
++            .previewGoToPage: "ページに移動",
++            .previewNextMatch: "次の検索結果",
++            .previewPreviousMatch: "前の検索結果",
++            .previewShortcuts: "プレビュー内",
++            .previewSidebar: "サイドバーを表示／非表示",
+             .settingsAboutAppName: "Ibis",
+             .settingsAboutCreator: "開発者：Diyanko Bhowmik",
+             .settingsAboutLicence: "Ibisライセンス",
+@@ -4580,14 +4591,15 @@ enum PickerWords {
+             .settingsItemTypeWords: "アイコン 書籍 論文 種類 行 フィールド",
+             .settingsKeptBib: "ライブラリの.bibを維持",
+             .settingsKeptBibLine: "ライブラリの変更に合わせて、Zettlr、Typst、LaTeXエディタで読める1つの.bibファイルを更新します。",
+-            .settingsKeyHelp: "新しいキーの組み合わせを押すと変更できます。デフォルトに戻すこともできます。システムやIbisがすでに使っている組み合わせは設定できません。",
++            .settingsKeyHelp: "新しいキーの組み合わせを押すと変更できます。Backspaceキーを押すとキーを外せます。デフォルトに戻すこともできます。システムやIbisがすでに使っている組み合わせは設定できません。",
+             .settingsKeyLine: "ピッカーを開いている間に使えます。",
+             .settingsKeyNoticeAction: "通知のアクション",
++            .settingsKeyReaderLine: "IbisでPDFを開いている間に使えます。",
+             .settingsKeyWords: "ショートカット キー キーボード ホットキー アクセラレータ キー割り当て",
+             .settingsKeysCiting: "引用",
+             .settingsKeysHelp: "ヘルプとコマンド",
+             .settingsKeysLibrary: "ライブラリ",
+-            .settingsKeysMoreFooter: "キーを割り当てていないコマンドも「コマンド」から使えます。よく使うものにキーを割り当ててください。",
++            .settingsKeysMoreFooter: "キーを割り当てていないコマンドも「コマンド」から使えます。よく使うものにキーを割り当ててください。キーを外すには、設定中にBackspaceキーを押します。",
+             .settingsKeysNavigation: "ナビゲーション",
+             .settingsKeysView: "表示",
+             .settingsLearnSearch: "引用履歴を検索に反映",
+@@ -4698,8 +4710,8 @@ enum PickerWords {
+             .settingsResetPage: "このページをリセット",
+             .settingsResetPageConfirm: "このページの設定をデフォルトに戻しますか？",
+             .settingsResetPageLine: "このページの設定をデフォルトに戻します。",
+-            .settingsResetPickerKeys: "ピッカーの全ショートカットをリセット",
+-            .settingsResetPickerKeysLine: "このコンピュータでピッカーのすべてのショートカットをデフォルトに戻します。",
++            .settingsResetPickerKeys: "すべてのショートカットをリセット",
++            .settingsResetPickerKeysLine: "このコンピュータですべてのショートカットをデフォルトに戻します。",
+             .settingsResetRow: "デフォルトに戻す",
+             .settingsResumeAi: "AIアクセスを再開",
+             .settingsResumePaste: "ペーストを再開",
+@@ -4822,7 +4834,6 @@ enum PickerWords {
+             .shortcutsUseDefault: "デフォルトを使用",
+             .verifyCommand: "引用を確認",
+             .previewActualSize: "実際のサイズ",
+-            .previewBack: "戻る",
+             .previewChooseFile: "PDFを選択…",
+             .previewCite: "引用",
+             .previewCitePage: "このページを引用",
+@@ -4849,8 +4860,6 @@ enum PickerWords {
+             .previewExportPassages: "抜粋を書き出す…",
+             .previewFind: "検索",
+             .previewFitWidth: "幅に合わせる",
+-            .previewForward: "進む",
+-            .previewGoToPage: "ページに移動",
+             .previewHighlight: "ハイライトを保存",
+             .previewInferred: "推定",
+             .previewLink: "参考文献にリンク",
+@@ -4865,7 +4874,6 @@ enum PickerWords {
+             .previewLinkUnavailable: "選択したライブラリは利用できません。Ibis に保存した参考文献は引き続き使用できます。",
+             .previewLoading: "PDFを開いています…",
+             .previewMatches: "検索結果",
+-            .previewNextMatch: "次の検索結果",
+             .previewNextPage: "次のページ",
+             .previewNoMatches: "一致する結果はありません",
+             .previewNoText: "このページはテキストのない画像です",
+@@ -4884,7 +4892,6 @@ enum PickerWords {
+             .previewPageThumbnail: "ページのサムネイル",
+             .previewPages: "ページ",
+             .previewPassages: "抜粋",
+-            .previewPreviousMatch: "前の検索結果",
+             .previewPreviousPage: "前のページ",
+             .previewPrint: "印刷…",
+             .previewRecent: "プレビューを開く…",
+@@ -4893,8 +4900,6 @@ enum PickerWords {
+             .previewReviewScan: "認識したテキストを確認",
+             .previewSaveAs: "名前を付けて保存…",
+             .previewShare: "共有",
+-            .previewShortcuts: "プレビュー内",
+-            .previewSidebar: "サイドバーを表示／非表示",
+             .previewTryAgain: "再試行",
+             .previewUsePage: "前後のページに適用",
+             .previewUsePrintedPage: "前後のページに適用",
+@@ -5452,6 +5457,13 @@ enum PickerWords {
+             .pickerWordNotDone: "Word 未能完成操作。",
+             .pickerWordRefresh: "更新引用",
+             .pickerWordRestyle: "更改文稿样式",
++            .previewBack: "后退",
++            .previewForward: "前进",
++            .previewGoToPage: "前往页面",
++            .previewNextMatch: "下一个匹配项",
++            .previewPreviousMatch: "上一个匹配项",
++            .previewShortcuts: "在预览中",
++            .previewSidebar: "显示或隐藏边栏",
+             .settingsAboutAppName: "Ibis",
+             .settingsAboutCreator: "由 Diyanko Bhowmik 创建",
+             .settingsAboutLicence: "Ibis 许可证",
+@@ -5547,14 +5559,15 @@ enum PickerWords {
+             .settingsItemTypeWords: "图标 书籍 文章 类型 行 字段 icon book article kind type row fields",
+             .settingsKeptBib: "为文献库维护 .bib 文件",
+             .settingsKeptBibLine: "供 Zettlr、Typst 和 LaTeX 编辑器读取的单个 .bib 文件，随文献库更改而更新。",
+-            .settingsKeyHelp: "按下新的组合键进行更改，或将其恢复为默认值。如果系统或 Ibis 的其他按键已使用某个组合，Ibis 会拒绝它。",
++            .settingsKeyHelp: "按下新的组合键进行更改，按 Backspace 移除按键，或将其恢复为默认值。如果系统或 Ibis 的其他按键已使用某个组合，Ibis 会拒绝它。",
+             .settingsKeyLine: "在选取器打开时有效。",
+             .settingsKeyNoticeAction: "通知操作",
++            .settingsKeyReaderLine: "在 Ibis 中打开 PDF 时有效。",
+             .settingsKeyWords: "快捷键 按键 键盘 热键 加速键 绑定 shortcut key keyboard hotkey accelerator binding",
+             .settingsKeysCiting: "引用",
+             .settingsKeysHelp: "帮助与命令",
+             .settingsKeysLibrary: "文献库",
+-            .settingsKeysMoreFooter: "没有快捷键的命令始终可以在“命令”中找到。可为常用命令设置快捷键。",
++            .settingsKeysMoreFooter: "没有快捷键的命令始终可以在“命令”中找到。可为常用命令设置快捷键。要移除快捷键，请在设置时按 Backspace。",
+             .settingsKeysNavigation: "导航",
+             .settingsKeysView: "显示",
+             .settingsLearnSearch: "从我的引用中学习",
+@@ -5665,8 +5678,8 @@ enum PickerWords {
+             .settingsResetPage: "重置此页",
+             .settingsResetPageConfirm: "要将此页恢复为默认值吗？",
+             .settingsResetPageLine: "将此页上的设置恢复为默认值。",
+-            .settingsResetPickerKeys: "重置所有选取器按键",
+-            .settingsResetPickerKeysLine: "在这台电脑上将所有选取器命令的按键恢复为默认。",
++            .settingsResetPickerKeys: "重置所有按键",
++            .settingsResetPickerKeysLine: "在这台电脑上将所有按键恢复为默认。",
+             .settingsResetRow: "恢复默认",
+             .settingsResumeAi: "恢复 AI 访问",
+             .settingsResumePaste: "恢复粘贴",
+@@ -5789,7 +5802,6 @@ enum PickerWords {
+             .shortcutsUseDefault: "使用默认",
+             .verifyCommand: "检查引用",
+             .previewActualSize: "实际大小",
+-            .previewBack: "后退",
+             .previewChooseFile: "选择 PDF…",
+             .previewCite: "引用",
+             .previewCitePage: "引用此页",
+@@ -5816,8 +5828,6 @@ enum PickerWords {
+             .previewExportPassages: "导出摘录…",
+             .previewFind: "查找",
+             .previewFitWidth: "适合宽度",
+-            .previewForward: "前进",
+-            .previewGoToPage: "前往页面",
+             .previewHighlight: "保存高亮",
+             .previewInferred: "推断值",
+             .previewLink: "关联参考文献",
+@@ -5832,7 +5842,6 @@ enum PickerWords {
+             .previewLinkUnavailable: "所选文献库不可用。你仍可使用保存在 Ibis 中的参考文献。",
+             .previewLoading: "正在打开 PDF…",
+             .previewMatches: "匹配项",
+-            .previewNextMatch: "下一个匹配项",
+             .previewNextPage: "下一页",
+             .previewNoMatches: "无匹配项",
+             .previewNoText: "此页是没有文本的图像",
+@@ -5851,7 +5860,6 @@ enum PickerWords {
+             .previewPageThumbnail: "页面缩略图",
+             .previewPages: "页面",
+             .previewPassages: "摘录",
+-            .previewPreviousMatch: "上一个匹配项",
+             .previewPreviousPage: "上一页",
+             .previewPrint: "打印…",
+             .previewRecent: "打开预览…",
+@@ -5860,8 +5868,6 @@ enum PickerWords {
+             .previewReviewScan: "核对识别的文本",
+             .previewSaveAs: "另存为…",
+             .previewShare: "共享",
+-            .previewShortcuts: "在预览中",
+-            .previewSidebar: "显示或隐藏边栏",
+             .previewTryAgain: "重试",
+             .previewUsePage: "用于相邻页面",
+             .previewUsePrintedPage: "用于相邻页面",
+diff --git a/native/macos/Sources/IbisNative/Settings/SettingsDeclaration.swift b/native/macos/Sources/IbisNative/Settings/SettingsDeclaration.swift
+index b4febd0..2259a98 100644
+--- a/native/macos/Sources/IbisNative/Settings/SettingsDeclaration.swift
++++ b/native/macos/Sources/IbisNative/Settings/SettingsDeclaration.swift
+@@ -166,6 +166,22 @@ struct OnboardingWriting: Hashable, Sendable {
+     let line: String?
+     let title: String
+ }
++enum ReaderCommand: String, Hashable, Sendable {
++    case openPreview = "open-preview"
++    case find = "find"
++    case nextMatch = "next-match"
++    case previousMatch = "previous-match"
++    case goToPage = "go-to-page"
++    case zoomIn = "zoom-in"
++    case zoomOut = "zoom-out"
++    case zoomReset = "zoom-reset"
++    case citePage = "cite-page"
++    case citeThroughPage = "cite-through-page"
++    case sidebar = "sidebar"
++    case print = "print"
++    case back = "back"
++    case forward = "forward"
++}
+ enum SettingsAction: String, Hashable, Sendable {
+     case showScreenAccess = "show-screen-access"
+     case openShortcuts = "open-shortcuts"
+@@ -182,6 +198,7 @@ enum SettingsBinding: Hashable, Sendable {
+     case control
+     case detailLink
+     case pickerKey(command: PickerActionId)
++    case readerKey(command: ReaderCommand)
+ }
+ enum SettingsButtonCommand: String, Hashable, Sendable {
+     case reloadLibrary = "reload-library"
+@@ -1853,6 +1870,92 @@ enum SettingsDeclaration {
+                     ],
+                     title: "settings-keys-view"
+                 ),
++                SettingsGroup(
++                    collapsed: false,
++                    footer: nil,
++                    id: "reader",
++                    rows: [
++                        SettingsRow(
++                            binding: .readerKey(command: .nextMatch),
++                            capability: .always,
++                            control: .shortcut(recordable: true, unavailable: nil),
++                            enabledWhen: nil,
++                            help: "settings-key-help",
++                            helpLine: "settings-key-reader-line",
++                            id: .keyReaderNextMatch,
++                            label: "preview-next-match",
++                            searchWords: ["settings-key-words"],
++                            settingsKey: "keys.next-match.macos",
++                            target: nil
++                        ),
++                        SettingsRow(
++                            binding: .readerKey(command: .previousMatch),
++                            capability: .always,
++                            control: .shortcut(recordable: true, unavailable: nil),
++                            enabledWhen: nil,
++                            help: "settings-key-help",
++                            helpLine: "settings-key-reader-line",
++                            id: .keyReaderPreviousMatch,
++                            label: "preview-previous-match",
++                            searchWords: ["settings-key-words"],
++                            settingsKey: "keys.previous-match.macos",
++                            target: nil
++                        ),
++                        SettingsRow(
++                            binding: .readerKey(command: .goToPage),
++                            capability: .always,
++                            control: .shortcut(recordable: true, unavailable: nil),
++                            enabledWhen: nil,
++                            help: "settings-key-help",
++                            helpLine: "settings-key-reader-line",
++                            id: .keyReaderGoToPage,
++                            label: "preview-go-to-page",
++                            searchWords: ["settings-key-words"],
++                            settingsKey: "keys.go-to-page.macos",
++                            target: nil
++                        ),
++                        SettingsRow(
++                            binding: .readerKey(command: .sidebar),
++                            capability: .always,
++                            control: .shortcut(recordable: true, unavailable: nil),
++                            enabledWhen: nil,
++                            help: "settings-key-help",
++                            helpLine: "settings-key-reader-line",
++                            id: .keyReaderSidebar,
++                            label: "preview-sidebar",
++                            searchWords: ["settings-key-words"],
++                            settingsKey: "keys.sidebar.macos",
++                            target: nil
++                        ),
++                        SettingsRow(
++                            binding: .readerKey(command: .back),
++                            capability: .always,
++                            control: .shortcut(recordable: true, unavailable: nil),
++                            enabledWhen: nil,
++                            help: "settings-key-help",
++                            helpLine: "settings-key-reader-line",
++                            id: .keyReaderBack,
++                            label: "preview-back",
++                            searchWords: ["settings-key-words"],
++                            settingsKey: "keys.back.macos",
++                            target: nil
++                        ),
++                        SettingsRow(
++                            binding: .readerKey(command: .forward),
++                            capability: .always,
++                            control: .shortcut(recordable: true, unavailable: nil),
++                            enabledWhen: nil,
++                            help: "settings-key-help",
++                            helpLine: "settings-key-reader-line",
++                            id: .keyReaderForward,
++                            label: "preview-forward",
++                            searchWords: ["settings-key-words"],
++                            settingsKey: "keys.forward.macos",
++                            target: nil
++                        )
++                    ],
++                    title: "preview-shortcuts"
++                ),
+                 SettingsGroup(
+                     collapsed: false,
+                     footer: nil,
+@@ -2506,35 +2609,41 @@ enum SettingsDeclaration {
+     static let keyLargerText = pages[5].groups[3].rows[1]
+     static let keySmallerText = pages[5].groups[3].rows[2]
+     static let keyResetTextSize = pages[5].groups[3].rows[3]
+-    static let keyActions = pages[5].groups[4].rows[0]
+-    static let keySettings = pages[5].groups[4].rows[1]
+-    static let keyKeyboardHelp = pages[5].groups[4].rows[2]
+-    static let keyWhyFormat = pages[5].groups[5].rows[0]
+-    static let keyKeepOrder = pages[5].groups[5].rows[1]
+-    static let keyReferenceList = pages[5].groups[5].rows[2]
+-    static let keyStartOver = pages[5].groups[5].rows[3]
+-    static let keySortRelevance = pages[5].groups[5].rows[4]
+-    static let keySortYear = pages[5].groups[5].rows[5]
+-    static let keySortDateAdded = pages[5].groups[5].rows[6]
+-    static let keyCitedSinceOpening = pages[5].groups[5].rows[7]
+-    static let keyLookupOnline = pages[5].groups[5].rows[8]
+-    static let keyRetractionCheck = pages[5].groups[5].rows[9]
+-    static let keyFindFreeCopy = pages[5].groups[5].rows[10]
+-    static let keyDeadLinkCheck = pages[5].groups[5].rows[11]
+-    static let keyArchiveLink = pages[5].groups[5].rows[12]
+-    static let keySaveArchiveLink = pages[5].groups[5].rows[13]
+-    static let keyCopyOnlineResult = pages[5].groups[5].rows[14]
+-    static let keyWordBibliography = pages[5].groups[5].rows[15]
+-    static let keyWordRefresh = pages[5].groups[5].rows[16]
+-    static let keyWordRestyle = pages[5].groups[5].rows[17]
+-    static let keyLargerPicker = pages[5].groups[5].rows[18]
+-    static let keyKeepOpen = pages[5].groups[5].rows[19]
+-    static let keyResetPosition = pages[5].groups[5].rows[20]
+-    static let keyOpenIbisWindow = pages[5].groups[5].rows[21]
+-    static let keyShareReferences = pages[5].groups[5].rows[22]
+-    static let keyVerifyCitations = pages[5].groups[5].rows[23]
+-    static let keyPractice = pages[5].groups[5].rows[24]
+-    static let resetPickerKeys = pages[5].groups[5].rows[25]
++    static let keyReaderNextMatch = pages[5].groups[4].rows[0]
++    static let keyReaderPreviousMatch = pages[5].groups[4].rows[1]
++    static let keyReaderGoToPage = pages[5].groups[4].rows[2]
++    static let keyReaderSidebar = pages[5].groups[4].rows[3]
++    static let keyReaderBack = pages[5].groups[4].rows[4]
++    static let keyReaderForward = pages[5].groups[4].rows[5]
++    static let keyActions = pages[5].groups[5].rows[0]
++    static let keySettings = pages[5].groups[5].rows[1]
++    static let keyKeyboardHelp = pages[5].groups[5].rows[2]
++    static let keyWhyFormat = pages[5].groups[6].rows[0]
++    static let keyKeepOrder = pages[5].groups[6].rows[1]
++    static let keyReferenceList = pages[5].groups[6].rows[2]
++    static let keyStartOver = pages[5].groups[6].rows[3]
++    static let keySortRelevance = pages[5].groups[6].rows[4]
++    static let keySortYear = pages[5].groups[6].rows[5]
++    static let keySortDateAdded = pages[5].groups[6].rows[6]
++    static let keyCitedSinceOpening = pages[5].groups[6].rows[7]
++    static let keyLookupOnline = pages[5].groups[6].rows[8]
++    static let keyRetractionCheck = pages[5].groups[6].rows[9]
++    static let keyFindFreeCopy = pages[5].groups[6].rows[10]
++    static let keyDeadLinkCheck = pages[5].groups[6].rows[11]
++    static let keyArchiveLink = pages[5].groups[6].rows[12]
++    static let keySaveArchiveLink = pages[5].groups[6].rows[13]
++    static let keyCopyOnlineResult = pages[5].groups[6].rows[14]
++    static let keyWordBibliography = pages[5].groups[6].rows[15]
++    static let keyWordRefresh = pages[5].groups[6].rows[16]
++    static let keyWordRestyle = pages[5].groups[6].rows[17]
++    static let keyLargerPicker = pages[5].groups[6].rows[18]
++    static let keyKeepOpen = pages[5].groups[6].rows[19]
++    static let keyResetPosition = pages[5].groups[6].rows[20]
++    static let keyOpenIbisWindow = pages[5].groups[6].rows[21]
++    static let keyShareReferences = pages[5].groups[6].rows[22]
++    static let keyVerifyCitations = pages[5].groups[6].rows[23]
++    static let keyPractice = pages[5].groups[6].rows[24]
++    static let resetPickerKeys = pages[5].groups[6].rows[25]
+     static let aiPage = pages[6]
+     static let pauseAi = pages[6].groups[0].rows[0]
+     static let aiApps = pages[6].groups[0].rows[1]
+@@ -3331,6 +3440,13 @@ enum SettingsDeclaration {
+         "picker-word-not-done": .pickerWordNotDone,
+         "picker-word-refresh": .pickerWordRefresh,
+         "picker-word-restyle": .pickerWordRestyle,
++        "preview-back": .previewBack,
++        "preview-forward": .previewForward,
++        "preview-go-to-page": .previewGoToPage,
++        "preview-next-match": .previewNextMatch,
++        "preview-previous-match": .previewPreviousMatch,
++        "preview-shortcuts": .previewShortcuts,
++        "preview-sidebar": .previewSidebar,
+         "settings-about-app-name": .settingsAboutAppName,
+         "settings-about-creator": .settingsAboutCreator,
+         "settings-about-licence": .settingsAboutLicence,
+@@ -3429,6 +3545,7 @@ enum SettingsDeclaration {
+         "settings-key-help": .settingsKeyHelp,
+         "settings-key-line": .settingsKeyLine,
+         "settings-key-notice-action": .settingsKeyNoticeAction,
++        "settings-key-reader-line": .settingsKeyReaderLine,
+         "settings-key-words": .settingsKeyWords,
+         "settings-keys-citing": .settingsKeysCiting,
+         "settings-keys-help": .settingsKeysHelp,
+@@ -3668,7 +3785,6 @@ enum SettingsDeclaration {
+         "shortcuts-use-default": .shortcutsUseDefault,
+         "verify-command": .verifyCommand,
+         "preview-actual-size": .previewActualSize,
+-        "preview-back": .previewBack,
+         "preview-choose-file": .previewChooseFile,
+         "preview-cite": .previewCite,
+         "preview-cite-page": .previewCitePage,
+@@ -3695,8 +3811,6 @@ enum SettingsDeclaration {
+         "preview-export-passages": .previewExportPassages,
+         "preview-find": .previewFind,
+         "preview-fit-width": .previewFitWidth,
+-        "preview-forward": .previewForward,
+-        "preview-go-to-page": .previewGoToPage,
+         "preview-highlight": .previewHighlight,
+         "preview-inferred": .previewInferred,
+         "preview-link": .previewLink,
+@@ -3711,7 +3825,6 @@ enum SettingsDeclaration {
+         "preview-link-unavailable": .previewLinkUnavailable,
+         "preview-loading": .previewLoading,
+         "preview-matches": .previewMatches,
+-        "preview-next-match": .previewNextMatch,
+         "preview-next-page": .previewNextPage,
+         "preview-no-matches": .previewNoMatches,
+         "preview-no-text": .previewNoText,
+@@ -3730,7 +3843,6 @@ enum SettingsDeclaration {
+         "preview-page-thumbnail": .previewPageThumbnail,
+         "preview-pages": .previewPages,
+         "preview-passages": .previewPassages,
+-        "preview-previous-match": .previewPreviousMatch,
+         "preview-previous-page": .previewPreviousPage,
+         "preview-print": .previewPrint,
+         "preview-recent": .previewRecent,
+@@ -3739,8 +3851,6 @@ enum SettingsDeclaration {
+         "preview-review-scan": .previewReviewScan,
+         "preview-save-as": .previewSaveAs,
+         "preview-share": .previewShare,
+-        "preview-shortcuts": .previewShortcuts,
+-        "preview-sidebar": .previewSidebar,
+         "preview-try-again": .previewTryAgain,
+         "preview-use-page": .previewUsePage,
+         "preview-use-printed-page": .previewUsePrintedPage,
+diff --git a/native/macos/Sources/IbisNative/Settings/SettingsView.swift b/native/macos/Sources/IbisNative/Settings/SettingsView.swift
+index 74d6b04..e97bffc 100644
+--- a/native/macos/Sources/IbisNative/Settings/SettingsView.swift
++++ b/native/macos/Sources/IbisNative/Settings/SettingsView.swift
+@@ -213,7 +213,6 @@ private struct SettingsPaneView: View {
+     @State private var confirmingPageReset = false
+     /// Closed groups the person opened, or a search opened, on this page.
+     @State private var openGroups: Set<String> = []
+-    @State private var previewKeys: [PreviewClient.Shortcut] = []
+     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+ 
+     private var pageChanged: Bool {
+@@ -290,13 +289,6 @@ private struct SettingsPaneView: View {
+                     Section { AppearancePreview(preferences: saved.preferences, row: saved.appearanceSample) }
+                 }
+             }
+-            if pane == .shortcuts, !previewKeys.isEmpty {
+-                Section(PickerWords.text(.previewShortcuts)) {
+-                    ForEach(previewKeys, id: \.id) { shortcut in
+-                        LabeledContent(shortcut.title, value: shortcut.label)
+-                    }
+-                }
+-            }
+             if pageChanged {
+                 Section {
+                     Button(SettingsDeclaration.text(pane.page.reset)) { confirmingPageReset = true }
+@@ -306,11 +298,6 @@ private struct SettingsPaneView: View {
+         }
+         .formStyle(.grouped)
+         .environment(\.backgroundMaterial, nil)
+-        .task(id: pane) {
+-            if pane == .shortcuts {
+-                previewKeys = (try? await PreviewClient(engine: model.engine).keys().shortcuts) ?? []
+-            }
+-        }
+         .alert(model.maintenance?.title ?? "", isPresented: Binding(
+             get: { model.maintenance != nil },
+             set: { if !$0 { model.maintenance = nil } }
+@@ -539,7 +526,10 @@ struct SettingsRowView: View {
+                 }
+             }
+         case .shortcut:
+-            if case let .pickerKey(command) = row.binding { keyRecorder(command) } else { shortcutRecorder }
++            switch row.binding {
++            case .pickerKey, .readerKey: keyRecorder
++            default: shortcutRecorder
++            }
+         case .library:
+             library
+         case .editorEndpoint:
+@@ -650,7 +640,7 @@ struct SettingsRowView: View {
+                     set: { model.change(key, .boolean($0)) })
+         case .native(.loginItem):
+             Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)
+-        case .native, .action, .openLink, .pickerKey, .control, .detailLink:
++        case .native, .action, .openLink, .pickerKey, .readerKey, .control, .detailLink:
+             nil
+         }
+     }
+@@ -669,15 +659,15 @@ struct SettingsRowView: View {
+         }
+     }
+ 
+-    /// A picker command's key: press the button and type the new key, or reset it.
+-    private func keyRecorder(_ command: PickerActionId) -> some View {
+-        let key = model.saved?.keys.first { $0.command == command }
+-        let restore: (() -> Void)? = key?.custom == true ? { model.setKey(command, nil) } : nil
+-        let note: String? = model.askedKey == command ? model.saved?.keyRefusal : nil
++    /// A picker or Reader command's key: press the button and type the new key, or reset it.
++    private var keyRecorder: some View {
++        let key = model.saved?.keys.first { $0.row == row.id }
++        let restore: (() -> Void)? = key?.custom == true ? { model.setKey(row.id, nil) } : nil
++        let note: String? = model.askedKey == row.id ? model.saved?.keyRefusal : nil
+         return recorderRow(restore: restore, note: note) {
+             ShortcutRecorder(key: key?.keys.first.flatMap { PickerActionKey($0)?.glyph },
+-                             recording: model.recordingKey == command, name: title) {
+-                model.recordKey(for: command)
++                             recording: model.recordingKey == row.id, name: title) {
++                model.recordKey(for: row.id)
+             }
+         }
+     }
+diff --git a/native/macos/Sources/IbisNative/Settings/SettingsWindow.swift b/native/macos/Sources/IbisNative/Settings/SettingsWindow.swift
+index 2e70fce..c690204 100644
+--- a/native/macos/Sources/IbisNative/Settings/SettingsWindow.swift
++++ b/native/macos/Sources/IbisNative/Settings/SettingsWindow.swift
+@@ -502,20 +502,20 @@ final class SettingsModel: ObservableObject {
+         }
+     }
+ 
+-    /// The picker command whose new key is being recorded.
+-    @Published private(set) var recordingKey: PickerActionId?
+-    /// The command whose key was asked for last, where its refusal shows.
+-    @Published private(set) var askedKey: PickerActionId?
++    /// The row whose new key is being recorded.
++    @Published private(set) var recordingKey: SettingsRowId?
++    /// The row whose key was asked for last, where its refusal shows.
++    @Published private(set) var askedKey: SettingsRowId?
+ 
+-    func recordKey(for command: PickerActionId) {
+-        recordingKey = recordingKey == command ? nil : command
++    func recordKey(for row: SettingsRowId) {
++        recordingKey = recordingKey == row ? nil : row
+     }
+ 
+     func cancelKeyRecording() { recordingKey = nil }
+ 
+-    /// The pressed key becomes the command's key; Escape alone cancels.
++    /// The pressed key becomes the row's key; Escape alone cancels.
+     func recordKey(_ event: NSEvent) -> Bool {
+-        guard let command = recordingKey, event.type == .keyDown else { return false }
++        guard let row = recordingKey, event.type == .keyDown else { return false }
+         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+         if event.keyCode == 53, flags.isEmpty {
+             recordingKey = nil
+@@ -523,14 +523,14 @@ final class SettingsModel: ObservableObject {
+         }
+         guard let binding = PickerActionKey.binding(for: event) else { return true }
+         recordingKey = nil
+-        setKey(command, binding)
++        setKey(row, binding)
+         return true
+     }
+ 
+-    func setKey(_ command: PickerActionId, _ binding: String?) {
++    func setKey(_ row: SettingsRowId, _ binding: String?) {
+         guard saved != nil else { return }
+-        askedKey = command
+-        send { [engine] in try await engine.setKey(command, binding) }
++        askedKey = row
++        send { [engine] in try await engine.setKey(row, binding) }
+     }
+ 
+     /// Opens the one settings file in the app that edits JSON here.
+diff --git a/native/macos/Tests/IbisNativeTests/PickerTests.swift b/native/macos/Tests/IbisNativeTests/PickerTests.swift
+index ff2345b..d607125 100644
+--- a/native/macos/Tests/IbisNativeTests/PickerTests.swift
++++ b/native/macos/Tests/IbisNativeTests/PickerTests.swift
+@@ -459,7 +459,7 @@ final class PickerTests: XCTestCase {
+         let fixture = try Fixture()
+         try fixture.identifyDaemon()
+         let engine = fixture.client()
+-        _ = try await engine.setKey(.copy, "Control+Alt+Shift+F6")
++        _ = try await engine.setKey(.keyCopy, "Control+Alt+Shift+F6")
+         let store = PickerStore(engine: engine, file: fixture.library)
+         defer { store.dismiss() }
+         store.present(app: "com.example.writer")
+diff --git a/native/windows/IbisPicker/EngineContract.g.cs b/native/windows/IbisPicker/EngineContract.g.cs
+index f2cd07c..e1dd06c 100644
+--- a/native/windows/IbisPicker/EngineContract.g.cs
++++ b/native/windows/IbisPicker/EngineContract.g.cs
+@@ -6169,7 +6169,7 @@ public sealed partial record SettingsChangeRequestSetShortcut(
+ public sealed partial record SettingsChangeRequestSetEditorEndpoint(
+     [property: JsonPropertyName("on"), JsonRequired] bool On) : SettingsChangeRequest;
+ public sealed partial record SettingsChangeRequestSetKey(
+-    [property: JsonPropertyName("command"), JsonRequired] PickerActionId Command,
++    [property: JsonPropertyName("row"), JsonRequired] SettingsRowId Row,
+     [property: JsonPropertyName("binding")] string? Binding = null) : SettingsChangeRequest;
+ public sealed partial record SettingsChangeRequestSetAppDelivery(
+     [property: JsonPropertyName("app"), JsonRequired] string App,
+@@ -6562,9 +6562,9 @@ public sealed partial record SettingsHit(
+     [property: JsonPropertyName("row"), JsonRequired] SettingsRowId Row);
+ 
+ public sealed partial record SettingsKey(
+-    [property: JsonPropertyName("command"), JsonRequired] PickerActionId Command,
+     [property: JsonPropertyName("custom"), JsonRequired] bool Custom,
+-    [property: JsonPropertyName("keys"), JsonRequired] PickerKeyChord[] Keys);
++    [property: JsonPropertyName("keys"), JsonRequired] PickerKeyChord[] Keys,
++    [property: JsonPropertyName("row"), JsonRequired] SettingsRowId Row);
+ 
+ public sealed partial record SettingsLibrary(
+     [property: JsonPropertyName("missing"), JsonRequired] bool Missing,
+@@ -6854,7 +6854,7 @@ public sealed partial record SettingsResult(
+     [property: JsonPropertyName("zotero_web")] string[]? ZoteroWeb = null);
+ 
+ [JsonConverter(typeof(SettingsRowIdConverter))]
+-public enum SettingsRowId { Shortcut, GeneralShortcut, ShortcutSettings, AboutUpdates, AboutDiagnostics, ReloadLibrary, LibraryDetails, LibrarySync, ImportPreflight, KeptBib, ZoteroProfile, DefaultFormat, DefaultKeyFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, ShortcutPortal, AiPermission, OnlinePermission, EditorPermission, ResetPickerKeys, ImportSettings, ExportSettings, BackupFolder, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, UpdateChannel, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionLibreOffice, ConnectionGoogleDocs, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, RepairIbis, RemoveIbis, OpenPicker, WordPane, ObsidianVaults, EditorEndpoint, KeyPage, KeyCitationDetails, KeyAddReference, KeyPeek, KeyQuickLookPdf, KeyFormat, KeyWhyFormat, KeyKeepOrder, KeyUndo, KeyRedo, KeyStartOver, KeyReopenLast, KeyDeliverBibliography, KeyReferenceList, KeyClearSearch, KeySearchFromScreen, KeyRespondToNotice, KeyDismissNotice, KeyOpenSource, KeyOpenIbisWindow, KeyShareReferences, KeyVerifyCitations, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeySortRelevance, KeySortYear, KeySortDateAdded, KeyCitedSinceOpening, KeyLargerText, KeySmallerText, KeyResetTextSize, KeyLargerPicker, KeyKeepOpen, KeyResetPosition, KeySettings, KeyActions, KeyKeyboardHelp, KeyCopy, KeyPractice, KeyLookupOnline, KeyRetractionCheck, KeyFindFreeCopy, KeyDeadLinkCheck, KeyArchiveLink, KeySaveArchiveLink, KeyCopyOnlineResult, KeyWordBibliography, KeyWordRefresh, KeyWordRestyle, ZoteroWeb }
++public enum SettingsRowId { Shortcut, GeneralShortcut, ShortcutSettings, AboutUpdates, AboutDiagnostics, ReloadLibrary, LibraryDetails, LibrarySync, ImportPreflight, KeptBib, ZoteroProfile, DefaultFormat, DefaultKeyFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, ShortcutPortal, AiPermission, OnlinePermission, EditorPermission, ResetPickerKeys, ImportSettings, ExportSettings, BackupFolder, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, UpdateChannel, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionLibreOffice, ConnectionGoogleDocs, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, RepairIbis, RemoveIbis, OpenPicker, WordPane, ObsidianVaults, EditorEndpoint, KeyReaderNextMatch, KeyReaderPreviousMatch, KeyReaderGoToPage, KeyReaderSidebar, KeyReaderBack, KeyReaderForward, KeyPage, KeyCitationDetails, KeyAddReference, KeyPeek, KeyQuickLookPdf, KeyFormat, KeyWhyFormat, KeyKeepOrder, KeyUndo, KeyRedo, KeyStartOver, KeyReopenLast, KeyDeliverBibliography, KeyReferenceList, KeyClearSearch, KeySearchFromScreen, KeyRespondToNotice, KeyDismissNotice, KeyOpenSource, KeyOpenIbisWindow, KeyShareReferences, KeyVerifyCitations, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeySortRelevance, KeySortYear, KeySortDateAdded, KeyCitedSinceOpening, KeyLargerText, KeySmallerText, KeyResetTextSize, KeyLargerPicker, KeyKeepOpen, KeyResetPosition, KeySettings, KeyActions, KeyKeyboardHelp, KeyCopy, KeyPractice, KeyLookupOnline, KeyRetractionCheck, KeyFindFreeCopy, KeyDeadLinkCheck, KeyArchiveLink, KeySaveArchiveLink, KeyCopyOnlineResult, KeyWordBibliography, KeyWordRefresh, KeyWordRestyle, ZoteroWeb }
+ 
+ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
+ {
+@@ -6947,6 +6947,12 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
+         "word-pane" => SettingsRowId.WordPane,
+         "obsidian-vaults" => SettingsRowId.ObsidianVaults,
+         "editor-endpoint" => SettingsRowId.EditorEndpoint,
++        "key-reader-next-match" => SettingsRowId.KeyReaderNextMatch,
++        "key-reader-previous-match" => SettingsRowId.KeyReaderPreviousMatch,
++        "key-reader-go-to-page" => SettingsRowId.KeyReaderGoToPage,
++        "key-reader-sidebar" => SettingsRowId.KeyReaderSidebar,
++        "key-reader-back" => SettingsRowId.KeyReaderBack,
++        "key-reader-forward" => SettingsRowId.KeyReaderForward,
+         "key-page" => SettingsRowId.KeyPage,
+         "key-citation-details" => SettingsRowId.KeyCitationDetails,
+         "key-add-reference" => SettingsRowId.KeyAddReference,
+@@ -7090,6 +7096,12 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
+         SettingsRowId.WordPane => "word-pane",
+         SettingsRowId.ObsidianVaults => "obsidian-vaults",
+         SettingsRowId.EditorEndpoint => "editor-endpoint",
++        SettingsRowId.KeyReaderNextMatch => "key-reader-next-match",
++        SettingsRowId.KeyReaderPreviousMatch => "key-reader-previous-match",
++        SettingsRowId.KeyReaderGoToPage => "key-reader-go-to-page",
++        SettingsRowId.KeyReaderSidebar => "key-reader-sidebar",
++        SettingsRowId.KeyReaderBack => "key-reader-back",
++        SettingsRowId.KeyReaderForward => "key-reader-forward",
+         SettingsRowId.KeyPage => "key-page",
+         SettingsRowId.KeyCitationDetails => "key-citation-details",
+         SettingsRowId.KeyAddReference => "key-add-reference",
+diff --git a/native/windows/IbisPicker/PickerWindow.Commands.cs b/native/windows/IbisPicker/PickerWindow.Commands.cs
+index b93e839..ee959c5 100644
+--- a/native/windows/IbisPicker/PickerWindow.Commands.cs
++++ b/native/windows/IbisPicker/PickerWindow.Commands.cs
+@@ -409,7 +409,7 @@ public sealed partial class PickerWindow
+         }
+         var origin = FocusManager.GetFocusedElement(Layout.XamlRoot) as Control;
+         bool inSearch = Search.FocusState != FocusState.Unfocused;
+-        if (screen is null && ((savedSettings?.Keys.FirstOrDefault(key => key.Command == PickerActionId.Settings) is { } settingsKey)
++        if (screen is null && ((savedSettings?.Keys.FirstOrDefault(key => key.Row == SettingsRowId.KeySettings) is { } settingsKey)
+             ? PickerKeys.Has(settingsKey.Keys, pressed) : pressed == "Control+,"))
+         {
+             if (!args.KeyStatus.WasKeyDown)
+diff --git a/native/windows/IbisPicker/PickerWindow.Preview.cs b/native/windows/IbisPicker/PickerWindow.Preview.cs
+index 170e897..ae38ff6 100644
+--- a/native/windows/IbisPicker/PickerWindow.Preview.cs
++++ b/native/windows/IbisPicker/PickerWindow.Preview.cs
+@@ -18,7 +18,6 @@ public sealed partial class PickerWindow
+         {
+             using var connection = new PreviewConnection();
+             previewKeys = (await new PreviewEngine(connection.Turn).Keys(closing.Token)).Shortcuts;
+-            settingsWindow?.ShowPreviewKeys(previewKeys);
+         }
+         catch (Exception error) when (IsEngineError(error)) { }
+     }
+diff --git a/native/windows/IbisPicker/PickerWindow.Setup.cs b/native/windows/IbisPicker/PickerWindow.Setup.cs
+index ed94430..7f5f35c 100644
+--- a/native/windows/IbisPicker/PickerWindow.Setup.cs
++++ b/native/windows/IbisPicker/PickerWindow.Setup.cs
+@@ -165,7 +165,6 @@ public sealed partial class PickerWindow
+         Control? returnFocus = AppWindow.IsVisible ? origin : null;
+         var window = new SettingsWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, OpeningHost, SearchSettings, OpenSettingsFile,
+             CopyDiagnostics, saved => ConfirmSettings(saved));
+-        window.ShowPreviewKeys(previewKeys);
+         window.Rows.Quit = Close;
+         settingsWindow = window;
+         ApplyAppearance(window);
+diff --git a/native/windows/IbisPicker/SettingsContract.g.cs b/native/windows/IbisPicker/SettingsContract.g.cs
+index 4086d88..8284ecf 100644
+--- a/native/windows/IbisPicker/SettingsContract.g.cs
++++ b/native/windows/IbisPicker/SettingsContract.g.cs
+@@ -43,29 +43,33 @@ internal sealed record OnboardingStep(OnboardingStepId Id, string Line, string N
+ internal enum OnboardingStepId { Library, Practice, Writing }
+ internal sealed record OnboardingTip(PickerActionId Command, string? Keys, string Line, string Title);
+ internal sealed record OnboardingWriting(string? Example, WritingPlace Id, string? KeyFormat, string? Line, string Title);
++internal enum ReaderCommand { OpenPreview, Find, NextMatch, PreviousMatch, GoToPage, ZoomIn, ZoomOut, ZoomReset, CitePage, CiteThroughPage, Sidebar, Print, Back, Forward }
+ internal enum SettingsAction { ShowScreenAccess, OpenShortcuts, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate }
+ internal abstract record SettingsBinding {
+-    internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey);
++    internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey, System.Action<ReaderKey> onReaderKey);
+     internal sealed record Preference(SettingsPreference Key) : SettingsBinding {
+-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey) => onPreference(this);
++        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey, System.Action<ReaderKey> onReaderKey) => onPreference(this);
+     }
+     internal sealed record Native(SettingsNative Key) : SettingsBinding {
+-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey) => onNative(this);
++        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey, System.Action<ReaderKey> onReaderKey) => onNative(this);
+     }
+     internal sealed record Action(SettingsButtonCommand Key) : SettingsBinding {
+-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey) => onAction(this);
++        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey, System.Action<ReaderKey> onReaderKey) => onAction(this);
+     }
+     internal sealed record OpenLink(string Url) : SettingsBinding {
+-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey) => onOpenLink(this);
++        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey, System.Action<ReaderKey> onReaderKey) => onOpenLink(this);
+     }
+     internal sealed record Control : SettingsBinding {
+-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey) => onControl(this);
++        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey, System.Action<ReaderKey> onReaderKey) => onControl(this);
+     }
+     internal sealed record DetailLink : SettingsBinding {
+-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey) => onDetailLink(this);
++        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey, System.Action<ReaderKey> onReaderKey) => onDetailLink(this);
+     }
+     internal sealed record PickerKey(PickerActionId Command) : SettingsBinding {
+-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey) => onPickerKey(this);
++        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey, System.Action<ReaderKey> onReaderKey) => onPickerKey(this);
++    }
++    internal sealed record ReaderKey(ReaderCommand Command) : SettingsBinding {
++        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<OpenLink> onOpenLink, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey, System.Action<ReaderKey> onReaderKey) => onReaderKey(this);
+     }
+ }
+ internal enum SettingsButtonCommand { ReloadLibrary, OpenPage, OpenLanguageSettings, CopyDiagnostics, OpenSettingsFile, ResetSettings, RepairIbis, RemoveIbis }
+@@ -1505,6 +1509,92 @@ internal static partial class SettingsDeclaration {
+                     ],
+                     "settings-keys-view"
+                 ),
++                new SettingsGroup(
++                    false,
++                    null,
++                    "reader",
++                    [
++                        new SettingsRow(
++                            new SettingsBinding.ReaderKey(ReaderCommand.NextMatch),
++                            SettingsCapability.Always,
++                            new SettingsControl.Shortcut(true, null),
++                            null,
++                            "settings-key-help",
++                            "settings-key-reader-line",
++                            SettingsRowId.KeyReaderNextMatch,
++                            "preview-next-match",
++                            ["settings-key-words"],
++                            "keys.next-match.windows",
++                            null
++                        ),
++                        new SettingsRow(
++                            new SettingsBinding.ReaderKey(ReaderCommand.PreviousMatch),
++                            SettingsCapability.Always,
++                            new SettingsControl.Shortcut(true, null),
++                            null,
++                            "settings-key-help",
++                            "settings-key-reader-line",
++                            SettingsRowId.KeyReaderPreviousMatch,
++                            "preview-previous-match",
++                            ["settings-key-words"],
++                            "keys.previous-match.windows",
++                            null
++                        ),
++                        new SettingsRow(
++                            new SettingsBinding.ReaderKey(ReaderCommand.GoToPage),
++                            SettingsCapability.Always,
++                            new SettingsControl.Shortcut(true, null),
++                            null,
++                            "settings-key-help",
++                            "settings-key-reader-line",
++                            SettingsRowId.KeyReaderGoToPage,
++                            "preview-go-to-page",
++                            ["settings-key-words"],
++                            "keys.go-to-page.windows",
++                            null
++                        ),
++                        new SettingsRow(
++                            new SettingsBinding.ReaderKey(ReaderCommand.Sidebar),
++                            SettingsCapability.Always,
++                            new SettingsControl.Shortcut(true, null),
++                            null,
++                            "settings-key-help",
++                            "settings-key-reader-line",
++                            SettingsRowId.KeyReaderSidebar,
++                            "preview-sidebar",
++                            ["settings-key-words"],
++                            "keys.sidebar.windows",
++                            null
++                        ),
++                        new SettingsRow(
++                            new SettingsBinding.ReaderKey(ReaderCommand.Back),
++                            SettingsCapability.Always,
++                            new SettingsControl.Shortcut(true, null),
++                            null,
++                            "settings-key-help",
++                            "settings-key-reader-line",
++                            SettingsRowId.KeyReaderBack,
++                            "preview-back",
++                            ["settings-key-words"],
++                            "keys.back.windows",
++                            null
++                        ),
++                        new SettingsRow(
++                            new SettingsBinding.ReaderKey(ReaderCommand.Forward),
++                            SettingsCapability.Always,
++                            new SettingsControl.Shortcut(true, null),
++                            null,
++                            "settings-key-help",
++                            "settings-key-reader-line",
++                            SettingsRowId.KeyReaderForward,
++                            "preview-forward",
++                            ["settings-key-words"],
++                            "keys.forward.windows",
++                            null
++                        )
++                    ],
++                    "preview-shortcuts"
++                ),
+                 new SettingsGroup(
+                     false,
+                     null,
+@@ -2907,6 +2997,13 @@ internal static partial class SettingsDeclaration {
+             ["picker-word-not-done"] = "لم ينفّذ Word العملية.",
+             ["picker-word-refresh"] = "حدّث الاستشهادات",
+             ["picker-word-restyle"] = "غيّر نمط المستند",
++            ["preview-back"] = "رجوع",
++            ["preview-forward"] = "تقدّم",
++            ["preview-go-to-page"] = "انتقل إلى صفحة",
++            ["preview-next-match"] = "النتيجة التالية",
++            ["preview-previous-match"] = "النتيجة السابقة",
++            ["preview-shortcuts"] = "في المعاينة",
++            ["preview-sidebar"] = "إظهار الشريط الجانبي أو إخفاؤه",
+             ["settings-about"] = "حول Ibis",
+             ["settings-about-app-name"] = "Ibis",
+             ["settings-about-creator"] = "أنشأه Diyanko Bhowmik",
+@@ -3002,14 +3099,15 @@ internal static partial class SettingsDeclaration {
+             ["settings-item-type-words"] = "أيقونة كتاب مقال نوع حقول الصف icon book article type",
+             ["settings-kept-bib"] = "الاحتفاظ بملف \u200e.bib لمكتباتك",
+             ["settings-kept-bib-line"] = "ملف \u200e.bib واحد تقرؤه محررات Zettlr وTypst وLaTeX، ويُعاد إنشاؤه عند تغيّر مكتباتك.",
+-            ["settings-key-help"] = "اضغط تركيبة مفاتيح جديدة لتغييره، أو أعِده إلى الافتراضي. يرفض Ibis تركيبة يستخدمها النظام أو مفتاح آخر في Ibis.",
++            ["settings-key-help"] = "اضغط تركيبة مفاتيح جديدة لتغييره، أو اضغط Backspace لإزالة المفتاح، أو أعِده إلى الافتراضي. يرفض Ibis تركيبة يستخدمها النظام أو مفتاح آخر في Ibis.",
+             ["settings-key-line"] = "يعمل حين يكون المنتقي مفتوحًا.",
+             ["settings-key-notice-action"] = "إجراء الإشعار",
++            ["settings-key-reader-line"] = "يعمل حين يكون ملف PDF مفتوحًا في Ibis.",
+             ["settings-key-words"] = "اختصار مفتاح لوحة المفاتيح تركيبة ربط shortcut key keyboard hotkey",
+             ["settings-keys-citing"] = "الاستشهاد",
+             ["settings-keys-help"] = "المساعدة والأوامر",
+             ["settings-keys-library"] = "المكتبة",
+-            ["settings-keys-more-footer"] = "تجد الأوامر التي بلا اختصار دائمًا في «الأوامر». عيّن اختصارًا لما تستخدمه كثيرًا.",
++            ["settings-keys-more-footer"] = "تجد الأوامر التي بلا اختصار دائمًا في «الأوامر». عيّن اختصارًا لما تستخدمه كثيرًا. ولإزالة اختصار، اضغط Backspace أثناء تعيينه.",
+             ["settings-keys-navigation"] = "التنقل",
+             ["settings-keys-view"] = "العرض",
+             ["settings-learn-search"] = "تعلّم مما أستشهد به",
+@@ -3108,8 +3206,8 @@ internal static partial class SettingsDeclaration {
+             ["settings-reset-page"] = "أعد ضبط هذه الصفحة",
+             ["settings-reset-page-confirm"] = "أتعيد ضبط هذه الصفحة إلى قيمها الافتراضية؟",
+             ["settings-reset-page-line"] = "استعد القيم الافتراضية لإعدادات هذه الصفحة.",
+-            ["settings-reset-picker-keys"] = "أعد ضبط كل مفاتيح المنتقي",
+-            ["settings-reset-picker-keys-line"] = "استعد المفاتيح الافتراضية لكل أوامر المنتقي على هذا الحاسوب.",
++            ["settings-reset-picker-keys"] = "أعد ضبط كل المفاتيح",
++            ["settings-reset-picker-keys-line"] = "استعد المفتاح الافتراضي لكل أمر على هذا الحاسوب.",
+             ["settings-reset-row"] = "أعد إلى الافتراضي",
+             ["settings-resume-ai"] = "استأنف وصول الذكاء الاصطناعي",
+             ["settings-resume-paste"] = "استأنف اللصق",
+@@ -3228,7 +3326,6 @@ internal static partial class SettingsDeclaration {
+             ["verify-command"] = "تحقّق من الاستشهادات",
+             ["open-preview"] = "افتح المعاينة",
+             ["preview-actual-size"] = "الحجم الفعلي",
+-            ["preview-back"] = "رجوع",
+             ["preview-choose-file"] = "اختر ملف PDF…",
+             ["preview-cite"] = "استشهد",
+             ["preview-cite-page"] = "استشهد بهذه الصفحة",
+@@ -3257,8 +3354,6 @@ internal static partial class SettingsDeclaration {
+             ["preview-find"] = "بحث",
+             ["preview-find-count"] = "{$index} من {$count}",
+             ["preview-fit-width"] = "ملاءمة العرض",
+-            ["preview-forward"] = "تقدّم",
+-            ["preview-go-to-page"] = "انتقل إلى صفحة",
+             ["preview-go-to-pdf-page"] = "انتقل إلى الصفحة {$page} من ملف PDF",
+             ["preview-highlight"] = "حفظ التمييز",
+             ["preview-inferred"] = "مستنتج",
+@@ -3278,7 +3373,6 @@ internal static partial class SettingsDeclaration {
+             ["preview-loading"] = "جارٍ فتح ملف PDF…",
+             ["preview-match-count"] = "{$index} من {$count}",
+             ["preview-matches"] = "النتائج",
+-            ["preview-next-match"] = "النتيجة التالية",
+             ["preview-next-page"] = "الصفحة التالية",
+             ["preview-no-matches"] = "لا توجد نتائج",
+             ["preview-no-printed-page"] = "لا توجد صفحة تحمل الرقم المطبوع {$page} في ملف PDF هذا",
+@@ -3303,7 +3397,6 @@ internal static partial class SettingsDeclaration {
+             ["preview-pages"] = "الصفحات",
+             ["preview-passages"] = "المقتطفات",
+             ["preview-pdf-page"] = "صفحة PDF رقم {$page}",
+-            ["preview-previous-match"] = "النتيجة السابقة",
+             ["preview-previous-page"] = "الصفحة السابقة",
+             ["preview-print"] = "طباعة…",
+             ["preview-print-page"] = "ما الرقم المطبوع على الصفحة {$page} من ملف PDF؟",
+@@ -3314,8 +3407,6 @@ internal static partial class SettingsDeclaration {
+             ["preview-save-as"] = "احفظ باسم…",
+             ["preview-several-printed-pages"] = "تحمل عدة صفحات الرقم المطبوع {$page}",
+             ["preview-share"] = "مشاركة",
+-            ["preview-shortcuts"] = "في المعاينة",
+-            ["preview-sidebar"] = "إظهار الشريط الجانبي أو إخفاؤه",
+             ["preview-try-again"] = "حاول مجددًا",
+             ["preview-use-page"] = "استخدم للصفحات المجاورة",
+             ["preview-use-printed-page"] = "استخدم للصفحات المجاورة",
+@@ -3762,6 +3853,13 @@ internal static partial class SettingsDeclaration {
+             ["picker-word-not-done"] = "Word didn’t do it.",
+             ["picker-word-refresh"] = "Update Citations",
+             ["picker-word-restyle"] = "Restyle Document",
++            ["preview-back"] = "Back",
++            ["preview-forward"] = "Forward",
++            ["preview-go-to-page"] = "Go to Page",
++            ["preview-next-match"] = "Next Match",
++            ["preview-previous-match"] = "Previous Match",
++            ["preview-shortcuts"] = "In Preview",
++            ["preview-sidebar"] = "Toggle Sidebar",
+             ["settings-about"] = "About Ibis",
+             ["settings-about-app-name"] = "Ibis",
+             ["settings-about-creator"] = "Created by Diyanko Bhowmik",
+@@ -3857,14 +3955,15 @@ internal static partial class SettingsDeclaration {
+             ["settings-item-type-words"] = "icon book article kind type row fields",
+             ["settings-kept-bib"] = "Keep a .bib of Your Libraries",
+             ["settings-kept-bib-line"] = "One .bib that Zettlr, Typst and LaTeX editors read, rewritten as your libraries change.",
+-            ["settings-key-help"] = "Press a new key combination to change it, or reset it to the default. Ibis refuses a combination the system or another Ibis key already uses.",
++            ["settings-key-help"] = "Press a new key combination to change it, press Backspace to take the key away, or reset it to the default. Ibis refuses a combination the system or another Ibis key already uses.",
+             ["settings-key-line"] = "Works while the picker is open.",
+             ["settings-key-notice-action"] = "Notice Action",
++            ["settings-key-reader-line"] = "Works while a PDF is open in Ibis.",
+             ["settings-key-words"] = "shortcut key keyboard hotkey accelerator binding",
+             ["settings-keys-citing"] = "Citing",
+             ["settings-keys-help"] = "Help and commands",
+             ["settings-keys-library"] = "Library",
+-            ["settings-keys-more-footer"] = "Commands without a key are always in Commands. Give one a key if you use it often.",
++            ["settings-keys-more-footer"] = "Commands without a key are always in Commands. Give one a key if you use it often. To take a key away, press Backspace while setting it.",
+             ["settings-keys-navigation"] = "Navigation",
+             ["settings-keys-view"] = "View",
+             ["settings-learn-search"] = "Learn from what I cite",
+@@ -3963,8 +4062,8 @@ internal static partial class SettingsDeclaration {
+             ["settings-reset-page"] = "Reset This Page",
+             ["settings-reset-page-confirm"] = "Reset this page to its defaults?",
+             ["settings-reset-page-line"] = "Restore the defaults for the settings on this page.",
+-            ["settings-reset-picker-keys"] = "Reset all picker keys",
+-            ["settings-reset-picker-keys-line"] = "Restore the default keys for all picker commands on this computer.",
++            ["settings-reset-picker-keys"] = "Reset all keys",
++            ["settings-reset-picker-keys-line"] = "Restore every key to its default on this computer.",
+             ["settings-reset-row"] = "Reset to Default",
+             ["settings-resume-ai"] = "Resume AI Access",
+             ["settings-resume-paste"] = "Resume Pasting",
+@@ -4083,7 +4182,6 @@ internal static partial class SettingsDeclaration {
+             ["verify-command"] = "Check Citations",
+             ["open-preview"] = "Open Preview",
+             ["preview-actual-size"] = "Actual Size",
+-            ["preview-back"] = "Back",
+             ["preview-choose-file"] = "Choose PDF…",
+             ["preview-cite"] = "Cite",
+             ["preview-cite-page"] = "Cite This Page",
+@@ -4112,8 +4210,6 @@ internal static partial class SettingsDeclaration {
+             ["preview-find"] = "Find",
+             ["preview-find-count"] = "{$index} of {$count}",
+             ["preview-fit-width"] = "Fit Width",
+-            ["preview-forward"] = "Forward",
+-            ["preview-go-to-page"] = "Go to Page",
+             ["preview-go-to-pdf-page"] = "Go to PDF Page {$page}",
+             ["preview-highlight"] = "Save Highlight",
+             ["preview-inferred"] = "Inferred",
+@@ -4133,7 +4229,6 @@ internal static partial class SettingsDeclaration {
+             ["preview-loading"] = "Opening PDF…",
+             ["preview-match-count"] = "{$index} of {$count}",
+             ["preview-matches"] = "Matches",
+-            ["preview-next-match"] = "Next Match",
+             ["preview-next-page"] = "Next Page",
+             ["preview-no-matches"] = "No matches",
+             ["preview-no-printed-page"] = "No page printed {$page} in this PDF",
+@@ -4158,7 +4253,6 @@ internal static partial class SettingsDeclaration {
+             ["preview-pages"] = "Pages",
+             ["preview-passages"] = "Passages",
+             ["preview-pdf-page"] = "PDF page {$page}",
+-            ["preview-previous-match"] = "Previous Match",
+             ["preview-previous-page"] = "Previous Page",
+             ["preview-print"] = "Print…",
+             ["preview-print-page"] = "What number is printed on PDF page {$page}?",
+@@ -4169,8 +4263,6 @@ internal static partial class SettingsDeclaration {
+             ["preview-save-as"] = "Save As…",
+             ["preview-several-printed-pages"] = "Several pages are printed {$page}",
+             ["preview-share"] = "Share",
+-            ["preview-shortcuts"] = "In Preview",
+-            ["preview-sidebar"] = "Toggle Sidebar",
+             ["preview-try-again"] = "Try Again",
+             ["preview-use-page"] = "Use for Nearby Pages",
+             ["preview-use-printed-page"] = "Use for Nearby Pages",
+@@ -4617,6 +4709,13 @@ internal static partial class SettingsDeclaration {
+             ["picker-word-not-done"] = "Word no realizó la acción.",
+             ["picker-word-refresh"] = "Actualizar citas",
+             ["picker-word-restyle"] = "Cambiar el estilo del documento",
++            ["preview-back"] = "Atrás",
++            ["preview-forward"] = "Adelante",
++            ["preview-go-to-page"] = "Ir a la página",
++            ["preview-next-match"] = "Coincidencia siguiente",
++            ["preview-previous-match"] = "Coincidencia anterior",
++            ["preview-shortcuts"] = "En la vista previa",
++            ["preview-sidebar"] = "Mostrar u ocultar la barra lateral",
+             ["settings-about"] = "Acerca de Ibis",
+             ["settings-about-app-name"] = "Ibis",
+             ["settings-about-creator"] = "Creado por Diyanko Bhowmik",
+@@ -4712,14 +4811,15 @@ internal static partial class SettingsDeclaration {
+             ["settings-item-type-words"] = "icono libro artículo tipo fila campos",
+             ["settings-kept-bib"] = "Mantener un .bib de tus bibliotecas",
+             ["settings-kept-bib-line"] = "Un único .bib para Zettlr, Typst y editores de LaTeX que se actualiza al cambiar tus bibliotecas.",
+-            ["settings-key-help"] = "Pulsa una combinación de teclas para cambiar el atajo o restablece el valor por omisión. Ibis no acepta combinaciones que ya usa el sistema u otro atajo de Ibis.",
++            ["settings-key-help"] = "Pulsa una combinación de teclas para cambiar el atajo, pulsa Retroceso para quitarlo o restablece el valor por omisión. Ibis no acepta combinaciones que ya usa el sistema u otro atajo de Ibis.",
+             ["settings-key-line"] = "Funciona mientras el selector está abierto.",
+             ["settings-key-notice-action"] = "Acción del aviso",
++            ["settings-key-reader-line"] = "Funciona mientras hay un PDF abierto en Ibis.",
+             ["settings-key-words"] = "atajo teclas teclado tecla rápida combinación asignación",
+             ["settings-keys-citing"] = "Citar",
+             ["settings-keys-help"] = "Ayuda y comandos",
+             ["settings-keys-library"] = "Biblioteca",
+-            ["settings-keys-more-footer"] = "Los comandos sin atajo siempre están en Comandos. Asigna un atajo a los que uses a menudo.",
++            ["settings-keys-more-footer"] = "Los comandos sin atajo siempre están en Comandos. Asigna un atajo a los que uses a menudo. Para quitar un atajo, pulsa Retroceso mientras lo asignas.",
+             ["settings-keys-navigation"] = "Navegación",
+             ["settings-keys-view"] = "Vista",
+             ["settings-learn-search"] = "Aprender de mis citas",
+@@ -4818,8 +4918,8 @@ internal static partial class SettingsDeclaration {
+             ["settings-reset-page"] = "Restablecer esta página",
+             ["settings-reset-page-confirm"] = "¿Restablecer los valores por omisión de esta página?",
+             ["settings-reset-page-line"] = "Restaura los valores por omisión de los ajustes de esta página.",
+-            ["settings-reset-picker-keys"] = "Restablecer todos los atajos del selector",
+-            ["settings-reset-picker-keys-line"] = "Restaura los atajos por omisión de todos los comandos del selector en este equipo.",
++            ["settings-reset-picker-keys"] = "Restablecer todos los atajos",
++            ["settings-reset-picker-keys-line"] = "Restaura todos los atajos por omisión en este equipo.",
+             ["settings-reset-row"] = "Restablecer el valor por omisión",
+             ["settings-resume-ai"] = "Reanudar el acceso de las apps de IA a Ibis",
+             ["settings-resume-paste"] = "Reanudar el pegado",
+@@ -4938,7 +5038,6 @@ internal static partial class SettingsDeclaration {
+             ["verify-command"] = "Comprobar citas",
+             ["open-preview"] = "Abrir vista previa",
+             ["preview-actual-size"] = "Tamaño real",
+-            ["preview-back"] = "Atrás",
+             ["preview-choose-file"] = "Elegir PDF…",
+             ["preview-cite"] = "Citar",
+             ["preview-cite-page"] = "Citar esta página",
+@@ -4967,8 +5066,6 @@ internal static partial class SettingsDeclaration {
+             ["preview-find"] = "Buscar",
+             ["preview-find-count"] = "{$index} de {$count}",
+             ["preview-fit-width"] = "Ajustar al ancho",
+-            ["preview-forward"] = "Adelante",
+-            ["preview-go-to-page"] = "Ir a la página",
+             ["preview-go-to-pdf-page"] = "Ir a la página {$page} del PDF",
+             ["preview-highlight"] = "Guardar resaltado",
+             ["preview-inferred"] = "Inferido",
+@@ -4988,7 +5085,6 @@ internal static partial class SettingsDeclaration {
+             ["preview-loading"] = "Abriendo PDF…",
+             ["preview-match-count"] = "{$index} de {$count}",
+             ["preview-matches"] = "Coincidencias",
+-            ["preview-next-match"] = "Coincidencia siguiente",
+             ["preview-next-page"] = "Página siguiente",
+             ["preview-no-matches"] = "Sin coincidencias",
+             ["preview-no-printed-page"] = "Ninguna página de este PDF lleva impreso el número {$page}",
+@@ -5013,7 +5109,6 @@ internal static partial class SettingsDeclaration {
+             ["preview-pages"] = "Páginas",
+             ["preview-passages"] = "Pasajes",
+             ["preview-pdf-page"] = "Página {$page} del PDF",
+-            ["preview-previous-match"] = "Coincidencia anterior",
+             ["preview-previous-page"] = "Página anterior",
+             ["preview-print"] = "Imprimir…",
+             ["preview-print-page"] = "¿Qué número aparece impreso en la página {$page} del PDF?",
+@@ -5024,8 +5119,6 @@ internal static partial class SettingsDeclaration {
+             ["preview-save-as"] = "Guardar como…",
+             ["preview-several-printed-pages"] = "Varias páginas llevan impreso el número {$page}",
+             ["preview-share"] = "Compartir",
+-            ["preview-shortcuts"] = "En la vista previa",
+-            ["preview-sidebar"] = "Mostrar u ocultar la barra lateral",
+             ["preview-try-again"] = "Volver a intentarlo",
+             ["preview-use-page"] = "Usar para páginas cercanas",
+             ["preview-use-printed-page"] = "Usar para páginas cercanas",
+@@ -5472,6 +5565,13 @@ internal static partial class SettingsDeclaration {
+             ["picker-word-not-done"] = "Wordで実行できませんでした。",
+             ["picker-word-refresh"] = "引用を更新",
+             ["picker-word-restyle"] = "書類の引用スタイルを変更",
++            ["preview-back"] = "戻る",
++            ["preview-forward"] = "進む",
++            ["preview-go-to-page"] = "ページに移動",
++            ["preview-next-match"] = "次の検索結果",
++            ["preview-previous-match"] = "前の検索結果",
++            ["preview-shortcuts"] = "プレビュー内",
++            ["preview-sidebar"] = "サイドバーを表示／非表示",
+             ["settings-about"] = "Ibisについて",
+             ["settings-about-app-name"] = "Ibis",
+             ["settings-about-creator"] = "開発者：Diyanko Bhowmik",
+@@ -5567,14 +5667,15 @@ internal static partial class SettingsDeclaration {
+             ["settings-item-type-words"] = "アイコン 書籍 論文 種類 行 フィールド",
+             ["settings-kept-bib"] = "ライブラリの.bibを維持",
+             ["settings-kept-bib-line"] = "ライブラリの変更に合わせて、Zettlr、Typst、LaTeXエディタで読める1つの.bibファイルを更新します。",
+-            ["settings-key-help"] = "新しいキーの組み合わせを押すと変更できます。デフォルトに戻すこともできます。システムやIbisがすでに使っている組み合わせは設定できません。",
++            ["settings-key-help"] = "新しいキーの組み合わせを押すと変更できます。Backspaceキーを押すとキーを外せます。デフォルトに戻すこともできます。システムやIbisがすでに使っている組み合わせは設定できません。",
+             ["settings-key-line"] = "ピッカーを開いている間に使えます。",
+             ["settings-key-notice-action"] = "通知のアクション",
++            ["settings-key-reader-line"] = "IbisでPDFを開いている間に使えます。",
+             ["settings-key-words"] = "ショートカット キー キーボード ホットキー アクセラレータ キー割り当て",
+             ["settings-keys-citing"] = "引用",
+             ["settings-keys-help"] = "ヘルプとコマンド",
+             ["settings-keys-library"] = "ライブラリ",
+-            ["settings-keys-more-footer"] = "キーを割り当てていないコマンドも「コマンド」から使えます。よく使うものにキーを割り当ててください。",
++            ["settings-keys-more-footer"] = "キーを割り当てていないコマンドも「コマンド」から使えます。よく使うものにキーを割り当ててください。キーを外すには、設定中にBackspaceキーを押します。",
+             ["settings-keys-navigation"] = "ナビゲーション",
+             ["settings-keys-view"] = "表示",
+             ["settings-learn-search"] = "引用履歴を検索に反映",
+@@ -5673,8 +5774,8 @@ internal static partial class SettingsDeclaration {
+             ["settings-reset-page"] = "このページをリセット",
+             ["settings-reset-page-confirm"] = "このページの設定をデフォルトに戻しますか？",
+             ["settings-reset-page-line"] = "このページの設定をデフォルトに戻します。",
+-            ["settings-reset-picker-keys"] = "ピッカーの全ショートカットをリセット",
+-            ["settings-reset-picker-keys-line"] = "このコンピュータでピッカーのすべてのショートカットをデフォルトに戻します。",
++            ["settings-reset-picker-keys"] = "すべてのショートカットをリセット",
++            ["settings-reset-picker-keys-line"] = "このコンピュータですべてのショートカットをデフォルトに戻します。",
+             ["settings-reset-row"] = "デフォルトに戻す",
+             ["settings-resume-ai"] = "AIアクセスを再開",
+             ["settings-resume-paste"] = "ペーストを再開",
+@@ -5793,7 +5894,6 @@ internal static partial class SettingsDeclaration {
+             ["verify-command"] = "引用を確認",
+             ["open-preview"] = "プレビューを開く",
+             ["preview-actual-size"] = "実際のサイズ",
+-            ["preview-back"] = "戻る",
+             ["preview-choose-file"] = "PDFを選択…",
+             ["preview-cite"] = "引用",
+             ["preview-cite-page"] = "このページを引用",
+@@ -5822,8 +5922,6 @@ internal static partial class SettingsDeclaration {
+             ["preview-find"] = "検索",
+             ["preview-find-count"] = "全{$count}件中{$index}件目",
+             ["preview-fit-width"] = "幅に合わせる",
+-            ["preview-forward"] = "進む",
+-            ["preview-go-to-page"] = "ページに移動",
+             ["preview-go-to-pdf-page"] = "PDFの{$page}ページ目に移動",
+             ["preview-highlight"] = "ハイライトを保存",
+             ["preview-inferred"] = "推定",
+@@ -5843,7 +5941,6 @@ internal static partial class SettingsDeclaration {
+             ["preview-loading"] = "PDFを開いています…",
+             ["preview-match-count"] = "全{$count}件中{$index}件目",
+             ["preview-matches"] = "検索結果",
+-            ["preview-next-match"] = "次の検索結果",
+             ["preview-next-page"] = "次のページ",
+             ["preview-no-matches"] = "一致する結果はありません",
+             ["preview-no-printed-page"] = "このPDFに印刷ページ番号が{$page}のページはありません",
+@@ -5868,7 +5965,6 @@ internal static partial class SettingsDeclaration {
+             ["preview-pages"] = "ページ",
+             ["preview-passages"] = "抜粋",
+             ["preview-pdf-page"] = "PDFの{$page}ページ目",
+-            ["preview-previous-match"] = "前の検索結果",
+             ["preview-previous-page"] = "前のページ",
+             ["preview-print"] = "印刷…",
+             ["preview-print-page"] = "PDFの{$page}ページ目に印刷されているページ番号は何ですか？",
+@@ -5879,8 +5975,6 @@ internal static partial class SettingsDeclaration {
+             ["preview-save-as"] = "名前を付けて保存…",
+             ["preview-several-printed-pages"] = "印刷ページ番号が{$page}のページが複数あります",
+             ["preview-share"] = "共有",
+-            ["preview-shortcuts"] = "プレビュー内",
+-            ["preview-sidebar"] = "サイドバーを表示／非表示",
+             ["preview-try-again"] = "再試行",
+             ["preview-use-page"] = "前後のページに適用",
+             ["preview-use-printed-page"] = "前後のページに適用",
+@@ -6327,6 +6421,13 @@ internal static partial class SettingsDeclaration {
+             ["picker-word-not-done"] = "Word 未能完成操作。",
+             ["picker-word-refresh"] = "更新引用",
+             ["picker-word-restyle"] = "更改文稿样式",
++            ["preview-back"] = "后退",
++            ["preview-forward"] = "前进",
++            ["preview-go-to-page"] = "前往页面",
++            ["preview-next-match"] = "下一个匹配项",
++            ["preview-previous-match"] = "上一个匹配项",
++            ["preview-shortcuts"] = "在预览中",
++            ["preview-sidebar"] = "显示或隐藏边栏",
+             ["settings-about"] = "关于 Ibis",
+             ["settings-about-app-name"] = "Ibis",
+             ["settings-about-creator"] = "由 Diyanko Bhowmik 创建",
+@@ -6422,14 +6523,15 @@ internal static partial class SettingsDeclaration {
+             ["settings-item-type-words"] = "图标 书籍 文章 类型 行 字段 icon book article kind type row fields",
+             ["settings-kept-bib"] = "为文献库维护 .bib 文件",
+             ["settings-kept-bib-line"] = "供 Zettlr、Typst 和 LaTeX 编辑器读取的单个 .bib 文件，随文献库更改而更新。",
+-            ["settings-key-help"] = "按下新的组合键进行更改，或将其恢复为默认值。如果系统或 Ibis 的其他按键已使用某个组合，Ibis 会拒绝它。",
++            ["settings-key-help"] = "按下新的组合键进行更改，按 Backspace 移除按键，或将其恢复为默认值。如果系统或 Ibis 的其他按键已使用某个组合，Ibis 会拒绝它。",
+             ["settings-key-line"] = "在选取器打开时有效。",
+             ["settings-key-notice-action"] = "通知操作",
++            ["settings-key-reader-line"] = "在 Ibis 中打开 PDF 时有效。",
+             ["settings-key-words"] = "快捷键 按键 键盘 热键 加速键 绑定 shortcut key keyboard hotkey accelerator binding",
+             ["settings-keys-citing"] = "引用",
+             ["settings-keys-help"] = "帮助与命令",
+             ["settings-keys-library"] = "文献库",
+-            ["settings-keys-more-footer"] = "没有快捷键的命令始终可以在“命令”中找到。可为常用命令设置快捷键。",
++            ["settings-keys-more-footer"] = "没有快捷键的命令始终可以在“命令”中找到。可为常用命令设置快捷键。要移除快捷键，请在设置时按 Backspace。",
+             ["settings-keys-navigation"] = "导航",
+             ["settings-keys-view"] = "显示",
+             ["settings-learn-search"] = "从我的引用中学习",
+@@ -6528,8 +6630,8 @@ internal static partial class SettingsDeclaration {
+             ["settings-reset-page"] = "重置此页",
+             ["settings-reset-page-confirm"] = "要将此页恢复为默认值吗？",
+             ["settings-reset-page-line"] = "将此页上的设置恢复为默认值。",
+-            ["settings-reset-picker-keys"] = "重置所有选取器按键",
+-            ["settings-reset-picker-keys-line"] = "在这台电脑上将所有选取器命令的按键恢复为默认。",
++            ["settings-reset-picker-keys"] = "重置所有按键",
++            ["settings-reset-picker-keys-line"] = "在这台电脑上将所有按键恢复为默认。",
+             ["settings-reset-row"] = "恢复默认",
+             ["settings-resume-ai"] = "恢复 AI 访问",
+             ["settings-resume-paste"] = "恢复粘贴",
+@@ -6648,7 +6750,6 @@ internal static partial class SettingsDeclaration {
+             ["verify-command"] = "检查引用",
+             ["open-preview"] = "打开预览",
+             ["preview-actual-size"] = "实际大小",
+-            ["preview-back"] = "后退",
+             ["preview-choose-file"] = "选择 PDF…",
+             ["preview-cite"] = "引用",
+             ["preview-cite-page"] = "引用此页",
+@@ -6677,8 +6778,6 @@ internal static partial class SettingsDeclaration {
+             ["preview-find"] = "查找",
+             ["preview-find-count"] = "第 {$index} 项，共 {$count} 项",
+             ["preview-fit-width"] = "适合宽度",
+-            ["preview-forward"] = "前进",
+-            ["preview-go-to-page"] = "前往页面",
+             ["preview-go-to-pdf-page"] = "前往 PDF 第 {$page} 页",
+             ["preview-highlight"] = "保存高亮",
+             ["preview-inferred"] = "推断值",
+@@ -6698,7 +6797,6 @@ internal static partial class SettingsDeclaration {
+             ["preview-loading"] = "正在打开 PDF…",
+             ["preview-match-count"] = "第 {$index} 项，共 {$count} 项",
+             ["preview-matches"] = "匹配项",
+-            ["preview-next-match"] = "下一个匹配项",
+             ["preview-next-page"] = "下一页",
+             ["preview-no-matches"] = "无匹配项",
+             ["preview-no-printed-page"] = "此 PDF 中没有印刷页码为 {$page} 的页面",
+@@ -6723,7 +6821,6 @@ internal static partial class SettingsDeclaration {
+             ["preview-pages"] = "页面",
+             ["preview-passages"] = "摘录",
+             ["preview-pdf-page"] = "PDF 第 {$page} 页",
+-            ["preview-previous-match"] = "上一个匹配项",
+             ["preview-previous-page"] = "上一页",
+             ["preview-print"] = "打印…",
+             ["preview-print-page"] = "PDF 第 {$page} 页上印的页码是多少？",
+@@ -6734,8 +6831,6 @@ internal static partial class SettingsDeclaration {
+             ["preview-save-as"] = "另存为…",
+             ["preview-several-printed-pages"] = "有多个页面的印刷页码为 {$page}",
+             ["preview-share"] = "共享",
+-            ["preview-shortcuts"] = "在预览中",
+-            ["preview-sidebar"] = "显示或隐藏边栏",
+             ["preview-try-again"] = "重试",
+             ["preview-use-page"] = "用于相邻页面",
+             ["preview-use-printed-page"] = "用于相邻页面",
+diff --git a/native/windows/IbisPicker/SettingsRows.cs b/native/windows/IbisPicker/SettingsRows.cs
+index f592f92..e58aa4c 100644
+--- a/native/windows/IbisPicker/SettingsRows.cs
++++ b/native/windows/IbisPicker/SettingsRows.cs
+@@ -17,7 +17,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
+     internal sealed record RenderedRow(SettingsCard Card, Control? Focus);
+ 
+     private sealed record PreferenceRow(SettingsCondition? EnabledWhen, Control Control, Action<SettingsPreferences> Show);
+-    private sealed record KeyRow(PickerActionId Command, SettingsCard Card, Button Record, Button Reset, string HelpLine)
++    private sealed record KeyRow(SettingsRowId Id, SettingsCard Card, Button Record, Button Reset, string HelpLine)
+     {
+         internal string Shown { get; set; } = Text("shortcutNotAssigned");
+     }
+@@ -49,8 +49,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
+     private bool closed;
+     private bool chooseWhenReady;
+     private int pendingPreferences;
+-    private PickerActionId? recording;
+-    private PickerActionId? pendingKey;
++    private SettingsRowId? recording;
++    private SettingsRowId? pendingKey;
+     // General and Shortcuts both show the opening shortcut; each page has its own controls.
+     private readonly List<OpeningRow> openingRows = [];
+     private string? openingProblem;
+@@ -176,9 +176,9 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
+             },
+             onShortcut: shortcut =>
+             {
+-                if (row.Binding is SettingsBinding.PickerKey { Command: var command })
++                if (row.Binding is SettingsBinding.PickerKey or SettingsBinding.ReaderKey)
+                 {
+-                    focus = KeyControls(command, card, label, helpLine);
++                    focus = KeyControls(row.Id, card, label, helpLine);
+                     return;
+                 }
+                 if (row.Binding is not SettingsBinding.Native { Key: SettingsNative.OpeningShortcut })
+@@ -457,22 +457,22 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
+         return new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated, Children = { copy, toggle } };
+     }
+ 
+-    private Button KeyControls(PickerActionId command, SettingsCard card, string label, string helpLine)
++    private Button KeyControls(SettingsRowId id, SettingsCard card, string label, string helpLine)
+     {
+         var record = new Button { Content = Text("shortcutNotAssigned"), MinWidth = 120, IsEnabled = false };
+         AutomationProperties.SetName(record, label);
+-        var reset = Button(Text("shortcuts-use-default"), () => ChangeKey(command, null));
++        var reset = Button(Text("shortcuts-use-default"), () => ChangeKey(id, null));
+         reset.Visibility = Visibility.Collapsed;
+         reset.IsEnabled = false;
+-        keys.Add(new KeyRow(command, card, record, reset, helpLine));
++        keys.Add(new KeyRow(id, card, record, reset, helpLine));
+         record.Click += (_, _) =>
+         {
+             if (pendingKey is null && pendingPreferences == 0)
+-                Record(recording == command ? null : command);
++                Record(recording == id ? null : id);
+         };
+         record.LostFocus += (_, _) =>
+         {
+-            if (recording == command)
++            if (recording == id)
+                 Record(null);
+         };
+         record.PreviewKeyDown += RecordKey;
+@@ -580,15 +580,15 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
+ 
+     private sealed record OpeningRow(SettingsCard Card, Button Record, Button Reset, InfoBar Warning, string HelpLine);
+ 
+-    private void Record(PickerActionId? command)
++    private void Record(SettingsRowId? id)
+     {
+-        if (command is not null && recordingOpening)
++        if (id is not null && recordingOpening)
+             RecordOpening(false);
+-        recording = command;
++        recording = id;
+         HoldOpening();
+         foreach (var row in keys)
+         {
+-            string label = command == row.Command ? Text("recordShortcut") : row.Shown;
++            string label = id == row.Id ? Text("recordShortcut") : row.Shown;
+             row.Record.Content = label;
+             AutomationProperties.SetItemStatus(row.Record, label);
+         }
+@@ -596,7 +596,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
+ 
+     private void RecordKey(object sender, KeyRoutedEventArgs args)
+     {
+-        if (recording is not { } command)
++        if (recording is not { } id)
+             return;
+         args.Handled = true;
+         if (PickerKeys.IsModifier(args.Key) || args.KeyStatus.WasKeyDown)
+@@ -605,24 +605,24 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
+         if (pressed == "Escape")
+             Record(null);
+         else
+-            ChangeKey(command, pressed ?? args.Key.ToString());
++            ChangeKey(id, pressed ?? args.Key.ToString());
+     }
+ 
+-    private void ChangeKey(PickerActionId command, string? binding)
++    private void ChangeKey(SettingsRowId id, string? binding)
+     {
+         Record(null);
+         if (closed || !editable || pendingKey is not null || pendingPreferences != 0)
+             return;
+-        pendingKey = command;
++        pendingKey = id;
+         ShowProblem(null);
+-        submit(this, new SettingsChangeRequestSetKey(command, binding));
++        submit(this, new SettingsChangeRequestSetKey(binding, id));
+     }
+ 
+     private void UpdateKeys()
+     {
+         foreach (var row in keys)
+         {
+-            var key = saved?.Keys.FirstOrDefault(key => key.Command == row.Command);
++            var key = saved?.Keys.FirstOrDefault(key => key.Row == row.Id);
+             row.Shown = key?.Keys.FirstOrDefault() is { } primary ? PickerKeys.Shown(primary) : Text("shortcutNotAssigned");
+             bool custom = key?.Custom == true;
+             if (!custom && row.Reset.FocusState != FocusState.Unfocused)
+@@ -630,7 +630,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
+             row.Reset.Visibility = custom ? Visibility.Visible : Visibility.Collapsed;
+             row.Record.IsEnabled = row.Reset.IsEnabled = editable;
+             if (pendingKey is { } requested)
+-                row.Card.Description = requested == row.Command ? saved?.KeyRefusal ?? row.HelpLine : row.HelpLine;
++                row.Card.Description = requested == row.Id ? saved?.KeyRefusal ?? row.HelpLine : row.HelpLine;
+         }
+         if (pendingKey is not null && saved?.KeyRefusal is { } refusal &&
+             FrameworkElementAutomationPeer.FromElement(status) is { } peer)
+diff --git a/native/windows/IbisPicker/SettingsWindow.xaml.cs b/native/windows/IbisPicker/SettingsWindow.xaml.cs
+index 4e812b9..015ced3 100644
+--- a/native/windows/IbisPicker/SettingsWindow.xaml.cs
++++ b/native/windows/IbisPicker/SettingsWindow.xaml.cs
+@@ -24,7 +24,6 @@ public sealed partial class SettingsWindow : Window
+     private readonly Dictionary<SettingsPageId, string> titles = [];
+     private NavigationViewItem? displayedPageItem;
+     private long searchRevision;
+-    private StackPanel? previewShortcuts;
+     internal SettingsRows Rows { get; }
+     internal event Action? DiscoveryPageChanged;
+     internal bool ShowsLibrarySetup => activePage == SettingsPageId.Libraries;
+@@ -61,26 +60,6 @@ public sealed partial class SettingsWindow : Window
+ 
+     private static string Text(string id) => SettingsDeclaration.Text(id);
+ 
+-    internal void ShowPreviewKeys(IReadOnlyList<WinPreviewShortcut> keys)
+-    {
+-        if (previewShortcuts is not { } section || keys.Count == 0)
+-            return;
+-        section.Children.Clear();
+-        var title = new TextBlock
+-        {
+-            Text = Text("preview-shortcuts"), Style = Style("BodyStrongTextBlockStyle"),
+-            Margin = new Thickness(0, DesignTokens.GapGroup, 0, DesignTokens.GapTight),
+-        };
+-        AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2);
+-        section.Children.Add(title);
+-        foreach (var key in keys)
+-        {
+-            var card = new CommunityToolkit.WinUI.Controls.SettingsCard { Header = key.Title };
+-            card.Content = new TextBlock { Text = key.Label, FlowDirection = FlowDirection.LeftToRight };
+-            section.Children.Add(card);
+-        }
+-    }
+-
+     private static Style Style(string key) => (Style)Application.Current.Resources[key];
+ 
+     // Narrow, the sidebar folds away and its button moves into the title bar, as Windows Settings does.
+@@ -270,11 +249,6 @@ public sealed partial class SettingsWindow : Window
+                 }
+             }
+ 
+-            if (page.Id == SettingsPageId.Shortcuts)
+-            {
+-                previewShortcuts = new StackPanel { Spacing = DesignTokens.GapTight };
+-                content.Children.Add(previewShortcuts);
+-            }
+             var label = new TextBlock
+             {
+                 Text = title,

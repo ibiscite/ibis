@@ -1,0 +1,1243 @@
+diff --git a/PRIVACY.md b/PRIVACY.md
+index 2789ce3c2..a1ddf6ebe 100644
+--- a/PRIVACY.md
++++ b/PRIVACY.md
+@@ -250,6 +250,7 @@ from Microsoft separately from these local requests.
+ | Retraction and correction checks | Each DOI goes to Crossref, when you ask and, while Crossref is switched on, once after adding a reference with a DOI. |
+ | Identifier checks | `ibis check-identifiers` checks DOIs and ISBNs on this computer first. With Crossref on, each DOI goes to `doi.org` to see that it resolves, and the title and year of a work without a DOI go to Crossref to find one. Suggestions are returned, never written. |
+ | Open access | With Unpaywall on and an email address entered, each DOI and that address go to `api.unpaywall.org`. |
++| Open a work | `ibis open` builds links on this computer: the work's page, your library link from Settings and, for a book, WorldCat. Only the free copy asks a service: with Unpaywall on, the DOI and your email go to `api.unpaywall.org`. Ibis opens nothing itself; the link opens in your browser, which signs you in to your library as usual. |
+ | Author names | With ORCID on, each DOI goes to ORCID's public search (`pub.orcid.org`) to find the people who list it. Suggestions are returned, never written. |
+ | Link checks | Each public HTTP or HTTPS URL goes to its host. Ibis follows public redirects and reports the final URL, if reached. URL query parameters are part of the request. |
+ | Wayback snapshots | The link goes to `archive.org` to check for a snapshot, also for each dead link a link check finds while Wayback is on. Only an explicit save request sends it to `web.archive.org` to create a public snapshot. |
+diff --git a/crates/ibis-cli/src/human.rs b/crates/ibis-cli/src/human.rs
+index da0e051e5..ca6097497 100644
+--- a/crates/ibis-cli/src/human.rs
++++ b/crates/ibis-cli/src/human.rs
+@@ -223,6 +223,7 @@ fn summary_reply(
+         | Reply::ImportPreflight(_)
+         | Reply::IndexStatus(_)
+         | Reply::OpenAccess(_)
++        | Reply::Opened(_)
+         | Reply::Changes(_) => None,
+     }
+ }
+diff --git a/crates/ibis-cli/src/lib.rs b/crates/ibis-cli/src/lib.rs
+index ca8399fcc..775226c99 100644
+--- a/crates/ibis-cli/src/lib.rs
++++ b/crates/ibis-cli/src/lib.rs
+@@ -861,6 +861,13 @@ pub fn command() -> Command {
+                 .arg(Arg::new("pdf").long("pdf").value_name("FILE").value_parser(clap::value_parser!(PathBuf))
+                     .help("Read the reference from this local PDF"))
+                 .arg(Arg::new("style").long("style").value_name("STYLE").help("CSL style ID, default APA")),
++            Method::Open => subcommand.about(about_line(method))
++                .after_help("Routes come best first: a free copy (Unpaywall, when it is on), your library through the\n\
++                    library link in Settings (`ibis settings set library_link URL`), the publisher's page and, for a\n\
++                    book, libraries nearby. Only the free copy asks a service.\n\n\
++                    Examples:\n  ibis open 10.1038/nature12373\n  ibis open 978-0-14-044913-7 --json")
++                .arg(Arg::new("identifier").value_name("ID_OR_LINK").required(true)
++                    .help("A DOI, PubMed ID, arXiv ID, ISBN, OpenAlex work or link")),
+             Method::ArchiveLink => subcommand.about(about_line(method))
+                 .arg(Arg::new("url").value_name("URL").required(true).help("The link to find or save a snapshot of"))
+                 .arg(Arg::new("save").long("save").action(ArgAction::SetTrue)
+@@ -2912,6 +2919,7 @@ fn run_method<R: BufRead>(
+             json!({"target":target})
+         }
+         Method::ArchiveLink => json!({"url": args.get_one::<String>("url"), "save": args.get_flag("save")}),
++        Method::Open => json!({"identifier": args.get_one::<String>("identifier")}),
+         Method::AddLookup => {
+             let destination = args.get_one::<PathBuf>("bib").map_or_else(
+                 || json!({"kind":"zotero", "library":args.get_one::<String>("library")}),
+diff --git a/crates/ibis-cli/tests/cli_features.rs b/crates/ibis-cli/tests/cli_features.rs
+index 070933627..ca14659a2 100644
+--- a/crates/ibis-cli/tests/cli_features.rs
++++ b/crates/ibis-cli/tests/cli_features.rs
+@@ -325,3 +325,27 @@ fn bib_fix_dois_tidies_a_written_doi_offline_and_changes_nothing_else() -> Resul
+     );
+     Ok(())
+ }
++
++#[test]
++fn open_lists_the_library_route_before_the_page_without_going_online() -> Result {
++    let home = ibis_engine::test_support::TestHome::new()?;
++    let ibis = |args: &[&str]| {
++        home.command(env!("CARGO_BIN_EXE_ibis"))
++            .args(args)
++            .stdin(std::process::Stdio::null())
++            .output()
++    };
++    let set = ibis(&["settings", "set", "library_link", "https://login.ezproxy.invented.edu/login?url="])?;
++    assert!(set.status.success(), "{}", String::from_utf8_lossy(&set.stderr));
++    let output = ibis(&["open", "https://doi.org/10.5555/Lanterns", "--json"])?;
++    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
++    let reply: Value = serde_json::from_slice(&output.stdout)?;
++    assert_eq!(
++        reply["data"]["routes"],
++        json!([
++            {"kind": "library", "url": "https://login.ezproxy.invented.edu/login?url=https%3A%2F%2Fdoi.org%2F10.5555%2Flanterns"},
++            {"kind": "publisher", "url": "https://doi.org/10.5555/lanterns"}
++        ])
++    );
++    Ok(())
++}
+diff --git a/crates/ibis-cli/tests/snapshots/all__human_output__errors_name_the_key_file_or_argument_and_keep_their_exit_codes.snap b/crates/ibis-cli/tests/snapshots/all__human_output__errors_name_the_key_file_or_argument_and_keep_their_exit_codes.snap
+index d75068faf..e991ef217 100644
+--- a/crates/ibis-cli/tests/snapshots/all__human_output__errors_name_the_key_file_or_argument_and_keep_their_exit_codes.snap
++++ b/crates/ibis-cli/tests/snapshots/all__human_output__errors_name_the_key_file_or_argument_and_keep_their_exit_codes.snap
+@@ -48,7 +48,7 @@ stderr|   For more information, try '--help'.
+ 
+ $ ibis call invented
+ exit 2
+-stderr| ibis: there is no method 'invented'; choose one of: libraries, search, show, zotero-link, cite, lookup, add, undo, retraction-check, dead-link-check, archive-link, open-access, check-identifiers, suggest-names, records, project, bib, check, verify, import-preview, format, reference-set, entry, attachments, read, find, index, index-status, quote, page-image, pack, export-bib, fields, clues, styles, outputs, schema, call
++stderr| ibis: there is no method 'invented'; choose one of: libraries, search, show, zotero-link, cite, lookup, add, undo, retraction-check, dead-link-check, archive-link, open-access, open, check-identifiers, suggest-names, records, project, bib, check, verify, import-preview, format, reference-set, entry, attachments, read, find, index, index-status, quote, page-image, pack, export-bib, fields, clues, styles, outputs, schema, call
+ 
+ $ ibis call search --params {
+ exit 3
+diff --git a/crates/ibis-core/src/contract/settings.rs b/crates/ibis-core/src/contract/settings.rs
+index 520e9bbe9..595528245 100644
+--- a/crates/ibis-core/src/contract/settings.rs
++++ b/crates/ibis-core/src/contract/settings.rs
+@@ -708,6 +708,10 @@ pub enum SettingsChangeRequest {
+     SetUnpaywallEmail {
+         email: Option<String>,
+     },
++    /// The library's sign-in prefix or OpenURL resolver; none removes it.
++    SetLibraryLink {
++        link: Option<String>,
++    },
+     SetAiQueryLog {
+         enabled: bool,
+     },
+@@ -937,6 +941,12 @@ pub struct SettingsResult {
+     pub online_services: Vec<OnlineService>,
+     /// The email sent to Unpaywall, if one is set.
+     pub unpaywall_email: Option<String>,
++    /// The library link `open` uses, if one is set.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub library_link: Option<String>,
++    /// With no library link, the one Ibis guesses, to offer once.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub library_guess: Option<SettingsLibraryGuess>,
+     #[serde(skip_serializing_if = "Option::is_none")]
+     pub zotero_presence: Option<ZoteroPresence>,
+     #[serde(skip_serializing_if = "Option::is_none")]
+@@ -1126,3 +1136,21 @@ pub struct WelcomeLookupRequest {
+ pub struct WelcomeLookupResult {
+     pub citation: String,
+ }
++
++/// A library link Ibis guessed, for the person to confirm with one tap.
++#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
++pub struct SettingsLibraryGuess {
++    pub link: String,
++    /// Who it is, such as `invented.edu`.
++    pub name: String,
++    pub from: SettingsLibraryGuessSource,
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
++#[serde(rename_all = "kebab-case")]
++pub enum SettingsLibraryGuessSource {
++    /// The library resolver set in Zotero.
++    Zotero,
++    /// The university in the Unpaywall email's address, through OpenAthens.
++    Email,
++}
+diff --git a/crates/ibis-engine/src/method.rs b/crates/ibis-engine/src/method.rs
+index f3f1ccd0e..d5b1743af 100644
+--- a/crates/ibis-engine/src/method.rs
++++ b/crates/ibis-engine/src/method.rs
+@@ -445,6 +445,15 @@ rows! {
+             palette: [Query, Reference],
+             facts: [],
+         }
++        /// Where to open a DOI, PubMed ID, arXiv ID, ISBN or link: a free copy, your library, the publisher.
++        Open "open": OpenRequest => OpenResult {
++            answer: online::open,
++            reply: Reply::Opened,
++            needs: Nothing,
++            network: OptIn,
++            palette: [],
++            facts: [],
++        }
+         /// Check every DOI and ISBN of a library or .bib file and suggest fixes, without writing them.
+         CheckIdentifiers "check-identifiers": CheckOnlineRequest => Suggestions {
+             answer: online::identifiers,
+@@ -885,6 +894,7 @@ mod tests {
+                         | DeadLinkCheck
+                         | ArchiveLink
+                         | OpenAccess
++                        | Open
+                         | CheckIdentifiers
+                         | SuggestNames
+                         | Verify
+diff --git a/crates/ibis-engine/src/online.rs b/crates/ibis-engine/src/online.rs
+index 20773cba6..eb86630bd 100644
+--- a/crates/ibis-engine/src/online.rs
++++ b/crates/ibis-engine/src/online.rs
+@@ -4,6 +4,7 @@ pub(crate) mod http;
+ mod integrate;
+ mod legal;
+ mod lookup_input;
++mod open;
+ mod providers;
+ mod review;
+ mod software;
+@@ -34,6 +35,8 @@ pub(crate) use integrate::{add, undo, zotero_item};
+ pub(crate) use legal::identity as legal_identity;
+ pub(crate) use lookup_input::accepts_text;
+ pub(crate) use lookup_input::local_pdf_reference;
++pub(crate) use open::open;
++pub use open::{OpenRequest, OpenResult, OpenRoute, OpenRouteKind};
+ pub use review::{
+     IdentifierIssue, IdentifierProblem, OpenAccessCheck, OpenAccessResult, OpenAccessStatus, SuggestedChange,
+     Suggestions, fixes,
+diff --git a/crates/ibis-engine/src/online/open.rs b/crates/ibis-engine/src/online/open.rs
+new file mode 100644
+index 000000000..e3101cddf
+--- /dev/null
++++ b/crates/ibis-engine/src/online/open.rs
+@@ -0,0 +1,199 @@
++//! Open any identifier the best way first: a free copy, then the person's
++//! own library, then the publisher's page, and for a book, libraries
++//! nearby. Only the free copy asks a service (Unpaywall, when it is on); the
++//! other routes are links built here.
++use super::{Answer, answer, doi_path, input};
++use crate::{Cancellation, Engine};
++use ibis_core::contract::EngineError;
++use ibis_core::contract::settings::OnlineService;
++use ibis_core::identifier::parse_lookup;
++use schemars::JsonSchema;
++use serde::{Deserialize, Serialize};
++use url::Url;
++
++#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
++#[serde(deny_unknown_fields)]
++pub struct OpenRequest {
++    /// A DOI, PubMed ID, arXiv ID, ISBN, OpenAlex work or link.
++    pub identifier: String,
++}
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
++#[serde(rename_all = "kebab-case")]
++pub enum OpenRouteKind {
++    /// A copy anyone may read.
++    FreeCopy,
++    /// Through the library link in Settings, which signs in as the library does.
++    Library,
++    /// The work's own page: the publisher's, or the registry's.
++    Publisher,
++    /// Libraries that hold the book.
++    Catalogue,
++}
++
++#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
++pub struct OpenRoute {
++    pub kind: OpenRouteKind,
++    pub url: String,
++}
++
++/// Where to open a work, best first.
++#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
++pub struct OpenResult {
++    pub identifier: String,
++    pub routes: Vec<OpenRoute>,
++}
++
++pub(crate) fn open(engine: &Engine, request: OpenRequest, cancel: &Cancellation) -> Answer<OpenResult> {
++    cancel.check()?;
++    let text = request.identifier.trim();
++    let (kind, value) = match parse_lookup(text) {
++        Some(id) => (id.kind, id.value),
++        None => match super::providers::openalex_id(text) {
++            Some(work) => ("openalex".to_owned(), work.to_owned()),
++            None => ("url".to_owned(), web_link(text)?),
++        },
++    };
++    let library = engine.settings_path().and_then(|path| {
++        crate::settings::load(path)
++            .cites()
++            .ok()
++            .and_then(|saved| saved.portable.library_link.clone())
++    });
++    let mut routes = Vec::new();
++    let route = |kind, url: String| OpenRoute { kind, url };
++    let page = match kind.as_str() {
++        "doi" => {
++            let mut page = Url::parse("https://doi.org/").map_err(|_| input())?;
++            doi_path(&mut page, &value)?;
++            routes.extend(free_copy(engine, &value, cancel).map(|url| route(OpenRouteKind::FreeCopy, url)));
++            page.to_string()
++        }
++        "arxiv" => {
++            routes.push(route(OpenRouteKind::FreeCopy, format!("https://arxiv.org/pdf/{value}")));
++            format!("https://arxiv.org/abs/{value}")
++        }
++        "pmid" => format!("https://pubmed.ncbi.nlm.nih.gov/{value}/"),
++        "isbn" => format!("https://openlibrary.org/isbn/{value}"),
++        "openalex" => format!("https://openalex.org/{value}"),
++        _ => value.clone(),
++    };
++    if let Some(link) = library.as_deref().filter(|_| kind != "arxiv") {
++        routes.extend(library_route(link, &kind, &value, &page).map(|url| route(OpenRouteKind::Library, url)));
++    }
++    routes.push(route(OpenRouteKind::Publisher, page));
++    if kind == "isbn" {
++        routes.push(route(
++            OpenRouteKind::Catalogue,
++            format!("https://search.worldcat.org/search?q=bn:{value}"),
++        ));
++    }
++    let lines = routes
++        .iter()
++        .map(|route| {
++            let id = match route.kind {
++                OpenRouteKind::FreeCopy => "open-route-free-copy",
++                OpenRouteKind::Library => "open-route-library",
++                OpenRouteKind::Publisher => "open-route-publisher",
++                OpenRouteKind::Catalogue => "open-route-catalogue",
++            };
++            crate::catalogue::text(id, None, &[("url", &route.url)]).unwrap_or_else(|| route.url.clone())
++        })
++        .collect::<Vec<_>>()
++        .join("\n");
++    answer(
++        OpenResult {
++            identifier: value,
++            routes,
++        },
++        lines,
++        false,
++    )
++}
++
++/// A web link as typed, `https://` added when it has no scheme.
++fn web_link(text: &str) -> Result<String, EngineError> {
++    let with_scheme = if text.contains("://") {
++        text.to_owned()
++    } else {
++        format!("https://{text}")
++    };
++    let url = Url::parse(&with_scheme).map_err(|_| input())?;
++    (matches!(url.scheme(), "http" | "https") && url.host_str().is_some_and(|host| host.contains('.')))
++        .then(|| url.to_string())
++        .ok_or_else(input)
++}
++
++/// The free copy Unpaywall knows of, when Online actions and Unpaywall are on.
++fn free_copy(engine: &Engine, doi: &str, cancel: &Cancellation) -> Option<String> {
++    let http = engine.online_http(cancel).ok()?;
++    if !http.allows(OnlineService::Unpaywall) {
++        return None;
++    }
++    let email = http.email()?.to_owned();
++    let found = super::review::unpaywall(&http, &email, doi.to_owned()).open_access?;
++    found.is_oa.then_some(found.pdf_url.or(found.url)).flatten()
++}
++
++/// The library's route to a work: a sign-in prefix (EZproxy, OpenAthens
++/// redirector) in front of the publisher's page, or the library's OpenURL
++/// resolver asked for the identifier.
++pub(crate) fn library_route(link: &str, kind: &str, value: &str, page: &str) -> Option<String> {
++    let encoded = |text: &str| url::form_urlencoded::byte_serialize(text.as_bytes()).collect::<String>();
++    if link.ends_with("url=") {
++        // A sign-in prefix only helps on a page the library pays for.
++        return matches!(kind, "doi" | "url").then(|| format!("{link}{}", encoded(page)));
++    }
++    let key = match kind {
++        "doi" => format!("rft_id={}", encoded(&format!("info:doi/{value}"))),
++        "pmid" => format!("rft_id={}", encoded(&format!("info:pmid/{value}"))),
++        "isbn" => format!("rft.isbn={}", encoded(value)),
++        _ => return None,
++    };
++    let joiner = if link.contains('?') { '&' } else { '?' };
++    Some(format!("{link}{joiner}ctx_ver=Z39.88-2004&{key}"))
++}
++
++#[cfg(test)]
++mod tests {
++    use super::library_route;
++
++    #[test]
++    fn a_library_link_is_a_sign_in_prefix_or_an_openurl_resolver() {
++        let page = "https://doi.org/10.5555/lanterns";
++        assert_eq!(
++            library_route(
++                "https://login.ezproxy.invented.edu/login?url=",
++                "doi",
++                "10.5555/lanterns",
++                page
++            )
++            .as_deref(),
++            Some("https://login.ezproxy.invented.edu/login?url=https%3A%2F%2Fdoi.org%2F10.5555%2Flanterns")
++        );
++        assert_eq!(
++            library_route(
++                "https://go.openathens.net/redirector/invented.edu?url=",
++                "doi",
++                "x",
++                page
++            )
++            .as_deref(),
++            Some("https://go.openathens.net/redirector/invented.edu?url=https%3A%2F%2Fdoi.org%2F10.5555%2Flanterns")
++        );
++        assert_eq!(
++            library_route("https://find.invented.edu/openurl", "isbn", "9780000000002", page).as_deref(),
++            Some("https://find.invented.edu/openurl?ctx_ver=Z39.88-2004&rft.isbn=9780000000002")
++        );
++        assert_eq!(
++            library_route("https://find.invented.edu/resolve?sid=ibis", "pmid", "123", page).as_deref(),
++            Some("https://find.invented.edu/resolve?sid=ibis&ctx_ver=Z39.88-2004&rft_id=info%3Apmid%2F123")
++        );
++        assert_eq!(
++            library_route("https://find.invented.edu/openurl", "url", "x", page),
++            None
++        );
++        let ezproxy = "https://login.ezproxy.invented.edu/login?url=";
++        assert_eq!(library_route(ezproxy, "isbn", "9780000000002", page), None);
++    }
++}
+diff --git a/crates/ibis-engine/src/online/review.rs b/crates/ibis-engine/src/online/review.rs
+index 4da9cac5c..ce9218001 100644
+--- a/crates/ibis-engine/src/online/review.rs
++++ b/crates/ibis-engine/src/online/review.rs
+@@ -618,7 +618,7 @@ pub(crate) fn open_access(
+     )
+ }
+ 
+-fn unpaywall(http: &Http, email: &str, doi: String) -> OpenAccessCheck {
++pub(super) fn unpaywall(http: &Http, email: &str, doi: String) -> OpenAccessCheck {
+     let mut check = OpenAccessCheck {
+         doi,
+         status: OpenAccessStatus::CouldNotCheck,
+diff --git a/crates/ibis-engine/src/service.rs b/crates/ibis-engine/src/service.rs
+index 38f950ac6..919126999 100644
+--- a/crates/ibis-engine/src/service.rs
++++ b/crates/ibis-engine/src/service.rs
+@@ -308,6 +308,7 @@ pub enum Reply {
+     Links(crate::online::LinkResult),
+     Archive(crate::online::ArchiveResult),
+     OpenAccess(crate::online::OpenAccessResult),
++    Opened(crate::online::OpenResult),
+     Changes(crate::online::Suggestions),
+     /// Last: replies decode untagged, in order, and a `.bib` check reads
+     /// like a manuscript check.
+@@ -511,6 +512,11 @@ impl Engine {
+         })
+     }
+ 
++    /// The settings file, whether or not Online actions are on.
++    pub(crate) fn settings_path(&self) -> Option<&std::path::Path> {
++        self.online_settings.as_deref()
++    }
++
+     pub(crate) fn online_permission(&self, cancel: &Cancellation) -> Result<&std::path::Path, EngineError> {
+         cancel.check()?;
+         self.online_settings
+diff --git a/crates/ibis-engine/src/settings.rs b/crates/ibis-engine/src/settings.rs
+index 2b08ad73f..0ce61a2ea 100644
+--- a/crates/ibis-engine/src/settings.rs
++++ b/crates/ibis-engine/src/settings.rs
+@@ -562,6 +562,10 @@ pub struct Portable {
+     /// leaves in a backup or in diagnostics.
+     #[serde(skip_serializing_if = "Option::is_none")]
+     pub unpaywall_email: Option<String>,
++    /// The library's sign-in prefix (EZproxy, OpenAthens) or OpenURL
++    /// resolver, through which `open` reaches works the library pays for.
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub library_link: Option<String>,
+     /// Whether a Mac paste puts back what was copied before. `None` means off.
+     #[serde(skip_serializing_if = "Option::is_none")]
+     pub give_back_clipboard: Option<bool>,
+@@ -788,6 +792,7 @@ impl Default for Portable {
+             online_actions: None,
+             online_services: std::collections::BTreeSet::new(),
+             unpaywall_email: None,
++            library_link: None,
+         }
+     }
+ }
+diff --git a/crates/ibis-engine/src/settings/native.rs b/crates/ibis-engine/src/settings/native.rs
+index 632fedf46..5afda7d4e 100644
+--- a/crates/ibis-engine/src/settings/native.rs
++++ b/crates/ibis-engine/src/settings/native.rs
+@@ -223,6 +223,16 @@ pub fn change_settings(
+                 Ok(())
+             });
+         }
++        SettingsChangeRequest::SetLibraryLink { link } => {
++            let link = match link.as_deref().map(str::trim) {
++                None | Some("") => None,
++                Some(link) => Some(library_link(link).ok_or(ErrorCode::BadInput)?),
++            };
++            return change(owner, opened, |portable| {
++                portable.library_link = link;
++                Ok(())
++            });
++        }
+         SettingsChangeRequest::SetAiQueryLog { enabled } => {
+             let (saved, ()) = owner
+                 .change(|settings| {
+@@ -1028,6 +1038,8 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
+         previous_nightly_zotero: None,
+         online_services: portable.online_services.iter().copied().collect(),
+         unpaywall_email: portable.unpaywall_email.clone(),
++        library_link: portable.library_link.clone(),
++        library_guess: library_guess(portable, ibis_sources::zotero_source::openurl_resolver),
+         editor_endpoint: SettingsEditorEndpoint {
+             on: editor_on,
+             address: None,
+@@ -1136,6 +1148,7 @@ pub fn set_key(owner: &Owner, key: &str, value: serde_json::Value) -> Result<(),
+             "ai_log_queries" => SettingsChangeRequest::SetAiQueryLog { enabled: boolean()? },
+             "editor_endpoint" => SettingsChangeRequest::SetEditorEndpoint { on: boolean()? },
+             "unpaywall_email" => SettingsChangeRequest::SetUnpaywallEmail { email: choice()? },
++            "library_link" => SettingsChangeRequest::SetLibraryLink { link: choice()? },
+             "online_services" => {
+                 let services: std::collections::BTreeSet<OnlineService> =
+                     serde_json::from_value(value).map_err(|_| ErrorCode::BadInput)?;
+@@ -1275,6 +1288,52 @@ fn unpaywall_email(email: &str) -> Option<String> {
+     .then(|| email.to_owned())
+ }
+ 
++/// A library link to offer when none is set: the resolver Zotero has, else
++/// the OpenAthens sign-in of the university the Unpaywall email names.
++fn library_guess(portable: &Portable, zotero: impl FnOnce() -> Option<String>) -> Option<SettingsLibraryGuess> {
++    if portable.library_link.is_some() {
++        return None;
++    }
++    if let Some(link) = zotero() {
++        let name = url::Url::parse(&link).ok()?.host_str()?.to_owned();
++        return Some(SettingsLibraryGuess {
++            link,
++            name,
++            from: SettingsLibraryGuessSource::Zotero,
++        });
++    }
++    let domain = portable.unpaywall_email.as_deref()?.rsplit_once('@')?.1.to_lowercase();
++    let university = university(&domain)?;
++    Some(SettingsLibraryGuess {
++        link: format!("https://go.openathens.net/redirector/{university}?url="),
++        name: university,
++        from: SettingsLibraryGuessSource::Email,
++    })
++}
++
++/// The university an address's domain names: `cs.ox.ac.uk` is `ox.ac.uk`,
++/// `student.invented.edu` is `invented.edu`. Other domains name none.
++fn university(domain: &str) -> Option<String> {
++    let labels: Vec<&str> = domain.split('.').collect();
++    let at = labels.iter().rposition(|label| matches!(*label, "edu" | "ac"))?;
++    let start = at.checked_sub(1)?;
++    (labels[start..]
++        .iter()
++        .all(|label| !label.is_empty() && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')))
++    .then(|| labels[start..].join("."))
++}
++
++/// A library link: an `https` address, such as an EZproxy or OpenAthens
++/// prefix ending in `url=`, or an OpenURL resolver.
++fn library_link(link: &str) -> Option<String> {
++    let url = url::Url::parse(link).ok()?;
++    (link.len() <= 2048
++        && url.scheme() == "https"
++        && url.host_str().is_some()
++        && !link.chars().any(char::is_whitespace))
++    .then(|| link.to_owned())
++}
++
+ fn structured_key(key: &str) -> bool {
+     matches!(
+         key,
+@@ -1288,6 +1347,7 @@ fn structured_key(key: &str) -> bool {
+             | "attachment_text_once"
+             | "online_services"
+             | "unpaywall_email"
++            | "library_link"
+     ) || attachment_key(key).is_some()
+ }
+ 
+@@ -1424,6 +1484,32 @@ fn key_refusal(refusal: crate::keys::Refusal) -> String {
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn a_university_address_names_its_university_and_others_name_none() {
++        assert_eq!(university("student.invented.edu").as_deref(), Some("invented.edu"));
++        assert_eq!(university("cs.invented.ac.uk").as_deref(), Some("invented.ac.uk"));
++        assert_eq!(university("invented.edu.au").as_deref(), Some("invented.edu.au"));
++        assert_eq!(university("example.org"), None);
++        assert_eq!(university("edu"), None);
++        let portable = Portable {
++            unpaywall_email: Some("reader@lab.invented.edu".into()),
++            ..Portable::default()
++        };
++        let guess = library_guess(&portable, || None).unwrap_or_else(|| panic!("no guess"));
++        let zotero = library_guess(&portable, || Some("https://find.invented.edu/openurl".into()));
++        assert_eq!(
++            zotero.map(|guess| (guess.name, guess.from)),
++            Some(("find.invented.edu".into(), SettingsLibraryGuessSource::Zotero))
++        );
++        assert_eq!(guess.link, "https://go.openathens.net/redirector/invented.edu?url=");
++        assert_eq!(guess.from, SettingsLibraryGuessSource::Email);
++        let set = Portable {
++            library_link: Some("https://find.invented.edu/openurl".into()),
++            ..portable
++        };
++        assert_eq!(library_guess(&set, || None), None);
++    }
++
+     use std::sync::{
+         Arc,
+         atomic::{AtomicUsize, Ordering},
+@@ -1898,6 +1984,7 @@ mod tests {
+                 | SettingsChangeRequest::SetAiQueryLog { .. }
+                 | SettingsChangeRequest::SetOnlineService { .. }
+                 | SettingsChangeRequest::SetUnpaywallEmail { .. }
++                | SettingsChangeRequest::SetLibraryLink { .. }
+                 | SettingsChangeRequest::SetPinnedStyle { .. }
+                 | SettingsChangeRequest::ImportStyle { .. }
+                 | SettingsChangeRequest::InstallCli { .. }
+diff --git a/crates/ibis-engine/tests/methods.rs b/crates/ibis-engine/tests/methods.rs
+index ee359a93d..1f90c723c 100644
+--- a/crates/ibis-engine/tests/methods.rs
++++ b/crates/ibis-engine/tests/methods.rs
+@@ -17,6 +17,7 @@ fn one_method_list_drives_all_front_ends() {
+         "dead-link-check",
+         "archive-link",
+         "open-access",
++        "open",
+         "check-identifiers",
+         "suggest-names",
+         "records",
+diff --git a/crates/ibis-engine/tests/requests.rs b/crates/ibis-engine/tests/requests.rs
+index 4f1a56594..5d80b1d98 100644
+--- a/crates/ibis-engine/tests/requests.rs
++++ b/crates/ibis-engine/tests/requests.rs
+@@ -24,6 +24,7 @@ fn every_method_refuses_a_field_it_does_not_know() {
+         Method::RetractionCheck => json!({"target":{"scope":"one","value":"10.5555/invented"}}),
+         Method::DeadLinkCheck => json!({"target":{"scope":"one","value":"https://example.invalid/"}}),
+         Method::ArchiveLink => json!({"url":"https://example.invalid/"}),
++        Method::Open => json!({"identifier":"10.5555/invented"}),
+         Method::OpenAccess => json!({"target":{"scope":"one","value":"10.5555/invented"}}),
+         Method::CheckIdentifiers | Method::SuggestNames => json!({"target":{"scope":"bib","path":"/invented.bib"}}),
+         Method::Records => json!({"records":[{"id":"one","type":"book"}],"output":{"kind":"preset","name":"apa"}}),
+diff --git a/crates/ibis-sources/src/zotero_local/discovery.rs b/crates/ibis-sources/src/zotero_local/discovery.rs
+index 6e18ee0ce..31014a5ce 100644
+--- a/crates/ibis-sources/src/zotero_local/discovery.rs
++++ b/crates/ibis-sources/src/zotero_local/discovery.rs
+@@ -305,6 +305,22 @@ fn resolved(path: &Path) -> Option<PathBuf> {
+     })
+ }
+ 
++/// The first library resolver a Zotero profile has set, read without
++/// starting Zotero.
++pub fn openurl_resolver(roots: &DiscoveryRoots) -> Option<String> {
++    if !roots.home.is_absolute() || !roots.profiles.is_absolute() {
++        return None;
++    }
++    let registry = read_text(&roots.profiles.join("profiles.ini"), MAX_REGISTRY_BYTES).ok()??;
++    profile_paths(&registry, roots)
++        .ok()?
++        .into_iter()
++        .find_map(|(profile, _)| {
++            let text = read_text(&profile.join("prefs.js"), MAX_PREFERENCES_BYTES).ok()??;
++            preferences::openurl_resolver(&text)
++        })
++}
++
+ /// Better BibTeX's plugin file in a profile's `extensions` folder.
+ const BETTER_BIBTEX_ID: &str = "better-bibtex@iris-advies.com";
+ 
+diff --git a/crates/ibis-sources/src/zotero_local/discovery/preferences.rs b/crates/ibis-sources/src/zotero_local/discovery/preferences.rs
+index a8e0314e7..aa52be45f 100644
+--- a/crates/ibis-sources/src/zotero_local/discovery/preferences.rs
++++ b/crates/ibis-sources/src/zotero_local/discovery/preferences.rs
+@@ -32,6 +32,20 @@ pub(super) fn base_folder(text: &str) -> Option<String> {
+     folder.filter(|folder| !folder.is_empty())
+ }
+ 
++/// The library link resolver set in Zotero (Settings › General › Locate),
++/// an OpenURL address. `None` when unset or unreadable.
++pub(super) fn openurl_resolver(text: &str) -> Option<String> {
++    let mut resolver = None;
++    each(text, |key, value| {
++        if let ("extensions.zotero.openURL.resolver", Value::String(value)) = (key, value) {
++            resolver = Some(value);
++        }
++        Ok(())
++    })
++    .ok()?;
++    resolver.filter(|resolver| resolver.starts_with("https://"))
++}
++
+ /// Better BibTeX keeps each automatic export as one preference under this
+ /// prefix, holding the job as JSON with the file's `path`.
+ const AUTO_EXPORT: &str = "extensions.zotero.translators.better-bibtex.autoExport.";
+@@ -228,7 +242,19 @@ impl<'a> Parser<'a> {
+ 
+ #[cfg(test)]
+ mod tests {
+-    use super::{AutoExport, auto_exports, base_folder, data_directory};
++    use super::{AutoExport, auto_exports, base_folder, data_directory, openurl_resolver};
++
++    #[test]
++    fn the_locate_resolver_is_read_only_when_it_is_https() {
++        let prefs = r#"user_pref("extensions.zotero.openURL.resolver", "https://find.invented.edu/openurl");"#;
++        assert_eq!(
++            openurl_resolver(prefs).as_deref(),
++            Some("https://find.invented.edu/openurl")
++        );
++        let plain = r#"user_pref("extensions.zotero.openURL.resolver", "http://find.invented.edu/openurl");"#;
++        assert_eq!(openurl_resolver(plain), None);
++        assert_eq!(openurl_resolver(""), None);
++    }
+ 
+     fn export(path: &str, recursive: bool) -> AutoExport {
+         AutoExport {
+diff --git a/crates/ibis-sources/src/zotero_source.rs b/crates/ibis-sources/src/zotero_source.rs
+index 873d18cde..481315714 100644
+--- a/crates/ibis-sources/src/zotero_source.rs
++++ b/crates/ibis-sources/src/zotero_source.rs
+@@ -1511,6 +1511,11 @@ pub fn better_bibtex() -> discovery::BetterBibtex {
+         .unwrap_or_default()
+ }
+ 
++/// The library resolver Zotero on this computer has set, if any.
++pub fn openurl_resolver() -> Option<String> {
++    roots().ok().and_then(|roots| discovery::openurl_resolver(&roots))
++}
++
+ /// Whether Better BibTeX on this computer rewrites `file`, a canonical path,
+ /// by automatic export ([`discovery::BetterBibtex::keeps`]).
+ pub fn kept_by_better_bibtex(file: &Path) -> bool {
+diff --git a/docs/cli.md b/docs/cli.md
+index f20f220a8..a2b0ec684 100644
+--- a/docs/cli.md
++++ b/docs/cli.md
+@@ -343,6 +343,12 @@ The options each command takes, as `ibis COMMAND --help` lists them.
+ | `URL` | The link to find or save a snapshot of |
+ | `--save` | Ask Wayback to make a public snapshot if none exists |
+ 
++**`ibis open`**: Where to open a DOI, PubMed ID, arXiv ID, ISBN or link: a free copy, your library, the publisher
++
++| Option | Does |
++| --- | --- |
++| `ID_OR_LINK` | A DOI, PubMed ID, arXiv ID, ISBN, OpenAlex work or link |
++
+ **`ibis project`**: Check keys, append missing references or undo an append in one project's own `.bib`
+ 
+ | Option | Does |
+diff --git a/fixtures/cli-schema.json b/fixtures/cli-schema.json
+index 1845717b7..f791c6dc6 100644
+--- a/fixtures/cli-schema.json
++++ b/fixtures/cli-schema.json
+@@ -9729,6 +9729,90 @@
+         "type": "object"
+       }
+     },
++    {
++      "contract": 1,
++      "method": "open",
++      "needs": "nothing",
++      "network": "opt-in",
++      "palette": [],
++      "params": {
++        "$schema": "https://json-schema.org/draft/2020-12/schema",
++        "additionalProperties": false,
++        "properties": {
++          "identifier": {
++            "description": "A DOI, PubMed ID, arXiv ID, ISBN, OpenAlex work or link.",
++            "type": "string"
++          }
++        },
++        "required": [
++          "identifier"
++        ],
++        "title": "OpenRequest",
++        "type": "object"
++      },
++      "result": {
++        "$defs": {
++          "OpenRoute": {
++            "properties": {
++              "kind": {
++                "$ref": "#/$defs/OpenRouteKind"
++              },
++              "url": {
++                "type": "string"
++              }
++            },
++            "required": [
++              "kind",
++              "url"
++            ],
++            "type": "object"
++          },
++          "OpenRouteKind": {
++            "oneOf": [
++              {
++                "const": "free-copy",
++                "description": "A copy anyone may read.",
++                "type": "string"
++              },
++              {
++                "const": "library",
++                "description": "Through the library link in Settings, which signs in as the library does.",
++                "type": "string"
++              },
++              {
++                "const": "publisher",
++                "description": "The work's own page: the publisher's, or the registry's.",
++                "type": "string"
++              },
++              {
++                "const": "catalogue",
++                "description": "Libraries that hold the book.",
++                "type": "string"
++              }
++            ]
++          }
++        },
++        "$schema": "https://json-schema.org/draft/2020-12/schema",
++        "description": "Where to open a work, best first.",
++        "properties": {
++          "identifier": {
++            "type": "string"
++          },
++          "routes": {
++            "items": {
++              "$ref": "#/$defs/OpenRoute"
++            },
++            "type": "array"
++          }
++        },
++        "required": [
++          "identifier",
++          "routes"
++        ],
++        "title": "OpenResult",
++        "type": "object"
++      }
++    },
+     {
+       "contract": 1,
+       "method": "check-identifiers",
+@@ -28836,6 +28920,7 @@
+               "dead-link-check",
+               "archive-link",
+               "open-access",
++              "open",
+               "check-identifiers",
+               "suggest-names",
+               "records",
+@@ -28900,6 +28985,7 @@
+               "dead-link-check",
+               "archive-link",
+               "open-access",
++              "open",
+               "check-identifiers",
+               "suggest-names",
+               "records",
+@@ -29090,6 +29176,7 @@
+               "dead-link-check",
+               "archive-link",
+               "open-access",
++              "open",
+               "check-identifiers",
+               "suggest-names",
+               "records",
+@@ -33573,6 +33660,7 @@
+               "dead-link-check",
+               "archive-link",
+               "open-access",
++              "open",
+               "check-identifiers",
+               "suggest-names",
+               "records",
+@@ -33909,6 +33997,64 @@
+             ],
+             "type": "string"
+           },
++          "OpenResult": {
++            "description": "Where to open a work, best first.",
++            "properties": {
++              "identifier": {
++                "type": "string"
++              },
++              "routes": {
++                "items": {
++                  "$ref": "#/$defs/OpenRoute"
++                },
++                "type": "array"
++              }
++            },
++            "required": [
++              "identifier",
++              "routes"
++            ],
++            "type": "object"
++          },
++          "OpenRoute": {
++            "properties": {
++              "kind": {
++                "$ref": "#/$defs/OpenRouteKind"
++              },
++              "url": {
++                "type": "string"
++              }
++            },
++            "required": [
++              "kind",
++              "url"
++            ],
++            "type": "object"
++          },
++          "OpenRouteKind": {
++            "oneOf": [
++              {
++                "const": "free-copy",
++                "description": "A copy anyone may read.",
++                "type": "string"
++              },
++              {
++                "const": "library",
++                "description": "Through the library link in Settings, which signs in as the library does.",
++                "type": "string"
++              },
++              {
++                "const": "publisher",
++                "description": "The work's own page: the publisher's, or the registry's.",
++                "type": "string"
++              },
++              {
++                "const": "catalogue",
++                "description": "Libraries that hold the book.",
++                "type": "string"
++              }
++            ]
++          },
+           "OutputInfo": {
+             "description": "One output, as the `outputs` method lists it.",
+             "properties": {
+@@ -36700,6 +36846,9 @@
+           {
+             "$ref": "#/$defs/OpenAccessResult"
+           },
++          {
++            "$ref": "#/$defs/OpenResult"
++          },
+           {
+             "$ref": "#/$defs/Suggestions"
+           },
+diff --git a/fixtures/cli-surface.json b/fixtures/cli-surface.json
+index 5db36acb1..9ef560d2b 100644
+--- a/fixtures/cli-surface.json
++++ b/fixtures/cli-surface.json
+@@ -7220,6 +7220,11 @@
+                 "help": null,
+                 "hidden": false
+               },
++              "open": {
++                "aliases": [],
++                "help": null,
++                "hidden": false
++              },
+               "outputs": {
+                 "aliases": [],
+                 "help": null,
+@@ -9277,6 +9282,211 @@
+           }
+         }
+       },
++      "open": {
++        "aliases": [],
++        "arguments": {
++          "file": {
++            "action": "Append",
++            "allowHyphenValues": false,
++            "allowNegativeNumbers": false,
++            "arity": {
++              "max": 1,
++              "min": 1
++            },
++            "conflicts": [],
++            "default": [],
++            "delimiter": null,
++            "exclusive": false,
++            "global": false,
++            "help": "Open a BibTeX, BibLaTeX, CSL-JSON, RIS, CSV or EndNote XML file, or a folder of PDFs Ibis has kept; repeat for several libraries",
++            "hidden": false,
++            "ignoreCase": false,
++            "index": null,
++            "last": false,
++            "long": "file",
++            "longAliases": [],
++            "possibleValues": {},
++            "requireEquals": false,
++            "required": false,
++            "short": null,
++            "shortAliases": [],
++            "spelling": "--file PATH",
++            "terminator": null,
++            "trailingVarArg": false,
++            "valueNames": [
++              "PATH"
++            ]
++          },
++          "help": {
++            "action": "Help",
++            "allowHyphenValues": false,
++            "allowNegativeNumbers": false,
++            "arity": {
++              "max": 0,
++              "min": 0
++            },
++            "conflicts": [],
++            "default": [],
++            "delimiter": null,
++            "exclusive": false,
++            "global": false,
++            "help": "Print help",
++            "hidden": false,
++            "ignoreCase": false,
++            "index": null,
++            "last": false,
++            "long": "help",
++            "longAliases": [],
++            "possibleValues": {},
++            "requireEquals": false,
++            "required": false,
++            "short": "h",
++            "shortAliases": [],
++            "spelling": "--help",
++            "terminator": null,
++            "trailingVarArg": false,
++            "valueNames": []
++          },
++          "identifier": {
++            "action": "Set",
++            "allowHyphenValues": false,
++            "allowNegativeNumbers": false,
++            "arity": {
++              "max": 1,
++              "min": 1
++            },
++            "conflicts": [],
++            "default": [],
++            "delimiter": null,
++            "exclusive": false,
++            "global": false,
++            "help": "A DOI, PubMed ID, arXiv ID, ISBN, OpenAlex work or link",
++            "hidden": false,
++            "ignoreCase": false,
++            "index": 1,
++            "last": false,
++            "long": null,
++            "longAliases": [],
++            "possibleValues": {},
++            "requireEquals": false,
++            "required": true,
++            "short": null,
++            "shortAliases": [],
++            "spelling": "ID_OR_LINK",
++            "terminator": null,
++            "trailingVarArg": false,
++            "valueNames": [
++              "ID_OR_LINK"
++            ]
++          },
++          "source": {
++            "action": "Append",
++            "allowHyphenValues": false,
++            "allowNegativeNumbers": false,
++            "arity": {
++              "max": 1,
++              "min": 1
++            },
++            "conflicts": [],
++            "default": [],
++            "delimiter": null,
++            "exclusive": false,
++            "global": false,
++            "help": "Read a library through a source adapter, such as endnote=Invented.enl or endnote=export.xml; repeat for several",
++            "hidden": false,
++            "ignoreCase": false,
++            "index": null,
++            "last": false,
++            "long": "source",
++            "longAliases": [],
++            "possibleValues": {},
++            "requireEquals": false,
++            "required": false,
++            "short": null,
++            "shortAliases": [],
++            "spelling": "--source NAME[=LIBRARY]",
++            "terminator": null,
++            "trailingVarArg": false,
++            "valueNames": [
++              "NAME[=LIBRARY]"
++            ]
++          },
++          "zotero-group": {
++            "action": "Append",
++            "allowHyphenValues": false,
++            "allowNegativeNumbers": false,
++            "arity": {
++              "max": 1,
++              "min": 1
++            },
++            "conflicts": [],
++            "default": [],
++            "delimiter": null,
++            "exclusive": false,
++            "global": false,
++            "help": "Read a local Zotero group library by its group ID; repeat for several",
++            "hidden": false,
++            "ignoreCase": false,
++            "index": null,
++            "last": false,
++            "long": "zotero-group",
++            "longAliases": [],
++            "possibleValues": {},
++            "requireEquals": false,
++            "required": false,
++            "short": null,
++            "shortAliases": [],
++            "spelling": "--zotero-group GROUP_ID",
++            "terminator": null,
++            "trailingVarArg": false,
++            "valueNames": [
++              "GROUP_ID"
++            ]
++          },
++          "zotero-profile": {
++            "action": "Set",
++            "allowHyphenValues": false,
++            "allowNegativeNumbers": false,
++            "arity": {
++              "max": 1,
++              "min": 1
++            },
++            "conflicts": [],
++            "default": [],
++            "delimiter": null,
++            "exclusive": false,
++            "global": false,
++            "help": "Which Zotero profile to read while Zotero is closed, when there are several",
++            "hidden": false,
++            "ignoreCase": false,
++            "index": null,
++            "last": false,
++            "long": "zotero-profile",
++            "longAliases": [],
++            "possibleValues": {},
++            "requireEquals": false,
++            "required": false,
++            "short": null,
++            "shortAliases": [],
++            "spelling": "--zotero-profile NAME",
++            "terminator": null,
++            "trailingVarArg": false,
++            "valueNames": [
++              "NAME"
++            ]
++          }
++        },
++        "argumentsRequiredElseHelp": false,
++        "description": "Where to open a DOI, PubMed ID, arXiv ID, ISBN or link: a free copy, your library, the publisher",
++        "groups": {},
++        "hidden": false,
++        "longFlag": null,
++        "longFlagAliases": [],
++        "shortFlag": null,
++        "shortFlagAliases": [],
++        "subcommandRequired": false,
++        "subcommands": {}
++      },
+       "outputs": {
+         "aliases": [],
+         "arguments": {
+diff --git a/locales/en-US.ftl b/locales/en-US.ftl
+index 86d3406c4..ef2f5ccd3 100644
+--- a/locales/en-US.ftl
++++ b/locales/en-US.ftl
+@@ -2630,6 +2630,11 @@ picker-flag-open-doi = Open DOI
+ picker-flag-open-archive = Open Archived Copy
+ picker-online-retraction = Check for Retraction or Correction
+ picker-online-free-copy = Find Free Copy
++# Lines of `ibis open`, best first. $url is the address to open.
++open-route-free-copy = Free copy: { $url }
++open-route-library = Through your library: { $url }
++open-route-publisher = Its page: { $url }
++open-route-catalogue = Libraries with this book: { $url }
+ picker-online-dead-link = Check Link
+ picker-online-archive = Find Wayback Snapshot
+ picker-online-save = Request a Public Wayback Snapshot
+diff --git a/native/windows/IbisPicker/EngineContract.g.cs b/native/windows/IbisPicker/EngineContract.g.cs
+index 26b10c576..4d932e2b6 100644
+--- a/native/windows/IbisPicker/EngineContract.g.cs
++++ b/native/windows/IbisPicker/EngineContract.g.cs
+@@ -3951,6 +3951,7 @@ public sealed partial record SettingsCatalogueResult(
+ [JsonDerivedType(typeof(SettingsChangeRequestSetAttachmentText), "set-attachment-text")]
+ [JsonDerivedType(typeof(SettingsChangeRequestSetOnlineService), "set-online-service")]
+ [JsonDerivedType(typeof(SettingsChangeRequestSetUnpaywallEmail), "set-unpaywall-email")]
++[JsonDerivedType(typeof(SettingsChangeRequestSetLibraryLink), "set-library-link")]
+ [JsonDerivedType(typeof(SettingsChangeRequestSetAiQueryLog), "set-ai-query-log")]
+ [JsonDerivedType(typeof(SettingsChangeRequestClearAiActivity), "clear-ai-activity")]
+ [JsonDerivedType(typeof(SettingsChangeRequestSetPinnedStyle), "set-pinned-style")]
+@@ -4026,6 +4027,8 @@ public sealed partial record SettingsChangeRequestSetOnlineService(
+     [property: JsonPropertyName("service"), JsonRequired] OnlineService Service) : SettingsChangeRequest;
+ public sealed partial record SettingsChangeRequestSetUnpaywallEmail(
+     [property: JsonPropertyName("email")] string? Email = null) : SettingsChangeRequest;
++public sealed partial record SettingsChangeRequestSetLibraryLink(
++    [property: JsonPropertyName("link")] string? Link = null) : SettingsChangeRequest;
+ public sealed partial record SettingsChangeRequestSetAiQueryLog(
+     [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled) : SettingsChangeRequest;
+ public sealed partial record SettingsChangeRequestClearAiActivity(
+@@ -4305,6 +4308,37 @@ public sealed partial record SettingsLibrary(
+     [property: JsonPropertyName("file")] string? File = null,
+     [property: JsonPropertyName("fix")] SettingsFix? Fix = null);
+ 
++public sealed partial record SettingsLibraryGuess(
++    [property: JsonPropertyName("from"), JsonRequired] SettingsLibraryGuessSource From,
++    [property: JsonPropertyName("link"), JsonRequired] string Link,
++    [property: JsonPropertyName("name"), JsonRequired] string Name);
++
++[JsonConverter(typeof(SettingsLibraryGuessSourceConverter))]
++public enum SettingsLibraryGuessSource { Zotero, Email }
++
++internal sealed class SettingsLibraryGuessSourceConverter : JsonConverter<SettingsLibraryGuessSource>
++{
++    internal static SettingsLibraryGuessSource? Parse(string? wire) => wire switch
++    {
++        "zotero" => SettingsLibraryGuessSource.Zotero,
++        "email" => SettingsLibraryGuessSource.Email,
++        _ => null,
++    };
++
++    internal static string Wire(SettingsLibraryGuessSource value) => value switch
++    {
++        SettingsLibraryGuessSource.Zotero => "zotero",
++        SettingsLibraryGuessSource.Email => "email",
++        _ => throw new JsonException($"Unknown SettingsLibraryGuessSource {value}"),
++    };
++
++    public override SettingsLibraryGuessSource Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
++        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown SettingsLibraryGuessSource");
++
++    public override void Write(Utf8JsonWriter writer, SettingsLibraryGuessSource value, JsonSerializerOptions options) =>
++        writer.WriteStringValue(Wire(value));
++}
++
+ public sealed partial record SettingsLicence(
+     [property: JsonPropertyName("expression"), JsonRequired] string Expression,
+     [property: JsonPropertyName("id"), JsonRequired] string Id,
+@@ -4540,6 +4574,8 @@ public sealed partial record SettingsResult(
+     [property: JsonPropertyName("citation_locale")] string? CitationLocale = null,
+     [property: JsonPropertyName("default_format")] string? DefaultFormat = null,
+     [property: JsonPropertyName("key_refusal")] string? KeyRefusal = null,
++    [property: JsonPropertyName("library_guess")] SettingsLibraryGuess? LibraryGuess = null,
++    [property: JsonPropertyName("library_link")] string? LibraryLink = null,
+     [property: JsonPropertyName("notice")] string? Notice = null,
+     [property: JsonPropertyName("previous_nightly_zotero")] PreviousNightlyZotero? PreviousNightlyZotero = null,
+     [property: JsonPropertyName("projects")] SettingsProject[]? Projects = null,

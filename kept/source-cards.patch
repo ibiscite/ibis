@@ -1,0 +1,355 @@
+diff --git a/crates/ibis-engine/src/online.rs b/crates/ibis-engine/src/online.rs
+index f9519da..ea05dc8 100644
+--- a/crates/ibis-engine/src/online.rs
++++ b/crates/ibis-engine/src/online.rs
+@@ -1,5 +1,6 @@
+ //! Explicit, opt-in requests. Resolving a batch is local. Only its DOI or URL
+ //! strings reach the transport, and a lookup stays in memory until separately added.
++mod cards;
+ mod download;
+ pub(crate) mod gist;
+ pub(crate) mod http;
+diff --git a/crates/ibis-engine/src/online/cards.rs b/crates/ibis-engine/src/online/cards.rs
+new file mode 100644
+index 0000000..92be1e7
+--- /dev/null
++++ b/crates/ibis-engine/src/online/cards.rs
+@@ -0,0 +1,256 @@
++//! Source cards: a text file in the config folder's `sources/` that says how
++//! to turn one name, such as `gem:rails`, into one reference. No code runs.
++//! A card hears only what is typed after its own prefix or address, asks one
++//! fixed host over https with GET, and its answer must name what was asked.
++use super::software::{issued, person};
++use super::{Http, metadata, normalize_record, not_found, service};
++use ibis_core::contract::EngineError;
++use serde_json::{Value, json};
++use std::path::Path;
++use url::Url;
++
++const MAX_CARD: u64 = 16 * 1024;
++const HOLE: &str = "{id}";
++
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub(crate) struct Card {
++    pub name: String,
++    /// `gem:{id}` and addresses such as `https://rubygems.org/gems/{id}`.
++    matches: Vec<String>,
++    ask: String,
++    pub host: String,
++    /// Where the answer repeats the name that was asked for.
++    same: String,
++    /// CSL field, whether it is written as it stands, and what to read.
++    fields: Vec<(String, bool, String)>,
++}
++
++impl Card {
++    /// `None` when anything in it is unknown, so a mistake is never half used.
++    pub(crate) fn parse(text: &str) -> Option<Self> {
++        let (mut name, mut matches, mut ask, mut same, mut fields) = (None, vec![], None, None, vec![]);
++        for line in text
++            .lines()
++            .map(str::trim)
++            .filter(|line| !line.is_empty() && !line.starts_with('#'))
++        {
++            let at = line.find([':', '='])?;
++            let (key, fixed, value) = (line[..at].trim(), line[at..].starts_with('='), line[at + 1..].trim());
++            match key {
++                "name" => name = Some(value.to_owned()),
++                "match" => matches.push(value.to_owned()),
++                "ask" => ask = Some(value.to_owned()),
++                "same" => same = Some(value.to_owned()),
++                "type" | "title" | "author" | "issued" | "version" | "publisher" | "URL" | "abstract" | "license"
++                | "number" | "container-title" | "volume" | "issue" | "page" | "genre" | "DOI" | "ISBN"
++                | "publisher-place" | "edition" | "language" => fields.push((key.to_owned(), fixed, value.to_owned())),
++                _ => return None,
++            }
++        }
++        let ask = ask?;
++        let url = Url::parse(&ask.replace(HOLE, "x")).ok()?;
++        let host = url.host_str()?.to_owned();
++        // The name never chooses the host, and every match says where it goes.
++        let fixed = Url::parse(ask.split(HOLE).next()?).is_ok_and(|start| start.host_str() == Some(&host));
++        let prefix = |text: &String| text.split_once(':').is_some_and(|(id, rest)| rest == HOLE && word(id));
++        let page = |text: &String| text.starts_with("https://") && text.ends_with(HOLE);
++        (url.scheme() == "https" && url.port().is_none() && fixed && ask.matches(HOLE).count() == 1)
++            .then_some(())
++            .filter(|()| matches.iter().any(prefix) && matches.iter().all(|text| prefix(text) || page(text)))?;
++        Some(Self {
++            name: name?,
++            matches,
++            ask,
++            host,
++            same: same?,
++            fields,
++        })
++    }
++
++    fn named(&self, text: &str) -> Option<String> {
++        self.matches.iter().find_map(|pattern| {
++            let start = pattern.strip_suffix(HOLE)?;
++            let id = text
++                .get(..start.len())?
++                .eq_ignore_ascii_case(start)
++                .then(|| text[start.len()..].trim())?;
++            let id = id.split(['?', '#']).next()?.trim_end_matches('/');
++            let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-');
++            (!id.is_empty() && id.len() <= 214 && !id.starts_with('.') && id.chars().all(plain)).then(|| id.to_owned())
++        })
++    }
++
++    pub(crate) fn read(&self, http: &Http, id: &str) -> Result<Value, EngineError> {
++        let url = Url::parse(&self.ask.replace(HOLE, id)).map_err(|_| service())?;
++        self.project(&metadata(&http.card(&self.host), &url, super::JSON)?, id)
++    }
++
++    fn project(&self, answer: &Value, id: &str) -> Result<Value, EngineError> {
++        let said = first(answer, &self.same).ok_or_else(not_found)?;
++        if !said.eq_ignore_ascii_case(id) {
++            return Err(not_found());
++        }
++        let mut record = json!({});
++        for (field, fixed, value) in &self.fields {
++            if *fixed {
++                record[field] = json!(value.replace(HOLE, id));
++                continue;
++            }
++            let (paths, split) = match value.split_once(" split ") {
++                Some((paths, at)) => (paths, Some(at.trim().trim_matches('"'))),
++                None => (value.as_str(), None),
++            };
++            if field == "author" {
++                let mut people = Vec::new();
++                for name in all(answer, paths) {
++                    let names: Vec<&str> = split.map_or(vec![&name[..]], |at| name.split(at).collect());
++                    people.extend(
++                        names
++                            .into_iter()
++                            .filter_map(person)
++                            .filter(|name| !people.contains(name))
++                            .collect::<Vec<_>>(),
++                    );
++                }
++                if !people.is_empty() {
++                    record["author"] = json!(people);
++                }
++            } else if let Some(text) = first(answer, paths) {
++                match field.as_str() {
++                    "issued" => record["issued"] = issued(&text).unwrap_or_else(|| json!({"raw": text})),
++                    _ => record[field] = json!(text),
++                }
++            }
++        }
++        normalize_record(record, &format!("{}:{id}", self.prefix()))
++    }
++
++    fn prefix(&self) -> &str {
++        self.matches
++            .iter()
++            .filter(|text| !text.contains("//"))
++            .find_map(|text| text.split_once(':'))
++            .map_or("", |(id, _)| id)
++    }
++}
++
++fn word(id: &str) -> bool {
++    id.starts_with(|c: char| c.is_ascii_lowercase())
++        && (2..=32).contains(&id.len())
++        && id
++            .bytes()
++            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
++}
++
++fn first(answer: &Value, paths: &str) -> Option<String> {
++    all(answer, paths).into_iter().next()
++}
++
++/// The texts at `a.b`, `a[].b` for each, or the next path after `|`.
++fn all(answer: &Value, paths: &str) -> Vec<String> {
++    for path in paths.split('|') {
++        let mut found = vec![answer];
++        for step in path.trim().split('.') {
++            let (key, each) = step.strip_suffix("[]").map_or((step, false), |key| (key, true));
++            found = found.into_iter().filter_map(|value| value.get(key)).collect();
++            if each {
++                found = found.into_iter().filter_map(Value::as_array).flatten().collect();
++            }
++        }
++        let texts: Vec<String> = found
++            .into_iter()
++            .filter_map(|value| match value {
++                Value::String(text) => Some(text.trim().to_owned()),
++                Value::Number(number) => Some(number.to_string()),
++                _ => None,
++            })
++            .filter(|text| !text.is_empty())
++            .collect();
++        if !texts.is_empty() {
++            return texts;
++        }
++    }
++    vec![]
++}
++
++/// Every readable card, in the order of their file names.
++pub(crate) fn load(settings: &Path) -> Vec<Card> {
++    let Some(files) = settings
++        .parent()
++        .and_then(|folder| std::fs::read_dir(folder.join("sources")).ok())
++    else {
++        return vec![];
++    };
++    let mut files: Vec<_> = files
++        .flatten()
++        .map(|file| file.path())
++        .filter(|path| path.extension().is_some_and(|e| e == "txt"))
++        .collect();
++    files.sort();
++    files
++        .iter()
++        .filter(|path| {
++            path.metadata()
++                .is_ok_and(|meta| meta.is_file() && meta.len() <= MAX_CARD)
++        })
++        .filter_map(|path| Card::parse(&std::fs::read_to_string(path).ok()?))
++        .collect()
++}
++
++pub(crate) fn find(cards: Vec<Card>, text: &str) -> Option<(Card, String)> {
++    cards.into_iter().find_map(|card| card.named(text).map(|id| (card, id)))
++}
++
++/// `crates:serde` with nothing to answer it. A title search would give the
++/// record of an unrelated work that has the word in its title.
++pub(crate) fn unknown_prefix(text: &str) -> bool {
++    text.split_once(':')
++        .is_some_and(|(id, rest)| word(id) && !rest.is_empty() && !rest.contains(char::is_whitespace))
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    const LAMP: &str = "name: Lamps\nmatch: lamp:{id}\nask: https://lamps.example.org/{id}.json\nsame: name\ntype = software\ntitle: name\nauthor: people[].name\n";
++
++    #[test]
++    fn a_card_reads_one_answer_and_refuses_another_work() {
++        let card = Card::parse(LAMP).unwrap();
++        let answer = json!({"name":"dune","people":[{"name":"Mira Aster"},{"name":"Vale, Tomas"}]});
++        let record = card.project(&answer, "Dune").unwrap();
++        assert_eq!(
++            record["author"],
++            json!([{"family":"Aster","given":"Mira"},{"family":"Vale","given":"Tomas"}])
++        );
++        assert!(card.project(&answer, "tide").is_err());
++    }
++
++    #[test]
++    fn a_card_cannot_choose_its_host_from_the_name_or_leave_https() {
++        for (from, to) in [
++            ("https://lamps.example.org/{id}.json", "https://{id}.example.org/x"),
++            ("https://lamps.example.org/{id}.json", "http://lamps.example.org/{id}"),
++            ("https://lamps.example.org/{id}.json", "file:///etc/{id}"),
++            (
++                "https://lamps.example.org/{id}.json",
++                "https://lamps.example.org:8443/{id}",
++            ),
++            ("lamp:{id}", "{id}"),
++            ("same: name\n", ""),
++            ("type = software", "run = rm"),
++        ] {
++            assert_eq!(Card::parse(&LAMP.replace(from, to)), None, "{to}");
++        }
++        let card = Card::parse(LAMP).unwrap();
++        for text in [
++            "lamp:../../x",
++            "lamp:a/b",
++            "lamp:",
++            "lamp:a b",
++            "Lamps of the north",
++            "lamp:a@b",
++        ] {
++            assert_eq!(card.named(text), None, "{text}");
++        }
++    }
++}
+diff --git a/crates/ibis-engine/src/online/http.rs b/crates/ibis-engine/src/online/http.rs
+index 8467c6f..ed7da11 100644
+--- a/crates/ibis-engine/src/online/http.rs
++++ b/crates/ibis-engine/src/online/http.rs
+@@ -75,6 +75,8 @@ pub(crate) struct Http {
+     services: BTreeSet<OnlineService>,
+     /// The email Unpaywall asks for, when one is set.
+     email: Option<String>,
++    /// The one other host a source card names, for its own request.
++    card: Option<String>,
+     #[cfg(test)]
+     local: Option<Url>,
+ }
+@@ -112,6 +114,7 @@ impl Http {
+             deadline: None,
+             services: BTreeSet::new(),
+             email: None,
++            card: None,
+             #[cfg(test)]
+             local,
+         }
+@@ -138,6 +141,23 @@ impl Http {
+         }
+     }
+ 
++    /// This client for one card: only its host, with its own waiting time.
++    pub(super) fn card(&self, host: &str) -> Self {
++        static HOSTS: OnceLock<Mutex<BTreeMap<String, &'static str>>> = OnceLock::new();
++        let mut hosts = HOSTS
++            .get_or_init(Mutex::default)
++            .lock()
++            .unwrap_or_else(|e| e.into_inner());
++        let name = *hosts
++            .entry(host.to_owned())
++            .or_insert_with(|| Box::leak(host.to_owned().into_boxed_str()));
++        Self {
++            card: Some(host.to_owned()),
++            providers: Arc::new([(name, Mutex::default())].into()),
++            ..self.clone()
++        }
++    }
++
+     pub(crate) fn until(mut self, deadline: Instant) -> Self {
+         self.deadline = Some(deadline);
+         self
+@@ -186,6 +206,9 @@ impl Http {
+             return Err(service());
+         }
+         let host = url.host_str().ok_or_else(service)?;
++        if let Some(card) = &self.card {
++            return if card == host { Ok(()) } else { Err(service()) };
++        }
+         let catalogue = super::CATALOGUES
+             .iter()
+             .find(|source| source.hosts.contains(&host))
+diff --git a/crates/ibis-engine/src/online/lookup_input.rs b/crates/ibis-engine/src/online/lookup_input.rs
+index 41872b5..152bd8c 100644
+--- a/crates/ibis-engine/src/online/lookup_input.rs
++++ b/crates/ibis-engine/src/online/lookup_input.rs
+@@ -122,6 +122,13 @@ pub(crate) fn named(
+     if let Some(software::Package { name, read }) = software::parse(text) {
+         return read(&engine.online_http(cancel)?, &name).map(|record| Some((record, None)));
+     }
++    if let Some(settings) = engine.settings_path()
++        && let Some((card, id)) = super::cards::find(super::cards::load(settings), text)
++    {
++        return card
++            .read(&engine.online_http(cancel)?, &id)
++            .map(|record| Some((record, None)));
++    }
+     if let Some(digits) = lookup_openalex::id(text) {
+         return lookup_openalex::by_id(&engine.online_http(cancel)?, digits).map(Some);
+     }
+@@ -159,7 +166,7 @@ pub(crate) fn record(
+         return found.map(|record| (record, None));
+     }
+     place::may_leave(text)?;
+-    if !search_text(text) || legal::is_bare(text) {
++    if !search_text(text) || legal::is_bare(text) || super::cards::unknown_prefix(text) {
+         return Err(input());
+     }
+     lookup_openalex::first(&engine.online_http(cancel)?, text)

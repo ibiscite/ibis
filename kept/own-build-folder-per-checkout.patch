@@ -1,0 +1,651 @@
+diff --git a/.agents/skills/try-ibis/SKILL.md b/.agents/skills/try-ibis/SKILL.md
+new file mode 100644
+index 000000000..e2588e8e0
+--- /dev/null
++++ b/.agents/skills/try-ibis/SKILL.md
+@@ -0,0 +1,65 @@
++---
++name: try-ibis
++description: Try one Ibis feature in the real app, with an invented library and a profile of its own. Use after changing the app, to reproduce a bug, or to see a screen.
++---
++
++# Try one feature
++
++A test passing is not the feature working. Do the recipe for what you changed,
++on each system you can reach, and report what you saw land.
++
++1. `scripts/dev.sh build`.
++2. `scripts/dev.sh run SCREEN` opens that screen with an invented library and a
++   profile of its own. `run FILE` opens another library.
++   Without a display, `scripts/dev.sh shots OUT SCREEN` takes its picture.
++3. Do the steps. Before a script types or clicks, it checks that the Ibis it
++   started is in front.
++4. Look at the result where it lands (the document, the file, the clipboard),
++   not at what Ibis says it did.
++
++Screens are the IDs in `fixtures/review-scenarios.json`, and `home`.
++Never use a real library, Zotero profile or document.
++
++## Recipes
++
++| Feature | Screen | Do | It works when |
++| --- | --- | --- | --- |
++| Cite | `results` | Search, Return. `scripts/dev.sh try` does it for you. | The citation is in the text editor, and the clipboard holds what it held before. |
++| Several references | `chosen` | Add two results, give one a page, Return. | One citation holds both, with the page. |
++| Format | `format-popover` | Pick another style, cite twice. | Both citations have it. |
++| Commands | `palette` | Run one from the list. | It acts on the highlighted reference. |
++| Library | `home` | Search, edit a title, Undo. | The row changes both times, and after Undo the file is the same, byte for byte. |
++| Add | `home` | Paste an invented BibTeX entry, save it, paste it again. | It is there once, and the second time Ibis says so. |
++| Reader | `home` | Open a reference's PDF, find a word, highlight it, close, open again. | The highlight is on the same words. |
++| Settings | `settings-general` | Change one, quit, open again. | It is kept, and `ibis settings get` reads it back. |
++| First use | `welcome` | Go through it, then once more and close it halfway. | Ibis works both times, and asked for nothing by itself. |
++| Moved file | `missing-library` | Find the file again. | Its references are back. |
++
++These have no screen of their own:
++
++- **Command line and .bib writes**: copy `fixtures/matrix/bibtex.bib`, then
++  `ibis bib fix COPY --sort --yes` and the undo line it prints. The copy is the
++  original again (`cmp`).
++- **AI apps**: `scripts/dev.sh check mcp`. Every line says PASS.
++- **Word**: the real Word check in `plugins/word/README.md`.
++- **LibreOffice**: the Writer check in `plugins/libreoffice/README.md`.
++- **Documents**: `ibis check fixtures/manuscripts/lanterns.qmd` names the
++  citations that are wrong. The file does not change.
++
++Set `IBIS_CONFIG_DIR` to a new folder and `IBIS_TEST_PROFILE=1` for each
++`ibis` command. `scripts/dev.sh` does that for the app.
++
++## Then try to break it
++
++- **A messy library**: `scripts/dev.sh run fixtures/shared-sources/messy.bib`
++  (search "clockwork"), or `scripts/dev.sh library 10000 BIG.bib` and `run BIG.bib`.
++- **Stopped halfway**: cancel, close the window or end the process while it
++  saves. The old file or the new one is there, whole, and Ibis says which.
++  `crates/ibis-cli/tests/stopped` does this at every step of a save.
++  For a change in Word, Writer or Google Docs, the engine sends the whole change
++  before anything in the document is touched. Its test stops at the first step,
++  then the second, until the change gets through. Each time the document is as it
++  was, completely changed, or Ibis says how to go back.
++- **Again**: do it twice, and undo twice.
++
++A fault you find becomes a test in the engine that fails first.
+diff --git a/.claude/skills/try-ibis/SKILL.md b/.claude/skills/try-ibis/SKILL.md
+new file mode 100644
+index 000000000..e2588e8e0
+--- /dev/null
++++ b/.claude/skills/try-ibis/SKILL.md
+@@ -0,0 +1,65 @@
++---
++name: try-ibis
++description: Try one Ibis feature in the real app, with an invented library and a profile of its own. Use after changing the app, to reproduce a bug, or to see a screen.
++---
++
++# Try one feature
++
++A test passing is not the feature working. Do the recipe for what you changed,
++on each system you can reach, and report what you saw land.
++
++1. `scripts/dev.sh build`.
++2. `scripts/dev.sh run SCREEN` opens that screen with an invented library and a
++   profile of its own. `run FILE` opens another library.
++   Without a display, `scripts/dev.sh shots OUT SCREEN` takes its picture.
++3. Do the steps. Before a script types or clicks, it checks that the Ibis it
++   started is in front.
++4. Look at the result where it lands (the document, the file, the clipboard),
++   not at what Ibis says it did.
++
++Screens are the IDs in `fixtures/review-scenarios.json`, and `home`.
++Never use a real library, Zotero profile or document.
++
++## Recipes
++
++| Feature | Screen | Do | It works when |
++| --- | --- | --- | --- |
++| Cite | `results` | Search, Return. `scripts/dev.sh try` does it for you. | The citation is in the text editor, and the clipboard holds what it held before. |
++| Several references | `chosen` | Add two results, give one a page, Return. | One citation holds both, with the page. |
++| Format | `format-popover` | Pick another style, cite twice. | Both citations have it. |
++| Commands | `palette` | Run one from the list. | It acts on the highlighted reference. |
++| Library | `home` | Search, edit a title, Undo. | The row changes both times, and after Undo the file is the same, byte for byte. |
++| Add | `home` | Paste an invented BibTeX entry, save it, paste it again. | It is there once, and the second time Ibis says so. |
++| Reader | `home` | Open a reference's PDF, find a word, highlight it, close, open again. | The highlight is on the same words. |
++| Settings | `settings-general` | Change one, quit, open again. | It is kept, and `ibis settings get` reads it back. |
++| First use | `welcome` | Go through it, then once more and close it halfway. | Ibis works both times, and asked for nothing by itself. |
++| Moved file | `missing-library` | Find the file again. | Its references are back. |
++
++These have no screen of their own:
++
++- **Command line and .bib writes**: copy `fixtures/matrix/bibtex.bib`, then
++  `ibis bib fix COPY --sort --yes` and the undo line it prints. The copy is the
++  original again (`cmp`).
++- **AI apps**: `scripts/dev.sh check mcp`. Every line says PASS.
++- **Word**: the real Word check in `plugins/word/README.md`.
++- **LibreOffice**: the Writer check in `plugins/libreoffice/README.md`.
++- **Documents**: `ibis check fixtures/manuscripts/lanterns.qmd` names the
++  citations that are wrong. The file does not change.
++
++Set `IBIS_CONFIG_DIR` to a new folder and `IBIS_TEST_PROFILE=1` for each
++`ibis` command. `scripts/dev.sh` does that for the app.
++
++## Then try to break it
++
++- **A messy library**: `scripts/dev.sh run fixtures/shared-sources/messy.bib`
++  (search "clockwork"), or `scripts/dev.sh library 10000 BIG.bib` and `run BIG.bib`.
++- **Stopped halfway**: cancel, close the window or end the process while it
++  saves. The old file or the new one is there, whole, and Ibis says which.
++  `crates/ibis-cli/tests/stopped` does this at every step of a save.
++  For a change in Word, Writer or Google Docs, the engine sends the whole change
++  before anything in the document is touched. Its test stops at the first step,
++  then the second, until the change gets through. Each time the document is as it
++  was, completely changed, or Ibis says how to go back.
++- **Again**: do it twice, and undo twice.
++
++A fault you find becomes a test in the engine that fails first.
+diff --git a/AGENTS.md b/AGENTS.md
+index d75e4f57a..2e87eac7e 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -6,7 +6,7 @@
+ - Share behavior in the engine. Native shells own platform integration. Regenerate bindings after contract changes.
+ - Build each feature on the Mac, Windows and GNOME in the same PR, its logic in the engine and its drawing in each shell. A system that truly cannot have it yet gets a line in `fixtures/parity-gaps.txt`; that list only shrinks. See [One product by construction](docs/patterns.md#one-product-by-construction).
+ - Before 1.0, avoid compatibility layers and migrations. Keep licences and notices.
+-- Test the real path that changed: `scripts/dev.sh verify`, then the device checks it lists. Use Checks and squash auto-merge.
++- Test with `scripts/dev.sh verify`: it runs only what your change can break and prints little. Then do the device checks it lists. Never name a crate with `-p` in a test or lint: Cargo then rebuilds every outside package. Use Checks and squash auto-merge.
+ - On a shared machine, follow [Sharing one machine](GUIDE.md#sharing-one-machine): one worktree per task, narrow tests, remove it after merge.
+ - Start a long command once, then wait with the longest timeout the tool allows (300000 ms). It returns as soon as the command ends, so don't check in between. Never start two builds at once.
+ - Keep output short: limit searches, read only the lines you need, and print only the failures from builds and tests.
+diff --git a/GUIDE.md b/GUIDE.md
+index 76b00c6f1..61d3eb2db 100644
+--- a/GUIDE.md
++++ b/GUIDE.md
+@@ -17,7 +17,7 @@ Commit to a branch, open a pull request titled in
+ (`feat:`, `fix:`, `chore:`), turn on squash auto-merge and keep going.
+ Release notes come from the titles.
+ 
+-- Any machine: `scripts/dev.sh build`, `scripts/dev.sh run`, and
++- Any machine: `scripts/dev.sh build`, `scripts/dev.sh run SCREEN`, and
+   `scripts/dev.sh shots OUT [ID...]` for the shared review screens in light and dark;
+   `scripts/dev.sh compare` puts each system's shots side by side in one page for review.
+ - CLI: `cargo run -p ibis -- --help`.
+@@ -62,7 +62,8 @@ Windows and GNOME, and runs the Mac tests when it changes the Mac app. GitHub ma
+ have no free Mac: `Checks` then passes with a warning, and main tests the Mac app
+ after the merge. Fix a red main before anything else. On Mac, Windows and Ubuntu,
+ open the picker, search, cite in a text editor and Word, and open Settings.
+-Compare the same screens side by side.
++Compare the same screens side by side. [Try one feature](.claude/skills/try-ibis/SKILL.md)
++has the steps for each feature and what proves it works. Claude and Codex both load it.
+ 
+ ## Sharing one machine
+ 
+@@ -73,17 +74,14 @@ Keep one worktree per task at `.worktrees/TOPIC` and run
+ `bash scripts/sweep.sh --install` once on each computer. Every few hours it
+ removes finished worktrees and old build output, keeps all builds together under
+ 60 GB and logs what it freed in `~/.cache/ibis-sweep.log`.
+-Use the same absolute `CARGO_TARGET_DIR` outside the worktrees for all editing
+-worktrees on that machine. For example, add
+-`export CARGO_TARGET_DIR="$HOME/ibis-target/dev" CARGO_INCREMENTAL=0` to your
+-shell environment. Only folders named `ibis-target*` in the home folder or beside
+-the checkout are swept. Incremental data is kept for each branch, so in a shared
+-folder it only grows.
++Each worktree builds into its own `target` folder. A shared one mixes the code
++of two branches, so the build refuses it and `scripts/dev.sh` ignores it. Install
++[`sccache`](https://github.com/mozilla/sccache) once: a new worktree then takes
++the outside packages from it instead of compiling them again.
+ Before a heavy build, check for 5 GB of free memory and 20 GB of free disk. When
+ there is less, wait or use another computer.
+-Run heavy builds through `scripts/serial.sh` so they take turns across
+-worktrees. For example, use `scripts/serial.sh cargo build --locked -p ibis`.
+-The wrapper uses Python 3's `flock` on macOS and Linux.
++Run heavy builds through `scripts/serial.sh`, so worktrees take turns. For
++example, use `scripts/serial.sh scripts/dev.sh build`. It works on macOS and Linux.
+ 
+ ## Release
+ 
+diff --git a/crates/ibis-engine/build.rs b/crates/ibis-engine/build.rs
+index 041510fed..c11096f29 100644
+--- a/crates/ibis-engine/build.rs
++++ b/crates/ibis-engine/build.rs
+@@ -10,6 +10,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+     println!("cargo::rerun-if-changed=build.rs");
+     println!("cargo::rerun-if-changed=../../Cargo.lock");
+     println!("cargo::rerun-if-changed=../../Cargo.toml");
++    own_build_folder()?;
+     println!("cargo::rerun-if-env-changed=IBIS_BUILD_COMMIT");
+     let commit = match env::var("IBIS_BUILD_COMMIT") {
+         Ok(value) => value,
+@@ -28,6 +29,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+     write_licences()
+ }
+ 
++/// Two checkouts that build into one folder run each other's code, so a test
++/// passes or fails for the wrong branch.
++fn own_build_folder() -> Result<(), Box<dyn std::error::Error>> {
++    println!("cargo::rerun-if-env-changed=CARGO_TARGET_DIR");
++    let root = fs::canonicalize("../..")?;
++    let out = fs::canonicalize(env::var("OUT_DIR")?)?;
++    if root.join(".git").exists() && !out.starts_with(&root) {
++        return Err(format!(
++            "Each checkout needs its own build folder. Unset CARGO_TARGET_DIR, or point it inside {}.",
++            root.display()
++        )
++        .into());
++    }
++    Ok(())
++}
++
+ /// A module's filename is its stable ID. Test managers participate in the
+ /// same inventory but are never linked into the application.
+ fn integrations() -> Result<(), Box<dyn std::error::Error>> {
+diff --git a/native/linux/open.py b/native/linux/open.py
+new file mode 100644
+index 000000000..2c8341db0
+--- /dev/null
++++ b/native/linux/open.py
+@@ -0,0 +1,64 @@
++"""Open the GTK app on a review screen or a library, with a profile of its own, until it is closed.
++
++Run on a desktop under dbus-run-session, so that an installed Ibis is not asked instead:
++    dbus-run-session -- python3 native/linux/open.py target/debug/ibis-gtk home
++"""
++import json
++import os
++from pathlib import Path
++import subprocess
++import sys
++import tempfile
++from urllib.parse import quote
++
++ROOT = Path(__file__).resolve().parents[2]
++REVIEW = json.loads((ROOT / "fixtures/review-scenarios.json").read_text())
++SCREENS = {scenario["id"]: scenario for scenario in REVIEW["scenarios"]} | {"home": {}, "preview": {}}
++# These need keys, which one app may not press in another on Wayland.
++KEYS = {"chosen", "citation-details", "format-popover", "peek"}
++
++
++def main(binary, screen):
++    binary = Path(binary).resolve()
++    if not (Path(screen).is_file() or screen in SCREENS.keys() - KEYS):
++        sys.exit(f"Name a library file or one of: {', '.join(sorted(SCREENS.keys() - KEYS))}")
++    with tempfile.TemporaryDirectory(prefix="ibis-run-") as profile:
++        runtime = Path(os.environ["XDG_RUNTIME_DIR"])
++        environment = dict(os.environ, IBIS_CONFIG_DIR=profile, HOME=profile, XDG_CONFIG_HOME=profile,
++                           XDG_CACHE_HOME=profile, XDG_DATA_HOME=profile, XDG_RUNTIME_DIR=f"{profile}/run")
++        (Path(profile) / "run").mkdir(mode=0o700)
++        if wayland := os.environ.get("WAYLAND_DISPLAY"):
++            environment["WAYLAND_DISPLAY"] = str(runtime / wayland)
++        scenario = SCREENS.get(screen, {})
++        library = {"ready": [ROOT / REVIEW["fixture"]], "missing": [Path(profile) / "Moved library.csljson"], "none": []}
++        arguments = library[scenario.get("library", "ready")] if screen in SCREENS else [Path(screen).resolve()]
++        if screen == "preview":
++            arguments = ["--preview", ROOT / "fixtures/native-macos/tidal-notebook.pdf"]
++        app = subprocess.Popen([binary, *arguments], env=environment)
++        name = subprocess.check_output([binary, "--application-id"], text=True).strip()
++
++        def act(action):
++            subprocess.run(["gdbus", "wait", "--session", "--timeout", "20", name], env=environment, check=True)
++            subprocess.run(["gapplication", "action", name, action], env=environment, check=True)
++
++        try:
++            if query := (scenario.get("queries") or [scenario.get("query")])[-1]:
++                subprocess.run([binary, f"ibis://cite?q={quote(query)}"], env=environment, check=True)
++            if screen.startswith("settings"):
++                act("settings")
++                print("Settings opens on General. Choose the page.")
++            elif action := {"home": "ibis-window", "palette": "actions"}.get(screen):
++                act(action)
++            print(f"{screen} is open, with a profile of its own. Quit Ibis to end.", flush=True)
++            app.wait()
++        except KeyboardInterrupt:
++            pass
++        finally:
++            app.terminate()
++            app.wait(timeout=10)
++
++
++if __name__ == "__main__":
++    if len(sys.argv) != 3:
++        sys.exit(__doc__)
++    main(*sys.argv[1:])
+diff --git a/native/windows/qualification/shots.py b/native/windows/qualification/shots.py
+index e27d13cbd..cec9526f0 100644
+--- a/native/windows/qualification/shots.py
++++ b/native/windows/qualification/shots.py
+@@ -1,6 +1,7 @@
+ """Capture shared picker, Settings, and Welcome review states on a Windows desktop."""
+ import argparse
+ from contextlib import contextmanager
++import ctypes
+ import importlib.util
+ import json
+ from pathlib import Path
+@@ -20,7 +21,7 @@ SETTINGS_PAGES = {
+     "settings-ai": "AI Apps",
+     "settings-about": "About",
+ }
+-SUPPORTED = {"preview-link", "empty", "results", "chosen", "citation-details", "format-popover", "palette",
++SUPPORTED = {"home", "preview-link", "empty", "results", "chosen", "citation-details", "format-popover", "palette",
+              "missing-library", "no-matches", "welcome", *SETTINGS_PAGES}
+ DOCUMENT_TITLE = "Ibis Review Document"
+ 
+@@ -48,7 +49,16 @@ def show_window(driver, process, title):
+     return window
+ 
+ 
++class Closed(Exception):
++    """The person closed the screen that --open left for them."""
++
++
+ def capture_window(window, owner, picture):
++    if picture is None:
++        print("Open, with an invented library. Close the window to end.", flush=True)
++        while ctypes.windll.user32.IsWindowVisible(window):
++            sleep(.5)
++        raise Closed
+     picture.parent.mkdir(parents=True, exist_ok=True)
+     helper = Path(__file__).with_name("capture-window.ps1")
+     subprocess.run([str(check.windows_powershell()), "-NoProfile", "-NonInteractive", "-File", str(helper),
+@@ -98,7 +108,7 @@ def capture(executable, scenario, theme, output, module, driver, document):
+                 window = show_window(driver, process, "Preview")
+                 wait(process, lambda: read(window, action="OpenReaderLink").get("ready"), "Reader link button")
+                 wait(process, lambda: read(window, action="SearchReaderLink").get("ready"), "Tidal Notebook proposal")
+-                capture_window(window, process.pid, output / theme / "preview-link.png")
++                capture_window(window, process.pid, output and output / theme / "preview-link.png")
+             return
+         if scenario["library"] == "ready":
+             check.save_fixture(cli, check.ROOT / REVIEW["fixture"], environment)
+@@ -145,7 +155,7 @@ def capture(executable, scenario, theme, output, module, driver, document):
+                     wait(process, lambda: read(window, action="ReadWelcome").get("step") == step,
+                          f"Welcome step {step}")
+                     name = "welcome" if step == 1 else f"welcome-{step}"
+-                    capture_window(window, process.pid, output / theme / f"{name}.png")
++                    capture_window(window, process.pid, output and output / theme / f"{name}.png")
+                     print(f"{theme}/{name}.png", flush=True)
+                     if action:
+                         wait(process, lambda: read(window, action=action).get("focused"), action)
+@@ -204,7 +214,12 @@ def capture(executable, scenario, theme, output, module, driver, document):
+ 
+                     wait(process, settings_page, f"{page} settings")
+ 
+-            picture = output / theme / f"{identifier}.png"
++                if identifier == "home":
++                    press(check.CTRL, check.SHIFT, 0x4C)
++                    window = show_window(driver, process, "Ibis")
++                    wait(process, lambda: read(window, action="HomeLibraryState").get("references"), "the Library")
++
++            picture = output and output / theme / f"{identifier}.png"
+             # A window can lose the foreground while its page loads; bring it back to capture it.
+             if driver.foreground() != window:
+                 driver.bring_forward(window)
+@@ -216,11 +231,15 @@ def capture(executable, scenario, theme, output, module, driver, document):
+ def main():
+     parser = argparse.ArgumentParser(description=__doc__)
+     parser.add_argument("app", type=Path, help="path to the staged IbisPicker.exe")
+-    parser.add_argument("out", type=Path, help="directory for light and dark PNGs")
++    parser.add_argument("out", type=Path, nargs="?", help="directory for light and dark PNGs")
+     parser.add_argument("--only", nargs="+", choices=sorted(SUPPORTED), metavar="ID")
++    parser.add_argument("--open", choices=sorted(SUPPORTED), metavar="ID", help="open one state and leave it open")
+     args = parser.parse_args()
+     if sys.platform != "win32":
+         parser.error("the WinUI gallery runs on a Windows desktop")
++    if bool(args.out) == bool(args.open):
++        parser.error("name an output directory, or one state to open")
++    only = [args.open] if args.open else args.only
+     executable = args.app.resolve()
+     if executable.name != "IbisPicker.exe" or not executable.is_file() or not executable.with_name("ibis.exe").is_file():
+         parser.error("pass the staged IbisPicker.exe with its engine beside it")
+@@ -228,14 +247,16 @@ def main():
+     module = check.load_driver()
+     driver = module.Windows()
+     with review_document() as document:
+-        for scenario in [*REVIEW["scenarios"], {"id": "preview-link"}]:
+-            if scenario["id"] in SUPPORTED and (not args.only or scenario["id"] in args.only):
++        for scenario in [*REVIEW["scenarios"], {"id": "home", "library": "ready"}, {"id": "preview-link"}]:
++            if scenario["id"] in SUPPORTED and (not only or scenario["id"] in only):
+                 for theme in ("light", "dark"):
+-                    capture(executable, scenario, theme, args.out.resolve(), module, driver, document)
++                    capture(executable, scenario, theme, args.out and args.out.resolve(), module, driver, document)
+ 
+ 
+ if __name__ == "__main__":
+     try:
+         main()
++    except Closed:
++        pass
+     except (AssertionError, check.Refused, RuntimeError, OSError, subprocess.SubprocessError) as error:
+         sys.exit(f"Windows review capture failed: {error}")
+diff --git a/scripts/dev.sh b/scripts/dev.sh
+index 9d6c817a6..0e8445674 100755
+--- a/scripts/dev.sh
++++ b/scripts/dev.sh
+@@ -2,12 +2,13 @@
+ # One command on every machine: build this system's app, start it on an
+ # invented library, or capture the shared review screens in light and dark.
+ #   scripts/dev.sh build
+-#   scripts/dev.sh run [LIBRARY]
++#   scripts/dev.sh run [SCREEN | LIBRARY]     SCREEN is any ID that shots takes, such as home or settings-citing
+ #   scripts/dev.sh shots [OUT_DIR] [STATE_ID...]
+ #   scripts/dev.sh try      build, open the picker, search and cite, on every system
+ #   scripts/dev.sh verify [BASE] [--quick] [--dry-run]   check only what changed; --quick is what a push runs
+-#   scripts/dev.sh check [rust|tests [NEXTEST_ARGS...]|scripts|native|release]
++#   scripts/dev.sh check [rust|tests [NEXTEST_ARGS...]|scripts|native|mcp|release]
+ #     Default: Rust format, Clippy and tests. Release compares Zotero Quick Copy.
++#     Mcp asks a built Ibis what an AI app asks.
+ #   scripts/dev.sh library COUNT [OUT]        write a large invented .bib, messy like a real one
+ #   scripts/dev.sh package [NOTICES [OUT]]    build and check packages in dist-local/VERSION
+ #   scripts/dev.sh compare [OUT] [SHOTS_ROOT]  each system's shots side by side in one page
+@@ -22,6 +23,14 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
+ if [[ ${1:-} == shots ]]; then export IBIS_TEST_PROFILE="${IBIS_TEST_PROFILE:-shots}"
+ else export IBIS_TEST_PROFILE="${IBIS_TEST_PROFILE:-1}"; fi
+ 
++# Checkouts that share a build folder run each other's code. They share compiled
++# outside packages through sccache instead, where it is installed.
++if [[ ${CARGO_TARGET_DIR:-} ]]; then
++  mkdir -p "$CARGO_TARGET_DIR"
++  [[ $(cd "$CARGO_TARGET_DIR" && pwd -P) == "$(pwd -P)"/* ]] || unset CARGO_TARGET_DIR
++fi
++if [[ ! ${RUSTC_WRAPPER+set} ]] && command -v sccache >/dev/null; then export RUSTC_WRAPPER=sccache; fi
++
+ # A push first runs the quick checks. GitHub runs its own.
+ if [[ ! ${CI:-} ]] && ! git config core.hooksPath >/dev/null 2>&1; then
+   git config core.hooksPath scripts/hooks 2>/dev/null || true
+@@ -79,9 +88,11 @@ if [[ $command == check ]]; then
+       node --test scripts/*.test.mjs
+       for test in scripts/*.test.py; do "${PYTHON:-python3}" -B "$test"; done
+       exit ;;
++    mcp) cargo build --locked
++      exec "${PYTHON:-python3}" scripts/mcp-smoke.py --ibis target/debug/ibis "$@" ;;
+     release) exec cargo test --locked -p ibis --test zotero_quick_copy -- --ignored ;;
+     native) ;;
+-    *) echo 'Expected rust, tests, scripts, native or release.' >&2; exit 2 ;;
++    *) echo 'Expected rust, tests, scripts, native, mcp or release.' >&2; exit 2 ;;
+   esac
+ fi
+ 
+@@ -136,7 +147,11 @@ gnome() {
+ if [[ $system == linux ]] && ! pkg-config --atleast-version=4.22 gtk4 2>/dev/null && command -v docker >/dev/null; then
+   case "$command" in
+     run) echo "No display in the container: use shots or try." >&2; exit 2 ;;
+-    check) gnome bash scripts/dev.sh check native "$@"; exit ;;
++    check)
++      # Ibis reads no documents on a container's layered disk, so the answers
++      # that the app's tests read are written out here.
++      bash scripts/dev.sh check tests -E 'test(=shell_replies_are_captured_for_the_shells)'
++      gnome bash scripts/dev.sh check native --replay-shell-replies "$@"; exit ;;
+     build|shots|try) gnome bash scripts/dev.sh "$command" "$@"; exit ;;
+   esac
+ fi
+@@ -146,7 +161,10 @@ windows_app=$bundle/IbisPicker.exe
+ case "$system:$command" in
+   mac:build) exec bash scripts/native-macos.sh build ;;
+   mac:check) exec bash scripts/native-macos.sh test "$@" ;;
+-  mac:run) exec bash scripts/native-macos.sh run --file "${1:-$library}" --show ;;
++  mac:run) if [[ ${1:-} && ! -e $1 ]]; then exec bash scripts/native-macos.sh shots --open "$1"; fi
++    export IBIS_CONFIG_DIR=${IBIS_CONFIG_DIR:-$PWD/target/native-macos/profile}
++    mkdir -p "$IBIS_CONFIG_DIR"
++    exec bash scripts/native-macos.sh run --file "${1:-$library}" --show ;;
+   mac:shots) out=${1:-.local/shots/mac}; shift || true
+     only=(); for id in "$@"; do only+=(--only "$id"); done
+     exec bash scripts/native-macos.sh shots "$out" ${only[@]+"${only[@]}"} ;;
+@@ -155,13 +173,14 @@ case "$system:$command" in
+ 
+   linux:build) build_gtk >/dev/null ;;
+   linux:run) gtk=$(build_gtk)
+-    exec "$gtk" "${1:-$library}" ;;
++    exec dbus-run-session -- "${PYTHON:-python3}" native/linux/open.py "$gtk" "${1:-$library}" ;;
+   linux:shots) out=${1:-.local/shots/linux}; shift || true
+     gtk=$(build_gtk)
+     off_desktop -s '-screen 0 1600x1000x24' dbus-run-session -- "${PYTHON:-python3}" native/linux/shots.py "$gtk" "$out" ${1:+--only "$@"} ;;
+   linux:check|linux:try)
+     if [[ $command == check ]]; then
+-      cargo test --locked -p ibis --test daemon shell_replies_are_captured_for_the_shells -- --exact
++      [[ ${1:-} == --replay-shell-replies ]] ||
++        cargo test --locked -p ibis --test daemon shell_replies_are_captured_for_the_shells -- --exact
+       profile=$(mktemp -d)
+       trap 'rm -rf "$profile"' EXIT
+       GDK_BACKEND=x11 IBIS_CONFIG_DIR="$profile" \
+@@ -183,7 +202,10 @@ case "$system:$command" in
+     dotnet build native/windows/IbisPicker -p:Platform=x64 --output "$bundle"
+     "$PYTHON" scripts/pdfium.py win-x64 --output "$bundle"
+     exec cp "$rust_bin"/{ibis.exe,ibis_native_ffi.dll,IbisOCR.exe} "$bundle" ;;
+-  windows:run) IBIS_CONFIG_DIR="$bundle/profile" exec "$windows_app" ;;
++  windows:run) if [[ ${1:-} && ! -e $1 ]]; then
++      exec "$PYTHON" -B native/windows/qualification/shots.py "$windows_app" --open "$1"
++    fi
++    IBIS_CONFIG_DIR="$bundle/profile" exec "$windows_app" ;;
+   windows:shots) out=${1:-.local/shots/windows}; shift || true
+     exec python native/windows/qualification/shots.py "$windows_app" "$out" ${1:+--only "$@"} ;;
+   windows:try)
+diff --git a/scripts/gen.mjs b/scripts/gen.mjs
+index 4822e03ef..a93cd462b 100644
+--- a/scripts/gen.mjs
++++ b/scripts/gen.mjs
+@@ -310,6 +310,8 @@ export function derived(folder, read = (path) => readFileSync(join(root, path),
+     [OUTPUTS.cliSurface]: surface,
+     ...native,
+     [OUTPUTS.cli]: section(cli, "<!-- gen:errors -->", "<!-- /gen:errors -->", `\n| Exit | Error code |\n| --- | --- |\n${errors}\n`),
++    // Claude and Codex each look for a repository's skills in a folder of their own.
++    [OUTPUTS.codexSkill]: read(".claude/skills/try-ibis/SKILL.md"),
+     [OUTPUTS.wordActionErrors]: `// SPDX-License-Identifier: MIT\n// Generated by node scripts/gen.mjs from the catalogue’s Word action errors.\nexport default ${JSON.stringify(JSON.parse(made("word-errors.json")), null, 2)};\n`,
+     [OUTPUTS.obsidianPlugin]: section(obsidian, OBSIDIAN_APPS_BEGIN, OBSIDIAN_APPS_END,
+       `const OBSIDIAN_APP_IDS = ${JSON.stringify(JSON.parse(made("obsidian-apps.json")), null, 2)};\n`),
+diff --git a/scripts/generated-paths.mjs b/scripts/generated-paths.mjs
+index 706c61f14..5c040de83 100644
+--- a/scripts/generated-paths.mjs
++++ b/scripts/generated-paths.mjs
+@@ -24,5 +24,6 @@ export const OUTPUTS = Object.freeze({
+   wordDeadlines: "plugins/word/deadlines.generated.mjs",
+   wordPickerInputs: "plugins/word/picker-inputs.generated.mjs",
+   wordActionErrors: "plugins/word/action-errors.generated.mjs",
++  codexSkill: ".agents/skills/try-ibis/SKILL.md",
+ });
+ 
+diff --git a/scripts/mcp-smoke.py b/scripts/mcp-smoke.py
+index 73158a19c..332951239 100644
+--- a/scripts/mcp-smoke.py
++++ b/scripts/mcp-smoke.py
+@@ -63,7 +63,7 @@ def fixture(root):
+ 
+ 
+ def isolated_env(root):
+-    env = {name: os.environ[name] for name in ("PATH", "LANG", "LC_ALL") if name in os.environ}
++    env = {name: os.environ[name] for name in ("PATH", "LANG", "LC_ALL", "IBIS_PDFIUM") if name in os.environ}
+     for name, folder in {
+         "HOME": "home", "XDG_CONFIG_HOME": "config", "XDG_CACHE_HOME": "cache",
+         "XDG_DATA_HOME": "data", "XDG_STATE_HOME": "state", "IBIS_CONFIG_DIR": "settings",
+diff --git a/scripts/native-macos.sh b/scripts/native-macos.sh
+index 5e4a6cfd6..7b08529f2 100755
+--- a/scripts/native-macos.sh
++++ b/scripts/native-macos.sh
+@@ -16,7 +16,8 @@ case "$mode" in
+       '       scripts/dev.sh package [NOTICES [OUT]]  build the app and disk image' \
+       '       scripts/native-macos.sh install  rebuild, replace /Applications/Ibis.app and open it' \
+       '       scripts/native-macos.sh dev      install, then open the picker on the review library' \
+-      '       scripts/native-macos.sh shots [DIR] [--all | --only STATE ...] [--before REF] [--skip-contrast]  build the review gallery' >&2
++      '       scripts/native-macos.sh shots [DIR] [--all | --only STATE ...] [--before REF] [--skip-contrast]  build the review gallery' \
++      '       scripts/native-macos.sh shots --open STATE  open one review state and leave it open' >&2
+     exit 2
+     ;;
+ esac
+@@ -64,14 +65,18 @@ if [[ -z "$identity" && -z "${CI:-}" && -n "${HOME:-}" ]]; then
+ fi
+ identity=${identity:--}
+ if [[ "$mode" == shots ]]; then
+-  out='' only='' before='' all_states=false skip_contrast=false
++  out='' only='' before='' all_states=false skip_contrast=false keep=false
+   while [[ $# -gt 0 ]]; do
+     case "$1" in
+       --all) all_states=true; shift ;;
+       --skip-contrast) skip_contrast=true; shift ;;
+-      --only|--before)
++      --only|--before|--open)
+         [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || { printf 'Provide a value for %s.\n' "$1" >&2; exit 2; }
+-        if [[ "$1" == --only ]]; then only+="$2"$'\n'; else before=$2; fi
++        case "$1" in
++          --only) only+="$2"$'\n' ;;
++          --open) only="$2"$'\n' keep=true ;;
++          --before) before=$2 ;;
++        esac
+         shift 2
+         ;;
+       -*) printf 'Unknown shots option: %s\n' "$1" >&2; exit 2 ;;
+@@ -505,6 +510,12 @@ if [[ "$mode" == shots ]]; then
+         if [[ "$bundle" == "$app" ]]; then scenarios="$review_scenarios"; fi
+         IBIS_CONFIG_DIR="$config_dir" IBIS_REVIEW_SCENARIOS="${scenarios:-}" "$bundle/Contents/MacOS/IbisNative" "${args[@]}" >"$profile/run.log" 2>"$profile/error.log" &
+         pid=$!
++        if [[ "$keep" == true ]]; then
++          printf '%s is open, with an invented library. Quit Ibis to end.\n' "$state"
++          wait "$pid" || { cat "$profile/error.log" >&2; exit 1; }
++          pid=
++          exit
++        fi
+         for _ in $(seq 450); do
+           grep -q '^ready ' "$profile/run.log" && break
+           kill -0 "$pid" 2>/dev/null || break
+diff --git a/scripts/serial.sh b/scripts/serial.sh
+index 88a5487e3..e724376ed 100755
+--- a/scripts/serial.sh
++++ b/scripts/serial.sh
+@@ -1,24 +1,20 @@
+ #!/usr/bin/env bash
+-# Run a heavy build under the lock for the shared Cargo target directory.
++# Run a heavy build when no other checkout of this repository is running one.
+ set -euo pipefail
+ 
+-if [[ $# -eq 0 || ${CARGO_TARGET_DIR:-} != /* ]]; then
+-  echo 'Usage: CARGO_TARGET_DIR=/absolute/path scripts/serial.sh COMMAND [ARG...]' >&2
++if [[ $# -eq 0 ]]; then
++  echo 'Usage: scripts/serial.sh COMMAND [ARG...]' >&2
+   exit 2
+ fi
+ 
++lock=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --path-format=absolute --git-common-dir)/ibis-build.lock
+ exec "${PYTHON:-python3}" -c '
+ import fcntl
+ import os
+ import sys
+-from pathlib import Path
+ 
+-target = Path(os.environ["CARGO_TARGET_DIR"]).resolve()
+-target.parent.mkdir(parents=True, exist_ok=True)
+-# Keep the lock beside the target so cargo clean cannot unlink a held lock.
+-lock = target.with_name(target.name + ".lock")
+-with lock.open("a") as handle:
++with open(sys.argv[1], "a") as handle:
+     fcntl.flock(handle, fcntl.LOCK_EX)
+     os.set_inheritable(handle.fileno(), True)
+-    os.execvp(sys.argv[1], sys.argv[1:])
+-' "$@"
++    os.execvp(sys.argv[2], sys.argv[2:])
++' "$lock" "$@"
+diff --git a/scripts/verify.py b/scripts/verify.py
+index 79f3b1c29..36ed209bc 100644
+--- a/scripts/verify.py
++++ b/scripts/verify.py
+@@ -65,7 +65,7 @@ AREAS = {
+     "library size limits": ("test(/^file_sources::record_caps/)", ("crates/ibis-sources/src/", "crates/ibis-sources/tests/")),
+ }
+ DEPENDENCIES = ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/")
+-GENERATOR_INPUTS = ("scripts/gen", "locales/", "crates/ibis-core/", "crates/ibis-engine/src/", "crates/ibis-cli/src/",
++GENERATOR_INPUTS = ("scripts/gen", ".claude/skills/", "locales/", "crates/ibis-core/", "crates/ibis-engine/src/", "crates/ibis-cli/src/",
+                     "docs/cli.md", "plugins/obsidian/main.js", "native/", "fixtures/engine-contract", "fixtures/cli-", "fixtures/mcp-")
+ 
+ 
