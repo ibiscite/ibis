@@ -433,7 +433,7 @@ fn the_citation_that_asked_for_a_link_goes_on_once_it_is_made() {
     shell.views.insert(1, (handle, view));
     let mut call = |method, params| {
         let reply = shell.call(method, params, f.context())?;
-        if let Reply::Started { job } = reply {
+        if let Reply::Started { job, .. } = reply {
             rx.recv_timeout(OPEN_TIME).unwrap();
             assert_eq!(shell.ready(), [job]);
             shell.finish(job, &mut f.context())
@@ -1115,7 +1115,7 @@ fn cite_joins_restore_and_gets_its_own_reply() {
         shell.views.insert(1, (handle, view));
         let mut start = |act| {
             let params = serde_json::to_value(act).unwrap();
-            let Reply::Started { job } = shell.call(ShellMethod::PreviewAct, params, f.context()).unwrap() else {
+            let Reply::Started { job, .. } = shell.call(ShellMethod::PreviewAct, params, f.context()).unwrap() else {
                 panic!()
             };
             job
@@ -1136,7 +1136,7 @@ fn cite_joins_restore_and_gets_its_own_reply() {
         let reply = shell.finish(cite, &mut f.context()).unwrap();
         if matches!(action, Action::LinkReference) {
             assert!(matches!(restored, Reply::Empty {}));
-            assert!(matches!(reply, Reply::Started { job } if job == cite));
+            assert!(matches!(reply, Reply::Started { job, .. } if job == cite));
             rx.recv_timeout(OPEN_TIME).unwrap();
             assert_eq!(shell.ready(), [cite]);
             dialog(shell.finish(cite, &mut f.context()).unwrap());
@@ -1147,7 +1147,7 @@ fn cite_joins_restore_and_gets_its_own_reply() {
         // The printed page numbers, then the citation.
         let mut reply = reply;
         for _ in 0..2 {
-            assert!(matches!(reply, Reply::Started { job } if job == cite));
+            assert!(matches!(reply, Reply::Started { job, .. } if job == cite));
             rx.recv_timeout(OPEN_TIME).unwrap();
             assert_eq!(shell.ready(), [cite]);
             reply = shell.finish(cite, &mut f.context()).unwrap();
@@ -1298,7 +1298,7 @@ fn explicit_key_never_searches_or_installs_into_the_visible_picker() {
         let mut cx = f.context();
         cx.picker = Some(&mut picker);
         let open = serde_json::json!({"target":{"kind":"key","key":key},"library_file":other});
-        let Reply::Started { job } = shell.call(ShellMethod::PreviewOpen, open, cx).unwrap() else {
+        let Reply::Started { job, .. } = shell.call(ShellMethod::PreviewOpen, open, cx).unwrap() else {
             panic!()
         };
         rx.recv_timeout(OPEN_TIME).unwrap();
@@ -1333,7 +1333,7 @@ fn a_listed_pdf_ibis_cannot_show_says_why_and_offers_what_can_be_opened() {
     let another = "Open in Another App";
     let mut fails = |target: serde_json::Value, library: Option<&std::path::Path>| {
         let open = serde_json::json!({"target":target,"library_file":library});
-        let Reply::Started { job } = shell.call(ShellMethod::PreviewOpen, open, f.context()).unwrap() else {
+        let Reply::Started { job, .. } = shell.call(ShellMethod::PreviewOpen, open, f.context()).unwrap() else {
             panic!()
         };
         rx.recv_timeout(OPEN_TIME).unwrap();
@@ -1453,7 +1453,7 @@ fn stalled_search_is_cancellable_and_releases_the_link_worker() {
     shell.session = Some(session);
     shell.views.insert(1, (handle, view));
     let search = serde_json::json!({"doc":1,"turn":turn,"command":{"kind":"search","query":"Tides"}});
-    let Reply::Started { job } = shell
+    let Reply::Started { job, .. } = shell
         .call(ShellMethod::PreviewLink, search.clone(), f.context())
         .unwrap()
     else {
@@ -1463,7 +1463,7 @@ fn stalled_search_is_cancellable_and_releases_the_link_worker() {
     shell.cancel(job);
     assert_eq!(shell.ready(), [job]);
     shell.views.get_mut(&1).unwrap().1.links.checks.read_fixture = None;
-    let Reply::Started { job } = shell.call(ShellMethod::PreviewLink, search, f.context()).unwrap() else {
+    let Reply::Started { job, .. } = shell.call(ShellMethod::PreviewLink, search, f.context()).unwrap() else {
         panic!()
     };
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -1521,7 +1521,7 @@ fn citing_through_keeps_the_start_and_a_typed_number_is_the_pages() {
         });
         let params = serde_json::to_value(act).unwrap();
         match shell.call(ShellMethod::PreviewAct, params, f.context())? {
-            Reply::Started { job } => {
+            Reply::Started { job, .. } => {
                 rx.recv_timeout(OPEN_TIME).unwrap();
                 assert_eq!(shell.ready(), [job]);
                 shell.finish(job, &mut f.context())

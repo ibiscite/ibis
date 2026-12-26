@@ -183,6 +183,7 @@ struct Reader {
     cite: gtk::Button,
     link: gtk::Button,
     linking: Cell<bool>,
+    reading: tokio::sync::watch::Sender<u64>,
     print: gtk::Button,
     handoff: gtk::Button,
     zotero: gtk::Button,
@@ -772,6 +773,7 @@ pub fn open(
         cite,
         link,
         linking: Cell::new(false),
+        reading: tokio::sync::watch::Sender::new(0),
         print: print.clone(),
         handoff: handoff.clone(),
         zotero,
@@ -957,6 +959,7 @@ impl Reader {
                 dialog.force_close();
             }
             alive.open.set(false);
+            alive.cancel_reading();
             if let Some(doc) = alive.doc.take() {
                 let client = alive.client.clone();
                 let place = alive.place.get();
@@ -1041,6 +1044,7 @@ impl Reader {
                 {
                     // Keep the window, but take the controls and document owned by the new connection.
                     existing.open.set(false);
+                    existing.cancel_reading();
                     if let Some(dialog) = existing.page_dialog.upgrade() {
                         dialog.close();
                     }
@@ -1611,6 +1615,7 @@ impl Reader {
             self.page_list
                 .scroll_to(place.page.saturating_sub(1), gtk::ListScrollFlags::NONE, None);
             self.page_revision.set(self.page_revision.get() + 1);
+            self.cancel_reading();
             self.say("");
         }
         let page = self.flow.borrow().loaded.get(&place.page).cloned();
@@ -2129,7 +2134,9 @@ impl Reader {
                     reader.draw_marks();
                 }
                 // None yet is not none: the rest of the paper is still searched.
-                if done || !reader.hits.borrow().is_empty() {
+                if let Some(notice) = found.notice {
+                    reader.show_count(&notice);
+                } else if done || !reader.hits.borrow().is_empty() {
                     reader.match_count();
                 }
                 if done {
@@ -2177,9 +2184,13 @@ impl Reader {
             message.push_str(" · ");
             message.push_str(&word("preview-find-incomplete"));
         }
-        self.find_count.set_text(&message);
+        self.show_count(&message);
+    }
+
+    fn show_count(&self, message: &str) {
+        self.find_count.set_text(message);
         self.find_count
-            .announce(&message, gtk::AccessibleAnnouncementPriority::Low);
+            .announce(message, gtk::AccessibleAnnouncementPriority::Low);
     }
 
     fn select(self: &Rc<Self>, range: Option<PageRange>, presses: i32, modifiers: gdk::ModifierType) {
@@ -2233,6 +2244,10 @@ impl Reader {
         });
     }
 
+    fn cancel_reading(&self) {
+        self.reading.send_modify(|turn| *turn += 1);
+    }
+
     fn send_action(self: &Rc<Self>, params: PreviewActRequest) {
         let Some(doc) = self.doc.get() else { return };
         let proposing =
@@ -2249,13 +2264,31 @@ impl Reader {
         } else {
             None
         };
+        let reading = matches!(params.action, Action::ReadPage);
+        if reading {
+            self.cancel_reading();
+            self.say(&word("preview-reading"));
+        }
+        let turn = *self.reading.borrow();
+        let changes = reading.then(|| self.reading.subscribe());
         let reader = self.clone();
         glib::spawn_future_local(async move {
-            let current = || reader.open.get() && reader.doc.get() == Some(doc);
-            let result = reader.client.request_preview_act(&params, current).await;
+            let current =
+                || reader.open.get() && reader.doc.get() == Some(doc) && (!reading || *reader.reading.borrow() == turn);
+            let result = if let Some(mut changes) = changes {
+                reader
+                    .client
+                    .request_until::<ibis_engine::shell_methods::PreviewAct>(&params, current, changes.changed())
+                    .await
+            } else {
+                reader.client.request_preview_act(&params, current).await
+            };
             let Some(window) = reader.window.upgrade().filter(|_| current()) else {
                 return;
             };
+            if reading && reader.status.text().as_str() == word("preview-reading") {
+                reader.say("");
+            }
             if proposing {
                 reader.linking.set(false);
             }

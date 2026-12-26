@@ -557,6 +557,7 @@ fn return_saves_and_cites_the_reviewed_addition_and_offers_undo() {
     );
     act(PickerIntent::Online {
         command: PickerActionId::UndoLookup,
+        sends: None,
     });
     assert!(std::fs::read_to_string(&path).unwrap().is_empty());
 }
@@ -656,6 +657,7 @@ fn a_new_paper_is_saved_and_cited_by_one_return_as_the_card_showed_it() {
         assert_eq!(next.screen.notice.unwrap().command, Some(PickerActionId::UndoLookup));
         let undo = PickerIntent::Online {
             command: PickerActionId::UndoLookup,
+            sends: None,
         };
         session.act(&engine, undo).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
@@ -678,6 +680,7 @@ fn text_from_elsewhere_shows_what_it_sends_and_only_an_identifier_goes_at_once()
     let look_up = |text: &str| PickerIntent::LookupText { text: text.into() };
     let press = || PickerIntent::Online {
         command: PickerActionId::LookupOnline,
+        sends: Some("Invented mirrors".into()),
     };
 
     // A paper here matches too: it shows, and the message holds the line and the button.
@@ -796,6 +799,17 @@ fn a_lookup_goes_only_after_its_own_line_was_on_screen() {
     );
     assert!(!asked());
     session.act(&engine, look_up("settings")).unwrap();
+    assert!(asked());
+
+    // The text grew before the picker drew it: a press on the older card sends nothing yet.
+    let mut session = over_a_file(&path, |_| {}, &engine);
+    let mut typed = |text: &str| session.act(&engine, PickerIntent::Type { query: text.into() }).unwrap();
+    let older = typed("zzqxv herons").screen.empty.unwrap().primary.unwrap();
+    typed("zzqxv herons of a private diary");
+    let state = session.act(&engine, *older.intent.unwrap()).unwrap();
+    assert!(!asked());
+    let now = state.screen.empty.unwrap().primary.unwrap();
+    session.act(&engine, *now.intent.unwrap()).unwrap();
     assert!(asked());
 
     // Another text typed in Commands is not what the line was about.
@@ -928,6 +942,7 @@ fn a_lookup_result_uses_the_regular_citation_ticket_and_can_supply_word_fields()
             &engine,
             PickerIntent::Online {
                 command: PickerActionId::LookupOnline,
+                sends: None,
             },
         )
         .unwrap();
@@ -1002,6 +1017,7 @@ fn a_lookup_result_uses_the_regular_citation_ticket_and_can_supply_word_fields()
             &engine,
             PickerIntent::Online {
                 command: PickerActionId::UndoLookup,
+                sends: None,
             },
         )
         .unwrap();
@@ -2165,7 +2181,7 @@ fn a_failed_picker_lookup_offers_to_try_again_or_the_setting_that_is_off() {
         picker.act(engine, PickerIntent::Type { query: query.into() }).unwrap();
         let command = PickerActionId::LookupOnline;
         picker
-            .act(engine, PickerIntent::Online { command })
+            .act(engine, PickerIntent::Online { command, sends: None })
             .unwrap()
             .screen
             .notice

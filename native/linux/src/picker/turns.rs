@@ -393,12 +393,12 @@ impl Picker {
                         let actions = self.row_actions.borrow();
                         let Some(intent) = actions
                             .iter()
-                            .find(|action| action.id == command && action.enabled)
-                            .and_then(|action| action.intent.as_deref())
+                            .find(|action| action.id == command)
+                            .and_then(commands::late_intent)
                         else {
                             continue;
                         };
-                        Turn::Edit(intent.clone())
+                        Turn::Edit(intent)
                     }
                 },
                 Input::ShowRowMenu(expected) => {

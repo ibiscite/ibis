@@ -512,3 +512,60 @@ fn underscore_emphasis_keeps_inner_underscores() {
         );
     }
 }
+
+#[test]
+fn cited_blocks_need_clear_boundaries() {
+    use TextKind::*;
+    for (kind, text) in [
+        (Markdown, "> The tide\n> turns [@ebb]"),
+        (Quarto, "> The tide turns\n[@ebb]"),
+        (Markdown, "> The tide turns\n> -- Vale [@ebb]"),
+        (Latex, r"\begin{quote}The tide turns \cite{ebb}\end{quote}"),
+        (
+            Latex,
+            "\\begin{quotation}\nThe tide turns\n\\end{quotation}\n\\cite{ebb}",
+        ),
+        (
+            Latex,
+            r"\begin{displayquote}The tide turns\end{displayquote} \cite{ebb}",
+        ),
+        (Typst, "#quote(block: true)[The tide turns @ebb]"),
+        (Typst, "#quote(block: true)[The tide turns]\n@ebb"),
+    ] {
+        let read = scan(kind, text, &|| false);
+        assert_eq!(read.citations[0].quote.as_deref(), Some("The tide turns"), "{text}");
+    }
+    for text in [
+        "> “The tide turns” [@ebb]",
+        "> Vale wrote “The tide turns”\u{a0} [@ebb]",
+        "> «The tide\n> turns» [@ebb]",
+    ] {
+        let read = scan(Markdown, text, &|| false);
+        assert_eq!(read.citations.len(), 1);
+        assert_eq!(read.citations[0].quote.as_deref(), Some("The tide turns"), "{text}");
+    }
+    let edited = scan(Typst, "#quote(block: true)[The tide[s] @ebb]", &|| false);
+    assert_eq!(edited.citations[0].quote.as_deref(), Some("The tide[s]"));
+    // Plain Office paragraphs still look only for quotation marks.
+    let plain = "> The tide turns ";
+    assert_eq!(quote_before(plain, plain.len(), Markdown), None);
+    for (kind, text) in [
+        (Markdown, "> The tide turns\n\n[@ebb]"),
+        (Markdown, "> “The tide turns” in my view [@ebb]"),
+        (Markdown, "> [!NOTE]\n> “The tide turns” [@ebb]"),
+        (Markdown, "> **Note:** The tide turns [@ebb]"),
+        (Markdown, "> [!NOTE]\n> The tide turns [@ebb]"),
+        (Quarto, "> The tide [@ebb] turns"),
+        (Quarto, "::: {.callout-note}\n> The tide turns [@ebb]\n:::"),
+        (Typst, "#quote(block: true)[The tide turns] Some prose [unrelated] @ebb"),
+        (Latex, r"\begin{quote}The tide turns\end{quote}"),
+        (Latex, r"\begin{quote}The tide turns \cite{ebb} and returns\end{quote}"),
+        (Typst, "#quote(block: false)[The tide turns] @ebb"),
+        (Typst, "#quote(block: true)[The tide turns]\n\n@ebb"),
+    ] {
+        assert!(
+            scan(kind, text, &|| false).citations.iter().all(|c| c.quote.is_none()),
+            "{text}"
+        );
+    }
+}

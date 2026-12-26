@@ -243,6 +243,9 @@ impl ScreenInput<'_> {
                     } else if id == SaveCitationKeys {
                         let offer = self.key_offer.cloned();
                         offer.map(|offer| Box::new(PickerIntent::SaveCitationKeys { offer }))
+                    } else if id == LookupOnline {
+                        let sends = self.sends.map(str::to_owned);
+                        Some(Box::new(PickerIntent::Online { command: id, sends }))
                     } else {
                         cmd.intent(selected, edit_target).map(Box::new)
                     },

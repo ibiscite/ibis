@@ -184,6 +184,7 @@ fn a_pdf_opens_at_the_words_a_search_found_in_it() {
             let filler = "The ridges of sand move with every tide and\nthe wind that follows it.\n".repeat(20);
             let found = match n {
                 12 => "shallow water. Then the ridges",
+                200 => "Sand rose by 3.4 cm in a week, 8 percent more",
                 310 => "Here the shal-\nlow ridges form in winter",
                 _ => "",
             };
@@ -212,7 +213,10 @@ fn a_pdf_opens_at_the_words_a_search_found_in_it() {
         .find_map(|found| record(&found.object))
         .unwrap();
     let mut content = SearchContent::default();
-    content.add_attachment(item.clone(), "shallow water ridges harbor");
+    content.add_attachment(
+        item.clone(),
+        "shallow water ridges harbor sand rose by 3 4 cm in a week 8 percent more",
+    );
     let index = SnapshotIndex::new(snapshot);
     let pool = PreviewPool::new(PathBuf::from(env!("CARGO_BIN_EXE_ibis"))).unwrap();
     let mut session = pool.session(&engine);
@@ -242,6 +246,9 @@ fn a_pdf_opens_at_the_words_a_search_found_in_it() {
     assert_eq!(opened.sought, Some(Sought { pages: 1, whole: true }));
     assert_eq!(hit.place.page, 310);
     assert_eq!((hit.rects.len(), hit.place.y), (2, hit.rects[0].top - 72_000));
+    // One letter and a number, as in a copied sentence.
+    let opened = open("rose by 3.4 cm in a week, 8 percent", None);
+    assert_eq!(opened.hit.as_ref().unwrap().place.page, 200);
     // Words the index knows, but no page has.
     let opened = open("harbor", None);
     assert_eq!((opened.sought.unwrap().pages, opened.hit.is_none()), (0, true));
@@ -257,4 +264,91 @@ fn a_pdf_opens_at_the_words_a_search_found_in_it() {
     assert_eq!(opened.hit.as_ref().unwrap().place.page, 310);
     let opened = open("harbor", Some("105"));
     assert_eq!((opened.at, opened.sought.unwrap().pages), (Some(5), 0));
+}
+
+#[cfg(unix)]
+#[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Poll only the invented recognizer's pid and exit."
+)]
+fn pdf_scan_reading_leaves_drawing_free_and_close_stops_the_child() {
+    use nix::sys::signal::kill;
+    use nix::unistd::Pid;
+    use std::{
+        fs,
+        os::unix::fs::PermissionsExt,
+        time::{Duration, Instant},
+    };
+
+    if !ibis_engine::test_support::has_pdfium() {
+        return;
+    }
+    let root = ibis_engine::test_support::scratch().unwrap();
+    let file = root.path().join("scan.pdf");
+    fs::write(&file, ibis_sources::pdf::invented::invented_pdf(&["", "Harbour"], None)).unwrap();
+    let helper = root.path().join("read");
+    fs::write(
+        &helper,
+        "#!/bin/sh\ncat >/dev/null\necho $$ > \"$0.pid\"\nexec sleep 120\n",
+    )
+    .unwrap();
+    fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+    let program = PathBuf::from(env!("CARGO_BIN_EXE_ibis"));
+    let reader = ibis_sources::pdf::PdfReader::new(program.clone()).with_index(root.path().join("index"), Some(helper));
+    let engine = Engine::new().unwrap().with_pdf_reader(reader);
+    let pool = PreviewPool::new(program).unwrap();
+    let mut session = pool.session(&engine);
+    let open = |session: &mut PreviewSession| {
+        let view = session.view().unwrap();
+        let job = session
+            .start(view, 1, PreviewWork::Open(PreviewTarget::File(file.clone())))
+            .unwrap();
+        finish(session, job).unwrap();
+        view
+    };
+    let view = open(&mut session);
+    let read = session.start(view, 1, PreviewWork::ReadPage(1)).unwrap();
+    let start = Instant::now();
+    let pid = loop {
+        if let Some(pid) = fs::read_to_string(root.path().join("read.pid"))
+            .ok()
+            .and_then(|s| s.trim().parse().ok())
+        {
+            break Pid::from_raw(pid);
+        }
+        assert!(start.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    // A second window must not occupy the last worker with another recognition.
+    let other = open(&mut session);
+    let queued = session.start(other, 1, PreviewWork::ReadPage(1)).unwrap();
+    let page = session.start(view, 1, PreviewWork::Page(2)).unwrap();
+    assert!(matches!(finish(&mut session, page), Ok(PreviewResult::Page(_))));
+    drop(tile(&mut session, view, 1));
+    let find = session
+        .start(
+            view,
+            1,
+            PreviewWork::Inspect {
+                start: 2,
+                end: 2,
+                text: true,
+            },
+        )
+        .unwrap();
+    assert!(matches!(finish(&mut session, find), Ok(PreviewResult::Inspected(_))));
+    assert!(kill(pid, None).is_ok());
+    assert!(session.cancel(queued));
+    let text = session.start(other, 1, PreviewWork::ReadPage(2)).unwrap();
+    assert!(
+        matches!(finish(&mut session, text), Ok(PreviewResult::Reading(_, Some(words), _)) if words.text.contains("Harbour"))
+    );
+    session.close(view);
+    assert!(matches!(finish(&mut session, read), Err(PreviewError::Stale)));
+    let start = Instant::now();
+    while kill(pid, None).is_ok() {
+        assert!(start.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }

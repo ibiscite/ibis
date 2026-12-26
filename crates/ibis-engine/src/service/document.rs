@@ -97,7 +97,7 @@ pub struct ExportRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "kebab-case")]
 pub enum CheckResult {
-    Checked(Checked),
+    Checked(Box<Checked>),
     /// The manuscript or the set could not be read; nothing was checked.
     Refused {
         file: Which,
@@ -191,16 +191,30 @@ pub struct Read {
     /// File names only. Checking through MCP never follows a bibliography.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bibliography: Vec<String>,
+    /// Named bibliographies left out of this check. Missing keys may be in them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread_bibliography: Vec<String>,
 }
 
 impl Read {
     /// Nothing stops the manuscript building from these libraries.
     pub fn settled(&self) -> bool {
-        self.complete && self.findings.is_empty()
+        self.complete && self.findings.is_empty() && self.unread_bibliography.is_empty()
     }
 }
 
 impl CheckResult {
+    /// Include only filenames in the result, even when the manuscript names absolute paths.
+    pub fn note_unread_bibliography(&mut self, files: &[PathBuf]) {
+        if let Self::Checked(checked) = self {
+            checked.read.unread_bibliography = files
+                .iter()
+                .filter_map(|path| path.file_name())
+                .map(|name| name.to_string_lossy().into_owned())
+                .collect();
+        }
+    }
+
     pub fn settled(&self) -> bool {
         matches!(self, Self::Checked(checked) if checked.read.settled())
     }
@@ -395,6 +409,7 @@ type Manuscripts = (
     Manuscript,
     ibis_sources::document::DirectLinks,
     Vec<ibis_sources::document::LiveCitation>,
+    Vec<PathBuf>,
 );
 
 /// The record a citation names. `keyless`: it names it by other means than a key.
@@ -616,6 +631,7 @@ fn resolve(
         keys,
         findings,
         links: Default::default(),
+        named_bibliography: Vec::new(),
     }))
 }
 
@@ -630,6 +646,7 @@ pub(super) struct Scanned {
     keys: Vec<(String, Result<ResolvedKey, Problem>)>,
     findings: Vec<Finding>,
     links: ibis_sources::document::DirectLinks,
+    named_bibliography: Vec<PathBuf>,
 }
 
 /// One citation the window lists, in document order.
@@ -665,6 +682,7 @@ impl Scanned {
             cites_everything: self.manuscript.cites_everything,
             unread_files: self.manuscript.unread_files.clone().into_boxed_slice(),
             bibliography: Vec::new(),
+            unread_bibliography: Vec::new(),
         }
     }
     /// Each resolved record once, in the order the manuscript cited it.
@@ -786,7 +804,6 @@ pub(crate) struct DocumentCheck {
     pub online: Option<OnlineDocument>,
     pub citations: Vec<DocumentCitation>,
     pub additions_file: Option<PathBuf>,
-    pub failed: Vec<PathBuf>,
 }
 
 impl Scanned {
@@ -822,21 +839,21 @@ impl Engine {
             engine: own,
             first: additions_file,
             failed,
-        } = self.own_bibliography_engine(path, cancel)?;
+        } = self.bibliography_for_check(path, cancel)?;
         let checker = own.as_ref().unwrap_or(self);
         let scanned = checker.scan_manuscript_with_links(path, true, cancel)?;
         let online = scanned.as_ref().ok().map(Scanned::online);
         let citations = scanned.as_ref().map(Scanned::citations).unwrap_or_default();
         let help_from = own.is_some().then(|| self.state()).transpose()?;
-        let result = checker
+        let mut result = checker
             .checked_with_help(scanned, None, false, false, None, help_from.as_deref(), cancel)?
             .value;
+        result.note_unread_bibliography(&failed);
         Ok(DocumentCheck {
             result,
             online,
             citations,
             additions_file,
-            failed,
         })
     }
 
@@ -852,7 +869,7 @@ impl Engine {
         online_links: bool,
         cancel: &Cancellation,
     ) -> Result<Result<Scanned, Refusal>, EngineError> {
-        let (fingerprint, kind, mut manuscript, links, live) =
+        let (fingerprint, kind, mut manuscript, links, live, named_bibliography) =
             match self.read_manuscript(document, online_links, cancel)? {
                 Ok(read) => read,
                 Err(refusal) => return Ok(Err(refusal)),
@@ -863,6 +880,7 @@ impl Engine {
             result.map(|mut scanned| {
                 scanned.fingerprint = Some(fingerprint);
                 scanned.links = links;
+                scanned.named_bibliography = named_bibliography;
                 scanned
             })
         })
@@ -872,7 +890,7 @@ impl Engine {
     /// them. Refused when its citations cannot all be read.
     pub(crate) fn manuscript_keys(&self, document: &Path, cancel: &Cancellation) -> Result<Vec<String>, EngineError> {
         let unresolved = || EngineError::because(ErrorCode::BadInput, ErrorReason::DocumentCitations);
-        let (_, _, mut manuscript, _, live) = self
+        let (_, _, mut manuscript, _, live, _) = self
             .read_manuscript(document, false, cancel)?
             .map_err(|_| unresolved())?;
         // Word and Writer keep no key, so a library must know the reference.
@@ -935,6 +953,11 @@ impl Engine {
                 manuscript,
                 links,
                 Vec::new(),
+                if self.for_ai_app {
+                    own_bibliography::named(kind, &text, document.parent().unwrap_or(Path::new("")))
+                } else {
+                    Vec::new()
+                },
             )));
         }
         let Some(kind) = ibis_sources::document::Kind::of(document) else {
@@ -985,7 +1008,14 @@ impl Engine {
             ibis_sources::document::Kind::Docx => ManuscriptKind::Docx,
             ibis_sources::document::Kind::Odt => ManuscriptKind::Odt,
         };
-        Ok(Ok((fingerprint, kind, manuscript, office.links, office.live)))
+        Ok(Ok((
+            fingerprint,
+            kind,
+            manuscript,
+            office.links,
+            office.live,
+            Vec::new(),
+        )))
     }
 
     /// Scan a manuscript's text in the document child and look up every key it cites.
@@ -996,7 +1026,15 @@ impl Engine {
         let read = reader.scan_text(kind, text, &*stop(cancel));
         cancel.check()?;
         match read {
-            Ok(manuscript) => resolve(self.state()?, kind.into(), manuscript, &HashMap::new(), cancel),
+            Ok(manuscript) => {
+                let mut result = resolve(self.state()?, kind.into(), manuscript, &HashMap::new(), cancel)?;
+                if self.for_ai_app
+                    && let Ok(scanned) = &mut result
+                {
+                    scanned.named_bibliography = own_bibliography::named(kind, text, Path::new(""));
+                }
+                Ok(result)
+            }
             Err(refusal) => Ok(Err(refusal)),
         }
     }
@@ -1204,15 +1242,27 @@ impl Engine {
             None => None,
         };
         let mut read = scanned.read();
+        let mut unread = scanned.named_bibliography;
         for library in scanned.state.libraries.keys() {
             if let Some(path) = self.file_path(library)?
                 && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib"))
                 && let Some(name) = path.file_name()
             {
+                if !unread.is_empty() {
+                    // Resolve only an already-open library, never a name from the manuscript.
+                    let real = path.canonicalize().ok();
+                    unread.retain(|file| {
+                        if file.is_absolute() {
+                            file != &path && Some(file) != real.as_ref()
+                        } else {
+                            file.file_name() != Some(name)
+                        }
+                    });
+                }
                 read.bibliography.push(name.to_string_lossy().into_owned());
             }
         }
-        checked(CheckResult::Checked(Checked {
+        let mut result = CheckResult::Checked(Box::new(Checked {
             read,
             set_offers,
             written,
@@ -1221,7 +1271,9 @@ impl Engine {
             } else {
                 Vec::new()
             },
-        }))
+        }));
+        result.note_unread_bibliography(&unread);
+        checked(result)
     }
 
     /// Each quotation just before a citation, looked for in the cited

@@ -386,6 +386,22 @@ fn quote_uses_a_verified_printed_label_or_a_page_supplied_by_the_reader() {
 }
 
 #[test]
+fn pdf_scan_find_explains_only_empty_results() {
+    let library = Library::new();
+    std::fs::write(
+        library.root.join("papers/atlas.pdf"),
+        ibis_sources::pdf::invented::invented_pdf(&["", "Lantern", ""], None),
+    )
+    .unwrap();
+    let (status, stdout, stderr) = library.run(&["find", "atlas2026", "harbour"]);
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout.trim(), "No matches. Couldn’t search 2 pages");
+    let found = library.json(&["find", "atlas2026", "lantern"]);
+    assert_eq!(found["data"]["passages"][0]["pdf_page"], 2);
+    assert!(found["data"]["notice"].is_null());
+}
+
+#[test]
 fn image_only_pdfs_say_they_have_no_text_to_search() {
     let library = Library::new();
     #[cfg(target_os = "linux")]

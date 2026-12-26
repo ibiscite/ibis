@@ -1304,14 +1304,30 @@ fn undo_of_a_corrected_key_outlives_the_window() {
 }
 
 #[test]
-fn missing_bibliography_uses_the_open_library_and_names_unread_files() {
+fn when_no_bibliography_opens_the_window_still_checks_the_open_library() {
+    let mut fixture = Fixture::new();
+    let path = fixture.path("missing.tex");
+    fs::write(&path, r"\cite{lantern2026}\bibliography{gone}").unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path });
+    assert!(!report.citations[0].works.is_empty());
+    assert!(report.note.unwrap().contains("gone.bib"));
+}
+
+#[test]
+fn partial_bibliography_uses_readable_files_and_names_unread_files() {
     let mut fixture = Fixture::new();
     fs::write(fixture.path("empty.bib"), "@book{other, title={Other}}").unwrap();
     let path = fixture.path("missing.tex");
-    fs::write(&path, r"\cite{lantern2026}\input{part.tex}\bibliography{empty,gone}").unwrap();
+    fs::write(
+        &path,
+        r"\cite{other}\cite{lantern2026}\input{part.tex}\bibliography{empty,gone}",
+    )
+    .unwrap();
     let report = fixture.report(HomeWork::CheckDocumentLocal { path });
     assert!(!report.citations[0].works.is_empty());
+    assert!(report.citations[1].works.is_empty());
     let note = report.note.unwrap();
+    assert!(note.contains("may be") && note.contains("empty.bib"), "{note}");
     assert!(note.contains("gone.bib") && note.contains("part.tex"), "{note}");
 }
 

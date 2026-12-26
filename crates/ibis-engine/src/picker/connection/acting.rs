@@ -31,7 +31,8 @@ impl<'a> Connection<'a> {
         if matches!(
             intent,
             PickerIntent::Online {
-                command: PickerActionId::EnableOnlineLookup
+                command: PickerActionId::EnableOnlineLookup,
+                ..
             }
         ) {
             if !self.session.awaiting_lookup_consent() {

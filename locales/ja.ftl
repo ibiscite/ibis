@@ -3724,7 +3724,6 @@ cli-share-ris-dates-shortened = RIS では { $keys } の出版日を短縮また
 
 home-check-open-library = 開いているライブラリと照合しました。
 
-home-check-bib-failed = { $files } を開けなかったため、開いているライブラリを使いました。
 home-check-bibliography = { $files } と照合しました。
 check-unread-files = { $count } · 読み込んでいない挿入ファイル：{ $files }。
 

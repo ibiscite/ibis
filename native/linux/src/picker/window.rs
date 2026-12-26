@@ -1463,12 +1463,7 @@ impl Picker {
         density: Density,
         size: TextSize,
     ) {
-        adw::StyleManager::default().set_color_scheme(match appearance {
-            Appearance::System => adw::ColorScheme::Default,
-            Appearance::Light => adw::ColorScheme::ForceLight,
-            Appearance::Dark => adw::ColorScheme::ForceDark,
-        });
-        icons::use_accent(accent == Accent::Ibis);
+        icons::use_look(appearance, accent);
         self.text_size.set(size);
         let Some(window) = self.search.root().and_downcast::<gtk::Window>() else {
             return;

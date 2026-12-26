@@ -438,7 +438,7 @@ impl PickerSession {
             if lookup.is_none() || !self.offered_online(engine).contains(&command) {
                 return Err(ErrorCode::BadInput.into());
             }
-            self.run_online(engine, command)?;
+            self.run_online(engine, command, None)?;
             return Ok(self.state(engine));
         }
         let LibraryObject::Record(record) = &lookup.or_else(|| snapshot.get(item)).ok_or(ErrorCode::NotFound)?.object

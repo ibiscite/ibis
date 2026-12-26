@@ -213,17 +213,25 @@ impl PageWords {
     /// A printed line-end hyphen may belong to either spelling, independently
     /// of any other break in the same quotation.
     pub fn matches<'a>(&'a self, query: &'a str) -> impl Iterator<Item = PageMatch> + 'a {
-        self.matches_from(query, 0)
+        self.matches_starting_in(query, 0..usize::MAX)
     }
 
-    pub fn matches_from<'a>(&'a self, query: &'a str, from: usize) -> impl Iterator<Item = PageMatch> + 'a {
-        let offset = self
-            .origins
-            .partition_point(|&(_, i)| (i as usize) < from)
-            .min(self.folded.len());
+    /// Limit candidate starts in source characters. A match may finish beyond the range.
+    pub fn matches_starting_in<'a>(
+        &'a self,
+        query: &'a str,
+        starts: Range<usize>,
+    ) -> impl Iterator<Item = PageMatch> + 'a {
+        let offset_at = |at| {
+            self.origins
+                .partition_point(|&(_, i)| (i as usize) < at)
+                .min(self.folded.len())
+        };
+        let offset = offset_at(starts.start);
+        let limit = offset_at(starts.end).max(offset);
         let mut covered = offset;
         let first = query.chars().next().unwrap_or('\0');
-        self.folded[offset..]
+        self.folded[offset..limit]
             .match_indices(first)
             .filter_map(move |(start, _)| {
                 let start = start + offset;
@@ -275,6 +283,15 @@ impl PageWords {
                 })
             })
     }
+}
+
+#[test]
+fn bounded_starts_allow_the_whole_last_match() {
+    let page = PageWords::new("Été harbour harbour");
+    assert!(page.matches_starting_in("harbour", 0..4).next().is_none());
+    let mut hits = page.matches_starting_in("harbour", 1..5);
+    assert_eq!(hits.next().unwrap().chars, 4..11);
+    assert!(hits.next().is_none());
 }
 
 #[test]

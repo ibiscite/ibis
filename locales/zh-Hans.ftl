@@ -3547,7 +3547,6 @@ cli-share-ris-dates-shortened = RIS 简化或省略了 { $keys } 的出版日期
 
 home-check-open-library = 已对照打开的文献库检查。
 
-home-check-bib-failed = 无法打开 { $files }。Ibis 使用了当前打开的文献库。
 home-check-bibliography = 已对照 { $files } 检查。
 check-unread-files = { $count } · 未读取以下引入的文件：{ $files }。
 

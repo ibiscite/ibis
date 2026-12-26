@@ -13,6 +13,8 @@ use std::{
 const MAX_VIEWS: usize = 16;
 pub(super) const MAX_JOBS: usize = 32;
 const WORKERS: usize = 2;
+/// The first use of on-device recognition may have to prepare a language.
+pub(super) const READ_TIME: Duration = Duration::from_secs(60);
 static NEXT_VIEW: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
@@ -138,7 +140,9 @@ impl PreviewSession {
         let job = PreviewJob { view, generation, id };
         let cancel = Cancellation::default();
         let deadline = Instant::now()
-            + if opening
+            + if matches!(work, PreviewWork::ReadPage(_)) {
+                READ_TIME
+            } else if opening
                 || matches!(
                     work,
                     PreviewWork::Link(_)
@@ -146,7 +150,6 @@ impl PreviewSession {
                         | PreviewWork::Print(_)
                         | PreviewWork::Labels(_)
                         | PreviewWork::Shown
-                        | PreviewWork::ReadPage(_)
                 )
             {
                 OPEN_TIME
@@ -191,14 +194,21 @@ impl PreviewSession {
             },
             cancel: cancel.clone(),
             run: Box::new(crate::catalogue::carried(move || {
-                let send = |result| {
+                let send = move |result| {
+                    // A saved link is reported as saved, however late.
+                    let saved = matches!(result, Ok(Completion::PageWork(PreviewResult::Restored { .. })));
+                    let result = if Instant::now() >= deadline && !saved {
+                        Err(RenderError::Timeout.into())
+                    } else {
+                        result
+                    };
                     if tx.send(result).is_ok() {
                         ready(job.id);
                     }
                 };
                 if Instant::now() >= deadline {
                     send(Err(RenderError::Timeout.into()));
-                    return;
+                    return None;
                 }
                 let completion = match work {
                     PreviewWork::Open(_) | PreviewWork::OpenConfigured { .. } => {
@@ -235,18 +245,39 @@ impl PreviewSession {
                             })
                     }
                     _ => document
-                        .and_then(|doc| doc.upgrade())
+                        .as_ref()
+                        .and_then(Weak::upgrade)
                         .ok_or(PreviewError::Stale)
                         .and_then(|doc| doc.run(work, &engine, &cancel, deadline))
                         .map(Completion::PageWork),
                 };
-                // A saved link is reported as saved, however late.
-                let saved = matches!(completion, Ok(Completion::PageWork(PreviewResult::Restored { .. })));
-                send(if Instant::now() >= deadline && !saved {
-                    Err(RenderError::Timeout.into())
-                } else {
-                    completion
-                });
+                if let Ok(Completion::PageWork(PreviewResult::Reading(info, Some(words), _))) = &completion
+                    && words.text.trim().is_empty()
+                {
+                    // Hand back both the renderer and its queue slot before OCR.
+                    let info = info.clone();
+                    return Some(Task {
+                        priority,
+                        resource: Some(Resource::Recognition),
+                        cancel: cancel.clone(),
+                        run: Box::new(move || {
+                            let stopped = || cancel.is_cancelled() || Instant::now() >= deadline;
+                            let snapshot = document.and_then(|doc| doc.upgrade()).map(|doc| doc.snapshot.clone());
+                            let scan = snapshot
+                                .and_then(|bytes| {
+                                    engine.pdf_reader()?.recognize_snapshot(bytes, info.page, &stopped).ok()
+                                })
+                                .filter(|s| !s.trim().is_empty() && s.len() <= 256 * 1024);
+                            send(
+                                scan.map(|text| Completion::PageWork(PreviewResult::Reading(info, None, text)))
+                                    .ok_or(PreviewError::Scan),
+                            );
+                            None
+                        }),
+                    });
+                }
+                send(completion);
+                None
             })),
         };
         self.queue.push(task)?;
@@ -303,6 +334,7 @@ impl PreviewSession {
 #[derive(Clone, PartialEq)]
 enum Resource {
     Renderer(Fingerprint),
+    Recognition,
     Link,
 }
 
@@ -310,7 +342,7 @@ struct Task {
     priority: u8,
     resource: Option<Resource>,
     cancel: Cancellation,
-    run: Box<dyn FnOnce() + Send>,
+    run: Box<dyn FnOnce() -> Option<Task> + Send>,
 }
 
 #[derive(Default)]
@@ -319,6 +351,13 @@ struct Workers {
     active: usize,
     busy: Vec<Resource>,
     outstanding: usize,
+}
+
+impl Workers {
+    fn insert(&mut self, task: Task) {
+        let index = self.waiting.partition_point(|item| item.priority <= task.priority);
+        self.waiting.insert(index, task);
+    }
 }
 
 // Count undelivered completions too. A collection of idle connections cannot
@@ -358,8 +397,7 @@ impl Queue {
                 .map_err(|_| RenderError::ResourceLimit)?;
             workers.active += 1;
         }
-        let index = workers.waiting.partition_point(|item| item.priority <= task.priority);
-        workers.waiting.insert(index, task);
+        workers.insert(task);
         Ok(())
     }
 
@@ -382,11 +420,13 @@ impl Queue {
                 }
                 task
             };
-            if !task.cancel.is_cancelled() {
-                (task.run)();
-            }
+            let next = if task.cancel.is_cancelled() { None } else { (task.run)() };
+            let mut workers = self.0.recover_lock();
             if let Some(resource) = task.resource {
-                self.0.recover_lock().busy.retain(|r| *r != resource);
+                workers.busy.retain(|r| *r != resource);
+            }
+            if let Some(next) = next {
+                workers.insert(next);
             }
         }
     }
@@ -463,7 +503,10 @@ mod tests {
                     priority,
                     resource,
                     cancel: cancel.clone(),
-                    run: Box::new(move || send.send(name).unwrap()),
+                    run: Box::new(move || {
+                        send.send(name).unwrap();
+                        None
+                    }),
                 })
                 .unwrap();
             cancel

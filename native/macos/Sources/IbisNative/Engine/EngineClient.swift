@@ -501,7 +501,7 @@ final class EngineClient: @unchecked Sendable {
         let (reply, pending, generation) = try await onQueue {
             let reply = try self.previewExchange(M.self, params, opening: opening, document: document)
             let pending: Pending<PreviewWireReply>?
-            if case .started(let job) = reply {
+            if case .started(let job, _) = reply {
                 let waiter = Pending<PreviewWireReply>()
                 self.previews[job] = waiter
                 pending = waiter
@@ -510,7 +510,7 @@ final class EngineClient: @unchecked Sendable {
             }
             return (reply, pending, self.linkGeneration)
         }
-        guard case .started(let job) = reply, let pending else { return (reply, generation) }
+        guard case .started(let job, _) = reply, let pending else { return (reply, generation) }
         do {
             var iterator = pending.stream.makeAsyncIterator()
             guard let result = try await iterator.next() else { throw CancellationError() }

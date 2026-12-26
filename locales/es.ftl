@@ -3838,7 +3838,6 @@ cli-share-ris-dates-shortened = RIS ha abreviado u omitido la fecha de publicaci
 
 home-check-open-library = Se comprobó con la biblioteca abierta.
 
-home-check-bib-failed = No se pudo abrir { $files }. Ibis usó la biblioteca abierta.
 home-check-bibliography = Se comprobó con { $files }.
 check-unread-files = { $count ->
     [one] No se leyó el archivo incluido: { $files }.

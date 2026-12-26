@@ -1078,3 +1078,26 @@ fn a_messy_library_is_explained_where_it_matters_and_only_there() {
     let folder = directory.path().to_str().unwrap();
     assert!(!listed.to_string().contains(folder), "{listed}");
 }
+
+#[test]
+fn check_names_unopened_bibliographies_without_following_them() {
+    let (dir, engine) = engine();
+    let engine = engine.with_document_reader(env!("CARGO_BIN_EXE_ibis").into());
+    let text = "---\nbibliography: [synthetic.bib, other.bib]\n---\nSee [@demo2026; @outside].";
+    let draft = dir.path().canonicalize().unwrap().join("draft.qmd");
+    std::fs::write(&draft, text).unwrap();
+    std::fs::write(dir.path().join("other.bib"), "@book{outside,title={Invented}}").unwrap();
+    for args in [json!({"path":draft}), json!({"text":text,"kind":"quarto","set":[]})] {
+        let answer = tool(&engine, "check", args);
+        let data = &answer["structuredContent"];
+        assert_eq!(data["unread_bibliography"], json!(["other.bib"]), "{answer}");
+        assert_eq!(data["settled"], false);
+        assert_eq!(data["findings"][0]["key"], "outside");
+        assert!(
+            answer["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("Missing keys may be there")
+        );
+    }
+}
