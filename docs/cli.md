@@ -1124,22 +1124,25 @@ disconnected in the sidebar or in Settings.
 ### Finding citations that are only text
 
 Run `ibis call typed-citations --stdin` or use RPC with a document's
-paragraphs, its reference list included.
+paragraphs, its reference list included. Pass Word's `prefs` to compare entries
+in the document's style and language. Without preferences, `style` defaults to APA.
 
 ```json
 {"paragraphs":["Marshes move (Rivera, 2021, p. 4).","Rivera, A. (2021). Marsh maps. Journal of Invented Places."]}
 ```
 
 The reply's `citations` follow the document's order. Each has `paragraph`
-(counted from 0), `text`, `cite` (the part a citation takes the place of: only
+(counted from 0), `text`, `cite` (the part a citation takes the place of, only
 the brackets in `Rivera (2021)`), `nth` (how many times the paragraph has
-`cite` before it) and `references`, one for each part between semicolons. A
-reference has `candidates` like a clue's, and `prefix`, `locator` and
-`suppress_author` where the text gives them. It has a `doubt` unless the
-document's own list and the open library each have one work for that author and
-year, the same one: `unread`, `several`, `not-listed`, `differs` or
-`not-in-library`. Two works by one author from one year are always `several`.
-Only brackets with an author and a year are read, not numbers or notes.
+`cite` before it) and `references`. Each year has its own reference, even when
+several share the same authors. Each reference has `candidates` like a clue's,
+and `prefix`, `locator` and `suppress_author` where the text gives them.
+
+Only the document's own reference list can settle a match, including a letter
+after the year. Ibis checks the names and initials in order, or the whole
+title for an anonymous work. A reference that needs review has a `doubt` of
+`unread`, `several`, `no-list`, `not-listed`, `spelling`, `letter`, `page-or-year`,
+`differs`, `ambiguous`, `quoted` or `not-in-library`.
 
 ### Resolving typed citation clues
 

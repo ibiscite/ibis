@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: MIT
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { zoomPage, excelSelection, stageReference } from "./session.mjs";
+import { afterRepair, zoomPage, excelSelection, stageReference } from "./session.mjs";
 import { read } from "./mac.mjs";
 import { styledRuns, textDocument } from "./office.mjs";
+
+test("repair success survives a failed rescan", async () => {
+  const report = await afterRepair("2 repaired.", async () => { throw new Error("offline"); }, "Scan again.");
+  assert.equal(report, "2 repaired. Scan again.");
+});
 
 function spreadsheet() {
   let ledger;

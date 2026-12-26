@@ -742,18 +742,19 @@ async function formatClues(doc, scan, selected, ibis, newStyle, use) {
  */
 export async function findTyped(doc, lookup, ibis, newStyle) {
   // Keep yearless list entries and quotation boundaries across paragraphs.
-  const scan = await doc.typed(async (paragraphs) => (await lookup({ paragraphs })).citations);
+  const scan = await doc.typed(async (paragraphs, prefs) => (await lookup({ paragraphs, prefs, style: newStyle })).citations);
   const typed = scan.citations.map((citation, index) => ({
-    ...citation, index, place: scan.places[index],
-    sure: scan.places[index] === "text" && citation.references.every(({ doubt }) => !doubt),
+    ...citation, index, place: scan.places[index] === "italic" ? "text" : scan.places[index],
+    sure: ["text", "italic"].includes(scan.places[index]) && citation.references.every(({ doubt }) => !doubt),
   })).filter(({ place }) => place !== "live");
   // One that stays text can change what the others say, as `2020a` without its `2020b`.
   let count = 0;
   for (;;) {
     const sure = typed.filter((citation) => citation.sure);
     if (!sure.length) break;
-    const { words: says, count: changed } = await typedWords(doc, scan, sure.map((citation) => chosen(citation)), ibis, newStyle);
-    const other = sure.filter(({ index, cite }) => !sameWords(says.get(index), cite));
+    const { words: says, count: changed, formatted } = await typedWords(doc, scan, sure.map((citation) => chosen(citation)), ibis, newStyle);
+    const other = sure.filter(({ index, cite }) => formatted.has(index) || !sameWords(says.get(index), cite));
+    for (const row of other) if (formatted.has(row.index)) row.place = "formatted";
     for (const citation of other) Object.assign(citation, { sure: false, says: says.get(citation.index) });
     if (!other.length) {
       count = changed;
@@ -763,10 +764,26 @@ export async function findTyped(doc, lookup, ibis, newStyle) {
   return { scan, typed, count };
 }
 
+// A bracket can mention two different works with the same byline. Reserve
+// single matches first and leave a choice open if no unused work remains.
+export function typedReview(references) {
+  const doubts = [...new Set(references.map(({ doubt }) => doubt).filter(Boolean))];
+  const several = doubts.includes("several");
+  const picks = references.map(() => 0);
+  if (several || doubts.includes("no-list")) {
+    const used = new Set();
+    for (const i of [...references.keys()].sort((a, b) => references[a].candidates.length - references[b].candidates.length)) {
+      picks[i] = references[i].candidates.findIndex(({ item }) => !used.has(JSON.stringify(item)));
+      if (picks[i] >= 0) used.add(JSON.stringify(references[i].candidates[picks[i]].item));
+    }
+  }
+  return { picks, doubts: several ? doubts.filter((reason) => reason !== "no-list") : doubts };
+}
+
 /** A typed citation with the work picked for each reference, as `citeClues` takes it. */
-export const chosen = ({ index, references }, picks = []) => ({
+export const chosen = ({ index, references }, picks = typedReview(references).picks) => ({
   index,
-  identities: references.map(({ candidates }, at) => candidates[picks[at] ?? 0].identity),
+  records: references.map(({ candidates }, at) => candidates[picks[at] ?? 0].record),
   references: references.map(({ candidates, locator, prefix, suppress_author }, at) => ({
     item: { by: "id", value: candidates[picks[at] ?? 0].item },
     locator: locator ?? null,
@@ -779,29 +796,38 @@ export const chosen = ({ index, references }, picks = []) => ({
 export async function typedWords(doc, scan, selected, ibis, newStyle) {
   const answer = await formatClues(doc, scan, selected, ibis, newStyle,
     (notes, format) => doc.tryClues(scan, selected, notes, format));
-  return typedEdits(selected, answer);
+  return typedEdits(selected, answer, scan);
 }
 
-export function typedEdits(selected, answer) {
+export function typedEdits(selected, answer, scan) {
+  const formatted = new Set();
   const edits = new Map(answer.edits.map((edit) => [edit.id, edit]));
   if (edits.size !== answer.edits.length) throw new WordActionError("actionCluesNotFormatted");
   const words = new Map();
-  for (const { index, identities } of selected) {
+  for (const { index, records } of selected) {
     const edit = edits.get(`clue-${index}`);
     if (!edit) throw new WordActionError("actionCluesNotFormatted");
     const items = citationData(edit)?.citationItems;
-    if (!Array.isArray(items) || items.length !== identities.length || items.some(({ itemData }, at) => {
-      if (!itemData || !identities[at]) return true;
-      const { DOI, title, author, editor, issued } = itemData;
-      const identity = [DOI, title, (author ?? editor)?.[0], issued?.["date-parts"]?.[0]?.[0] ?? issued];
-      return JSON.stringify(identity) !== JSON.stringify(identities[at]);
-    })) throw new WordActionError("actionTypedWorkChanged");
+    if (!Array.isArray(items) || items.length !== records.length || items.some(({ itemData }, at) =>
+      !records[at] || JSON.stringify(itemData) !== JSON.stringify(records[at]))) {
+      throw new WordActionError("actionTypedWorkChanged", { index });
+    }
+    if (scan.places[index] === "italic") {
+      const { cite } = scan.citations[index];
+      const runs = edit.paragraphs.flat();
+      const mask = runs.map(({ text, italic }) => (italic ? "i" : ".").repeat(text.length)).join("");
+      const length = records[0].title.length;
+      if (!sameWords(editText(edit), cite) || mask !== "." + "i".repeat(length) + ".".repeat(cite.length - length - 1)) {
+        formatted.add(index);
+      }
+    }
     words.set(index, editText(edit));
   }
-  return { words, count: answer.edits.length - selected.length };
+  return { words, formatted, count: answer.edits.length - selected.length };
 }
 
-export function changedWords(selected, { words, count }, expected) {
+export function changedWords(selected, { words, formatted, count }, expected) {
+  if (formatted?.size) throw new WordActionError("actionTypedChanged");
   const other = new Map(selected.filter(({ index, says }) => !sameWords(words.get(index), says))
     .map(({ index }) => [index, words.get(index)]));
   if (count !== expected) return { other, count };
@@ -814,11 +840,27 @@ export function changedWords(selected, { words, count }, expected) {
  * come back instead.
  */
 export async function repairTyped(doc, scan, selected, ibis, newStyle, count = 0) {
-  const preview = await typedWords(doc, scan, selected, ibis, newStyle);
-  const changes = changedWords(selected, preview, count);
-  if (changes) return changes;
-  const result = await citeClues(doc, { ...scan, count }, selected, ibis, newStyle);
-  return result.other ? result : { repaired: selected.length };
+  const left = [];
+  while (selected.length) {
+    let result;
+    try {
+      const preview = await typedWords(doc, scan, selected, ibis, newStyle);
+      result = changedWords(selected, preview, count) ?? await citeClues(doc, { ...scan, count }, selected, ibis, newStyle);
+    } catch (error) {
+      if (error.word !== "actionTypedWorkChanged" || !selected.some(({ index }) => index === error.values.index)) throw error;
+      result = { skipped: [error.values.index], changed: true };
+    }
+    if (result.partial) return result;
+    if (!result.skipped) {
+      const outcome = result.other ? result : { repaired: selected.length };
+      return left.length ? { ...outcome, left } : outcome;
+    }
+    // Removing a citation can change year letters, other fields and the list.
+    // Format the smaller selection again before allowing a single write.
+    for (const index of result.skipped) left.push({ index, changed: Boolean(result.changed) });
+    selected = selected.filter(({ index }) => !result.skipped.includes(index));
+  }
+  return { repaired: 0, left };
 }
 
 /** The same words to a reader: a space or dash of another kind is no other word. */

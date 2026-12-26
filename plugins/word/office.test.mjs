@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
-import { BIBLIOGRAPHY, PLACEHOLDER, editText, typedWords, call, chosen, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, fields, findClues, findTyped, repairTyped, run, survey, unlink, workKey } from "./client.mjs";
+import { BIBLIOGRAPHY, PLACEHOLDER, editText, typedReview, typedWords, call, chosen, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, fields, findClues, findTyped, repairTyped, run, survey, unlink, workKey } from "./client.mjs";
 import { served } from "./served.mjs";
 import { document as wordDocument, otherManagers, spaceAfter, textDocument } from "./office.mjs";
 import { reviewCitations } from "./session.mjs";
@@ -339,6 +339,8 @@ function found(part, text, words) {
   const ranges = [];
   for (let from = text.indexOf(words); from >= 0; from = text.indexOf(words, from + words.length)) {
     ranges.push({
+      getBookmarks: () => ({ value: part.bookmarks ?? [] }),
+      getComments: () => ({ items: part.comments ?? [], load() { return this; } }),
       ...here(), load() {}, text: words, owner: part, compareLocationWith: (other) => relation(part.story, part, other.owner),
       // The field takes these words' place, and the text around them stays.
       insertOoxml(xml, where) {
@@ -389,6 +391,7 @@ class Word {
         },
         body: {
           ...storyBody(word.main),
+          getContentControls: () => ({ load() {}, items: word.controls ?? [] }),
           get text() { return storyBody(word.main).text; },
           footnotes: { load() {}, get items() { return notes(); } },
           // Body text, then each heading Ibis can place a citation under.
@@ -714,7 +717,7 @@ test("Find Citations ticks what the document's own list settles, and Repair writ
   assert.deepEqual(paragraphs(), body);
   assert.deepEqual(typed.map(({ text, sure }) => [text, sure]), [
     ["(Fen, 2021, p. 4)", true], ["(see Vale & Ito, 2019; Fen, 2021)", false],
-    ["Fen (2021)", false], ["(Moss, 2020a)", false], ["(Moss, 2020b)", false], ["(Harrow, 2018)", false],
+    ["Fen (2021)", false], ["(Moss, 2020a)", true], ["(Moss, 2020b)", true], ["(Harrow, 2018)", false],
     ["(Orr et al., 2016)", false], ["(Fen, 2021, p. 4)", true],
   ]);
   // The style would reorder the group. An incomplete byline already needs review.
@@ -723,11 +726,13 @@ test("Find Citations ticks what the document's own list settles, and Repair writ
 
   const take = (citation) => citation.sure || citation.text === "Fen (2021)";
   const sure = typed.filter(take).map((citation) => ({ ...chosen(citation), says: citation.cite }));
-  assert.deepEqual(await repairTyped(doc, scan, sure, ask, "apa"), { repaired: 3 });
+  assert.deepEqual(await repairTyped(doc, scan, sure, ask, "apa"), { repaired: 5 });
   assert.deepEqual(paragraphs().map((text) => text.replaceAll("\u00a0", " ")), body);
   const live = await citations(doc);
-  assert.deepEqual(live.map(({ text }) => text.replaceAll("\u00a0", " ")), ["(Fen, 2021, p. 4)", "(2021)", "(Fen, 2021, p. 4)"]);
-  assert.deepEqual(live.map(({ items }) => items[0].csl.title), Array(3).fill("Invented harbours"));
+  assert.deepEqual(live.map(({ text }) => text.replaceAll("\u00a0", " ")), ["(Fen, 2021, p. 4)", "(2021)", "(Moss, 2020a)", "(Moss, 2020b)", "(Fen, 2021, p. 4)"]);
+  assert.deepEqual(live.map(({ items }) => items[0].csl.title), [
+    "Invented harbours", "Invented harbours", "Invented lanterns", "Invented mirrors", "Invented harbours",
+  ]);
 
   // What is live now is no longer offered, and the rest is found where it is now.
   const rest = await find();
@@ -761,11 +766,12 @@ test("a repaired citation has the words its row showed, or nothing is written", 
   assert.deepEqual([...other], [[second.index, "(Moss, 2020)"]]);
   assert.deepEqual(paragraphs(), body);
   // The wrong work for each would swap the letters, so nothing is written.
-  const both = (picks) => [first, second].map((citation) => ({ ...chosen(citation, picks), says: citation.cite }));
-  const swapped = await repairTyped(doc, scan, both([1]), ask, "apa");
+  const both = [first, second].map((citation) => ({ ...chosen(citation), says: citation.cite }));
+  const wrong = both.map(({ index, says }, i) => ({ ...both[1 - i], index, says }));
+  const swapped = await repairTyped(doc, scan, wrong, ask, "apa");
   assert.deepEqual([...swapped.other.values()], ["(Moss, 2020b)", "(Moss, 2020a)"]);
   assert.deepEqual(paragraphs(), body);
-  assert.deepEqual(await repairTyped(doc, scan, both(), ask, "apa"), { repaired: 2 });
+  assert.deepEqual(await repairTyped(doc, scan, both, ask, "apa"), { repaired: 2 });
   assert.deepEqual(paragraphs(), body);
 });
 
@@ -784,11 +790,106 @@ test("Find Citations reads each cited paragraph once and protects only local for
   const scan = await doc.typed(lookup);
   assert.deepEqual(scan.places, ["formatted", "text", "text"]);
   assert.deepEqual(word.main.map(({ reads }) => reads ?? 0), [0, 1, 1]);
-  await assert.rejects(doc.replaceClues(scan, [{ index: 2, says: cite, identities: [[null, "Title", null, null]] }], false, ({ fields }) => {
+  await assert.rejects(doc.replaceClues(scan, [{ index: 2, says: cite, records: [{ title: "Title" }] }], false, ({ fields }) => {
     word.main[2].look = run("See ") + run(cite, "<w:b/>") + run(".");
     return { edits: [{ id: "clue-2", expect: fields[0].code,
       code: ' ADDIN ZOTERO_ITEM CSL_CITATION {"citationItems":[{"itemData":{"title":"Title"}}]} ', paragraphs: [[{ text: cite }]] }] };
   }), { word: "actionTypedChanged" });
+});
+
+test("the two Okafor years get distinct suggestions and the stronger reason", () => {
+  const weather = { item: "weather" }, tides = { item: "tides" }, lamps = { item: "lamps" };
+  const references = [
+    { doubt: "no-list", candidates: [weather] },
+    { doubt: "several", candidates: [tides, lamps] },
+    { doubt: "several", candidates: [tides, lamps] },
+  ];
+  assert.deepEqual(typedReview(references), { picks: [0, 0, 1], doubts: ["several"] });
+  assert.deepEqual(chosen({ references }).references.map(({ item }) => item.value), ["weather", "tides", "lamps"]);
+});
+
+// The field response for a repair, with the whole reviewed record.
+async function repairRows(count) {
+  const word = new Word();
+  const doc = document(word.context);
+  const cite = "(Fen, 2021)";
+  const record = { title: "Invented harbours", publisher: "Harbour Press" };
+  const rows = Array.from({ length: count }, (_, paragraph) => {
+    word.paragraph(cite);
+    return { paragraph, cite, nth: 0, references: [{ candidates: [{ item: "fen", record }] }] };
+  });
+  const scan = await doc.typed(() => rows);
+  const selected = rows.map((row, index) => ({ ...chosen({ ...row, index }), says: cite }));
+  const ask = async ({ fields }) => ({
+    outcome: "refreshed", notes: false, prefs: null, kept: [],
+    edits: fields.filter(({ set }) => set).map(({ id }) => ({
+      id, expect: PLACEHOLDER, paragraphs: [[{ text: cite }]],
+      code: " ADDIN ZOTERO_ITEM CSL_CITATION " + JSON.stringify({ citationItems: [{ itemData: record }] }),
+    })),
+  });
+  return { word, doc, scan, selected, ask, rows };
+}
+
+test("a changed publisher excludes only its own citation and the rest are formatted again", async () => {
+  const { doc, scan, selected, ask, word } = await repairRows(2);
+  let previews = 0;
+  const result = await repairTyped(doc, scan, selected, async (params) => {
+    const answer = await ask(params);
+    if (answer.edits.length && ++previews === 2) {
+      answer.edits[0].code = answer.edits[0].code.replace("Harbour Press", "Other Press");
+    }
+    return answer;
+  }, "apa");
+  assert.deepEqual(result, { repaired: 1, left: [{ index: 0, changed: true }] });
+  assert.equal(word.main[0].text, "(Fen, 2021)");
+  assert.ok(word.main[1].code);
+});
+
+test("comments, bookmarks and revisions added to part of a match after preview survive Repair", async () => {
+  const { word, doc, scan, selected, ask } = await repairRows(4);
+  word.main[0].comments = [{ text: "Check the name" }];
+  word.main[1].bookmarks = ["name"];
+  word.main[2].look = "<w:r><w:t>(</w:t></w:r><w:ins><w:r><w:t>Fen</w:t></w:r></w:ins><w:r><w:t>, 2021)</w:t></w:r>";
+  const result = await repairTyped(doc, scan, selected, ask, "apa");
+  assert.deepEqual(result.left.map(({ index }) => index), [0, 1, 2]);
+  assert.deepEqual(word.main.map((part) => Boolean(part.code)), [false, false, false, true]);
+});
+
+test("locked content is never ticked and a write failure can mean a partial repair", async () => {
+  const { word, doc, rows, ask } = await repairRows(3);
+  word.controls = [{ cannotEdit: true, getRange: () => ({
+    compareLocationWith: (range) => ({ value: range.owner === word.main[0] ? "Contains" : "Before" }),
+  }) }];
+  const { scan, typed } = await findTyped(doc, async () => ({ citations: rows }), ask, "apa");
+  assert.deepEqual(typed.map(({ sure }) => sure), [false, true, true]);
+  const selected = typed.slice(1).map((row) => ({ ...chosen(row), says: row.cite }));
+  word.context.sync = async () => { if (word.main.some(({ code }) => code)) throw new Error("Word stopped"); };
+  assert.deepEqual(await repairTyped(doc, scan, selected, ask, "apa"), { partial: true });
+  assert.equal(word.main[0].text, "(Fen, 2021)");
+});
+
+test("the whole italic title of an anonymous book must come back in italics", async (t) => {
+  const title = "Songs of the Night Ferry";
+  const cite = `(${title}, 2019)`;
+  const { word, doc, ask, find } = await typedDocument(t, [cite, cite],
+    "@book{songs, title={Songs of the night ferry}, year={2019}, publisher={Imaginary Press}}",
+    ["References", "Songs of the night ferry. (2019). Imaginary Press."]);
+  const run = (text, props = "") => `<w:r><w:rPr>${props}</w:rPr><w:t>${text}</w:t></w:r>`;
+  word.main[0].look = run("(") + run(title, "<w:i/>") + run(", 2019)");
+  word.main[1].look = run("(") + run(title, "<w:i/><w:b/>") + run(", 2019)");
+  const { scan, typed } = await find();
+  assert.deepEqual(typed.map(({ place, sure }) => [place, sure]), [["text", true], ["formatted", false]]);
+  const selected = [{ ...chosen(typed[0]), says: cite }];
+  const plain = async (params) => {
+    const answer = structuredClone(await ask(params));
+    for (const edit of answer.edits ?? []) {
+      for (const part of edit.paragraphs.flat()) part.italic = false;
+    }
+    return answer;
+  };
+  await assert.rejects(repairTyped(doc, scan, selected, plain, "apa"), { word: "actionTypedChanged" });
+  assert.deepEqual(await citations(doc), []);
+  assert.deepEqual(await repairTyped(doc, scan, selected, ask, "apa"), { repaired: 1 });
 });
 
 test("Find Citations leaves a citation with a formatted surname as text, even if styled after preview", async (t) => {
@@ -943,7 +1044,7 @@ test("Lee's unchanged words cannot confirm a different embedded work", async (t)
       }
       return answer;
     }, "apa").catch((error) => error);
-    if (from) assert.equal(result.word, "actionTypedWorkChanged", from);
+    if (from) assert.deepEqual(result, { repaired: 0, left: [{ index: 0, changed: true }] }, from);
     else assert.equal(result.other.get(0), "(Lee, 2025)");
     assert.deepEqual(paragraphs(), body);
     assert.deepEqual(await citations(doc), []);

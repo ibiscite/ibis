@@ -399,6 +399,16 @@ export function pickerSession(opening, call, unavailable, { follow, suggestions 
   };
 }
 
+// A scan after the write cannot change whether the write succeeded.
+export async function afterRepair(message, rescan, failed) {
+  try {
+    await rescan();
+    return message;
+  } catch {
+    return [message, failed].filter(Boolean).join(" ");
+  }
+}
+
 /** The time for a citation ran out before anything was written. Unless `retire` is set, the session and its citation stay. */
 export class NothingAdded extends Error {
   code = "nothing-added";

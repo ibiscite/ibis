@@ -329,6 +329,52 @@ impl Engine {
             output_locale: request.output_locale.clone(),
         }))
     }
+    /// Compare typed entries with the same processor and preferences as Word.
+    /// An unavailable style or an unrenderable item supplies no extra evidence.
+    pub(in crate::service) fn typed_entries(
+        &self,
+        snapshot: &ibis_core::contract::Snapshot,
+        prefs: Option<&str>,
+        style: Option<&str>,
+        items: Vec<CitationItem>,
+        cancel: &Cancellation,
+    ) -> Result<Vec<(usize, String)>, EngineError> {
+        if items.is_empty() || within_document(items.len()).is_err() {
+            return Ok(Vec::new());
+        }
+        let (style, locale, options) =
+            super::Field::document_preferences(super::FieldsApp::Word, prefs, std::iter::empty())
+                .unwrap_or_else(|| (style.unwrap_or("apa").to_owned(), None, Default::default()));
+        let Ok(resolved) = crate::settings::custom_styles::resolve(&style, locale.as_deref()) else {
+            return Ok(Vec::new());
+        };
+        let clusters: Vec<_> = (0..items.len())
+            .map(|i| ibis_csl::Cluster {
+                items: vec![i],
+                note: 0,
+                unsorted: false,
+            })
+            .collect();
+        let result = self.render_office(
+            snapshot,
+            &resolved.with_document_options(options),
+            office_request(&style, locale.as_deref(), items),
+            &clusters,
+            cancel,
+            &mut |_, _| (),
+        );
+        cancel.check()?;
+        let Ok(ibis_csl::DocumentAnswer::Formatted(doc)) = result else {
+            return Ok(Vec::new());
+        };
+        Ok(doc
+            .entries
+            .iter()
+            .zip(&doc.entry_items)
+            .filter_map(|(entry, &item)| Some((item?, entry.content.iter().map(|run| run.text.as_str()).collect())))
+            .collect())
+    }
+
     pub(super) fn render_office(
         &self,
         snapshot: &ibis_core::contract::Snapshot,

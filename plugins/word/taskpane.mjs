@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-import { bibliographyEditor, engineCall, TimedOut, chosen, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, findTyped, typedWords, repairTyped, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
+import { bibliographyEditor, engineCall, TimedOut, chosen, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, findTyped, typedWords, typedReview, repairTyped, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
-import { zoomPage, excelSelection, sameItem, stageReference, NothingAdded, cardLead, citationValues, citesCard, copyText, showPickerActions, reviewCitations, watchQuery, paneRequest, resultKey, addsReference, pickerSession as engineSession } from "./session.mjs";
+import { afterRepair, zoomPage, excelSelection, sameItem, stageReference, NothingAdded, cardLead, citationValues, citesCard, copyText, showPickerActions, reviewCitations, watchQuery, paneRequest, resultKey, addsReference, pickerSession as engineSession } from "./session.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 
 // The pane's words in the app's interface language, from the catalogue:
@@ -52,6 +52,10 @@ const words = {
     unread: served.typedDoubtUnread,
     several: served.typedDoubtSeveral,
     "not-listed": served.typedDoubtNotListed,
+    "no-list": served.typedDoubtNoList,
+    spelling: served.typedDoubtSpelling,
+    letter: served.typedDoubtLetter,
+    "page-or-year": served.typedDoubtPageOrYear,
     differs: served.typedDoubtDiffers,
     ambiguous: served.typedDoubtAmbiguous,
     quoted: served.typedDoubtQuoted,
@@ -1476,7 +1480,7 @@ export function mountPane(page, office, word, host, platform) {
   function statusNote(text, tone = "warning") {
     const note = element("span", "status-note");
     note.dataset.tone = tone;
-    note.append(icon(tone), text);
+    note.append(icon(tone), element("span", null, text));
     return note;
   }
 
@@ -1768,9 +1772,10 @@ export function mountPane(page, office, word, host, platform) {
     citeAll.disabled = true;
     const picked = selectedClues();
     const { scan } = found;
-    void withWord((doc) => typedWords(doc, scan, pickedWorks(picked), fields, newStyle())).then(({ words, count }) => {
+    void withWord((doc) => typedWords(doc, scan, pickedWorks(picked), fields, newStyle())).then(({ words: preview, formatted, count }) => {
       if (ticket !== typedPreview) return;
-      for (const choice of picked) choice.show(words.get(choice.index));
+      if (formatted.size) return tell(words.typedFormatted, "warning");
+      for (const choice of picked) choice.show(preview.get(choice.index));
       showChanges(count);
     }).catch((error) => { if (ticket === typedPreview) showError(error); });
   }
@@ -1779,11 +1784,13 @@ export function mountPane(page, office, word, host, platform) {
   function typedRows() {
     const group = (title, list) => list.length ? [element("li", "section-title", title), ...list.map((citation) => {
       const { index, text, cite, references, place, sure, says = cite } = citation;
+      const { picks, doubts } = typedReview(references);
       return clueRow(index, text, { references }, {
-        cite, says, label: words.typedInclude(text), checked: sure, disabled: place !== "text",
+        cite, says, picks, label: words.typedInclude(text), checked: sure, disabled: place !== "text",
         notes: place === "text"
-          ? [...new Set(references.map(({ doubt }) => doubt).filter(Boolean))].map((doubt) => words.typedDoubts[doubt])
-          : [place === "formatted" ? words.typedFormatted : place === "revised" ? words.typedRevised : words.typedLost],
+          ? doubts.map((doubt) => words.typedDoubts[doubt])
+          : [{ formatted: words.typedFormatted, revised: words.typedRevised,
+              annotated: words.typedAnnotated, locked: words.typedLocked }[place] ?? words.typedLost],
       });
     })] : [];
     return [
@@ -1803,7 +1810,7 @@ export function mountPane(page, office, word, host, platform) {
     countClues();
   }
 
-  function clueRow(index, clue, match, { label, checked, disabled = false, notes = [], cite, says }) {
+  function clueRow(index, clue, match, { label, checked, disabled = false, notes = [], cite, says, picks = match.references.map(() => 0) }) {
     const row = element("li", "clue");
     const meta = element("span", "row-meta", clue);
     meta.title = clue;
@@ -1813,7 +1820,6 @@ export function mountPane(page, office, word, host, platform) {
       return row;
     }
 
-    const picks = match.references.map(() => 0);
     const include = element("fluent-checkbox");
     include.setAttribute("aria-label", label);
     // The checkbox forgets a property set before it is in the page.
@@ -1834,6 +1840,12 @@ export function mountPane(page, office, word, host, platform) {
     const summary = element("label");
     summary.htmlFor = include.id = `include-${index}`;
     function showPicks() {
+      if (cite && match.references.some(({ doubt }) => doubt === "several" || doubt === "no-list")) {
+        const ids = match.references.map(({ candidates }, i) => JSON.stringify(candidates[picks[i]]?.item));
+        const blocked = off || picks.includes(-1) || new Set(ids).size !== ids.length;
+        include.toggleAttribute("disabled", blocked);
+        if (blocked) include.checked = false;
+      }
       summary.replaceChildren(...match.references.map(({ locator, candidates, suppress_author }, at) => {
         const reference = element("span", "clue-reference");
         const work = candidates[picks[at]];
@@ -1879,14 +1891,15 @@ export function mountPane(page, office, word, host, platform) {
       const list = element("div", "alternative-list");
       const buttons = candidates.slice(0, 5).map((candidate, nth) => {
         const pick = button("subtle", null, () => {
-          buttons[picks[at]].setAttribute("aria-pressed", "false");
+          const wasChecked = include.checked;
+          buttons[picks[at]]?.setAttribute("aria-pressed", "false");
           picks[at] = nth;
           pick.setAttribute("aria-pressed", "true");
           showPicks();
           choice.show(cite);
-          if (include.checked && found?.typed) countClues(true);
+          if (wasChecked && found?.typed) countClues(true);
         });
-        pick.setAttribute("aria-pressed", String(nth === 0));
+        pick.setAttribute("aria-pressed", String(nth === picks[at]));
         pick.className = "list-button";
         const copy = element("span", "row-copy");
         recordRow(copy, candidate);
@@ -1922,21 +1935,30 @@ export function mountPane(page, office, word, host, platform) {
   async function repair() {
     const picked = selectedClues();
     if (!picked.length) return;
-    const { other, repaired, count } = await withWord((doc) => repairTyped(doc, found.scan,
+    const { other, repaired, count, left = [], partial } = await withWord((doc) => repairTyped(doc, found.scan,
       pickedWorks(picked), fields, newStyle(), found.count));
+    const kept = left.map(({ index, changed }) => {
+      const choice = picked.find((row) => row.index === index);
+      choice.include.checked = false;
+      choice.include.disabled = true;
+      return fill(changed ? "typedChangedRecord" : "typedProtected", { text: found.scan.citations[index].text });
+    });
     if (other) {
       for (const choice of picked) if (other.has(choice.index)) choice.show(other.get(choice.index));
       if (count !== undefined) showChanges(count);
-      tell(count !== undefined ? words.typedRecheck : words.typedOther(other.size));
+      tell([count !== undefined ? words.typedRecheck : words.typedOther(other.size), ...kept].join(" "));
       return;
     }
     found = undefined;
     renderClues();
-    await relist();
-    // What stays text, with its places as they are now.
-    found = await scanTyped();
-    renderClues();
-    tell(words.typedRepaired(repaired), "info");
+    if (partial) return tell(words.typedPartial, "warning");
+    const message = [repaired && words.typedRepaired(repaired), ...kept].filter(Boolean).join(" ");
+    const report = await afterRepair(message, async () => {
+      await relist();
+      found = await scanTyped();
+      renderClues();
+    }, words.typedRescan);
+    tell(report, left.length || report !== message ? "warning" : "info");
   }
   citeAll.addEventListener("click", () => void perform(citeAll, async () => {
     if (found?.typed) return repair();

@@ -337,7 +337,10 @@ kbd {
 .clue-header p { color: var(--colorNeutralForeground2); overflow-wrap: anywhere; }
 /* Fluent's monospace stack falls to Courier on a Mac; Consolas stays first for Windows. */
 .clue-token { font-family: Consolas, ui-monospace, Menlo, monospace; font-size: var(--fontSizeBase200); }
-.clue { padding-block: 8px; }
+#clue-results, .clue .alternative-list { grid-template-columns: minmax(0, 1fr); }
+.clue { min-inline-size: 0; padding-block: 8px; overflow-wrap: anywhere; }
+.clue :is(.row-meta, .clue-title, .status-note) { white-space: normal; overflow-wrap: anywhere; }
+.clue :is(.match > label, .status-note > span) { min-inline-size: 0; }
 .rows > .section-title { padding-inline: 0; }
 .clue + .clue { border-block-start: 1px solid var(--colorNeutralStroke2); }
 .clue > .row-meta { display: block; margin-block-end: 4px; }
