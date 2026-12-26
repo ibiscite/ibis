@@ -1,7 +1,10 @@
 //! The application theme and the artwork exported to the desktop tray.
 use crate::layout_tokens::{self as layout, design};
 use gtk::{gdk, gdk_pixbuf::Pixbuf, gio, glib};
-use ibis_core::contract::picker::PickerRowKind;
+use ibis_core::contract::{
+    picker::PickerRowKind,
+    settings::{Accent, Appearance},
+};
 use std::{cell::Cell, fs, path::PathBuf};
 
 const THEME: &str = "/org/ibiscite/Ibis/icons";
@@ -22,6 +25,9 @@ pub fn register() {
     ));
     gtk::style_context_add_provider_for_display(&display, &style, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
     follow_style(&display);
+    // A PDF can open before the picker ever does, which otherwise brings the settings.
+    let (appearance, accent) = ibis_native::language::look();
+    use_look(appearance, accent);
     gtk::Window::set_default_icon_name(crate::application_id());
 }
 
@@ -125,9 +131,14 @@ thread_local! {
     };
 }
 
-/// Settings > Accent: the system's accent, or Ibis's scarlet, for selection, Copy and switches.
-pub fn use_accent(ibis: bool) {
-    BRAND.set(ibis);
+/// Settings > Appearance, and Accent: the system's accent, or Ibis's scarlet, for selection, Copy and switches.
+pub fn use_look(appearance: Appearance, accent: Accent) {
+    adw::StyleManager::default().set_color_scheme(match appearance {
+        Appearance::System => adw::ColorScheme::Default,
+        Appearance::Light => adw::ColorScheme::ForceLight,
+        Appearance::Dark => adw::ColorScheme::ForceDark,
+    });
+    BRAND.set(accent == Accent::Ibis);
     apply_accent();
 }
 
