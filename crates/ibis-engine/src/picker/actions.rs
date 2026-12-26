@@ -20,6 +20,8 @@ pub(super) struct ScreenInput<'a> {
     pub reference_list_bibtex: bool,
     pub target_app: Option<&'a str>,
     pub query: &'a str,
+    /// What Look Up Online would send, when it is offered.
+    pub sends: Option<&'a str>,
     pub has_rows: bool,
     /// What the search's filters hide, when nothing matches with them.
     pub hidden: Option<&'a super::filters::Hidden>,
@@ -389,11 +391,18 @@ impl ScreenInput<'_> {
                         "picker-no-matches-for",
                         &[("query", &bounded(self.query.trim(), 60))],
                     ),
-                    Some(crate::catalogue::say(
-                        lang,
-                        "picker-no-matches-in-library",
-                        &[("name", &display_name(library))],
-                    )),
+                    Some(match self.sends {
+                        Some(query) => crate::catalogue::say(
+                            lang,
+                            "picker-no-matches-sends",
+                            &[("name", &display_name(library)), ("query", query)],
+                        ),
+                        None => crate::catalogue::say(
+                            lang,
+                            "picker-no-matches-in-library",
+                            &[("name", &display_name(library))],
+                        ),
+                    }),
                     Some(if self.online.contains(&LookupOnline) {
                         LookupOnline
                     } else {
@@ -455,9 +464,6 @@ impl ScreenInput<'_> {
                             query: (*query).to_owned(),
                         }));
                         action.label.clone_from(label);
-                    }
-                    (E::NoMatches, LookupOnline) => {
-                        action.label = lookup_label(lang, &crate::online::outgoing(self.query))
                     }
                     _ => {}
                 }
@@ -720,20 +726,4 @@ fn bounded(text: &str, limit: usize) -> String {
     }
     let kept: String = text.chars().take(limit.saturating_sub(1)).collect();
     format!("{}…", kept.trim_end())
-}
-
-/// The lookup names what it will look up when that is an identifier or a title.
-fn lookup_label(language: Language, query: &str) -> String {
-    let identifier = ibis_core::identifier::public_doi(query).is_some()
-        || crate::online::public_link(query).is_some()
-        || ibis_core::identifier::isbn13(query).is_some();
-    if identifier || query.split_whitespace().count() >= 3 {
-        crate::catalogue::say(
-            language,
-            "picker-online-lookup-named",
-            &[("query", &bounded(query, 24))],
-        )
-    } else {
-        crate::catalogue::say(language, "picker-online-lookup-title", &[])
-    }
 }

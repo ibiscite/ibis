@@ -2870,6 +2870,10 @@ impl PickerSession {
                 }
                 notice::ai_additions(language, self.additions.as_ref()?.awaiting_confirmation())
             });
+        // While the question to go online stands, it says so itself.
+        let sends = (online.contains(&PickerActionId::LookupOnline) && !self.awaiting_lookup_consent())
+            .then(|| crate::online::sent(&self.query))
+            .flatten();
         let mut notice = self.notice_opening.project(
             NoticeProjection {
                 loading: (self.opening.loading() && self.rows().next().is_some())
@@ -2953,6 +2957,7 @@ impl PickerSession {
             }),
             target_app: self.opening.target_app.as_ref().map(|app| app.id.as_str()),
             query: &self.query,
+            sends: sends.as_deref(),
             has_rows: input.is_some() || self.rows().next().is_some(),
             hidden: self.found.as_ref().and_then(|found| found.hidden.as_ref()),
             palette: input.is_some(),
