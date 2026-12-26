@@ -187,10 +187,78 @@ fn mask_front(text: &str, end: usize, bytes: &mut [u8]) -> bool {
     everything
 }
 
+// Columns inside quotes, with one content column per open list item.
+// Blank lines end a paragraph but keep the surrounding list.
+#[derive(Default)]
+struct Blocks {
+    items: Vec<(usize, usize)>,
+    quotes: usize,
+    paragraph: bool,
+}
+
+fn indentation(mut text: &str, mut column: usize) -> (&str, usize) {
+    while text.starts_with([' ', '\t']) {
+        column += if text.starts_with(' ') { 1 } else { 4 - column % 4 };
+        text = &text[1..];
+    }
+    (text, column)
+}
+
+impl Blocks {
+    fn content<'a>(&mut self, mut line: &'a str, fenced: bool) -> (usize, &'a str) {
+        let (mut depth, mut column) = (0, 0);
+        loop {
+            (line, column) = indentation(line, column);
+            if line.is_empty() {
+                return (0, line);
+            }
+            let quote = line.starts_with('>');
+            while self
+                .items
+                .last()
+                .is_some_and(|&(level, at)| if level > depth { !quote } else { at > column })
+            {
+                self.items.pop();
+                self.paragraph = false;
+            }
+            let base = self.items.last().map_or(0, |&(_, at)| at);
+            let indent = column.saturating_sub(base);
+            if quote && indent < 4 {
+                depth += 1;
+                line = line[1..].strip_prefix(' ').unwrap_or(&line[1..]);
+                column = column.min(base);
+                continue;
+            }
+            if self.quotes != depth {
+                self.quotes = depth;
+                self.paragraph = false;
+            }
+            let digits = line.bytes().take(9).take_while(u8::is_ascii_digit).count();
+            let marker = matches!(line.as_bytes().get(digits), Some(b'-' | b'*' | b'+') if digits == 0)
+                || matches!(line.as_bytes().get(digits), Some(b'.' | b')') if digits > 0);
+            if fenced || indent >= 4 || !marker || !line[digits + 1..].starts_with([' ', '\t']) {
+                return (indent, line);
+            }
+            column += digits + 1;
+            line = &line[digits + 1..];
+            let marker_end = column;
+            (line, column) = indentation(line, column);
+            let content = if column - marker_end > 4 {
+                marker_end + 1
+            } else {
+                column
+            };
+            self.items.push((depth, content));
+            self.paragraph = false;
+        }
+    }
+}
+
 fn mask_markdown(text: &str, work: &mut Work<'_>) -> Option<(String, bool)> {
     let mut everything = false;
     let mut bytes = text.as_bytes().to_vec();
     let mut fence: Option<(u8, usize, usize)> = None;
+    let mut blocks = Blocks::default();
     // Unclosed front matter is a rule and text, as Pandoc reads it.
     let mut front = text.starts_with("---\n") || text.starts_with("---\r\n");
     for (start, line) in lines(text) {
@@ -205,14 +273,25 @@ fn mask_markdown(text: &str, work: &mut Work<'_>) -> Option<(String, bool)> {
             }
             continue;
         }
-        let indent = line.len() - line.trim_start_matches(' ').len();
-        let trimmed = &line[indent..];
+        let (indent, trimmed) = blocks.content(line, fence.is_some());
         let run = |mark: u8| trimmed.bytes().take_while(|&b| b == mark).count();
+        if fence.is_none() {
+            if !blocks.paragraph && indent >= 4 {
+                blank(&mut bytes, start..end);
+                continue;
+            }
+            let hashes = run(b'#');
+            let heading = (1..=6).contains(&hashes)
+                && (trimmed.len() == hashes || trimmed[hashes..].starts_with([' ', '\t']))
+                || trimmed.trim_end().trim_end_matches(['-', '=']).is_empty();
+            blocks.paragraph = !trimmed.is_empty() && !heading;
+        }
         match fence {
             Some((mark, length, from)) => {
                 if indent < 4 && run(mark) >= length && trimmed[run(mark)..].trim().is_empty() {
                     blank(&mut bytes, from..end);
                     fence = None;
+                    blocks.paragraph = false;
                 }
             }
             None if indent < 4 => {
@@ -417,6 +496,16 @@ pub fn active_typst(text: &str) -> Option<String> {
     lex_typst(text, &mut work).map(|lexed| lexed.masked)
 }
 
+fn tex_argument<'a>(mut rest: &'a str, work: &mut Work<'_>) -> Option<&'a str> {
+    loop {
+        rest = work.trim_start(rest);
+        if !rest.starts_with('%') {
+            return rest.strip_prefix('{');
+        }
+        rest = &rest[work.find(rest, |c| c == '\n')? + 1..];
+    }
+}
+
 fn mask_latex(text: &str, work: &mut Work<'_>) -> Option<String> {
     let mut bytes = text.as_bytes().to_vec();
     let mut at = 0;
@@ -433,15 +522,22 @@ fn mask_latex(text: &str, work: &mut Work<'_>) -> Option<String> {
             continue;
         }
         let rest = &text[i + 1..];
-        if let Some(after) = rest.strip_prefix("begin{")
+        if let Some(argument) = rest.strip_prefix("begin")
+            && let Some(after) = tex_argument(argument, work)
             && let Some(end) = after.bytes().take(16).position(|byte| byte == b'}')
             && let name = &after[..end]
             && VERBATIM.contains(&name)
         {
-            let close = format!("\\end{{{name}}}");
-            let end = work
-                .find_str(&text[i..], &close)
-                .map_or(text.len(), |close_at| i + close_at + close.len());
+            let close = format!("{{{name}}}");
+            let mut end = text.len();
+            let mut tail = after;
+            while let Some(at) = work.find_str(tail, "\\end") {
+                tail = work.trim_start(&tail[at + 4..]);
+                if let Some(next) = tail.strip_prefix(&close) {
+                    end = text.len() - next.len();
+                    break;
+                }
+            }
             blank(&mut bytes, i..end);
             at = end;
         } else if let Some(after) = rest.strip_prefix("verb")

@@ -85,15 +85,20 @@ pub(super) fn declare_bib(subcommand: Command) -> Command {
     )
     .subcommand(
         Command::new("merge")
-            .about("Add new works and show where the two files differ")
-            .arg(file("The .bib file to add to"))
-            .arg(Arg::new("other").value_name("OTHER_BIB").required(true).help("The .bib file to add"))
-            .arg(Arg::new("take").long("take").value_name("KEY:FIELD").action(ArgAction::Append)
-                .help("Take this field from the other file for a key in yours. Repeat for more fields"))
+            .about(cli("cli-merge-about", &[]))
+            .arg(Arg::new("bib").value_name("BIB_FILE").required(true)
+                .value_parser(clap::value_parser!(PathBuf)).help(cli("cli-merge-ours", &[])))
+            .arg(Arg::new("other").value_name("OTHER_BIB").required(true).help(cli("cli-merge-theirs", &[])))
+            .arg(Arg::new("take").long("take").value_name("LINE").action(ArgAction::Append)
+                .help(cli("cli-merge-take", &[])))
+            .arg(Arg::new("leave").long("leave").value_name("LINE").action(ArgAction::Append)
+                .help(cli("cli-merge-leave", &[])))
+            .arg(Arg::new("revision").long("revision").value_name("TOKEN").help(cli("cli-merge-revision", &[])))
             .arg(Arg::new("document").long("document").value_name("TEXT").action(ArgAction::Append)
-                .value_parser(clap::value_parser!(PathBuf))
-                .help("Show where citations in the other writer’s text need a different key. Repeat for more texts"))
-            .arg(yes()),
+                .value_parser(clap::value_parser!(PathBuf)).help(cli("cli-merge-document", &[])))
+            .arg(Arg::new("change-text").long("change-text").action(ArgAction::SetTrue).requires("document")
+                .help(cli("cli-merge-change-text", &[])))
+            .arg(yes().help(cli("cli-merge-yes", &[]))),
     )
     .subcommand(
         Command::new("add")
@@ -187,7 +192,7 @@ pub(super) fn declare_bib(subcommand: Command) -> Command {
     .subcommand(
         Command::new("undo")
             .about("Undo a write if the file is unchanged since")
-            .arg(file("The .bib file the write changed"))
+            .arg(Arg::new("bib").value_name("FILE").required(true).value_parser(clap::value_parser!(PathBuf)).help(cli("cli-bib-undo-file", &[])))
             .arg(Arg::new("other").value_name("TOKEN").required(true).help("The token the write printed")),
     )
 }
@@ -264,12 +269,16 @@ pub(super) fn bib<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         }
         "merge" => {
             params["documents"] = json!(documents);
-            params["take"] = json!(
-                args.get_many::<String>("take")
-                    .into_iter()
-                    .flatten()
-                    .collect::<Vec<_>>()
-            );
+            for option in ["take", "leave"] {
+                params[option] = json!(
+                    args.get_many::<String>(option)
+                        .into_iter()
+                        .flatten()
+                        .collect::<Vec<_>>()
+                );
+            }
+            params["change_text"] = json!(args.get_flag("change-text"));
+            params["revision"] = json!(args.get_one::<String>("revision"));
             params["other"] = json!(real(Path::new(other.ok_or_else(|| needs("OTHER.bib"))?))?);
         }
         "extract" => {
@@ -306,16 +315,24 @@ pub(super) fn bib<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     let mut result = dispatch(engine, method, &params, cancel).map_err(explain)?;
     if let Response::Engine(Reply::Bib(bib)) = &result.data
         && let ibis_engine::write::bibtools::BibResult::Preview(change) = bib.as_ref()
-        && !change.changes.diff.is_empty()
+        && change.has_changes()
     {
         let confirm = change.changes.confirm.clone();
+        if let Some(review) = &change.review {
+            params["revision"] = json!(review.revision);
+        }
         let said_yes = args.try_get_one::<bool>("yes").ok().flatten().copied().unwrap_or(false);
         let asked = !json && !said_yes && mode.stdin_terminal() && mode.stderr_terminal();
         let yes = said_yes
             || asked && {
                 // Show the change before asking about it.
                 println!("{}", human::bib_preview(change, out));
-                eprint!("{} ", cli("cli-bib-ask", &[("name", &change.changes.file)]));
+                let ask = if change.changes_text() {
+                    "cli-merge-ask"
+                } else {
+                    "cli-bib-ask"
+                };
+                eprint!("{} ", cli(ask, &[("name", &change.changes.file)]));
                 let mut answer = String::new();
                 let _ = std::io::Write::flush(&mut std::io::stderr());
                 input.read_line(&mut answer).is_ok() && matches!(answer.trim(), "y" | "Y" | "yes")
