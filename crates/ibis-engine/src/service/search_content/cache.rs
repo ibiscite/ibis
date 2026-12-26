@@ -309,13 +309,17 @@ mod tests {
         {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&words, fs::Permissions::from_mode(0o500)).unwrap();
-            clear();
-            assert!(file.exists());
-            assert!(session.read(&file, "v").is_none());
-            assert!(open(&[]).is_none());
+            // Permissions stop no one who runs as root.
+            if File::create(words.join("probe")).is_err() {
+                clear();
+                assert!(file.exists());
+                assert!(session.read(&file, "v").is_none());
+                assert!(open(&[]).is_none());
+                fs::set_permissions(&words, fs::Permissions::from_mode(0o700)).unwrap();
+                assert!(open(&[]).is_some());
+                assert!(!file.exists());
+            }
             fs::set_permissions(&words, fs::Permissions::from_mode(0o700)).unwrap();
-            assert!(open(&[]).is_some());
-            assert!(!file.exists());
         }
         clear();
         assert!(session.write(&file, "v", &["stale".into()]).is_none());

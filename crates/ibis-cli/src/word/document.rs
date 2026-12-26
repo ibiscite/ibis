@@ -538,6 +538,9 @@ pub(crate) enum Outcome {
         kept: usize,
         #[serde(skip_serializing_if = "Option::is_none")]
         style_back: Option<String>,
+        /// The style leaves out pages the person entered.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        unprinted: bool,
         /// Those of `kept` whose text the person changed.
         #[serde(skip_serializing_if = "is_zero")]
         edited: usize,
@@ -568,6 +571,7 @@ impl Outcome {
             written: 0,
             kept: 0,
             style_back: None,
+            unprinted: false,
             edited: 0,
             held: 0,
             stale: None,
@@ -882,6 +886,7 @@ pub(crate) fn carry(document: &mut dyn Document, app: FieldsApp) -> Result<Outco
         written: edits.len(),
         kept: 0,
         style_back: None,
+        unprinted: false,
         edited: 0,
         held: 0,
         stale: None,
@@ -931,6 +936,7 @@ fn store(
         written: edits.len(),
         kept: answer.kept.len(),
         style_back: answer.style_back.clone(),
+        unprinted: !answer.unprinted.is_empty(),
         edited: kept(KeptReason::Edited),
         held: kept(KeptReason::Held),
         stale: answer.stale.clone(),

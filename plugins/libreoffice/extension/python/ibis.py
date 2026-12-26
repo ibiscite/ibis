@@ -306,7 +306,8 @@ def edit(command, *args):
         told.append(WORDS["kept-edited"])
     elif edited and (once(document, "kept-edited") or not new):
         told.append(WORDS["kept-edited"])
-    if done.get("style_back"):
+    # Undo takes a style back too, so it is said only with pages that no longer show.
+    if done.get("unprinted") and done.get("style_back"):
         told.append(done["style_back"])
     if edited and command == "refresh":
         # The question says it too.
