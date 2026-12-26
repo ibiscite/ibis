@@ -843,10 +843,10 @@ impl Words {
     }
 
     /// Why a `.bib` was left alone, with the line to mend in a damaged one.
-    fn refused(self, refusal: WriteProblem, line: Option<usize>) -> String {
+    fn refused(self, refusal: WriteProblem, line: Option<usize>, files: &[String]) -> String {
         match (refusal, line) {
             (_, Some(line)) => self.with("home-bib-damaged-at", &[("line", &line.to_string())]),
-            _ => self.problem(refusal.problem()),
+            _ => self.problem(refusal.naming(files)),
         }
     }
 

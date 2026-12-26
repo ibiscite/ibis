@@ -8,6 +8,7 @@
 
 use super::store::new_id;
 use super::{Proposals, WriteError, WriteProblem};
+use crate::Cancellation;
 use ibis_core::contract::{Fingerprint, LibraryObject, Record};
 use ibis_os::atomic_file::{AtomicFile, rename_free, sync_directory};
 use ibis_sources::attachments::{file_tokens, relocated};
@@ -82,7 +83,7 @@ pub(super) fn plan(bib: &Path, text: &str) -> (String, Vec<RenamedFile>) {
 
 /// The renames that take each attached file `before` names to where `after`
 /// names it, for entries both have once with as many attachments.
-pub(super) fn differences(before: &str, after: &str) -> Vec<RenamedFile> {
+fn differences(before: &str, after: &str) -> Vec<RenamedFile> {
     let (Ok(old), Ok(new)) = (BibFile::read(before), BibFile::read(after)) else {
         return Vec::new();
     };
@@ -120,11 +121,13 @@ struct Unfinished {
 }
 
 /// What a rename leaves as it is, to know a file by.
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Traits {
+pub(super) struct Traits {
     length: u64,
     modified_ns: u64,
+    /// None for a file a sync service has not downloaded.
+    content: Option<Fingerprint>,
 }
 
 impl Traits {
@@ -134,37 +137,117 @@ impl Traits {
         Ok(Self {
             length: metadata.len(),
             modified_ns: modified.map_or(0, |time| u64::try_from(time.as_nanos()).unwrap_or(u64::MAX)),
+            content: None,
         })
     }
+
+    /// With its content, without making a sync service download it.
+    fn read(path: &Path) -> std::io::Result<Self> {
+        let traits = Self::of(path)?;
+        let here = !crate::settings::backup::placeholder(&std::fs::symlink_metadata(path)?);
+        Ok(Self {
+            content: here.then(|| super::saved::fingerprint(path)).flatten(),
+            ..traits
+        })
+    }
+
+    fn untouched(&self, path: &Path) -> bool {
+        Self::of(path).is_ok_and(|now| (now.length, now.modified_ns) == (self.length, self.modified_ns))
+    }
+
+    /// Whether the file at `path` is the one noted. What it holds says so; its
+    /// time only where that was never read, as a sync service can change it.
+    fn is(&self, path: &Path) -> bool {
+        let Ok(now) = Self::read(path) else { return false };
+        match (&self.content, &now.content) {
+            (Some(noted), Some(now)) => noted == now,
+            _ => self.untouched(path),
+        }
+    }
+}
+
+/// `renamed` in the folder of `bib`, with what tells each file from another.
+/// It reads them, which can take a while.
+pub(super) fn noted(
+    bib: &Path,
+    renamed: Vec<RenamedFile>,
+    cancel: &Cancellation,
+) -> Result<Vec<(RenamedFile, Traits)>, WriteError> {
+    let base = folder(bib).ok_or(WriteProblem::Changed)?;
+    let note = |file: RenamedFile| {
+        cancel.check().map_err(|_| WriteProblem::Cancelled)?;
+        let from = inside(&base, &file.from).ok_or(WriteProblem::Changed)?;
+        Ok((file, Traits::read(&from).map_err(|_| WriteProblem::Changed)?))
+    };
+    renamed.into_iter().map(note).collect()
+}
+
+/// The renames of a done change the other way round, from the note `rename_and`
+/// kept beside its `backup`. Refused when one of them is another file by now.
+pub(super) fn reversed(
+    bib: &Path,
+    backup: &Path,
+    cancel: &Cancellation,
+) -> Result<Vec<(RenamedFile, Traits)>, WriteError> {
+    let base = folder(bib).ok_or(WriteProblem::Changed)?;
+    let change: Unfinished = std::fs::read(kept(backup))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .ok_or(WriteProblem::Changed)?;
+    let back = (change.files.iter()).map(|(file, _)| RenamedFile {
+        key: file.key.clone(),
+        from: file.to.clone(),
+        to: file.from.clone(),
+    });
+    let mut other = Vec::new();
+    for (file, traits) in &change.files {
+        cancel.check().map_err(|_| WriteProblem::Cancelled)?;
+        if !inside(&base, &file.to).is_some_and(|path| traits.is(&path)) {
+            other.push(split(&file.to).1);
+        }
+    }
+    if !other.is_empty() {
+        return Err(WriteError::naming(WriteProblem::FilesReplaced, other.into_iter()));
+    }
+    let traits = change.files.iter().map(|(file, traits)| {
+        let now = inside(&base, &file.to).and_then(|path| Traits::of(&path).ok());
+        Some(Traits {
+            content: traits.content.clone(),
+            ..now?
+        })
+    });
+    let traits: Option<Vec<_>> = traits.collect();
+    Ok(back.zip(traits.ok_or(WriteProblem::Changed)?).collect())
+}
+
+/// Where the note of a done change's renames stays, as long as its `backup`.
+pub(super) fn kept(backup: &Path) -> PathBuf {
+    let mut name = backup.as_os_str().to_owned();
+    name.push(".renames");
+    name.into()
 }
 
 /// How a note's file name starts, beside the proposals.
 const UNFINISHED: &str = "renames-";
 
 /// Make `renamed` in the folder of `bib` and then `write` the library, all or
-/// nothing: a file that moved or a name now taken refuses the lot. The caller
-/// holds the store's writer lock.
+/// nothing: a file that moved or a name now taken refuses the lot. `backup`
+/// finds the written change's backup, beside which its undo looks for the
+/// files. The caller holds the store's writer lock.
 pub(super) fn rename_and<T>(
     store: &Proposals,
     bib: &Path,
-    renamed: Vec<RenamedFile>,
+    renamed: Vec<(RenamedFile, Traits)>,
     write: impl FnOnce() -> Result<T, WriteError>,
+    backup: impl FnOnce(&T) -> Option<PathBuf>,
 ) -> Result<T, WriteError> {
     if renamed.is_empty() {
         return write();
     }
     let base = folder(bib).ok_or(WriteProblem::Changed)?;
-    let known = |file: RenamedFile| {
-        let traits = Traits::of(&inside(&base, &file.from)?).ok()?;
-        Some((file, traits))
-    };
     let mut change = Unfinished {
         bib: base.join(bib.file_name().ok_or(WriteProblem::Invalid)?),
-        files: renamed
-            .into_iter()
-            .map(known)
-            .collect::<Option<_>>()
-            .ok_or(WriteProblem::Changed)?,
+        files: renamed,
     };
     let bytes = serde_json::to_vec(&change).map_err(|_| WriteProblem::NotSaved)?;
     let note = store.dir().join(format!("{UNFINISHED}{}.json", new_id(&bytes, 0)));
@@ -175,10 +258,11 @@ pub(super) fn rename_and<T>(
     let moved = change.files.iter().try_for_each(|(file, traits)| {
         let (from, to) = inside(&base, &file.from)
             .zip(target(&base, &file.to))
-            .filter(|(from, _)| Traits::of(from).is_ok_and(|now| now == *traits))
+            .filter(|(from, _)| traits.untouched(from))
             .ok_or(WriteProblem::Changed)?;
         rename_free(&from, &to).map_err(|error| match error.kind() {
             std::io::ErrorKind::AlreadyExists => WriteProblem::Changed,
+            std::io::ErrorKind::Unsupported => WriteProblem::NoSafeRename,
             _ => WriteProblem::NotWritten,
         })?;
         done += 1;
@@ -203,7 +287,10 @@ pub(super) fn rename_and<T>(
             ));
         }
     }
-    let _ = std::fs::remove_file(&note);
+    let backup = written.as_ref().ok().and_then(backup);
+    if !backup.is_some_and(|backup| std::fs::rename(&note, kept(&backup)).is_ok()) {
+        let _ = std::fs::remove_file(&note);
+    }
     written
 }
 
@@ -248,7 +335,8 @@ impl Unfinished {
     /// Give each file the name the library has for it: its old one, or the
     /// new one if the library names only that. Never in place of another file, nor a
     /// file that is not the one noted. One the library no longer names is
-    /// left alone.
+    /// left alone, and a name another reference uses by now stays: then the
+    /// file is copied.
     fn settle(&self) -> Vec<Left<'_>> {
         let named: Option<BTreeSet<(String, String)>> = super::bib::read(&self.bib).ok().and_then(|text| {
             let file = BibFile::read(&text).ok()?;
@@ -276,9 +364,16 @@ impl Unfinished {
                     _ => return None,
                 };
                 let left = |taken| Some(Left { name, taken });
-                let ours = inside(base, name).filter(|path| Traits::of(path).is_ok_and(|found| found == *traits));
+                let ours = inside(base, name).filter(|path| traits.is(path));
+                let give = |ours: &Path, right: &Path| {
+                    if any == [true, true] {
+                        copy_free(ours, right)
+                    } else {
+                        rename_free(ours, right)
+                    }
+                };
                 match (ours, target(base, right)) {
-                    (Some(ours), Some(right)) => match rename_free(&ours, &right) {
+                    (Some(ours), Some(right)) => match give(&ours, &right) {
                         Ok(()) => {
                             sync_directory(&right);
                             None
@@ -291,6 +386,13 @@ impl Unfinished {
             })
             .collect()
     }
+}
+
+/// A second file like `from` at `to`, unless something is there.
+fn copy_free(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut copy = AtomicFile::shared(to)?;
+    std::io::copy(&mut std::fs::File::open(from)?, copy.file_mut())?;
+    copy.create()
 }
 
 /// The undo token of a change that also renamed files: an undo of a text

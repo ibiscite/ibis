@@ -59,6 +59,10 @@ pub enum WriteProblem {
     LinkMoved,
     /// None of the free PDFs a change would save could be downloaded.
     NotDownloaded,
+    /// Files a change renamed are other files by now, so its undo moves nothing.
+    FilesReplaced,
+    /// The disk can't rename a file without a risk to another one.
+    NoSafeRename,
     /// The library was not changed, and files renamed for it could not be named back.
     NotPutBack,
     /// The library was not changed, and the PDFs saved for it stay beside it.
@@ -81,6 +85,16 @@ impl WriteProblem {
         Problem { code, info }
     }
 
+    /// [`Self::problem`], naming the first of the `files` it is about.
+    pub fn naming(self, files: &[String]) -> Problem {
+        let Problem { code, info } = self.problem();
+        let info = match files {
+            [] => info,
+            files => info.argument("files", files.iter().take(5).cloned().collect::<Vec<_>>().join(", ")),
+        };
+        Problem { code, info }
+    }
+
     /// [`Self::problem`], naming the input `field` that was refused.
     pub fn about(self, field: Option<&str>) -> Problem {
         use Recovery as R;
@@ -98,7 +112,7 @@ impl WriteProblem {
             | Self::PdfsStay
             | Self::ZoteroWrite
             | Self::LookupUnavailable => R::Retry,
-            Self::Decided | Self::Cancelled => R::Close,
+            Self::Decided | Self::Cancelled | Self::FilesReplaced | Self::NoSafeRename => R::Close,
             Self::TooLarge | Self::Invalid | Self::LookupNotFound => R::EditInput,
             Self::LookupOff => R::ReviewSettings,
             Self::NoTarget
@@ -132,7 +146,7 @@ impl WriteProblem {
         match self {
             Self::TooMany => info = info.argument("count", MAX_PENDING.to_string()),
             Self::TooLarge => info = info.argument("kib", (MAX_PROPOSAL_BYTES / 1024).to_string()),
-            Self::NotPutBack => info = info.argument("files", ""),
+            Self::NotPutBack | Self::FilesReplaced => info = info.argument("files", ""),
             Self::PdfsStay => info = info.argument("files", "none"),
             Self::NotClosed | Self::SameUnread => info = info.argument("line", "none"),
             _ => {}
@@ -153,6 +167,7 @@ impl WriteProblem {
             | Self::LibraryKind
             | Self::AlreadyInLibrary
             | Self::LinkMoved
+            | Self::NoSafeRename
             | Self::KeptByBetterBibtex => ErrorCode::BadInput,
             _ => ErrorCode::SourceUnavailable,
         }

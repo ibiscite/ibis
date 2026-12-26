@@ -237,8 +237,8 @@ impl Change {
             (BibResult::Undone { pdfs }, None) => HomeChangeResult::Undone {
                 message: words.pdfs_stay(&pdfs),
             },
-            (BibResult::Refused { refusal, line }, _) => HomeChangeResult::Refused {
-                message: words.refused(refusal, line),
+            (BibResult::Refused { refusal, line, files }, _) => HomeChangeResult::Refused {
+                message: words.refused(refusal, line, &files),
             },
             _ => HomeChangeResult::Refused {
                 message: words.get("picker-native-request-failed"),

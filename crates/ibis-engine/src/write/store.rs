@@ -120,6 +120,7 @@ impl Proposals {
             WriteProblem::NotWritten
         })?;
         if let Some(undone) = undone {
+            let _ = fs::remove_file(super::files::kept(undone));
             let _ = fs::remove_file(undone);
         }
         self.prune_backups(&backup);
@@ -174,6 +175,7 @@ impl Proposals {
                 Ok(backups) => {
                     let excess = backups.len().saturating_sub(MAX_BACKUPS);
                     for (_, path) in backups.into_iter().take(excess) {
+                        let _ = fs::remove_file(super::files::kept(&path));
                         if fs::remove_file(path).is_err() {
                             ibis_os::sync::log(format_args!("Ibis could not remove an old library backup"));
                         }

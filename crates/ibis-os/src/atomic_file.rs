@@ -205,7 +205,11 @@ impl StagedDir {
     /// Publish the staged directory without replacing an existing entry.
     pub fn create(mut self) -> io::Result<()> {
         ordinary_mode(fs::set_permissions(&self.staged, self.ordinary.clone()))?;
-        rename_free(&self.staged, &self.destination)?;
+        #[cfg(windows)]
+        let renamed = move_new(&self.staged, &self.destination);
+        #[cfg(not(windows))]
+        let renamed = rename_new(&self.staged, &self.destination);
+        folder_after(renamed, &self.staged, &self.destination)?;
         self.placed = true;
         sync_directory(&self.destination);
         Ok(())
@@ -222,16 +226,30 @@ impl Drop for StagedDir {
 
 /// Give the file `from` the name `to` in the same file system, unless
 /// something has that name: then it stays, with `AlreadyExists`. A disk that
-/// has no such rename, as most USB sticks, gets a last look and an ordinary one.
+/// has no such rename, as some USB sticks and network drives, refuses with
+/// `Unsupported`: an ordinary one could take the place of a file that came
+/// since the last look.
 pub fn rename_free(from: &Path, to: &Path) -> io::Result<()> {
     #[cfg(windows)]
-    let renamed = move_new(from, to);
+    return move_new(from, to);
     #[cfg(not(windows))]
-    let renamed = rename_new(from, to);
-    rename_free_after(renamed, from, to)
+    exclusive_only(rename_new(from, to))
 }
 
-fn rename_free_after(renamed: io::Result<()>, from: &Path, to: &Path) -> io::Result<()> {
+#[cfg(not(windows))]
+fn exclusive_only(renamed: io::Result<()>) -> io::Result<()> {
+    renamed.map_err(|error| {
+        if unsupported(&error) {
+            io::ErrorKind::Unsupported.into()
+        } else {
+            error
+        }
+    })
+}
+
+/// A folder on a disk without that rename gets a last look and an ordinary
+/// one, which never replaces a file nor a folder with something in it.
+fn folder_after(renamed: io::Result<()>, from: &Path, to: &Path) -> io::Result<()> {
     match renamed {
         Err(error) if unsupported(&error) => match fs::symlink_metadata(to) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => fs::rename(from, to),
@@ -462,6 +480,18 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(not(windows))]
+    #[test]
+    fn a_disk_that_cannot_keep_a_name_free_renames_no_file() -> io::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let [old, new] = ["old.pdf", "new.pdf"].map(|name| folder.path().join(name));
+        fs::write(&old, b"mine")?;
+        let error = exclusive_only(refused(&old, &new)).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+        assert!(old.exists() && !new.exists());
+        Ok(())
+    }
+
     #[test]
     fn a_file_takes_a_new_name_and_never_the_place_of_another() -> io::Result<()> {
         let folder = tempfile::tempdir()?;
@@ -473,7 +503,7 @@ mod tests {
                 if native {
                     rename_free(&old, to)
                 } else {
-                    rename_free_after(refused(&old, to), &old, to)
+                    folder_after(refused(&old, to), &old, to)
                 }
             };
             assert_eq!(go(&other).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
