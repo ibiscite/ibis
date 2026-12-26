@@ -997,6 +997,14 @@ fn a_lookup_sends_no_collection_tag_or_key_from_any_door() {
     ] {
         dispatch(&engine, Method::Lookup, json!({"identifier":text}));
     }
+    // What is left after the filters still passes the check for private paths.
+    for path in [
+        r#"a:"drafts/Ada plan.xlsx" in:Secret"#,
+        "lanterns lib:Secret drafts/Ada.pptx",
+    ] {
+        let refused = engine.dispatch(Method::Lookup, &json!({"identifier":path}), &Cancellation::default());
+        assert!(refused.is_err(), "{path}");
+    }
     let list = json!({"identifier":"[1] Invented lanterns\n[2] Open lanterns\nin:Secret"});
     let refused = engine.dispatch(Method::Lookup, &list, &Cancellation::default());
     assert!(refused.is_err());
