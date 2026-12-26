@@ -31,6 +31,7 @@ public sealed partial class PickerWindow
         var dialog = new ContentDialog
         {
             XamlRoot = root,
+            RequestedTheme = Layout.ActualTheme,
             Title = review.Target,
             Content = content,
             PrimaryButtonText = review.SaveLabel,
