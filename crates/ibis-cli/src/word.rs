@@ -462,6 +462,7 @@ fn edit(
                 unresolved,
                 outdated,
                 tracked,
+                warning,
                 stale,
                 ..
             } => {
@@ -479,6 +480,7 @@ fn edit(
                     } else if let Some(unresolved) = unresolved {
                         writeln!(output, "{unresolved}")?;
                     }
+                    if let Some(warning) = warning { writeln!(output, "{warning}")?; }
                     if let Some(stale) = stale {
                         writeln!(output, "{stale}")?;
                     }
@@ -1100,12 +1102,18 @@ fn pane_call(libraries: &Libraries<'_>, call: &Value) -> Result<Value, Refusal> 
         Some("fields") => {
             let request: ibis_engine::FieldsRequest =
                 serde_json::from_value(call["params"].clone()).map_err(|_| refuse(BAD, "engine-request"))?;
-            serde_json::to_value(libraries.fields(&request, &mut |_, _| ())?).map_err(|_| refuse(BAD, "reply"))?
+            let started = crate::mcp::operation_start();
+            let answer = libraries.fields(&request, &mut |_, _| ());
+            crate::mcp::operation_status(started, "word", "engine");
+            serde_json::to_value(answer?).map_err(|_| refuse(BAD, "reply"))?
         }
         Some("field-review") => {
             let request: ibis_engine::ReviewRequest =
                 serde_json::from_value(call["params"].clone()).map_err(|_| refuse(BAD, "engine-request"))?;
-            json!(request.answer())
+            let started = crate::mcp::operation_start();
+            let review = request.answer();
+            crate::mcp::operation_status(started, "word", "field-review");
+            json!(review)
         }
         Some("placement") => {
             let request = serde_json::from_value(call["params"].clone()).map_err(|_| refuse(BAD, "engine-request"))?;
@@ -1206,12 +1214,13 @@ fn server_id() -> &'static str {
 fn words_module() -> String {
     let pane = ibis_engine::picker::word_pane_words(ibis_engine::catalogue::language());
     format!(
-        "export const server = {};\nexport const language = {};\nexport const direction = {};\nexport const terms = {};\nexport const picker = {};\nexport default {};\n",
+        "export const server = {};\nexport const language = {};\nexport const direction = {};\nexport const terms = {};\nexport const picker = {};\nexport const timings = {};\nexport default {};\n",
         json!(server_id()),
         json!(pane.language),
         json!(pane.direction),
         json!(pane.terms),
         json!(pane.picker),
+        crate::mcp::operation_start().is_some(),
         json!(pane.words),
     )
 }

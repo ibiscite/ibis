@@ -103,39 +103,54 @@ impl Snapshot {
         Ok(())
     }
 
-    /// The answer to this document in the names its fields have after its steps
-    /// were carried out: a move changes a field's place, never its order.
-    fn follow(&self, moved: &Self, mut answer: FieldsAnswer) -> Result<FieldsAnswer, Problem> {
+    /// A move must land in the story and note the formatter used. Undo can
+    /// restore exactly the old words and field order, with none of the moves.
+    fn follow(
+        &self,
+        moved: &Self,
+        answer: FieldsAnswer,
+        places: Option<&[CitationPlace]>,
+    ) -> Result<FieldsAnswer, Problem> {
         if moved.name != self.name {
             return Err(Problem::Switched);
         }
-        let same = moved.prefs == self.prefs
-            && moved.fields.len() == self.fields.len()
-            && (self.fields.iter().zip(&moved.fields))
-                .all(|(before, now)| before.code.trim() == now.code.trim() && before.text == now.text);
-        if !same {
-            return Err(Problem::Changed);
+        if moved.prefs != self.prefs || moved.fields.len() != self.fields.len() {
+            return Err(Problem::Halfway);
         }
-        for edit in &mut answer.edits {
-            let at = self.fields.iter().position(|field| field.id == edit.id);
-            let now = &moved.fields[at.ok_or(Problem::Changed)?];
-            edit.id.clone_from(&now.id);
-            edit.expect.clone_from(&now.code);
+        if let Some(places) = places {
+            let count = answer.steps.iter().try_fold(self.notes, |count, step| match step {
+                MoveStep::ToNote { .. } => count.checked_add(1),
+                MoveStep::ToText { .. } => count.checked_sub(1),
+            });
+            let numbers = answer.note_numbers(&self.fields().collect::<Vec<_>>(), places);
+            if count != Some(moved.notes) {
+                return Err(Problem::Halfway);
+            }
+            for ((before, now), note) in self.fields.iter().zip(&moved.fields).zip(numbers) {
+                let kind = if note == 0 {
+                    'b'
+                } else if before.id.starts_with('e') {
+                    'e'
+                } else {
+                    'n'
+                };
+                if now.note != note || !now.id.starts_with(kind) {
+                    return Err(Problem::Halfway);
+                }
+            }
         }
-        Ok(answer)
+        for (before, now) in self.fields.iter().zip(&moved.fields) {
+            if before.held != now.held || before.code.trim() != now.code.trim() || before.text != now.text {
+                return Err(Problem::Halfway);
+            }
+        }
+        self.remap(moved, answer, None).ok_or(Problem::Halfway)
     }
 
     /// Reuses a projected insertion's `answer` for `next` when the new field
     /// `id` landed at the end with the projected flags and every other field
     /// kept its order and flags.
-    fn reuse(
-        &self,
-        next: &Self,
-        id: &str,
-        app: FieldsApp,
-        code: &str,
-        mut answer: FieldsAnswer,
-    ) -> Option<FieldsAnswer> {
+    fn reuse(&self, next: &Self, id: &str, app: FieldsApp, code: &str, answer: FieldsAnswer) -> Option<FieldsAnswer> {
         if next.notes != self.notes
             || next.tracked != self.tracked
             || next.name != self.name
@@ -171,6 +186,10 @@ impl Snapshot {
         }) {
             return None;
         }
+        self.remap(next, answer, suffix.map(|suffix| (id, suffix)))
+    }
+
+    fn remap(&self, next: &Self, mut answer: FieldsAnswer, writer: Option<(&str, &str)>) -> Option<FieldsAnswer> {
         let mut seen = std::collections::HashSet::with_capacity(next.fields.len());
         if !next.fields.iter().all(|field| seen.insert(field.id.as_str())) {
             return None;
@@ -192,8 +211,8 @@ impl Snapshot {
             let now = ids.get(edit.id.as_str())?;
             edit.id.clone_from(&now.id);
             edit.expect.clone_from(&now.code);
-            if edit.id == id
-                && let Some(suffix) = suffix
+            if let Some((id, suffix)) = writer
+                && edit.id == id
             {
                 let (base, tail) = edit.code.rsplit_once(" RND")?;
                 if tail.is_empty() || !tail.bytes().all(|b| b.is_ascii_alphanumeric()) {
@@ -444,12 +463,17 @@ impl Problem {
             Self::Changed => "The document changed while Ibis worked. Try again.".to_owned(),
             Self::ChangeUnconfirmed => "Word didn’t confirm the change. Check the document before retrying.".to_owned(),
             #[cfg(any(target_os = "macos", windows, test))]
-            Self::TrackingOff => "Word stopped answering. Check the document: the change can be incomplete, and Track Changes can be off now.".to_owned(),
+            Self::TrackingOff => ibis_engine::catalogue::text("word-pane-action-tracking", None, &[])
+                .unwrap_or_else(|| Self::Halfway.sentence()),
             Self::Halfway => ibis_engine::catalogue::text("word-pane-action-halfway", None, &[])
                 .unwrap_or_else(|| Self::Changed.sentence()),
             Self::MissingStyle(style) => {
                 let message = Self::Refused("unknown-style".into()).sentence();
-                if ibis_engine::outputs::is_custom_style(style) { message } else { format!("{style} — {message}") }
+                if ibis_engine::outputs::is_custom_style(style) {
+                    message
+                } else {
+                    format!("{style} — {message}")
+                }
             }
             Self::Refused(reason) if reason == "citations-lost" => {
                 ibis_engine::catalogue::text("word-pane-citations-lost", None, &[]).unwrap_or_else(|| reason.clone())
@@ -765,11 +789,27 @@ fn run_steps(
             if !document.checks_last_read() {
                 snapshot.check(&document.read()?)?;
             }
-            let places = document.places(answer.notes, &answer.move_fields)?;
+            let mut places = document.places(answer.notes, &answer.move_fields)?;
+            // A kept result keeps all its formatting in Word. A note can
+            // leave only as a whole, including every field it contains.
+            let mut measured = snapshot.clone();
+            if app == FieldsApp::Word {
+                let kept: std::collections::HashSet<_> = answer.kept.iter().map(|field| &field.id).collect();
+                places.retain(|place| !place.ids.iter().any(|id| kept.contains(id)));
+                let mut fixed: std::collections::HashSet<_> = answer.move_fields.iter().collect();
+                for id in places.iter().flat_map(|place| &place.ids) {
+                    fixed.remove(id);
+                }
+                for field in &mut measured.fields {
+                    if fixed.contains(&field.id) {
+                        field.fixed = true;
+                    }
+                }
+            }
             // This answer is whole: the moves, and every field as they leave the
             // document. So once the document starts to change, only the document
             // itself can stop it.
-            let answer = ask_with(&snapshot, None, false, Some(places))?;
+            let answer = ask_with(&measured, None, false, Some(places.clone()))?;
             if answer.steps.is_empty() {
                 return store(document, &snapshot, &answer, None);
             }
@@ -777,7 +817,7 @@ fn run_steps(
                 Err(problem) if problem.refused() => return Err(problem),
                 converted => converted.and_then(|()| {
                     let moved = document.read()?;
-                    let answer = snapshot.follow(&moved, answer)?;
+                    let answer = snapshot.follow(&moved, answer, (app == FieldsApp::Word).then_some(&places))?;
                     store(document, &moved, &answer, None)
                 }),
             };

@@ -491,6 +491,13 @@ pub struct FieldsAnswer {
     pub entries: Vec<(String, String, Option<String>)>,
 }
 
+impl FieldsAnswer {
+    /// Reuse the formatter's numbering when the host reads the moves back.
+    pub fn note_numbers(&self, fields: &[Field], places: &[CitationPlace]) -> Vec<u32> {
+        numbers_after(fields, places, &self.steps)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct FieldEdit {
     pub id: String,
@@ -921,6 +928,7 @@ fn refresh(
     let mut clusters = Vec::new();
     let mut cited: Vec<Option<usize>> = Vec::with_capacity(reads.len());
     let mut move_fields = Vec::new();
+    let mut stayed = 0;
     for ((field, read), note) in request.fields.iter().zip(&mut reads).zip(&numbers) {
         cancel.check()?;
         let Read::Citation { json, .. } = read else {
@@ -929,13 +937,13 @@ fn refresh(
         };
         // A citation beside prose in a note belongs to that sentence in every
         // in-text style, so citations leave their notes only with a note style.
-        if count == 0
-            && !field.fixed
-            && !field.held
-            && (field.note != 0) != notes
-            && (notes || unstyled || prefs.left_notes)
-        {
-            move_fields.push(field.id.clone());
+        if count == 0 && (field.note != 0) != notes && (notes || unstyled || prefs.left_notes) {
+            if !field.fixed && !field.held {
+                move_fields.push(field.id.clone());
+            }
+            if request.app == FieldsApp::Word && (field.note != 0) == (*note != 0) {
+                stayed += 1;
+            }
         }
         // A copied citation keeps its own identity.
         let id = json.get("citationID").and_then(Value::as_str).map(str::to_owned);
@@ -1392,6 +1400,15 @@ fn refresh(
             Some(format!("{pages} {back}"))
         }
     });
+    // A measured place can still contain prose. Count what actually stayed,
+    // including fixed and held citations the editor never had to measure.
+    if stayed > 0 && move_fields.is_empty() && warning.is_none() {
+        warning = Some(crate::catalogue::say(
+            None,
+            "document-citations-stayed",
+            &[("count", &stayed.to_string())],
+        ));
+    }
     Ok(Ok(FieldsAnswer {
         style_back,
         lost,

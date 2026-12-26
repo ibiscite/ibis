@@ -3871,7 +3871,9 @@ word-pane-action-fields-refused = Ibis refused: { $reason }
 word-pane-action-document-changed = The document changed while Ibis worked. Run it again.
 word-pane-action-selection = Ibis can’t add this here. Click in the main text, then try again.
 word-pane-action-protected = This document is protected or read-only. Allow editing in Word, then try again.
+word-pane-action-tracking = Check Track Changes before typing. Word may have left it off or stopped partway through the change.
 word-pane-action-halfway = Word stopped partway through the change. Choose Undo until the document is as it was, then try again.
+word-pane-action-copies-left = Citation copies may be left in the document. Check Track Changes and choose Undo until the document is as it was.
 word-pane-action-citation-changed = The selected citation changed. Read the citations again.
 word-pane-action-placeholder-changed = The document changed after placing the new field. Run it again.
 word-pane-action-style-placement = Choose a style that keeps citations in the same place, in the text or in notes.
@@ -3927,6 +3929,7 @@ word-pane-updates-made =
 word-pane-no-updates = No updates needed.
 # Citations whose text the writer edited by hand, which a refresh left alone.
 word-pane-kept-edited = { $count } kept as edited.
+document-citations-stayed = { $count } stayed in place to protect edits, links or other content.
 word-pane-kept-held = { $count } left as is, with a tracked change inside. Accept or reject it, then refresh.
 word-pane-unprinted = This style doesn’t print the pages you entered. Ibis keeps them for a style that does.
 # Citations another reference manager ($app, such as Mendeley or EndNote) put in the document. Ibis does not change them.
