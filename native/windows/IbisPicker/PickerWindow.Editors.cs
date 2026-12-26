@@ -2,8 +2,28 @@ namespace IbisPicker;
 
 public sealed partial class PickerWindow
 {
-    private string? editorRequest;
-    private bool editorDelivering;
+    private volatile string? editorRequest;
+    private volatile bool editorDelivering;
+
+    // The relay can see the disconnect while ObserveDesktop is awaiting a tray refresh.
+    // Once the answer is going out, the engine itself ends the request.
+    private void EditorChanged(string? request)
+    {
+        if (!editorDelivering && editorRequest is { } previous && previous != request)
+            CancelDelivery();
+    }
+
+    private async Task<uint?> AnswerEditor(DeliveryPress attempt, DeliveryAction action,
+        Func<bool> current, Func<Task<uint?>>? copy)
+    {
+        uint? copied = !current() ? null : copy is null ? 0u : await copy();
+        // Only the acknowledgement can end the request normally. Until now a disconnect
+        // must reach the clipboard retry just like any other cancellation.
+        editorDelivering = editorRequest == attempt.Editor;
+        if (copied is null || !current())
+            return null;
+        return action == DeliveryAction.SendToEditor ? 1u : copied;
+    }
 
     private async Task ObserveDesktop()
     {
@@ -13,6 +33,7 @@ public sealed partial class PickerWindow
             try
             {
                 using var client = SettingsDeclaration.OpenEngine();
+                client.EditorChanged += EditorChanged;
                 string? shown = null;
                 await foreach (var change in client.DesktopChanges(closing.Token))
                 {

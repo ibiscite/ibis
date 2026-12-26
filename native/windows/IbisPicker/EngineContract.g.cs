@@ -637,6 +637,7 @@ public sealed partial record DeliveryReceipt
             DeliveryEffectUnknown { Uncertainty: PasteUncertainty.WordField } => "wordFieldUnconfirmed",
             DeliveryEffectUnknown { Uncertainty: PasteUncertainty.PartialInput } => "deliveryPartialInput",
             DeliveryEffectUnknown { Uncertainty: PasteUncertainty.NoAnswer } => "deliveryNoAnswer",
+            DeliveryEffectStopped => "deliveryStopped",
             DeliveryEffectWriteFailed => held ? "wordInsertFailed" : "deliveryWriteFailed",
             _ => throw new InvalidDataException(nameof(DeliveryEffect)),
         }));
@@ -1362,7 +1363,7 @@ internal sealed class CopyReasonConverter : JsonConverter<CopyReason>
 }
 
 [JsonConverter(typeof(DeliveryAckConverter))]
-public enum DeliveryAck { Written, Declined, Held }
+public enum DeliveryAck { Written, Declined, Stopped, Held }
 
 internal sealed class DeliveryAckConverter : JsonConverter<DeliveryAck>
 {
@@ -1370,6 +1371,7 @@ internal sealed class DeliveryAckConverter : JsonConverter<DeliveryAck>
     {
         "written" => DeliveryAck.Written,
         "declined" => DeliveryAck.Declined,
+        "stopped" => DeliveryAck.Stopped,
         "held" => DeliveryAck.Held,
         _ => null,
     };
@@ -1378,6 +1380,7 @@ internal sealed class DeliveryAckConverter : JsonConverter<DeliveryAck>
     {
         DeliveryAck.Written => "written",
         DeliveryAck.Declined => "declined",
+        DeliveryAck.Stopped => "stopped",
         DeliveryAck.Held => "held",
         _ => throw new JsonException($"Unknown DeliveryAck {value}"),
     };
@@ -1423,6 +1426,7 @@ internal sealed class DeliveryActionConverter : JsonConverter<DeliveryAction>
 [JsonDerivedType(typeof(DeliveryEffectWordInserted), "word-inserted")]
 [JsonDerivedType(typeof(DeliveryEffectDestinationSent), "destination-sent")]
 [JsonDerivedType(typeof(DeliveryEffectUnknown), "unknown")]
+[JsonDerivedType(typeof(DeliveryEffectStopped), "stopped")]
 [JsonDerivedType(typeof(DeliveryEffectWriteFailed), "write-failed")]
 public abstract partial record DeliveryEffect;
 public sealed partial record DeliveryEffectCopied(
@@ -1434,6 +1438,7 @@ public sealed partial record DeliveryEffectDestinationSent(
     [property: JsonPropertyName("send"), JsonRequired] DestinationSend Send) : DeliveryEffect;
 public sealed partial record DeliveryEffectUnknown(
     [property: JsonPropertyName("uncertainty"), JsonRequired] PasteUncertainty Uncertainty) : DeliveryEffect;
+public sealed partial record DeliveryEffectStopped : DeliveryEffect;
 public sealed partial record DeliveryEffectWriteFailed : DeliveryEffect;
 
 public sealed partial record DeliveryFact(

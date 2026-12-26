@@ -829,6 +829,8 @@ pub enum PasteUncertainty {
 pub enum DeliveryAck {
     Written,
     Declined,
+    // The picker changed before the shell could write.
+    Stopped,
     Held,
 }
 
@@ -848,6 +850,7 @@ pub enum DeliveryEffect {
     WordInserted {},
     DestinationSent { send: DestinationSend, copied: bool },
     Unknown { uncertainty: PasteUncertainty },
+    Stopped {},
     WriteFailed {},
 }
 

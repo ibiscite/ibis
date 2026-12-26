@@ -19,6 +19,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("settingsReadFailed", "picker-native-settings-read-failed"),
         ("loginItemRemove", "picker-native-login-item-remove"),
         ("noLibrarySelected", "library-none-chosen"),
+        ("deliveryStopped", "picker-delivery-stopped"),
         ("deliveryWriteFailed", "picker-delivery-write-failed"),
         ("deliveryAppConfirmedGeneric", "picker-delivery-app-confirmed-generic"),
         (

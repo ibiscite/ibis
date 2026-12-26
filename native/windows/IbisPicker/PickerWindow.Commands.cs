@@ -380,12 +380,19 @@ public sealed partial class PickerWindow
     // VK_PROCESSKEY: Windows reports this key while an input method owns the keystroke.
     private const int VkProcessKey = 0xE5;
 
+    private bool PickerOwnsKey(VirtualKey key)
+    {
+        if (key == VirtualKey.Escape)
+            CancelDelivery();
+        // While an input method composes, its keys are its own: Enter picks a candidate, arrows move
+        // through them, Escape cancels the composition. The picker acts on none of them.
+        return pickerDialog is null && !composing && (int)key != VkProcessKey;
+    }
+
     // PreviewKeyDown sees Backspace before the search box handles text editing.
     private void PickerKeyDown(object sender, KeyRoutedEventArgs args)
     {
-        // While an input method composes, its keys are its own: Enter picks a candidate, arrows move
-        // through them, Escape cancels the composition. The picker acts on none of them.
-        if (pickerDialog is not null || composing || (int)args.Key == VkProcessKey)
+        if (!PickerOwnsKey(args.Key))
             return;
         // Alt held alone shows the Alt+number on each visible row; any other key ends the wait. Alt repeats.
         if (args.Key != VirtualKey.Menu)
