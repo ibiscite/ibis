@@ -5,7 +5,7 @@
 use std::ops::Range;
 
 use super::{
-    MatchField, Query, SearchContent, SnapshotIndex, TextAccess, best_in, is_optional_mark, normalize, occurrences,
+    MatchField, Query, SearchContent, SnapshotIndex, TextAccess, best_in, in_text, is_optional_mark, normalize,
     query::ParsedQuery,
 };
 use crate::contract::ItemRef;
@@ -69,9 +69,7 @@ impl SnapshotIndex {
                 continue;
             }
             // The same test that made the reference a result.
-            let held = term.fields & MatchField::Attachment.bit() != 0
-                && term.chars.len() > 1
-                && occurrences(&term.finder, text.as_bytes()).any(|at| at == 0 || text.as_bytes()[at - 1] == b' ');
+            let held = term.fields & MatchField::Attachment.bit() != 0 && in_text(term, text);
             if !held {
                 return None;
             }
