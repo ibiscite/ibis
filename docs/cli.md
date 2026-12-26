@@ -241,6 +241,13 @@ also omitted, with an ambiguity count and the `--json`/`--id` route. A duplicate
 beyond the requested search page still makes a bare key ambiguous.
 An empty selection prints no bytes. `--keys` conflicts with `--json`;
 both machine forms always omit decoration.
+With `--shorthand`, a page or a signal typed around the words follows each key
+after a tab, so it reaches `cite --keys-from`. Every hit gets it, so choose
+the line you mean:
+
+```sh
+ibis search "see lantern 417" --shorthand --keys --file refs.bib | head -1 | ibis cite --keys-from - --file refs.bib
+```
 
 Search probes one extra candidate. When more matches exist, terminal stderr
 says `note: showing the first 10 matches; see more with --limit 20` for the default limit of 10.
@@ -269,7 +276,11 @@ printf 'vale2024lanterns\n# another mention\nvale2024lanterns\n' | ibis cite --k
 ```
 
 `--keys-from FILE` reads UTF-8 keys, one per line. It trims surrounding
-spaces and ignores blank lines and lines starting with `#`. Order and
+spaces and ignores blank lines and lines starting with `#`. After a key and a
+tab a line can give the place to cite, as `--locator` takes it, and after
+another tab the words before the citation: `vale2024lanterns`, tab, `p. 417`,
+tab, `see`. A place Ibis can't read is refused, so a page never goes missing.
+`bib export` and `pack` read the same lines and use only the keys. Order and
 duplicates are kept. `--keys-from -` explicitly reads stdin; when stdin is
 a terminal, stderr says it is waiting for keys and to end with Ctrl-D.
 Positional keys, `--request`, `--records` and per-key options conflict with
@@ -343,7 +354,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | Option | Does |
 | --- | --- |
 | `--explain` | Print how the query was parsed to stderr |
-| `--keys` | Print only citation keys, one per line in rank order |
+| `--keys` | Print only citation keys, one per line in rank order, with the page --shorthand read |
 | `QUERY` | Words, quoted phrases, or filters such as a:, #tag, in:, y: and sort: |
 | `--tag NAME` | Match a Zotero tag by name. |
 | `--collection NAME_OR_KEY` | Match a Zotero collection by name, key, or library ID and key separated by a slash. |
@@ -372,7 +383,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | Option | Does |
 | --- | --- |
 | `KEY…` | Citation keys, in the order they appear in the citation |
-| `--keys-from FILE` | Read one citation key per line from FILE, or - for stdin; ignore blanks and # comments |
+| `--keys-from FILE` | Read one citation key per line from FILE, or - for stdin, each with the page after a tab if there is one; ignore blanks and # comments |
 | `--request` | Read the whole request from stdin as JSON; see: ibis schema cite |
 | `--records` | Cite every CSL-JSON record in the array on stdin, with no library; see: ibis schema records |
 | `--format FORMAT` | Output to write: a key syntax, a template or a common style [default: apa]; list them with: ibis outputs |
@@ -587,6 +598,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | --- | --- |
 | `ATTACHMENT` | The reference's citation key, or an attachment's id from ibis attachments when it has several |
 | `WORDS` | The words to find, ignoring case; quote several words |
+| `--keys` | Print only the citation key and the page to cite, one line per page |
 
 **`ibis index`**: Queue the local PDFs of a reference for background text indexing
 
@@ -1515,7 +1527,9 @@ ibis quote vale2024lanterns "brass lantern" --zotero
 type, and whether Ibis can read its text. `read` prints at most five pages or
 32 KiB, each page marked; `next` in `--json` (or the last line) says how to
 go on. `find` prints at most ten passages of about 400 characters that
-hold the words, ignoring case and line breaks, with their pages.
+hold the words, ignoring case and line breaks, with their pages. With
+`--keys` it prints the citation key and the printed page to cite, one line
+per page, for `cite --keys-from`; a note says when the PDF doesn't give one.
 
 `quote` finds the exact words together on one PDF page and prints them in
 quotation marks followed by the citation. It keeps the PDF's wording and

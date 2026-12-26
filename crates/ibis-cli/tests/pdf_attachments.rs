@@ -234,6 +234,8 @@ fn ibis_read_gives_a_bib_pdf_attachments_pages_with_their_printed_labels() {
         stdout,
         "[file page 3, printed page 2]\tInvented page that holds a brass lantern.\t@atlas2026\n"
     );
+    let (status, stdout, stderr) = library.run(&["find", &id, "brass lantern", "--keys"]);
+    assert_eq!((status, stdout.as_str(), stderr.as_str()), (0, "atlas2026\tp. 2\n", ""));
     let passages = library.json(&["find", &id, "brass lantern"]);
     assert_eq!(passages["data"]["citekey"], "atlas2026");
     assert_eq!(passages["data"]["passages"][0]["pdf_page_index"], 2);
@@ -310,6 +312,9 @@ fn contradicting_pdf_labels_give_no_cite_pages_in_outline_read_or_find_in() {
     }
     let found = library.json(&["find", id, "lantern"]);
     assert_eq!(found["data"]["passages"][0]["cite_page"], Value::Null);
+    let (status, stdout, stderr) = library.run(&["find", id, "lantern", "--keys"]);
+    assert_eq!((status, stdout.as_str()), (0, "atlas2026\n"));
+    assert!(stderr.contains("doesn’t say which printed page"), "{stderr}");
 }
 
 #[test]

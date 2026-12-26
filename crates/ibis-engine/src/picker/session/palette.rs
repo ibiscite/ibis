@@ -125,6 +125,8 @@ impl PickerSession {
             && !self.practice
             && !self.word_pane()
             && !self.online.has_lookup()
+            // Asked to add this text, the person sees what a lookup sends, not a command.
+            && !self.online.waits()
             && found.is_none_or(|found| found.hidden.is_none())
             && filter_tokens(&self.query).next().is_none();
         let actions = if listens {
@@ -301,7 +303,12 @@ fn keywords(cmd: &Command, language: Language) -> String {
 /// The few commands that `typed` names, each word by its beginning. What acts on the
 /// marked paper is left out: the words that name the command didn't choose that paper.
 /// So is what cites or shares, until `chosen` says that the citation holds something.
-fn named<'a>(screen: &'a PickerScreen, typed: &str, chosen: bool, language: Language) -> Vec<&'a PickerAction> {
+pub(in crate::picker) fn named<'a>(
+    screen: &'a PickerScreen,
+    typed: &str,
+    chosen: bool,
+    language: Language,
+) -> Vec<&'a PickerAction> {
     use PickerActionId::*;
     const MOST: usize = 3;
     let typed = normalize(typed);
@@ -329,12 +336,17 @@ fn named<'a>(screen: &'a PickerScreen, typed: &str, chosen: bool, language: Lang
                     || !matches!(cmd.run, Run::Deliver(_)) && !matches!(action.id, CitationDetails | ShareReferences))
         })
         .filter_map(|action| {
-            let label = normalize(&action.label);
+            // The words of the command itself: a library's or a style's name on it is no command.
+            let cmd = command(action.id);
+            let label = normalize(&match action.id {
+                OpenSource | WordRestyle => crate::catalogue::say(language, cmd.label, &[]),
+                _ => action.label.clone(),
+            });
             let rank = if label.starts_with(&typed) {
                 0
             } else if says(&label) {
                 1
-            } else if says(&keywords(command(action.id), language)) {
+            } else if says(&keywords(cmd, language)) {
                 2
             } else {
                 return None;

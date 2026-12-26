@@ -4158,6 +4158,24 @@ fn palette_opens_from_the_key_and_the_optional_prefix() {
     assert!(commands_shown(&hidden).is_empty());
 }
 
+/// On the Mac the command that opens the library has the library's name on it.
+#[test]
+fn a_librarys_own_name_is_no_command() {
+    let (_dir, engine) = two_books();
+    let mut screen = session(&engine, "apa").state(&engine).screen;
+    let open = (screen.actions.iter_mut())
+        .find(|action| action.id == PickerActionId::OpenSource)
+        .unwrap();
+    open.label = "Open Lantern papers".into();
+    open.enabled = true;
+    let finds = |typed: &str| {
+        let found = super::session::palette::named(&screen, typed, false, Language::default());
+        found.iter().any(|action| action.id == PickerActionId::OpenSource)
+    };
+    assert!(finds("open"));
+    assert!(!finds("lantern") && !finds("open lantern"));
+}
+
 #[test]
 fn browsing_commands_groups_them_by_job_and_typing_ranks_one_list() {
     let (_dir, engine) = two_books();

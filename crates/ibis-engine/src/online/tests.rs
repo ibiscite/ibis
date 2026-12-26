@@ -776,6 +776,28 @@ fn a_lookup_goes_only_after_its_own_line_was_on_screen() {
     session.act(&engine, look_up("Invented mirrors")).unwrap();
     assert!(!asked(), "the line was put away");
 
+    // A command of that name stands where the card would. Add Reference shows the line first.
+    let mut session = over_a_file(&path, |_| {}, &engine);
+    let state = session
+        .act(
+            &engine,
+            PickerIntent::Type {
+                query: "settings".into(),
+            },
+        )
+        .unwrap();
+    assert!(state.screen.empty.is_none());
+    assert!(matches!(state.screen.enter_action, Some(PickerEnterAction::RunPalette)));
+    let state = session.act(&engine, look_up("settings")).unwrap();
+    let line = state.screen.empty.and_then(|empty| empty.detail).unwrap();
+    assert!(
+        crate::catalogue::unmarked(&line).ends_with("sends “settings”."),
+        "{line}"
+    );
+    assert!(!asked());
+    session.act(&engine, look_up("settings")).unwrap();
+    assert!(asked());
+
     // Another text typed in Commands is not what the line was about.
     let mut session = over_a_file(&path, |_| {}, &engine);
     session.act(&engine, look_up("Invented mirrors")).unwrap();
@@ -3405,6 +3427,17 @@ fn a_version_arxiv_did_not_answer_for_is_never_said_to_be_found() {
             "/works/10.48550/arxiv.2601.00005"
         ]
     );
+}
+
+/// The line before a lookup names every identifier the lookup may ask about.
+#[test]
+fn a_pasted_reference_shows_each_identifier_it_may_send() {
+    let shown = |text: &str| crate::online::sent(text);
+    let text = "Vale, B. (2025). Invented lantern use. https://doi.org/10.5555/beacon PMID:1234567";
+    assert_eq!(shown(text).as_deref(), Some("10.5555/beacon, 1234567"));
+    assert_eq!(shown("arXiv:2601.00005v2").as_deref(), Some("2601.00005v2"));
+    // Refused, so nothing is said to leave.
+    assert_eq!(shown("gem:lamp"), None);
 }
 
 #[test]

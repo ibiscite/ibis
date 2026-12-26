@@ -970,15 +970,19 @@ def details_and_headings(frame, _citation, _reopen, _app):
 
     details = say("picker-details-add")
     assert wait(shelf, "the reference group preview was not shown").queryAction().doAction(0)
-    wait(lambda: named(frame, details) and selected(frame, title), "the details did not select the first reference")
+    # APA sorts by author, so Reed stands before the Vale that was added first.
+    wait(lambda: named(frame, details) and selected(frame, "Maps of islands that drift"),
+         "the details did not select the first reference")
     key("Down")
-    wait(lambda: selected(frame, "Maps of islands that drift"), "Down did not select Maps in the details")
+    wait(lambda: selected(frame, title), "Down did not select the lantern gardens in the details")
     key("alt+Up")
     wait(lambda: (preview := shelf()) and "Reed" in plain(preview.name)
-         and plain(preview.name).index("Reed") < plain(preview.name).index("417"),
+         and plain(preview.name).index("417") < plain(preview.name).index("Reed"),
          "the reference could not be moved earlier")
     assert named(frame, details), "reordering closed the details"
-    assert selected(frame, "Maps of islands that drift"), "selection did not follow the moved occurrence"
+    assert selected(frame, title), "selection did not follow the moved occurrence"
+    key("Down")
+    wait(lambda: selected(frame, "Maps of islands that drift"), "Down did not select Maps in the details")
     key("Delete")
     wait(lambda: any(node.getRole() == pyatspi.ROLE_PUSH_BUTTON and "417" in plain(node.name)
                      and "Reed" not in plain(node.name) for node in walk(frame)),
@@ -1017,10 +1021,6 @@ def resume_draft(binary):
                     wait(lambda: not draft(), "Undo did not remove the draft")
                     key("ctrl+shift+z")
                     wait(draft, "Ctrl+Shift+Z did not restore the draft")
-                    key("BackSpace")
-                    wait(lambda: not draft(), "Backspace in an empty search did not remove the last reference")
-                    key("ctrl+z")
-                    wait(draft, "Undo did not bring back the reference that Backspace removed")
                     key("ctrl+z")
                     wait(lambda: not draft(), "Undo did not remove the draft for the palette check")
                     key("ctrl+k")
@@ -1031,6 +1031,10 @@ def resume_draft(binary):
                     wait(lambda: draft() and named(frame, say("palette-redone")),
                          "the palette did not restore the draft and say so")
                     print("Ctrl+Shift+Z and palette Redo both restored the draft and locator.")
+                    key("BackSpace")
+                    wait(lambda: not draft(), "Backspace in an empty search did not remove the last reference")
+                    key("ctrl+z")
+                    wait(draft, "Undo did not bring back the reference that Backspace removed")
                 finally:
                     app_action("quit")
                     app.wait(timeout=5)
@@ -1913,7 +1917,7 @@ def wayland_check(binary, desktop_name, shortcut, paste):
                         os.kill(daemon, signal.SIGTERM)
 
 
-def x11_check(build, paste, first_citation):
+def x11_check(build, paste):
     with subprocess.Popen(["openbox"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as wm:
         try:
             wait(lambda: "window id #" in output("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"), "Openbox did not start")
@@ -1924,16 +1928,15 @@ def x11_check(build, paste, first_citation):
             if paste:
                 x11_paste(build, wm)
                 return
-            if not first_citation:
-                exercise(build, "formatted/citation-review.bib", single_result, "Alt+F4", restart=True)
-                exercise(build, "website/sample.bib", move_then_copy, "ctrl+q")
-                exercise(build, "website/sample.bib", verify_citations, "app.quit")
-                exercise(build, "website/sample.bib", delayed_adds, "app.quit")
-                exercise(build, "website/sample.bib", enter_keys, "app.quit")
-                exercise(build, "website/sample.bib", details_and_headings, "app.quit")
-                exercise(build, "website/sample.bib", repeated_page, "app.quit")
-                exercise(build, "native-macos/Tidal Notebook.bib", preview_attachment, "app.quit")
-                resume_draft(build)
+            exercise(build, "formatted/citation-review.bib", single_result, "Alt+F4", restart=True)
+            exercise(build, "website/sample.bib", move_then_copy, "ctrl+q")
+            exercise(build, "website/sample.bib", verify_citations, "app.quit")
+            exercise(build, "website/sample.bib", delayed_adds, "app.quit")
+            exercise(build, "website/sample.bib", enter_keys, "app.quit")
+            exercise(build, "website/sample.bib", details_and_headings, "app.quit")
+            exercise(build, "website/sample.bib", repeated_page, "app.quit")
+            exercise(build, "native-macos/Tidal Notebook.bib", preview_attachment, "app.quit")
+            resume_draft(build)
             with tempfile.TemporaryDirectory() as folder:
                 library = Path(folder) / "menu.bib"
                 library.write_text("".join(
@@ -1962,8 +1965,7 @@ def x11_check(build, paste, first_citation):
                      lambda frame, citation, reopen, _app: bundled_format(
                          frame, citation, reopen, scenario["query"], scenario["formatQuery"]),
                      "app.quit", step="every-style")
-            if not first_citation:
-                print("No stale clipboard write. A second launch reused each window and engine. The picker relays exited.")
+            print("No stale clipboard write. A second launch reused each window and engine. The picker relays exited.")
         finally:
             wm.terminate()
             wm.wait(timeout=5)
@@ -1977,15 +1979,13 @@ if __name__ == "__main__":
     parser.add_argument("--desktop", choices=("x11", "kde", "hyprland"), default="x11")
     parser.add_argument("--shortcut", help="the assigned Wayland shortcut, such as Meta+Shift+Y")
     parser.add_argument("--paste", action="store_true", help="test only X11 paste or also grant and exercise Wayland paste")
-    parser.add_argument("--first-citation", action="store_true",
-                        help="run Welcome, sample practice, and plain-editor delivery")
     args = parser.parse_args()
     build = args.binary.resolve()
     if args.desktop != "x11":
         if not os.environ.get("WAYLAND_DISPLAY") or not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
             parser.error("Run inside a dedicated Wayland desktop session.")
-        if args.first_citation or (args.desktop == "kde" and not args.shortcut):
-            parser.error("Use --shortcut for Plasma and reserve --first-citation for X11.")
+        if args.desktop == "kde" and not args.shortcut:
+            parser.error("Plasma needs --shortcut.")
         wayland_check(build, args.desktop, args.shortcut or "Super+i", args.paste)
         raise SystemExit(0)
     if not os.environ.get("DISPLAY") or not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
@@ -1994,7 +1994,7 @@ if __name__ == "__main__":
     try:
         if not (args.paste or os.environ.get("IBIS_PDFIUM") or build.with_name("libpdfium.so").is_file()):
             raise FileNotFoundError("PDFium is missing, so Ibis can read no PDF. Run scripts/pdfium.py and set IBIS_PDFIUM.")
-        x11_check(build, args.paste, args.first_citation)
+        x11_check(build, args.paste)
     except (Exception, KeyboardInterrupt) as error:
         ATTEMPT.end(error)
         raise

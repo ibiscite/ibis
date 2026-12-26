@@ -202,7 +202,7 @@ case "$system:$command" in
     gtk=$(build_gtk)
     # This provider test runs twice beside its own CLI, profile and mock launcher.
     if [[ $command == check ]]; then bash native/linux/search/check.sh; fi
-    off_desktop dbus-run-session -- "${PYTHON:-python3}" native/linux/check-picker.py "$gtk" --first-citation ;;
+    off_desktop dbus-run-session -- "${PYTHON:-python3}" native/linux/check-picker.py "$gtk" ;;
 
   windows:build)
     ibis=$(cargo_executable ibis -p ibis -p ibis-native-ffi)

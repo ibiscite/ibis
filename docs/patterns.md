@@ -520,6 +520,7 @@ case fails to build until all three show it.
 | Starting bounds, minima and collapse priority | `picker::layout` tokens | Generated layout constants for each token's applicable shells |
 | Menu bar and tray menu: places and order | `declaration::status_menu` | Order test in the engine; exhaustive `StatusCommand` handling |
 | What one system still lacks | `fixtures/parity-gaps.txt` | `tests/parity.rs` checks the ledger against current capabilities and the PR base. Native CI exercises picker command handlers. |
+| What only a window can do, and no command | `tests/command_line.rs` in the engine | The test names every window action once, beside its command; the list may only shrink |
 
 When a second app needs something the first app built by hand, move it into
 a declaration before copying it.

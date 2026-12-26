@@ -61,7 +61,49 @@ pub fn run(
     limits: Limits,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Output, ChildError> {
-    exchange(command, request, limits, cancelled, true)
+    exchange(command, request, limits, cancelled, true, None)?.output()
+}
+
+/// Returns as soon as the output ends with `marker`, which only a complete
+/// answer may hold; the child then has 30 seconds to end by itself. The limit
+/// includes the marker. Diagnostics are discarded.
+#[cfg(unix)]
+pub fn run_until_marker(
+    command: Command,
+    request: &[u8],
+    time: Duration,
+    stdout: u64,
+    marker: &[u8],
+) -> Result<Vec<u8>, ChildError> {
+    if marker.is_empty() {
+        return Err(ChildError::Failed);
+    }
+    let limits = Limits {
+        time,
+        stdout,
+        stderr: None,
+        memory: None,
+    };
+    match exchange(command, request, limits, &|| false, true, Some(marker))? {
+        Reply::Marked(bytes) => Ok(bytes),
+        Reply::Exited(_) => Err(ChildError::Failed),
+    }
+}
+
+enum Reply {
+    Exited(Output),
+    #[cfg(unix)]
+    Marked(Vec<u8>),
+}
+
+impl Reply {
+    fn output(self) -> Result<Output, ChildError> {
+        match self {
+            Self::Exited(output) => Ok(output),
+            #[cfg(unix)]
+            Self::Marked(_) => Err(ChildError::Failed),
+        }
+    }
 }
 
 /// EndNote's fixed, leaf helper joins its adapter's process group so the
@@ -72,7 +114,7 @@ pub(crate) fn run_helper(command: Command, request: &[u8], limits: Limits) -> Re
     use nix::unistd::{getpgid, getpgrp, getpid, getppid};
     let group = getpgrp();
     let in_adapter_group = group == getpid() || getpgid(Some(getppid())).is_ok_and(|parent| parent != group);
-    exchange(command, request, limits, &|| false, !in_adapter_group)
+    exchange(command, request, limits, &|| false, !in_adapter_group, None)?.output()
 }
 
 fn exchange(
@@ -81,7 +123,8 @@ fn exchange(
     limits: Limits,
     cancelled: &dyn Fn() -> bool,
     own_group: bool,
-) -> Result<Output, ChildError> {
+    marker: Option<&[u8]>,
+) -> Result<Reply, ChildError> {
     // Register before spawn, including the launch window. The executable's
     // signal waiter cannot exit until every registered exchange has reaped.
     #[cfg(unix)]
@@ -141,7 +184,10 @@ fn exchange(
                 Event::Input(input.write_all(request).map_err(|_| ChildError::Failed))
             })?;
             worker(scope, &send, "stdout", move || {
-                Event::Output(read_bounded(stdout, limits.stdout))
+                Event::Output(match marker {
+                    Some(end) => read_marked(stdout, limits.stdout, end),
+                    None => read_bounded(stdout, limits.stdout),
+                })
             })?;
             if let Some((stderr, limit)) = tree.child.stderr.take().zip(limits.stderr) {
                 let stderr = pipe(stderr, stopped).map_err(|_| ChildError::Unavailable)?;
@@ -167,17 +213,24 @@ fn exchange(
                 {
                     return Err(ChildError::TooLarge);
                 }
+                #[cfg(unix)]
+                if marker.is_some()
+                    && stdin_done
+                    && let Some(bytes) = stdout.take()
+                {
+                    return Ok(Reply::Marked(bytes));
+                }
                 if status.is_none() && tree.exited()? {
                     status = Some(tree.finish(false)?);
                 }
                 if stdin_done
                     && let (Some(status), Some(stdout), Some(stderr)) = (status, stdout.as_mut(), stderr.as_mut())
                 {
-                    return Ok(Output {
+                    return Ok(Reply::Exited(Output {
                         status,
                         stdout: std::mem::take(stdout),
                         stderr: std::mem::take(stderr),
-                    });
+                    }));
                 }
                 match events.recv_timeout(remaining.min(POLL)) {
                     Ok(Event::Input(result)) => {
@@ -199,8 +252,29 @@ fn exchange(
         if result.is_err() && !tree.reaped {
             let _ = tree.finish(true);
         }
-        // The group or job has been stopped and stdin/stdout/stderr workers
-        // return before the scope exits, including on timeout and overflow.
+        #[cfg(unix)]
+        if matches!(result, Ok(Reply::Marked(_))) && !tree.reaped {
+            // Keep the group and its signal registration together until reaped.
+            // If spawn fails, dropping the tuple stops the tree before unregistering.
+            let pending = (tree, _active);
+            let _ = thread::Builder::new().name("ibis-child-reap".into()).spawn(move || {
+                let mut pending = pending;
+                let until = Instant::now() + Duration::from_secs(30);
+                while !unix::terminating() && Instant::now() < until {
+                    match pending.0.exited() {
+                        Ok(false) => thread::sleep(Duration::from_millis(50)),
+                        Ok(true) => {
+                            let _ = pending.0.finish(false);
+                            break;
+                        }
+                        Err(_) => break,
+                    }
+                }
+                drop(pending);
+            });
+        }
+        // The stdin/stdout/stderr workers return before the scope exits,
+        // including on timeout and overflow.
         result
     })
 }
@@ -225,6 +299,28 @@ enum Event {
     Input(Result<(), ChildError>),
     Output(Result<Vec<u8>, ChildError>),
     Diagnostics(Result<Vec<u8>, ChildError>),
+}
+
+fn read_marked(stream: impl Read, limit: u64, marker: &[u8]) -> Result<Vec<u8>, ChildError> {
+    let mut stream = stream.take(limit.saturating_add(1));
+    let mut bytes = Vec::new();
+    let mut buffer = [0; 8192];
+    loop {
+        let count = match stream.read(&mut buffer) {
+            Ok(0) => return Err(ChildError::Failed),
+            Ok(n) => n,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => return Err(ChildError::Failed),
+        };
+        bytes.extend_from_slice(&buffer[..count]);
+        if bytes.len() as u64 > limit {
+            return Err(ChildError::TooLarge);
+        }
+        if bytes.ends_with(marker) {
+            bytes.truncate(bytes.len() - marker.len());
+            return Ok(bytes);
+        }
+    }
 }
 
 /// Read at most one byte beyond the allowance, returning immediately at the limit
@@ -320,6 +416,50 @@ impl Drop for Tree {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    fn marked(script: &str, time: Duration) -> Result<Vec<u8>, ChildError> {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", script]);
+        run_until_marker(command, b"", time, 32, b"#end")
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn marked_answer_precedes_exit_and_the_child_is_reaped() {
+        use nix::errno::Errno;
+        use nix::sys::signal::kill;
+        use nix::unistd::Pid;
+
+        let start = Instant::now();
+        let bytes = marked("printf '%s#end' $$; exec /bin/sleep 3", Duration::from_secs(6)).unwrap();
+        assert!(start.elapsed() < Duration::from_secs(2));
+        let pid = Pid::from_raw(std::str::from_utf8(&bytes).unwrap().parse().unwrap());
+        assert_eq!(kill(pid, None), Ok(()));
+        while kill(pid, None) != Err(Errno::ESRCH) {
+            assert!(start.elapsed() < Duration::from_secs(6));
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn marked_answer_requires_the_whole_marker_within_bounds_and_time() {
+        let time = Duration::from_secs(2);
+        assert_eq!(marked("printf '#end'", time).unwrap(), b"");
+        assert_eq!(
+            marked("printf 'a\n#other\n#e'; printf nd", time).unwrap(),
+            b"a\n#other\n"
+        );
+        for script in ["exit 0", "printf ok", "printf 'ok#en'", "kill -9 $$"] {
+            assert_eq!(marked(script, time), Err(ChildError::Failed));
+        }
+        assert_eq!(marked("printf '%029d#end' 0", time), Err(ChildError::TooLarge));
+        assert_eq!(
+            marked("exec /bin/sleep 10", Duration::from_millis(100)),
+            Err(ChildError::TimedOut)
+        );
+    }
 
     #[test]
     #[ignore = "subprocess helper; allocates only when run by the bounded child runner"]

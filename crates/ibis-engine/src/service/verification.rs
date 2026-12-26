@@ -1293,15 +1293,22 @@ fn search_words(title: &str, item: &Evidence<'_>) -> String {
     words.trim().to_owned()
 }
 
-/// What `pasted_reference` sends first for `text`. `None` when that isn't a reference
-/// or its title may not leave.
+/// The identifiers `pasted_reference` asks about, one after another until one fits.
+fn asked<'a>(item: &'a Evidence<'_>) -> impl Iterator<Item = &'a Identifier> {
+    (item.ids.iter()).filter(|id| registry(id).is_some() && id.kind != "isbn")
+}
+
+/// What `pasted_reference` can send for `text`: every identifier it may ask about, or
+/// the words of its search. `None` when that isn't a reference or its title may not leave.
 pub(crate) fn sent_for_reference(text: &str) -> Option<String> {
     let line = one_reference(text)?;
     let item = reference(&line)?;
-    item.doi.clone().or_else(|| {
-        let title = item.title.filter(|title| online::may_leave(title).is_ok())?;
-        Some(search_words(title, &item))
-    })
+    let ids: Vec<_> = asked(&item).map(|id| id.value.as_str()).collect();
+    if !ids.is_empty() {
+        return Some(ids.join(", "));
+    }
+    let title = item.title.filter(|title| online::may_leave(title).is_ok())?;
+    Some(search_words(title, &item))
 }
 
 /// The work one pasted reference names, as a record to review before
@@ -1326,9 +1333,8 @@ pub(crate) fn pasted_reference(
         })
     };
     Some((|| {
-        let ids = item.ids.iter().filter(|id| registry(id).is_some() && id.kind != "isbn");
         let mut missing = None;
-        for id in ids {
+        for id in asked(&item) {
             let error = match online::lookup_record(engine, id, cancel) {
                 Ok(record) => {
                     let doi = record["DOI"].as_str().and_then(public_doi);

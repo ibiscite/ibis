@@ -217,6 +217,57 @@ fn color_is_explicit_and_machine_streams_stay_undecorated() -> Result {
 }
 
 #[test]
+fn a_page_typed_in_a_search_reaches_the_citation() -> Result {
+    let (_dir, file) = library()?;
+    let cited = |query: &str| -> Result<(u8, String)> {
+        let (code, keys, _) = run(
+            &file,
+            &["search", query, "--shorthand", "--keys"],
+            b"",
+            ibis::OutputMode::Plain,
+        )?;
+        assert_eq!(code, 0, "{query}");
+        let (code, text, errors) = run(
+            &file,
+            &["cite", "--keys-from", "-", "--format", "pandoc"],
+            keys.lines().next().ok_or("no keys")?.as_bytes(),
+            ibis::OutputMode::Plain,
+        )?;
+        assert_eq!(errors, "", "{keys:?}");
+        Ok((code, text))
+    };
+    for (query, citation) in [
+        ("lantern", "[@vale2024lanterns]\n"),
+        ("lantern 417", "[@vale2024lanterns, p. 417]\n"),
+        ("lantern pp. 12-14", "[@vale2024lanterns, pp. 12-14]\n"),
+        ("lantern ch. 3", "[@vale2024lanterns, chap. 3]\n"),
+        ("see lantern", "[see @vale2024lanterns]\n"),
+        ("see lantern 417", "[see @vale2024lanterns, p. 417]\n"),
+    ] {
+        assert_eq!(cited(query)?, (0, citation.to_owned()), "{query}");
+    }
+    // Each hit is one the page may have been meant for.
+    let (_, keys, _) = run(
+        &file,
+        &["search", "lantern 417", "--shorthand", "--keys"],
+        b"",
+        ibis::OutputMode::Plain,
+    )?;
+    assert_eq!(keys, "vale2024lanterns\t417\nfen2023clouds\t417\n");
+    // What isn't a place is refused, never left out of the citation.
+    for line in ["vale2024lanterns\tMara Vale", "vale2024lanterns\tp. 4\tsee\tmore"] {
+        let (code, output, _) = run(
+            &file,
+            &["cite", "--keys-from", "-"],
+            line.as_bytes(),
+            ibis::OutputMode::Plain,
+        )?;
+        assert_eq!((code, output.as_str()), (3, ""), "{line}");
+    }
+    Ok(())
+}
+
+#[test]
 fn explicit_key_input_keeps_order_duplicates_and_whole_citation_refusals() -> Result {
     let (_dir, file) = library()?;
     let input = b" # invented list\n vale2024lanterns \n\nfen2023clouds\nvale2024lanterns\n";
