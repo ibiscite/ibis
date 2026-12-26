@@ -189,7 +189,11 @@ struct HomeLibraryBrowser: View {
                 }
             }
         } label: {
-            Label(names.isEmpty ? words.filter : active, systemImage: "line.3.horizontal.decrease")
+            Label {
+                Text(names.isEmpty ? words.filter : active)
+            } icon: {
+                Image(systemName: "line.3.horizontal.decrease").accessibilityHidden(true)
+            }
         }
         .menuStyle(.borderlessButton)
         .accessibilityLabel(words.filter)
