@@ -6868,6 +6868,52 @@ fn choosing_a_file_that_is_not_a_library_says_why() {
     engine.close();
 }
 
+#[test]
+fn pdf_scan_find_reports_missing_text_only_after_the_last_batch() {
+    if !ibis_engine::test_support::has_pdfium() {
+        return;
+    }
+    let home = Home::new();
+    let mut reader = PrivateEngine::start(&home);
+    reader.call("changes/subscribe", json!({}));
+    let mut run = |method, params| {
+        let job = reader.call(method, params)["job"].as_u64().unwrap();
+        loop {
+            let notice = read_response_frame(&mut reader.output).unwrap().unwrap();
+            let event = &notice["params"]["event"];
+            if event["job"] == job {
+                break event["reply"]["value"].clone();
+            }
+        }
+    };
+    for (name, first, expected) in [
+        ("scan.pdf", "", "This PDF has no text to search"),
+        ("mixed.pdf", "Lantern", "Couldn’t search 2 pages"),
+    ] {
+        let file = home.0.path().join(name);
+        std::fs::write(&file, ibis_sources::pdf::invented::invented_pdf(&[first, "", ""], None)).unwrap();
+        let doc = run("preview/open", json!({"target":{"kind":"file","path":file}}))["doc"]
+            .as_u64()
+            .unwrap();
+        for query in ["harbour", "lantern"] {
+            let batch = run("preview/find", json!({"doc":doc,"query":query}));
+            assert!(batch["notice"].is_null());
+            let last = run(
+                "preview/find",
+                json!({"doc":doc,"query":query,"from":batch["searched_pages"]}),
+            );
+            assert_eq!(last["done"], true);
+            if first.is_empty() || query == "harbour" {
+                assert_eq!(last["notice"], expected);
+            } else {
+                assert_eq!(batch["hits"].as_array().unwrap().len(), 1);
+                assert!(last["notice"].is_null());
+            }
+        }
+    }
+    reader.close();
+}
+
 #[cfg(unix)]
 #[test]
 fn a_pdf_picked_through_a_link_is_the_real_file() {

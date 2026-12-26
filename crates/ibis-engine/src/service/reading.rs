@@ -177,6 +177,9 @@ pub struct FindInResult {
     /// The parent reference's unique citation key, when the library provides one.
     pub citekey: Option<String>,
     pub passages: Vec<Passage>,
+    /// Why an empty search couldn't rule out a match.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notice: Option<String>,
     /// False when more passages hold the words than one answer gives.
     pub complete: bool,
     pub pages_known: bool,
@@ -449,7 +452,17 @@ impl Engine {
         let query = passage_query(&request.query)?;
         let (state, parent, text) = self.attachment_text(&request.attachment, false, cancel)?;
         let (passages, complete) = find_passages(&text, &query, cancel)?;
+        let mut coverage = SearchCoverage::default();
+        if passages.is_empty()
+            && let Body::Pages(pages) = &text.body
+        {
+            for page in pages {
+                cancel.check()?;
+                coverage.page(Some(page));
+            }
+        }
         let result = FindInResult {
+            notice: coverage.notice(),
             attachment: request.attachment.clone(),
             citekey: passage_key(&state, &parent),
             passages,
@@ -1184,6 +1197,42 @@ fn bodies(text: &DocumentText) -> Vec<(Option<u32>, &str)> {
             .map(|(index, page)| (u32::try_from(index + 1).ok(), page.as_str()))
             .collect(),
         Body::Whole(whole) => vec![(None, whole.as_str())],
+    }
+}
+
+/// Across the whole search, including all batches in the PDF window.
+/// Blank pages are common, so mention them only when nothing matched.
+#[derive(Default)]
+pub(crate) struct SearchCoverage {
+    pub(crate) pages: u32,
+    pub(crate) matched: bool,
+    blank: u32,
+    failed: u32,
+}
+
+impl SearchCoverage {
+    pub(crate) fn page(&mut self, text: Option<&str>) {
+        self.pages += 1;
+        match text {
+            None => self.failed += 1,
+            Some(words) if !ibis_sources::reading::has_searchable_text(words) => self.blank += 1,
+            Some(_) => {}
+        }
+    }
+
+    pub(crate) fn notice(&self) -> Option<String> {
+        let skipped = self.blank + self.failed;
+        if self.matched || skipped == 0 {
+            return None;
+        }
+        let key = if self.blank == self.pages {
+            "preview-find-no-text"
+        } else if skipped == 1 {
+            "preview-find-one-skipped"
+        } else {
+            "preview-find-skipped"
+        };
+        crate::catalogue::text(key, None, &[("count", &skipped.to_string())])
     }
 }
 

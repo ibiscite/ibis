@@ -1449,6 +1449,9 @@
               },
               "type": "array"
             },
+            "notice": {
+              "type": "string"
+            },
             "pages_known": {
               "type": "boolean"
             },

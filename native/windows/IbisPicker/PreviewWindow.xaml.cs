@@ -183,6 +183,7 @@ public sealed partial class PreviewWindow : Window
         if (opening || lifetime.IsCancellationRequested)
             return;
         opening = true;
+        StopReading();
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         loadOperation = operation;
         var token = operation.Token;
@@ -486,6 +487,7 @@ public sealed partial class PreviewWindow : Window
         if (document is not { Pages: > 0 } opened)
             return;
         where = where with { Page = Math.Clamp(where.Page, 1, opened.Pages) };
+        if (where.Page != place.Page) StopReading();
         if (jump && where != place)
         {
             back.Add(place);
