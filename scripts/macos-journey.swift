@@ -107,6 +107,13 @@ func controls(_ roots: [AXUIElement], _ roles: Set<String>, _ name: String = "")
     return found
 }
 
+func frame(_ element: AXUIElement) -> CGRect {
+    var origin = CGPoint.zero, size = CGSize.zero
+    if let value = attribute(element, kAXPositionAttribute) { AXValueGetValue(value as! AXValue, .cgPoint, &origin) }
+    if let value = attribute(element, kAXSizeAttribute) { AXValueGetValue(value as! AXValue, .cgSize, &size) }
+    return CGRect(origin: origin, size: size)
+}
+
 /// Ibis's own windows but the picker, and any menu open over them.
 func pages(_ app: AXUIElement) -> [AXUIElement] {
     elements(app, kAXWindowsAttribute).filter { string($0, kAXTitleAttribute) != pickerTitle }
@@ -279,7 +286,11 @@ case "menu":
     out(["done": true])
 case "rows":
     guard arguments.count == 2, let target = pid_t(arguments[1]) else { fail("usage") }
-    out(["rows": controls(pages(AXUIElementCreateApplication(target)), [kAXRowRole]).map { strings([$0])["strings"] as Any }])
+    // A list that slid out of its window still names its rows, and nobody can see them.
+    let lists = pages(AXUIElementCreateApplication(target)).flatMap { page in
+        controls([page], [kAXScrollAreaRole]).filter { frame(page).insetBy(dx: -1, dy: -1).contains(frame($0)) }
+    }
+    out(["rows": controls(lists, [kAXRowRole]).map { strings([$0])["strings"] as Any }])
 case "chosen":
     // chosen PID: how many rows are selected in the lists after the first, which is the sidebar's.
     guard arguments.count == 2, let target = pid_t(arguments[1]) else { fail("usage") }

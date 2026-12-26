@@ -179,12 +179,12 @@ def library(app, step):
         opens = (say("picker-add-reference"),)
         switch_to(shelf)
         until(lambda: app.offered(*opens), "Add Reference in the empty picker")
-        look(app.picture)
         until(lambda: app.offered(undo_switch), "Undo in the picker after switching the library")
         app.take(undo_switch)
         until(lambda: not app.offered(*opens), "the library from before")
         switch_to(shelf)
         until(lambda: app.offered(*opens), "the empty library again")
+        look(app.picture)  # Last, for Undo is offered only for a few seconds.
     with step("library-add") as look:
         app.to_library()
         app.menu(add, say("home-add-reference"))

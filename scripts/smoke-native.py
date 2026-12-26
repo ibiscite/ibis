@@ -336,6 +336,8 @@ class LibraryPage:
         self.native.helper(*arguments)
 
     def press(self, name):
+        if name == say("home-attach-pdf"):  # What can be done with the chosen reference is in the menu.
+            return self.act(name)
         wait_for(lambda: self.control("AXButton", name, 0, "press").get("done"), f"{name} is available")
 
     def menu(self, button, *entries):
@@ -466,10 +468,7 @@ class LibraryPage:
                  or self.control("AXButton", name, 0, "press").get("done"), f"{name} is available")
 
     def tool(self, name):
-        # The library's own commands are in the popover of the toolbar's info button.
-        if not self.control("AXButton", name)["found"]:
-            self.press(say("home-library"))
-        self.press(name)
+        self.act(name)
 
     def page_text(self, title, words):
         self.choose(title)

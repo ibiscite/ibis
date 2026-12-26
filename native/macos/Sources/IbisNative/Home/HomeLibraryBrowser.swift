@@ -14,6 +14,9 @@ struct HomeLibraryBrowser: View {
                 notices
                 browser(library)
             }
+            // The window decides the height. A message that is still measuring itself can ask for more than the
+            // window has, and then the list stays pushed out of it.
+            .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
             .inspector(isPresented: Binding(
                 get: { store.libraryPane != nil },
                 set: { if !$0 { store.libraryPane = nil } }
