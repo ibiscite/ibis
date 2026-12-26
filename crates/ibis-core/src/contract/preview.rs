@@ -177,6 +177,17 @@ pub struct PreviewHit {
     pub place: PreviewPlace,
     pub rects: Vec<PreviewRect>,
     pub snippet: String,
+    /// The sentence a search's words are in, for Peek to show above the page.
+    pub sentence: Option<Vec<PreviewWords>>,
+}
+
+/// Words of a sentence, and whether the search found them.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireWords")]
+pub struct PreviewWords {
+    pub text: String,
+    pub found: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
