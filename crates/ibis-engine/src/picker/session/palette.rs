@@ -42,7 +42,7 @@ impl PickerSession {
             return self.enter(engine, press, None, None, false);
         }
 
-        let dismiss = action == Action::DismissNotice && self.online.notice(self.language, &[], false).is_some();
+        let dismiss = action == Action::DismissNotice && self.online.notices_something();
         let Some(intent) = intent.or_else(|| dismiss.then_some(Intent::DismissOnlineResult)) else {
             self.palette_feedback = match action {
                 Action::Peek | Action::Page => self.reference_target().map(|row| row.title.clone()),
