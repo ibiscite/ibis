@@ -48,6 +48,7 @@ pub(super) fn plan(bib: &Path, text: &str) -> (String, Vec<RenamedFile>) {
     for found in named.iter().filter_map(|path| found(&base, path)) {
         *uses.entry(found).or_default() += 1;
     }
+    let names = super::saved::names(text);
     let mut claimed: BTreeSet<String> = BTreeSet::new();
     let mut changes: BTreeMap<&str, Vec<(String, String)>> = BTreeMap::new();
     for (key, value) in &values {
@@ -61,7 +62,7 @@ pub(super) fn plan(bib: &Path, text: &str) -> (String, Vec<RenamedFile>) {
             let name = crate::service::reference_file_name(record, &from);
             let (folder, current) = split(&relative);
             let Some(directory) = from.parent() else { continue };
-            let Some(name) = free_name(directory, folder, Some(current), "", &name, &mut claimed) else {
+            let Some(name) = free_name(directory, folder, Some(current), &names, &name, &mut claimed) else {
                 continue;
             };
             let Some(written) = relocated(&token.written, &relative, &format!("{folder}{name}")) else {
@@ -131,8 +132,7 @@ pub(super) struct Traits {
 }
 
 impl Traits {
-    fn of(path: &Path) -> std::io::Result<Self> {
-        let metadata = std::fs::symlink_metadata(path)?;
+    fn of(metadata: &std::fs::Metadata) -> std::io::Result<Self> {
         let modified = metadata.modified()?.duration_since(std::time::UNIX_EPOCH);
         Ok(Self {
             length: metadata.len(),
@@ -141,28 +141,41 @@ impl Traits {
         })
     }
 
-    /// With its content, without making a sync service download it.
+    /// With its content, without making a sync service download it: all from
+    /// one file, even when another takes its name meanwhile.
     fn read(path: &Path) -> std::io::Result<Self> {
-        let traits = Self::of(path)?;
-        let here = !crate::settings::backup::placeholder(&std::fs::symlink_metadata(path)?);
-        Ok(Self {
-            content: here.then(|| super::saved::fingerprint(path)).flatten(),
-            ..traits
-        })
+        let metadata = std::fs::symlink_metadata(path)?;
+        if crate::settings::backup::placeholder(&metadata) {
+            return Self::of(&metadata);
+        }
+        let file = std::fs::File::open(path)?;
+        let traits = Self::of(&file.metadata()?)?;
+        let content = Some(super::saved::content(&file)?);
+        Ok(Self { content, ..traits })
+    }
+
+    fn agrees(&self, now: &Self) -> bool {
+        (now.length, now.modified_ns) == (self.length, self.modified_ns)
     }
 
     fn untouched(&self, path: &Path) -> bool {
-        Self::of(path).is_ok_and(|now| (now.length, now.modified_ns) == (self.length, self.modified_ns))
+        let now = std::fs::symlink_metadata(path).and_then(|metadata| Self::of(&metadata));
+        now.is_ok_and(|now| self.agrees(&now))
     }
 
-    /// Whether the file at `path` is the one noted. What it holds says so; its
-    /// time only where that was never read, as a sync service can change it.
-    fn is(&self, path: &Path) -> bool {
-        let Ok(now) = Self::read(path) else { return false };
-        match (&self.content, &now.content) {
+    /// The file at `path` as it is now, if it is the one noted. What it holds
+    /// says so; its time only where that was never read, as a sync service can
+    /// change it. One that can't be read now is not known to be it.
+    fn again(&self, path: &Path) -> Option<Self> {
+        let now = Self::read(path).ok()?;
+        let same = match (&self.content, &now.content) {
             (Some(noted), Some(now)) => noted == now,
-            _ => self.untouched(path),
-        }
+            _ => self.agrees(&now),
+        };
+        same.then(|| Self {
+            content: self.content.clone(),
+            ..now
+        })
     }
 }
 
@@ -194,30 +207,25 @@ pub(super) fn reversed(
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .ok_or(WriteProblem::Changed)?;
-    let back = (change.files.iter()).map(|(file, _)| RenamedFile {
-        key: file.key.clone(),
-        from: file.to.clone(),
-        to: file.from.clone(),
-    });
-    let mut other = Vec::new();
+    let (mut back, mut other) = (Vec::new(), Vec::new());
     for (file, traits) in &change.files {
         cancel.check().map_err(|_| WriteProblem::Cancelled)?;
-        if !inside(&base, &file.to).is_some_and(|path| traits.is(&path)) {
-            other.push(split(&file.to).1);
+        match inside(&base, &file.to).and_then(|path| traits.again(&path)) {
+            Some(now) => {
+                let file = RenamedFile {
+                    key: file.key.clone(),
+                    from: file.to.clone(),
+                    to: file.from.clone(),
+                };
+                back.push((file, now));
+            }
+            None => other.push(split(&file.to).1),
         }
     }
     if !other.is_empty() {
         return Err(WriteError::naming(WriteProblem::FilesReplaced, other.into_iter()));
     }
-    let traits = change.files.iter().map(|(file, traits)| {
-        let now = inside(&base, &file.to).and_then(|path| Traits::of(&path).ok());
-        Some(Traits {
-            content: traits.content.clone(),
-            ..now?
-        })
-    });
-    let traits: Option<Vec<_>> = traits.collect();
-    Ok(back.zip(traits.ok_or(WriteProblem::Changed)?).collect())
+    Ok(back)
 }
 
 /// Where the note of a done change's renames stays, as long as its `backup`.
@@ -364,7 +372,7 @@ impl Unfinished {
                     _ => return None,
                 };
                 let left = |taken| Some(Left { name, taken });
-                let ours = inside(base, name).filter(|path| traits.is(path));
+                let ours = inside(base, name).filter(|path| traits.again(path).is_some());
                 let give = |ours: &Path, right: &Path| {
                     if any == [true, true] {
                         copy_free(ours, right)
@@ -520,4 +528,92 @@ pub(super) fn free_name(
         return Some(candidate);
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    const LEE: &str = "@article{lee2026,\n  title = {An Invented Atlas},\n  author = {Lee, Ana},\n  year = 2026,\n  file = {scan.pdf},\n}\n";
+
+    #[test]
+    fn a_name_the_library_gives_a_missing_file_is_taken() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("scan.pdf"), "atlas").unwrap();
+        // Another of Lee's papers, whose PDF has not synced yet.
+        let text = format!("{LEE}\n@misc{{lee, title = {{Notes}}, file = {{Lee 2026 - An Invented Atlas.pdf}}}}\n");
+        let (after, renamed) = plan(&folder.path().join("refs.bib"), &text);
+        assert_eq!(renamed[0].to, "Lee 2026 - An Invented Atlas 2.pdf");
+        assert_eq!(after.matches("{Lee 2026 - An Invented Atlas.pdf}").count(), 1);
+    }
+
+    /// A file by each of its traits; `day` tells it from another at its name.
+    #[cfg(unix)]
+    fn dated(path: &Path, text: &str, day: u64) {
+        std::fs::write(path, text).unwrap();
+        let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(day * 86_400);
+        std::fs::File::options()
+            .append(true)
+            .open(path)
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_file_an_undo_checked_is_the_one_it_moves() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let folder = tempfile::tempdir().unwrap();
+        let [name, next, backup] = ["new.pdf", "next", "backup"].map(|name| folder.path().join(name));
+        dated(&name, "ours", 1);
+        let ours = Traits::read(&name).unwrap();
+        let file = RenamedFile {
+            key: "lee2026".into(),
+            from: "old.pdf".into(),
+            to: "new.pdf".into(),
+        };
+        let bib = folder.path().join("refs.bib");
+        let change = Unfinished {
+            bib: bib.clone(),
+            files: vec![(file, ours.clone())],
+        };
+        std::fs::write(kept(&backup), serde_json::to_vec(&change).unwrap()).unwrap();
+        // A sync service swaps the file for another and back, again and again.
+        let done = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !done.load(Ordering::Relaxed) {
+                    for (text, day) in [("other", 2), ("ours", 1)] {
+                        dated(&next, text, day);
+                        std::fs::rename(&next, &name).unwrap();
+                    }
+                }
+            });
+            let wrong = (0..3000)
+                .filter_map(|_| reversed(&bib, &backup, &Cancellation::default()).ok())
+                .filter(|back| !back[0].1.agrees(&ours))
+                .count();
+            done.store(true, Ordering::Relaxed);
+            assert_eq!(wrong, 0);
+        });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cannot_be_read_now_is_not_known_by_its_time() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("new.pdf");
+        std::fs::write(&path, "ours").unwrap();
+        let ours = Traits::read(&path).unwrap();
+        assert!(ours.again(&path).is_some());
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // An administrator reads it all the same.
+        if std::fs::read(&path).is_err() {
+            assert!(ours.again(&path).is_none());
+            assert!(Traits::read(&path).is_err());
+        }
+    }
 }
