@@ -222,7 +222,11 @@ pub(crate) fn info(loaded: &LoadedLibrary) -> LibraryInfo {
         zotero: None,
         zotero_web: None,
         duplicate_keys: loaded.duplicate_keys.clone(),
-        repeats: loaded.repeats.iter().map(|record| ClueCandidate::of(record, None)).collect(),
+        repeats: loaded
+            .repeats
+            .iter()
+            .map(|record| ClueCandidate::of(record, None))
+            .collect(),
         damaged_keys: loaded.damaged_keys.clone(),
         cut_short: loaded.cut_short,
         zotero_read: None,
