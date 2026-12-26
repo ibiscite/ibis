@@ -164,7 +164,7 @@ impl Work {
         Ok(report(self.words.get("home-exported"), Vec::new(), Some(destination)))
     }
 
-    fn cite(
+    pub(super) fn cite(
         &self,
         items: Vec<ItemRef>,
         output: OutputSpec,
@@ -187,12 +187,20 @@ impl Work {
             .map_err(|error| self.words.error(error))
     }
 
-    pub(super) fn share(
+    pub(super) fn stage(&self) -> Result<tempfile::TempDir, String> {
+        clear_old_packs()
+            .and_then(|root| {
+                ibis_os::paths::private_folder(&root)?;
+                tempfile::Builder::new().prefix("ibis-pack-").tempdir_in(root)
+            })
+            .map_err(|_| self.words.get("picker-native-request-failed"))
+    }
+    pub(super) fn stage_pack(
         &self,
         source: HomePackSource,
         choice: HomePackOptions,
         saved: &settings::Settings,
-    ) -> Result<HomeResult, String> {
+    ) -> Result<(HomePack, HomeHandoff, Vec<String>, u64), String> {
         self.phase("home-packing")?;
         let (items, document) = self.pack_items(source, saved)?;
         let mut filename = document
@@ -204,12 +212,7 @@ impl Work {
         if !choice.folder {
             filename.push_str(".zip");
         }
-        let stage = clear_old_packs()
-            .and_then(|root| {
-                ibis_os::paths::private_folder(&root)?;
-                tempfile::Builder::new().prefix("ibis-pack-").tempdir_in(root)
-            })
-            .map_err(|_| self.words.get("picker-native-request-failed"))?;
+        let stage = self.stage()?;
         let path = stage.path().join(&filename);
         let mut review = crate::service::PackReview::default();
         if document.is_some()
@@ -221,7 +224,7 @@ impl Work {
             .engine
             .share_with_review(
                 &ShareRequest {
-                    items,
+                    items: items.into_iter().map(crate::request::ItemSelector::Id).collect(),
                     document,
                     pdfs: choice.pdfs,
                     reference_files: choice.reference_files,
@@ -289,7 +292,7 @@ impl Work {
             text: review.text,
             html: review.html,
         };
-        Ok(self.review_pack(
+        Ok((
             HomePack {
                 acknowledge: None,
                 handoff: None,
@@ -300,6 +303,8 @@ impl Work {
                 exclusions,
             },
             handoff,
+            review.preview,
+            pack.total_bytes,
         ))
     }
 

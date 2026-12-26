@@ -921,6 +921,7 @@ impl<'a> Connection<'a> {
                 let history = self.history();
                 self.home.browse.shown = history.shown.clone();
                 self.home.picked = history.picked.clone();
+                self.home.owner = Some(self.owner());
                 self.home.checked_documents = history.checked_documents.clone();
                 self.home.cited = history.enabled(&self.settings).then(|| history.refs.clone());
                 self.home

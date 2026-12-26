@@ -1107,6 +1107,7 @@ impl Home {
                     self.library.pane.set(Some(library::Pane::Check));
                 }
             }
+            HomeResult::Share { .. } => {}
             HomeResult::Pack { pack } => {
                 self.end(destination);
                 let edit = match work {
