@@ -1128,6 +1128,8 @@ picker-sentence-place =
         [page] Subrayado, p. { $page }
        *[attachment] En el PDF
     }
+picker-add-page = añadir página
+picker-add-page-description = Añadir una página a esta cita
 # The list's heading when it shows recent references; $state is cited or added.
 picker-recent-heading =
     { $state ->

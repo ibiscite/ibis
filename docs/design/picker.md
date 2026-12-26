@@ -22,6 +22,7 @@ the list.
 - **One record summary.** Rows, `ibis search`, `ibis show` and agents read a record's title, authors, year and container from one engine summary, so a record shows the same year everywhere. The year is the date's year, else the source's own date text ("circa spring 1890s").
 - **Why it matched** shows when it helps: "Closest match", "Spelling match" or the field that matched. A match in the title or authors needs no reason.
 - **Found by what it says.** When the words are in the abstract, a note, a highlight or the PDF, the sentence that has them leads the row with the words marked, and where it stands ("Highlight, p. 12") takes the place of the reason. The title follows. Words that stand far apart in a PDF show no sentence, because nothing says they belong together.
+- **A missing page** shows as "add page" in the citation line, where the style writes its page. Pressing it opens the page field. The words are never delivered, and a style that leaves pages out shows none.
 - **Marks.** A retraction, correction, expression of concern or dead link shows a mark on the row.
 - **Hover** only tints a row and shows its buttons. A click highlights, so reaching across rows never changes what is copied. Double-click delivers what the citation shows, when that is on in Settings.
 - **List scrolling.** Only the keyboard scrolls the highlight into view, and only as far as needed to show the whole row. Hover never scrolls. A clicked result stays under the pointer.
