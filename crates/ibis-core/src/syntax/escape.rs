@@ -167,12 +167,7 @@ pub(crate) fn context_escape(text: &str) -> String {
 pub(crate) fn typst_simple_label(key: &str) -> bool {
     // This ASCII subset is accepted by Typst's XID-based label grammar.
     // Other keys retain their exact identity through the string constructor.
-    key.chars()
-        .next()
-        .is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
-        && key
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ':' | '.'))
+    key.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
         && key
             .chars()
             .last()

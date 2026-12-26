@@ -1700,10 +1700,26 @@ fn a_typo_whose_words_name_the_same_reference_is_still_fixed() {
 }
 
 #[test]
+fn manuscript_check_shows_both_works_without_a_rename() {
+    let mut fixture = Fixture::new();
+    fs::write(&fixture.library, "@book{lamp,title={North}}\n@book{lamp,title={South}}").unwrap();
+    let path = fixture.path("draft.md");
+    fs::write(&path, "See [@lam].").unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path });
+    let finding = &report.findings[0];
+    assert!(
+        finding.text.contains("North") && finding.text.contains("South"),
+        "{}",
+        finding.text
+    );
+    assert!(finding.action.as_ref().is_none_or(|action| action.line.is_none()));
+}
+
+#[test]
 fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
     let mut fixture = Fixture::new();
     let path = fixture.path("draft.md");
-    let original = "Intro.\n\nThe lantern2025 scans show it [@lantern2025, p. 4].\n";
+    let original = "\u{feff}Intro.\r\n\r\nThe lantern2025 scans show it [@lantern2025, p. 4].\r\n";
     fs::write(&path, original).unwrap();
     let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
     let action = fix(&report);
@@ -1722,7 +1738,7 @@ fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
     let fixed = fixture.report(HomeWork::Offered { offer: offer(action) });
     assert_eq!(
         fs::read_to_string(&path).unwrap(),
-        "Intro.\n\nThe lantern2025 scans show it [@lantern2026, p. 4].\n"
+        "\u{feff}Intro.\r\n\r\nThe lantern2025 scans show it [@lantern2026, p. 4].\r\n"
     );
     assert!(
         fixed
@@ -2321,4 +2337,28 @@ fn a_document_pack_cannot_gain_a_work_after_the_report() {
         "{}",
         job.status
     );
+}
+
+#[test]
+fn manuscript_guard_rechecks_the_rename() {
+    let mut fixture = Fixture::new();
+    let path = fixture.path("draft.md");
+    let library = fixture.path("named.bib");
+    let original = "---\nbibliography: named.bib\n---\n[@lam]";
+    fs::write(&path, original).unwrap();
+    for changed in [
+        "@book{lamp,title={North}}\n@book{lam,title={South}}",
+        "@book{lamp,title={North}}\n@book{lab,title={South}}",
+        "@book{lamp,title={South}}",
+        "@book{lamp,title={North}}\n@book{lamp,title={South}}",
+    ] {
+        fs::write(&library, "@book{lamp,title={North}}").unwrap();
+        let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+        fs::write(&library, changed).unwrap();
+        let denied = fixture.run(HomeWork::Offered {
+            offer: offer(fix(&report)),
+        });
+        assert!(denied.result.is_none());
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    }
 }

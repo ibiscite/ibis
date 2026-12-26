@@ -13,20 +13,107 @@ use crate::contract::{Cite, Cited, Locator, MAX_QUOTE_CHARS, Manuscript, Place, 
 use crate::locator;
 use crate::scan::Work;
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::ops::Range;
 
 /// Read `text` as `kind`. `stop` is polled as the allowance is spent.
 pub fn scan(kind: TextKind, text: &str, stop: &dyn Fn() -> bool) -> Manuscript {
-    read(kind, text, stop).0
+    read(kind, text, stop, &mut Default::default()).0
 }
 
-/// Where the keys [`scan`] reads from `text` are written, in bytes. A key
-/// written with escapes has no such place and is left out.
-pub fn keys(kind: TextKind, text: &str, stop: &dyn Fn() -> bool) -> Vec<Range<usize>> {
-    read(kind, text, stop).1
+/// A key written with escapes has no literal range to replace.
+pub struct Key {
+    pub value: String,
+    pub range: Option<Range<usize>>,
+    wiki: bool,
 }
 
-fn read(kind: TextKind, text: &str, stop: &dyn Fn() -> bool) -> (Manuscript, Vec<Range<usize>>) {
+#[derive(Default)]
+pub struct Keys {
+    pub cited: Vec<Key>,
+    labels: HashSet<String>,
+}
+
+/// All keys in citation order, including those we cannot edit.
+pub fn keys(kind: TextKind, text: &str, stop: &dyn Fn() -> bool) -> Option<Keys> {
+    let mut keys = Keys::default();
+    let (scan, ranges) = read(kind, text, stop, &mut keys.labels);
+    if !scan.complete() || scan.citations.iter().map(|c| c.cites.len()).sum::<usize>() != ranges.len() {
+        return None;
+    }
+    let values = scan.citations.into_iter().flat_map(|citation| citation.cites);
+    keys.cited = values
+        .zip(ranges)
+        .map(|(cite, place)| Key {
+            value: cite.key,
+            range: place.range,
+            wiki: place.wiki,
+        })
+        .collect();
+    Some(keys)
+}
+
+#[derive(Default)]
+struct Written {
+    range: Option<Range<usize>>,
+    wiki: bool,
+}
+
+/// What to replace around a cited key, keeping the surrounding citation intact.
+pub fn replacement(kind: TextKind, text: &str, keys: &Keys, old: &Key, key: &str) -> Option<(Range<usize>, String)> {
+    let mut range = old.range.clone()?;
+    if !super::valid_key(key, kind == TextKind::Latex) || kind == TextKind::Quarto && cross_reference(key) {
+        return None;
+    }
+    if old.wiki {
+        return super::escape::key_fits(super::Escaping::WikiLink, key).then(|| (range, key.to_owned()));
+    }
+    let before = &text[..range.start];
+    let after = &text[range.end..];
+    let written = match kind {
+        TextKind::Markdown | TextKind::Quarto if !before.ends_with("@{") => super::escape::pandoc_key(key),
+        TextKind::Typst if before.ends_with('@') && key.chars().all(label_char) && !key.ends_with([':', '.']) => {
+            if keys.labels.contains(key) {
+                return None;
+            }
+            key.to_owned()
+        }
+        TextKind::Typst if !super::escape::typst_simple_label(key) => {
+            let quoted = super::render::quoted(key);
+            if before.ends_with('@') && after.starts_with('[') {
+                let end = after[1..].find([']', '[', '@', '#', '\\', '/', '*', '"', '\'', '$', '`', '\n', '\r'])? + 2;
+                if !after[..end].ends_with(']') {
+                    return None;
+                }
+                range.start -= 1;
+                range.end += end;
+                format!("#cite(label({quoted}), supplement: {})", &after[..end])
+            } else if before.ends_with('@') {
+                range.start -= 1;
+                format!("#cite(label({quoted}))")
+            } else if before.ends_with('<') && after.starts_with('>') {
+                range.start -= 1;
+                range.end += 1;
+                format!("label({quoted})")
+            } else if before.ends_with('"') && after.starts_with('"') {
+                range.start -= 1;
+                range.end += 1;
+                quoted
+            } else {
+                return None;
+            }
+        }
+        _ => key.to_owned(),
+    };
+    Some((range, written))
+}
+
+fn read(
+    kind: TextKind,
+    text: &str,
+    stop: &dyn Fn() -> bool,
+    labels: &mut HashSet<String>,
+) -> (Manuscript, Vec<Written>) {
     let mut work = Work::new(text.len().max(marker::MAX_MARKER_BYTES), stop);
     let mut places = Places::new(text);
     let mut out = Manuscript::default();
@@ -39,11 +126,11 @@ fn read(kind: TextKind, text: &str, stop: &dyn Fn() -> bool) -> (Manuscript, Vec
             }
         }
         TextKind::Latex => {
-            if let Some(masked) = mask_latex(text, &mut work) {
+            if let Some(masked) = mask_latex(text, &mut work, None) {
                 latex(&masked, &mut work, &mut places, &mut out, &mut keys);
             }
         }
-        TextKind::Typst => typst_text(text, &mut work, &mut places, &mut out, &mut keys),
+        TextKind::Typst => typst_text(text, &mut work, &mut places, &mut out, &mut keys, labels),
     }
     if work.check().is_err() && out.complete() {
         out.problems.push(ScanFinding {
@@ -210,9 +297,11 @@ impl Blocks {
         loop {
             (line, column) = indentation(line, column);
             if line.is_empty() {
+                self.quotes = depth;
                 return (0, line);
             }
-            let quote = line.starts_with('>');
+            // Inside a fence, any further quote markers are literal code.
+            let quote = line.starts_with('>') && (!fenced || depth < self.quotes);
             while self
                 .items
                 .last()
@@ -273,7 +362,16 @@ fn mask_markdown(text: &str, work: &mut Work<'_>) -> Option<(String, bool)> {
             }
             continue;
         }
-        let (indent, trimmed) = blocks.content(line, fence.is_some());
+        let depth = blocks.quotes;
+        let (mut indent, mut trimmed) = blocks.content(line, fence.is_some());
+        if let Some((_, _, from)) = fence
+            && blocks.quotes < depth
+        {
+            // The quote ended before this line, which can start a new block.
+            blank(&mut bytes, from..start);
+            fence = None;
+            (indent, trimmed) = blocks.content(line, false);
+        }
         let run = |mark: u8| trimmed.bytes().take_while(|&b| b == mark).count();
         if fence.is_none() {
             if !blocks.paragraph && indent >= 4 {
@@ -385,7 +483,7 @@ fn markdown(
     work: &mut Work<'_>,
     places: &mut Places<'_>,
     out: &mut Manuscript,
-    keys: &mut Vec<Range<usize>>,
+    keys: &mut Vec<Written>,
 ) {
     // Pandoc citations never cross a paragraph, so a damaged one stops only its own.
     for (start, block) in paragraphs(text) {
@@ -397,7 +495,11 @@ fn markdown(
                         found.keys.retain(|key| !cross_reference(&block[key.clone()]));
                         found.cites.retain(|cite| !cross_reference(&cite.key));
                     }
-                    keys.extend(found.keys.iter().map(|key| start + key.start..start + key.end));
+                    let wiki = block[found.start..].starts_with("[[");
+                    keys.extend(found.keys.iter().map(|key| Written {
+                        range: Some(start + key.start..start + key.end),
+                        wiki,
+                    }));
                     if found.cites.is_empty() {
                         continue;
                     }
@@ -481,19 +583,85 @@ fn paragraphs(text: &str) -> Vec<(usize, &str)> {
 /// Environments whose body is never prose.
 const VERBATIM: [&str; 6] = ["verbatim", "verbatim*", "lstlisting", "minted", "comment", "Verbatim"];
 
-/// Active LaTeX only, for reading the bibliography commands under the same
-/// comment, verbatim and end-of-document rules as the citation reader.
-pub fn active_latex(text: &str) -> Option<String> {
-    mask_latex(
-        text,
-        &mut Work::new(text.len().max(marker::MAX_MARKER_BYTES), &|| false),
-    )
+/// A malformed declaration can run to the end of the manuscript.
+pub fn bibliography_label(raw: &str) -> String {
+    raw.lines()
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .chars()
+        .take_while(|c| !c.is_control())
+        .take(80)
+        .collect()
 }
 
-/// Active Typst only: comments, nested ones too, raw text and math are blank.
-pub fn active_typst(text: &str) -> Option<String> {
+/// Bibliography names, or the first line of a declaration we cannot read.
+pub fn latex_bibliography(text: &str) -> Vec<Result<String, String>> {
     let mut work = Work::new(text.len().max(marker::MAX_MARKER_BYTES), &|| false);
-    lex_typst(text, &mut work).map(|lexed| lexed.masked)
+    let mut joins = Vec::new();
+    let active = mask_latex(text, &mut work, Some(&mut joins)).unwrap_or_default();
+    let mut names = Vec::new();
+    let mut rest = active.as_str();
+    while let Some((_, command)) = rest.split_once('\\') {
+        rest = command;
+        if let Some(after) = command.strip_prefix('\\') {
+            rest = after;
+            continue;
+        }
+        let Some(after) = command
+            .strip_prefix("addbibresource")
+            .or_else(|| command.strip_prefix("bibliography"))
+        else {
+            continue;
+        };
+        rest = after.trim_start();
+        // Report the original line even if TeX joined it to the next.
+        let unread = || {
+            let start = active.len() - command.len() - 1;
+            let before = joins.partition_point(|&(at, _)| at <= start);
+            let skipped = joins[..before].last().map_or(0, |&(_, skipped)| skipped);
+            Err(bibliography_label(&text[start + skipped..]))
+        };
+        let options = optional(&mut rest, '[', ']', &mut work);
+        if options == Some(None) {
+            names.push(unread());
+            break;
+        }
+        let remote = options.flatten().is_some_and(|options| {
+            options.split(',').any(|option| {
+                option
+                    .split_once('=')
+                    .is_some_and(|(key, value)| key.trim() == "location" && value.trim() == "remote")
+            })
+        });
+        let Some(body) = rest.trim_start().strip_prefix('{') else {
+            if !after.starts_with(char::is_alphabetic) && rest.trim_start().starts_with('\\') {
+                names.push(unread());
+            }
+            continue;
+        };
+        let (argument, next) = group(body, '{', '}', false, &mut work);
+        rest = next;
+        if remote || argument.len() == body.len() {
+            names.push(unread());
+        } else if command.starts_with("bibliography") {
+            names.extend(argument.split(',').map(|name| {
+                let name = name.trim();
+                if name.contains(['\\', '{', '}']) || name.contains("://") || name.is_empty() {
+                    unread()
+                } else if name.ends_with(".bib") {
+                    Ok(name.to_owned())
+                } else {
+                    Ok(format!("{name}.bib"))
+                }
+            }));
+        } else if argument.contains(['\\', '{', '}']) || argument.contains("://") || argument.trim().is_empty() {
+            names.push(unread());
+        } else {
+            names.push(Ok(argument.trim().to_owned()));
+        }
+    }
+    names
 }
 
 fn tex_argument<'a>(mut rest: &'a str, work: &mut Work<'_>) -> Option<&'a str> {
@@ -506,7 +674,9 @@ fn tex_argument<'a>(mut rest: &'a str, work: &mut Work<'_>) -> Option<&'a str> {
     }
 }
 
-fn mask_latex(text: &str, work: &mut Work<'_>) -> Option<String> {
+fn mask_latex(text: &str, work: &mut Work<'_>, mut joins: Option<&mut Vec<(usize, usize)>>) -> Option<String> {
+    let mut joined = Vec::new();
+    let mut from = 0;
     let mut bytes = text.as_bytes().to_vec();
     let mut at = 0;
     while at < text.len() {
@@ -517,7 +687,15 @@ fn mask_latex(text: &str, work: &mut Work<'_>) -> Option<String> {
         if text.as_bytes()[i] == b'%' {
             let end = text[i..].find('\n').map_or(text.len(), |n| i + n);
             work.spend(end - i);
-            blank(&mut bytes, i..end);
+            if let Some(joins) = &mut joins {
+                // TeX drops the commented newline and the next line's indentation.
+                joined.extend_from_slice(&bytes[from..i]);
+                let next = text[end..].strip_prefix('\n').unwrap_or("");
+                from = text.len() - next.trim_start_matches([' ', '\t']).len();
+                joins.push((joined.len(), from - joined.len()));
+            } else {
+                blank(&mut bytes, i..end);
+            }
             at = end;
             continue;
         }
@@ -565,6 +743,10 @@ fn mask_latex(text: &str, work: &mut Work<'_>) -> Option<String> {
         }
     }
     work.check().ok()?;
+    if from != 0 {
+        joined.extend_from_slice(&bytes[from..]);
+        bytes = joined;
+    }
     Some(into_text(bytes))
 }
 
@@ -653,13 +835,7 @@ fn optional<'a>(rest: &mut &'a str, open: char, close: char, work: &mut Work<'_>
     Some((body.len() < after.len()).then_some(body))
 }
 
-fn latex(
-    text: &str,
-    work: &mut Work<'_>,
-    places: &mut Places<'_>,
-    out: &mut Manuscript,
-    written: &mut Vec<Range<usize>>,
-) {
+fn latex(text: &str, work: &mut Work<'_>, places: &mut Places<'_>, out: &mut Manuscript, written: &mut Vec<Written>) {
     let mut at = 0;
     while let Some(offset) = work.find(&text[at..], |c| c == '\\') {
         let start = at + offset;
@@ -798,7 +974,12 @@ fn latex(
                         .windows(2)
                         .any(|pair| matches!(pair, [b'#', b'1'..=b'9']))
             })
-            .inspect(|(key, _)| written.push(marker::place(text, key)))
+            .inspect(|(key, _)| {
+                written.push(Written {
+                    range: Some(marker::place(text, key)),
+                    wiki: false,
+                })
+            })
             .map(|(key, locator)| Cite {
                 key: key.to_owned(),
                 locator,
@@ -1052,14 +1233,14 @@ fn typst_text(
     work: &mut Work<'_>,
     places: &mut Places<'_>,
     out: &mut Manuscript,
-    keys: &mut Vec<Range<usize>>,
+    keys: &mut Vec<Written>,
+    labels: &mut HashSet<String>,
 ) {
     let Some(lexed) = lex_typst(text, work) else {
         return;
     };
     let masked = lexed.masked.as_str();
     // Labels the document defines in markup (`<intro>`): `@intro` refers to them.
-    let mut labels = std::collections::BTreeSet::new();
     let mut code = Ranges {
         ranges: &lexed.code,
         next: 0,
@@ -1071,7 +1252,7 @@ fn typst_text(
             .find(|c: char| !label_char(c))
             .unwrap_or(masked.len() - start);
         if length > 0 && masked[start + length..].starts_with('>') && !code.contains(start - 1) {
-            labels.insert(&masked[start..start + length]);
+            labels.insert(masked[start..start + length].to_owned());
         }
         at = start + length;
     }
@@ -1110,9 +1291,12 @@ fn typst_text(
                         .then(|| arguments.split_once("supplement:"))
                         .flatten()
                         .and_then(|(_, after)| supplement(after.trim_start()));
-                    keys.extend(read.keys.iter().filter_map(|key| match key {
-                        Cow::Borrowed(key) => Some(marker::place(masked, key)),
-                        Cow::Owned(_) => None,
+                    keys.extend(read.keys.iter().map(|key| match key {
+                        Cow::Borrowed(key) => Written {
+                            range: Some(marker::place(masked, key)),
+                            wiki: false,
+                        },
+                        Cow::Owned(_) => Written::default(),
                     }));
                     let cites: Vec<Cite> = read
                         .keys
@@ -1150,7 +1334,10 @@ fn typst_text(
         let key = masked[start + 1..start + 1 + length].trim_end_matches(['.', ':']);
         if !key.is_empty() && !labels.contains(key) {
             let after = start + 1 + key.len();
-            keys.push(start + 1..after);
+            keys.push(Written {
+                range: Some(start + 1..after),
+                wiki: false,
+            });
             // `@key[p. 12]`: the supplement right after the key.
             let locator = supplement(&masked[after..]);
             let end = after
@@ -1194,6 +1381,89 @@ fn typst_include(after: &str) -> (Option<String>, &str) {
             None => (None, after),
         }
     }
+}
+
+/// Only a positional string or tuple names files. A title can itself be a call.
+pub fn typst_bibliography(text: &str) -> Vec<Result<String, String>> {
+    let mut work = Work::new(text.len().max(marker::MAX_MARKER_BYTES), &|| false);
+    let Some(code) = lex_typst(text, &mut work) else {
+        return Vec::new();
+    };
+    let mut names = Vec::new();
+    let mut rest = code.masked.as_str();
+    while let Some((before, args)) = rest.split_once("bibliography(") {
+        rest = args;
+        if before.ends_with(|c: char| c.is_alphanumeric() || matches!(c, '-' | '_')) {
+            continue;
+        }
+        let (mut args, next) = group(args, '(', ')', true, &mut work);
+        let at = text.len() - rest.len() - "bibliography(".len() - usize::from(before.ends_with('#'));
+        let unread = || Err(bibliography_label(&text[at..]));
+        let start = names.len();
+        let closed = args.len() < rest.len();
+        rest = next;
+        if !closed {
+            names.push(unread());
+            break;
+        }
+        loop {
+            args = args.trim_start();
+            if let Some((name, after)) = typst_string(args) {
+                if after.trim().is_empty() || after.trim_start().starts_with(',') {
+                    names.push(if name.contains("://") { unread() } else { Ok(name) });
+                }
+                break;
+            }
+            if let Some(mut list) = args.strip_prefix('(') {
+                loop {
+                    let Some((name, after)) = typst_string(list.trim_start()) else {
+                        names.push(unread());
+                        break;
+                    };
+                    let after = after.trim_start();
+                    if !after.starts_with([',', ')']) {
+                        names.push(unread());
+                        break;
+                    }
+                    names.push(if name.contains("://") { unread() } else { Ok(name) });
+                    list = after.strip_prefix(',').unwrap_or(after).trim_start();
+                    if list.starts_with(')') {
+                        break;
+                    }
+                }
+                break;
+            }
+            let Some((key, value)) = args.split_once(':') else {
+                break;
+            };
+            if !key
+                .trim()
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-'))
+            {
+                break;
+            }
+            let mut depth = 0usize;
+            args = value;
+            while let Some(c) = args.chars().next() {
+                if c == '"' {
+                    args = typst_string(args).map_or("", |(_, after)| after);
+                    continue;
+                }
+                args = &args[c.len_utf8()..];
+                match c {
+                    '(' | '[' | '{' => depth += 1,
+                    ')' | ']' | '}' => depth = depth.saturating_sub(1),
+                    ',' if depth == 0 => break,
+                    _ => {}
+                }
+            }
+        }
+        if names.len() == start {
+            names.push(unread());
+        }
+    }
+    names
 }
 
 fn typst_string(text: &str) -> Option<(String, &str)> {
