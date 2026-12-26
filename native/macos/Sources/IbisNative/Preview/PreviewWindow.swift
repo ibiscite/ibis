@@ -64,7 +64,7 @@ final class PreviewReader: ObservableObject {
     private let citeAdded: () -> Void
     private var openTask: Task<Void, Never>?
     private var pageLookupTask: Task<Void, Never>?
-    private let sharing = FileSharingPicker()
+    var sharing = FileSharingPicker()
     private var searchTask: Task<Void, Never>?
     private var outlineTask: Task<Void, Never>?
     private var placeTask: Task<Void, Never>?
@@ -450,13 +450,26 @@ final class PreviewReader: ObservableObject {
 
     func setSelection(_ drag: PreviewCanvasDrag?) {
         selectTask?.cancel()
+        selectTask = nil
         selection = nil
         guard let drag, let document else { return }
         selectTask = Task { [weak self, client] in
             let reply = try? await client.select(drag, in: document.doc)
             guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
             self.selection = reply
+            self.selectTask = nil
         }
+    }
+
+    /// The passage may still be read when Share or Cite is pressed. False when nothing came of it:
+    /// the whole PDF must never go out in place of the passage.
+    private func selectionSettled() async -> Bool {
+        guard selectTask != nil else { return true }
+        while let reading = selectTask {
+            await reading.value
+            if selectTask == reading { selectTask = nil }
+        }
+        return selection != nil
     }
 
     private func handleLink(_ reply: PreviewWireReply, in doc: PreviewDocumentHandle) -> Bool {
@@ -541,14 +554,17 @@ final class PreviewReader: ObservableObject {
     /// `asShown` cites the pages on a button, whatever the field says.
     func act(_ action: PreviewAction, withSelection: Bool = false, asShown: Bool = false) {
         guard let document, actTask == nil, linking == nil else { return }
-        let selected = withSelection ? selection?.id : nil
         let page = current.page
-        // Quick Look has no page field.
-        let field = compactOpening || asShown ? nil : PreviewWirePageField(filled: filledPages, text: pages)
         actTask = Task { [weak self, client] in
             do {
+                let settled = withSelection ? await self?.selectionSettled() : true
+                guard !Task.isCancelled, let shown = self, shown.document?.doc == document.doc else { return }
+                guard settled == true else { throw CocoaError(.fileReadUnknown) }
+                // Quick Look has no page field.
+                let field = shown.compactOpening || asShown ? nil
+                    : PreviewWirePageField(filled: shown.filledPages, text: shown.pages)
                 let reply = try await client.act(action, page: page, field: field,
-                                                  selection: selected, in: document.doc)
+                                                 selection: withSelection ? shown.selection?.id : nil, in: document.doc)
                 guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
                 self.actTask = nil
                 if self.handleLink(reply, in: document.doc) { return }
@@ -623,7 +639,7 @@ final class PreviewReader: ObservableObject {
         case .file(let name, let path):
             let url = URL(fileURLWithPath: path)
             if let view = window?.contentView {
-                sharing.show(url, relativeTo: CGRect(x: view.bounds.midX, y: view.bounds.maxY - 40, width: 1, height: 1),
+                sharing.show([url], relativeTo: CGRect(x: view.bounds.midX, y: view.bounds.maxY - 40, width: 1, height: 1),
                              of: view) { [weak self] in self?.offerSave(url, name: name) }
             }
         case .none, .page: break

@@ -31,7 +31,7 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertTrue(store.libraryRows.isEmpty)
         // Share opens its sheet with the chosen references, never an empty page.
         store.share([ItemRef(key: "vale2024lanterns", library: "fixture")])
-        XCTAssertTrue(store.sharing)
+        XCTAssertNotNil(store.sharing)
         XCTAssertEqual(window.title, library)
     }
 
@@ -239,9 +239,17 @@ final class HomeWindowTests: XCTestCase {
 
         requests.removeAll()
         store.shareShown()
-        XCTAssertEqual(store.packSource, .checkedDocument(path: manuscript.path))
-        XCTAssertTrue(requests.isEmpty, "Sharing the checked document should not reopen it.")
-        store.sharing = false
+        XCTAssertEqual(store.sharing?.source, .checkedDocument(path: manuscript.path))
+        try await eventually { !store.busy }
+        // One citation has no reference, so the rest waits for a yes.
+        XCTAssertNotNil(store.sharing?.share?.acknowledge, store.sharing?.problem ?? "")
+        XCTAssertNil(store.sharing?.ready)
+        XCTAssertEqual(requests.count, 1, "Sharing the checked document should not reopen it.")
+        guard case .prepareShare(_, .checkedDocument(path: manuscript.path))? = requests.first else {
+            return XCTFail("\(requests)")
+        }
+        requests.removeAll()
+        store.sharing = nil
         XCTAssertTrue(store.open(missing))
         try await eventually { !store.busy }
         XCTAssertEqual(requests, [.openDocument(path: missing.path)])
