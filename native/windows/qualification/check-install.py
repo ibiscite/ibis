@@ -184,9 +184,10 @@ def check(setup, package, root, screenshots=None):
             print("Removed from Installed apps. Library, document and settings intact.", flush=True)
         else:
             assert not entry["Uninstall"] and not entry["Path"], entry
-        for _ in range(120):
-            if not any(app.parent.glob(".ibis-*")):
-                break
+        # The cleanup worker sleeps a second before each of 120 attempts.
+        # Allow time for PowerShell to start and the deletions themselves.
+        deadline = time.monotonic() + 150
+        while any(app.parent.glob(".ibis-*")) and time.monotonic() < deadline:
             time.sleep(1)
         assert not any(app.parent.glob(".ibis-*")) and not picker()
         print("Removed installation and registration", flush=True)
