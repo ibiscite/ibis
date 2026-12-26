@@ -420,12 +420,18 @@ fn what_portals_write_their_own_way_is_read_from_ris() {
     let found = one(&format!("{paper}SP  - 1\nEP  - 6\n"));
     assert_eq!(found["type"], "paper-conference");
     assert_eq!(found["container-title"], "Proceedings of Invented Shores");
+    let both = one(&format!("{paper}BT  - Collected papers\nSP  - 1\n"));
+    assert_eq!(both["container-title"], "Collected papers");
+    assert_eq!(both["event-title"], "Proceedings of Invented Shores");
     // It can be a whole volume.
     assert_eq!(read(paper).warnings, [skipped(1, WarningCause::UnknownType, None)]);
     for (dates, year) in [
         ("PY  - 2018 Mar\n", json!({"date-parts": [[2018]]})),
         ("DA  - 14 March 2018\n", json!({"date-parts": [[2018]]})),
         ("PY  - 2018-2019\n", Value::Null),
+        ("PY  - Spring 2018\n", json!({"date-parts": [[2018]]})),
+        ("PY  - n.d. [accessed 2024]\n", Value::Null),
+        ("PY  - Winter 2018/19\n", Value::Null),
     ] {
         assert_eq!(
             one(&format!("TY  - JOUR\nTI  - Invented\n{dates}"))["issued"],
@@ -441,6 +447,7 @@ fn what_portals_write_their_own_way_is_read_from_ris() {
         ),
         ("U. S. Invented Survey", json!({"literal": "U. S. Invented Survey"})),
         ("Vale J.A.", json!({"literal": "Vale J.A."})),
+        ("A. B. Foundation", json!({"literal": "A. B. Foundation"})),
     ] {
         let found = one(&format!("TY  - JOUR\nTI  - Invented\nAU  - {name}\n"));
         assert_eq!(found["author"], json!([person]), "{name}");
@@ -467,6 +474,12 @@ fn a_ris_article_never_loses_its_journal() {
         read("JO  - Inv. Shore\nJF  - Invented Shore\n"),
         (json!("Invented Shore"), json!("Inv. Shore"))
     );
+    for both in [
+        "JO  - Invented Shore\nJA  - Inv. Shore\n",
+        "JA  - Inv. Shore\nJO  - Invented Shore\n",
+    ] {
+        assert_eq!(read(both), (json!("Invented Shore"), json!("Inv. Shore")));
+    }
     let twice = read("T2  - Invented Shore\nJF  - Invented Shore (Online)\n");
     assert_eq!(twice, (json!("Invented Shore (Online)"), Value::Null));
 }

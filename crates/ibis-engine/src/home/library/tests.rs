@@ -1370,8 +1370,14 @@ fn a_pasted_reference_is_read_into_its_parts_and_met_in_the_library() {
     let again = page.pasted(pasted);
     assert!(again.rows[0].state != IntakeState::Selected, "{}", json!(again.rows));
     // Words that may be a publisher's stay with the rest of the line.
-    let unclear = "Vale, A., & Fen, B. (2023). Lamps by day. Imaginary Press.";
-    assert_eq!(page.pasted(unclear).rows[0].title, unclear);
+    // So does all of it when a part has two readings.
+    for unclear in [
+        "Vale, A., & Fen, B. (2023). Lamps by day. Imaginary Press.",
+        "Fen, R. (2020). Why? A history of lamps. Lantern Studies, 12(3), 4–9.",
+        "Vale, A. (2021). Lanterns at noon. Invented Shore, 7(2), 14, 18.",
+    ] {
+        assert_eq!(page.pasted(unclear).rows[0].title, unclear);
+    }
 }
 
 #[test]

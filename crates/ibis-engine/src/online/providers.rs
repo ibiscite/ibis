@@ -52,23 +52,7 @@ pub(crate) fn search_works(
 
 pub(crate) fn person(name: &str) -> Value {
     let name = name.trim();
-    if matches!(
-        name.split_whitespace()
-            .next_back()
-            .unwrap_or_default()
-            .to_ascii_lowercase()
-            .as_str(),
-        "organization"
-            | "organisation"
-            | "collaboration"
-            | "consortium"
-            | "institute"
-            | "university"
-            | "foundation"
-            | "association"
-            | "group"
-            | "team"
-    ) {
+    if ibis_core::model::names_a_group(name) {
         return json!({"literal":name});
     }
 
@@ -76,7 +60,10 @@ pub(crate) fn person(name: &str) -> Value {
         json!({"family":family.trim(), "given":given.trim()})
     } else if let Some((given, family)) = name.rsplit_once(' ') {
         // A byline that runs an initial into the family name: "Aidan N.Gomez".
+        // `St.John` is one name.
+        let initials = |text: &str| text.split(['.', '-']).all(|part| part.chars().count() < 2);
         if let Some((initial, rest)) = family.rsplit_once('.')
+            && initials(initial)
             && rest.chars().next().is_some_and(char::is_uppercase)
         {
             return json!({"family":rest, "given":format!("{given} {initial}.")});
@@ -108,6 +95,8 @@ mod tests {
         assert_eq!(parts("Jan van der Quill"), ["Jan", "van der", "Quill"]);
         assert_eq!(parts("Ada B. Vale"), ["Ada B.", "", "Vale"]);
         assert_eq!(parts("ada de Vale"), ["ada de", "", "Vale"]);
+        assert_eq!(parts("Ada St.John"), ["Ada", "", "St.John"]);
+        assert_eq!(parts("Ada N.Vale"), ["Ada N.", "", "Vale"]);
     }
 
     #[test]

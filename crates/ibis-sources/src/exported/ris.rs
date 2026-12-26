@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use ibis_core::contract::{LibraryId, Snapshot};
 use serde_json::Value;
 
-use super::{RecordProblem, Records, Serial, date_parts, doi, person, serials};
+use super::{RecordProblem, Records, Serial, date_parts, doi, initials_first, person, serials};
 use crate::{ParsedLibrary, SourceError, WarningCause, WarningCode};
 
 /// Whether the text starts as RIS does, with a `TY` line.
@@ -297,7 +297,10 @@ fn csl(fields: &[(&str, String)]) -> Result<(BTreeMap<String, Value>, bool), Rec
         let mut seen = std::collections::HashSet::new();
         let people: Vec<Value> = all(tags)
             .into_iter()
-            .filter_map(|name| person(name, false))
+            .filter_map(|name| match initials_first(name.trim()) {
+                Some((initials, family)) => person(&format!("{family}, {initials}"), false),
+                None => person(name, false),
+            })
             .filter(|person| seen.insert(person.to_string()))
             .collect();
         (!people.is_empty()).then_some(Value::Array(people))
@@ -337,15 +340,21 @@ fn csl(fields: &[(&str, String)]) -> Result<(BTreeMap<String, Value>, bool), Rec
         Group::Article => {
             // Beside JF, the full title, T2 can name the same journal otherwise.
             let full = one(&["JF"])?.map_or_else(|| one(&["T2"]), |full| Ok(Some(full)))?;
-            let short = all(&["J2", "JO", "JA"]).first().copied();
             // Many publishers name the journal only here, and without it a
             // reference has no journal. Beside a full title it stays the short one.
-            text(&mut csl, "container-title", full.or(short));
-            text(&mut csl, "container-title-short", full.and(short));
+            let others: Vec<_> = ["JO", "J2", "JA"].iter().flat_map(|tag| all(&[tag])).collect();
+            let name = full.or(others.first().copied());
+            let short = others.iter().rev().copied().find(|short| Some(*short) != name);
+            text(&mut csl, "container-title", name);
+            text(&mut csl, "container-title-short", short);
         }
         Group::Part => {
             let container = if conference {
-                one(&["C3", "BT"])?.map_or_else(|| one(&["T2"]), |proceedings| Ok(Some(proceedings)))?
+                let (proceedings, meeting) = (one(&["C3", "BT"])?, one(&["T2"])?);
+                if proceedings.is_some() && proceedings != meeting {
+                    text(&mut csl, "event-title", meeting);
+                }
+                proceedings.or(meeting)
             } else if kind == "paper-conference" {
                 // Zotero uses T2 for the meeting even when the proceedings are absent.
                 text(&mut csl, "event-title", one(&["T2"])?);
@@ -491,17 +500,64 @@ enum DateKind {
     Access,
 }
 
-/// The year of a date in words, such as `2018 Mar` or `14 March 2018`, when it
-/// is the only one the record gives.
+/// The year of a date in words, such as `2018 Mar`, `Spring 2018` or
+/// `14 March 2018`. Any other word, such as `accessed`, or a second year leaves
+/// the date out.
 fn worded_year(values: &[&str]) -> Option<Value> {
-    let mut years = values.iter().flat_map(|text| {
-        text.split(|c: char| !c.is_ascii_digit())
-            .filter(|digits| digits.len() == 4)
-    });
-    let year = years.next()?;
+    const WORDS: &[&str] = &[
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+        "sept",
+        "spring",
+        "summer",
+        "autumn",
+        "fall",
+        "winter",
+    ];
+    let year = |text: &str| -> Option<String> {
+        let (mut year, mut month) = (None, false);
+        let mut parts = text
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|part| !part.is_empty());
+        let clear = parts.all(|part| {
+            let word = part.to_lowercase();
+            if part.len() == 4 && part.bytes().all(|b| b.is_ascii_digit()) {
+                year.replace(part.to_owned()).is_none()
+            } else if WORDS
+                .iter()
+                .any(|name| *name == word || word.len() == 3 && name.starts_with(&word))
+            {
+                month = true;
+                true
+            } else {
+                part.len() < 3 && part.parse::<u8>().is_ok_and(|day| (1..=31).contains(&day))
+            }
+        });
+        let year = year.filter(|_| clear && month)?;
+        // `2018/19` and `2018-19` are two years.
+        let after = text.split_once(&year)?.1;
+        let mut after = after.chars();
+        let two = matches!(after.next(), Some('/' | '-' | '–')) && after.next().is_some_and(|c| c.is_ascii_digit());
+        (!two).then_some(year)
+    };
+    let mut years = values
+        .iter()
+        .filter(|text| !text.trim().is_empty())
+        .map(|text| year(text));
+    let first = years.next()??;
     years
-        .all(|other| other == year)
-        .then(|| date_parts(year, None, None))
+        .all(|other| other.as_ref() == Some(&first))
+        .then(|| date_parts(&first, None, None))
         .flatten()
 }
 
