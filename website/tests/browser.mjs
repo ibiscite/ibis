@@ -66,12 +66,27 @@ for (const [width, colorScheme, javaScriptEnabled] of [
         assert.ok(format.right <= arrow.left && label.right <= arrow.left, "the text clears the arrow");
         if (width < 640) assert.ok(label.bottom <= format.top, "the package format wraps below its label");
       }
-      const links = page.locator(".platform a");
+      assert.equal(await page.locator(".download-help:visible").count(), 0);
+      const links = page.locator(".platform a:visible");
       const hrefs = await links.evaluateAll(items => items.map(link => link.getAttribute("href")));
       await links.first().focus();
       for (const href of hrefs) {
         assert.equal(await page.locator(":focus").getAttribute("href"), href);
         await page.keyboard.press("Tab");
+      }
+      for (const [platform, file] of [
+        ["mac", "Ibis-macOS-Apple-silicon.dmg"], ["windows", "Ibis-Windows-x64.exe"], ["linux", "Ibis-Linux-x64.run"],
+      ]) {
+        await page.goto(`${origin}/get/#download-${platform}`);
+        const help = page.locator(".download-help:visible");
+        assert.equal(await help.count(), 1);
+        assert.equal(await help.locator("code").textContent(), file);
+        assert.equal(await help.locator("a").getAttribute("href"), "https://github.com/ibiscite/ibis/releases?expanded=true");
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+        await page.keyboard.press("Tab");
+        assert.ok(await help.locator("a:focus").count(), "keyboard reaches the release list");
+        await page.keyboard.press("Tab");
+        assert.equal(await page.locator(":focus").getAttribute("href"), `/download/${platform}`, "retry the same file");
       }
     } finally {
       await page.close();

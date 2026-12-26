@@ -120,6 +120,7 @@ p.draft .key { padding: 0; border: 0; border-radius: 0; background: transparent;
 .signature { margin-bottom: var(--website-block-gap); font: var(--website-type-small)/1.5 var(--font); color: var(--text-secondary); } /* The beak opens the quote; a key signs it. */
 .closing .actions { margin-top: var(--space-5); }
 .actions a:not(.button) { padding-block: var(--space-3); font: var(--website-type-small) var(--font); color: var(--text); text-decoration: none; }
+.download-help:not(:target) { display: none; }
 .platform { margin-top: var(--space-8); }
 .platform ~ .small { margin-top: var(--space-6); }
 .platform h2 { margin: 0; font: 500 var(--website-type-label)/1.5 var(--font); color: var(--text-secondary); }
