@@ -47,6 +47,7 @@ mod document;
 pub(crate) mod preflight;
 mod project;
 mod query;
+pub(crate) use query::FilterName;
 pub(crate) mod reading;
 pub(crate) mod verification;
 pub(crate) mod zotero_web;

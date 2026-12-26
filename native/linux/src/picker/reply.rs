@@ -117,6 +117,45 @@ impl Picker {
         self.scopes.set_visible(!choices.is_empty());
     }
 
+    /// The filters of the search `query`, each with a cross that takes it away.
+    pub(super) fn show_filters(self: &Rc<Self>, query: &str, filters: &[PickerFilter]) {
+        // The keys go back to the search before the button that has them goes away.
+        if self.filters.focus_child().is_some() {
+            self.search.grab_focus_without_selecting();
+        }
+        while let Some(child) = self.filters.first_child() {
+            self.filters.remove(&child);
+        }
+        for filter in filters {
+            let name = gtk::Label::new(Some(&filter.label));
+            name.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            let content = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_TIGHT);
+            content.append(&name);
+            content.append(&gtk::Image::from_icon_name("window-close-symbolic"));
+            let button = gtk::Button::builder()
+                .child(&content)
+                .tooltip_text(&filter.remove)
+                .build();
+            button.update_property(&[gtk::accessible::Property::Label(&filter.remove)]);
+            let (query, start) = (query.to_owned(), filter.start);
+            button.connect_clicked(glib::clone!(
+                #[weak(rename_to = picker)]
+                self,
+                move |_| {
+                    if !picker.composing.get() {
+                        picker.search.grab_focus_without_selecting();
+                        picker.enqueue(Input::Edit(PickerIntent::RemoveFilter {
+                            query: query.clone(),
+                            start,
+                        }));
+                    }
+                }
+            ));
+            self.filters.append(&button);
+        }
+        self.filters.set_visible(!filters.is_empty());
+    }
+
     pub(super) fn present_reply(
         self: &Rc<Self>,
         mut state: PickerState,
@@ -145,6 +184,7 @@ impl Picker {
         self.search_prompt.replace(state.screen.search_prompt.clone());
         self.revision.set(state.revision);
         self.show_scopes(state.screen.scope_suggestions.as_deref().unwrap_or_default());
+        self.show_filters(&state.query, &state.screen.filters);
         self.show_citation_menu(&state.screen.actions);
         self.row_actions.replace(state.screen.actions.clone());
         self.row_menu_target.replace(state.screen.row_menu_target.take());
@@ -494,6 +534,8 @@ impl Picker {
         let practice = self.practice.get();
         self.scopes
             .set_visible(!in_format && !in_details && self.scopes.first_child().is_some());
+        self.filters
+            .set_visible(!in_format && !in_details && self.filters.first_child().is_some());
         self.footer.set_visible(!in_format && self.footer_shown.get());
         self.format.footer.set_visible(in_format);
         self.format.button.set_visible(!in_details && !practice);

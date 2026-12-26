@@ -24,6 +24,7 @@ pub use delivery::{DocumentEnd, disconnected_receipt};
 pub mod design;
 mod draft;
 pub mod editors;
+mod filters;
 mod format_scope;
 pub mod layout;
 pub(crate) mod pdf_places;
@@ -418,6 +419,8 @@ pub(crate) struct PickerSearchResult {
     pub words: String,
     /// The page a row's highlight gives, for rows found only by one.
     pub pages: HashMap<ItemRef, Locator>,
+    /// With no match for the search as typed: what its filters hide.
+    pub hidden: Option<filters::Hidden>,
 }
 
 /// Facts captured when opening a library. The session keeps them for later replies.
@@ -1315,6 +1318,7 @@ pub(crate) fn search(
     let mut hint = None;
     let mut words = query.to_owned();
     let mut pages: HashMap<ItemRef, Locator> = HashMap::new();
+    let mut hidden = None;
     let (sections, total, health) = if query.trim().is_empty() {
         let (snapshot, libraries) = engine.health()?;
         let (cited, added): (Vec<_>, Vec<_>) = recents::resolve_with_added(&snapshot, recent, 12)
@@ -1338,7 +1342,20 @@ pub(crate) fn search(
         .collect();
         (sections, None, health::SourceHealth::of(&libraries))
     } else {
-        let (result, total) = search_one(query, sort)?;
+        let (mut result, mut total) = search_one(query, sort)?;
+        if result.list.is_none() && result.hits.first().is_none_or(|hit| hit.partial) {
+            let start = query.as_ptr() as usize - typed.as_ptr() as usize;
+            hidden = filters::hidden(engine, language, typed, start, query, |words| {
+                let (found, count) = search_one(words, PickerSort::Relevance)?;
+                let whole = found.list.is_none() && found.hits.first().is_some_and(|hit| !hit.partial);
+                Ok(if whole { count } else { 0 })
+            })?;
+            // A full match outside the filters is likelier meant than a part of one inside.
+            if hidden.is_some() {
+                result.hits.clear();
+                total = 0;
+            }
+        }
         if let Some(read) = &result.shorthand {
             words.clone_from(&read.search);
         }
@@ -1427,6 +1444,7 @@ pub(crate) fn search(
         segments,
         words,
         pages,
+        hidden,
     })
 }
 

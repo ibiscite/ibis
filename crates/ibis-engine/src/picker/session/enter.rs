@@ -36,6 +36,8 @@ enum Offer {
     /// Save the reviewed addition, and cite it as this where it can follow at once.
     Confirm(Fingerprint, Option<String>),
     Recover(PickerActionId),
+    /// Search again as this, without the filters that hide every match.
+    Lift(String),
 }
 
 impl Offer {
@@ -50,7 +52,10 @@ impl Offer {
             }
             PickerEnterAction::Recovery => {
                 let primary = screen.empty.as_ref()?.primary.as_ref()?;
-                Some(Self::Recover(primary.id))
+                Some(match primary.intent.as_deref() {
+                    Some(PickerIntent::Type { query }) => Self::Lift(query.clone()),
+                    _ => Self::Recover(primary.id),
+                })
             }
             PickerEnterAction::RunPalette => None,
         }
@@ -351,6 +356,11 @@ impl PickerSession {
                 Some(Offer::Recover(PickerActionId::LookupOnline)) => {
                     self.run_online(engine, PickerActionId::LookupOnline)?;
                     let state = self.state(engine);
+                    self.retire_presses(&state);
+                    return Ok(state);
+                }
+                Some(Offer::Lift(query)) => {
+                    let state = self.apply_intent(engine, PickerIntent::Type { query })?;
                     self.retire_presses(&state);
                     return Ok(state);
                 }

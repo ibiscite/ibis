@@ -1281,7 +1281,10 @@ pub struct PickerKey {
 pub struct PickerFilter {
     /// The byte offset in the query this screen accompanies.
     pub start: usize,
+    /// The filter in words, such as "since 2020".
     pub label: String,
+    /// What pressing it does, for a hint and a screen reader.
+    pub remove: String,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

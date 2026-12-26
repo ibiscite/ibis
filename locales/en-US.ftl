@@ -2941,6 +2941,33 @@ picker-sort-relevance = Relevance
 picker-sort-year = Year
 picker-sort-date-added = Date Added
 picker-remove-filter = Remove { $filter }
+# A search filter in words, on a small button that takes it away. $value is a name or a year.
+picker-filter-author = by { $value }
+picker-filter-journal = published in { $value }
+picker-filter-since = since { $value }
+picker-filter-until = until { $value }
+picker-filter-pdf = with a PDF
+picker-filter-doi = with a DOI
+picker-filter-notes = with notes
+# $value is another filter in words, such as "by Vale".
+picker-filter-not = not { $value }
+# Nothing matches, because of these filters.
+picker-filter-nothing = Nothing with the filter “{ $filters }”
+picker-filters-nothing = Nothing with the filters “{ $filters }”
+picker-filter-no-collection = No collection is called “{ $name }”
+picker-filter-no-library = No library is called “{ $name }”
+picker-filter-outside =
+    { $count ->
+        [one] 1 reference matches without that filter.
+       *[other] { $count } references match without that filter.
+    }
+picker-filters-outside =
+    { $count ->
+        [one] 1 reference matches without those filters.
+       *[other] { $count } references match without those filters.
+    }
+picker-filter-lift = Search Without Filter
+picker-filters-lift = Search Without Filters
 picker-copy-instead = Copy instead
 picker-copy-entry = Copy Bibliography Entry
 picker-preview-note = Note

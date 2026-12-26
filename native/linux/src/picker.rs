@@ -36,11 +36,11 @@ use ibis_core::contract::picker::{
     DeliveryAction, DeliveryEffect, DeliveryId, DeliveryVariant, NoticeFeedback, NoticePrompt, PasteUncertainty,
     PickerAction, PickerActionId, PickerAdditionReview, PickerAnnouncement, PickerDelivery,
     PickerDeliveryReceiptRequest, PickerDetailControl, PickerDragRequest, PickerEditTarget, PickerEffect,
-    PickerEmptyKind, PickerEnterAction, PickerEntry, PickerEscapeStep, PickerForm, PickerFormsRequest, PickerIntent,
-    PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerOpenResult, PickerPalette, PickerPeek,
-    PickerPeekRequest, PickerPracticeRequest, PickerResultAnnouncement, PickerRowMenu, PickerScopeSuggestion,
-    PickerSection, PickerSectionKind, PickerShelf, PickerState, PickerStayRule, PickerSuggestionKind,
-    TrayLibraryCommand,
+    PickerEmptyKind, PickerEnterAction, PickerEntry, PickerEscapeStep, PickerFilter, PickerForm, PickerFormsRequest,
+    PickerIntent, PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerOpenResult,
+    PickerPalette, PickerPeek, PickerPeekRequest, PickerPracticeRequest, PickerResultAnnouncement, PickerRowMenu,
+    PickerScopeSuggestion, PickerSection, PickerSectionKind, PickerShelf, PickerState, PickerStayRule,
+    PickerSuggestionKind, TrayLibraryCommand,
 };
 use ibis_core::contract::settings::{
     Accent, Appearance, Density, PickerSize, Preference, PreferenceValue, SearchIcon, SettingsChangeRequest as Change,
@@ -267,6 +267,8 @@ pub(crate) struct Picker {
     empty_title: gtk::Label,
     empty_detail: gtk::Label,
     scopes: gtk::Box,
+    /// The search's finished filters, each a button that takes it away.
+    filters: gtk::Box,
     hint: gtk::Label,
     commands: gtk::Button,
     footer: adw::WrapBox,
@@ -551,6 +553,7 @@ impl Picker {
             button.set_visible(false);
         }
         self.show_scopes(&[]);
+        self.show_filters("", &[]);
         self.hint.set_text("");
         self.hint.set_visible(false);
         self.submit_keys.borrow_mut().clear();
@@ -768,6 +771,16 @@ mod tests {
         assert!(matches!(
             picker.pending.borrow().back(),
             Some(Input::Edit(PickerIntent::CompleteScope { shown: 17, index: 0 }))
+        ));
+        let filters: Vec<PickerFilter> =
+            serde_json::from_str(r#"[{"start":5,"label":"Chapter 2","remove":"Remove Chapter 2"}]"#).unwrap();
+        picker.show_filters("tide in:东京 ", &filters);
+        let chip = picker.filters.first_child().and_downcast::<gtk::Button>().unwrap();
+        assert_eq!(chip.tooltip_text().as_deref(), Some("Remove Chapter 2"));
+        chip.emit_clicked();
+        assert!(matches!(
+            picker.pending.borrow().back(),
+            Some(Input::Edit(PickerIntent::RemoveFilter { start: 5, .. }))
         ));
         picker.search.set_text("lantern gardens");
         assert!(!picker.scope_key(gdk::Key::Tab));

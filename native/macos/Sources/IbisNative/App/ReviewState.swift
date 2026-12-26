@@ -12,6 +12,8 @@ enum ReviewState: String, CaseIterable {
     case copyReason = "copy-reason"
     case noticeOffer = "notice-offer"
     case noMatches = "no-matches"
+    case filters
+    case filteredOut = "filtered-out"
     case larger, choose
     case missingLibrary = "missing-library"
     case unreadableLibrary = "unreadable-library"
@@ -714,6 +716,12 @@ enum ReviewState: String, CaseIterable {
             store.type("shore")
             store.offerNotices([.openAtLogin], completedDeliveries: 3)
         case .reloading: store.type("shore")
+        case .filters, .filteredOut:
+            guard let query = scenario?.query else { exit(1) }
+            store.type(query)
+            await settle(store)
+            guard store.screen?.filters.isEmpty == false,
+                  (store.screen?.empty != nil) == (self == .filteredOut) else { exit(1) }
         case .noMatches:
             let queries = scenario?.queries ?? ["shore", "zzqxv"]
             guard queries.count == 2 else { exit(1) }

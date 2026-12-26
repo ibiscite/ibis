@@ -381,7 +381,8 @@ impl PickerSession {
             lookup: if self.online.pdf.is_some() {
                 self.online.pdf_lookup.as_ref().map(|_| query.to_owned())
             } else {
-                crate::online::accepts_text(query).then_some(query.to_owned())
+                crate::online::accepts_text(crate::picker::filters::for_lookup(query).trim())
+                    .then_some(query.to_owned())
             },
             doi,
             url,
@@ -650,11 +651,10 @@ impl PickerSession {
                 let identifier = inputs.lookup.ok_or_else(required)?;
                 let request = LookupRequest {
                     related: None,
-                    identifier: self
-                        .online
-                        .pdf_lookup
-                        .as_ref()
-                        .map_or_else(|| identifier.clone(), |id| format!("{}:{}", id.kind, id.value)),
+                    identifier: self.online.pdf_lookup.as_ref().map_or_else(
+                        || crate::picker::filters::for_lookup(&identifier),
+                        |id| format!("{}:{}", id.kind, id.value),
+                    ),
                     pdf: None,
                     cff: None,
                     style: None,

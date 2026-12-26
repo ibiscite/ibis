@@ -283,8 +283,8 @@ Next, in order (each small, all three systems):
 1. While the modifier is held, the action row's buttons show their keys too:
    Windows through `AccessKey` KeyTips, GNOME through mnemonics, the Mac's
    keycaps as now.
-2. Search syntax becomes a token in the field once typed (`a:Vale` turns into
-   an "Author: Vale" chip), as Spotlight and Mail show search tokens.
+2. The chips under Search move into the field and replace the typed syntax,
+   as Spotlight and Mail show search tokens.
 3. Pin a reference to the top of the empty picker (Raycast favourites).
 4. A quiet bird fact when someone searches "ibis" (Small Surprises only).
 
