@@ -12,7 +12,7 @@ use ibis_core::contract::{
     usable_citation_key,
 };
 use ibis_core::identifier::{Identifier, arxiv_doi, dois_in, identifiers_in, of_record, public_doi, record_doi};
-use ibis_core::search::normalize;
+use ibis_core::search::{normalize, year_letter};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -150,6 +150,9 @@ pub enum VerificationProblem {
     LimitReached,
     /// The reference has an identifier no service Ibis asks can answer for.
     IdentifierNotTried,
+    /// The year has a letter, as in `Moss, 2020a`, and the text has no
+    /// reference that says which work of that author and year it means.
+    YearLetter,
     /// The work is retracted, partly retracted or withdrawn.
     Retracted,
     /// The work has an expression of concern.
@@ -170,6 +173,8 @@ struct Evidence<'a> {
     journal: Option<String>,
     year: Option<u16>,
     written_year: Option<&'a str>,
+    /// The `a` of `2020a`: which of two works, by the text's own list.
+    letter: Option<&'a str>,
     title: Option<&'a str>,
     title_variants: Vec<String>,
     written_doi: Option<&'a str>,
@@ -758,7 +763,11 @@ impl Engine {
                     }
                 }
             }
-            if let Some((record, metadata)) = found {
+            // Author and year alone fit both works the letter tells apart.
+            if best.0 == 1 && item.letter.is_some() && item.title.is_none() && found.is_some() {
+                result.status = VerificationStatus::NotChecked;
+                result.problems.push(VerificationProblem::YearLetter);
+            } else if let Some((record, metadata)) = found {
                 result.status = VerificationStatus::FoundInLibrary;
                 result.source = Some(VerificationSource::Library);
                 result.doi.clone_from(&metadata.doi);
@@ -1326,6 +1335,7 @@ fn parse_text<'a>(
                         coauthors: coauthors(name),
                         year: Some(year),
                         written_year: Some(written_year),
+                        letter: year_letter(part),
                         page_clause: Some(tail),
                         page: page_locator(tail).or_else(|| tail.strip_prefix(',').map(str::trim)),
                         ..Evidence::default()
@@ -1358,10 +1368,26 @@ fn parse_text<'a>(
             remainder = after;
         }
     }
+    let lettered: Vec<Evidence> = citations
+        .iter()
+        .filter(|item| item.letter.is_some() && item.title.is_some())
+        .cloned()
+        .collect();
     for item in citations.iter_mut() {
-        if let Some(number) = item.number
-            && let Some(Some(definition)) = definitions.get(&number)
-        {
+        let by_letter = || {
+            let same =
+                |entry: &&Evidence| (&entry.author, entry.year, entry.letter) == (&item.author, item.year, item.letter);
+            let mut entries = lettered.iter().filter(same);
+            let one = entries
+                .next()
+                .filter(|_| item.letter.is_some() && item.title.is_none())?;
+            entries.next().is_none().then_some(one)
+        };
+        let definition = match item.number {
+            Some(number) => definitions.get(&number).and_then(Option::as_ref),
+            None => by_letter(),
+        };
+        if let Some(definition) = definition {
             *item = Evidence {
                 line: item.line,
                 shown: item.shown,
@@ -1484,6 +1510,7 @@ fn reference(text: &str) -> Option<Evidence<'_>> {
     Some(Evidence {
         written_doi,
         written_year: Some(written_year),
+        letter: year_letter(text),
         author: Some(author_name(before)?),
         coauthors: coauthors(before),
         journal: rest
@@ -1741,6 +1768,7 @@ fn problem_labels(language: Language, problems: &[VerificationProblem]) -> Vec<S
                     LooksLikePath => "verify-path",
                     LimitReached => "verify-limit",
                     IdentifierNotTried => "verify-identifier-not-tried",
+                    YearLetter => "verify-year-letter",
                     Retracted => "verify-retracted",
                     ExpressionOfConcern => "verify-concern",
                 },
@@ -1785,6 +1813,47 @@ mod tests {
         }
         for name in ["de Souza", "von Berg", "van der Meer", "de García", "山田"] {
             assert!(author_name(name).is_some());
+        }
+    }
+
+    /// The keys' letters run the other way, as in a library that got them
+    /// before the document was written.
+    #[test]
+    fn a_year_letter_means_the_work_the_texts_own_list_gives_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("moss.bib");
+        let lanterns = "@article{moss2020b, title={Invented lanterns}, author={Moss, Tern}, year={2020}}";
+        let mirrors = "@article{moss2020a, title={Invented mirrors}, author={Moss, Tern}, year={2020}}";
+        let rows = |library: &str, text: &str| {
+            std::fs::write(&path, library).unwrap();
+            let engine = Engine::new().unwrap().without_file_watches();
+            engine.open_file(&path, &Cancellation::default()).unwrap();
+            let request = VerifyRequest {
+                text: text.into(),
+                online: false,
+                search: false,
+                related: None,
+            };
+            let checked = engine.verify(&request, &Cancellation::default()).unwrap();
+            checked.value.citations
+        };
+        let both = format!("{lanterns}\n{mirrors}\n");
+        let list = "Moss, T. (2020a). Invented lanterns.\nMoss, T. (2020b). Invented mirrors.";
+        let cited = "Lamps (Moss, 2020a) and glass (Moss, 2020b).";
+        let settled = rows(&both, &format!("{cited}\n\n{list}"));
+        let keys: Vec<_> = settled.iter().map(|row| row.key.as_deref().unwrap()).collect();
+        assert_eq!(keys, ["moss2020b", "moss2020a", "moss2020b", "moss2020a"]);
+
+        // Without the list, two works stay two, and one is not both.
+        let open = rows(&both, cited);
+        assert!(
+            open.iter()
+                .all(|row| row.status == VerificationStatus::Ambiguous && row.candidates.len() == 2)
+        );
+        for row in rows(lanterns, cited) {
+            assert_eq!(row.status, VerificationStatus::NotChecked);
+            assert_eq!(row.problems, [VerificationProblem::YearLetter]);
+            assert_eq!(row.key, None);
         }
     }
 
