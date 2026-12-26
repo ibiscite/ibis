@@ -7521,6 +7521,26 @@ fn engine_over_writer(home: &Home, settings: &str, taking: &str) -> (PrivateEngi
     (picker, requests, warmed)
 }
 
+#[cfg(target_os = "linux")]
+fn writer_request(screen: &Value, shown: &str, delivery: &str) -> Value {
+    json!({
+        "ticket":screen["preview"]["ticket"], "content_hash":screen["preview"]["content_hash"],
+        "intent":{"action":"return","shown":shown}, "refusal":"paste-unavailable", "delivery":delivery
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn deliver_to_writer(picker: &mut PrivateEngine, request: Value) -> Option<Value> {
+    let first = picker.reply("picker/deliver", request);
+    if first["result"]["authorize_send"] != true {
+        return Some(first);
+    }
+    write_frame(&mut picker.input, &json!("held")).unwrap();
+    let reply = read_response_frame(&mut picker.output).unwrap()?;
+    assert_eq!(reply["id"], first["id"], "{reply}");
+    Some(reply)
+}
+
 /// Writer has the citation and the engine is gone: the next one can say that
 /// nobody knows, so no app offers to cite again.
 #[cfg(target_os = "linux")]
@@ -7533,16 +7553,9 @@ fn an_engine_lost_while_writer_takes_a_citation_leaves_the_doubt_on_record() {
     let state = picker.call("picker/act", json!({"intent":"add"}));
     let draft = home.config().join(PICKER_PROFILE).join("picker-draft.json");
     assert!(draft.is_file());
-    let preview = &state["screen"]["preview"];
     let delivery = "0123456789abcdef0123456789abcdef";
-    write_frame(
-        &mut picker.input,
-        &json!({"jsonrpc":"2.0","id":99,"method":"picker/deliver","params":{
-            "ticket":preview["ticket"], "content_hash":preview["content_hash"],
-            "intent":{"action":"return","shown":"paste"}, "refusal":"paste-unavailable", "delivery":delivery
-        }}),
-    )
-    .unwrap();
+    let request = writer_request(&state["screen"], "paste", delivery);
+    assert_eq!(deliver_to_writer(&mut picker, request), None);
     assert!(!picker.child.wait().unwrap().success());
     let mut next = PrivateEngine::start(&home);
     let found = next.call("write/lookup", json!({"operation":delivery,"session":null}));
@@ -7581,14 +7594,9 @@ fn writer_takes_a_citation_without_permission_to_paste() {
             shown == "paste",
             "{settings}"
         );
-        let grant = picker.call(
-            "picker/deliver",
-            json!({
-                "ticket":screen["preview"]["ticket"], "content_hash":screen["preview"]["content_hash"],
-                "intent":{"action":"return","shown":shown}, "refusal":"paste-unavailable",
-                "delivery":"0123456789abcdef0123456789abcdef"
-            }),
-        );
+        let request = writer_request(screen, shown, "0123456789abcdef0123456789abcdef");
+        let reply = deliver_to_writer(&mut picker, request).unwrap();
+        let grant = &reply["result"];
         assert_eq!(
             grant["destination_send"].is_string(),
             sent,
@@ -7612,6 +7620,29 @@ fn writer_takes_a_citation_without_permission_to_paste() {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn stopping_before_writer_takes_a_citation_keeps_it_for_another_try() {
+    let home = Home::new();
+    let (mut picker, requests, _) = engine_over_writer(&home, "{}", ": > \"$taken\"");
+    picker.call("picker/act", json!({"intent":"type","query":"lantern p. 4"}));
+    let state = picker.call("picker/act", json!({"intent":"add"}));
+    let request = writer_request(&state["screen"], "paste", &"a".repeat(32));
+    let grant = picker.call("picker/deliver", request);
+    assert_eq!(grant["authorize_send"], true, "{grant}");
+    write_frame(&mut picker.input, &json!("stopped")).unwrap();
+
+    let kept = picker.call("picker/format", json!({}));
+    assert!(std::fs::read_dir(&requests).unwrap().next().is_none());
+    assert_eq!(kept["citation"][0]["row"]["title"], "Invented Lantern");
+    assert_eq!(kept["citation"][0]["note"], "p. 4");
+    let retry = writer_request(&kept["screen"], "paste", &"b".repeat(32));
+    let reply = deliver_to_writer(&mut picker, retry).unwrap();
+    assert_eq!(reply["result"]["destination_send"], "unconfirmed", "{reply}");
+    write_frame(&mut picker.input, &json!("written")).unwrap();
+    picker.close();
+}
+
 /// The button promised an editable citation. When Writer never takes it, nothing goes
 /// in: not into the document, not onto the clipboard, and the picker keeps it.
 #[cfg(target_os = "linux")]
@@ -7629,12 +7660,6 @@ fn a_silent_writer_leaves_the_citation_in_the_picker_to_try_again() {
     };
     let citation = cited(&state);
     assert_eq!(citation, json!(["Invented Lantern", "p. 4", true]));
-    let deliver = |screen: &Value, delivery: &str| {
-        json!({
-            "ticket":screen["preview"]["ticket"], "content_hash":screen["preview"]["content_hash"],
-            "intent":{"action":"return","shown":"paste"}, "refusal":"paste-unavailable", "delivery":delivery.repeat(32)
-        })
-    };
     // The setting went off after the button was drawn: no plain text either.
     let settings = home.config().join(PICKER_PROFILE).join("settings.json");
     let before = std::fs::read(&settings).unwrap();
@@ -7646,14 +7671,15 @@ fn a_silent_writer_leaves_the_citation_in_the_picker_to_try_again() {
         "picker/act",
         json!({"intent":"enter","press":1,"shown":state["revision"],"run_action":true}),
     );
-    let mut request = deliver(&pressed["screen"], "c");
+    let mut request = writer_request(&pressed["screen"], "paste", &"c".repeat(32));
     request["intent"] = pressed["deliver"]["intent"].clone();
     request["refusal"] = Value::Null;
     let stale = picker.reply("picker/deliver", request);
     assert!(stale["error"].is_object(), "{stale}");
     std::fs::write(&settings, before).unwrap();
     let state = picker.call("picker/format", json!({}));
-    let refused = picker.reply("picker/deliver", deliver(&state["screen"], "a"));
+    let request = writer_request(&state["screen"], "paste", &"a".repeat(32));
+    let refused = deliver_to_writer(&mut picker, request).unwrap();
     assert_eq!(refused["error"]["data"]["reason"], "not-taken", "{refused}");
     let waiting = std::fs::read_dir(&requests).into_iter().flatten().flatten();
     assert_eq!(
@@ -7675,8 +7701,9 @@ fn a_silent_writer_leaves_the_citation_in_the_picker_to_try_again() {
     assert_eq!(notice["action_label"], "Try Again");
     assert_eq!(notice["command"], "deliver");
     std::fs::write(&answers, "").unwrap();
-    let grant = picker.call("picker/deliver", deliver(&kept["screen"], "b"));
-    assert_eq!(grant["destination_send"], "unconfirmed", "{grant}");
+    let retry = writer_request(&kept["screen"], "paste", &"b".repeat(32));
+    let reply = deliver_to_writer(&mut picker, retry).unwrap();
+    assert_eq!(reply["result"]["destination_send"], "unconfirmed", "{reply}");
     write_frame(&mut picker.input, &json!("written")).unwrap();
     picker.close();
 }
