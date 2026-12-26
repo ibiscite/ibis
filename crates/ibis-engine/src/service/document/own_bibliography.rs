@@ -3,6 +3,7 @@
 //! matter, `#bibliography("refs.bib")` in Typst. Paths are relative to the manuscript.
 //! The app also needs the names of files it could not open.
 
+use ibis_core::contract::TextKind;
 use std::path::{Path, PathBuf};
 
 /// Manuscripts larger than this are not read for their bibliography.
@@ -21,9 +22,21 @@ pub(crate) struct Bibliography {
 }
 
 impl crate::Engine {
-    /// A partial bibliography would turn real citations into missing ones.
-    /// Keep the open library intact and name every failed file to the window.
+    /// Exporting or sharing still needs the whole bibliography.
     pub(crate) fn own_bibliography_engine(
+        &self,
+        document: &Path,
+        cancel: &crate::Cancellation,
+    ) -> Result<Bibliography, ibis_core::contract::EngineError> {
+        let mut opened = self.bibliography_for_check(document, cancel)?;
+        if !opened.failed.is_empty() {
+            opened.engine = None;
+        }
+        Ok(opened)
+    }
+
+    /// Keep the open library intact and name every failed file to the window.
+    pub(super) fn bibliography_for_check(
         &self,
         document: &Path,
         cancel: &crate::Cancellation,
@@ -38,6 +51,7 @@ impl crate::Engine {
         }
         let engine = self.isolated()?;
         let first = files.first().cloned();
+        let count = files.len();
         let mut failed = Vec::new();
         for file in files {
             cancel.check()?;
@@ -47,7 +61,8 @@ impl crate::Engine {
             }
         }
         Ok(Bibliography {
-            engine: failed.is_empty().then_some(engine),
+            engine: (failed.len() < count).then_some(engine),
+            // An absent file could already have the proposed addition.
             first: first.filter(|_| failed.is_empty()),
             failed,
         })
@@ -55,18 +70,21 @@ impl crate::Engine {
 }
 
 fn read_names(document: &Path) -> Option<Vec<PathBuf>> {
-    let extension = document.extension()?.to_str()?.to_ascii_lowercase();
+    let kind = TextKind::of(document)?;
     if std::fs::metadata(document).ok()?.len() > MAX_TEXT {
         return None;
     }
     let text = std::fs::read_to_string(document).ok()?;
-    let names = match extension.as_str() {
-        "tex" | "ltx" => latex(&text),
-        "md" | "markdown" | "qmd" | "rmd" => front_matter(&text),
-        "typ" => typst(&text),
-        _ => Vec::new(),
+    Some(named(kind, &text, document.parent()?))
+}
+
+/// Resolve the names as written. Never probe a path supplied by an AI app.
+pub(super) fn named(kind: TextKind, text: &str, folder: &Path) -> Vec<PathBuf> {
+    let names = match kind {
+        TextKind::Latex => latex(text),
+        TextKind::Markdown | TextKind::Quarto => front_matter(text),
+        TextKind::Typst => typst(text),
     };
-    let folder = document.parent()?;
     let mut files = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
     for path in names.into_iter().filter_map(|name| {
@@ -86,7 +104,7 @@ fn read_names(document: &Path) -> Option<Vec<PathBuf>> {
             files.push(path);
         }
     }
-    Some(files)
+    files
 }
 
 /// Names in `\addbibresource[…]{…}` and `\bibliography{a,b}`, outside comments.

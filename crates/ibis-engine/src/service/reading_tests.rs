@@ -775,3 +775,38 @@ fn page_words_return_the_matching_spelling() {
         assert!(!quote_pages(&text, query, &cancel).unwrap().is_empty());
     }
 }
+
+#[test]
+fn editorial_brackets_keep_the_surrounding_words() {
+    let text = paged(&["The tide shows a difference of 3.4 cm at water. A mark [red] stays."]);
+    let found = |query| !quote_pages(&text, query, &Cancellation::default()).unwrap().is_empty();
+    for query in [
+        "a difference of 3.4 cm at [low] water",
+        "[T]he tide",
+        "the tide[s]",
+        "the tide [sic] shows",
+        "at water [sic].",
+        "A mark [red] stays",
+        "[red]",
+        "the tide [at noon] a difference",
+    ] {
+        assert!(found(query), "{query}");
+    }
+    for query in [
+        "a difference of 3.5 cm at [low] water",
+        "the tide [rises and falls every day]",
+        "[a long invented description] water",
+        "water [at] the tide",
+        "the tide show [now] a difference",
+        "the tide [now] ifference of 3.4",
+        "the tide [at] mark stays",
+    ] {
+        assert!(!found(query), "{query}");
+    }
+    let distant = paged(&[&format!("the tide {} at water", "far ".repeat(300))]);
+    assert!(
+        quote_pages(&distant, "the tide [now] at water", &Cancellation::default())
+            .unwrap()
+            .is_empty()
+    );
+}

@@ -717,6 +717,13 @@ fn check_report(result: &CheckResult) -> String {
             &[("files", &field(&checked.bibliography.join(", ")))],
         )
     };
+    if !checked.unread_bibliography.is_empty() {
+        coverage.push(' ');
+        coverage.push_str(&cli(
+            "check-unread-bibliography",
+            &[("files", &field(&checked.unread_bibliography.join(", ")))],
+        ));
+    }
     if !checked.unread_files.is_empty() {
         let files = checked
             .unread_files

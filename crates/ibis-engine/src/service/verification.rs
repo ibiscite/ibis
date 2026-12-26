@@ -627,7 +627,8 @@ impl Engine {
             let mut best = (0, 0);
             let mut candidates = BTreeSet::new();
             let mut found: Option<(&Record, Metadata<'_>)> = None;
-            let mut other_years = 0;
+            let mut named_works = 0;
+            let mut year_differs = false;
             // With no library open, as when only online services are asked, none was checked.
             if item.number.is_none() && !libraries.is_empty() {
                 result.checked.push(VerificationSource::Library);
@@ -664,13 +665,14 @@ impl Engine {
                 for (record, metadata) in &records {
                     cancel.check()?;
                     let author_matches = metadata.matches_author(&item);
-                    if author_matches
-                        && item
+                    let names_match =
+                        author_matches && item.coauthors.iter().all(|name| metadata.coauthors.contains(name));
+                    if names_match {
+                        named_works += 1;
+                        year_differs = item
                             .year
                             .zip(metadata.year)
-                            .is_some_and(|(given, actual)| given != actual)
-                    {
-                        other_years += 1;
+                            .is_some_and(|(given, actual)| given != actual);
                     }
                     let rank = if item.reporter.is_some()
                         && record.csl["type"] == "legal_case"
@@ -688,7 +690,7 @@ impl Engine {
                         && (title == metadata.title || metadata.matches_variant(&item))
                     {
                         2
-                    } else if author_matches && item.year.is_some() && item.year == metadata.year {
+                    } else if names_match && item.year.is_some() && item.year == metadata.year {
                         1
                     } else {
                         continue;
@@ -740,7 +742,7 @@ impl Engine {
                 pending.push((citations.len(), item));
                 citations.push(result);
                 continue;
-            } else if other_years == 1 && item.title.is_none() && item.doi.is_none() {
+            } else if named_works == 1 && year_differs && item.title.is_none() && item.doi.is_none() {
                 result.problems.push(VerificationProblem::YearMismatch);
             } else if let Some(http) = &http
                 && let Some(doi) = &item.doi
@@ -1015,6 +1017,10 @@ impl VerifiedCitation {
                     .collect()
             })
             .collect();
+    }
+
+    fn year_only_mismatch(&self) -> bool {
+        self.status == VerificationStatus::NotFound && self.problems == [VerificationProblem::YearMismatch]
     }
 
     fn detail(&self, language: Language) -> String {
@@ -1319,7 +1325,12 @@ fn parse_text<'a>(
                 {
                     citations.push(Evidence {
                         line: at,
-                        shown: part,
+                        shown: if part.starts_with(written_year) && position == 0 && !inside.contains(';') {
+                            let start = before.trim_end().len() - name.len();
+                            &remainder[start..remainder.len() - after.len()]
+                        } else {
+                            part
+                        },
                         author: Some(author),
                         coauthors: coauthors(name),
                         year: Some(year),
@@ -1517,10 +1528,17 @@ fn author_year<'a>(text: &'a str, before: Option<&'a str>) -> Option<(&'a str, u
         if name.is_empty() {
             // "He et al. (2016)" names "He", not "al.".
             let before = before?.trim_end();
-            let name = before.strip_suffix(" et al.").map_or_else(
-                || before.split_whitespace().next_back(),
-                |head| Some(&before[head.rfind(char::is_whitespace).map_or(0, |space| space + 1)..]),
-            )?;
+            let head = before.strip_suffix(" et al.").unwrap_or(before);
+            let last = head.split_whitespace().next_back()?;
+            let mut start = head.len() - last.len();
+            let prefix = head[..start].trim_end();
+            if let Some(first) = prefix.strip_suffix(" and").or_else(|| prefix.strip_suffix(" &"))
+                && let Some(surname) = first.split_whitespace().next_back()
+                && author_name(surname).is_some()
+            {
+                start = first.trim_end().len() - surname.len();
+            }
+            let name = &before[start..];
             return Some((name, year, &rest[..4], tail));
         }
         return Some((name, year, &rest[..4], tail));
@@ -1631,6 +1649,7 @@ impl Verification {
                     VerificationStatus::FoundOnline => (FoundOnline, "verify-online"),
                     VerificationStatus::Ambiguous => (NotFound, "verify-ambiguous"),
                     VerificationStatus::NotChecked => (NotFound, "verify-not-checked"),
+                    VerificationStatus::NotFound if row.year_only_mismatch() => (Mismatch, "verify-mismatch"),
                     VerificationStatus::NotFound => (NotFound, "verify-not-found"),
                 };
                 CitationReviewRow {
@@ -1657,6 +1676,15 @@ impl Verification {
         let word = |id| crate::catalogue::say(language, id, &[]);
         let mut lines = Vec::new();
         for citation in &self.citations {
+            if citation.year_only_mismatch() {
+                lines.push(format!(
+                    "{} · {} · {}",
+                    citation.line,
+                    citation.citation,
+                    word("verify-year")
+                ));
+                continue;
+            }
             let status = word(match citation.status {
                 VerificationStatus::FoundInLibrary => "verify-in-library",
                 VerificationStatus::FoundOnline => "verify-online",
@@ -1933,6 +1961,47 @@ mod tests {
             assert_eq!(rows[i].status, VerificationStatus::Ambiguous);
             assert_eq!(rows[i].candidates, ["10.5555/moss", "10.5555/vale"]);
         }
+    }
+
+    #[test]
+    fn narrative_year_needs_one_work_with_the_written_names() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("tides.bib");
+        std::fs::write(
+            &path,
+            r#"
+            @book{tide,title={Invented tides},author={Vellum, A and Orgar, B},year={2012}}
+            @book{ebb,title={Invented ebb},author={Fen, A and Orgar, B},year={2012}}
+            @book{flow,title={Invented flow},author={Fen, A and Moss, B},year={2013}}
+        "#,
+        )
+        .unwrap();
+        let engine = Engine::new().unwrap().without_file_watches();
+        let cancel = Cancellation::default();
+        engine.open_file(&path, &cancel).unwrap();
+        let result = engine.verify(&VerifyRequest {
+            text: "See Vellum (2015) here.\nAs Fen and Orgar (2013) wrote.\nFen (2015)\nVellum & Moss (2012)\nVellum (2012)\n(Vellum, 2015)".into(),
+            online: false, search: false, related: None
+        }, &cancel).unwrap().value;
+        let rows = &result.citations;
+        assert_eq!(rows[0].citation, "Vellum (2015)");
+        assert_eq!(rows[1].citation, "Fen and Orgar (2013)");
+        for i in [0, 1, 5] {
+            assert_eq!(rows[i].problems, [VerificationProblem::YearMismatch]);
+            assert_eq!(rows[i].status, VerificationStatus::NotFound);
+            assert!(rows[i].key.is_none());
+        }
+        for i in [2, 3] {
+            assert!(rows[i].problems.is_empty());
+            assert_eq!(rows[i].status, VerificationStatus::NotFound);
+        }
+        assert_eq!(rows[4].key.as_deref(), Some("tide"));
+        assert_eq!(rows[5].citation, "Vellum, 2015");
+        assert!(
+            result
+                .report(Language::default())
+                .contains("Vellum (2015) · Year differs")
+        );
     }
 
     #[test]

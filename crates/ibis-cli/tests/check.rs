@@ -233,6 +233,78 @@ fn a_manuscript_with_no_library_named_is_checked_against_its_own_bib() {
 }
 
 #[test]
+fn a_block_is_checked_against_the_cited_pdf() {
+    let project = Project::new();
+    project.write(
+        "blocks.qmd",
+        "> a brass [small] lantern by the door [@atlas2026, p. 2]\n\n\
+        > a glass [small] lantern by the door\n[@atlas2026, p. 2]\n\n\
+        > a brass lantern by the door [@atlas2026, p. 1]\n\n\
+        > [!NOTE]\n> a glass lantern [@atlas2026]\n\n\
+        > “a glass lantern” [@atlas2026]\n\n\
+        > an uncited epigraph\n",
+    );
+    let (status, stdout, _) = project.run(&["check", "blocks.qmd", "--quotes", "--json"]);
+    assert_eq!(status, 1);
+    let data = &serde_json::from_str::<Value>(&stdout).unwrap()["data"];
+    let findings = data["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 2, "{data}");
+    assert_eq!(findings[0]["place"]["line"], 4);
+    assert_eq!(findings[0]["problem"], "quote-not-found");
+    assert_eq!(findings[1]["problem"], "quote-on-other-page");
+}
+
+#[test]
+fn a_partial_bibliography_checks_readable_files_and_names_the_rest() {
+    let project = Project::new();
+    let check = |draft: &str, json: bool| {
+        let mut command = project.home.command(env!("CARGO_BIN_EXE_ibis"));
+        command.current_dir(project.home.path()).args(["check", draft]);
+        if json {
+            command.arg("--json");
+        }
+        let output = command.stdin(std::process::Stdio::null()).output().unwrap();
+        (output.status.code(), String::from_utf8(output.stdout).unwrap())
+    };
+    for (draft, text) in [
+        (
+            "draft.qmd",
+            "---\nbibliography: [gone.bib, refs.bib]\n---\nSee [@atlas2026; @ghost].",
+        ),
+        (
+            "draft.md",
+            "---\nbibliography:\n  - refs.bib\n  - gone.bib\n---\nSee [@atlas2026; @ghost].",
+        ),
+        (
+            "draft.tex",
+            "\\addbibresource{gone.bib}\n\\addbibresource{refs.bib}\n\\cite{atlas2026,ghost}",
+        ),
+    ] {
+        project.write(draft, text);
+        let (status, report) = check(draft, false);
+        assert_eq!(status, Some(1), "{report}");
+        assert!(
+            report.contains("gone.bib") && report.contains("refs.bib") && report.contains("may be"),
+            "{report}"
+        );
+        assert!(report.contains("ghost") && !report.contains("atlas2026"), "{report}");
+        let (_, json) = check(draft, true);
+        let data = &serde_json::from_str::<Value>(&json).unwrap()["data"];
+        assert_eq!(data["unread_bibliography"][0], "gone.bib", "{json}");
+    }
+    project.write(
+        "draft.md",
+        "---\nbibliography: [gone.bib, refs.bib]\n---\nSee [@atlas2026].",
+    );
+    assert_eq!(check("draft.md", false).0, Some(1));
+    project.write(
+        "draft.md",
+        "---\nbibliography: [gone.bib, absent.bib]\n---\nSee [@atlas2026].",
+    );
+    assert!(check("draft.md", false).0.unwrap() > 1);
+}
+
+#[test]
 fn a_manuscript_that_names_a_missing_bib_is_not_checked_without_it() {
     let project = Project::new();
     project.write(
@@ -275,6 +347,10 @@ fn verify_reads_a_reference_list_named_by_its_file() {
     assert_eq!(status, 1, "{stdout}{stderr}");
     assert!(stdout.contains("Found in the library (@atlas2026)"), "{stdout}");
     assert!(stdout.contains("2 · Ghost"), "{stdout}");
+    project.write("draft.txt", "See Lee (2015) for the atlas.\n");
+    let (status, stdout, _) = project.run(&["verify", "draft.txt"]);
+    assert_eq!(status, 1);
+    assert_eq!(stdout.trim(), "1 · Lee (2015) · Year differs");
     std::fs::write(project.home.path().join("draft.docx"), b"PK\x03\x04\xff\xfe").unwrap();
     let (status, _, stderr) = project.run(&["verify", "draft.docx"]);
     assert_ne!(status, 0);

@@ -120,7 +120,6 @@ impl Work {
             online: links,
             citations: cited,
             additions_file,
-            failed,
         } = self
             .engine
             .check_with_links(Path::new(&document.path), &self.cancel)
@@ -252,21 +251,18 @@ impl Work {
             }
         }
         let mut notes = Vec::new();
-        if !failed.is_empty() {
-            let path_parent = path.parent().unwrap_or(path);
-            let files = failed
-                .iter()
-                .map(|path| path.strip_prefix(path_parent).unwrap_or(path).display().to_string())
-                .collect::<Vec<_>>()
-                .join(", ");
-            notes.push(self.words.with("home-check-bib-failed", &[("files", &files)]));
+        if !read.unread_bibliography.is_empty() {
+            notes.push(self.words.with(
+                "check-unread-bibliography",
+                &[("files", &read.unread_bibliography.join(", "))],
+            ));
         }
         if !read.bibliography.is_empty() {
             notes.push(
                 self.words
                     .with("home-check-bibliography", &[("files", &read.bibliography.join(", "))]),
             );
-        } else if failed.is_empty() {
+        } else {
             notes.push(self.words.get("home-check-open-library"));
         }
         if !read.unread_files.is_empty() {

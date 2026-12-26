@@ -1231,15 +1231,6 @@ pub(super) enum QuoteFound {
 /// Printed pages where a quote starts. An ellipsis can omit words even across pages.
 fn quote_pages(text: &DocumentText, quote: &str, cancel: &Cancellation) -> Result<Vec<Option<String>>, EngineError> {
     let query = PageWords::query(quote).replace("[...]", "...");
-    let parts: Vec<_> = query
-        .split("...")
-        .map(|part| part.trim().trim_start_matches(['[', '(']).trim_end_matches([']', ')']))
-        .map(str::trim)
-        .filter(|part| part.chars().any(char::is_alphanumeric))
-        .collect();
-    let Some((first, rest)) = parts.split_first() else {
-        return Ok(Vec::new());
-    };
     let mut whole = String::new();
     let mut starts = Vec::new();
     let mut at = 0;
@@ -1252,21 +1243,46 @@ fn quote_pages(text: &DocumentText, quote: &str, cancel: &Cancellation) -> Resul
     }
     let words = PageWords::new(&whole);
     let mut found = Vec::new();
-    for hit in words.matches(first) {
-        cancel.check()?;
-        let mut after = hit.chars.end;
-        if rest.iter().all(|part| {
-            words
-                .matches_from(part, after)
-                .next()
-                .inspect(|m| after = m.chars.end)
-                .is_some()
-        }) {
-            let index = starts.partition_point(|&(start, _)| start <= hit.chars.start) - 1;
-            let label = starts[index].1.and_then(|page| text.cite_page(page));
-            if !found.contains(&label) {
-                found.push(label);
+    // A bracket printed in the source is evidence too. Try it literally first.
+    let edited = quote::without_insertions(&query);
+    for (query, editorial) in std::iter::once((query.as_str(), false)).chain(edited.as_deref().map(|q| (q, true))) {
+        let parts: Vec<_> = query
+            .split("...")
+            .map(|part| part.trim().trim_start_matches('(').trim_end_matches(')').trim())
+            .filter(|part| part.chars().any(char::is_alphanumeric))
+            .collect();
+        let Some((first, rest)) = parts.split_first() else {
+            continue;
+        };
+        // Splitting at an insertion must not turn a changed word into a matching prefix.
+        let whole_words = |range: &std::ops::Range<usize>| {
+            let text = &words.text;
+            let part = &text[range.clone()];
+            !editorial
+                || !(part.starts_with(char::is_alphanumeric) && text[..range.start].ends_with(char::is_alphanumeric)
+                    || part.ends_with(char::is_alphanumeric) && text[range.end..].starts_with(char::is_alphanumeric))
+        };
+        for hit in words.matches(first).filter(|hit| whole_words(&hit.bytes)) {
+            cancel.check()?;
+            let mut after = hit.chars.end;
+            if rest.iter().all(|part| {
+                // A clarification can replace a short phrase, not a distant passage.
+                words
+                    .matches_from(part, after)
+                    .take_while(|m| !editorial || m.chars.start - after <= 120)
+                    .find(|m| whole_words(&m.bytes))
+                    .inspect(|m| after = m.chars.end)
+                    .is_some()
+            }) {
+                let index = starts.partition_point(|&(start, _)| start <= hit.chars.start) - 1;
+                let label = starts[index].1.and_then(|page| text.cite_page(page));
+                if !found.contains(&label) {
+                    found.push(label);
+                }
             }
+        }
+        if !found.is_empty() {
+            break;
         }
     }
     Ok(found)

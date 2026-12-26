@@ -833,6 +833,12 @@
             "source_health": {
               "type": "object"
             },
+            "unread_bibliography": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
             "unread_files": {
               "items": {
                 "type": "string"
