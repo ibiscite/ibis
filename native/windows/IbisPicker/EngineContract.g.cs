@@ -1099,7 +1099,7 @@ public sealed partial record CitationCorrection(
     [property: JsonPropertyName("text"), JsonRequired] string Text);
 
 [JsonConverter(typeof(CitationErrorConverter))]
-public enum CitationError { EmptySelection, TooManyItems, TooManyKeys, TooManyRecords, TooManyRecordItems, InvalidTooManyItems, InvalidLocator, InvalidRichText, OutputTooLarge, UnsupportedForm, MissingItem, ChangedItem, MissingKey, MissingDetails, MissingDoi, AmbiguousKey, ConflictingKey, InvalidKey, RisName, UnsupportedOutput, UnsupportedTimestamp, InvalidLocale, Cancelled, FormatterUnavailable, AnnotationMismatch, NotCitable, NotFromZotero }
+public enum CitationError { EmptySelection, TooManyItems, TooManyKeys, TooManyRecords, TooManyRecordItems, InvalidTooManyItems, InvalidLocator, InvalidRichText, OutputTooLarge, UnsupportedForm, MissingItem, ChangedItem, MissingKey, MissingDetails, IncompleteNames, MissingDoi, AmbiguousKey, ConflictingKey, InvalidKey, RisName, UnsupportedOutput, UnsupportedTimestamp, InvalidLocale, Cancelled, FormatterUnavailable, AnnotationMismatch, NotCitable, NotFromZotero }
 
 internal sealed class CitationErrorConverter : JsonConverter<CitationError>
 {
@@ -1119,6 +1119,7 @@ internal sealed class CitationErrorConverter : JsonConverter<CitationError>
         "changed-item" => CitationError.ChangedItem,
         "missing-key" => CitationError.MissingKey,
         "missing-details" => CitationError.MissingDetails,
+        "incomplete-names" => CitationError.IncompleteNames,
         "missing-doi" => CitationError.MissingDoi,
         "ambiguous-key" => CitationError.AmbiguousKey,
         "conflicting-key" => CitationError.ConflictingKey,
@@ -1151,6 +1152,7 @@ internal sealed class CitationErrorConverter : JsonConverter<CitationError>
         CitationError.ChangedItem => "changed-item",
         CitationError.MissingKey => "missing-key",
         CitationError.MissingDetails => "missing-details",
+        CitationError.IncompleteNames => "incomplete-names",
         CitationError.MissingDoi => "missing-doi",
         CitationError.AmbiguousKey => "ambiguous-key",
         CitationError.ConflictingKey => "conflicting-key",
