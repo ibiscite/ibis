@@ -847,7 +847,8 @@ mod tests {
         let added = act(&mut picker, &engine, json!({"intent":"add"}));
         assert_eq!(page(&added), Some("42"));
         let saved = serde_json::to_string(&picker.draft()).unwrap();
-        let later = |picker: &mut PickerSession| act(picker, &engine, json!({"intent":"type","query":"lanterns, p. 63"}));
+        let later =
+            |picker: &mut PickerSession| act(picker, &engine, json!({"intent":"type","query":"lanterns, p. 63"}));
         let direct = later(&mut picker);
         act(&mut picker, &engine, json!({"intent":"type","query":""}));
         let item = &added.citation[0].row.id;

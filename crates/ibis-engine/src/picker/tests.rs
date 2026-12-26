@@ -1469,7 +1469,10 @@ fn check_first_typed_page(added: bool) {
     assert_eq!(shown.citation.len(), 1);
     assert_eq!(preview, "(Vale, 2024, p. 17)");
     assert_eq!(citation.result().text, preview);
-    assert!(said.contains("already in the citation") && !said.contains("63"), "{said}");
+    assert!(
+        said.contains("already in the citation") && !said.contains("63"),
+        "{said}"
+    );
 }
 
 #[test]
@@ -5720,7 +5723,11 @@ fn a_tie_with_a_repeated_paper_waits_for_a_choice() {
             if tie.citation_decided || open.deliver.is_some() {
                 early.push(query);
             }
-            act(&mut picker, &engine, json!({"intent":"move","step":1,"shown":open.revision}));
+            act(
+                &mut picker,
+                &engine,
+                json!({"intent":"move","step":1,"shown":open.revision}),
+            );
             let sent = press_return(&mut picker, &engine, &open);
             assert_eq!(delivered(&engine, &sent).items(), [first.clone(), rows[1].0.clone()]);
             assert!(sent.citation[0].details.locator.is_none());
