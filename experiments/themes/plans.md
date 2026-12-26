@@ -14,7 +14,7 @@ Longer texts with many small ideas. Each table says what was built, next or late
 - [The demo films](../plans/demo-films.md): 8 December. One film of 90 seconds in eight chapters, and silent loops for the website.
 - [How to film the demos](../plans/demo-capture.md): 8 December. Each window recorded by itself, then put together.
 - [Ibis in every language](../plans/languages.md): 8 December. What other apps do, what each system needs, and six steps, Arabic first.
-- [The maintainer’s comments on the older pages](../plans/page-comments.md): 11 and 26 December. 18 comments on the design review and two on the introduction, word for word.
+- [The maintainer’s comments on the older pages](../plans/page-comments.md): 11 and 26 December. 18 comments on the design review and two on the introduction, word for word, and twelve ideas ticked on Wider than papers.
 - [What is left of the October and November pages](../plans/older-pages.md): Overleaf, other reference managers, the long-term direction and sixteen early experiments.
 - [The PDF window, every part with its reason](../plans/pdf-window.md): 26 December, with drawn layouts. Written as pull request [#3371](https://github.com/ibiscite/ibis/issues/3371).
 - [The Library and Add Reference, every part with its reason](../plans/library-window.md): 26 December, with drawn layouts. Written as pull request [#3371](https://github.com/ibiscite/ibis/issues/3371).

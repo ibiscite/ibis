@@ -71,3 +71,24 @@ Kept word for word when the pages were removed on 26 December 2026. The answers 
 **Introduction.** "better but think of diff kind os users what makes sense, how can we tell me by showing differently? more high level conceptual and other aspects or showcase but fun and inetrestign capture attention and inagination"
 
 - Answer: a short scene first, one paper landing in Word, LaTeX, notes and mail. Then "Where do you write?", and the rest follows that choice.
+
+## Ideas ticked "I'd use this" on Wider than papers, 26 December
+
+Twelve of sixteen were ticked. A tick says "I'd use this"; it is not an order to build.
+
+| Ticked | What it does |
+| --- | --- |
+| A link to the exact place | Opens the source at that page or minute |
+| The minute of a recording | Ibis asks the player where it is |
+| Check one citation | In a colleague's draft, without checking it all |
+| Pack a draft's sources | Right-click the file, get one folder |
+| Reply to reviewers | Quotes and lines follow your manuscript |
+| A table that knows its pages | Every number can show where it came from |
+| A week of reading | Your marks from several papers on one page |
+| A page of a printed book | Photo in, quote with page out |
+| Papers in code | Comments that name a paper get checked |
+| Sources that disagree | Who says what, side by side |
+| Two languages side by side | The original and its translation, each with its page |
+| Which version of a method | Your lab notes name the exact protocol you followed |
+
+Not ticked: drag the exact words out; a shelf that lasts; the last slide of a deck; study cards.
