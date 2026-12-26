@@ -696,7 +696,7 @@ fn text_from_elsewhere_shows_what_it_sends_and_only_an_identifier_goes_at_once()
     let notice = shown.screen.notice.unwrap();
     assert_eq!(
         crate::catalogue::unmarked(&notice.text),
-        "Looking it up online sends “Invented mirrors”."
+        "Looking it up online sends “Invented mirrors” to OpenAlex."
     );
     assert_eq!(notice.command, Some(PickerActionId::LookupOnline));
     assert!(asked().is_empty());
@@ -712,7 +712,7 @@ fn text_from_elsewhere_shows_what_it_sends_and_only_an_identifier_goes_at_once()
     let empty = shown.screen.empty.unwrap();
     assert_eq!(empty.primary.unwrap().id, PickerActionId::LookupOnline);
     let detail = crate::catalogue::unmarked(&empty.detail.unwrap());
-    assert!(detail.ends_with("sends “zzqxv herons”."), "{detail}");
+    assert!(detail.ends_with("sends “zzqxv herons” to OpenAlex."), "{detail}");
     assert!(asked().is_empty());
     // Add Reference again, with the line on screen, sends it.
     session.act(&engine, look_up(private)).unwrap();
@@ -724,7 +724,7 @@ fn text_from_elsewhere_shows_what_it_sends_and_only_an_identifier_goes_at_once()
     let shown = session.act(&engine, look_up(page)).unwrap();
     let detail = crate::catalogue::unmarked(&shown.screen.empty.unwrap().detail.unwrap());
     assert!(
-        detail.ends_with("sends “https://example.org/a?token=quiet”."),
+        detail.ends_with("sends “https://example.org/a?token=quiet” to example.org."),
         "{detail}"
     );
     assert!(asked().is_empty());
@@ -751,7 +751,9 @@ fn a_lookup_goes_only_after_its_own_line_was_on_screen() {
     let look_up = |text: &str| PickerIntent::LookupText { text: text.into() };
     let says = |state: &PickerState, text: &str| {
         let notice = state.screen.notice.as_ref();
-        notice.is_some_and(|notice| crate::catalogue::unmarked(&notice.text).ends_with(&format!("sends “{text}”.")))
+        notice.is_some_and(|notice| {
+            crate::catalogue::unmarked(&notice.text).ends_with(&format!("sends “{text}” to OpenAlex."))
+        })
     };
 
     // The library is still opening, and that is what the message says.
@@ -801,7 +803,7 @@ fn a_lookup_goes_only_after_its_own_line_was_on_screen() {
     let state = session.act(&engine, look_up("settings")).unwrap();
     let line = state.screen.empty.and_then(|empty| empty.detail).unwrap();
     assert!(
-        crate::catalogue::unmarked(&line).ends_with("sends “settings”."),
+        crate::catalogue::unmarked(&line).ends_with("sends “settings” to OpenAlex."),
         "{line}"
     );
     assert!(!asked());

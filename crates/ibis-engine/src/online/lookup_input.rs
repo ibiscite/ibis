@@ -4,9 +4,9 @@ use super::{
     lookup_pubmed, lookup_websites, lookup_wikidata, normalize_record, path, place, software,
 };
 use crate::service::reading::Said;
-use crate::{Cancellation, Engine};
+use crate::{Cancellation, Engine, catalogue};
 use ibis_core::citable::PublicUrl;
-use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, LibraryObject, Record};
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, Language, LibraryObject, Record};
 use ibis_core::identifier::{
     Identifier, arxiv_asked, arxiv_doi, arxiv_from_doi, of_record, parse_asked, parse_lookup, parse_query,
 };
@@ -16,6 +16,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 const MAX_INPUT: usize = 256 * 1024;
+/// The most characters of what leaves that a line shows.
+const MAX_SHOWN: usize = 300;
 
 pub(crate) fn accepts_text(text: &str) -> bool {
     let text = text.trim_start_matches('\u{feff}').trim();
@@ -86,6 +88,24 @@ impl Route {
         web_address(text).map(|page| Ok(Self::Page(page)))
     }
 
+    fn to(&self) -> Vec<To> {
+        vec![match self {
+            Self::Trial(crate::trials::Registry::Isrctn, _) => To::Service("crossref"),
+            Self::Trial(..) => To::Service("clinical-trials"),
+            Self::FederalRegister(_) => To::Service("federal-register"),
+            Self::Pmc(_) => To::Service("pubmed"),
+            Self::Software(package) => To::Host(package.host.into()),
+            Self::OpenAlex(_) => To::Service("openalex"),
+            Self::Wikidata(_) => To::Service("wikidata"),
+            Self::Identifier(id) => return asks(id),
+            Self::Page(page) => {
+                let url = url::Url::parse(page).ok();
+                To::Host(url.and_then(|url| Some(url.host_str()?.to_owned())).unwrap_or_default())
+            }
+            Self::Here(_) => return Vec::new(),
+        }]
+    }
+
     /// What it sends, in the form that leaves.
     fn sends(self) -> Option<String> {
         Some(match self {
@@ -108,7 +128,7 @@ impl Route {
             Self::Trial(registry, number) => super::medical::trial(&http()?, registry, &number)?,
             Self::FederalRegister(number) => legal::federal_register(&http()?, &number)?,
             Self::Pmc(id) => lookup_pubmed::summary(&http()?, "pmc", &id[3..])?,
-            Self::Software(software::Package { name, read }) => read(&http()?, &name)?,
+            Self::Software(software::Package { name, read, .. }) => read(&http()?, &name)?,
             Self::Wikidata(id) => lookup_wikidata::record(&http()?, &id, cancel)?,
             Self::Identifier(identifier) => identified(engine, identifier, cancel)?,
             Self::Page(page) => lookup_websites::record(engine, &page, cancel)?,
@@ -120,21 +140,94 @@ impl Route {
 /// What a lookup of `text` sends first, to show before anyone presses. `None` when
 /// nothing leaves: Ibis reads it here, or refuses it.
 pub(crate) fn sent(text: &str) -> Option<String> {
+    Some(leaves(text)?.0)
+}
+
+/// [`sent`], and who gets it.
+fn leaves(text: &str) -> Option<(String, Vec<To>)> {
     let text = outgoing(text);
     // A pasted entry can be long, and this is asked for every screen.
     if text.is_empty() || text.len() > MAX_INPUT || pasted_format(&text).is_some() {
         return None;
     }
     if let Some(route) = Route::of(&text) {
-        return route.ok()?.sends();
+        let route = route.ok()?;
+        let to = route.to();
+        return Some((route.sends()?, to));
     }
     if crate::service::verification::is_list_of_references(&text) {
         return None;
     }
     if let Some(reference) = crate::service::verification::sent_for_reference(&text) {
-        return Some(reference);
+        let named: Vec<_> = reference.split(", ").filter_map(parse_lookup).collect();
+        let to = if named.is_empty() {
+            vec![To::Service("crossref"), To::Service("openalex")]
+        } else {
+            named.iter().flat_map(asks).collect()
+        };
+        return Some((reference, to));
     }
-    searchable(&text).ok().map(|()| find::asked(&text).join(" "))
+    let words = searchable(&text).ok().map(|()| find::asked(&text).join(" "))?;
+    Some((words, vec![To::Service("openalex")]))
+}
+
+/// Who gets what a lookup sends.
+enum To {
+    /// A service by its name in Settings.
+    Service(&'static str),
+    Host(String),
+}
+
+/// The services that answer for an identifier, in the order they are asked.
+fn asks(id: &Identifier) -> Vec<To> {
+    match id.kind.as_str() {
+        _ if arxiv_asked(id).is_some() => vec![To::Service("arxiv"), To::Service("crossref")],
+        "isbn" => vec![To::Service("open-library"), To::Service("crossref")],
+        "pmid" => vec![To::Service("pubmed")],
+        _ => vec![To::Service("crossref")],
+    }
+}
+
+/// The message `id` with what a lookup of `text` sends and who gets it. `None` when
+/// nothing leaves.
+pub(crate) fn say_sent(language: Language, id: &str, text: &str, more: &[(&str, &str)]) -> Option<String> {
+    let (query, to) = leaves(text)?;
+    Some(say_leaving(language, id, &query, &to, more))
+}
+
+/// The same for the identifier a PDF gave.
+pub(crate) fn say_sent_identifier(language: Language, message: &str, id: &Identifier) -> String {
+    say_leaving(language, message, &id.value, &asks(id), &[])
+}
+
+fn say_leaving(language: Language, id: &str, query: &str, to: &[To], more: &[(&str, &str)]) -> String {
+    let mut names: Vec<String> = Vec::new();
+    for to in to {
+        let name = match to {
+            To::Service(name) => catalogue::say(language, &format!("settings-online-service-{name}"), &[]),
+            To::Host(host) => host.clone(),
+        };
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    let to = names.join(", ");
+    // A window cuts a very long address without a word, so the line says how much more goes.
+    let length = query.chars().count();
+    let query = if length > MAX_SHOWN {
+        let start: String = query.chars().take(MAX_SHOWN).collect();
+        let count = (length - MAX_SHOWN).to_string();
+        catalogue::say(
+            language,
+            "picker-online-longer",
+            &[("start", &start), ("count", &count)],
+        )
+    } else {
+        query.to_owned()
+    };
+    let mut values = vec![("query", &*query), ("to", &*to)];
+    values.extend(more);
+    catalogue::say(language, id, &values)
 }
 
 /// Whether a lookup of `text` waits until the person has seen what it sends. An

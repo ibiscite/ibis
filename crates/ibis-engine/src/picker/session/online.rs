@@ -233,29 +233,26 @@ impl Online {
         language: Language,
         offered: &[PickerActionId],
         sends: Option<&str>,
+        query: &str,
     ) -> Option<PickerNotice> {
         let (text, command) = if let Some(text) = &self.confirmation {
             (
                 self.pdf_lookup.as_ref().map_or_else(
-                    || match crate::online::sent(text) {
-                        Some(query) => {
-                            crate::catalogue::say(language, "picker-online-confirm-sends", &[("query", &query)])
-                        }
-                        None => crate::catalogue::say(language, "picker-online-confirm-lookup", &[]),
+                    || {
+                        crate::online::say_sent(language, "picker-online-confirm-sends", text, &[])
+                            .unwrap_or_else(|| crate::catalogue::say(language, "picker-online-confirm-lookup", &[]))
                     },
-                    |identifier| {
-                        crate::catalogue::say(language, "picker-online-confirm-pdf", &[("id", &identifier.value)])
-                    },
+                    |id| crate::online::say_sent_identifier(language, "picker-online-confirm-pdf", id),
                 ),
                 Some(PickerActionId::EnableOnlineLookup),
             )
-        } else if let Some(query) = &self.waiting {
+        } else if let Some(waiting) = &self.waiting {
             // It is about this text only, and only while the lookup is offered.
-            if sends != Some(query) {
+            if sends != Some(waiting) {
                 return None;
             }
             (
-                crate::catalogue::say(language, "picker-online-sends", &[("query", query)]),
+                crate::online::say_sent(language, "picker-online-sends", query, &[])?,
                 Some(PickerActionId::LookupOnline),
             )
         } else {

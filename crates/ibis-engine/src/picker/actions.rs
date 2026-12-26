@@ -399,18 +399,20 @@ impl ScreenInput<'_> {
                         "picker-no-matches-for",
                         &[("query", &bounded(self.query.trim(), 60))],
                     ),
-                    Some(match self.sends {
-                        Some(query) => crate::catalogue::say(
-                            lang,
-                            "picker-no-matches-sends",
-                            &[("name", &display_name(library)), ("query", query)],
-                        ),
-                        None => crate::catalogue::say(
-                            lang,
-                            "picker-no-matches-in-library",
-                            &[("name", &display_name(library))],
-                        ),
-                    }),
+                    Some(
+                        match self.sends.and_then(|_| {
+                            let name = display_name(library);
+                            let name = [("name", &*name)];
+                            crate::online::say_sent(lang, "picker-no-matches-sends", self.query, &name)
+                        }) {
+                            Some(line) => line,
+                            None => crate::catalogue::say(
+                                lang,
+                                "picker-no-matches-in-library",
+                                &[("name", &display_name(library))],
+                            ),
+                        },
+                    ),
                     Some(if self.online.contains(&LookupOnline) {
                         LookupOnline
                     } else {
@@ -433,7 +435,7 @@ impl ScreenInput<'_> {
                 Some(hidden) => {
                     let sends = self
                         .sends
-                        .map(|query| crate::catalogue::say(lang, "picker-online-sends", &[("query", query)]));
+                        .and_then(|_| crate::online::say_sent(lang, "picker-online-sends", self.query, &[]));
                     let detail = [Some(hidden.detail.clone()), sends].into_iter().flatten();
                     (hidden.title.clone(), Some(detail.collect::<Vec<_>>().join(" ")))
                 }

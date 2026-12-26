@@ -2139,9 +2139,10 @@ palette-word = This Word document
 picker-online-lookup = Look Up Online
 picker-online-enable-lookup = Turn On and Look Up
 picker-online-confirm-lookup = Turn on Online actions to add references? Online lookup sends the submitted identifier, URL, or search text. Ibis reads pasted legal citations on this device.
-picker-online-sends = Looking it up online sends “{ $query }”.
-picker-online-confirm-sends = Turn on Online actions to add references? This lookup sends “{ $query }”.
-picker-online-confirm-pdf = Look online for { $id }? Ibis sends the identifier from the PDF.
+picker-online-sends = Looking it up online sends “{ $query }” to { $to }.
+picker-online-confirm-sends = Turn on Online actions to add references? This lookup sends “{ $query }” to { $to }.
+picker-online-confirm-pdf = Look online for { $query }? Ibis sends the identifier from the PDF to { $to }.
+picker-online-longer = { $start }… and { $count } more characters
 picker-online-save-to-stage = Save this reference to add it to a draft.
 # A search result's flag from the last online check, shown as a card while the row is selected.
 picker-flag-unfinished = Unfinished reference
