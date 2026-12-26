@@ -950,12 +950,11 @@ impl Engine {
                 read.map(|office| (Fingerprint::of_bytes(&bytes), office))
             });
         cancel.check()?;
-        let (fingerprint, mut office) = match read {
+        let (fingerprint, office) = match read {
             Ok(pair) if pair.1.kind == kind => pair,
             Ok(_) => return Ok(Err(Refusal::Unsupported)),
             Err(refusal) => return Ok(Err(refusal)),
         };
-        office.live.append(&mut office.aside.live);
         let manuscript = Manuscript {
             citations: (office.citations.iter())
                 .chain(&office.aside.citations)

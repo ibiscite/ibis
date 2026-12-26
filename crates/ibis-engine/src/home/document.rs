@@ -136,6 +136,7 @@ impl Work {
         }
         let read = checked.read;
         // Only a complete Office scan whose markers resolve can be formatted.
+        // Notes are left as they are, so nothing in them stands in the way.
         // A DOI or link warning added below does not block a static copy.
         let path = Path::new(&document.path);
         let finish = match read.kind {
@@ -143,7 +144,12 @@ impl Work {
             crate::service::ManuscriptKind::Odt => Some("odt"),
             _ => None,
         }
-        .filter(|_| read.settled() && read.citations > 0 && read.live == 0)
+        .filter(|_| {
+            read.complete
+                && read.live == 0
+                && cited.iter().any(|citation| !citation.place.aside)
+                && (read.findings.iter()).all(|finding| finding.place.is_some_and(|place| place.aside))
+        })
         .map(|extension| HomeSave {
             basename: format!(
                 "{}-{}",

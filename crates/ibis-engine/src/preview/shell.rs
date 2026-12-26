@@ -1908,11 +1908,14 @@ fn select_pages(id: u64, select: &Select, pages: &[(PageInfo, Option<PageText>)]
                 // Over a page break, the number printed on the page is no part
                 // of what it says.
                 let (above, below) = printed_number(&words.text, page.label.as_deref());
-                if start.is_none() && lo < above && above <= hi {
-                    lo = above;
+                if start.is_none() {
+                    lo = lo.max(above);
                 }
-                if end.is_none() && lo < below && below <= hi {
-                    hi = below - 1;
+                if end.is_none() {
+                    hi = hi.min(below.saturating_sub(1));
+                }
+                if (start.is_none() || end.is_none()) && (lo > hi || below == 0) {
+                    continue;
                 }
                 let (lo, hi) = (
                     unit(&words.text, select.mode, lo).0,
@@ -1947,13 +1950,19 @@ fn select_pages(id: u64, select: &Select, pages: &[(PageInfo, Option<PageText>)]
 }
 
 /// Where a page's words begin and end without its printed number, `label`, alone
-/// on the first or the last line.
+/// on the first or the last line. A dash on both sides is decoration; one sign
+/// before a number, or brackets as around an equation's, may be the text's own.
 fn printed_number(text: &str, label: Option<&str>) -> (usize, usize) {
     let count = text.chars().count();
     let Some(label) = label else {
         return (0, count);
     };
-    let alone = |line: &str| line.trim_matches(|c: char| !c.is_alphanumeric()) == label;
+    let dash = ['-', '–', '—'];
+    let alone = |line: &str| {
+        let line = line.trim();
+        let inside = line.strip_prefix(dash).and_then(|line| line.strip_suffix(dash));
+        !label.is_empty() && inside.unwrap_or(line).trim() == label
+    };
     let trimmed = text.trim_start();
     let first = trimmed.split(['\r', '\n']).next().unwrap_or_default();
     let above = if alone(first) {
@@ -2657,6 +2666,17 @@ mod tests {
         assert_eq!(
             read("The tide\r\n– 387 –\r\n", "388\r\nturned late."),
             "The tide\nturned lat"
+        );
+        // Nothing of a page that holds only its number.
+        assert_eq!(read("387", "388 nights\r\nmore"), "388 nights mor");
+        // One sign or brackets may be the text's own.
+        assert_eq!(
+            read("The change was\r\n−387", "388\r\nper cent late."),
+            "The change was −387\nper cent l"
+        );
+        assert_eq!(
+            read("As in\r\n(387)", "388\r\nit turned late."),
+            "As in (387)\nit turned"
         );
         // A number that isn't the page's own stays.
         assert_eq!(
