@@ -150,6 +150,7 @@ final class HomeWindowTests: XCTestCase {
         let earlier = try XCTUnwrap(window.window)
         earlier.orderFrontRegardless()
         let frame = earlier.frame
+        let shown = try XCTUnwrap(earlier.contentViewController)
 
         let next = HomeStore(engine: fixture.client(), libraryFile: fixture.library, openPicker: {},
                              useLibrary: { _ in }, dropPDF: { _ in })
@@ -158,6 +159,8 @@ final class HomeWindowTests: XCTestCase {
         // Refilling the open window could stop Ibis, so another library gets its own in the same place.
         XCTAssertFalse(window.window === earlier)
         XCTAssertFalse(earlier.isVisible)
+        // What the earlier window showed, with its rows and its library, must not come along.
+        XCTAssertFalse(window.window?.contentViewController === shown)
         XCTAssertEqual(window.window?.isVisible, true)
         XCTAssertEqual(next.section, .library)
         XCTAssertEqual(window.window?.frame, frame)

@@ -62,10 +62,13 @@ final class HomeWindow: NSWindowController, NSWindowDelegate {
         for sheet in sheets.reversed() { sheet.sheetParent?.endSheet(sheet, returnCode: .cancel) }
 
         let new = Self.window(showing: next)
+        let content = new.contentViewController
+        adopt(new)
+        // AppKit moves what the earlier window showed into the one that takes its place.
+        window = new
+        if new.contentViewController !== content { new.contentViewController = content }
         let fullScreen = old.styleMask.contains(.fullScreen)
         if fullScreen { new.center() } else { new.setFrame(old.frame, display: false) }
-        adopt(new)
-        window = new
         let wasKey = old.isKeyWindow
         if old.isMiniaturized {
             new.miniaturize(nil)
