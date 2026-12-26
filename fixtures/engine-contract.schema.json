@@ -2951,6 +2951,16 @@
           "const": "not-downloaded"
         },
         {
+          "description": "Files a change renamed are other files by now, so its undo moves nothing.",
+          "type": "string",
+          "const": "files-replaced"
+        },
+        {
+          "description": "The disk can't rename a file without a risk to another one.",
+          "type": "string",
+          "const": "no-safe-rename"
+        },
+        {
           "description": "The library was not changed, and files renamed for it could not be named back.",
           "type": "string",
           "const": "not-put-back"

@@ -397,7 +397,7 @@ fn attachments_folder(base: &Path, file: &BibFile<'_>) -> String {
         .map_or_else(|| NEW_FOLDER.to_owned(), |(folder, _)| folder)
 }
 
-fn fingerprint(path: &Path) -> Option<Fingerprint> {
+pub(super) fn fingerprint(path: &Path) -> Option<Fingerprint> {
     let mut file = std::fs::File::open(path).ok()?;
     let mut digest = Sha256::new();
     let mut buffer = vec![0u8; 64 * 1024];

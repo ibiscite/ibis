@@ -332,6 +332,8 @@ pub struct WriteError {
     pub credential: Option<ibis_os::secrets::SecretError>,
     /// The line of the library file that is in the way.
     line: Option<NonZeroU32>,
+    /// The attached files that are in the way, as a person can read them.
+    pub(crate) files: Vec<String>,
 }
 
 impl WriteError {
@@ -357,6 +359,7 @@ impl From<WriteProblem> for WriteError {
             problem: Box::new(problem.problem()),
             credential: None,
             line: None,
+            files: Vec::new(),
         }
     }
 }
@@ -368,6 +371,7 @@ impl WriteError {
             problem: Box::new(WriteProblem::Invalid.about(Some(field))),
             credential: None,
             line: None,
+            files: Vec::new(),
         }
     }
 
@@ -379,21 +383,17 @@ impl WriteError {
             problem: Box::new(kind.on_line(line)),
             credential: None,
             line,
+            files: Vec::new(),
         }
     }
 
     /// The change was not made, and what it did to `files` stands.
     fn naming<'a>(kind: WriteProblem, files: impl Iterator<Item = &'a str>) -> Self {
-        let files = files.take(5).map(clean_label).collect::<Vec<_>>().join(", ");
-        let Problem { code, info } = kind.problem();
+        let files: Vec<_> = files.map(clean_label).collect();
         Self {
-            kind,
-            problem: Box::new(Problem {
-                code,
-                info: info.argument("files", files),
-            }),
-            credential: None,
-            line: None,
+            problem: Box::new(kind.naming(&files)),
+            files,
+            ..kind.into()
         }
     }
 

@@ -9,7 +9,7 @@ use ibis_sources::LoadedLibrary;
 use ibis_sources::bibtex_edit::{BibFile, EditProblem};
 use serde_json::{Map, Value};
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Read regular UTF-8 text within the library size bound, I/O pool and deadline.
 /// Refuse links: replacement would put a file where the link was.
@@ -144,6 +144,12 @@ pub(super) fn token(backup: &Path, before: &str, after: &str) -> Fingerprint {
     )
 }
 
+/// The backup of the change `named`, which left the library holding `after`.
+pub(super) fn backup_of(store: &Proposals, target: &Target, after: &str, named: &Fingerprint) -> Option<PathBuf> {
+    let is = |backup: &Path, before: &str| (token(backup, before, after) == *named).then_some(());
+    store.replaced_by(target, is).ok().map(|(backup, ..)| backup)
+}
+
 /// Names the creation of `path` holding `after`: it may be removed while unchanged.
 pub(super) fn created(path: &Path, object: &Path, after: &str) -> Result<Fingerprint, WriteError> {
     use super::folder::FileIdentity;
@@ -227,13 +233,12 @@ pub(crate) fn undo(
         (super::files::token(&text) == *expected).then_some(true)
     })?;
     let renamed = if files_too {
-        super::files::differences(&current, &before)
+        super::files::reversed(path, &backup, cancel)?
     } else {
         Vec::new()
     };
-    super::files::rename_and(store, path, renamed, || {
-        put_back(store, &target, &current, &backup, &before, cancel)
-    })?;
+    let write = || put_back(store, &target, &current, &backup, &before, cancel);
+    super::files::rename_and(store, path, renamed, write, |()| None)?;
     Ok(if files_too {
         Vec::new()
     } else {

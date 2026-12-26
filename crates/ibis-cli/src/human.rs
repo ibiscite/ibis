@@ -587,8 +587,9 @@ pub(super) fn bib_report(result: &BibResult, out: Out) -> String {
         BibResult::Refused {
             refusal: ibis_engine::write::WriteProblem::Damaged,
             line: Some(line),
+            ..
         } => cli("cli-bib-damaged-at", &[("line", &line.to_string())]),
-        BibResult::Refused { refusal, .. } => catalogue::problem(&refusal.problem(), Audience::Cli),
+        BibResult::Refused { refusal, files, .. } => catalogue::problem(&refusal.naming(files), Audience::Cli),
     }
 }
 
