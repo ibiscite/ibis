@@ -3493,7 +3493,6 @@ cli-bib-file-renamed = ファイル { $from } が { $to } に変わります。
 cli-bib-free-pdf = { $key }：{ $url } の無料PDF（{ $version }）を { $to } として保存します。
 cli-bib-not-saved = { $key }：無料PDFをダウンロードできません。文献のリンクから保存してください。
 cli-bib-kept = @commentブロックのグループに記載されているため { $key } のキーを維持します。
-cli-bib-duplicate = ファイルに { $existing } として登録済みのため { $key } を除外します。
 cli-bib-missing = { $key } が引用されていますが、ファイルに項目がありません。
 cli-bib-skipped = { $name } の { $line } 行目を読み取れないため項目を除外します。
 cli-bib-damaged-at = { $line } 行目を読み取れないためファイルは変更しません。修正して再実行してください。ibis bib check で問題を一覧表示できます。

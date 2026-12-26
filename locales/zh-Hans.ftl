@@ -3316,7 +3316,6 @@ cli-bib-file-renamed = 文件 { $from } 将改为 { $to }。
 cli-bib-free-pdf = { $key }：来自 { $url } 的免费 PDF（{ $version }）保存为 { $to }。
 cli-bib-not-saved = { $key }：无法下载免费 PDF。请打开文献链接自行保存。
 cli-bib-kept = { $key } 保持原键：@comment 块中的分组列出了此键。
-cli-bib-duplicate = 已略过 { $key }：文件中已有此作品，键为 { $existing }。
 cli-bib-missing = 引用了 { $key }，但文件中没有对应条目。
 cli-bib-skipped = 无法读取 { $name } 第 { $line } 行的条目，已略过。
 cli-bib-damaged-at = 无法读取第 { $line } 行的条目，Ibis 未更改文件。请修复后重新运行命令。ibis bib check 会列出所有问题。
