@@ -221,7 +221,8 @@ class Desk:
     def command(self, words):
         """One of the picker's commands, found by its name."""
         self.summon()
-        self.hands.text(">" + words)
+        self.key("cmd+k")
+        self.hands.text(words)
         wait(lambda: any(text.startswith(words) for text in self.hands.ibis_strings()), f"the picker has no {words}")
         time.sleep(.3)
         self.key("return")
@@ -547,7 +548,8 @@ class WordApp(App):
         self.desk.summon()
         self.desk.format(self.STYLES[style])
         self.desk.picture(f"restyle-{style}")
-        self.hands.text(">" + say("picker-word-restyle"))
+        self.desk.key("cmd+k")
+        self.hands.text(say("picker-word-restyle"))
         wait(lambda: any(text.startswith(say("picker-word-restyle")) for text in self.hands.ibis_strings()), "the picker offers no other style")
         time.sleep(.3)
         self.desk.key("return")

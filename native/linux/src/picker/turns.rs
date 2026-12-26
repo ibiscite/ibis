@@ -90,7 +90,7 @@ impl Picker {
         });
     }
 
-    /// The engine clears the search, or only the words typed after `>` in Commands.
+    /// The engine clears the search, or only the words typed in Commands.
     pub(super) fn clear_search(self: &Rc<Self>) {
         if self.format.is_open() || self.practice.get() {
             self.search.set_text("");
@@ -209,7 +209,7 @@ impl Picker {
     /// The engine knows what each screen showed. It decides whether this
     /// delivers, now or once the library is read.
     pub(super) fn submit(self: &Rc<Self>, clicked: Option<ItemRef>, variant: DeliveryVariant) {
-        let run_action = variant == DeliveryVariant::Primary && (clicked.is_none() || self.palette.borrow().is_some());
+        let run_action = variant == DeliveryVariant::Primary && clicked.as_ref().is_none_or(|item| self.is_command(item));
         self.press(clicked, variant, run_action);
     }
 

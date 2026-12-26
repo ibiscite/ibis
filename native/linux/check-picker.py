@@ -728,7 +728,8 @@ def verify_citations(frame, _citation, _reopen, _app):
 
     put(original)
     action = say("verify-command")
-    type_text(f">{action.lower()}")
+    key("ctrl+k")
+    type_text(action.lower())
     wait(lambda: selected(frame, action), "Check Citations was not selected in Commands")
     key("Return")
     desktop = pyatspi.Registry.getDesktop(0)
@@ -748,12 +749,28 @@ def verify_citations(frame, _citation, _reopen, _app):
     print("Check Citations kept its clipboard snapshot and copied the selected correction.")
 
 
+def commands_in_search(frame, _citation, _reopen, _app):
+    title = "Maps of islands that drift"
+    query = lambda: named(frame, say("picker-search-label")).queryText().getText(0, -1)
+    draft = lambda: any("Reed" in plain(node.name) and node.getRole() == pyatspi.ROLE_PUSH_BUTTON for node in walk(frame))
+    type_text("maps of islands")
+    wait(lambda: selected(frame, title), "Maps was not selected")
+    key("shift+Return")
+    wait(lambda: query() == "" and draft(), "Shift+Enter did not add the reference")
+    # No reference fits this word, so the command is selected and Return runs it.
+    type_text("undo")
+    wait(lambda: selected(frame, say("picker-undo")), "Search did not answer with Undo")
+    key("Return")
+    wait(lambda: query() == "" and not draft(), "Return did not run Undo")
+    print("Search answered with a command and Return ran it.")
+
+
 def bibliography_delivery(frame, citation, reopen, _app):
     title = "A Gazetteer of Invented Harbours"
     action = say("picker-deliver-entry")
     expected = citation("muller2019", "--style", "apa", "--bibliography")
     sentinel = b"before bibliography"
-    for source in ("Commands button", "command prefix"):
+    for source in ("Commands button", "Commands key"):
         subprocess.run(["xclip", "-selection", "clipboard", "-target", "UTF8_STRING", "-in"], input=sentinel,
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
         type_text("harbour")
@@ -764,8 +781,8 @@ def bibliography_delivery(frame, citation, reopen, _app):
             wait(lambda: named(frame, say("palette-search-actions")), "Commands did not open its search")
             type_text(action)
         else:
-            key("ctrl+a")
-            type_text(f">{action.lower()}")
+            key("ctrl+k")
+            type_text(action.lower())
         wait(lambda: selected(frame, action), "the bibliography command was not selected")
         ATTEMPT.look()
         key("Return")
@@ -1006,7 +1023,8 @@ def resume_draft(binary):
                     wait(draft, "Undo did not bring back the reference that Backspace removed")
                     key("ctrl+z")
                     wait(lambda: not draft(), "Undo did not remove the draft for the palette check")
-                    type_text(">redo")
+                    key("ctrl+k")
+                    type_text("redo")
                     wait(lambda: selected(frame, say("picker-native-redo")), "Redo was not selected in the palette")
                     key("Return")
                     # The engine runs the command, closes the palette and says what it did.
@@ -1022,7 +1040,8 @@ def resume_draft(binary):
                     # The engine shows a resumed draft by its tokens, with no notice of its own.
                     wait(lambda: any("417" in plain(node.name) for node in walk(frame)),
                          "opening a new picker did not restore the draft and locator")
-                    type_text(">start over")
+                    key("ctrl+k")
+                    type_text("start over")
                     wait(lambda: selected(frame, say("picker-native-start-over")), "Start Over was not selected in the palette")
                     key("Return")
                     wait(lambda: not any("417" in plain(node.name) for node in walk(frame)),
@@ -1266,7 +1285,8 @@ class LibraryPage:
         output("xdotool", "windowactivate", "--sync", self.xid)
 
     def command(self, words):
-        type_text(f">{words.lower()}")
+        key("ctrl+k")
+        type_text(words.lower())
         wait(lambda: selected(self.frame, words), f"{words} was not selected in Commands")
         key("Return")
 
@@ -1933,6 +1953,7 @@ def x11_check(build, paste, first_citation):
                 ),
                 "app.quit", step="format",
             )
+            exercise(build, "website/sample.bib", commands_in_search, "app.quit", step="commands-in-search")
             exercise(build, "matrix/bibtex.bib", bibliography_delivery, "app.quit", step="bibliography")
             exercise(build, "website/sample.bib", library_page, "app.quit", chosen=True)
             review = json.loads((ROOT / "fixtures/review-scenarios.json").read_text())
