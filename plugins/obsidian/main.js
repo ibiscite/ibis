@@ -2333,7 +2333,9 @@ async function offered(plugin, text) {
  */
 function identifierIn(query) {
   const text = query.trim();
-  const doi = /^(?:doi:\s*|https?:\/\/(?:dx\.)?doi\.org\/)?(10\.\d{4,9}\/\S+)$/i.exec(text);
+  // A link goes to Ibis whole: only Ibis knows which part of it is the DOI.
+  if (/^https?:\/\/(?:dx\.|www\.)?doi\.org\/10\.\d{4,9}\/\S+$/i.test(text)) return text.replace(/[.,;]+$/, "");
+  const doi = /^(?:doi:\s*)?(10\.\d{4,9}\/\S+)$/i.exec(text);
   if (doi) return doi[1].replace(/[.,;]+$/, "");
   const arxiv = /^(?:arxiv:\s*|https?:\/\/arxiv\.org\/abs\/)(\d{4}\.\d{4,5}(?:v\d+)?)$/i.exec(text);
   if (arxiv) return `arXiv:${arxiv[1]}`;
@@ -3165,6 +3167,15 @@ function citationEnd(line, at) {
     if (at > index && (at <= found.to || at < found.to + page)) return found.to + page;
   }
   return null;
+}
+
+/** The key being written: the cursor stands right after it, and it is nowhere else in the note. */
+function keyBeingTyped(editor) {
+  const at = editor?.hasFocus?.() && editor.getCursor("to");
+  const found = at && keyAt(editor.getLine(at.line), at.ch);
+  if (!found || found.to !== at.ch) return null;
+  const others = editor.getValue().split("\n").flatMap((line) => [...line.matchAll(/@/gu)].filter(({ index }) => keyAt(line, index)?.key === found.key));
+  return others.length === 1 ? found.key : null;
 }
 
 /** Opens the reference note of the key under the cursor, or the note picker. */
@@ -4116,6 +4127,9 @@ class ReferencesView extends ItemView {
       return;
     }
     if (asked !== this.asked) return;
+    // A key half written is not missing yet.
+    const typed = keyBeingTyped(note.editor);
+    answer.rows = answer.rows.filter((row) => row.status !== "not-found" || row.key !== typed);
     const { entries, help } = answer;
     const zotero = await zoteroLibraries(this.plugin).catch(() => new Set());
     if (asked !== this.asked) return;
@@ -5164,6 +5178,10 @@ class IbisPlugin extends Plugin {
     this.registerEvent(this.app.workspace.on("editor-change", (_editor, info) => {
       if (info === this.note) this.refresh(600);
     }));
+    // Once the cursor leaves a key half written, it counts like any other.
+    this.registerDomEvent(window.document, "selectionchange", () => {
+      if (this.unsettled && !keyBeingTyped(this.note?.editor)) this.refresh(0);
+    });
     // A style, language or history choice made in Ibis meanwhile.
     this.registerDomEvent(window, "focus", () => this.followIbis());
     // The status bar counts what the note cites; a click opens the panel.
@@ -5245,7 +5263,7 @@ class IbisPlugin extends Plugin {
     const open = workspace.getLeavesOfType("markdown").map((leaf) => leaf.view);
     const last = [this.note, workspace.getMostRecentLeaf?.()?.view].find((view) => view instanceof MarkdownView && open.includes(view));
     const note = workspace.getActiveViewOfType(MarkdownView) || last || null;
-    if (note === this.note && note?.editor?.getValue() === this.read) return;
+    if (note === this.note && note?.editor?.getValue() === this.read && !this.unsettled) return;
     this.note = note;
     this.refresh(0);
   }
@@ -5278,8 +5296,11 @@ class IbisPlugin extends Plugin {
     }
     if (asked !== this.counted || !this.status) return;
     const missing = new Set((found?.citations || []).flatMap((one) => one.missing));
+    const typed = keyBeingTyped(note?.editor);
+    this.unsettled = missing.delete(typed);
     // Each work cited once, written in the style or not, as the panel counts them.
     const keys = new Set((found?.citations || []).flatMap((one) => one.cited.cites.map((cite) => cite.key)));
+    if (this.unsettled) keys.delete(typed);
     const works = [...keys].filter((key) => !missing.has(key)).length;
     if (!works && !missing.size) {
       this.status.empty();
