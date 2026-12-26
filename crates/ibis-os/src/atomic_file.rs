@@ -187,6 +187,7 @@ impl StagedDir {
     pub fn new(destination: &Path) -> io::Result<Self> {
         let ordinary = probe(destination, true)?;
         let mut builder = fs::DirBuilder::new();
+        builder.recursive(false); // An existing directory must never count as our new stage.
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
         let (staged, ()) = numbered(destination, ".ibis-stage", |path| builder.create(path))?;
