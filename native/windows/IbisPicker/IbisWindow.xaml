@@ -59,6 +59,7 @@
                     <CommandBar.Content>
                         <ComboBox x:Name="DocumentStyle" Visibility="Collapsed" />
                     </CommandBar.Content>
+                    <AppBarButton x:Name="DocumentShare" Icon="Share" IsEnabled="False" Click="DocumentShareClicked" />
                 </CommandBar>
             </StackPanel>
             <!-- A closed bar still counts as a child, so each one leaves the page to take no space. -->
@@ -103,6 +104,7 @@
                             IsDynamicOverflowEnabled="True" Background="Transparent">
                     <AppBarButton x:Name="LibraryAdd" Icon="Add" />
                     <AppBarButton x:Name="LibraryCite" Icon="Copy" DynamicOverflowOrder="3" Click="LibraryCiteClicked" />
+                    <AppBarButton x:Name="LibraryShare" Icon="Share" DynamicOverflowOrder="4" IsEnabled="False" Click="LibraryShareClicked" />
                     <AppBarButton x:Name="LibraryOpen" Icon="OpenFile" DynamicOverflowOrder="1" Click="LibraryOpenClicked" />
                     <AppBarToggleButton x:Name="LibraryDetails" DynamicOverflowOrder="2" Click="LibraryDetailsClicked">
                         <!-- Open details show themselves; the button only stays pressed. -->

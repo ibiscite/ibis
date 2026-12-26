@@ -682,7 +682,10 @@ public sealed partial class PreviewWindow
 
     private void SelectionCancelled(object sender, PointerRoutedEventArgs args) => CancelDrag();
 
-    private async void SelectionFinished(object sender, PointerRoutedEventArgs args)
+    /// Reading what was just selected; false when it failed or another selection took its place.
+    private Task<bool> selecting = Task.FromResult(true);
+
+    private void SelectionFinished(object sender, PointerRoutedEventArgs args)
     {
         if (selectionOrigin is not { } from || document is not { } opened)
             return;
@@ -693,21 +696,28 @@ public sealed partial class PreviewWindow
         var mode = selectionMode;
         bool clicked = mode is PreviewWireSelectionMode.Word or PreviewWireSelectionMode.Line;
         args.Handled = true;
-        try
+        selecting = ReadSelection();
+
+        async Task<bool> ReadSelection()
         {
-            selection = null;
-            if (clicked || from.Page != to.Page || Math.Abs(from.X - to.X) + Math.Abs(from.Y - to.Y) >= 3000)
+            try
             {
-                var selected = await engine.Select(opened.Doc, from, to, mode, lifetime.Token);
-                if (selectedTurn != selectionTurn || lifetime.IsCancellationRequested)
-                    return;
-                selection = selected;
+                selection = null;
+                if (clicked || from.Page != to.Page || Math.Abs(from.X - to.X) + Math.Abs(from.Y - to.Y) >= 3000)
+                {
+                    var selected = await engine.Select(opened.Doc, from, to, mode, lifetime.Token);
+                    if (selectedTurn != selectionTurn || lifetime.IsCancellationRequested)
+                        return false;
+                    selection = selected;
+                }
+                DrawMarks();
+                _ = Remember();
+                return true;
             }
-            DrawMarks();
-            _ = Remember();
+            catch (OperationCanceledException) { }
+            catch (Exception error) when (PickerWindow.IsEngineError(error)) { ShowProblem(Word("requestFailed")); }
+            return false;
         }
-        catch (OperationCanceledException) { }
-        catch (Exception error) when (PickerWindow.IsEngineError(error)) { ShowProblem(Word("requestFailed")); }
     }
 
     private PreviewWireHighlight[] savedMarks = [];
@@ -876,8 +886,12 @@ public sealed partial class PreviewWindow
         var token = read?.Token ?? lifetime.Token;
         try
         {
+            bool ofSelection = action is "copy" or "copy-with-citation" or "cite" or "share";
+            // Without the passage these mean the page or the whole PDF, which is not what was asked.
+            if (ofSelection && !selecting.IsCompleted && (!await selecting || !opened.SameHandle(document)))
+                return;
             uint physical = place.Page;
-            ulong? selectionId = action is "copy" or "copy-with-citation" or "cite" or "share" ? selection?.Id : null;
+            ulong? selectionId = ofSelection ? selection?.Id : null;
             var reply = await engine.ActionReply(opened.Doc, action, physical, asShown ? null : new(pages.Text, filledPages), selectionId, token);
             if (token.IsCancellationRequested || !opened.SameHandle(document))
                 return;

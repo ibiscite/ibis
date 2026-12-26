@@ -99,6 +99,7 @@ public sealed partial class IbisWindow : Window
         CancelButton.Content = words.Cancel;
         LibraryItem.Content = LibraryTitle.Text = loaded.Sections.First(row => row.Section == HomeSection.Library).Title;
         DocumentItem.Content = loaded.Sections.First(row => row.Section == HomeSection.ThisDocument).Title;
+        DocumentShare.Label = words.Share;
         AutomationProperties.SetName(DocumentStyle, words.CitationStyle);
         DocumentStyle.DisplayMemberPath = nameof(SettingsCatalogueOption.Label);
         DocumentStyle.ItemsSource = StyleChoices(loaded);
@@ -561,10 +562,11 @@ public sealed partial class IbisWindow : Window
                 HomeTargetOpenDocument => new SymbolIcon(Symbol.OpenFile),
                 HomeTargetReveal => new SymbolIcon(Symbol.Folder),
                 _ => null,
-            } };
+            }, DynamicOverflowOrder = 1 };
             BindAction(button, action);
             DocumentActions.PrimaryCommands.Add(button);
         }
+        DocumentActions.PrimaryCommands.Add(DocumentShare);
         HomeDocumentName.Text = opened.Name;
         DocumentItem.Visibility = Visibility.Visible;
         ToolTipService.SetToolTip(DocumentItem, opened.Name);
@@ -585,7 +587,7 @@ public sealed partial class IbisWindow : Window
     private async void ShowSlowJob(int job)
     {
         await Task.Delay(400);
-        if (!busy || job != jobs || closing.IsCancellationRequested) return;
+        if (!busy || sharing || job != jobs || closing.IsCancellationRequested) return;
         slow = true;
         RefreshControls();
     }
@@ -697,12 +699,6 @@ public sealed partial class IbisWindow : Window
         var report = checkedDocument.Report;
         if (report.Tools is { } controls)
         {
-            if (controls.Pack is { } source)
-            {
-                var share = new AppBarButton { Label = words.Share, Icon = new SymbolIcon(Symbol.Share) };
-                share.Click += (_, _) => SharePack(source, null, Path.GetFileName(controls.Path), StyleId(DocumentStyle));
-                DocumentActions.SecondaryCommands.Add(share);
-            }
             if (controls.Exports.Length > 0)
             {
                 DocumentStyle.MaxWidth = 220 * textSize.TextScaleFactor;
@@ -806,6 +802,7 @@ public sealed partial class IbisWindow : Window
         Findings.IsEnabled = !busy;
         foreach (var button in ReviewControls.Children.OfType<Button>())
             button.IsEnabled = tools?.Review.Primary.Kind != ReviewKind.Bibliography || documentList is not null;
+        DocumentShare.IsEnabled = tools?.Pack is HomePackSourceDocument;
         DocumentActions.IsEnabled = !busy;
         Activity.Visibility = busy && slow ? Visibility.Visible : Visibility.Collapsed;
         Progress.IsActive = busy;
