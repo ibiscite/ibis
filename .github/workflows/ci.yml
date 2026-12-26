@@ -63,18 +63,14 @@ jobs:
           fi
           printf 'mac=%s\npassed=%s\n' "$mac" "$passed" >> "$GITHUB_OUTPUT"
 
-  # Three jobs: the Rust checks and tests, the Windows app, and the GNOME app with
-  # the script tests. On main two run at a time, so that pull requests get GitHub's
-  # machines, and a draft runs only the first. A pull request may read only the
-  # caches saved on main, so the same jobs save them there: what is saved is
-  # always what the next run needs.
+  # Only one main workflow runs at a time. Its independent jobs start together.
+  # Pull requests read the caches saved by those same jobs on main.
   test:
     name: ${{ matrix.part == 'rust' && 'Quick check' || matrix.part == 'windows' && 'Build Windows' || 'Build and test Linux' }}
     runs-on: ${{ matrix.part == 'windows' && 'windows-2025' || 'ubuntu-26.04' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      max-parallel: ${{ github.event_name == 'push' && 2 || 3 }}
       matrix:
         part: ${{ fromJSON(github.event.pull_request.draft && '["rust"]' || '["rust", "windows", "linux"]') }}
     env:
