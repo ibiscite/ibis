@@ -40,6 +40,7 @@ pub struct BibFile<'a> {
 /// One entry and where each of its parts is written in the file.
 pub struct Entry<'a> {
     text: &'a str,
+    newline: &'static str,
     /// Lowercased entry type, such as `article`.
     pub kind: String,
     pub key: String,
@@ -93,6 +94,14 @@ fn lost_quote(text: &str) -> bool {
 }
 
 impl<'a> BibFile<'a> {
+    pub fn defines(&self, key: &str) -> bool {
+        !self.scan.occurrences(key).is_empty() || self.scan.alias_line(key).is_some()
+    }
+
+    pub fn retains_keys(&self, old: &Self) -> bool {
+        self.scan.retains(&old.scan)
+    }
+
     pub fn read(text: &'a str) -> Result<Self, EditProblem> {
         let scan = scan(text);
         if !scan.complete() {
@@ -133,6 +142,7 @@ impl<'a> BibFile<'a> {
         let mut unread = Vec::new();
         let mut held = Vec::new();
         let (mut end, mut end_line) = (0, 1);
+        let file_newline = newline(text);
         for block in &blocks {
             let start = block.text.as_ptr() as usize - text.as_ptr() as usize;
             unread.extend(gap(end_line, &text[end..start]));
@@ -152,6 +162,11 @@ impl<'a> BibFile<'a> {
             let shift = |range: Range<usize>| range.start + body..range.end + body;
             entries.push(Entry {
                 text,
+                newline: if block.text.contains('\n') {
+                    newline(block.text)
+                } else {
+                    file_newline
+                },
                 kind: block.kind.clone(),
                 key: block.body[key.clone()].to_owned(),
                 block: start..start + block.text.len(),
@@ -400,13 +415,7 @@ impl<'a> Entry<'a> {
 
     /// This entry's text with `changes` made, as [`Self::edited`] makes them.
     pub fn edited_text(&self, changes: &[(&str, Option<String>)]) -> String {
-        self.block_after(self.edited(changes))
-    }
-
-    fn block_after(&self, edited: String) -> String {
-        // Edits stay inside the block, so its end moves by the change in length.
-        let end = (self.block.end + edited.len()).saturating_sub(self.text.len());
-        edited[self.block.start..end].to_owned()
+        self.edit(changes, None)
     }
 
     /// This entry's text with its key replaced.
@@ -522,23 +531,19 @@ impl<'a> Entry<'a> {
             .filter(|(name, _)| !DATE_PARTS.contains(name))
             .cloned()
             .collect();
-        Ok(self.block_after(self.edit(&rest, Some(date))))
+        Ok(self.edit(&rest, Some(date)))
     }
 
     /// The whole file with this entry's fields changed: `Some` sets a field
     /// to a value written with its delimiters, `None` removes it. Every byte
     /// outside the fields named stays as it was.
     pub fn edited(&self, changes: &[(&str, Option<String>)]) -> String {
-        self.edit(changes, None)
+        self.replaced(&self.edited_text(changes))
     }
 
+    // Work inside the entry. A merge may edit every entry in a large file.
     fn edit(&self, changes: &[(&str, Option<String>)], mut date: Option<String>) -> String {
-        // A one-line entry has no line ending of its own.
-        let newline = newline(if self.text().contains('\n') {
-            self.text()
-        } else {
-            self.text
-        });
+        let newline = self.newline;
         let replacing_date = date.is_some();
         let mut first_date = None;
         let mut edits: Vec<(Range<usize>, String)> = Vec::new();
@@ -588,8 +593,8 @@ impl<'a> Entry<'a> {
             edits.push((at..at, text));
         }
         edits.sort_by_key(|(range, _)| (range.start, range.end));
-        let mut out = String::with_capacity(self.text.len() + 256);
-        let mut from = 0;
+        let mut out = String::with_capacity(self.block.len() + 256);
+        let mut from = self.block.start;
         for (range, text) in edits {
             // Removing neighbouring fields on one line, or a field written
             // twice, gives overlapping ranges: the removals join (#53).
@@ -598,7 +603,7 @@ impl<'a> Entry<'a> {
             out.push_str(&text);
             from = from.max(range.end);
         }
-        out.push_str(&self.text[from..]);
+        out.push_str(&self.text[from..self.block.end]);
         out
     }
 
@@ -657,6 +662,14 @@ mod tests {
 
     fn read(text: &str) -> BibFile<'_> {
         BibFile::read(text).unwrap_or_else(|problem| panic!("{problem:?}"))
+    }
+
+    #[test]
+    fn finished_keys_include_each_original_alias_on_its_owner() {
+        let old = read("@book{b,ids={legacy},ids={}}\n@book{d,title={Reeds}}");
+        assert!(old.retains_keys(&old));
+        assert!(!read("@book{b,ids={legacy}}").retains_keys(&old));
+        assert!(!read("@book{b,ids={spare}}\n@book{d,ids={legacy}}").retains_keys(&old));
     }
 
     #[test]

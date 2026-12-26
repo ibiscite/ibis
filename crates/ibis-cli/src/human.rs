@@ -468,42 +468,51 @@ pub(super) fn bib_preview(change: &BibChange, out: Out) -> String {
 
 fn bib_notes(change: &BibChange) -> Vec<String> {
     let mut notes = Vec::new();
-    for keys in &change.separate {
-        notes.push(cli("cli-bib-separate", &[("keys", &field(&keys.join(", ")))]));
-    }
-    for renamed in &change.renamed {
-        let documents = renamed.cited_in.join(", ");
-        if let Some(clash) = &renamed.clash {
-            notes.push(cli(
-                "cli-bib-clash",
-                &[
-                    ("key", &field(&renamed.key)),
-                    ("new", &field(&renamed.new_key)),
-                    ("ours", &field(&clash.ours)),
-                    ("theirs", &field(&clash.theirs)),
-                ],
-            ));
-        } else if let Some(entry) = &renamed.referenced_by {
-            notes.push(cli(
-                "cli-bib-missing-target",
-                &[
-                    ("entry", &field(entry)),
-                    ("key", &field(&renamed.key)),
-                    ("new", &field(&renamed.new_key)),
-                ],
-            ));
+    if let Some(review) = &change.review {
+        for line in &review.lines {
+            let mark = if line.taken {
+                "[x]"
+            } else if line.available {
+                "[ ]"
+            } else {
+                "[-]"
+            };
+            let label = field(&line.label);
+            let label = if line.ours.is_some() || !line.effects.is_empty() || !line.occurrences.is_empty() {
+                label
+            } else {
+                out::truncate(&label, 160)
+            };
+            notes.push(format!("{mark} {}  {label}", field(&line.choice)));
         }
-        if renamed.clash.is_some() || renamed.referenced_by.is_some() {
-            if !documents.is_empty() {
-                notes.push(cli(
-                    "cli-bib-clash-cited",
-                    &[("documents", &field(&documents)), ("new", &field(&renamed.new_key))],
+        notes.extend(review.only_yours.iter().map(|item| field(&item.label)));
+        notes.push(field(&review.formatting_label));
+        notes.extend(review.notes.iter().map(|note| field(note)));
+        if review.suggest_documents {
+            notes.push(cli("cli-merge-find", &[]));
+        }
+        if let Some(text) = &review.text {
+            for line in &text.lines {
+                notes.push(format!(
+                    "{}:{}\n- {}\n+ {}",
+                    field(&line.file),
+                    line.line,
+                    super::terminal_display(&line.before),
+                    super::terminal_display(&line.after)
                 ));
-            } else if renamed.clash.as_ref().is_some_and(|clash| !clash.checked_documents) {
-                notes.push(cli("cli-bib-clash-check", &[]));
             }
-            continue;
+            let mark = if text.taken { "[x]" } else { "[ ]" };
+            notes.push(format!("{mark} {}  --change-text", field(&text.label)));
         }
+        if change.undo.is_none() && change.undos.is_empty() {
+            if !review.lines.is_empty() {
+                notes.push(cli("cli-merge-choose", &[]));
+            }
+            notes.push(cli("cli-merge-seen", &[("revision", review.revision.as_str())]));
+        }
+    }
+    for renamed in change.renamed.iter().filter(|_| change.review.is_none()) {
+        let documents = renamed.cited_in.join(", ");
         let id = if documents.is_empty() {
             "cli-bib-renamed"
         } else {
@@ -547,62 +556,6 @@ fn bib_notes(change: &BibChange) -> Vec<String> {
             .iter()
             .map(|key| cli("cli-bib-kept", &[("key", &field(key))])),
     );
-    for difference in &change.differences {
-        let value = |text: &str| out::truncate(&field(text), 160);
-        let ours = difference.ours.as_deref().map_or_else(
-            || cli("cli-bib-empty", &[]),
-            |text| cli("cli-bib-ours", &[("value", &value(text))]),
-        );
-        let other = if difference.key == difference.other_key {
-            String::new()
-        } else {
-            cli("cli-bib-their-key", &[("key", &field(&difference.other_key))])
-        };
-        let id = if difference.taken {
-            "cli-bib-taken"
-        } else {
-            "cli-bib-difference"
-        };
-        notes.push(cli(
-            id,
-            &[
-                ("key", &field(&difference.key)),
-                ("field", &field(&difference.field)),
-                ("ours", &ours),
-                ("theirs", &value(&difference.theirs)),
-                ("other", &other),
-            ],
-        ));
-    }
-    if change.differences.iter().any(|d| !d.taken) {
-        notes.push(cli("cli-bib-take", &[]));
-    }
-    for duplicate in &change.duplicates {
-        if duplicate.key == duplicate.existing
-            && change
-                .differences
-                .iter()
-                .any(|d| d.key == duplicate.existing && d.other_key == duplicate.key)
-        {
-            continue;
-        }
-        notes.push(cli(
-            "cli-bib-duplicate",
-            &[
-                ("key", &field(&duplicate.key)),
-                ("existing", &field(&duplicate.existing)),
-            ],
-        ));
-        if !duplicate.cited_in.is_empty() {
-            notes.push(cli(
-                "cli-bib-clash-cited",
-                &[
-                    ("documents", &field(&duplicate.cited_in.join(", "))),
-                    ("new", &field(&duplicate.existing)),
-                ],
-            ));
-        }
-    }
     notes.extend(
         change
             .missing
@@ -645,7 +598,7 @@ pub(super) fn bib_report(result: &BibResult, out: Out) -> String {
             })
             .collect::<Vec<_>>()
             .join("\n"),
-        BibResult::Preview(change) if change.changes.diff.is_empty() => {
+        BibResult::Preview(change) if !change.has_changes() => {
             let mut lines = bib_notes(change);
             lines.push(change.changes.summary.clone());
             lines.join("\n")
@@ -660,11 +613,29 @@ pub(super) fn bib_report(result: &BibResult, out: Out) -> String {
                     &[("name", &field(&change.changes.file)), ("undo", undo.as_str())],
                 ));
             }
+            for undo in &change.undos {
+                lines.push(cli(
+                    "cli-bib-applied",
+                    &[
+                        ("name", &quoted(&super::terminal_display(&undo.file.to_string_lossy()))),
+                        ("undo", undo.token.as_str()),
+                    ],
+                ));
+            }
             lines.join("\n")
         }
         BibResult::Undone { pdfs } => {
             let said = [Some(cli("cli-bib-undone", &[])), catalogue::pdfs_stay(None, pdfs)];
             said.into_iter().flatten().collect::<Vec<_>>().join(" ")
+        }
+        BibResult::Refused {
+            message: Some(message), ..
+        } => field(message),
+        BibResult::Refused {
+            refreshed: Some(change),
+            ..
+        } => {
+            format!("{}\n{}", cli("cli-merge-changed", &[]), bib_preview(change, out))
         }
         BibResult::Refused {
             key: Some(key), take, ..
