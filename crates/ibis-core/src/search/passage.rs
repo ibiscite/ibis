@@ -179,6 +179,20 @@ impl Passage {
             .or_else(|| self.apart(&words))
     }
 
+    /// Every word of the page that was typed, also those that another field explains.
+    pub fn mentions(&self, text: &str) -> Vec<Range<usize>> {
+        let words = words(text);
+        (0..words.len())
+            .filter_map(|from| {
+                self.typed
+                    .iter()
+                    .filter(|typed| typed.chars().count() > 1)
+                    .find_map(|typed| run(&words, from, std::slice::from_ref(typed)))
+            })
+            .map(|run| words[run.start].at.start..words[run.end - 1].at.end)
+            .collect()
+    }
+
     /// The smallest stretch of the page that holds every wanted entry.
     fn apart(&self, words: &[Word]) -> Option<PassagePlace> {
         let mut last: Vec<Option<Range<usize>>> = vec![None; self.wanted.len()];
