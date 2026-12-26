@@ -222,12 +222,7 @@ impl EngineError {
             return error.problem().info;
         }
         if let Some(refusal) = self.refusal {
-            let info = refusal.on_line(self.detail.and_then(|detail| detail.line)).info;
-            return if self.detail.is_some_and(|detail| detail.pdfs_stay) {
-                info.with_pdfs(&[])
-            } else {
-                info
-            };
+            return refusal.on_line(self.detail.and_then(|detail| detail.line)).info;
         }
         if let Some(cause) = self.strict_cause {
             let mut info = match cause {
@@ -303,7 +298,6 @@ impl EngineError {
                 | ErrorReason::QuoteMultiplePages
                 | ErrorReason::QuoteNeedsPdf => R::EditInput,
                 ErrorReason::DestinationExists
-                | ErrorReason::DestinationInUse
                 | ErrorReason::DestinationChanged
                 | ErrorReason::DestinationUnwritable
                 | ErrorReason::DocumentCitations
@@ -347,10 +341,7 @@ impl From<EngineError> for Problem {
             return citation.problem();
         }
         if let Some(refusal) = error.refusal {
-            return Self {
-                code: wire_name(refusal),
-                info: error.recovery_info(),
-            };
+            return refusal.on_line(error.detail.and_then(|detail| detail.line));
         }
         Self {
             code: error.reason.map_or_else(|| wire_name(error.code), wire_name),

@@ -52,6 +52,16 @@ impl Method {
     pub fn result_schema(self) -> Value {
         (self.row().result)()
     }
+    /// `call` returns the inner method's answer and uses its deadline.
+    pub fn requested(self, params: &Value) -> Self {
+        if self == Self::Call
+            && let Some(name) = params["method"].as_str()
+            && let Ok(method) = Self::parse(name)
+        {
+            return method;
+        }
+        self
+    }
     /// Whether it can be called, or belongs to a part that rests.
     pub fn offered(self) -> bool {
         self.row().rests.is_none_or(crate::resting::offered)
@@ -299,6 +309,12 @@ macro_rules! rows {
                     $(Self::$variant => Deadline::$public_deadline,)*
                 }
             }
+            /// Read exactly the result type declared by the requested method.
+            pub fn decode_reply(self, data: Value) -> Result<Reply, EngineError> {
+                match self {
+                    $(Self::$variant => rows!(@decode $variant, data),)*
+                }
+            }
             pub(crate) const fn row(self) -> Entry {
                 match self {
                     $(Self::$variant => Entry::of::<methods::$variant>(),)*
@@ -428,6 +444,12 @@ macro_rules! rows {
     };
     (@agent) => { None };
     (@agent $access:ident) => { Some(AgentAccess::$access) };
+    (@decode Call, $data:ident) => { Err(ErrorCode::Internal.into()) };
+    (@decode $variant:ident, $data:ident) => {
+        serde_json::from_value($data)
+            .map(methods::$variant::reply)
+            .map_err(|_| EngineError::new(ErrorCode::Internal))
+    };
 }
 
 rows! {
@@ -1061,8 +1083,6 @@ rows! {
         /// The Library page the window starts on with no document.
         HomeOverview "home/overview": ibis_core::contract::home::HomeOverviewRequest => ibis_core::contract::home::HomeLibraryOverview { action: HomeOverview, turn: Read, deadline: Read }
 
-        /// Save a file the Share sheet has ready where the person chose.
-        HomeSaveShare "home/save-share": ibis_core::contract::home::HomeSaveShareRequest => ibis_core::contract::home::HomeSaveShareResult { action: HomeSaveShare, turn: Change, deadline: Change }
         /// Start a window job on this connection.
         HomeStart "home/start": HomeStartRequest => HomeJobState { action: HomeStart, turn: Change, deadline: Change }
         /// Cancel a window job on the connection that started it.

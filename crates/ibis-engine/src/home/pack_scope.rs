@@ -1,45 +1,35 @@
 //! The invocation fixes the source. Only an explicit draft request can
 //! fall back to the saved draft. A selection never widens to another list.
 use super::*;
+use crate::request::ItemSelector;
 
 impl Job {
-    pub(super) fn acknowledge(&mut self, revision: u64, next: &mut Job, share: bool) -> Option<HomeResult> {
-        let offered = match self.state.result.as_ref()? {
-            HomeResult::Pack { pack } if !share => pack.acknowledge,
-            HomeResult::Share { share: sheet } if share => sheet.acknowledge,
-            _ => None,
+    pub(super) fn acknowledge(&mut self, revision: u64, next: &mut Job) -> Option<HomePack> {
+        let HomeResult::Pack { pack } = self.state.result.as_ref()? else {
+            return None;
         };
-        if offered != Some(revision) {
+        if pack.acknowledge != Some(revision) {
             return None;
         }
+        let handoff = self.withheld.take()?;
         next.upload = self.upload.take();
-        self.withheld.take()
+        Some(HomePack {
+            acknowledge: None,
+            handoff: Some(handoff),
+            ..pack.clone()
+        })
     }
 }
 
 impl Work {
-    pub(super) fn review(&self, mut result: HomeResult) -> HomeResult {
-        let complete = match &result {
-            HomeResult::Pack { pack } => pack.exclusions.is_empty(),
-            HomeResult::Share { share } => share.exclusions.is_empty(),
-            _ => unreachable!(),
-        };
-        if complete {
-            return result;
+    pub(super) fn review_pack(&self, mut pack: HomePack, handoff: HomeHandoff) -> HomeResult {
+        if pack.exclusions.is_empty() {
+            pack.handoff = Some(handoff);
+        } else {
+            pack.acknowledge = Some(self.revision);
+            self.progress.update(|job, _| job.withheld = Some(handoff));
         }
-        self.progress.update(|job, _| job.withheld = Some(result.clone()));
-        match &mut result {
-            HomeResult::Pack { pack } => {
-                pack.acknowledge = Some(self.revision);
-                pack.handoff = None;
-            }
-            HomeResult::Share { share } => {
-                share.acknowledge = Some(self.revision);
-                share.handoff = None;
-            }
-            _ => unreachable!(),
-        }
-        result
+        HomeResult::Pack { pack }
     }
 
     pub(super) fn pack_summary(&self, references: usize, attachments: usize) -> String {
@@ -54,9 +44,8 @@ impl Work {
         &self,
         source: HomePackSource,
         saved: &settings::Settings,
-    ) -> Result<(Vec<ibis_core::contract::ItemRef>, Option<PathBuf>), String> {
+    ) -> Result<(Vec<ItemSelector>, Option<PathBuf>), String> {
         Ok(match source {
-            HomePackSource::Shown { .. } => (self.listed()?, None),
             HomePackSource::Draft { items } if items.is_empty() => {
                 let (draft, _) = saved
                     .portable
@@ -68,14 +57,19 @@ impl Work {
                 let mut items = Vec::with_capacity(draft.items.len());
                 for kept in &draft.items {
                     // A key that names another work now brings none of it along.
-                    items.push(self.locate(&snapshot, &kept.item, Some(&kept.work))?);
+                    let item = kept.located(&snapshot);
+                    items.push(ItemSelector::Id(
+                        item.ok_or_else(|| self.words.error(ErrorCode::NotFound.into()))?,
+                    ));
                 }
                 (items, None)
             }
             HomePackSource::CheckedDocument { path } | HomePackSource::Document { path } => {
                 (Vec::new(), Some(self.standing(&path)?.path.into()))
             }
-            HomePackSource::Draft { items } | HomePackSource::Selection { items } => (items, None),
+            HomePackSource::Draft { items } | HomePackSource::Selection { items } => {
+                (items.into_iter().map(ItemSelector::Id).collect(), None)
+            }
         })
     }
 }

@@ -155,7 +155,8 @@ ibis cite coastal-video --locator 12:34 --style apa --file media.csl.json
 
 The picker, CLI and MCP use the same query. Combine words and quoted phrases
 with `a:` (author), `t:` (title), `j:` (journal or container), `k:` (key), or
-`#tag`. Use `y:2021`, `y:2019..2021` (inclusive), or `y:>2018` for years.
+`#tag`. Use `y:2021`, `y:2019..2021` (inclusive), or `y:>2018` for years,
+or say them: `since 2015`, `last 5 years`.
 `type:book|article` accepts either type. `in:"Field Work"` matches the name
 or key of a collection. `lib:` searches library names or IDs. `has:pdf`,
 `has:doi`, and `has:notes` check for those holdings. Put `-` before a filter
@@ -1231,6 +1232,14 @@ local PDF's identifier or its own metadata. Ibis reads citation metadata from
 web pages, news, blogs, forums, video and podcasts. Supported oEmbed providers
 are YouTube, Vimeo, Spotify and Apple Podcasts. Paste a redirected page's final
 URL to look it up.
+
+Search text can fit several works, so it answers with up to five, the best fit
+first, each with the identifier that names it; with `--json` they are in
+`choices`, and there is no `record`: none is the answer until you choose. Each word may stand in the
+title or be an author's name, a misspelt word is forgiven, and a year may be one
+off. OpenAlex gets the words that name a work, at most six, and a year only
+beside one or two words. Ibis puts its answers in order on this computer.
+`add` never saves a work found this way: add the one you mean by its identifier.
 
 Ibis parses printed case citations with a reporter and year, U.S. federal code
 sections and public laws, and federal bills with a Congress and year on this

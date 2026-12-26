@@ -228,12 +228,7 @@ impl Picker {
                     drop(outside);
                     let destination = chosen.ok().and_then(crate::local_path);
                     if let (Some(picker), Some(destination)) = (picker.upgrade(), destination) {
-                        let replace = std::path::Path::new(&destination).exists();
-                        picker.enqueue(Input::Edit(PickerIntent::SavePdfCopy {
-                            item,
-                            destination,
-                            replace,
-                        }));
+                        picker.enqueue(Input::Edit(PickerIntent::SavePdfCopy { item, destination }));
                     }
                 });
                 true

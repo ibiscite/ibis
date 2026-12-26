@@ -657,11 +657,9 @@ fn formatted_citations_are_rtf_as_zotero_writes_them() {
 fn a_reply_crosses_the_daemon() {
     let (engine, _folder) = open(Some(LIBRARY));
     let params = json!({"app":"word","style":"apa","fields":[{"id":"b1","code":" ADDIN ZOTERO_ITEM CSL_CITATION {} ","text":"","note":0,"set":{"citation":[{"item":{"by":"key","value":"fen2023"}}]}}]});
-    let reply = engine
-        .reply(crate::Method::Fields, &params, &Cancellation::default())
-        .unwrap()
-        .data;
-    let back: crate::Reply = serde_json::from_value(serde_json::to_value(&reply).unwrap()).unwrap();
+    let method = crate::Method::Fields;
+    let reply = engine.reply(method, &params, &Cancellation::default()).unwrap().data;
+    let back = method.decode_reply(json!(reply)).unwrap();
     assert!(matches!(back, crate::Reply::Fields(FieldsResult::Refreshed(answer)) if answer.edits.len() == 1));
 }
 

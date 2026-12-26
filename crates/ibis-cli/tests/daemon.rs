@@ -1778,6 +1778,22 @@ fn a_dropped_pdf_is_reviewed_saved_citable_and_undone_in_one_picker_connection()
     let notice = requested["screen"]["notice"]["text"].as_str().unwrap();
     assert!(notice.contains("10.5555/synthetic.pdf") && !notice.contains("unmatched.pdf"));
 
+    // The question for one text stood when another took its place: the press answers the
+    // first, so it sends nothing and leaves lookups off.
+    let ask = |text: &str| json!({"intent":"lookup-text","text":text});
+    let enable = |state: &Value| {
+        let mut actions = state["screen"]["actions"].as_array().unwrap().iter();
+        let action = actions.find(|action| action["id"] == "enable-online-lookup").unwrap();
+        action["intent"].clone()
+    };
+    let older = enable(&engine.call("picker/act", ask("invented marsh lanterns")));
+    assert_eq!(older["sends"], "invented marsh lanterns");
+    let private = engine.call("picker/act", ask("a private diary"));
+    let kept = engine.call("picker/act", older);
+    assert_eq!(kept["screen"]["notice"], private["screen"]["notice"]);
+    let still = engine.call("picker/act", ask("invented marsh lanterns"));
+    assert_eq!(still["screen"]["notice"]["command"], "enable-online-lookup");
+
     let ris = "TY  - BOOK\r\nTI  - Invented Observatory\r\nAU  - Vale, Ada\r\nER  -";
     engine.call("picker/act", json!({"intent":"type","query":ris}));
     let asks = engine.call("picker/act", json!({"intent":"online","command":"lookup-online"}));
@@ -3764,16 +3780,6 @@ fn shell_replies_are_captured_for_the_shells() {
     assert_eq!(reply(&cancelled)["result"], finished);
     window.extend(cancelled);
     window.extend(shell_turn(&mut window_engine, "home/cancel", json!({"id":0})));
-    // A file the Share sheet did not make is never saved anywhere.
-    let copy = home.0.path().join("copy.bib");
-    let refused = shell_turn(
-        &mut window_engine,
-        "home/save-share",
-        json!({"language":"en-US","path":library,"destination":copy,"replace":true}),
-    );
-    assert!(refused[1]["engine"]["result"]["problem"].is_string());
-    assert!(!copy.exists());
-    window.extend(refused);
     let proposal = intake_job(
         &mut window_engine,
         &mut window,

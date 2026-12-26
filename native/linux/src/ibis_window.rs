@@ -9,8 +9,8 @@ use gtk::{gdk, gio, glib};
 use ibis_core::contract::change::{ChangePresentation, ChangeSet};
 use ibis_core::contract::home::{
     HomeAction, HomeChange, HomeChangeResult, HomeDocument, HomeExport, HomeJobState, HomeLibraryListId,
-    HomeLibraryOverview, HomeModel, HomeOffer, HomePackSource, HomeReport, HomeResult, HomeSection, HomeTarget,
-    HomeWords, HomeWork,
+    HomeLibraryOverview, HomeModel, HomeOffer, HomePackOptions, HomePackSource, HomeReport, HomeResult, HomeSection,
+    HomeTarget, HomeWords, HomeWork,
 };
 use ibis_core::contract::picker::PickerIntent;
 use ibis_core::contract::system_actions::{AiAdditionDecision, SystemReferenceChange};
@@ -127,7 +127,7 @@ struct Home {
     next: RefCell<Option<Run>>,
     cancel_job: RefCell<Option<oneshot::Sender<()>>>,
     pending_share: RefCell<Option<HomePackSource>>,
-    sheet: RefCell<Option<Rc<share::Sheet>>>,
+    pack_edit: RefCell<Option<(HomePackSource, HomePackOptions)>>,
     draft: RefCell<Vec<ItemRef>>,
     library_file: RefCell<Option<String>>,
     reviewing: RefCell<Option<Rc<InlineReview>>>,
@@ -233,11 +233,6 @@ fn changed_file(undo: &HomeChange) -> Option<String> {
     }
 }
 
-/// Work the Share sheet waits for.
-fn for_sheet(work: &HomeWork) -> bool {
-    matches!(work, HomeWork::PrepareShare { .. } | HomeWork::AcknowledgeShare { .. })
-}
-
 fn document_check(work: &HomeWork) -> bool {
     matches!(
         work,
@@ -328,7 +323,7 @@ impl IbisWindow {
             next: RefCell::default(),
             cancel_job: RefCell::default(),
             pending_share: RefCell::default(),
-            sheet: RefCell::default(),
+            pack_edit: RefCell::default(),
             draft: RefCell::default(),
             library_file: RefCell::default(),
             reviewing: RefCell::default(),
@@ -435,7 +430,7 @@ impl Home {
         share.update_property(&[gtk::accessible::Property::Label(&title)]);
         self.on_click(share, |home| {
             if let Some((source, style)) = home.shown() {
-                home.share_sheet(source, style);
+                home.share_options(source, style);
             }
         });
         self.on_click(self.details.upcast_ref(), Self::toggle_pane);
@@ -764,7 +759,7 @@ impl Home {
         });
     }
 
-    fn save(self: &Rc<Self>, name: String, work: impl FnOnce(String, bool) -> HomeWork + 'static) {
+    fn save(self: &Rc<Self>, name: String, work: impl FnOnce(String) -> HomeWork + 'static) {
         if self.busy.get() {
             return;
         }
@@ -776,9 +771,7 @@ impl Home {
             if generation == home.generation.get()
                 && let Some(path) = chosen.ok().and_then(crate::local_path)
             {
-                // The system asked before it gave the name of a file that is there.
-                let replace = std::path::Path::new(&path).exists();
-                home.run_in(work(path, replace), section);
+                home.run_in(work(path), section);
             }
         });
     }
@@ -929,7 +922,7 @@ impl Home {
         self.reviewing.take();
         let share_work = matches!(
             work,
-            HomeWork::PrepareShare { .. } | HomeWork::AcknowledgeShare { .. } | HomeWork::Upload { .. }
+            HomeWork::Share { .. } | HomeWork::AcknowledgePack { .. } | HomeWork::Upload { .. }
         );
         // Like a refresh, a check reads the library. Keep the list and Add menu usable.
         if matches!(work, HomeWork::CheckLibrary {}) {
@@ -964,8 +957,8 @@ impl Home {
                         home.clear_document_report();
                     }
                     let message = problem(&error);
-                    if for_sheet(&work) {
-                        home.share_ready(Err(message), destination);
+                    if let HomeWork::Share { source, options } = work {
+                        home.resume_share(source, options, &message);
                     } else if matches!(work, HomeWork::Upload { .. }) {
                         home.end(destination);
                         if let Some(model) = home.model.borrow().as_ref() {
@@ -1037,8 +1030,8 @@ impl Home {
             if document_check(&work) {
                 self.clear_document_report();
             }
-            if for_sheet(&work) {
-                self.share_ready(Err(answer.status), destination);
+            if let HomeWork::Share { source, options } = work {
+                self.resume_share(source, options, &answer.status);
                 return;
             }
             if matches!(work, HomeWork::Upload { .. }) {
@@ -1114,8 +1107,18 @@ impl Home {
                     self.library.pane.set(Some(library::Pane::Check));
                 }
             }
-            HomeResult::Share { share } => return self.share_ready(Ok(share), destination),
-            HomeResult::Pack { .. } => {}
+            HomeResult::Pack { pack } => {
+                self.end(destination);
+                let edit = match work {
+                    HomeWork::Share { source, options } => Some((source, options)),
+                    HomeWork::AcknowledgePack { .. } => self.pack_edit.take(),
+                    _ => None,
+                };
+                if let Some((source, options)) = edit {
+                    self.review_pack(pack, source, options);
+                }
+                return;
+            }
             HomeResult::Copied {
                 text,
                 html,
@@ -1647,7 +1650,7 @@ impl Home {
             share.set_halign(gtk::Align::Start);
             self.on_click(&share, |home| {
                 let items = home.draft.borrow().clone();
-                home.share_sheet(HomePackSource::Draft { items }, None);
+                home.share_options(HomePackSource::Draft { items }, None);
             });
             self.page.append(&share);
         } else if self.document.borrow().is_none() {
@@ -1682,7 +1685,7 @@ impl Home {
                 if let Some(source) = tools.pack.clone() {
                     let share = button(&words.share_pack, false);
                     self.on_click(&share, move |home| {
-                        home.share_sheet(source.clone(), Some(HomeSection::ThisDocument))
+                        home.share_options(source.clone(), Some(HomeSection::ThisDocument))
                     });
                     line.append(&share);
                 }
@@ -1702,21 +1705,15 @@ impl Home {
     /// What Share in the header sends: what the window shows, or nothing.
     fn shown(&self) -> Option<(HomePackSource, Option<HomeSection>)> {
         let section = self.section.get();
+        let selection =
+            |items: Vec<ItemRef>, style| (!items.is_empty()).then_some((HomePackSource::Selection { items }, style));
         let draft = || {
             let items = self.draft.borrow().clone();
             (!items.is_empty()).then_some((HomePackSource::Draft { items }, None))
         };
         self.model.borrow().as_ref()?;
         match section {
-            HomeSection::Library => {
-                let chosen = self.library.ids();
-                if !chosen.is_empty() {
-                    return Some((HomePackSource::Selection { items: chosen }, None));
-                }
-                // Nothing chosen is the whole list, the rows further down too.
-                let query = self.library.listed()?;
-                Some((HomePackSource::Shown { query }, None))
-            }
+            HomeSection::Library => selection(self.library.share_ids(), None),
             HomeSection::ThisDocument => match self.document.borrow().as_ref() {
                 Some(document) => {
                     let reports = self.reports.borrow();

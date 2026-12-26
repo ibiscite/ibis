@@ -196,7 +196,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("noEngine", "picker-native-engine-launch"),
         ("changed", "picker-native-engine-changed"),
         ("requestFailed", "picker-native-request-failed"),
-        ("nameTaken", "reason-destination-exists"),
         ("done", "home-done"),
         ("aboutMission", "about-mission"),
         ("whatsNew", "app-tray-whats-new"),
@@ -413,19 +412,22 @@ pub fn word_pane_words(language: Language) -> WordPaneWords {
         "defaultStyle".into(),
         PluginWord::Text(crate::outputs::DEFAULT_STYLE.into()),
     );
-    let exports = crate::home::document::FORMATS
-        .iter()
-        .filter_map(|entry| {
-            let label = entry.copy?;
-            let id = entry.preset;
-            let output = crate::outputs::find(id)?;
-            Some((
-                id.into(),
-                crate::catalogue::say(language, label, &[]),
-                super::output_name(&output, language),
-            ))
-        })
-        .collect();
+    let exports = [
+        ("bibtex", "picker-row-copy-bibtex"),
+        ("ris", "picker-row-copy-ris"),
+        ("csl-json", "picker-row-copy-csl-json"),
+        (crate::outputs::READING_LIST, "word-pane-reading-list"),
+    ]
+    .into_iter()
+    .filter_map(|(id, label)| {
+        let output = crate::outputs::find(id)?;
+        Some((
+            id.into(),
+            crate::catalogue::say(language, label, &[]),
+            super::output_name(&output, language),
+        ))
+    })
+    .collect();
     words.insert("exportFormats".into(), PluginWord::Exports(exports));
     WordPaneWords {
         language: language.tag(),

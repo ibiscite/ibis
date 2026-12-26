@@ -201,8 +201,7 @@ extension PickerStore {
         save.canCreateDirectories = true
         save.beginSheetModal(for: panel) { [weak self] response in
             if response == .OK, let path = save.url?.path {
-                let replace = FileManager.default.fileExists(atPath: path)
-                self?.send(.savePdfCopy(destination: path, item: item, replace: replace))
+                self?.send(.savePdfCopy(destination: path, item: item))
             }
         }
         return true

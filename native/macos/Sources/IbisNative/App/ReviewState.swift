@@ -439,14 +439,14 @@ enum ReviewState: String, CaseIterable {
                     await waitFor("the draft's references") { store.library?.query.query == "shore" }
                     guard let rows = store.library?.rows, !rows.isEmpty else { exit(1) }
                     store.setDraft(rows.map(\.item))
-                    store.shareDraft()
+                    if let words = store.model?.words { store.shareDraft(label: words.currentDraft) }
                 } else {
                     await waitFor("the references to share") { !store.libraryLoading && !store.libraryRows.isEmpty }
                     store.shareShown()
                 }
                 await waitFor("the Share sheet and draft summary") {
                     window.attachedSheet?.isVisible == true && !store.busy
-                        && store.sharing?.ready != nil
+                        && store.reviewedPack != nil
                 }
                 if let sheet = window.attachedSheet {
                     _ = await readyWindows { [sheet] }

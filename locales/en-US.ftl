@@ -173,7 +173,6 @@ reason-quote-needs-pdf = Choose a PDF attachment to quote from.
 reason-quote-multiple-pages = These words appear on more than one PDF page. Choose a PDF page or give more of the quotation.
 reason-page-images-unavailable = Ibis can’t draw PDF pages here. On a Mac or Windows, install the Ibis app. On Linux, install Poppler.
 reason-destination-exists = Something is already there with that name. Choose another name or place; Ibis never replaces it.
-reason-destination-in-use = Ibis reads this file itself, so it never replaces it. Choose another name.
 reason-destination-changed = Someone changed this file, or an earlier Ibis wrote it, so Ibis left it alone. Move it or choose another name.
 reason-destination-unwritable = Ibis couldn’t write there. Choose a folder that exists and that you can write to, with room left on its disk.
 reason-document-citations = Ibis couldn’t read and resolve all the citation keys. Run ibis check on the manuscript for details.
@@ -425,16 +424,13 @@ refusal-backup-failed = A backup of the file couldn’t be written; nothing was 
     .app = Check that Ibis can write to its settings folder and that there is free disk space, then try again.
 refusal-not-written = The file couldn’t be written; nothing was changed.
     .app = Check that the library file is writable and that there is free disk space, then try again.
-refusal-files-replaced = Nothing was undone, because these PDFs were changed, replaced or moved since: { $files }
-    .app = You can leave it as it is. Or put the PDFs back as they were, then undo again.
-refusal-no-safe-rename = This drive can’t rename a file without the risk of replacing another one, so nothing was changed.
-    .app = Rename the PDFs yourself, or keep them on another drive.
 refusal-not-put-back = The library file wasn’t changed, but these PDFs no longer have the names it uses: { $files }
     .app = Close any app that has them open and start Ibis again, or rename them yourself.
-failed-pdfs-stay = { $files ->
-        [none] The new PDF stays in the folder with its PDFs.
-       *[other] New PDFs that stay beside it: { $files }
+refusal-pdfs-stay = { $files ->
+        [none] The library file couldn’t be changed. The new PDF stays in the folder with its PDFs.
+       *[other] The library file couldn’t be changed. These new PDFs stay beside it: { $files }.
     }
+    .app = Check that the library file is writable and that there is free disk space, then try again.
 refusal-not-downloaded = None of the free PDFs could be downloaded; nothing was changed.
     .cli = The sites may show the PDF only on their web page. Open the reference's link to save it yourself.
     .app = The sites may show the PDF only on their web page. Open the reference's link to save it yourself.
@@ -2077,6 +2073,8 @@ settings-monochrome-menu-bar-line = Shows the Ibis icon in one color, like the s
 settings-monochrome-menu-bar-words = menu bar tray icon colour color monochrome black white template
 # Lines of `ibis retraction-check`, after adding a reference and on flagged search results. $updates lists the updates.
 online-doi-no-updates = { $doi } — Crossref lists no retraction or correction.
+online-lookup-choices = These works fit your words. Look up the one you mean by its identifier:
+    { $works }
 online-doi-not-found = { $doi } — Crossref has no record of this DOI.
 online-doi-unavailable = { $doi } — Ibis couldn’t check this DOI with Crossref.
 online-doi-invalid = { $doi } — This isn’t a valid DOI.
@@ -2142,9 +2140,10 @@ palette-word = This Word document
 picker-online-lookup = Look Up Online
 picker-online-enable-lookup = Turn On and Look Up
 picker-online-confirm-lookup = Turn on Online actions to add references? Online lookup sends the submitted identifier, URL, or search text. Ibis reads pasted legal citations on this device.
-picker-online-sends = Looking it up online sends “{ $query }”.
-picker-online-confirm-sends = Turn on Online actions to add references? This lookup sends “{ $query }”.
-picker-online-confirm-pdf = Look online for { $id }? Ibis sends the identifier from the PDF.
+picker-online-sends = Looking it up online sends “{ $query }” to { $to }.
+picker-online-confirm-sends = Turn on Online actions to add references? This lookup sends “{ $query }” to { $to }.
+picker-online-confirm-pdf = Look online for { $query }? Ibis sends the identifier from the PDF to { $to }.
+picker-online-longer = { $start }… and { $count } more characters
 picker-online-save-to-stage = Save this reference to add it to a draft.
 # A search result's flag from the last online check, shown as a card while the row is selected.
 picker-flag-unfinished = Unfinished reference
@@ -2182,6 +2181,7 @@ picker-online-cite-existing = Cite Existing
 picker-online-held = Already in { $library }
 picker-online-held-unnamed = Already in your library
 picker-online-not-held = Not in your libraries yet
+picker-online-choose = Found online. Choose the one you mean.
 picker-online-saved-bibtex = Reference saved to BibTeX.
 picker-online-saved-bibtex-pdf = Reference and PDF saved to BibTeX.
 picker-online-saved-zotero = Reference saved to Zotero.
@@ -2472,6 +2472,8 @@ cli-attachment-not-found = no open library holds that attachment, or its referen
 cli-add-what = say what to add, such as a DOI, or send a CSL-JSON record on stdin. See: ibis add --help
 cli-add-undo = To undo: ibis undo { $addition }
 cli-add-group = only group libraries are open, and their members would see it. Name one with --library: { $ids }
+cli-add-choose = several works fit these words. Add the one you mean by its identifier:
+    { $works }
 cli-undo-ask = Remove “{ $title }” from { $name }? [y/N]
 cli-undo-say-yes = this would remove “{ $title }” from { $name }. Add --yes to remove it.
 cli-undo-kept = Nothing was removed.
@@ -4200,6 +4202,7 @@ intake-no-pdf = PDFs Ibis couldn’t open: { $count }.
 intake-existing-pdf = Your library already has this PDF in “{ $title }”. Select this row to add it anyway.
 intake-existing = Already in your library
 intake-alike = Looks like one you already have
+intake-guess = Found by its words. Check that it’s the right one
 intake-new = New reference
 intake-rest = { $count ->
     [one] { $count } more reference
@@ -4264,43 +4267,3 @@ home-export-short-dates = { $count ->
 }
 home-document-changed = The document changed. Check it again.
 home-reference-changed = “{ $title }” changed in your library. Choose it again.
-home-share-as = As
-home-share-format = File Format
-home-share-pdfs = Include PDFs and other attached files
-home-share-files = Include Reference Files
-home-share-folder = Folder Instead of ZIP
-home-share-continue = Continue Without Them
-home-share-file = Reference File
-home-share-bundle = Pack
-home-share-limit = Choose up to { $count } references at a time.
-home-share-no-link = “{ $title }” has no web address.
-home-share-more = and { $count } more
-home-share-selected = { $count ->
-    [one] 1 selected reference
-   *[other] { $count } selected references
-}
-home-share-picker = { $count ->
-    [one] 1 reference from the picker
-   *[other] { $count } references from the picker
-}
-home-share-library = { $count ->
-    [one] 1 reference in your library
-   *[other] { $count } references in your library
-}
-home-share-matching = { $count ->
-    [one] 1 matching reference
-   *[other] { $count } matching references
-}
-home-share-document = { $count ->
-    [one] 1 reference cited in { $name }
-   *[other] { $count } references cited in { $name }
-}
-home-share-file-count = { $count ->
-    [one] 1 file
-   *[other] { $count } files
-}
-home-share-no-links = None of these references have a web address. Choose another way to share.
-home-share-unresolved = { $count ->
-    [one] Ibis couldn’t find one cited reference.
-   *[other] Ibis couldn’t find { $count } cited references.
-}

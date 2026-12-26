@@ -9,8 +9,6 @@ mod offers;
 mod pack_scope;
 mod references;
 mod review;
-mod saving;
-mod share;
 mod shown;
 pub(crate) use shown::Shown;
 
@@ -21,17 +19,15 @@ use offers::{Change, Memory, Offers};
 pub(crate) use offers::{Rename, Target};
 
 pub(crate) use references::clear_old_packs;
-pub(crate) use saving::save_share;
 
 use crate::catalogue::{self, Audience};
 use crate::events::Subscription;
 use crate::recents::SessionReferences;
 use crate::request::BibRequest;
-use crate::service::verification::ConfirmedWork;
 use crate::write::{WriteProblem, bibtools::BibResult};
 use crate::{Cancellation, Engine, settings};
 use ibis_core::contract::home::*;
-use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, ItemRef, Language, Problem};
+use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, Language, Problem};
 use ibis_os::sync::MutexExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
@@ -40,7 +36,6 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
     let words = Words(request.language);
     use HomeSection::*;
     HomeModel {
-        share: share::model(words),
         sections: [(Library, "home-library"), (ThisDocument, "home-document")]
             .map(|(section, id)| HomeSectionRow {
                 section,
@@ -66,7 +61,7 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
             finish_document: words.get("home-finish-document"),
             export_references: words.get("home-export-references"),
             export_text: words.get("home-export-text"),
-            export_rich_text: words.get(document::RICH_TEXT.0),
+            export_rich_text: words.get("home-export-rich-text"),
             save_bibliography: words.get("home-save-bibliography"),
             citation_style: words.get("home-citation-style"),
             default_style: words.get("settings-format-default"),
@@ -213,8 +208,6 @@ impl Session {
 
 #[derive(Default)]
 pub(crate) struct Session {
-    /// Keeps the last file format shared.
-    pub(crate) owner: Option<Arc<settings::Owner>>,
     /// What the picker collected, to share from the window.
     pub(crate) picked: Shown,
     pub(crate) browse: library::Browse,
@@ -234,15 +227,13 @@ struct State {
 }
 
 struct Job {
-    withheld: Option<HomeResult>,
+    withheld: Option<HomeHandoff>,
     upload: Option<crate::service::UploadPlan>,
     state: Arc<HomeJobState>,
     words: Words,
     cancel: Cancellation,
     changes: Arc<Subscription>,
     replaceable: bool,
-    /// Another choice in the Share sheet replaces this one, and never a document being read.
-    share: bool,
     /// [`writes`]: what the work says happened stands, even after Cancel.
     writes: bool,
 }
@@ -270,8 +261,6 @@ fn writes(work: &HomeWork) -> bool {
         | ReviewBibliography { .. }
         | OpenReference { .. }
         | Share { .. }
-        | PrepareShare { .. }
-        | AcknowledgeShare { .. }
         | AcknowledgePack { .. }
         | CheckLibrary {} => false,
     }
@@ -294,7 +283,6 @@ impl Job {
             changes,
             cancel: Cancellation::default(),
             replaceable,
-            share: false,
             writes,
         }
     }
@@ -395,15 +383,14 @@ impl Session {
             request.work,
             CheckDocument { .. } | CheckDocumentLocal { .. } | OpenDocument { .. }
         );
-        let replaceable = read || matches!(request.work, ChooseDocument { .. } | PrepareShare { .. });
-        let share = matches!(request.work, PrepareShare { .. });
+        let replaceable = read || matches!(request.work, ChooseDocument { .. });
         let checks_document = read || matches!(request.work, UndoRename { .. } | Offered { .. });
         let checks_library = matches!(request.work, CheckLibrary {});
         let mut state = self.state.recover_lock();
         if state
             .last
             .as_ref()
-            .is_some_and(|job| job.state.running && !(replaceable && job.replaceable && (job.share || !share)))
+            .is_some_and(|job| job.state.running && !(replaceable && job.replaceable))
         {
             return Err(ErrorCode::BadInput.into());
         }
@@ -421,11 +408,11 @@ impl Session {
             _ => true,
         };
         let mut job = Job::new(id, words, changes, replaceable, writes(&request.work));
-        job.share = share;
-        let acknowledged = if let AcknowledgePack { revision } | AcknowledgeShare { revision } = &request.work {
-            state.last.as_mut().and_then(|prior| {
-                prior.acknowledge(*revision, &mut job, matches!(request.work, AcknowledgeShare { .. }))
-            })
+        let acknowledged = if let AcknowledgePack { revision } = &request.work {
+            state
+                .last
+                .as_mut()
+                .and_then(|prior| prior.acknowledge(*revision, &mut job))
         } else {
             None
         };
@@ -441,9 +428,7 @@ impl Session {
                 .filter(|prior| {
                     matches!(
                         prior.state.result,
-                        Some(HomeResult::Share {
-                            share: HomeShare { handoff: Some(_), .. }
-                        }) | Some(HomeResult::Pack {
+                        Some(HomeResult::Pack {
                             pack: HomePack { handoff: Some(_), .. }
                         })
                     )
@@ -456,15 +441,11 @@ impl Session {
             Arc::make_mut(&mut job.state).cancellable = false;
         }
         let engine = engine()?.with_online_settings(settings.clone());
-        let mut work = Work {
-            list: self.browse.list(&request.work),
-            owner: self.owner.clone(),
+        let work = Work {
             shown: self.browse.shown.clone(),
             picked: self.picked.clone(),
             checked: state.memory.document.as_ref().and_then(|d| d.checked.clone()),
-            compared: false,
             fingerprint: Default::default(),
-            works: Default::default(),
             intake: self.intake.clone(),
             last: self.browse.last.clone(),
             revision: id,
@@ -484,7 +465,7 @@ impl Session {
         };
         let clears_document = match &target {
             Some(target) => target.ends_report(),
-            None => offered && (checks_document || matches!(request.work, ChooseDocument { .. })),
+            None => offered && (checks_document || replaceable),
         };
         let progress = work.progress.clone();
         let checked_documents = self.checked_documents.clone();
@@ -506,13 +487,14 @@ impl Session {
             .spawn(crate::catalogue::carried(move || {
                 let mut checked_path = None;
                 let mut offers = None;
-                let keep_format = share::keeps_format(&work);
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     if !offered {
                         return Err(words.get("home-report-changed"));
                     }
-                    if let AcknowledgePack { .. } | AcknowledgeShare { .. } = request.work {
-                        return acknowledged.ok_or_else(|| words.get("home-upload-changed"));
+                    if let AcknowledgePack { .. } = request.work {
+                        return acknowledged
+                            .map(|pack| HomeResult::Pack { pack })
+                            .ok_or_else(|| words.get("home-upload-changed"));
                     }
                     if let Upload { confirmation } = &request.work {
                         return work.upload(upload, confirmation);
@@ -535,10 +517,6 @@ impl Session {
                     cited.record(&epoch, Some(&app), None, &items);
                     let _ = cited.flush();
                 }
-                let chosen = match &result {
-                    Ok(HomeResult::Share { share }) => share.choice.format,
-                    _ => None,
-                };
                 progress.finish(result, |result, memory| {
                     if checks_library {
                         memory.library = offers;
@@ -551,9 +529,6 @@ impl Session {
                         checked_documents.observe(path, &report.citations);
                     }
                 });
-                if let Some(format) = chosen {
-                    keep_format(format);
-                }
             }))
             .map_err(|_| EngineError::new(ErrorCode::ResourceLimit))?;
         self.next = id;
@@ -596,18 +571,10 @@ impl Session {
 type Manuscript = (String, Fingerprint, Vec<std::ops::Range<usize>>);
 
 struct Work {
-    /// The whole list a query showed, when that is what is shared.
-    list: Option<library::List>,
-    owner: Option<Arc<settings::Owner>>,
     shown: Shown,
     picked: Shown,
     checked: Option<shown::Checked>,
-    /// The engine holds the bibliography whose entries were just compared.
-    compared: bool,
-    /// Of the document's text, with how many of its citations the library lacks.
-    fingerprint: std::cell::OnceCell<(Fingerprint, usize)>,
-    /// The works the document cites, as this check read them.
-    works: std::cell::RefCell<Vec<(ItemRef, ConfirmedWork)>>,
+    fingerprint: std::cell::OnceCell<Fingerprint>,
     intake: library::intake::Pending,
     last: Last,
     checked_path: std::cell::Cell<Option<String>>,
@@ -627,14 +594,10 @@ struct Work {
 impl Work {
     fn local(settings: &Path, words: Words, engine: Engine) -> Self {
         Self {
-            list: None,
-            owner: None,
             shown: Default::default(),
             picked: Default::default(),
             checked: None,
-            compared: false,
             fingerprint: Default::default(),
-            works: Default::default(),
             intake: Default::default(),
             last: Default::default(),
             revision: 0,
@@ -679,17 +642,10 @@ impl Work {
     fn bind(self, report: &HomeReport, library: bool) -> Offers {
         Offers {
             checked: report.tools.as_ref().and_then(|tools| {
-                let (fingerprint, unresolved) = self.fingerprint.into_inner()?;
-                let works = self.works.into_inner();
-                // A library that changed during the check has no answer to share.
-                if works.len() != tools.items.len() {
-                    return None;
-                }
                 Some(shown::Checked {
                     path: tools.path.clone(),
-                    fingerprint,
-                    unresolved,
-                    works,
+                    fingerprint: self.fingerprint.into_inner()?,
+                    items: tools.items.clone(),
                 })
             }),
             revision: self.offers,
@@ -703,7 +659,7 @@ impl Work {
         }
     }
 
-    fn run(&mut self, request: HomeStartRequest, target: Option<Target>) -> Result<HomeResult, String> {
+    fn run(&self, request: HomeStartRequest, target: Option<Target>) -> Result<HomeResult, String> {
         let opened = if let HomeWork::OpenDocument { path } = &request.work {
             let document = self.document(path.clone())?;
             self.progress.phase(|job| job.opened_document = Some(document.clone()));
@@ -718,7 +674,7 @@ impl Work {
     }
 
     fn execute(
-        &mut self,
+        &self,
         request: HomeStartRequest,
         target: Option<Target>,
         opened: Option<HomeDocument>,
@@ -738,10 +694,6 @@ impl Work {
                 | OpenDocument { path }
                 | ExportDocument { path, .. }
                 | UndoRename { path, .. }
-                | PrepareShare {
-                    source: HomePackSource::CheckedDocument { path } | HomePackSource::Document { path },
-                    ..
-                }
                 | Share {
                     source: HomePackSource::CheckedDocument { path } | HomePackSource::Document { path },
                     ..
@@ -786,18 +738,12 @@ impl Work {
                 format,
                 destination,
                 style,
-                replace,
-            } => self.save(destination, replace, source.as_ref(), Some(Path::new(&path)), |to| {
-                self.export_document(path.clone(), format, to, style, saved)
-            }),
+            } => self.export_document(path, format, destination, style, saved),
             FinishDocument {
                 path,
                 destination,
                 style,
-                replace,
-            } => self.save(destination, replace, source.as_ref(), Some(Path::new(&path)), |to| {
-                self.finish(path.clone(), to, style, saved)
-            }),
+            } => self.finish(path, destination, style, saved),
             CopyCitation { items, app } => self.copy(items, app, saved),
             ReviewBibliography { items, style } => self.bibliography(items, style, saved),
             OpenReference { item } => self.open_reference(item),
@@ -806,23 +752,9 @@ impl Work {
                 format,
                 destination,
                 style,
-                replace,
-            } => self.save(destination, replace, source.as_ref(), None, |to| {
-                self.export_references(items, format, to, style, saved)
-            }),
-            Share { source, options } => {
-                let (pack, handoff, _, _) = self.stage_pack(source, options, saved)?;
-                Ok(self.review(HomeResult::Pack {
-                    pack: HomePack {
-                        handoff: Some(handoff),
-                        ..pack
-                    },
-                }))
-            }
-            PrepareShare { source, choice } => self.prepare_share(source, choice, saved),
-            AcknowledgePack { .. } | AcknowledgeShare { .. } | Upload { .. } => {
-                Err(self.words.get("home-upload-changed"))
-            }
+            } => self.export_references(items, format, destination, style, saved),
+            Share { source, options } => self.share(source, options, saved),
+            AcknowledgePack { .. } | Upload { .. } => Err(self.words.get("home-upload-changed")),
             CheckLibrary {} => {
                 let result = self.check_library(match &source {
                     Some(settings::LibrarySetting::Bibtex(path)) => Some(path.as_path()),
@@ -858,10 +790,10 @@ impl Words {
     }
 
     /// Why a `.bib` was left alone, with the line to mend in a damaged one.
-    fn refused(self, refusal: WriteProblem, line: Option<usize>, files: &[String], pdfs: &[String]) -> String {
+    fn refused(self, refusal: WriteProblem, line: Option<usize>) -> String {
         match (refusal, line) {
             (_, Some(line)) => self.with("home-bib-damaged-at", &[("line", &line.to_string())]),
-            _ => self.problem(refusal.told(files, pdfs)),
+            _ => self.problem(refusal.problem()),
         }
     }
 

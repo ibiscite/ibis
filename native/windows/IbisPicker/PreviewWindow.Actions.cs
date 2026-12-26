@@ -612,9 +612,7 @@ public sealed partial class PreviewWindow
     }
 
     private int selectionTurn;
-    /// The passage is still being read, or was refused.
     private bool selectionBlocked;
-    private bool selectionRefused;
     private string? selectionNotice;
     private PreviewWireSelectionMode selectionMode;
     private (int Count, ulong At, Windows.Foundation.Point Where) press;
@@ -639,7 +637,8 @@ public sealed partial class PreviewWindow
             || args.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse)
             return;
         Viewport.Focus(FocusState.Pointer);
-        ForgetSelection();
+        selectionTurn++;
+        selection = null;
         DrawMarks();
         int presses = Presses(args.GetCurrentPoint(Viewport));
         selectionMode = Held(VirtualKey.Menu) ? PreviewWireSelectionMode.Region
@@ -690,17 +689,7 @@ public sealed partial class PreviewWindow
 
     private void SelectionCancelled(object sender, PointerRoutedEventArgs args) => CancelDrag();
 
-    /// Reading what was just selected; false when it failed or another selection took its place.
-    private Task<bool> selecting = Task.FromResult(true);
-
-    private void ForgetSelection()
-    {
-        selectionTurn++;
-        selection = null;
-        selecting = Task.FromResult(true);
-    }
-
-    private void SelectionFinished(object sender, PointerRoutedEventArgs args)
+    private async void SelectionFinished(object sender, PointerRoutedEventArgs args)
     {
         if (selectionOrigin is not { } from || document is not { } opened)
             return;
@@ -711,38 +700,30 @@ public sealed partial class PreviewWindow
         var mode = selectionMode;
         bool clicked = mode is PreviewWireSelectionMode.Word or PreviewWireSelectionMode.Line;
         args.Handled = true;
-        selecting = ReadSelection();
-
-        async Task<bool> ReadSelection()
+        try
         {
-            try
+            selection = null;
+            if (clicked || from.Page != to.Page || Math.Abs(from.X - to.X) + Math.Abs(from.Y - to.Y) >= 3000)
             {
-                selection = null;
-                if (clicked || from.Page != to.Page || Math.Abs(from.X - to.X) + Math.Abs(from.Y - to.Y) >= 3000)
-                {
-                    selectionBlocked = true;
-                    FillPages(true);
-                    var selected = await engine.Select(opened.Doc, from, to, mode, lifetime.Token);
-                    if (selectedTurn != selectionTurn || lifetime.IsCancellationRequested)
-                        return false;
-                    selection = selected;
-                }
-                DrawMarks();
-                _ = Remember();
-                return true;
+                selectionBlocked = true;
+                FillPages(true);
+                UpdateActions();
+                var selected = await engine.Select(opened.Doc, from, to, mode, lifetime.Token);
+                if (selectedTurn != selectionTurn || lifetime.IsCancellationRequested)
+                    return;
+                selection = selected;
             }
-            catch (OperationCanceledException) { }
-            catch (Exception error) when (error is PreviewFailure || PickerWindow.IsEngineError(error))
+            DrawMarks();
+            _ = Remember();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is PreviewFailure || PickerWindow.IsEngineError(error))
+        {
+            if (selectedTurn == selectionTurn && !lifetime.IsCancellationRequested)
             {
-                if (selectedTurn == selectionTurn && !lifetime.IsCancellationRequested)
-                {
-                    selectionRefused = true;
-                    selectionNotice = error is PreviewFailure failure ? failure.Message : Word("requestFailed");
-                    SetNotice(selectionNotice);
-                    UpdateActions();
-                }
+                selectionNotice = error is PreviewFailure failure ? failure.Message : Word("requestFailed");
+                SetNotice(selectionNotice);
             }
-            return false;
         }
     }
 
@@ -902,9 +883,7 @@ public sealed partial class PreviewWindow
     {
         if (document is not { Doc: > 0 } opened || cancelPageField is not null)
             return;
-        // Pressed while the passage is read, an action on it waits below.
-        if (selectionRefused && action is ("copy" or "copy-with-citation" or "cite" or "share")
-            || selectionBlocked && action is "cite-through")
+        if (selectionBlocked && action is ("copy" or "copy-with-citation" or "cite" or "cite-through" or "share"))
             return;
         using var read = action == "read-page" ? CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token) : null;
         if (read is not null)
@@ -916,12 +895,8 @@ public sealed partial class PreviewWindow
         var token = read?.Token ?? lifetime.Token;
         try
         {
-            bool ofSelection = action is "copy" or "copy-with-citation" or "cite" or "share";
-            // Without the passage these mean the page or the whole PDF, which is not what was asked.
-            if (ofSelection && (!await selecting || !opened.SameHandle(document)))
-                return;
             uint physical = place.Page;
-            ulong? selectionId = ofSelection ? selection?.Id : null;
+            ulong? selectionId = action is "copy" or "copy-with-citation" or "cite" or "share" ? selection?.Id : null;
             var reply = await engine.ActionReply(opened.Doc, action, physical, asShown ? null : new(pages.Text, filledPages), selectionId, token);
             if (token.IsCancellationRequested || !opened.SameHandle(document))
                 return;
