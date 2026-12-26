@@ -650,42 +650,55 @@ struct ResultRow: View {
     private var lines: some View {
         let arrange = size == .small ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: scale.spacing))
             : AnyLayout(VStackLayout(alignment: .leading, spacing: DesignTokens.gapTight))
-        return arrange {
-            HStack(alignment: .firstTextBaseline, spacing: scale.tightSpacing) {
-                lead
-                    // Every large row is three lines high: a title takes the sentence's line where there is none.
-                    .lineLimit(size == .large && passage == nil ? 2 : 1, reservesSpace: true)
-                    .frame(maxWidth: row.flag == nil ? .infinity : nil, alignment: .leading)
-                    .anchor(.rowTitle, if: marksColumns)
-                    .anchor(.referenceTitle(row.id))
-                    .measured("row.title \(row.id.key)")
-                if let flag = row.flag {
-                    Label(flag.title, systemImage: flag.kind.symbol)
-                        .labelStyle(.titleAndIcon)
-                        .lineLimit(1)
-                        .macTextStyle(.subheadline)
-                        .layoutPriority(1)
-                        .anchor(.flagMark, if: ReviewState.requested != nil)
-                }
-            }
-            .foregroundStyle(MacLayout.selectionInk(emphasized))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            ZStack(alignment: .leading) {
-                Text(verbatim: " ").hidden().accessibilityHidden(true)
-                RowByline(parts: bylineParts, note: note)
-                    .measured("row.byline \(row.id.key)")
-            }
-            .macTextStyle(.subheadline)
-            .foregroundStyle(MacLayout.selectionInk(emphasized, otherwise: supportingInk))
-            .fixedSize(horizontal: size == .small, vertical: false)
-            .frame(maxWidth: size == .small ? nil : .infinity, alignment: .leading)
-            if size == .large, let passage {
-                Text(passage.styled(selected: emphasized)).macTextStyle(.subheadline).lineLimit(1)
-                    .foregroundStyle(MacLayout.selectionInk(emphasized))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+        return ZStack(alignment: .leading) {
+            if size == .large { threeLines }
+            arrange { parts }
         }
         .layoutPriority(1)
+    }
+
+    /// Every large row is as high as one with a sentence.
+    private var threeLines: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
+            Text(verbatim: " ").macTextStyle(.headline)
+            Text(verbatim: " \n ").macTextStyle(.subheadline)
+        }
+        .hidden().accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var parts: some View {
+        HStack(alignment: .firstTextBaseline, spacing: scale.tightSpacing) {
+            lead
+                .lineLimit(size == .large && passage == nil ? 2 : 1)
+                .frame(maxWidth: row.flag == nil ? .infinity : nil, alignment: .leading)
+                .anchor(.rowTitle, if: marksColumns)
+                .anchor(.referenceTitle(row.id))
+                .measured("row.title \(row.id.key)")
+            if let flag = row.flag {
+                Label(flag.title, systemImage: flag.kind.symbol)
+                    .labelStyle(.titleAndIcon)
+                    .lineLimit(1)
+                    .macTextStyle(.subheadline)
+                    .layoutPriority(1)
+                    .anchor(.flagMark, if: ReviewState.requested != nil)
+            }
+        }
+        .foregroundStyle(MacLayout.selectionInk(emphasized))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        ZStack(alignment: .leading) {
+            Text(verbatim: " ").hidden().accessibilityHidden(true)
+            RowByline(parts: bylineParts, note: note)
+                .measured("row.byline \(row.id.key)")
+        }
+        .macTextStyle(.subheadline)
+        .foregroundStyle(MacLayout.selectionInk(emphasized, otherwise: supportingInk))
+        .fixedSize(horizontal: size == .small, vertical: false)
+        .frame(maxWidth: size == .small ? nil : .infinity, alignment: .leading)
+        if size == .large, let passage {
+            Text(passage.styled(selected: emphasized)).macTextStyle(.subheadline).lineLimit(1)
+                .foregroundStyle(MacLayout.selectionInk(emphasized))
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     /// The sentence leads a row it found. A large row has room for it below its paper.
@@ -698,7 +711,12 @@ struct ResultRow: View {
     private var bylineParts: [PickerLinePart] {
         let who = [row.firstAuthor, row.year].compactMap { $0 }.joined(separator: ", ")
         if size == .small { return [PickerLinePart(priority: 1, text: who)] }
-        guard let passage, size == .medium else { return row.lineParts }
+        guard let passage else { return row.lineParts }
+        // The sentence itself says why the row is here, so the place it was published comes back.
+        if size == .large {
+            return zip([2, 3, 0], [row.authors.joined(separator: ", "), row.year ?? "", row.journal ?? ""])
+                .filter { !$1.isEmpty }.map { PickerLinePart(priority: $0, text: $1) }
+        }
         return [PickerLinePart(priority: 2, text: who), PickerLinePart(priority: 0, text: row.title)]
             + (passage.page.map { [PickerLinePart(priority: 2, text: $0)] } ?? [])
     }

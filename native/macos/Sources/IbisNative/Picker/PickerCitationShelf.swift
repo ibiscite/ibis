@@ -40,9 +40,10 @@ struct PickerCitationShelf: View {
             .position(x: place.midX, y: place.midY)
     }
 
-    /// Only while a page can be added and none is there. A shown preview is the row's before.
+    /// Only while a page can be added and none is there. Among several works the words would seem to belong
+    /// to the last. A shown preview is the row's before.
     private var offersPage: Bool {
-        guard preview != nil, !store.citationDetailsOpen, !store.practicing, store.canRun(.page),
+        guard preview != nil, store.citation.count == 1, !store.citationDetailsOpen, !store.practicing, store.canRun(.page),
               let item = store.action(.page)?.editTarget?.item, let entry = store.entry(item) else { return false }
         return entry.details.locator?.value.isEmpty != false
     }

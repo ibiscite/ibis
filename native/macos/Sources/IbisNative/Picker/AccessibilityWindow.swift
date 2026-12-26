@@ -146,17 +146,36 @@ enum AccessibilityWindow {
               let selected, CFGetTypeID(selected) == AXValueGetTypeID(),
               AXValueGetValue(selected as! AXValue, .cfRange, &range),
               range.location >= 0, range.length >= 0 else { return nil }
-        // A selection of several lines counts by its last: the citation goes after it.
+        // A selection of several lines counts by its last: the citation goes after it. The letter after the caret
+        // is on its line. TextEdit answers for the caret itself with the line above.
         let end = range.location + range.length
-        let line = bounds(of: CFRange(location: end, length: 0), in: field)
-            ?? (end > 0 ? bounds(of: CFRange(location: end - 1, length: 1), in: field) : nil)
+        var line = bounds(of: CFRange(location: end, length: 1), in: field)
+        if line == nil, end > 0, var last = bounds(of: CFRange(location: end - 1, length: 1), in: field) {
+            // At the end of the text the caret can stand on a line of its own, below the last letter.
+            if let now = number(kAXInsertionPointLineNumberAttribute, of: field), let before = lineNumber(end - 1, in: field),
+               now > before { last.origin.y += last.height }
+            line = last
+        }
+        line = line ?? bounds(of: CFRange(location: end, length: 0), in: field)
         guard let line else { return nil }
         let window = bounds(of: app)
         guard window?.insetBy(dx: -1, dy: -1).contains(CGPoint(x: line.midX, y: line.midY)) != false else { return nil }
         return (line, window)
     }
 
-    private static let linePatience: Float = 0.03
+    /// The first answer of an app takes 30 to 60 ms, and every one after it less than one.
+    private static let linePatience: Float = 0.1
+
+    private static func number(_ attribute: String, of field: AXUIElement) -> Int? {
+        var value: CFTypeRef?
+        return AXUIElementCopyAttributeValue(field, attribute as CFString, &value) == .success ? value as? Int : nil
+    }
+
+    private static func lineNumber(_ index: Int, in field: AXUIElement) -> Int? {
+        var value: CFTypeRef?
+        return AXUIElementCopyParameterizedAttributeValue(field, kAXLineForIndexParameterizedAttribute as CFString,
+                                                          index as CFNumber, &value) == .success ? value as? Int : nil
+    }
 
     private static func bounds(of range: CFRange, in field: AXUIElement) -> CGRect? {
         var range = range, answer: CFTypeRef?, line = CGRect.zero
