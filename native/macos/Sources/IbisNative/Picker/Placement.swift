@@ -26,6 +26,12 @@ struct PickerPlacement {
         }
     }
 
+    /// The window of the text being written, for what opens beside it.
+    struct Text {
+        let window: CGRect
+        let line: CGRect?
+    }
+
     /// Both in screen coordinates, from the bottom left.
     struct Writing: Equatable {
         let line: CGRect
@@ -230,11 +236,13 @@ struct PickerPlacement {
 
     /// The line being written in `app`, where the app says where that is.
     static func writing(in app: NSRunningApplication?) -> Writing? {
-        guard let app, let primary = NSScreen.screens.first, let line = AccessibilityWindow.writingLine(of: app) else { return nil }
-        func flipped(_ rect: CGRect) -> CGRect {
-            CGRect(x: rect.minX, y: primary.frame.maxY - rect.maxY, width: rect.width, height: rect.height)
-        }
+        guard let app, let line = AccessibilityWindow.writingLine(of: app) else { return nil }
         return Writing(line: flipped(line.bounds), window: line.window.map(flipped))
+    }
+
+    /// Accessibility measures from the top left of the first display.
+    static func flipped(_ rect: CGRect) -> CGRect {
+        CGRect(x: rect.minX, y: (NSScreen.screens.first?.frame.maxY ?? 0) - rect.maxY, width: rect.width, height: rect.height)
     }
 
     static func targetScreen(for app: NSRunningApplication?) -> NSScreen? {

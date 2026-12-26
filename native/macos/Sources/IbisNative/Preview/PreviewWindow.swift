@@ -789,6 +789,14 @@ final class PreviewWindow: NSWindowController, NSWindowDelegate {
 
     required init?(coder: NSCoder) { nil }
 
+    /// Beside the text it was opened from, with only the page: its contents stay one press away.
+    func open(beside text: PickerPlacement.Text) {
+        guard let window, let index = PanelPlacement.displayIndex(for: text.window, in: NSScreen.screens.map(\.frame)) else { return }
+        reader.columns = .detailOnly
+        window.setFrame(PanelPlacement.reading(beside: text.window, line: text.line,
+            within: NSScreen.screens[index].visibleFrame, least: window.minSize), display: false)
+    }
+
     private static func content(_ reader: PreviewReader) -> NSViewController {
         let content = NSHostingController(rootView: PreviewRoot(reader: reader))
         content.sizingOptions = []

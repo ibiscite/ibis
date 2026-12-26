@@ -91,7 +91,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             } else {
                 title = ""
             }
-            self.showPreview(request, title: title, fromPicker: true)
+            self.showPreview(request, title: title, fromPicker: true, beside: self.panel.text)
         }
         panel.checkDocument = { [weak self] file in
             self?.showHome(section: .thisDocument)
@@ -687,7 +687,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }
 
     private func showPreview(_ requested: PreviewOpenRequest, title: String = "", find: String? = nil,
-                             fromPicker: Bool = false) {
+                             fromPicker: Bool = false, beside text: PickerPlacement.Text? = nil) {
         guard !updates.restarting else { return }
         let key = requested.withLibraryFallback(store.file?.path)
         let request = fromPicker ? requested : key
@@ -712,6 +712,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             }
             self.recordPreview(key, document: document)
         }
+        if let text { preview.open(beside: text) }
         previewWindows[identifier] = preview
         activateTitledWindow()
         preview.showWindow(nil)

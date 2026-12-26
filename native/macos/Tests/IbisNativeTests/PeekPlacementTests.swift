@@ -57,6 +57,26 @@ final class PeekPlacementTests: XCTestCase {
                        visible.maxX)
     }
 
+    func testAPaperToReadStandsInTheRoomBesideTheText() {
+        let area = CGRect(x: 0, y: 40, width: 1700, height: 960), least = CGSize(width: 580, height: 400)
+        let left = CGRect(x: 20, y: 100, width: 900, height: 800)
+        XCTAssertEqual(PanelPlacement.reading(beside: left, line: nil, within: area, least: least),
+                       CGRect(x: 930, y: 100, width: 770, height: 800))
+        let right = CGRect(x: 780, y: 100, width: 900, height: 200)
+        XCTAssertEqual(PanelPlacement.reading(beside: right, line: nil, within: area, least: least),
+                       CGRect(x: 0, y: 40, width: 770, height: 400))
+    }
+
+    func testAPaperNeverCoversTheLineBeingWritten() {
+        let area = CGRect(x: 0, y: 40, width: 1700, height: 960), least = CGSize(width: 580, height: 400)
+        for x in stride(from: CGFloat(100), through: 1600, by: 50) {
+            let line = CGRect(x: x, y: 500, width: 1, height: 20)
+            let frame = PanelPlacement.reading(beside: area, line: line, within: area, least: least)
+            XCTAssertFalse(frame.intersects(line), "\(x)")
+            XCTAssertTrue(area.contains(frame))
+        }
+    }
+
     func testAWindowBelongsToTheDisplayWithMostOfIt() {
         let main = CGRect(x: 0, y: 0, width: 1440, height: 900)
         let other = CGRect(x: -1280, y: 200, width: 1280, height: 800)

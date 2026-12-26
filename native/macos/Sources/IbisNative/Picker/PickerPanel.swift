@@ -51,6 +51,13 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     var openHome: (([ItemRef]) -> Void)?
     var openHomeDraft: (([ItemRef]) -> Void)?
     var openPreview: ((PreviewOpenRequest) -> Void)?
+    /// The text the picker is open for, while its app is in front.
+    var text: PickerPlacement.Text? {
+        if let writing = placement.writing, let window = writing.window { return .init(window: window, line: writing.line) }
+        guard let app = NSWorkspace.shared.frontmostApplication, app != .current,
+              let window = AccessibilityWindow.bounds(of: app) else { return nil }
+        return .init(window: PickerPlacement.flipped(window), line: nil)
+    }
     var checkDocument: ((URL) -> Void)?
     var checkClipboardCitations: (() -> Void)?
     private(set) var pickingReferences = false

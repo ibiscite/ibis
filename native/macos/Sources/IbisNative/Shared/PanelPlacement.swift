@@ -25,6 +25,22 @@ enum PanelPlacement {
         return CGRect(x: edge, y: besideY, width: width, height: height)
     }
 
+    /// Where a paper opens to be read beside a text: in the room its window leaves. Where that is too
+    /// narrow, over the side the line being written is not on. As high as the text's window.
+    static func reading(beside text: CGRect, line: CGRect?, within area: CGRect, least: CGSize,
+                        widest: CGFloat = 850, gap: CGFloat = 10) -> CGRect {
+        let left = text.minX - area.minX - gap, right = area.maxX - text.maxX - gap
+        let height = min(max(text.height, least.height), area.height)
+        let y = min(max(text.maxY - height, area.minY), area.maxY - height)
+        if max(left, right) >= least.width {
+            let width = min(max(left, right), widest)
+            return CGRect(x: right >= left ? text.maxX + gap : text.minX - gap - width, y: y, width: width, height: height)
+        }
+        let width = min(max(least.width, area.width * 0.45), widest, area.width)
+        let covers = line.map { $0.maxX > area.maxX - width } ?? false
+        return CGRect(x: covers ? area.minX : area.maxX - width, y: y, width: width, height: height)
+    }
+
     static func displayIndex(for anchor: CGRect, in displays: [CGRect]) -> Int? {
         displays.enumerated().compactMap { index, display -> (index: Int, area: CGFloat)? in
             let overlap = display.intersection(anchor)
