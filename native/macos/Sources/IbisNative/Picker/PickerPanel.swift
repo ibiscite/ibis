@@ -445,7 +445,12 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
 
     private func present(_ app: NSRunningApplication?, focus: UInt32, identity: String?, choice: PasteChoice?,
                          wordDestination: AccessibilityWindow.WordDestination? = nil, takeFocus: Bool) {
-        place(on: PickerPlacement.targetScreen(for: app))
+        // Middle stands for the default until the shared setting names this place.
+        let writing = choice?.enabled == true && store.pickerPlacement == .centre ? PickerPlacement.writing(in: app) : nil
+        let screen = writing.flatMap { writing in
+            NSScreen.screens.first { $0.frame.contains(CGPoint(x: writing.line.midX, y: writing.line.midY)) }
+        }
+        place(on: screen ?? PickerPlacement.targetScreen(for: app), writing: writing)
         let appID = app?.bundleIdentifier
         let policy: IbisCaptureChoice = switch choice {
         case .none: IbisCaptureUnavailable
@@ -624,12 +629,12 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         placement.size(on: display) ?? LayoutTokens.pickerFrame(store.effectiveSize)
     }
 
-    private func place(on screen: NSScreen?, restore: Bool = true) {
+    private func place(on screen: NSScreen?, restore: Bool = true, writing: PickerPlacement.Writing? = nil) {
         guard let screen else { return }
         let display = placementDisplay(screen)
         let next = placement.open(on: display, size: openingSize(on: display), header: MacLayout.initialHeight,
                                   restore: restore, inset: CGFloat(LayoutTokens.pickerInset),
-                                  placement: store.pickerPlacement)
+                                  placement: store.pickerPlacement, writing: writing)
         applyListFrame(next)
     }
 
@@ -672,9 +677,10 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         }
         let inset = CGFloat(LayoutTokens.pickerInset)
         let home = placement.open(on: display, size: list.size, header: MacLayout.initialHeight,
-                                  restore: false, inset: inset, placement: store.pickerPlacement)
+                                  restore: false, inset: inset, placement: store.pickerPlacement,
+                                  writing: placement.writing)
         if hypot(home.minX - list.minX, home.maxY - list.maxY) <= 12 {
-            placement.forgetPosition(on: display)
+            if placement.writing == nil { placement.forgetPosition(on: display) }
             applyListFrame(home)
         } else {
             let next = placement.remember(list, on: display, size: list.size, inset: inset)

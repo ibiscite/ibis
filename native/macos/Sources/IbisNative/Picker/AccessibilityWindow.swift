@@ -130,6 +130,44 @@ enum AccessibilityWindow {
         return PickerHistoryDocument(identity: identity, name: url.lastPathComponent)
     }
 
+    /// Where the caret's line is, and its window, from the top left. Only positions are asked for, never the
+    /// text. An app that answers late or with a place outside its window counts as not saying.
+    static func writingLine(of app: NSRunningApplication) -> (bounds: CGRect, window: CGRect?)? {
+        guard AXIsProcessTrusted() else { return nil }
+        let element = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(element, linePatience)
+        var focused: CFTypeRef?, selected: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+              let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
+        let field = focused as! AXUIElement
+        AXUIElementSetMessagingTimeout(field, linePatience)
+        var range = CFRange()
+        guard AXUIElementCopyAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, &selected) == .success,
+              let selected, CFGetTypeID(selected) == AXValueGetTypeID(),
+              AXValueGetValue(selected as! AXValue, .cfRange, &range),
+              range.location >= 0, range.length >= 0 else { return nil }
+        // A selection of several lines counts by its last: the citation goes after it.
+        let end = range.location + range.length
+        let line = bounds(of: CFRange(location: end, length: 0), in: field)
+            ?? (end > 0 ? bounds(of: CFRange(location: end - 1, length: 1), in: field) : nil)
+        guard let line else { return nil }
+        let window = bounds(of: app)
+        guard window?.insetBy(dx: -1, dy: -1).contains(CGPoint(x: line.midX, y: line.midY)) != false else { return nil }
+        return (line, window)
+    }
+
+    private static let linePatience: Float = 0.03
+
+    private static func bounds(of range: CFRange, in field: AXUIElement) -> CGRect? {
+        var range = range, answer: CFTypeRef?, line = CGRect.zero
+        guard let parameter = AXValueCreate(.cfRange, &range),
+              AXUIElementCopyParameterizedAttributeValue(field, kAXBoundsForRangeParameterizedAttribute as CFString,
+                                                         parameter, &answer) == .success,
+              let answer, CFGetTypeID(answer) == AXValueGetTypeID(), AXValueGetValue(answer as! AXValue, .cgRect, &line),
+              line.height >= 4, line.height <= 200, line.minX.isFinite, line.minY.isFinite, line.width.isFinite else { return nil }
+        return line
+    }
+
     static func bounds(of app: NSRunningApplication) -> CGRect? {
         guard let window = focusedWindow(of: app) else { return nil }
         var position: CFTypeRef?
