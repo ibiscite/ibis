@@ -215,7 +215,7 @@ fn misplaced_repeated_or_unreadable_flags_are_usage_errors() -> Result {
         ),
         (
             &["cite", "taylor2026", "--locator", "somewhere"],
-            "ibis: --locator 'somewhere' isn’t a locator Ibis reads; write it like \"p. 12\", \"ch. 3\" or \"12-14\".\n",
+            "ibis: --locator 'somewhere' isn’t a locator Ibis reads; write it like \"p. 12\", \"12-14\" or \"section 7.1.5\".\n",
         ),
     ] {
         let (code, text, errors) = run(args, b"")?;
