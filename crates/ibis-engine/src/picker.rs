@@ -409,6 +409,7 @@ fn native_message(language: Language, message: &Message) -> Option<String> {
 
 #[derive(Clone)]
 pub(crate) struct PickerSearchResult {
+    pub(crate) generation: Option<u64>,
     pub sections: Vec<PickerSection>,
     passage_query: Option<crate::service::PassageRequest>,
     /// The count of all matches. Absent for an empty search.
@@ -1325,6 +1326,7 @@ pub(crate) fn search(
         }
         segments.push(finished);
     }
+    let mut generation = None;
     let mut empty_search = None;
     let mut hint = None;
     let mut passage_query = None;
@@ -1355,6 +1357,7 @@ pub(crate) fn search(
         (sections, None, health::SourceHealth::of(&libraries))
     } else {
         let (mut result, mut total) = search_one(query, sort)?;
+        generation = Some(result.text_generation);
         if result.list.is_none() && result.hits.first().is_none_or(|hit| hit.partial) {
             let start = query.as_ptr() as usize - typed.as_ptr() as usize;
             hidden = filters::hidden(engine, language, typed, start, query, |words| {
@@ -1458,6 +1461,7 @@ pub(crate) fn search(
     };
     status.extend(source_status(health, language));
     Ok(PickerSearchResult {
+        generation,
         sections,
         passage_query,
         empty_search,

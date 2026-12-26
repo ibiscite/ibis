@@ -6,7 +6,7 @@ use super::*;
 use ibis_core::search::{Passage, SearchContent};
 use ibis_sources::{
     pdf::Refusal,
-    zotero_source::{LocalZotero, SearchRead, ZoteroReading},
+    zotero_source::{LocalZotero, SearchRead, SearchUse, ZoteroReading},
 };
 use std::{
     path::PathBuf,
@@ -178,6 +178,29 @@ impl FileLocation {
     }
 }
 
+// An obsolete attachment simply stops matching. A failed read also
+// contributes to coverage on the rerank and subsequent searches.
+type Failures = BTreeMap<ItemRef, Option<UnreadReason>>;
+
+fn source_refusal(error: ibis_sources::SourceError) -> Refusal {
+    use ibis_sources::SourceError;
+    match error {
+        SourceError::Missing | SourceError::AttachmentOutsideLibrary => Refusal::Missing,
+        SourceError::Cancelled | SourceError::TimedOut => Refusal::TimedOut,
+        _ => Refusal::Unavailable,
+    }
+}
+
+fn record_failure(failed: &mut Failures, id: &ItemRef, result: Result<bool, Refusal>) {
+    let reason = match result {
+        Ok(true) => return,
+        Ok(false) | Err(Refusal::Missing | Refusal::NotPdf) => None,
+        Err(Refusal::TimedOut) => Some(UnreadReason::TimedOut),
+        Err(_) => Some(UnreadReason::CouldNotOpen),
+    };
+    failed.insert(id.clone(), reason);
+}
+
 type Coverage = BTreeMap<ItemRef, (ItemRef, Option<UnreadReason>)>;
 
 fn counts(pdfs: &Coverage, scope: SearchScope<'_>, access: TextAccess<'_>) -> Vec<UnreadPdfs> {
@@ -323,6 +346,7 @@ pub(super) struct Indexing {
     whole: bool,
     check_at: Option<Instant>,
     pdfs: Coverage,
+    retry: BTreeSet<ItemRef>,
     /// Tells a search that came too early that it can run again.
     wake: Vec<Weak<dyn Fn() + Send + Sync>>,
 }
@@ -330,6 +354,16 @@ pub(super) struct Indexing {
 type Wake = Arc<dyn Fn() + Send + Sync>;
 
 impl Indexing {
+    fn omit_pending(&mut self) {
+        if !self.retry.is_empty()
+            && let Some(ready) = &mut self.ready
+        {
+            let content = Arc::make_mut(ready);
+            content.omit_attachments(&self.retry);
+            content.generation = GENERATION.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
     fn listen(&mut self, wake: &Wake) {
         self.wake.retain(|w| w.strong_count() > 0);
         let listener = Arc::downgrade(wake);
@@ -388,6 +422,24 @@ impl Engine {
         state.index.passage(search, item, &content, &|| false)
     }
 
+    /// Ranking may itself have started a refresh. Subscribe under the
+    /// publication lock, or arrange a retry if the wake has already passed.
+    pub(crate) fn listen_for_words(&self, used: u64, wake: Option<Wake>) -> Option<u64> {
+        let mut slot = self.shared.search_content.recover_lock();
+        let current = slot.as_mut()?;
+        if current.ready.as_ref().map_or(0, |text| text.generation) != used {
+            drop(slot);
+            if let Some(wake) = wake {
+                wake();
+            }
+        } else if current.whole {
+            return None;
+        } else if let Some(wake) = wake {
+            current.listen(&wake);
+        }
+        Some(used)
+    }
+
     /// Subscribe to changes and return the generation of an unfinished publication.
     pub(crate) fn words_unread(&self, wake: Option<Wake>) -> Option<u64> {
         let state = self.state().ok()?;
@@ -432,23 +484,7 @@ impl Engine {
             std::thread::Builder::new()
                 .name("ibis-command-search".into())
                 .spawn(move || {
-                    let result = if metadata_only {
-                        engine
-                            .search_with_sort(
-                                &query,
-                                &[],
-                                &job,
-                                SearchTurn {
-                                    deadline: Some(deadline),
-                                    access: grants.as_ref().map_or(TextAccess::Local, TextAccess::Agent),
-                                    metadata_only: true,
-                                    ..Default::default()
-                                },
-                            )
-                            .map(|(answer, _)| Some(answer))
-                    } else {
-                        engine.checked_answer(&query, grants.as_ref(), &job, deadline)
-                    };
+                    let result = engine.checked_answer(&query, grants.as_ref(), &job, deadline, metadata_only);
                     let _ = send.try_send(Some(result));
                 })
                 .map_err(|_| error(ErrorCode::ResourceLimit))?;
@@ -496,8 +532,11 @@ impl Engine {
         allowed: Option<&BTreeSet<LibraryId>>,
         cancel: &Cancellation,
         deadline: Instant,
+        metadata_only: bool,
     ) -> Result<Option<SearchResult>, EngineError> {
-        self.accept_web()?;
+        if !metadata_only {
+            self.accept_web()?;
+        }
         let access = allowed.map_or(TextAccess::Local, TextAccess::Agent);
         let mut state = self.state()?;
         let stale = |state: &State, verify_log| {
@@ -509,7 +548,7 @@ impl Engine {
                 )
             })
         };
-        if stale(&state, false) {
+        if !metadata_only && stale(&state, false) {
             if self.read_zotero(false, None, None, cancel).is_err() {
                 return Ok(None);
             }
@@ -518,7 +557,7 @@ impl Engine {
                 return Ok(None);
             }
         }
-        if missing_inventory(&state, access, request.libraries.as_deref()) > 0 {
+        if !metadata_only && missing_inventory(&state, access, request.libraries.as_deref()) > 0 {
             let (send, receive) = mpsc::sync_channel(1);
             let wake = send.clone();
             let _subscription = self.subscribe(move || {
@@ -555,6 +594,7 @@ impl Engine {
                 SearchTurn {
                     access,
                     deadline: Some(deadline),
+                    metadata_only,
                     rejected: allowed.map(|_| (generation, &rejected)),
                     excluded: allowed.map(|_| &excluded),
                     ..Default::default()
@@ -565,22 +605,33 @@ impl Engine {
                     generation = answer.text_generation;
                     rejected.clear();
                 }
-                let mut sources = excluded.into_inner();
+                let mut sources: BTreeMap<_, _> = excluded
+                    .into_inner()
+                    .into_iter()
+                    .map(|id| (id, SearchUse::Exclusion))
+                    .collect();
                 for hit in &answer.hits {
                     if hit.attachments.is_empty() && hit.matched.contains(&MatchField::Attachment) {
                         return Ok(None);
                     }
-                    sources.extend(hit.attachments.iter().map(|key| ItemRef {
-                        library: hit.item.object.id().library.clone(),
-                        key: key.to_string(),
-                    }));
+                    for key in &hit.attachments {
+                        sources.insert(
+                            ItemRef {
+                                library: hit.item.object.id().library.clone(),
+                                key: key.to_string(),
+                            },
+                            SearchUse::Contributor,
+                        );
+                    }
                 }
                 for passage in &answer.closest_passages {
                     let Some(id) = &passage.attachment else { return Ok(None) };
-                    sources.insert(id.clone());
+                    sources.insert(id.clone(), SearchUse::Contributor);
                 }
                 let failed =
-                    self.failed_sources(generation, sources, cancel, deadline, |checked| !stale(checked, true))?;
+                    self.failed_sources(generation, sources, &rejected, cancel, deadline, |checked, pdf| {
+                        checked.index.snapshot().fingerprints() == &answer.snapshot && !stale(checked, pdf)
+                    })?;
                 let mut slot = self.shared.agent_search_content.recover_lock();
                 if generation != 0
                     && slot
@@ -599,32 +650,42 @@ impl Engine {
                 };
                 if !failed.is_empty() {
                     let before = rejected.len();
-                    rejected.extend(failed);
+                    for (id, reason) in failed {
+                        if let Some(reason) = reason
+                            && let Some((_, why)) = slot.as_mut().and_then(|index| index.pdfs.get_mut(&id))
+                        {
+                            *why = Some(reason);
+                        }
+                        rejected.insert(id);
+                    }
                     if before == rejected.len() {
                         return Ok(None);
                     }
                     continue;
                 }
-                // Do not reuse a stale Zotero publication for the next query.
-                // Finish reranking this one first, even if the source stays unavailable.
                 if !rejected.is_empty()
-                    && let Some(index) = slot.as_ref()
-                    && rejected.iter().any(|id| {
-                        matches!(
-                            index.revision.admitted.recover_lock().get(id),
-                            Some(Admitted::Zotero(_))
-                        )
-                    })
+                    && let Some(index) = slot.as_mut()
                 {
-                    index.cancel.cancel();
-                    *slot = None;
+                    let mut admitted = index.revision.admitted.recover_lock();
+                    for id in rejected {
+                        match admitted.get_mut(&id) {
+                            Some(Admitted::File(file)) => file.stamp = None,
+                            Some(Admitted::Zotero(_)) => {
+                                admitted.remove(&id);
+                                index.retry.insert(id);
+                            }
+                            None => {}
+                        }
+                    }
+                    drop(admitted);
+                    index.omit_pending();
                 }
                 drop(slot);
                 if answer.list.is_none() {
                     answer.hits.truncate(request.limit);
                 }
                 ensure_budget(&answer)?;
-            } else if stale(&state, false) {
+            } else if !metadata_only && stale(&state, false) {
                 let _ = self.read_zotero(false, None, None, cancel);
                 return Ok(None);
             }
@@ -692,15 +753,17 @@ impl Engine {
     fn failed_sources(
         &self,
         generation: u64,
-        sources: BTreeSet<ItemRef>,
+        mut sources: BTreeMap<ItemRef, SearchUse>,
+        rejected: &BTreeSet<ItemRef>,
         cancel: &Cancellation,
         deadline: Instant,
-        database_current: impl FnOnce(&State) -> bool,
-    ) -> Result<Option<BTreeSet<ItemRef>>, EngineError> {
-        if sources.is_empty() {
-            return Ok(Some(sources));
-        }
+        database_current: impl FnOnce(&State, bool) -> bool,
+    ) -> Result<Option<Failures>, EngineError> {
         let state = self.state()?;
+        let decided = !sources.is_empty();
+        if generation == 0 {
+            return Ok(database_current(&state, false).then(Failures::new));
+        }
         let revision = self
             .shared
             .agent_search_content
@@ -716,7 +779,7 @@ impl Engine {
         let stopped: Arc<dyn Fn() -> bool + Send + Sync> =
             Arc::new(move || stopped.is_cancelled() || Instant::now() >= deadline);
         let Some(revision) = revision else {
-            return Ok(Some(sources));
+            return Ok(database_current(&state, decided).then(|| sources.into_keys().map(|id| (id, None)).collect()));
         };
         let outside = revision.outside;
         let mut checked = BTreeMap::new();
@@ -725,72 +788,91 @@ impl Engine {
             .zotero_search
             .as_ref()
             .map(|(z, port)| z.search_check(*port, outside, stopped.clone(), deadline, || revision.permitted()));
-        let mut valid = |id: &ItemRef| {
-            if revision.allowed.as_ref().is_none_or(|ids| !ids.contains(&id.library))
-                || stopped()
-                || !revision.permitted()
-            {
-                return false;
+        // Availability is independent of the words guessed. Unrelated
+        // files get a stamp check and live Zotero shares one inventory.
+        for (id, file) in revision.admitted.recover_lock().iter() {
+            if !rejected.contains(id) && !matches!(file, Admitted::File(file) if file.read.is_none()) {
+                sources.entry(id.clone()).or_insert(SearchUse::Coverage);
             }
-            let admitted = revision.admitted.recover_lock().get(id).cloned();
-            match admitted {
+        }
+        if !revision.permitted() {
+            return Ok(database_current(&state, decided).then(|| sources.into_keys().map(|id| (id, None)).collect()));
+        }
+        let mut verify = |id: &ItemRef, usage: SearchUse| -> Result<bool, Refusal> {
+            if revision.allowed.as_ref().is_none_or(|ids| !ids.contains(&id.library)) {
+                return Ok(false);
+            }
+            let admission = revision.admitted.recover_lock().get(id).cloned();
+            match admission {
                 Some(Admitted::File(file)) => {
-                    let Some(read) = file.read else { return false };
+                    let Some(read) = file.read else { return Ok(false) };
                     let (library, seen) = file.library.as_ref();
-                    if !*checked
+                    let current = *checked
                         .entry(library.clone())
-                        .or_insert_with(|| seen.is_current(library))
+                        .or_insert_with(|| seen.check_current(library, &*stopped).map_err(source_refusal));
+                    if !current?
                         || seen.attachment_resolver(outside)(&file.original, &*stopped)
-                            .ok()
-                            .flatten()
+                            .map_err(source_refusal)?
                             .as_ref()
                             != Some(&read.path)
-                        || !revision.permitted()
                     {
-                        return false;
+                        return Ok(false);
                     }
-                    let Ok((stamp, bytes)) =
-                        ibis_sources::pdf::PdfReader::attachment_snapshot(&read.path, stopped.clone())
-                    else {
-                        return false;
+                    let stamp = if usage == SearchUse::Contributor {
+                        if !revision.permitted() {
+                            return Ok(false);
+                        }
+                        let (stamp, bytes) =
+                            ibis_sources::pdf::PdfReader::attachment_snapshot(&read.path, stopped.clone())?;
+                        if Fingerprint::of_bytes(&bytes) != read.digest {
+                            return Ok(false);
+                        }
+                        stamp
+                    } else {
+                        let Some(stamp) = file.stamp else { return Ok(false) };
+                        stamp
                     };
-                    if Fingerprint::of_bytes(&bytes) != read.digest {
-                        return false;
-                    }
                     files.push((id.clone(), read.path, stamp));
-                    true
+                    Ok(true)
                 }
-                Some(Admitted::Zotero(file)) => zotero.as_mut().is_some_and(|allowed| allowed(id, &file)),
-                None => false,
+                Some(Admitted::Zotero(file)) => {
+                    let check = zotero.as_mut().ok_or(Refusal::Unavailable)?;
+                    check(id, &file, usage)
+                }
+                _ => Ok(false),
             }
         };
-        let mut failed: BTreeSet<_> = sources.iter().filter(|id| !valid(id)).cloned().collect();
-        if !database_current(&state) {
+        let mut failed = Failures::new();
+        for (id, &usage) in &sources {
+            if stopped() {
+                return Ok(None);
+            }
+            record_failure(&mut failed, id, verify(id, usage));
+        }
+        if !database_current(&state, decided) {
             return Ok(None);
         }
-        // Catch a replacement during another source's slow byte check.
-        // Filesystem observation and transport delivery cannot be atomic.
+        // Contributors have had their bytes checked. For exclusions this
+        // final stamp comparison is the only open of the PDF.
         for (id, path, stamp) in files {
-            if stopped()
-                || !revision.permitted()
-                || !ibis_sources::pdf::LocalPdf::open_any(&path, stopped.clone()).is_ok_and(|pdf| pdf.stamp() == stamp)
-            {
-                failed.insert(id);
+            if stopped() {
+                return Ok(None);
             }
+            let result = if revision.permitted() {
+                ibis_sources::pdf::LocalPdf::open_any(&path, stopped.clone()).map(|pdf| pdf.stamp() == stamp)
+            } else {
+                Ok(false)
+            };
+            record_failure(&mut failed, &id, result);
         }
+        // Only unavailability matters for unrelated files. A stale file
+        // that did not affect the result needs no rerank or reindex here.
+        failed.retain(|id, reason| reason.is_some() || sources[id] != SearchUse::Coverage);
         cancel.check()?;
         if !Arc::ptr_eq(&state.text_revision, &self.state()?.text_revision)
             || revision.settings != SETTINGS.load(Ordering::Acquire)
         {
-            return Ok(Some(sources));
-        }
-        if !failed.is_empty() {
-            let mut admitted = revision.admitted.recover_lock();
-            for id in &failed {
-                if let Some(Admitted::File(file)) = admitted.get_mut(id) {
-                    file.stamp = None;
-                }
-            }
+            return Ok(Some(sources.into_keys().map(|id| (id, None)).collect()));
         }
         Ok(Some(failed))
     }
@@ -852,12 +934,15 @@ impl Engine {
             publication: Arc::downgrade(&state.text_revision),
             zotero: state.zotero_search.as_ref().map(|(reading, _)| Arc::downgrade(reading)),
         };
+        let enabled = files && self.pdf.is_some();
         let slot = revision.slot(&self.shared);
         let mut cache = slot.recover_lock();
         if let Some(previous) = cache.as_mut()
             && previous.revision.matches(&revision)
         {
-            if previous.check_at.is_some_and(|at| Instant::now() >= at)
+            if previous.whole && !previous.retry.is_empty() {
+                self.start_read(state, previous, enabled);
+            } else if previous.check_at.is_some_and(|at| Instant::now() >= at)
                 && let Some(ready) = previous.ready.clone()
             {
                 previous.check_at = None;
@@ -910,7 +995,6 @@ impl Engine {
             });
             return (None, unread.into_iter().collect());
         }
-        let enabled = files && self.pdf.is_some();
         let mut pdfs = Coverage::new();
         for a in state.index.pdfs() {
             if let Some(parent) = &a.parent {
@@ -935,24 +1019,41 @@ impl Engine {
                 );
             });
         }
-        let unread = counts(&pdfs, scope, access);
         let whole = state.zotero_search.is_none() && (!enabled || pdfs.is_empty());
-        let cancel = Cancellation::default();
-        let pending = Indexing {
-            revision: revision.clone(),
-            cancel: cancel.clone(),
+        let pending = cache.insert(Indexing {
+            revision,
+            cancel: Cancellation::default(),
             ready: None,
             whole,
             check_at: None,
-            pdfs: pdfs.clone(),
+            pdfs,
+            retry: BTreeSet::new(),
             wake,
-        };
-        *cache = Some(pending);
-        if whole {
+        });
+        if !whole {
+            self.start_read(state, pending, enabled);
+        }
+        let unread = counts(&pending.pdfs, scope, access);
+        if pending.whole {
             drop(cache);
             self.wake_searches(slot);
-            return (None, unread);
         }
+        (None, unread)
+    }
+
+    fn start_read(&self, state: &Arc<State>, pending: &mut Indexing, enabled: bool) {
+        let revision = pending.revision.clone();
+        let cancel = pending.cancel.clone();
+        let ready = pending.ready.clone();
+        let retry = pending.retry.clone();
+        pending.whole = false;
+        pending.check_at = None;
+        for id in &retry {
+            if let Some((_, why)) = pending.pdfs.get_mut(id) {
+                *why = Some(UnreadReason::StillReading);
+            }
+        }
+        let mut pdfs = pending.pdfs.clone();
         let state = state.clone();
         let mut engine = self.clone();
         if !enabled {
@@ -961,7 +1062,7 @@ impl Engine {
         if std::thread::Builder::new()
             .name("ibis-search-text".into())
             .spawn(move || {
-                let publish = |mut content: SearchContent, whole, pdfs| {
+                let publish = |mut content: SearchContent, whole, mut pdfs: Coverage| {
                     let permitted = revision.permitted();
                     let mut cache = revision.slot(&engine.shared).recover_lock();
                     if let Some(current) = cache
@@ -980,6 +1081,21 @@ impl Engine {
                         }
                         content.generation = GENERATION.fetch_add(1, Ordering::Relaxed);
                         current.ready = Some(Arc::new(content));
+                        // A later batch of local files must not restore a
+                        // Zotero result rejected while this worker ran.
+                        for id in current.retry.difference(&retry) {
+                            if let Some(status) = current.pdfs.get(id) {
+                                pdfs.insert(id.clone(), status.clone());
+                            }
+                        }
+                        current.retry.retain(|id| {
+                            !retry.contains(id)
+                                || matches!(
+                                    pdfs.get(id),
+                                    Some((_, Some(UnreadReason::CouldNotOpen | UnreadReason::TimedOut)))
+                                )
+                        });
+                        current.omit_pending();
                         current.whole = whole;
                         if whole && enabled {
                             current.check_at = Some(Instant::now() + RECHECK);
@@ -990,7 +1106,7 @@ impl Engine {
                         let _ = engine.shared.notify();
                     }
                 };
-                let mut content = SearchContent::default();
+                let mut content = ready.as_deref().cloned().unwrap_or_default();
                 if revision.allowed.is_none()
                     && let Some((zotero, _)) = &state.zotero_search
                 {
@@ -998,10 +1114,12 @@ impl Engine {
                     zotero.index_marks(&mut content);
                     publish(content.clone(), false, pdfs.clone());
                 }
-                let content =
-                    engine.index_search_content(&state, content, &cancel, &revision, &mut pdfs, &|content, pdfs| {
+                Self::index_zotero(&state, &mut content, &cancel, &revision, &mut pdfs, &retry);
+                if retry.is_empty() {
+                    content = engine.index_files(&state, content, &cancel, &revision, &mut pdfs, &|content, pdfs| {
                         publish(content.clone(), false, pdfs.clone());
                     });
+                }
                 for (_, why) in pdfs.values_mut() {
                     if *why == Some(UnreadReason::StillReading) {
                         *why = Some(if content.has_room() {
@@ -1016,18 +1134,14 @@ impl Engine {
                 publish(content, true, pdfs);
             })
             .is_err()
-            && let Some(current) = cache.as_mut()
         {
-            current.whole = true;
-            for (_, why) in current.pdfs.values_mut() {
-                *why = Some(UnreadReason::CouldNotOpen);
+            pending.whole = true;
+            for (_, why) in pending.pdfs.values_mut() {
+                if *why == Some(UnreadReason::StillReading) {
+                    *why = Some(UnreadReason::CouldNotOpen);
+                }
             }
-            let unread = counts(&current.pdfs, scope, access);
-            drop(cache);
-            self.wake_searches(slot);
-            return (None, unread);
         }
-        (None, unread)
     }
 
     // Search starts this pass at most once per interval. The picker keeps
@@ -1137,6 +1251,7 @@ impl Engine {
         drop(admitted);
         Arc::make_mut(&mut ready).generation = GENERATION.fetch_add(1, Ordering::Relaxed);
         index.ready = Some(ready);
+        index.omit_pending();
         drop(cache);
         self.wake_searches(slot);
         let _ = self.shared.notify();
@@ -1149,15 +1264,14 @@ impl Engine {
         }
     }
 
-    fn index_search_content(
-        &self,
+    fn index_zotero(
         state: &State,
-        mut content: SearchContent,
+        content: &mut SearchContent,
         cancel: &Cancellation,
         revision: &Revision,
         pdfs: &mut Coverage,
-        progress: &dyn Fn(&SearchContent, &Coverage),
-    ) -> SearchContent {
+        retry: &BTreeSet<ItemRef>,
+    ) {
         let deadline = Instant::now() + Duration::from_secs(30);
         let stop = {
             let cancel = cancel.clone();
@@ -1166,9 +1280,9 @@ impl Engine {
         if let Some((zotero, port)) = &state.zotero_search {
             zotero.index_search_text(
                 LocalZotero::on_port(*port),
-                &mut content,
+                content,
                 stop.clone(),
-                revision.allowed.as_ref().map(|ids| (ids, revision.outside)),
+                revision.allowed.as_ref().map(|ids| (ids, revision.outside, retry)),
                 &|| revision.permitted(),
                 |id, read, file| {
                     if let Some(file) = file {
@@ -1190,6 +1304,17 @@ impl Engine {
                 },
             );
         }
+    }
+
+    fn index_files(
+        &self,
+        state: &State,
+        mut content: SearchContent,
+        cancel: &Cancellation,
+        revision: &Revision,
+        pdfs: &mut Coverage,
+        progress: &dyn Fn(&SearchContent, &Coverage),
+    ) -> SearchContent {
         let Some(reader) = &self.pdf else { return content };
         // Each local read already has a deadline. A slow file should not
         // strand every PDF that follows it.
@@ -1374,6 +1499,38 @@ printf '{"read":{"pages":1,"labels":null,"text":["Brass lantern"]}}'
         assert_eq!(engine.words_unread(None), Some(next));
         assert!(engine.passage_source(&snapshot, old).is_none());
         assert!(engine.passage_source(&snapshot, next).is_some());
+    }
+
+    #[test]
+    fn picker_search_notices_a_refresh_finished_before_subscription() {
+        let (_home, engine) = indexed_birds("Nesting gulls shelter from winter storms.");
+        let request = serde_json::from_value(json!({"query":"nesting gulls shelter"})).unwrap();
+        engine.command_search(&request, &Cancellation::default()).unwrap();
+        let found = crate::picker::search(
+            &engine,
+            "nesting gulls shelter",
+            &[],
+            Language::English,
+            Default::default(),
+            &Cancellation::default(),
+        )
+        .unwrap();
+        let used = found.generation.unwrap();
+        let (send, wake) = mpsc::channel();
+        let listener: Wake = Arc::new(move || {
+            let _ = send.send(());
+        });
+        assert!(engine.words_unread(None).is_none());
+        // The check started when ranking acquired the publication and
+        // finished before the picker could register its interest.
+        {
+            let mut slot = engine.shared.search_content.recover_lock();
+            let index = slot.as_mut().unwrap();
+            assert_eq!(index.ready.as_ref().unwrap().generation, used);
+            Arc::make_mut(index.ready.as_mut().unwrap()).generation = GENERATION.fetch_add(1, Ordering::Relaxed);
+        }
+        assert_eq!(engine.listen_for_words(used, Some(listener)), Some(used));
+        wake.try_recv().unwrap();
     }
 
     #[test]
@@ -1680,23 +1837,146 @@ printf '{"read":{"pages":1,"labels":null,"text":["Amber lantern."]}}'
         assert_eq!(answer.hits.len(), 1);
         // Replace the first contributor during the last slow check.
         let hit = &answer.hits[0];
-        let files = BTreeSet::from([ItemRef {
-            library: hit.item.object.id().library.clone(),
-            key: hit.attachments[0].to_string(),
-        }]);
+        let files = BTreeMap::from([(
+            ItemRef {
+                library: hit.item.object.id().library.clone(),
+                key: hit.attachments[0].to_string(),
+            },
+            SearchUse::Contributor,
+        )]);
         let failed = engine
             .failed_sources(
                 answer.text_generation,
                 files,
+                &BTreeSet::new(),
                 &Cancellation::default(),
                 Instant::now() + Duration::from_secs(5),
-                |_| {
+                |_, log| {
+                    assert!(log);
                     fs::write(root.join("book.pdf"), b"%PDF-1.7\nreplaced").unwrap();
                     true
                 },
             )
             .unwrap();
         assert_eq!(failed.unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_metadata_search_still_checks_the_database() {
+        let home = crate::test_support::scratch().unwrap();
+        let engine = open_closed(home.path(), 0, Some("storage:book.pdf"));
+        let answer = granted_search(&engine, "zirconium");
+        assert!(!answer.hits.is_empty());
+        let failed = engine
+            .failed_sources(
+                answer.text_generation,
+                BTreeMap::new(),
+                &BTreeSet::new(),
+                &Cancellation::default(),
+                Instant::now() + Duration::from_secs(5),
+                |_, log| {
+                    assert!(!log);
+                    false
+                },
+            )
+            .unwrap();
+        assert!(failed.is_none());
+    }
+
+    #[test]
+    fn unverifiable_search_text_is_unread_even_with_metadata_hits() {
+        let home = crate::test_support::scratch().unwrap();
+        let engine = open_closed(home.path(), 0, Some("storage:book.pdf"));
+        assert_eq!(granted_search(&engine, "brass").hits.len(), 1);
+        fs::write(home.path().join("library/storage/FILE0001/.zotero-ft-cache"), [0xff]).unwrap();
+        for query in ["quartz", "brass", "zirconium"] {
+            let answer = granted_search(&engine, query);
+            assert_eq!(answer.hits.is_empty(), query != "zirconium");
+            assert_eq!(answer.unread, [one(UnreadReason::CouldNotOpen)], "{query}");
+            assert!(!answer.complete, "{query}");
+        }
+    }
+
+    #[test]
+    fn warm_search_checks_999_exclusions_without_reading_the_pdfs() {
+        let dir = crate::test_support::scratch().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let bib = root.join("papers.bib");
+        let records = (0..1000)
+            .map(|n| format!("@book{{p{n},title={{Atlas {n}}},file={{p{n}.pdf}}}}\n"))
+            .collect::<String>();
+        fs::write(&bib, records).unwrap();
+        let settings = root.join("settings.json");
+        let engine = Engine::new()
+            .unwrap()
+            .without_file_watches()
+            .with_search_client(&settings, None, false);
+        let cancel = Cancellation::default();
+        let library = engine.open_file_id(&bib, &cancel).unwrap();
+        fs::write(
+            &settings,
+            json!({"schema_version":2,"attachment_text":[library]}).to_string(),
+        )
+        .unwrap();
+        let allowed = BTreeSet::from([library]);
+        engine.search_content(
+            &engine.state().unwrap(),
+            SearchScope::default(),
+            TextAccess::Agent(&allowed),
+        );
+        // Seed only the extraction results. Keep the real paths, stamps, grants and ranker.
+        let (seen, _) = ibis_sources::attachment_locations(&bib, &[], &|| false, |_, _, _| {}).unwrap();
+        let library = Arc::new((bib, seen.revision()));
+        let mut content = SearchContent::default();
+        {
+            let mut slot = engine.shared.agent_search_content.recover_lock();
+            let index = slot.as_mut().unwrap();
+            assert_eq!(index.pdfs.len(), 1000);
+            let mut admitted = index.revision.admitted.recover_lock();
+            for (id, (parent, why)) in &mut index.pdfs {
+                let original = format!("{}.pdf", parent.key.strip_prefix("record:").unwrap());
+                let path = root.join(&original);
+                let shown = parent.key == "record:p0";
+                let words = if shown { "coastal" } else { "coastal survey" };
+                let bytes = b"%PDF-1.7\n";
+                fs::write(&path, bytes).unwrap();
+                let stamp = ibis_sources::pdf::LocalPdf::open_any(&path, Arc::new(|| false))
+                    .unwrap()
+                    .stamp();
+                // A digest check on any exclusion would reject it.
+                let digest = Fingerprint::of_bytes(if shown { bytes } else { b"stale" });
+                admitted.insert(
+                    id.clone(),
+                    Admitted::File(FileLocation {
+                        library: library.clone(),
+                        original,
+                        stamp: Some(stamp),
+                        read: Some(FileText { path, digest }),
+                    }),
+                );
+                content.add_pdf(parent.clone(), &id.key, &[words], Some(1), None);
+                *why = None;
+            }
+            content.generation = GENERATION.fetch_add(1, Ordering::Relaxed);
+            index.ready = Some(Arc::new(content));
+        }
+        let request = serde_json::from_value(json!({"query":"coastal -survey","limit":1})).unwrap();
+        let start = Instant::now();
+        let answer = engine.search_for_mcp(&request, &allowed, &cancel).unwrap();
+        let elapsed = start.elapsed();
+        eprintln!("warm exclusion search {elapsed:?}");
+        assert!(answer.complete && answer.unread.is_empty());
+        assert_eq!(answer.hits.len(), 1);
+        assert_eq!(answer.hits[0].item.object.id().key, "record:p0");
+        assert!(elapsed < Duration::from_secs(3), "{elapsed:?}");
+        let slot = engine.shared.agent_search_content.recover_lock();
+        let admitted = slot.as_ref().unwrap().revision.admitted.recover_lock();
+        assert_eq!(admitted.len(), 1000);
+        assert!(
+            admitted
+                .values()
+                .all(|file| matches!(file, Admitted::File(f) if f.stamp.is_some()))
+        );
     }
 
     #[test]
@@ -1709,8 +1989,56 @@ printf '{"read":{"pages":1,"labels":null,"text":["Amber lantern."]}}'
             "Azure glacier",
         )
         .unwrap();
+        let reader = engine
+            .shared
+            .agent_search_content
+            .recover_lock()
+            .as_ref()
+            .unwrap()
+            .cancel
+            .clone();
         assert!(granted_search(&engine, "brass lantern").hits.is_empty());
+        assert!(
+            !reader.is_cancelled(),
+            "a stale attachment retired the whole publication"
+        );
         assert_eq!(granted_search(&engine, "azure glacier").hits.len(), 1);
+    }
+
+    #[test]
+    fn live_search_checks_an_exclusion_without_requesting_fulltext() {
+        let server = sources::zotero_fixture::Server::new();
+        let engine = open_live(&server);
+        assert_eq!(granted_search(&engine, "brass").hits.len(), 1);
+        server.requests.lock().unwrap().clear();
+        assert!(granted_search(&engine, "brass -lantern").hits.is_empty());
+        let requests = server.requests.lock().unwrap();
+        assert!(requests.iter().any(|r| r.contains("itemType=attachment")));
+        assert!(!requests.iter().any(|r| r.contains("/fulltext ")));
+    }
+
+    #[test]
+    fn live_search_retries_only_the_unverified_attachment() {
+        let server = sources::zotero_fixture::Server::with_pdfs(3);
+        let engine = open_live(&server);
+        assert_eq!(granted_search(&engine, "brass").hits.len(), 3);
+        let good = server.fulltext.lock().unwrap().clone();
+        *server.fulltext.lock().unwrap() = json!({});
+        let rejected = granted_search(&engine, "t:REF00001 brass");
+        assert!(rejected.hits.is_empty());
+        assert_eq!(rejected.unread, [one(UnreadReason::CouldNotOpen)]);
+        assert!(!rejected.complete);
+        let miss = granted_search(&engine, "quartz");
+        assert_eq!(miss.unread, rejected.unread);
+        assert!(!miss.complete);
+        server.requests.lock().unwrap().clear();
+        *server.fulltext.lock().unwrap() = good;
+        let next = granted_search(&engine, "quartz");
+        assert!(next.complete && next.unread.is_empty());
+        let calls = server.requests.lock().unwrap();
+        let reads: Vec<_> = calls.iter().filter(|r| r.contains("/fulltext ")).collect();
+        assert_eq!(reads.len(), 1);
+        assert!(reads[0].contains("PDF00001"));
     }
 
     #[test]
@@ -1906,6 +2234,7 @@ printf '{"read":{"pages":1,"labels":null,"text":["%s lantern"]}}' "$word"
         drop(guard);
         assert!(answer.hits.is_empty());
         assert_eq!(answer.unread, [one(UnreadReason::TimedOut)]);
+        assert!(!answer.complete);
     }
 
     #[test]

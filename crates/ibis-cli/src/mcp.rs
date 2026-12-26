@@ -470,7 +470,7 @@ impl Session {
         use errors::ToolProblem;
         let Some(access) = self.search.take() else { return true };
         let app = self.settings_client.as_deref();
-        let loaded = self.access_path().map(settings::load);
+        let loaded = self.access_path().map(settings::load_at_once);
         let problem = match loaded.as_ref().and_then(|s| s.cites().ok()) {
             None => ToolProblem::Paused,
             Some(saved) => match agent_access::block(saved, app) {

@@ -1166,8 +1166,15 @@ impl Engine {
         } else {
             parsed.issues
         };
-        let complete =
-            (list.is_some() || total <= request.limit) && !unread.iter().any(|u| u.reason == UnreadReason::Inventory);
+        let complete = (list.is_some() || total <= request.limit)
+            && !unread.iter().any(|u| {
+                u.reason == UnreadReason::Inventory
+                    || matches!(turn.access, TextAccess::Agent(_))
+                        && matches!(
+                            u.reason,
+                            UnreadReason::TimedOut | UnreadReason::CouldNotOpen | UnreadReason::StillReading
+                        )
+            });
         // Check the extra hit as well before it can affect completeness.
         if list.is_none() && turn.rejected.is_none() {
             hits.truncate(request.limit);

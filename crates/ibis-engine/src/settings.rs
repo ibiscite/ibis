@@ -924,7 +924,7 @@ pub fn load(path: &Path) -> Loaded {
 
 /// [`load`] for a Return, and for whoever holds a lock it needs: no disk is
 /// asked where a project's file is.
-pub(crate) fn load_at_once(path: &Path) -> Loaded {
+pub fn load_at_once(path: &Path) -> Loaded {
     followed(parse_bytes(path, read_regular_bytes(path)), false)
 }
 

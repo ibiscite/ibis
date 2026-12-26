@@ -193,6 +193,7 @@ impl Session {
             return None;
         }
         let mut entries = Vec::new();
+        let mut temporary = Vec::new();
         for entry in fs::read_dir(path.parent()?).ok()? {
             let entry = entry.ok()?;
             if !owned(&entry) {
@@ -203,7 +204,7 @@ impl Session {
                 continue;
             }
             if entry.file_name().to_str()?.contains(".tmp") {
-                fs::remove_file(entry.path()).ok()?;
+                temporary.push(entry.path());
                 continue;
             }
             total = total.checked_add(meta.len())?;
@@ -212,7 +213,14 @@ impl Session {
         if total > LIMIT {
             entries.sort_unstable();
         }
-        AtomicFile::new(path, data.as_bytes()).ok()?.replace_unflushed().ok()?;
+        let staged = AtomicFile::new(path, data.as_bytes()).ok()?;
+        if !permitted() {
+            return None;
+        }
+        staged.replace_unflushed().ok()?;
+        for file in temporary {
+            let _ = fs::remove_file(file);
+        }
         for (_, file, len) in entries {
             if total <= LIMIT {
                 break;
@@ -336,6 +344,12 @@ mod tests {
         assert!(!large.exists());
         assert!(session.write(&file, "next", &["denied".into()], &|| false).is_none());
         assert!(file.exists(), "a denied write removed cached words");
+        let first = std::cell::Cell::new(true);
+        assert!(
+            session
+                .write(&file, "next", &["denied".into()], &|| first.replace(false))
+                .is_none()
+        );
         assert_eq!(session.read(&file, "v").unwrap(), ["words"]);
         clear();
         assert!(session.write(&file, "v", &["stale".into()], &|| true).is_none());

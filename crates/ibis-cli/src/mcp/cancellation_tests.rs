@@ -45,6 +45,30 @@ impl Write for Output {
 }
 
 #[test]
+fn finishing_search_does_not_discover_a_projects_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let bib = dir.path().join("project.bib");
+    let mut session = Session::default().with_formats(path.clone());
+    session
+        .search
+        .set(Box::new(SearchAccess {
+            before: settings::Settings::default(),
+            libraries: Default::default(),
+        }))
+        .unwrap();
+    std::fs::write(
+        &path,
+        json!({"schema_version":2,"writings":[{"name":"Atlas","format":"pandoc","bibliography":bib}]}).to_string(),
+    )
+    .unwrap();
+    assert!(session.finish_search(&Engine::new().unwrap(), &mut json!({})));
+    // A failed lookup would cache the missing path before the file arrives.
+    std::fs::write(&bib, "").unwrap();
+    assert!(settings::load(&path).cites().unwrap().device.writings[0].followed);
+}
+
+#[test]
 fn search_rechecks_all_grants_at_the_writer_even_on_a_miss() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.json");

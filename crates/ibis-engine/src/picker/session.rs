@@ -1824,10 +1824,6 @@ impl PickerSession {
             document: self.opening.history_document.as_ref().map(|doc| doc.identity.as_str()),
             shelf: &shelf,
         };
-        // Asked first: words that arrive during the search are looked at again.
-        let early = (!self.query.trim().is_empty())
-            .then(|| engine.words_unread(self.wake.clone()))
-            .flatten();
         let mut found = search(
             engine,
             self.settled_query(),
@@ -1866,7 +1862,9 @@ impl PickerSession {
             self.highlight = None;
         }
         self.searched = Some(found.words.clone());
-        self.early = early;
+        self.early = found
+            .generation
+            .and_then(|used| engine.listen_for_words(used, self.wake.clone()));
         self.found = Some(found);
         self.move_hidden_highlight_to_shelf();
         let shelf_selected = self.highlight.is_none()

@@ -323,8 +323,11 @@ impl SourceRevision {
 
     /// Check a selected path against the bytes and canonical identity it supplied.
     pub fn is_current(&self, path: &Path) -> bool {
-        SourceSnapshot::read_with(path, || {}, &io::Scope::new(&|| false))
-            .is_ok_and(|current| current.revision() == *self)
+        self.check_current(path, &|| false).unwrap_or(false)
+    }
+
+    pub fn check_current(&self, path: &Path, cancelled: &dyn Fn() -> bool) -> Result<bool, SourceError> {
+        SourceSnapshot::read_with(path, || {}, &io::Scope::new(cancelled)).map(|current| current.revision() == *self)
     }
 }
 

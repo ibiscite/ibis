@@ -1016,9 +1016,27 @@ impl<'a> From<&'a SourceAttachment> for FileLocation<'a> {
     }
 }
 
+/// What the result needs from an attachment.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SearchUse {
+    Contributor,
+    Exclusion,
+    Coverage,
+}
+
+fn cache_stamp(
+    data: &Path,
+    key: &str,
+    cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+) -> Result<crate::pdf::PdfStamp, Refusal> {
+    let path = data.join("storage").join(key).join(".zotero-ft-cache");
+    LocalPdf::open_any(&path, cancelled).map(|file| file.stamp())
+}
+
 /// Location from the same bulk inventory that supplied the indexed words.
 #[derive(Clone)]
 pub struct SearchFile {
+    stamp: Option<crate::pdf::PdfStamp>,
     revision: Fingerprint,
     base: Option<PathBuf>,
     parent: ItemRef,
@@ -1263,7 +1281,7 @@ impl ZoteroReading {
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
         deadline: Instant,
         permitted: impl Fn() -> bool + 'a,
-    ) -> impl FnMut(&ItemRef, &SearchFile) -> bool + 'a {
+    ) -> impl FnMut(&ItemRef, &SearchFile, SearchUse) -> Result<bool, Refusal> + 'a {
         let pass = self.search_pass();
         let mut texts = LocalZotero::on_port(port)
             .until(deadline)
@@ -1276,29 +1294,29 @@ impl ZoteroReading {
             .until(deadline)
             .with_byte_budget(32 * 1024 * 1024);
         let mut storage = BTreeMap::new();
-        move |id, file| {
+        move |id, file, usage| {
             if self.mode == Some(ZoteroMode::Live) {
-                let Some(children) = self.search_children.get(&id.library) else {
-                    return false;
-                };
-                let Some((server, version)) = &children.revision else {
-                    return false;
-                };
-                let Ok(library) = self.library(&id.library) else {
-                    return false;
-                };
+                let children = self.search_children.get(&id.library).ok_or(Refusal::Unavailable)?;
+                let (server, version) = children.revision.as_ref().ok_or(Refusal::Unavailable)?;
+                let library = self.library(&id.library).map_err(|_| Refusal::Unavailable)?;
                 let current = live.entry(id.library.clone()).or_insert_with(|| {
                     let latest = fulltext::search_attachments(&mut inventory, library, (server, *version), &*cancelled);
+                    latest.revision.as_ref()?;
                     let by_key: BTreeMap<_, _> = latest.attachments.iter().map(|a| (a.key.as_str(), a)).collect();
-                    children
-                        .attachments
-                        .iter()
-                        .filter(|a| a.listed && by_key.get(a.key.as_str()) == Some(a))
-                        .map(|a| a.key.clone())
-                        .collect::<BTreeSet<_>>()
+                    Some(
+                        children
+                            .attachments
+                            .iter()
+                            .filter(|a| a.listed && by_key.get(a.key.as_str()) == Some(a))
+                            .map(|a| a.key.clone())
+                            .collect::<BTreeSet<_>>(),
+                    )
                 });
-                if !current.contains(&id.key) {
-                    return false;
+                if !current.as_ref().ok_or(Refusal::Unavailable)?.contains(&id.key) {
+                    return Ok(false);
+                }
+                if usage != SearchUse::Contributor {
+                    return Ok(true);
                 }
             }
             let location = FileLocation {
@@ -1306,59 +1324,73 @@ impl ZoteroReading {
                 location: &file.location,
                 imported: file.imported,
             };
+            if cancelled() {
+                return Err(Refusal::TimedOut);
+            }
+            if !permitted() {
+                return Ok(false);
+            }
+            match pass.checked_file(
+                &mut transport,
+                &file.parent,
+                location,
+                outside,
+                storage.entry(id.library.clone()).or_default(),
+            ) {
+                Ok(CheckedFile::Allowed(_)) => {}
+                Ok(CheckedFile::Missing) | Err(ZoteroError::AttachmentOutsideLibrary) => return Ok(false),
+                Err(_) => return Err(Refusal::Unavailable),
+            }
             if id.library != file.parent.library
-                || cancelled()
-                || !matches!(
-                    pass.checked_file(
-                        &mut transport,
-                        &file.parent,
-                        location,
-                        outside,
-                        storage.entry(id.library.clone()).or_default()
-                    ),
-                    Ok(CheckedFile::Allowed(_))
-                )
                 || file
                     .base
                     .as_ref()
                     .is_some_and(|base| pass.base_folder.get().and_then(Option::as_ref) != Some(base))
-                || cancelled()
-                || !permitted()
             {
-                return false;
+                return Ok(false);
+            }
+            if cancelled() || !permitted() {
+                return Err(Refusal::Unavailable);
             }
             let current = match self.mode {
-                Some(ZoteroMode::Live) => self
-                    .library(&id.library)
-                    .ok()
-                    .and_then(|library| fulltext::indexed(&mut texts, library, &id.key).ok().flatten())
-                    .map(|found| found.revision),
-                Some(ZoteroMode::Closed) => self
-                    .data
-                    .as_deref()
-                    .and_then(|data| closed::read_text_cache(data, &id.key, cancelled.clone()).ok().flatten())
-                    .map(|text| Fingerprint::of_bytes(text.as_bytes())),
-                None => None,
+                Some(ZoteroMode::Live) => {
+                    let library = self.library(&id.library).map_err(|_| Refusal::Unavailable)?;
+                    fulltext::indexed(&mut texts, library, &id.key)
+                        .map_err(|_| Refusal::Unavailable)?
+                        .map(|found| found.revision)
+                }
+                Some(ZoteroMode::Closed) => {
+                    let data = self.data.as_deref().ok_or(Refusal::Unavailable)?;
+                    if usage != SearchUse::Contributor {
+                        let same = Some(cache_stamp(data, &id.key, cancelled.clone())?) == file.stamp;
+                        if same || usage == SearchUse::Exclusion {
+                            return Ok(same);
+                        }
+                    }
+                    closed::read_text_cache(data, &id.key, cancelled.clone())?
+                        .map(|text| Fingerprint::of_bytes(text.as_bytes()))
+                }
+                None => return Err(Refusal::Unavailable),
             };
-            current.as_ref() == Some(&file.revision)
+            Ok(current.as_ref() == Some(&file.revision))
         }
     }
 
     /// Feed a search index with Zotero's already indexed attachment text.
-    /// `allowed` is the app's grant, or `None` for the person's own search.
+    /// For an app, restrict the pass to its grant and, on retry, just the failed attachments.
     pub fn index_search_text(
         &self,
         transport: LocalZotero,
         content: &mut ibis_core::search::SearchContent,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
-        allowed: Option<(&BTreeSet<LibraryId>, bool)>,
+        allowed: Option<(&BTreeSet<LibraryId>, bool, &BTreeSet<ItemRef>)>,
         permitted: &dyn Fn() -> bool,
         mut searched: impl FnMut(ItemRef, SearchRead, Option<SearchFile>),
     ) {
         if !self.database_current(false, cancelled.clone()) {
             return;
         }
-        let allowed = allowed.map(|(libraries, outside)| (libraries, outside, self.search_pass()));
+        let allowed = allowed.map(|(libraries, outside, retry)| (libraries, outside, retry, self.search_pass()));
         // The child inventory already has its own budget. Location replies
         // must not consume any of the allowance for full text either.
         let mut locations = transport.with_byte_budget(32 * 1024 * 1024);
@@ -1378,7 +1410,7 @@ impl ZoteroReading {
             key: key.into(),
         };
         for (id, library) in &self.libraries {
-            if let Some((libraries, outside, ref pass)) = allowed {
+            if let Some((libraries, outside, retry, ref pass)) = allowed {
                 if !libraries.contains(id) {
                     continue;
                 }
@@ -1441,6 +1473,11 @@ impl ZoteroReading {
                                 let pages = found.indexed_pages;
                                 let total = found.total_pages;
                                 source = Some(SearchFile {
+                                    stamp: self
+                                        .data
+                                        .as_deref()
+                                        .filter(|_| self.mode == Some(ZoteroMode::Closed))
+                                        .and_then(|data| cache_stamp(data, file.key, cancelled.clone()).ok()),
                                     revision: found.revision,
                                     base: if file.location.starts_with(BASE_FOLDER) {
                                         pass.base_folder.get().cloned().flatten()
@@ -1471,8 +1508,13 @@ impl ZoteroReading {
                     };
                     searched(item(id, file.key), status, source);
                 };
+                let needed = |key: &str| retry.is_empty() || retry.contains(&item(id, key));
                 if let Some(children) = self.search_children.get(id) {
-                    for file in children.attachments.iter().filter(|file| file.listed) {
+                    for file in children
+                        .attachments
+                        .iter()
+                        .filter(|file| file.listed && needed(&file.key))
+                    {
                         if !permitted() {
                             return;
                         }
@@ -1489,7 +1531,7 @@ impl ZoteroReading {
                         for file in files
                             .iter()
                             .take(fulltext::MAX_ATTACHMENTS)
-                            .filter(|file| !file.link_only)
+                            .filter(|file| !file.link_only && needed(&file.key))
                         {
                             if !permitted() {
                                 return;
@@ -3197,7 +3239,7 @@ mod tests {
             LocalZotero::on_port(0),
             &mut Default::default(),
             Arc::new(|| true),
-            Some((&BTreeSet::from([id]), false)),
+            Some((&BTreeSet::from([id]), false, &BTreeSet::new())),
             &|| true,
             |_, read, _| outcomes.push(read),
         );
@@ -3338,6 +3380,7 @@ mod tests {
             key: elsewhere.key.clone(),
         };
         let file = SearchFile {
+            stamp: None,
             base: Some(closed::trusted_folder(base.path())),
             revision: Fingerprint::of_bytes(
                 &std::fs::read(data.path().join("storage/PDF00001/.zotero-ft-cache")).unwrap(),
@@ -3346,13 +3389,16 @@ mod tests {
             location: elsewhere.location.clone(),
             imported: false,
         };
-        assert!(!with_base.search_check(
-            0,
-            false,
-            Arc::new(|| false),
-            Instant::now() + Duration::from_secs(5),
-            || true
-        )(&id, &file));
+        assert!(
+            !with_base.search_check(
+                0,
+                false,
+                Arc::new(|| false),
+                Instant::now() + Duration::from_secs(5),
+                || true
+            )(&id, &file, SearchUse::Contributor)
+            .unwrap()
+        );
         for location in ["attachments:../x.pdf", "attachments:", "attachments:papers/missing.pdf"] {
             elsewhere.location = location.into();
             assert!(
