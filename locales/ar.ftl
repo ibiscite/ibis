@@ -3915,7 +3915,6 @@ cli-share-ris-dates-shortened = اختصر RIS تاريخ نشر { $keys } أو 
 
 home-check-open-library = تم التحقق بالرجوع إلى المكتبة المفتوحة.
 
-home-check-bib-failed = تعذّر فتح { $files }. استخدم Ibis المكتبة المفتوحة.
 home-check-bibliography = تم التحقق بالرجوع إلى { $files }.
 check-unread-files = { $count ->
     [zero] لم تُقرأ ملفات مضمّنة: { $files }.

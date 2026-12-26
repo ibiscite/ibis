@@ -25,8 +25,8 @@ final class Fixture {
         try FileManager.default.createDirectory(at: configuration, withIntermediateDirectories: true)
         try Data(Self.records.utf8).write(to: library)
         // Tests never look anything up online; the engine starts offline, as a person
-        // who turned online lookups off would see it.
-        setenv("IBIS_TEST_PROFILE", "1", 0)
+        // who turned online lookups off would see it, whatever the shell that runs them says.
+        setenv("IBIS_TEST_PROFILE", "1", 1)
     }
 
     deinit {

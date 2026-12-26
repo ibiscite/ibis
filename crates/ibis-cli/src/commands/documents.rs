@@ -110,7 +110,7 @@ pub(super) fn check<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     let Run {
         engine,
         matches,
-
+        unread_bibliography,
         args,
         names,
         out,
@@ -125,7 +125,13 @@ pub(super) fn check<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     if args.get_flag("quotes") {
         params["quotes"] = json!(true);
     }
-    let result = dispatch(engine, method, &params, cancel)?;
+    let mut result = dispatch(engine, method, &params, cancel)?;
+    if !unread_bibliography.is_empty()
+        && let Response::Engine(Reply::Check(data)) = &mut result.data
+    {
+        data.value.note_unread_bibliography(unread_bibliography);
+        result.exit_code = ExitCode::from_check(data.value.settled());
+    }
     Ok(Step::Done(Box::new(Execution::Result(
         human::with_summary(result, matches.get_flag("json"), holdings(engine), names, out),
         None,

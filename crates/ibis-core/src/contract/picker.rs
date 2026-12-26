@@ -1569,6 +1569,9 @@ pub enum PickerIntent {
     /// Run an explicitly selected online action on the current query or reference.
     Online {
         command: PickerActionId,
+        /// What a lookup sends, as the pressed screen had it. Other text sends nothing yet.
+        #[serde(default)]
+        sends: Option<String>,
     },
     /// Save the citation keys the shown message offers. The command carries this
     /// edit already bound: a press on an older offer saves nothing.

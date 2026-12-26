@@ -22,6 +22,8 @@ pub(super) struct Online {
     waiting: Option<String>,
     /// What the last screen said a lookup sends, on its card or in its message.
     pub(super) shown: Option<String>,
+    /// What went out after it was shown, so trying again needs no second look.
+    asked: Option<String>,
     pdf: Option<PathBuf>,
     pdf_lookup: Option<Identifier>,
     review: Option<Review>,
@@ -347,7 +349,7 @@ impl PickerSession {
         if self.key_offer().as_ref() != Some(offer) {
             return Err(crate::online::input());
         }
-        self.run_online(engine, PickerActionId::SaveCitationKeys)
+        self.run_online(engine, PickerActionId::SaveCitationKeys, None)
     }
 
     /// A format that cites by key can't cite a reference without one. Ask once
@@ -480,7 +482,13 @@ impl PickerSession {
         offered
     }
 
-    pub(super) fn run_online(&mut self, engine: &Engine, command: PickerActionId) -> Result<(), EngineError> {
+    /// `pressed` is what the pressed screen said a lookup sends.
+    pub(super) fn run_online(
+        &mut self,
+        engine: &Engine,
+        command: PickerActionId,
+        pressed: Option<&str>,
+    ) -> Result<(), EngineError> {
         let confirmed = command == PickerActionId::EnableOnlineLookup;
         let command = if confirmed {
             if !self.awaiting_lookup_consent() {
@@ -500,6 +508,21 @@ impl PickerSession {
         {
             self.online.confirmation = Some(self.online_inputs(engine).lookup.ok_or_else(crate::online::input)?);
             return Ok(());
+        }
+        if command == PickerActionId::LookupOnline
+            && !confirmed
+            && let Some(text) = self.online_inputs(engine).lookup
+            && crate::online::shows_first(&text)
+        {
+            // The text can change right before a press, so the press sends only what stood on its screen.
+            let sends = crate::online::sent(&text);
+            let seen = sends == self.online.shown || sends == self.online.asked;
+            if !seen || sends.as_deref() != pressed {
+                self.online.dismiss();
+                self.online.waiting = sends;
+                return Ok(());
+            }
+            self.online.asked = sends;
         }
         self.online.confirmation = None;
         self.online.waiting = None;
@@ -626,18 +649,13 @@ impl PickerSession {
         if self.practice || !accepts_query(&text) || !crate::online::accepts_text(&text) {
             return Err(crate::online::input());
         }
-        // Asked again with the line for this very text on screen, it goes.
-        let sends = crate::online::sent(&text);
-        let shown = sends.is_some() && self.online.shown == sends;
         self.online.reset();
         self.leave_palette();
         self.query = text;
         self.search(engine)?;
-        if !shown && engine.online_actions_enabled() && crate::online::shows_first(&self.query) {
-            self.online.waiting = sends;
-            return Ok(());
-        }
-        self.run_online(engine, PickerActionId::LookupOnline)
+        // Asked again with the line for this very text on screen, it goes.
+        let sends = crate::online::sent(&self.query);
+        self.run_online(engine, PickerActionId::LookupOnline, sends.as_deref())
     }
 
     /// Whether the card for no matches stands, with what the lookup sends and its button.
