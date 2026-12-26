@@ -43,7 +43,7 @@ impl Home {
         let rows = adw::PreferencesGroup::new();
         let name = match &source {
             HomePackSource::Selection { items } | HomePackSource::Draft { items } if items.is_empty() => return,
-            HomePackSource::Document { path } => PathBuf::from(path)
+            HomePackSource::CheckedDocument { path } | HomePackSource::Document { path } => PathBuf::from(path)
                 .file_name()
                 .unwrap_or_default()
                 .to_string_lossy()

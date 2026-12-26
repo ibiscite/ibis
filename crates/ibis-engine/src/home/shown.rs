@@ -1,0 +1,161 @@
+use super::*;
+use crate::service::verification::ConfirmedWork;
+use ibis_core::contract::{ItemRef, Record, Snapshot};
+use std::collections::BTreeMap;
+
+/// Which work a person saw at each address, so that a job can tell when a key moved to another entry.
+#[derive(Clone, Default)]
+pub(crate) struct Shown(Arc<Mutex<Rows>>);
+
+#[derive(Default)]
+struct Rows {
+    source: Option<settings::LibrarySetting>,
+    by_item: BTreeMap<ItemRef, (u64, ConfirmedWork)>,
+    order: BTreeMap<u64, ItemRef>,
+    next: u64,
+}
+
+impl Shown {
+    pub(crate) fn library(&self, source: Option<&settings::LibrarySetting>) {
+        let mut rows = self.0.recover_lock();
+        if rows.source.as_ref() != source {
+            *rows = Rows {
+                source: source.cloned(),
+                ..Rows::default()
+            };
+        }
+    }
+
+    pub(crate) fn remember(&self, item: &ItemRef, work: ConfirmedWork) {
+        let mut rows = self.0.recover_lock();
+        rows.next += 1;
+        let number = rows.next;
+        if let Some((old, _)) = rows.by_item.insert(item.clone(), (number, work)) {
+            rows.order.remove(&old);
+        }
+        rows.order.insert(number, item.clone());
+        if rows.order.len() > ibis_core::syntax::MAX_DOCUMENT_ITEMS
+            && let Some((_, oldest)) = rows.order.pop_first()
+        {
+            rows.by_item.remove(&oldest);
+        }
+    }
+
+    fn work(&self, item: &ItemRef, source: Option<&settings::LibrarySetting>) -> Option<ConfirmedWork> {
+        let rows = self.0.recover_lock();
+        let (_, work) = rows.by_item.get(item).filter(|_| rows.source.as_ref() == source)?;
+        Some(work.clone())
+    }
+
+    pub(super) fn record(&self, record: &Record) {
+        self.remember(&record.id, ConfirmedWork::read(record));
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct Checked {
+    pub path: String,
+    pub fingerprint: Fingerprint,
+    pub items: Vec<ItemRef>,
+}
+
+impl Work {
+    /// Stop before anything leaves when a reference is no longer the work the person saw, or the
+    /// document no longer the one that was checked. A corrected title or year is still the same work.
+    pub(super) fn verify(&self, work: &mut HomeWork, source: Option<&settings::LibrarySetting>) -> Result<(), String> {
+        use HomeWork::*;
+        let changed = || self.words.get("home-document-changed");
+        let opens = matches!(work, OpenReference { .. });
+        let from_picker = matches!(
+            work,
+            Share {
+                source: HomePackSource::Draft { .. },
+                ..
+            }
+        );
+        let (items, path): (&mut [ItemRef], _) = match work {
+            CopyCitation { items, .. }
+            | ReviewBibliography { items, .. }
+            | ExportReferences { items, .. }
+            | Share {
+                source: HomePackSource::Selection { items } | HomePackSource::Draft { items },
+                ..
+            } => (items, None),
+            OpenReference { item } => (std::slice::from_mut(item), None),
+            // Nothing was shown that could be out of date.
+            Share {
+                source: HomePackSource::Document { path },
+                ..
+            } if self.checked.as_ref().is_none_or(|doc| doc.path != *path) => return Ok(()),
+            Share {
+                source: HomePackSource::CheckedDocument { path } | HomePackSource::Document { path },
+                ..
+            }
+            | ExportDocument { path, .. }
+            | FinishDocument { path, .. } => (&mut [], Some(path.as_str())),
+            _ => return Ok(()),
+        };
+        let mut cited = vec![];
+        // The library the check read: a manuscript's own bibliography, or else the open one.
+        let mut own = None;
+        if let Some(path) = path {
+            let doc = self
+                .checked
+                .as_ref()
+                .filter(|doc| doc.path == path)
+                .ok_or_else(changed)?;
+            self.standing(&doc.path)?;
+            let cancel = self.cancel.clone();
+            let bytes = ibis_sources::document::read(
+                Path::new(&doc.path),
+                ibis_sources::document::MAX_OFFICE_BYTES,
+                Arc::new(move || cancel.is_cancelled()),
+            )
+            .map_err(|_| changed())?;
+            let bytes = if ibis_core::contract::TextKind::of(Path::new(&doc.path)).is_some() {
+                bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes)
+            } else {
+                &bytes
+            };
+            if Fingerprint::of_bytes(bytes) != doc.fingerprint {
+                return Err(changed());
+            }
+            cited.clone_from(&doc.items);
+            own = self
+                .engine
+                .own_bibliography_engine(Path::new(&doc.path), &self.cancel)
+                .map_err(|e| self.words.error(e))?
+                .engine;
+        }
+        let engine = own.as_ref().unwrap_or(&self.engine);
+        let snapshot = engine.snapshot().map_err(|e| self.words.error(e))?;
+        for id in items.iter_mut().chain(&mut cited) {
+            let known = if from_picker {
+                self.picked.work(id, source).or_else(|| self.shown.work(id, source))
+            } else {
+                self.shown.work(id, source).or_else(|| self.picked.work(id, source))
+            };
+            // Opening sends nothing away, and Zotero never gives an item's address to another.
+            if known.is_none() && (opens || ibis_core::zotero::is_item_key(&id.key)) {
+                continue;
+            }
+            *id = self.locate(&snapshot, id, known.as_ref())?;
+        }
+        Ok(())
+    }
+
+    fn locate(&self, snapshot: &Snapshot, id: &ItemRef, known: Option<&ConfirmedWork>) -> Result<ItemRef, String> {
+        snapshot
+            .get(id)
+            .and_then(|row| row.object.as_record())
+            .filter(|record| known.is_some_and(|work| work.still(record)))
+            .map(|record| record.id.clone())
+            .ok_or_else(|| {
+                let title = known
+                    .map(|work| work.title.as_str())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(&id.key);
+                self.words.with("home-reference-changed", &[("title", title)])
+            })
+    }
+}

@@ -8,6 +8,7 @@ namespace IbisPicker;
 /// What a person types stays until the page or the selection changes.
 public sealed partial class PreviewWindow
 {
+    private const int CiteOverflowOrder = 4;
     private readonly TextBox pages = new() { Width = 110, MaxLength = 128, VerticalAlignment = VerticalAlignment.Center };
     private readonly HyperlinkButton since = new() { Visibility = Visibility.Collapsed };
     /// Null until the page has loaded.
@@ -23,6 +24,7 @@ public sealed partial class PreviewWindow
         since.Click += (_, _) => _ = RunAction("cite-through", asShown: true);
         Toolbar.PrimaryCommands.Add(new AppBarElementContainer
         {
+            DynamicOverflowOrder = CiteOverflowOrder,
             VerticalContentAlignment = VerticalAlignment.Center,
             Content = new StackPanel
             {
@@ -44,9 +46,10 @@ public sealed partial class PreviewWindow
         since.Visibility = through is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private void AskPages(string problem)
+    private void AskPages(string message, bool failed = false)
     {
-        SetNotice(problem);
+        if (failed) ShowProblem(message);
+        else SetNotice(message);
         pages.Focus(FocusState.Programmatic);
     }
 }

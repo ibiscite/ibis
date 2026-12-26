@@ -27,17 +27,24 @@
             <TextBlock x:Name="ReferenceByline" TextWrapping="Wrap" />
             <InfoBar x:Name="Notice" IsClosable="True" />
             <StackPanel x:Name="PageField" Spacing="{StaticResource GapRelated}" Visibility="Collapsed" />
-            <CommandBar x:Name="Toolbar" DefaultLabelPosition="Right" OverflowButtonVisibility="Auto"
+            <CommandBar x:Name="Toolbar" IsDynamicOverflowEnabled="True" DefaultLabelPosition="Right" OverflowButtonVisibility="Auto"
                         HorizontalAlignment="Stretch" Background="Transparent" ClosedDisplayMode="Compact" />
         </StackPanel>
-        <StackPanel Grid.Row="2" x:Name="FindBar" Orientation="Horizontal" Visibility="Collapsed"
-                    Padding="{StaticResource PreviewFindInset}" Spacing="{StaticResource GapRelated}">
-            <TextBox x:Name="FindField" Width="240" TextChanged="FindChanged" />
-            <Button x:Name="PreviousMatch" Click="PreviousMatchClicked"><FontIcon Glyph="&#xE70E;" /></Button>
-            <Button x:Name="NextMatch" Click="NextMatchClicked"><FontIcon Glyph="&#xE70D;" /></Button>
-            <TextBlock x:Name="MatchCount" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
-            <Button x:Name="CloseFind" Click="CloseFindClicked"><SymbolIcon Symbol="Cancel" /></Button>
-        </StackPanel>
+        <Grid Grid.Row="2" x:Name="FindBar" Visibility="Collapsed"
+              Padding="{StaticResource PreviewFindInset}" ColumnSpacing="{StaticResource GapRelated}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="FindField" MinWidth="0" TextChanged="FindChanged" />
+            <Button Grid.Column="1" x:Name="PreviousMatch" Click="PreviousMatchClicked"><FontIcon Glyph="&#xE70E;" /></Button>
+            <Button Grid.Column="2" x:Name="NextMatch" Click="NextMatchClicked"><FontIcon Glyph="&#xE70D;" /></Button>
+            <TextBlock Grid.Column="3" x:Name="MatchCount" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+            <Button Grid.Column="4" x:Name="CloseFind" Click="CloseFindClicked"><SymbolIcon Symbol="Cancel" /></Button>
+        </Grid>
         <Grid Grid.Row="3">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />

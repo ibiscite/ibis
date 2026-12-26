@@ -44,6 +44,7 @@ pub const PDF_FOLDER: &str = "Attachments";
 /// not to the deduplicated or style-sorted list.
 #[derive(Default)]
 pub(crate) struct PackReview {
+    pub expected: Option<(ibis_core::contract::Fingerprint, Vec<ItemRef>)>,
     pub upload: UploadPlan,
     pub titles: Vec<String>,
     pub omitted: Vec<(&'static str, String)>,
@@ -314,8 +315,16 @@ impl Engine {
         let destination = request.destination.as_deref().map(destination_path).transpose()?;
         let (state, selectors, document_keys) = if let Some(document) = &request.document {
             let scanned = self.pack_manuscript(document, cancel, review.as_mut().map(|r| &mut r.unresolved))?;
-            let (keys, selectors): (_, Vec<_>) = scanned
-                .found()
+            let found = scanned.found();
+            if let Some((hash, items)) = review.as_ref().and_then(|review| review.expected.as_ref())
+                && (scanned.fingerprint.as_ref() != Some(hash) || found.iter().map(|r| &r.item).ne(items))
+            {
+                return Err(EngineError::because(
+                    ErrorCode::BadInput,
+                    ErrorReason::DocumentCitations,
+                ));
+            }
+            let (keys, selectors): (_, Vec<_>) = found
                 .into_iter()
                 .map(|found| (found.current.clone(), ItemSelector::Id(found.item.clone())))
                 .unzip();

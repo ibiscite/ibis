@@ -10,6 +10,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+import { deadlineMs } from "./deadlines.generated.mjs";
 
 const playwright = process.env.PLAYWRIGHT;
 const skip = playwright ? false : "set PLAYWRIGHT to playwright-core's folder";
@@ -26,10 +27,11 @@ before(async () => {
     "-keyout", join(folder, "localhost-key.pem"), "-out", join(folder, "localhost.pem"), "-days", "2",
     "-subj", "/CN=Ibis Word localhost", "-addext", "subjectAltName=DNS:localhost"], { stdio: "ignore" });
   // The picker opens the app's own library, in a profile of its own.
-  const profile = join(folder, "config", "com.ibiscite.ibis.nightly");
+  const config = join(folder, "profile");
+  const profile = join(config, "com.ibiscite.ibis.nightly");
   await mkdir(profile, { recursive: true });
   await writeFile(join(profile, "settings.json"), JSON.stringify({ schema_version: 2, library: { bibtex: join(folder, "refs.bib") } }));
-  const { IBIS_CONFIG_DIR: _, ...env } = process.env;
+  const env = { ...process.env, IBIS_CONFIG_DIR: config };
   Object.assign(env, { HOME: folder, XDG_CONFIG_HOME: join(folder, "config"), XDG_CACHE_HOME: join(folder, ".cache"),
     XDG_DATA_HOME: join(folder, "data"), XDG_RUNTIME_DIR: folder, IBIS_TEST_PROFILE: "1",
     USERPROFILE: folder, APPDATA: join(folder, "config"), LOCALAPPDATA: join(folder, "data") });
@@ -64,10 +66,12 @@ after(async () => {
   await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
-async function pane() {
+async function pane(officeTheme) {
   const context = await browser.newContext({ ignoreHTTPSErrors: true, locale: "en-US" });
   const page = await context.newPage();
-  await page.route("https://appsforoffice.microsoft.com/**", (route) => route.fulfill({ contentType: "text/javascript", body: `{${standIn}}` }));
+  await page.route("https://appsforoffice.microsoft.com/**", (route) => route.fulfill({
+    contentType: "text/javascript", body: `{${standIn} Office.context.officeTheme = ${JSON.stringify(officeTheme)};}`,
+  }));
   await page.goto("https://localhost:37477/taskpane.html");
   await page.locator("#insert").waitFor();
   return page;
@@ -100,6 +104,38 @@ async function restyle(page, id) {
   await idle(page);
 }
 
+test("Office colours survive a system change", { skip }, async () => {
+  const page = await pane({ bodyBackgroundColor: "#fff", bodyForegroundColor: "#111" });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
+});
+
+test("a short pane keeps insertion visible with a long citation and open preferences", { skip }, async () => {
+  const page = await pane();
+  await page.setViewportSize({ width: 220, height: 320 });
+  await search(page, "vale lanterns");
+  await page.locator("#add").click();
+  await idle(page);
+  await page.locator("#basket-items li").first().evaluate(item => {
+    for (let i = 0; i < 20; i++) item.parentElement.append(item.cloneNode(true));
+  });
+  const inside = (selector) => page.locator(selector).evaluate(node => {
+    const box = node.getBoundingClientRect();
+    return box.height > 0 && box.top >= 0 && box.bottom <= innerHeight;
+  });
+  const scrolls = (selector) => page.locator(selector).evaluate(node => node.clientHeight > 0 && node.scrollHeight > node.clientHeight);
+  assert.ok(await scrolls(".citation-fields"));
+  assert.ok(await inside("#insert"));
+  assert.ok(await inside("#add"));
+  await page.locator("#tab-document").click();
+  await idle(page);
+  await page.locator("summary").click();
+  assert.ok(await scrolls(".document-shelf details"));
+  assert.ok(await inside("#bibliography"));
+});
+
 // The stand-in refuses the read after the write, as Word does while a dialog
 // is open. The citation is in the document by then.
 test("a citation Word has is not reported as failed when only the list cannot be read", { skip }, async () => {
@@ -130,7 +166,8 @@ test("a citation that takes too long says that nothing went in, and the next try
   await page.clock.install();
   await page.locator("#query input").press("Enter");
   await asked;
-  await page.clock.fastForward(29_000);
+  // Expire the write while there is still time to report the failed delivery.
+  await page.clock.fastForward(deadlineMs["picker/delivery-receipt"] - 1_000);
   await idle(page);
   assert.equal(await status(page), "error: Nothing was added. Ibis ran out of time, which can happen in a long document. Try again.");
   answer();

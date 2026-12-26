@@ -460,7 +460,7 @@ public sealed partial class PreviewWindow
         catch (Exception error) when (PickerWindow.IsEngineError(error))
         {
             if (!lifetime.IsCancellationRequested)
-                SetNotice(Word("requestFailed"));
+                ShowProblem(Word("requestFailed"));
             return null;
         }
         finally
@@ -885,7 +885,7 @@ public sealed partial class PreviewWindow
                     else ShowProblem(Word("requestFailed"));
                     break;
                 case PreviewWireEffectPage { Problem: var wanted }:
-                    AskPages(wanted);
+                    AskPages(wanted, failed: true);
                     break;
                 case PreviewWireEffectAdded added:
                     refreshPicker?.Invoke();
@@ -902,7 +902,7 @@ public sealed partial class PreviewWindow
                     catch (Exception error) when (error is ExternalException or System.Drawing.Printing.InvalidPrinterException
                         or IOException or InvalidOperationException or UnauthorizedAccessException or ArgumentException)
                     {
-                        SetNotice(Word("preview-error-print"));
+                        ShowProblem(Word("preview-error-print"));
                     }
                     finally { await engine.Release(opened.Doc, print.Lease); }
                     break;
@@ -916,7 +916,7 @@ public sealed partial class PreviewWindow
                     if (document is { } current)
                         document = current with { Zotero = false };
                     UpdateActions();
-                    SetNotice(Word("preview-error-unavailable"));
+                    ShowProblem(Word("preview-error-unavailable"));
                     break;
                 case PreviewWireEffectNone or PreviewWireEffectCopy:
                     break;
@@ -926,7 +926,12 @@ public sealed partial class PreviewWindow
             }
         }
         catch (OperationCanceledException) { }
-        catch (PreviewFailure error) { ShowProblem(error.Failure.Message, recovery: error.Failure.Recovery); }
+        catch (PreviewFailure error)
+        {
+            if (opened.SameHandle(document))
+                ShowProblem(error.Failure.Message, error.Failure.Retry, error.Failure.Recovery,
+                    () => RunAction(action, asShown));
+        }
         catch (PickerRequestException error) { ShowProblem(error.Error.Text); }
         catch (Exception error) when (PickerWindow.IsShellError(error))
         {

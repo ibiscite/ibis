@@ -2611,19 +2611,21 @@ struct HomePackOptions: Codable, Hashable, Sendable {
 }
 
 enum HomePackSource: Codable, Hashable, Sendable {
+    case checkedDocument(path: String)
     case draft(items: [ItemRef])
     case document(path: String)
     case selection(items: [ItemRef])
 
     private enum CodingKeys: String, CodingKey {
         case source = "source"
-        case items = "items"
         case path = "path"
+        case items = "items"
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .source) {
+        case "checked-document": self = .checkedDocument(path: try container.decode(String.self, forKey: .path))
         case "draft": self = .draft(items: try container.decode([ItemRef].self, forKey: .items))
         case "document": self = .document(path: try container.decode(String.self, forKey: .path))
         case "selection": self = .selection(items: try container.decode([ItemRef].self, forKey: .items))
@@ -2634,6 +2636,9 @@ enum HomePackSource: Codable, Hashable, Sendable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
+        case let .checkedDocument(path):
+            try container.encode("checked-document", forKey: .source)
+            try container.encode(path, forKey: .path)
         case let .draft(items):
             try container.encode("draft", forKey: .source)
             try container.encode(items, forKey: .items)

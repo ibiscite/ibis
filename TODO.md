@@ -48,8 +48,6 @@ text, loses work or stops a person goes before every line here.
 
 ## 3. Before the first numbered release
 
-- Send title, author and year with each shared item, not only its id: a key that moves to
-  another paper in that moment must not share the wrong one.
 - Give the Linux package its lasting name, and say so in the notes: people allow the
   shortcut again.
 - Open every finished package and check its notices, version and PDF part

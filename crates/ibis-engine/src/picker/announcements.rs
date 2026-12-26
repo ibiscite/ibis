@@ -107,6 +107,15 @@ impl Announcements {
     }
 }
 
+fn spoken_parts(row: &PickerRow) -> [&str; 3] {
+    let author = row.authors.first().or(row.first_author.as_ref());
+    [
+        &row.title,
+        author.map_or("", String::as_str),
+        row.year.as_deref().unwrap_or(""),
+    ]
+}
+
 fn results(previous: Option<&SpokenState>, state: &PickerState, added: bool) -> Option<PickerResultAnnouncement> {
     let search = previous.is_none_or(|p| p.query != state.query || p.count != state.count_label);
     let moved = previous.and_then(|p| p.highlight.as_ref()) != state.highlight.as_ref();
@@ -117,21 +126,17 @@ fn results(previous: Option<&SpokenState>, state: &PickerState, added: bool) -> 
     // the new list that replaced it in the same turn.
     let count = state.count_label.clone().filter(|_| search && !added);
     let selection = state.highlight.as_ref().filter(|_| !added).and_then(|id| {
-        let row = state
-            .screen
-            .sections
-            .iter()
-            .flat_map(|s| &s.rows)
-            .find(|r| r.id == *id)?;
-        let author = row
-            .authors
-            .first()
-            .or(row.first_author.as_ref())
-            .filter(|a| !a.is_empty());
-        Some(match author {
-            Some(author) => format!("{}, {author}", row.title),
-            None => row.title.clone(),
-        })
+        let rows = || state.screen.sections.iter().flat_map(|s| &s.rows);
+        let row = rows().find(|r| r.id == *id)?;
+        let mut spoken: Vec<_> = spoken_parts(row).into_iter().filter(|s| !s.is_empty()).collect();
+        if let Some(key) = &row.citation_key
+            && !key.is_empty()
+            && key != &row.title
+            && rows().any(|other| other.id != row.id && spoken_parts(other) == spoken_parts(row))
+        {
+            spoken.push(key);
+        }
+        Some(spoken.join(", "))
     });
     if previous.is_none() && count.is_none() && selection.is_none() {
         return None;
@@ -192,4 +197,22 @@ impl SpokenState {
         }
         messages
     }
+}
+
+#[test]
+fn spoken_editions_use_the_year_then_only_a_needed_key() {
+    let (_dir, engine) = super::tests::two_books();
+    let mut picker = super::tests::session(&engine, "pandoc");
+    let find = |query: &str| serde_json::json!({"intent":"type","query":query});
+    let bridges = super::tests::act(&mut picker, &engine, find("bridges"));
+    let mut state = super::tests::act(&mut picker, &engine, find("lanterns"));
+    let selected = |state: &PickerState| results(None, state, false).unwrap().selection.unwrap();
+    assert_eq!(selected(&state), "Imaginary lanterns, Mira Vale, 2024");
+    let mut other = state.screen.sections[0].rows[0].clone();
+    other.id = bridges.highlight.unwrap();
+    other.citation_key = Some("another".into());
+    state.screen.sections[0].rows.push(other);
+    assert_eq!(selected(&state), "Imaginary lanterns, Mira Vale, 2024, vale2024");
+    state.screen.sections[0].rows[1].year = Some("2025".into());
+    assert_eq!(selected(&state), "Imaginary lanterns, Mira Vale, 2024");
 }

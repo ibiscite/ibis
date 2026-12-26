@@ -119,9 +119,10 @@ final class PeekPanel: NSPanel, NSWindowDelegate {
                 next.window = self
                 next.asksInWindow = { [weak self] in self?.openReader(asksPage: true) }
                 self.engineReader = next
-                self.engineReaderObservation = next.$document.combineLatest(next.$error, next.$pageInfo).dropFirst().sink { [weak self] _, _, _ in
-                    DispatchQueue.main.async { [weak self] in self?.previewChanged?() }
-                }
+                self.engineReaderObservation = next.$document.combineLatest(next.$error, next.$pageInfo, next.$status)
+                    .dropFirst().sink { [weak self] _, _, _, _ in
+                        DispatchQueue.main.async { [weak self] in self?.previewChanged?() }
+                    }
                 next.open(compact: true)
             }
         }
@@ -275,7 +276,7 @@ private struct PeekView: View {
     /// Key, Citation and Bibliography, in that order, as far as they exist.
     private var parts: [Part] {
         var parts: [Part] = []
-        if let key = row.citationKey {
+        if let key = row.citationKey, key != row.title, key != rendered?.citation?.text, key != rendered?.entry?.text {
             parts.append(Part(label: PickerWords.text(.peekKey),
                               value: AnyView(Text(key).macTextStyle(.body, monospaced: true)),
                               copy: key, action: .copyKey))
@@ -324,12 +325,13 @@ private struct PeekEngineView: View {
     @State private var tile: CGImage?
     @State private var drawFailed = false
 
-    private static let controls: CGFloat = 52
     private static let found = "found"
 
     /// What the page and its controls add below the details.
     static func height(of reader: PreviewReader, width: CGFloat) -> CGFloat {
-        (reader.document == nil ? 120 : pageHeight(reader, width: width)) + controls
+        guard let document = reader.document else { return 120 }
+        let footer = PeekFooter(reader: reader, document: document, openPreview: {}).frame(width: width)
+        return pageHeight(reader, width: width) + NSHostingView(rootView: footer).fittingSize.height.rounded(.up)
     }
 
     private static func pageHeight(_ reader: PreviewReader, width: CGFloat) -> CGFloat {
@@ -362,15 +364,7 @@ private struct PeekEngineView: View {
                 .scrollBounceBehavior(.basedOnSize)
             }
             if let document = reader.document {
-                Divider()
-                if let status = reader.status {
-                    Text(status).macTextStyle(.subheadline).foregroundStyle(supportingInk)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, DesignTokens.gapGroup)
-                        .padding(.top, DesignTokens.gapRelated)
-                }
-                controls(document)
+                PeekFooter(reader: reader, document: document, openPreview: openPreview)
             }
         }
     }
@@ -415,8 +409,45 @@ private struct PeekEngineView: View {
             .frame(width: rect.width * across, height: rect.height * down)
             .offset(x: rect.minX * across, y: rect.minY * down)
     }
+}
 
-    private func controls(_ document: PreviewDocumentInfo) -> some View {
+private struct PeekFooter: View {
+    @ObservedObject var reader: PreviewReader
+    let document: PreviewDocumentInfo
+    let openPreview: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
+            Divider()
+            if let status = reader.status {
+                Text(status).macTextStyle(.subheadline).foregroundStyle(supportingInk)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, DesignTokens.gapGroup)
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: DesignTokens.gapRelated) { pageMenu; open; cite }
+                VStack(alignment: .leading) {
+                    pageMenu
+                    HStack { open; cite }
+                }
+                VStack(alignment: .leading) { pageMenu; open; cite }
+            }
+            .padding(.horizontal, DesignTokens.gapGroup)
+            .padding(.bottom, DesignTokens.gapRelated)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var open: some View {
+        if let label = document.peekOpenLabel { Button(label, action: openPreview) }
+    }
+
+    private var cite: some View {
+        Button(reader.word("cite-page"), action: reader.cite).disabled(!reader.canCite)
+    }
+
+    private var pageMenu: some View {
         HStack(spacing: DesignTokens.gapRelated) {
             let page = reader.pageInfo[reader.current.page]
             Text(page?.short ?? "")
@@ -434,11 +465,7 @@ private struct PeekEngineView: View {
             .menuIndicator(.hidden)
             .help(PickerWords.text(.actionsTitle))
             .fixedSize()
-            if let label = document.peekOpenLabel { Button(label, action: openPreview).fixedSize() }
-            Button(reader.word("cite-page"), action: reader.cite).disabled(!reader.canCite).fixedSize()
         }
-        .padding(.horizontal, DesignTokens.gapGroup)
-        .frame(height: Self.controls)
     }
 }
 

@@ -155,7 +155,10 @@ impl Picker {
             ),
         );
         if let Some(occurrence) = entry.edit_target.occurrence.filter(|_| entries.len() == 1) {
-            let actions = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_RELATED);
+            let actions = adw::WrapBox::builder()
+                .child_spacing(design::GAP_RELATED)
+                .line_spacing(design::GAP_RELATED)
+                .build();
             if let Some(label) = self.repeat_reference.borrow().as_deref() {
                 let repeat = gtk::Button::with_label(label);
                 repeat.connect_clicked(glib::clone!(

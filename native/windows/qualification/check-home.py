@@ -96,10 +96,16 @@ class LibraryPage:
         def ready():
             return self.read("HomeReviewControl", id=control, focus=True).get("focused")
 
-        self.wait(lambda: self.read("HomeLibraryFocus", id="MoreButton").get("ready"), "the command bar")
-        if not ready():
+        for _ in range(3):
+            self.wait(lambda: self.read("HomeLibraryFocus", id="MoreButton").get("ready"), "the command bar")
+            if ready():
+                break
             self.keys(self.home, check.ENTER)
-            self.wait(ready, f"{control} in More")
+            # A search that starts just now takes the keyboard back, and Return with it. Then More is still closed.
+            if check.native_check.until(ready, seconds=5):
+                break
+        else:
+            raise AssertionError(f"Timed out waiting for {control} in More")
         self.keys(self.home, check.ENTER)
         for entry in entries:
             self.press(entry)
@@ -530,6 +536,7 @@ def journey(app, env, step):
                 look(picture(home))
                 press(home, check.CTRL, 0xBC)
                 settings = window("Ibis Settings")
+                wait(process, lambda: read(settings, settingsPage="General").get("settings"), "Settings to be ready for keys")
                 press(settings, check.ESCAPE)
                 wait(process, lambda: settings not in driver.windows(), "Settings to close")
                 show_window(driver, process, "Ibis")

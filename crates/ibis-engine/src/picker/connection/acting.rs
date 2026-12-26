@@ -100,11 +100,11 @@ impl<'a> Connection<'a> {
             }
             intent => Some(intent),
         };
-        // Typing replaces the rows, so it takes up what a check found;
-        // every other intent acts on the rows the shell last showed.
-        if let Some(PickerIntent::Type { query }) = &intent
-            && crate::picker::session::accepts_query(query)
-        {
+        // Only a new search or the standing Zotero notice can take up a background read.
+        let retry = matches!(intent, Some(PickerIntent::RefreshNotice {})) && self.session.waiting_for_zotero();
+        let typing =
+            matches!(&intent, Some(PickerIntent::Type { query }) if crate::picker::session::accepts_query(query));
+        if retry || typing {
             let whole = self.session.draft().is_empty();
             if self.take_found(whole) {
                 let status = self
@@ -113,7 +113,9 @@ impl<'a> Connection<'a> {
                 self.session.set_refresh_problem(status);
                 self.session.refresh(&self.engine);
             }
-            let again = std::mem::take(&mut self.retired) || self.retained_failure.is_some();
+            let again = std::mem::take(&mut self.retired)
+                || self.retained_failure.is_some()
+                || (retry && self.session.waiting_for_zotero());
             if let Some(source) = self.source().cloned().filter(|_| again && self.loading.is_none()) {
                 self.start_check(&source, whole);
             }

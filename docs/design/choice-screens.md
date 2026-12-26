@@ -53,8 +53,8 @@ the same place.
 | Settings cannot be read | What went wrong | Open Settings |
 
 - A file Ibis cannot read is never called empty.
-- When a refresh fails but references are kept, they stay searchable and citable under one banner that names the cause and offers **Try Again** or **Find File…**.
-- When Zotero closes, Ibis keeps showing the references from when it was open.
+- When a refresh fails but references are kept, they stay searchable and citable under one banner that names the cause and offers **Open Zotero**, **Try Again** or **Find File…**.
+- When Zotero closes, the last references stay citable. **Open Zotero** brings it back. The picker checks again while the notice shows and waits for an unfinished citation before replacing the whole library.
 - When Zotero is on this computer, Ibis offers it and waits for the person to choose it.
 - A newer library choice goes ahead while an old read is still waiting, and the old read says nothing.
 - With several Zotero profiles, the person chooses one by name in Settings › Libraries › More Options. A saved profile that is gone asks again; Ibis never reads another one instead.

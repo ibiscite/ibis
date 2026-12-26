@@ -115,11 +115,8 @@ impl Selector {
         let button_label = gtk::Label::new(Some(&crate::word("picker-native-format")));
         button_label.set_wrap(true);
         button_label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-        let face = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_RELATED);
-        face.append(&button_label);
-        face.append(&gtk::Image::from_icon_name("pan-up-symbolic"));
         // This replaces the results in place. GtkMenuButton requires a popup and owns its focus.
-        let button = gtk::Button::builder().child(&face).sensitive(false).build();
+        let button = gtk::Button::builder().child(&button_label).sensitive(false).build();
         let back = gtk::Button::with_label(&crate::word("picker-format-back-to-references"));
         let options_button = gtk::MenuButton::builder()
             .label(crate::word("picker-format-options"))

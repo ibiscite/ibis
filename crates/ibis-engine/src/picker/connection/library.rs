@@ -39,6 +39,8 @@ const FULL_CHECK_REST: Duration = Duration::from_secs(10);
 
 /// How soon the Library window asks what a read beside it found.
 const HOME_READ_AGAIN_MS: u32 = 300;
+/// While Zotero is closed or doesn't let Ibis read, the window looks again this often.
+const HOME_ZOTERO_AWAY_MS: u32 = 3000;
 
 /// The effective choice captured from one settings read. File and Web
 /// choices do not depend on the local Zotero profile or Better BibTeX.
@@ -413,10 +415,7 @@ impl<'a> Connection<'a> {
                 false
             }
             Some((_, Found::Healthy)) => self.retained_failure.take().is_some() || web_changed,
-            Some((_, Found::Failed(failure))) => {
-                self.retained_failure = Some(failure);
-                true
-            }
+            Some((_, Found::Failed(failure))) => self.retained_failure.replace(failure) != Some(failure),
             None => web_changed,
         }
     }
@@ -427,6 +426,7 @@ impl<'a> Connection<'a> {
         &mut self,
         request: ibis_core::contract::home::HomeOverviewRequest,
     ) -> Result<ibis_core::contract::home::HomeLibraryOverview, EngineError> {
+        self.home.browse.shown = self.history().shown.clone();
         let saved = settings::load(&self.settings);
         let selection = saved
             .cites()
@@ -440,6 +440,8 @@ impl<'a> Connection<'a> {
                 .home
                 .overview(request, (self.services.engine)()?, self.settings.clone());
         };
+        // The last answer asked for one more look at Zotero.
+        let look_again = std::mem::take(&mut self.look_again);
         let mut open = self.selection.as_ref() == Some(selection);
         if !open && self.last_known.as_ref() != Some(selection) {
             self.stop_check();
@@ -470,12 +472,12 @@ impl<'a> Connection<'a> {
                 );
             }
             let retired = std::mem::take(&mut self.retired);
-            if !request.again || retired {
+            if !request.again || retired || look_again {
                 // Unlike a picker opening, a visit is rare enough to always read a changed file.
                 self.next_full = None;
                 self.start_check(&selection.source, true);
             }
-        } else if self.loading.is_none() && !request.again {
+        } else if self.loading.is_none() && (!request.again || look_again) {
             self.start_loading(selection.clone(), None, 0)?;
         }
         let checking = self.check.as_ref().is_some_and(|(_, thread)| !thread.is_finished());
@@ -484,15 +486,28 @@ impl<'a> Connection<'a> {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .is_some();
+        let away = self.retained_failure.is_some_and(|failure| {
+            matches!(
+                failure.reason,
+                Some(ErrorReason::ZoteroNeedsOpening | ErrorReason::ZoteroSharingOff)
+            )
+        });
         let mut overview = self.home.opened(
             request.language,
             self.engine.clone(),
             &self.settings,
             &selection.source,
             self.retained_failure,
-            self.loading.is_some(),
+            // The problem stays on screen until it is over, so the window doesn't flicker.
+            self.loading.is_some() && !away,
         )?;
-        overview.read_again_ms = (self.loading.is_some() || checking || found).then_some(HOME_READ_AGAIN_MS);
+        let busy = self.loading.is_some() || checking || found;
+        self.look_again = away && !busy;
+        overview.read_again_ms = match (busy, away) {
+            (true, _) => Some(HOME_READ_AGAIN_MS),
+            (false, true) => Some(HOME_ZOTERO_AWAY_MS),
+            (false, false) => None,
+        };
         overview.rows_changed = std::mem::take(&mut self.rows_changed) || !request.again;
         Ok(overview)
     }
@@ -600,10 +615,11 @@ impl<'a> Connection<'a> {
             ..
         } = self.loading.take()?;
         let Some(mut opening) = opening else {
+            let before = self.retained_failure;
             if let Library::Read(Some(failure)) = self.take_up(selection, completion.read, true) {
                 self.retained_failure = Some(failure);
             }
-            self.rows_changed = true;
+            self.rows_changed |= self.retained_failure.is_none() || self.retained_failure != before;
             return None;
         };
         let source = selection.source.clone();

@@ -1178,15 +1178,20 @@ fn a_saved_picker_shows_the_zotero_update_notice_until_the_next_successful_check
     shared.connect(|picker| {
         assert!(picker.open(false).0);
         picker.inner.finish_check();
-        shared.server.major.store(10, Ordering::SeqCst);
-        let (ready, stale) = picker.open(false);
-        assert!(ready);
-        let notice = stale.screen.notice.and_then(|notice| notice.status).unwrap();
+        use ibis_core::contract::picker::PickerIntent;
+        let stale = picker.act(PickerIntent::Type { query: "atlas".into() });
+        let notice = stale.screen.notice.unwrap();
         assert_eq!(notice.text, "Update to Zotero 10 to use your library in Ibis.");
+        assert_eq!(notice.action_label.as_deref(), Some("Open Zotero"));
+        assert!(notice.remaining_ms.is_some());
+        assert_eq!(stale.screen.sections[0].rows[0].title, "Invented atlas");
+
+        shared.server.major.store(10, Ordering::SeqCst);
+        picker.act(PickerIntent::RefreshNotice {});
         picker.inner.finish_check();
-        let (_, fresh) = picker.open(false);
+        let fresh = picker.act(PickerIntent::RefreshNotice {});
         assert!(fresh.screen.notice.and_then(|notice| notice.status).is_none());
-        assert_eq!(picker.search("atlas"), ["Invented atlas"]);
+        assert_eq!(fresh.screen.sections[0].rows[0].title, "Invented atlas");
     });
 }
 
@@ -1237,6 +1242,34 @@ fn the_library_window_says_that_a_first_read_is_going_on() {
         let (changed, problem, titles) = window.settled_window();
         assert!(changed && problem.is_none() && titles.contains(&"Invented atlas".to_owned()));
         assert!(window.said.ends_with("references"), "{}", window.said);
+    });
+}
+
+#[test]
+fn an_open_library_window_notices_that_zotero_is_back() {
+    let shared = picker::Shared::new();
+    shared.server.sharing_off.store(true, Ordering::SeqCst);
+    let looked = || shared.server.requests.lock().unwrap().len();
+    let atlas = "Invented atlas".to_owned();
+    shared.connect(|window| {
+        window.window(false);
+        let start = Instant::now();
+        while window.window(true).2.is_none() {
+            assert!(start.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let said = window.said.clone();
+        let before = looked();
+        while looked() == before {
+            assert!(start.elapsed() < Duration::from_secs(10), "the window looks again");
+            let (again, changed, problem, titles) = window.window(true);
+            assert!(again && !changed && problem.is_some() && titles.is_empty());
+            assert_eq!(window.said, said, "nothing flickers meanwhile");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        shared.server.sharing_off.store(false, Ordering::SeqCst);
+        let (changed, problem, titles) = window.settled_window();
+        assert!(changed && problem.is_none() && titles.contains(&atlas), "{titles:?}");
     });
 }
 

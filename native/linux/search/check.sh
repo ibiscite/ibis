@@ -2,7 +2,12 @@
 # Run from the repo root with the debug CLI built.
 set -euo pipefail
 root=$(mktemp -d)
-trap 'rm -rf "$root"' EXIT
+# The background Ibis ends once its folder is gone, and may still write a file meanwhile.
+clear() {
+  for _ in {1..25}; do rm -rf "$root" 2>/dev/null && return; sleep 0.2; done
+  rm -rf "$root"
+}
+trap clear EXIT
 profile="$root/com.ibiscite.ibis.nightly"
 mkdir -m700 "$profile" "$root/runtime"
 cat >"$root/invented.bib" <<'BIB'

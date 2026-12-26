@@ -16,7 +16,7 @@ use ibis_core::search::SearchScope;
 use ibis_core::{
     contract::{LibraryObject, LocatorTerm},
     locator::TrailingLocator,
-    search::{RecordHit, SearchOptions, TextAccess, normalize, query::ParsedQuery},
+    search::{MatchField, RecordHit, SearchOptions, TextAccess, normalize, query::ParsedQuery},
     shorthand::{self, Shorthand},
     summary::RecordSummary,
 };
@@ -92,7 +92,9 @@ pub(super) fn read<'a>(
         .as_ref()
         .and_then(|read| read.locator.as_ref())
         .is_some_and(|locator| words_before(query, locator).1);
-    let literal = (read.is_some() || media.is_some()) && !asked_for_page && library.matches_whole(query)?;
+    let locator = read.as_ref().or(media.as_ref()).and_then(|read| read.locator.as_ref());
+    let words = locator.map(|locator| words_before(query, locator).0);
+    let literal = (read.is_some() || media.is_some()) && !asked_for_page && library.matches_whole(query, words)?;
     let mut reading = Reading {
         kept_words: declined || literal && read.is_some(),
         shorthand: read.filter(|_| !literal),
@@ -141,9 +143,28 @@ impl Library<'_> {
             .ok_or_else(|| error(ErrorCode::Cancelled))
     }
 
-    /// Whether `text`, as typed, matches a reference with every word.
-    fn matches_whole(&self, text: &str) -> Result<bool, EngineError> {
-        Ok(self.search(text, 1)?.iter().any(|hit| !hit.partial && !hit.typo))
+    /// Whether `text`, as typed, matches a reference with every word. A number
+    /// after `words` that only an identifier holds (`vale 10`, DOI 10.5555/12)
+    /// is no word of the reference, unless `words` are the identifier's too.
+    fn matches_whole(&self, text: &str, words: Option<&str>) -> Result<bool, EngineError> {
+        let named = |hit: &RecordHit<'_>| {
+            !hit.matched
+                .iter()
+                .any(|field| matches!(field, MatchField::Doi | MatchField::Identifier))
+        };
+        let hits = self.search(text, 20)?;
+        let mut whole = hits.iter().filter(|hit| !hit.partial && !hit.typo).peekable();
+        if whole.peek().is_none() {
+            return Ok(false);
+        }
+        let Some(words) = words.filter(|words| !words.is_empty()) else {
+            return Ok(true);
+        };
+        Ok(whole.any(named)
+            || !self
+                .search(words, 20)?
+                .iter()
+                .any(|hit| !hit.partial && !hit.typo && named(hit)))
     }
 
     /// The references `text` matches with every word, as summarised for people.

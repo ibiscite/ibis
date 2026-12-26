@@ -73,7 +73,7 @@ struct CitationVerificationView: View {
             HStack {
                 Text(PickerWords.text(.verifyCitations)).macTextStyle(.headline)
                 Spacer()
-                RowButton(symbol: "xmark", label: .closeWindow, perform: close)
+                RowButton(symbol: "xmark", label: .dismissSuggestion, perform: close)
             }
             if let review = model.review {
                 if !review.rows.isEmpty {

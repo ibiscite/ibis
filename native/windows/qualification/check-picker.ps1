@@ -158,7 +158,8 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         if ($Action -ceq 'HomeLibraryFocus' -and $root.Current.Name -ceq 'Ibis') {
             $control = Find-LibraryControl
             if ($control -and $control.Current.IsEnabled) {
-                $control.SetFocus()
+                # A window still busy refuses the focus; the caller asks again.
+                try { $control.SetFocus() } catch { return @{ ready = $false } }
                 return @{ ready = $control.Current.HasKeyboardFocus }
             }
             return @{ ready = $false }

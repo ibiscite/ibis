@@ -180,7 +180,7 @@ struct HomeStatusRows: View {
                         HStack {
                             Button(words.undo, action: store.undoReceipt)
                                 .keyboardShortcut("z", modifiers: .command)
-                            Button(PickerWords.text(.closeWindow), systemImage: "xmark", action: store.dismissReceipt)
+                            Button(PickerWords.text(.dismissNotice), systemImage: "xmark", action: store.dismissReceipt)
                                 .labelStyle(.iconOnly)
                                 .buttonStyle(.borderless)
                         }

@@ -249,9 +249,20 @@ pub struct HomeUploadOffer {
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "source", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum HomePackSource {
-    Draft { items: Vec<ItemRef> },
-    Document { path: String },
-    Selection { items: Vec<ItemRef> },
+    /// A document whose citations a report on screen lists. Sharing stops if they are no longer the same.
+    CheckedDocument {
+        path: String,
+    },
+    Draft {
+        items: Vec<ItemRef>,
+    },
+    /// A document no one was shown a list for: it is read as it stands.
+    Document {
+        path: String,
+    },
+    Selection {
+        items: Vec<ItemRef>,
+    },
 }
 
 /// Every new invocation starts with a ZIP containing only the reading list.

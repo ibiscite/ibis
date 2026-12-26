@@ -221,7 +221,7 @@ struct HomeLibraryBrowser: View {
                     Button(library.words.back, systemImage: "chevron.left") { store.libraryPane = nil }
                 } else {
                     Spacer()
-                    Button(PickerWords.text(.closeWindow), systemImage: "xmark") { store.libraryPane = nil }
+                    Button(PickerWords.text(.dismissSuggestion), systemImage: "xmark") { store.libraryPane = nil }
                         .labelStyle(.iconOnly)
                 }
             }

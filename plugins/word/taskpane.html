@@ -96,12 +96,12 @@
               <ul id="cited-items" class="rows"></ul>
             </section>
           </div>
-          <div class="shelf">
-            <section id="basket" class="basket" aria-labelledby="basket-title" hidden>
-              <h3 id="basket-title" data-word="inCitation"></h3>
-              <ul id="basket-items" class="rows"></ul>
-            </section>
-            <form id="insert-form">
+          <form class="shelf" id="insert-form">
+            <div class="citation-fields">
+              <section id="basket" class="basket" aria-labelledby="basket-title" hidden>
+                <h3 id="basket-title" data-word="inCitation"></h3>
+                <ul id="basket-items" class="rows"></ul>
+              </section>
               <div id="picker-notes" class="picker-notes" hidden></div>
               <p id="preview" class="preview" aria-live="polite" hidden></p>
               <div id="locator"></div>
@@ -113,26 +113,26 @@
                   <label for="omit-author" data-word="omitAuthor"></label>
                 </div>
               </div>
-              <div class="cite-actions">
-                <fluent-button id="more" appearance="subtle" size="small" aria-expanded="false" aria-controls="options">
-                  <span data-word="more"></span>
-                  <svg slot="end" class="icon" aria-hidden="true"><use href="#icon-chevron-down"/></svg>
-                </fluent-button>
-                <fluent-button id="find-pdf" appearance="subtle" size="small" hidden>
-                  <svg slot="start" class="icon" aria-hidden="true"><use href="#icon-document-search"/></svg>
-                  <span data-word="findInPdf"></span>
-                </fluent-button>
-                <fluent-button id="add" disabled>
-                  <svg slot="start" class="icon" aria-hidden="true"><use href="#icon-add"/></svg>
-                  <span data-word="add"></span>
-                </fluent-button>
-              </div>
-              <fluent-button type="submit" id="insert" appearance="primary" disabled>
-                <span data-word="insert"></span>
+            </div>
+            <div class="cite-actions">
+              <fluent-button id="more" appearance="subtle" size="small" aria-expanded="false" aria-controls="options">
+                <span data-word="more"></span>
+                <svg slot="end" class="icon" aria-hidden="true"><use href="#icon-chevron-down"/></svg>
               </fluent-button>
-              <fluent-button type="button" id="reference-list" data-word="referenceList" hidden></fluent-button>
-            </form>
-          </div>
+              <fluent-button id="find-pdf" appearance="subtle" size="small" hidden>
+                <svg slot="start" class="icon" aria-hidden="true"><use href="#icon-document-search"/></svg>
+                <span data-word="findInPdf"></span>
+              </fluent-button>
+              <fluent-button id="add" disabled>
+                <svg slot="start" class="icon" aria-hidden="true"><use href="#icon-add"/></svg>
+                <span data-word="add"></span>
+              </fluent-button>
+            </div>
+            <fluent-button type="submit" id="insert" appearance="primary" disabled>
+              <span data-word="insert"></span>
+            </fluent-button>
+            <fluent-button type="button" id="reference-list" data-word="referenceList" hidden></fluent-button>
+          </form>
         </section>
         <section id="document" class="view" role="tabpanel" aria-labelledby="tab-document" hidden>
           <div class="view-header">

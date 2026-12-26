@@ -84,6 +84,23 @@ impl Fixture {
         }
     }
 
+    fn rows(&mut self) -> HomeLibraryView {
+        self.overview();
+        self.jobs
+            .browse
+            .read(
+                HomeBrowseRequest {
+                    query: Default::default(),
+                    select_all: None,
+                    language: Language::English,
+                },
+                Beside {
+                    settings: &self.settings,
+                    opening: vec![],
+                },
+            )
+            .unwrap()
+    }
     fn overview(&mut self) -> HomeLibraryOverview {
         let request = HomeOverviewRequest {
             language: Language::default(),
@@ -415,6 +432,7 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
         newer.handoff.as_ref().unwrap().path
     );
     fs::write(&path, "Read [@lantern2026] and [@unresolved].").unwrap();
+    fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
     let folder = prepare(
         &mut fixture,
         HomePackSource::Document { path },
@@ -454,6 +472,7 @@ fn excluded_files_hold_the_staged_pack_until_this_review_is_acknowledged() {
     fs::write(&fixture.library, LIBRARY.replace("Vale, Ada", "/home/ada/secret.pdf")).unwrap();
     let path = fixture.path("notes.md");
     fs::write(&path, "Read [@lantern2026] and [@missing].").unwrap();
+    fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
     let job = fixture.run(HomeWork::Share {
         source: HomePackSource::Document { path },
         options: HomePackOptions::default(),
@@ -493,6 +512,7 @@ fn an_unwritten_ris_date_names_the_reference_in_the_pack_review() {
     .unwrap();
     let path = fixture.path("notes.md");
     fs::write(&path, "Read [@ancient].").unwrap();
+    fixture.report(HomeWork::OpenDocument { path: path.clone() });
     let job = fixture.run(HomeWork::Share {
         source: HomePackSource::Document { path },
         options: HomePackOptions {
@@ -533,6 +553,7 @@ fn exporting_a_cited_reference_without_a_key_explains_the_refusal_before_writing
         r#"[{"id":"lantern","type":"book","title":"An Invented Lantern"}]"#,
     )
     .unwrap();
+    fixture.rows();
     let loaded = ibis_sources::load_file(&fixture.library).unwrap();
     let item = loaded.snapshot.objects()[0].object.id().clone();
     let destination = fixture.path("references.bib");
@@ -609,6 +630,7 @@ fn the_chosen_library_shares_every_reference_file() {
     let path = fixture.path("invented.md");
     fs::write(&path, "Read [@lantern2026] in the invented archive.\n").unwrap();
     for file in [None, Some(library)] {
+        fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
         let job = fixture.run_from(
             file.clone(),
             HomeWork::Share {
@@ -632,6 +654,9 @@ fn reviewed_packs_are_kept_for_a_day() {
     let mut fixture = Fixture::new();
     let manuscript = fixture.path("invented.md");
     fs::write(&manuscript, "Read [@lantern2026].").unwrap();
+    fixture.report(HomeWork::CheckDocumentLocal {
+        path: manuscript.clone(),
+    });
     let pack = |fixture: &mut Fixture| {
         let job = fixture.run(HomeWork::Share {
             source: HomePackSource::Document {
@@ -840,6 +865,7 @@ fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_re
 fn library_copy_keeps_the_numbered_style() {
     let mut fixture = Fixture::new();
     fs::write(&fixture.settings, r#"{"output":"nature"}"#).unwrap();
+    fixture.rows();
     let loaded = ibis_sources::load_file(&fixture.library).unwrap();
     let items = vec![loaded.snapshot.objects()[0].object.id().clone()];
     let copy = fixture.run(HomeWork::CopyCitation {
@@ -866,6 +892,7 @@ fn a_citation_copied_in_the_library_window_counts_as_cited() {
     let history = crate::recents::SessionReferences::default();
     history.set_enabled(true).unwrap();
     fixture.jobs.cited = Some(history.clone());
+    fixture.rows();
     let loaded = ibis_sources::load_file(&fixture.library).unwrap();
     let item = loaded.snapshot.objects()[0].object.id().clone();
     for app in [None, Some("com.example.writer".to_owned())] {
@@ -1676,7 +1703,7 @@ fn report_controls_follow_the_scan_and_export_in_citation_order() {
         let tools = report.tools.unwrap();
         assert_eq!(tools.items.len(), count, "{text}");
         match &tools.pack {
-            Some(HomePackSource::Document { path: source }) => {
+            Some(HomePackSource::CheckedDocument { path: source }) => {
                 assert!(count > 0);
                 assert_eq!(source, &path);
             }
@@ -1861,4 +1888,176 @@ fn document_reading_list_uses_the_citation_language() {
     });
     let list = fs::read_to_string(destination).unwrap();
     assert!(list.contains("o.\u{a0}J."), "{list}");
+}
+
+#[test]
+fn jobs_refuse_a_different_work_at_the_same_key() {
+    let mut f = Fixture::new();
+    let items = vec![f.rows().rows[0].item.clone()];
+    let copy = HomeWork::CopyCitation {
+        items: items.clone(),
+        app: None,
+    };
+    fs::write(&f.library, LIBRARY.replace("year={2026}", "year={2025}")).unwrap();
+    assert!(matches!(f.run(copy.clone()).result, Some(HomeResult::Copied { .. })));
+    fs::write(&f.library, LIBRARY.replace("An Invented Lantern", "Coastal tides")).unwrap();
+    let destination = f.path("out.bib");
+    for work in [
+        copy,
+        HomeWork::ExportReferences {
+            items: items.clone(),
+            destination: destination.clone(),
+            style: None,
+            format: HomeExportFormat::Bibtex,
+        },
+        HomeWork::Share {
+            source: HomePackSource::Selection { items },
+            options: Default::default(),
+        },
+    ] {
+        let job = f.run(work);
+        assert!(
+            job.result.is_none() && job.status.contains("Invented Lantern"),
+            "{}",
+            job.status
+        );
+    }
+    assert!(!Path::new(&destination).exists());
+}
+
+#[test]
+fn picker_and_window_share_the_work_collected() {
+    let mut f = Fixture::new();
+    let engine = Fixture::engine().unwrap();
+    engine.open_file(&f.library, &Cancellation::default()).unwrap();
+    let mut picker = crate::picker::tests::session(&engine, "bibtex");
+    picker
+        .shown_works
+        .library(Some(&settings::LibrarySetting::Bibtex(f.library.clone())));
+    f.jobs.picked = picker.shown_works.clone();
+    use crate::picker::tests::act;
+    act(
+        &mut picker,
+        &engine,
+        serde_json::json!({"intent":"type","query":"lantern"}),
+    );
+    let added = act(&mut picker, &engine, serde_json::json!({"intent":"add"}));
+    let share = HomeWork::Share {
+        source: HomePackSource::Draft {
+            items: vec![added.citation[0].row.id.clone()],
+        },
+        options: Default::default(),
+    };
+    let job = f.run(share.clone());
+    assert!(job.result.is_some(), "{}", job.status);
+    fs::write(&f.library, LIBRARY.replace("An Invented Lantern", "Coastal tides")).unwrap();
+    // The window shows the new entry now. The picker still holds the work collected before.
+    f.rows();
+    assert!(f.run(share).result.is_none());
+}
+
+#[test]
+fn a_report_stops_when_its_document_changes() {
+    let mut f = Fixture::new();
+    let path = f.path("paper.md");
+    fs::write(&path, "[@lantern2026]").unwrap();
+    let report = f.report(HomeWork::OpenDocument { path: path.clone() });
+    fs::write(&path, "Changed [@lantern2026]").unwrap();
+    let share = f.run(HomeWork::Share {
+        source: HomePackSource::CheckedDocument { path },
+        options: Default::default(),
+    });
+    assert!(share.status.contains("document changed"), "{}", share.status);
+    // The work is still the one shown, and copying it says nothing about the document.
+    let copy = f.run(HomeWork::CopyCitation {
+        items: report.tools.unwrap().items,
+        app: None,
+    });
+    assert!(
+        matches!(copy.result, Some(HomeResult::Copied { .. })),
+        "{}",
+        copy.status
+    );
+}
+
+#[test]
+fn sharing_compares_a_document_only_with_a_list_that_was_shown() {
+    let mut f = Fixture::new();
+    let path = f.path("paper.md");
+    fs::write(&path, "[@lantern2026]").unwrap();
+    let share = |source| HomeWork::Share {
+        source,
+        options: Default::default(),
+    };
+    let unseen = || share(HomePackSource::Document { path: path.clone() });
+    // No one saw a list, so the document is read as it stands, also after another one was checked.
+    let job = f.run(unseen());
+    assert!(matches!(job.result, Some(HomeResult::Pack { .. })), "{}", job.status);
+    let other = f.path("other.md");
+    fs::write(&other, "Another paper [@lantern2026]").unwrap();
+    f.report(HomeWork::OpenDocument { path: other });
+    let job = f.run(unseen());
+    assert!(matches!(job.result, Some(HomeResult::Pack { .. })), "{}", job.status);
+    // A list on screen that this engine no longer remembers, as after a restart, stops the share.
+    let pack = f
+        .report(HomeWork::OpenDocument { path: path.clone() })
+        .tools
+        .unwrap()
+        .pack
+        .unwrap();
+    let job = f.run(share(pack.clone()));
+    assert!(matches!(job.result, Some(HomeResult::Pack { .. })), "{}", job.status);
+    f.jobs = Session::default();
+    let job = f.run(share(pack));
+    assert!(
+        job.result.is_none() && job.status.contains("Check it again"),
+        "{}",
+        job.status
+    );
+    // Whoever asks, a document that was checked is still compared.
+    f.report(HomeWork::OpenDocument { path: path.clone() });
+    fs::write(&path, "Changed [@lantern2026]").unwrap();
+    assert!(f.run(unseen()).result.is_none());
+}
+
+#[test]
+fn a_document_with_its_own_bibliography_is_shared_until_a_key_there_moves() {
+    let mut f = Fixture::new();
+    let refs = f.path("refs.bib");
+    let book = |title| format!("@book{{paper2025, author={{Fen, Tavi}}, title={{{title}}}, year={{2025}}}}\n");
+    fs::write(&refs, book("Kept Lanterns")).unwrap();
+    let path = f.path("draft.tex");
+    fs::write(&path, "\\cite{paper2025}\n\\bibliography{refs}\n").unwrap();
+    f.report(HomeWork::OpenDocument { path: path.clone() });
+    let share = || HomeWork::Share {
+        source: HomePackSource::CheckedDocument { path: path.clone() },
+        options: Default::default(),
+    };
+    let job = f.run(share());
+    assert!(job.result.is_some(), "{}", job.status);
+    fs::write(&refs, book("Invented Tide Tables")).unwrap();
+    let job = f.run(share());
+    assert!(
+        job.result.is_none() && job.status.contains("Kept Lanterns"),
+        "{}",
+        job.status
+    );
+}
+
+#[test]
+fn a_document_pack_cannot_gain_a_work_after_the_report() {
+    let mut f = Fixture::new();
+    let path = f.path("report.md");
+    fs::write(&path, "[@lantern2026] [@tide]").unwrap();
+    f.report(HomeWork::OpenDocument { path: path.clone() });
+    fs::write(&f.library, format!("{LIBRARY}@book{{tide,title={{Tide tables}}}}")).unwrap();
+    let job = f.run(HomeWork::Share {
+        source: HomePackSource::CheckedDocument { path },
+        options: Default::default(),
+    });
+    assert!(
+        job.result.is_none() && job.status.contains("Check it again"),
+        "{}",
+        job.status
+    );
 }
