@@ -185,6 +185,14 @@ pub(super) fn read<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     {
         result.text = Some(human::read_summary(&data.value, &library_options(matches)));
     }
+    if method == Method::FindIn
+        && args.get_flag("keys")
+        && let Response::Engine(Reply::FindIn(found)) = &result.data
+    {
+        let (text, notes) = found_lines(&found.value)?;
+        result.text = Some(text);
+        return Ok(Step::Done(Box::new(Execution::Noted(result, notes))));
+    }
     Ok(Step::Done(Box::new(Execution::Result(
         human::with_summary(result, matches.get_flag("json"), holdings(engine), names, out),
         None,
@@ -194,13 +202,23 @@ pub(super) fn read<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
 pub(super) fn declare_find_in(subcommand: Command) -> Command {
     subcommand
         .about("Find short passages of an attachment that hold some words")
-        .after_help("Example:\n  ibis find vale2024lanterns \"brass lantern\"")
+        .after_help(
+            "Examples:\n  ibis find vale2024lanterns \"brass lantern\"\n  \
+             ibis find vale2024lanterns \"brass lantern\" --keys | ibis cite --keys-from -",
+        )
         .arg(attachment_arg())
         .arg(
             Arg::new("query")
                 .value_name("WORDS")
                 .required(true)
                 .help("The words to find, ignoring case; quote several words"),
+        )
+        .arg(
+            Arg::new("keys")
+                .long("keys")
+                .action(ArgAction::SetTrue)
+                .conflicts_with("json")
+                .help("Print only the citation key and the page to cite, one line per page"),
         )
 }
 
@@ -219,6 +237,33 @@ pub(super) fn declare_quote(method: Method, subcommand: Command) -> Command {
         .arg(flag("pdf_page", "N"))
         .arg(flag("page", "LABEL"))
         .arg(flag("style", "STYLE"))
+}
+
+/// The reference once for each page that has the words, as `cite --keys-from` reads it, and what
+/// to tell the person beside it.
+fn found_lines(found: &ibis_engine::FindInResult) -> Result<(String, Vec<String>), Failure> {
+    let Some(key) = found.citekey.as_deref().filter(|key| !key.is_empty()) else {
+        return Err(Failure::new(ErrorCode::NotFound, cli("cli-find-in-keyless", &[])));
+    };
+    let mut notes = Vec::new();
+    if found.passages.is_empty() {
+        notes.push(cli("cli-find-in-none", &[]));
+    }
+    if found.passages.iter().any(|passage| passage.cite_page.is_none()) {
+        notes.push(cli("cli-find-in-unnumbered", &[]));
+    }
+    if !found.complete {
+        notes.push(cli("cli-find-in-more", &[("count", &found.passages.len().to_string())]));
+    }
+    let mut lines = Vec::new();
+    for passage in &found.passages {
+        let place = passage.cite_page.as_ref().map(|page| format!("p. {page}"));
+        let line = keys::line(key, place.as_deref(), None);
+        if !lines.contains(&line) {
+            lines.push(line);
+        }
+    }
+    Ok((lines.join("\n"), notes))
 }
 
 pub(super) fn quote<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
