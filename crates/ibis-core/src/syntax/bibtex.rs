@@ -4,7 +4,10 @@ use std::io::{self, Write};
 
 use unicode_normalization::UnicodeNormalization;
 
-use crate::citable::{CitableFields, TextPart, Verbatim};
+use crate::{
+    citable::{CitableFields, TextPart, Verbatim},
+    model::OTHERS,
+};
 use serde_json::Value;
 
 pub(super) fn valid_key(key: &str) -> bool {
@@ -62,7 +65,7 @@ pub(super) fn write_entry(out: &mut impl Write, key: &str, fields: &CitableField
             "publisher",
             match kind {
                 "phdthesis" => "school",
-                "techreport" => "institution",
+                "techreport" | "report" | "thesis" => "institution",
                 _ => "publisher",
             },
         ),
@@ -166,7 +169,12 @@ pub(super) fn write_entry(out: &mut impl Write, key: &str, fields: &CitableField
                 // A single name stays whole. A leading comma for a missing
                 // family name also makes Biber's name parser abort.
                 let single_name = family.trim().is_empty() && prefix.is_none() && suffix.is_empty();
-                if let Some(literal) = literal.or_else(|| (single_name && !given.trim().is_empty()).then_some(given)) {
+                if name.literal.as_deref() == Some(OTHERS) {
+                    // In braces it would be a person of that name.
+                    out.write_all(OTHERS.as_bytes())?;
+                } else if let Some(literal) =
+                    literal.or_else(|| (single_name && !given.trim().is_empty()).then_some(given))
+                {
                     out.write_all(b"{")?;
                     escape(out, literal, classic)?;
                     out.write_all(b"}")?;

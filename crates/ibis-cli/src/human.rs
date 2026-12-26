@@ -12,7 +12,7 @@ use ibis_engine::catalogue::{self, Audience};
 use ibis_engine::write::bibtools::{BibChange, BibResult};
 use ibis_engine::{
     CheckResult, DocumentProblem, Doubt, EntryRefusal, EntryResult, Finding, KeyCheck, ProjectKey, ProjectProblem,
-    ProjectResult, Which,
+    ProjectResult, QuotedFile, Which,
 };
 use ibis_engine::{
     LibraryInfo, Reply, SourceWarning,
@@ -580,7 +580,10 @@ pub(super) fn bib_report(result: &BibResult, out: Out) -> String {
             }
             lines.join("\n")
         }
-        BibResult::Undone {} => cli("cli-bib-undone", &[]),
+        BibResult::Undone { pdfs } => {
+            let said = [Some(cli("cli-bib-undone", &[])), catalogue::pdfs_stay(None, pdfs)];
+            said.into_iter().flatten().collect::<Vec<_>>().join(" ")
+        }
         BibResult::Refused {
             refusal: ibis_engine::write::WriteProblem::Damaged,
             line: Some(line),
@@ -857,12 +860,13 @@ fn trials_report(read: &ibis_engine::trials::Trials) -> String {
 fn check_finding(finding: &Finding) -> String {
     let key = finding.key.as_deref().map(field).unwrap_or_default();
     let current = finding.current.as_deref().map(field).unwrap_or_default();
-    let pages = finding
-        .pages
-        .iter()
-        .map(|page| field(page))
-        .collect::<Vec<_>>()
-        .join(", ");
+    let listed = |pages: &[String]| pages.iter().map(|page| field(page)).collect::<Vec<_>>().join(", ");
+    let pages = if finding.files.is_empty() {
+        listed(&finding.pages)
+    } else {
+        let file = |file: &QuotedFile| format!("{} ({})", listed(&file.pages), field(&file.title));
+        finding.files.iter().map(file).collect::<Vec<_>>().join(", ")
+    };
     let problem = match finding.problem {
         DocumentProblem::Unclosed => cli("cli-check-unclosed", &[]),
         DocumentProblem::WithoutKey => cli("cli-check-without-key", &[]),
@@ -886,6 +890,7 @@ fn check_finding(finding: &Finding) -> String {
         DocumentProblem::CitesEverything => cli("cli-check-cites-everything", &[]),
         DocumentProblem::QuoteNotFound => cli("cli-check-quote-not-found", &[]),
         DocumentProblem::QuoteOnOtherPage => cli("cli-check-quote-on-other-page", &[("pages", &pages)]),
+        DocumentProblem::QuotePageDiffers => cli("cli-check-quote-page-differs", &[("pages", &pages)]),
         DocumentProblem::QuotePageUnknown => cli("cli-check-quote-page-unknown", &[]),
         DocumentProblem::QuoteUnchecked => cli("cli-check-quote-unchecked", &[]),
         DocumentProblem::QuoteWithoutLocator => cli("cli-check-quote-without-locator", &[]),

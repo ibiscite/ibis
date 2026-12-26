@@ -425,6 +425,11 @@ refusal-not-written = The file couldn’t be written; nothing was changed.
     .app = Check that the library file is writable and that there is free disk space, then try again.
 refusal-not-put-back = The library file wasn’t changed, but these PDFs no longer have the names it uses: { $files }
     .app = Close any app that has them open and start Ibis again, or rename them yourself.
+refusal-pdfs-stay = { $files ->
+        [none] The library file couldn’t be changed. The new PDF stays in the folder with its PDFs.
+       *[other] The library file couldn’t be changed. These new PDFs stay beside it: { $files }.
+    }
+    .app = Check that the library file is writable and that there is free disk space, then try again.
 refusal-not-downloaded = None of the free PDFs could be downloaded; nothing was changed.
     .cli = The sites may show the PDF only on their web page. Open the reference's link to save it yourself.
     .app = The sites may show the PDF only on their web page. Open the reference's link to save it yourself.
@@ -2154,6 +2159,8 @@ picker-online-copy = Copy Online Result
 picker-online-open-pdf = Open Free PDF
 picker-online-choose-bibtex = Choose a .bib File…
 picker-online-attachment = PDF
+picker-online-save-and-cite = Save and Cite
+picker-online-save-and-copy = Save and Copy
 picker-online-confirm-save = Save Reference
 picker-online-cancel-save = Cancel
 picker-online-cite-existing = Cite Existing
@@ -2161,10 +2168,27 @@ picker-online-held = Already in { $library }
 picker-online-held-unnamed = Already in your library
 picker-online-not-held = Not in your libraries yet
 picker-online-saved-bibtex = Reference saved to BibTeX.
+picker-online-saved-bibtex-pdf = Reference and PDF saved to BibTeX.
 picker-online-saved-zotero = Reference saved to Zotero.
 picker-online-saved-pdf = Reference and PDF saved to Zotero.
 picker-online-pdf-failed = Reference saved to Zotero. Zotero didn’t attach the PDF.
 picker-online-undone = Addition undone.
+undone-pdfs-stay =
+    { $count ->
+        [one] The PDF stays at { $file }.
+       *[other]
+            { $where ->
+                [folder] { $count } PDFs stay in the folder { $folder }.
+                [folders] { $count } PDFs stay where they are, the first at { $file }.
+               *[beside] { $count } PDFs stay beside the references file.
+            }
+    }
+picker-online-pdf-held =
+    { $where ->
+        [file] The PDF wasn’t added to it. In the Library, choose Attach PDF.
+        [zotero] The PDF wasn’t added to it. Add it in Zotero.
+       *[other] The PDF wasn’t added to it.
+    }
 palette-peek = Peek at Reference
 picker-word-bibliography = Insert Bibliography
 picker-word-refresh = Update Citations
@@ -2274,6 +2298,11 @@ problem-missing-details = This reference has no details to cite yet. Add them in
     .cli = Add a title or author to its entry, then cite it again.
     .agent = A formatted citation needs bibliographic details from its library.
     .app = Add a title or author to it in its library.
+problem-incomplete-names = The names of this reference end with “and others”, so Ibis can’t write them all.
+    .named = The names of { $reference } end with “and others”, so Ibis can’t write them all.
+    .cli = Put every name in its entry, then cite it again.
+    .agent = Its entry needs every name. A key syntax can still cite it.
+    .app = Put every name in your library, then cite it again.
 
 problem-ambiguous-key = Several references share this citation key.
     .named = Several references share the citation key of { $reference }.
@@ -2777,6 +2806,7 @@ cli-set-offer-forget = Forget { $key } with ibis reference-set SET_FILE --forget
 cli-check-cites-everything = \nocite{"{"}*{"}"} cites the whole bibliography; only the keys cited by name were checked.
 cli-check-quote-not-found = The quotation isn’t in the cited reference’s text
 cli-check-quote-on-other-page = The quotation isn’t on the cited page; it is on { $pages }
+cli-check-quote-page-differs = The attached files have the quotation on different pages: { $pages }. Check which one you cite
 cli-check-quote-page-unknown = The quotation is in the reference, but its printed pages are unknown, so the cited page wasn’t checked
 cli-check-quote-unchecked = Quotation not checked. Attachment text was unavailable. Run ibis attachments on this reference to check for files outside the library folder.
 cli-check-quote-without-locator = The quotation is cited without a page or other locator
@@ -2937,6 +2967,33 @@ picker-sort-relevance = Relevance
 picker-sort-year = Year
 picker-sort-date-added = Date Added
 picker-remove-filter = Remove { $filter }
+# A search filter in words, on a small button that takes it away. $value is a name or a year.
+picker-filter-author = by { $value }
+picker-filter-journal = published in { $value }
+picker-filter-since = since { $value }
+picker-filter-until = until { $value }
+picker-filter-pdf = with a PDF
+picker-filter-doi = with a DOI
+picker-filter-notes = with notes
+# $value is another filter in words, such as "by Vale".
+picker-filter-not = not { $value }
+# Nothing matches, because of these filters.
+picker-filter-nothing = Nothing with the filter “{ $filters }”
+picker-filters-nothing = Nothing with the filters “{ $filters }”
+picker-filter-no-collection = No collection is called “{ $name }”
+picker-filter-no-library = No library is called “{ $name }”
+picker-filter-outside =
+    { $count ->
+        [one] 1 reference matches without that filter.
+       *[other] { $count } references match without that filter.
+    }
+picker-filters-outside =
+    { $count ->
+        [one] 1 reference matches without those filters.
+       *[other] { $count } references match without those filters.
+    }
+picker-filter-lift = Search Without Filter
+picker-filters-lift = Search Without Filters
 picker-copy-instead = Copy instead
 picker-copy-entry = Copy Bibliography Entry
 picker-preview-note = Note
@@ -3999,6 +4056,7 @@ home-pdf-attached = Attached { $file }. The PDF stays where it is.
 home-pdf-detached = { $file } is no longer attached.
 home-pdf-attached-already = { $file } is attached already.
 home-local-undo = Undo { $action }
+home-local-undo-file = Undo Change to { $file }
 home-local-name = Name
 home-local-all = All
 home-local-filter = Filter

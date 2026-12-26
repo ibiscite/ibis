@@ -129,6 +129,7 @@ left out. Nothing is guessed or paraphrased.
 | --- | --- |
 | `quote-not-found` | No attachment of the reference holds the words. |
 | `quote-on-other-page` | The words are there, but not on the cited page; the finding lists the pages they are on. |
+| `quote-page-differs` | One attached file has the words on the cited page, another has them elsewhere, such as an earlier edition. The finding lists the pages of each file. |
 | `quote-page-unknown` | The words are there, but the PDF has no printed page labels, so the cited page could not be checked. |
 | `quote-unchecked` | The reference has no attachment whose text Ibis can read. |
 

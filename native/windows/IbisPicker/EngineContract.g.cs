@@ -1099,7 +1099,7 @@ public sealed partial record CitationCorrection(
     [property: JsonPropertyName("text"), JsonRequired] string Text);
 
 [JsonConverter(typeof(CitationErrorConverter))]
-public enum CitationError { EmptySelection, TooManyItems, TooManyKeys, TooManyRecords, TooManyRecordItems, InvalidTooManyItems, InvalidLocator, InvalidRichText, OutputTooLarge, UnsupportedForm, MissingItem, ChangedItem, MissingKey, MissingDetails, MissingDoi, AmbiguousKey, ConflictingKey, InvalidKey, RisName, UnsupportedOutput, UnsupportedTimestamp, InvalidLocale, Cancelled, FormatterUnavailable, AnnotationMismatch, NotCitable, NotFromZotero }
+public enum CitationError { EmptySelection, TooManyItems, TooManyKeys, TooManyRecords, TooManyRecordItems, InvalidTooManyItems, InvalidLocator, InvalidRichText, OutputTooLarge, UnsupportedForm, MissingItem, ChangedItem, MissingKey, MissingDetails, IncompleteNames, MissingDoi, AmbiguousKey, ConflictingKey, InvalidKey, RisName, UnsupportedOutput, UnsupportedTimestamp, InvalidLocale, Cancelled, FormatterUnavailable, AnnotationMismatch, NotCitable, NotFromZotero }
 
 internal sealed class CitationErrorConverter : JsonConverter<CitationError>
 {
@@ -1119,6 +1119,7 @@ internal sealed class CitationErrorConverter : JsonConverter<CitationError>
         "changed-item" => CitationError.ChangedItem,
         "missing-key" => CitationError.MissingKey,
         "missing-details" => CitationError.MissingDetails,
+        "incomplete-names" => CitationError.IncompleteNames,
         "missing-doi" => CitationError.MissingDoi,
         "ambiguous-key" => CitationError.AmbiguousKey,
         "conflicting-key" => CitationError.ConflictingKey,
@@ -1151,6 +1152,7 @@ internal sealed class CitationErrorConverter : JsonConverter<CitationError>
         CitationError.ChangedItem => "changed-item",
         CitationError.MissingKey => "missing-key",
         CitationError.MissingDetails => "missing-details",
+        CitationError.IncompleteNames => "incomplete-names",
         CitationError.MissingDoi => "missing-doi",
         CitationError.AmbiguousKey => "ambiguous-key",
         CitationError.ConflictingKey => "conflicting-key",
@@ -2235,7 +2237,8 @@ public sealed partial record HomeChangeResultPreview(
 public sealed partial record HomeChangeResultApplied(
     [property: JsonPropertyName("changes"), JsonRequired] ChangeSet Changes,
     [property: JsonPropertyName("undo")] HomeChange? Undo = null) : HomeChangeResult;
-public sealed partial record HomeChangeResultUndone : HomeChangeResult;
+public sealed partial record HomeChangeResultUndone(
+    [property: JsonPropertyName("message")] string? Message = null) : HomeChangeResult;
 public sealed partial record HomeChangeResultRefused(
     [property: JsonPropertyName("message"), JsonRequired] string Message) : HomeChangeResult;
 
@@ -3784,7 +3787,8 @@ public sealed partial record PickerAdditionReview(
     [property: JsonPropertyName("contents"), JsonRequired] string Contents,
     [property: JsonPropertyName("save_label"), JsonRequired] string SaveLabel,
     [property: JsonPropertyName("target"), JsonRequired] string Target,
-    [property: JsonPropertyName("attachment")] string? Attachment = null);
+    [property: JsonPropertyName("attachment")] string? Attachment = null,
+    [property: JsonPropertyName("cite_label")] string? CiteLabel = null);
 
 public sealed partial record PickerAnnouncement(
     [property: JsonPropertyName("citation"), JsonRequired] string[] Citation,
@@ -4073,6 +4077,7 @@ internal sealed class PickerEscapeStepConverter : JsonConverter<PickerEscapeStep
 
 public sealed partial record PickerFilter(
     [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("remove"), JsonRequired] string Remove,
     [property: JsonPropertyName("start"), JsonRequired] ulong Start);
 
 [JsonConverter(typeof(PickerFixConverter))]

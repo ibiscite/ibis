@@ -1098,6 +1098,88 @@ pub(crate) fn is_reference(text: &str) -> bool {
     one_reference(text).is_some()
 }
 
+/// What one pasted reference says by itself, such as `Vale, A., & Fen, B.
+/// (2024). Lanterns at dusk. Invented Shore, 7(2), 14–24.` `None` unless every
+/// part is clear, so nothing the person pasted is left out.
+pub(crate) fn written_record(text: &str) -> Option<serde_json::Map<String, Value>> {
+    let line = one_reference(text)?;
+    let item = reference(&line)?;
+    let title = item.title?;
+    let (before, .., tail) = author_year(&line, None)?;
+    let (_, rest) = tail.strip_prefix(").")?.split_once(title)?;
+    let initial = |c: char| c.is_uppercase() || matches!(c, '.' | ' ' | '-');
+    let names = before.replace(" & ", " , ").replace(" and ", " , ");
+    let names: Vec<_> = names
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .collect();
+    let authors = names
+        .chunks(2)
+        .map(|name| match name {
+            [family, given] if author_name(family).is_some() && given.ends_with('.') && given.chars().all(initial) => {
+                Some(crate::online::person(&format!("{family}, {given}")))
+            }
+            _ => None,
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let rest = rest
+        .split_whitespace()
+        .filter(|word| *word != "doi:" && public_doi(word.trim_end_matches('.')).is_none())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let rest = rest.trim_matches(['.', '"', '”', '*', ' ']);
+    let mut fields = serde_json::Map::new();
+    let mut put = |field: &str, value: Value| fields.insert(field.into(), value);
+    put("type", "document".into());
+    put("title", title.into());
+    put("author", authors.into());
+    put("issued", serde_json::json!({"date-parts": [[item.year?]]}));
+    if let Some(doi) = item.doi {
+        put("DOI", doi.into());
+    }
+    if !rest.is_empty() {
+        // Without a volume the words may be a publisher's.
+        let digits = |text: &str| !text.is_empty() && text.chars().all(|c| c.is_ascii_digit());
+        let volume = |text: &str| -> Option<(String, Option<String>)> {
+            let text = text.trim().replace('*', "");
+            let (volume, issue) = match text.strip_suffix(')').and_then(|text| text.split_once('(')) {
+                Some((volume, issue)) => (volume.trim().to_owned(), Some(issue.to_owned())),
+                None => (text, None),
+            };
+            (digits(&volume) && issue.as_deref().is_none_or(digits)).then_some((volume, issue))
+        };
+        let (head, last) = rest.rsplit_once(',')?;
+        let (journal, (volume, issue), pages) = match (volume(last), head.rsplit_once(',')) {
+            (_, Some((journal, middle))) if volume(middle).is_some() => (journal, volume(middle)?, Some(last.trim())),
+            (Some(last), _) => (head, last, None),
+            _ => return None,
+        };
+        // More than a journal: the end of a title, or a volume before pages
+        // such as `14, 18`.
+        if journal.contains(|c: char| c.is_ascii_digit() || matches!(c, '.' | '?' | '!')) {
+            return None;
+        }
+        put("type", "article-journal".into());
+        put(
+            "container-title",
+            ibis_core::model::strip_markup(journal.trim_matches(['*', ' '])).into(),
+        );
+        put("volume", volume.into());
+        if let Some(issue) = issue {
+            put("issue", issue.into());
+        }
+        if let Some(pages) = pages {
+            let page = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '–');
+            if !pages.chars().all(page) || !pages.contains(|c: char| c.is_ascii_digit()) {
+                return None;
+            }
+            put("page", pages.replace('–', "-").into());
+        }
+    }
+    Some(fields)
+}
+
 /// The work one pasted reference names, as a record to review before
 /// saving: the DOI it gives, when that DOI's work has its title and first
 /// author; otherwise the one work Crossref or OpenAlex holds with its

@@ -60,7 +60,7 @@ pub(super) fn plan(bib: &Path, text: &str) -> (String, Vec<RenamedFile>) {
             let name = crate::service::reference_file_name(record, &from);
             let (folder, current) = split(&relative);
             let Some(directory) = from.parent() else { continue };
-            let Some(name) = free_name(directory, folder, Some(current), &name, &mut claimed) else {
+            let Some(name) = free_name(directory, folder, Some(current), "", &name, &mut claimed) else {
                 continue;
             };
             let Some(written) = relocated(&token.written, &relative, &format!("{folder}{name}")) else {
@@ -197,7 +197,10 @@ pub(super) fn rename_and<T>(
             if left.iter().all(|left| left.taken) {
                 let _ = std::fs::remove_file(&note);
             }
-            return Err(WriteError::not_put_back(left.iter().map(|left| split(left.name).1)));
+            return Err(WriteError::naming(
+                WriteProblem::NotPutBack,
+                left.iter().map(|left| split(left.name).1),
+            ));
         }
     }
     let _ = std::fs::remove_file(&note);
@@ -377,12 +380,14 @@ pub(super) fn split(relative: &str) -> (&str, &str) {
     relative.split_at(at)
 }
 
-/// `name`, or `name 2` and on, where no file is and no other file goes;
+/// `name`, or `name 2` and on, where no file is, no other file goes and which
+/// `names`, in lowercase, doesn't have;
 /// none when the file is already so named or the name would need escaping.
 pub(super) fn free_name(
     directory: &Path,
     folder: &str,
     current: Option<&str>,
+    names: &str,
     name: &str,
     claimed: &mut BTreeSet<String>,
 ) -> Option<String> {
@@ -403,7 +408,10 @@ pub(super) fn free_name(
             return None;
         }
         let path = format!("{folder}{candidate}").to_lowercase();
-        if claimed.contains(&path) || std::fs::symlink_metadata(directory.join(&candidate)).is_ok() {
+        if claimed.contains(&path)
+            || names.contains(&candidate.to_lowercase())
+            || std::fs::symlink_metadata(directory.join(&candidate)).is_ok()
+        {
             continue;
         }
         claimed.insert(path);
