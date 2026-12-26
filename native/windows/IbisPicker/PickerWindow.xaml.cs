@@ -31,6 +31,7 @@ public sealed partial class PickerWindow : Window
     private NativeCapture? openedFor;
     // Counts the times the picker was shown: work begun in one showing never lands in the next.
     private long showing;
+    private long? announcedSearchHint;
     private PasteChoice? openedChoice;
     // The capture a queued reopen is for, so a stale open does not queue another.
     private NativeCapture? reopenFor;
@@ -521,6 +522,7 @@ public sealed partial class PickerWindow : Window
         ShowScopes(null, 0);
         CloseDetails();
         inputQuery = Search.Text;
+        EmptySearchHint.Opacity = 0;
         ShowSearchTools();
         CancelResultAnnouncement();
         if (!highlightCardHidden)
@@ -1172,6 +1174,7 @@ public sealed partial class PickerWindow : Window
                 bool wasOpen = NoticeBar.IsOpen;
                 SetNotice(state.Screen.Notice);
                 noticeOpened = !wasOpen && NoticeBar.IsOpen;
+                ShowEmptySearchHint(state.Screen.EmptySearchHint);
                 if (state.Screen.Empty is { } empty && LibraryScreen)
                     SetStatus(empty.Title);
                 else
@@ -1196,6 +1199,24 @@ public sealed partial class PickerWindow : Window
                 _ = ReviewAddition(review, source, input);
         }
         AnnounceState(state, noticeOpened);
+    }
+
+    private void ShowEmptySearchHint(string? hint)
+    {
+        // Keep the measured caption, including any wrapped lines, until the next opening.
+        if (string.IsNullOrEmpty(hint) || inputQuery.Length != 0 || ReadsAs.Text.Length != 0 || NoticeBar.IsOpen)
+        {
+            EmptySearchHint.Opacity = 0;
+            return;
+        }
+        EmptySearchHint.Text = hint;
+        EmptySearchHint.Visibility = Visibility.Visible;
+        EmptySearchHint.Opacity = 1;
+        if (announcedSearchHint != showing && active && AppWindow.IsVisible && mode == PickerMode.Results)
+        {
+            announcedSearchHint = showing;
+            Speak([hint], "PickerSearchHint");
+        }
     }
 
     /// <summary>The app takes the citation itself and is slow to: say what the picker waits for.</summary>
@@ -1470,6 +1491,7 @@ public sealed partial class PickerWindow : Window
             return;
         }
 
+        EmptySearchHint.Opacity = 0;
         NoticeBar.ActionButton = action;
         NoticeBar.IconSource = null;
         NoticeBar.IsClosable = false;
@@ -1510,6 +1532,7 @@ public sealed partial class PickerWindow : Window
         ShowFilters([], "");
         ReadsAs.Text = "";
         ReadsAs.Visibility = Visibility.Collapsed;
+        EmptySearchHint.Visibility = Visibility.Collapsed;
     }
 
     private void ShowFailure()

@@ -62,7 +62,7 @@ public sealed partial class PickerWindow
         Search.MinHeight = DesignTokens.SearchHeight;
         CitationFooter.MinHeight = LayoutTokens.PickerActionRow;
         double markWidth = IbisSearchMark.Width + IbisSearchMark.Margin.Left + IbisSearchMark.Margin.Right;
-        ReadsAs.Margin = new Thickness(SearchArea.Padding.Left + markWidth + Search.Padding.Left, 0,
+        EmptySearchHint.Margin = ReadsAs.Margin = new Thickness(SearchArea.Padding.Left + markWidth + Search.Padding.Left, 0,
             SearchArea.Padding.Right, DesignTokens.GapRelated);
         ReferencesBadge.SizeChanged += (_, args) =>
             ReferencesBadge.CornerRadius = Themed.FullRadius(args.NewSize.Height);

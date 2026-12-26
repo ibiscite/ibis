@@ -340,6 +340,7 @@ public sealed partial class PickerWindow
         // A new editor request can replace a visible picker. Reset is also a fresh placement.
         openingSize = null;
         openingBounds = null;
+        openedBesideLine = frame?.Place.Placement == OpeningPlacement.Sentence;
         if (frame is not null)
         {
             pickerSize = frame.Size;
@@ -347,8 +348,7 @@ public sealed partial class PickerWindow
             var normal = FittedSize(LayoutTokens.PickerFrame(pickerSize), frame.Scale,
                 area.Right - area.Left, area.Bottom - area.Top);
             RectInt32 bounds;
-            // A remembered corner takes precedence and needs no room for the sentence.
-            if (SavedPosition(frame.Display, frame.Scale, normal) is { } saved)
+            if (!openedBesideLine && SavedPosition(frame.Display, frame.Scale, normal) is { } saved)
                 bounds = new RectInt32(saved.X, saved.Y, normal.Width, normal.Height);
             else
             {

@@ -47,7 +47,10 @@ public sealed partial class PickerWindow
         var picker = new PickerWindow(connectServices: false);
         try
         {
-            picker.openingSize = (PickerSize.Standard, 720, 260);
+            var beside = new PickerPlace(above with { Height = 260 }, OpeningPlacement.Sentence, Room: above with { Height = 260 });
+            picker.PlacePopup(picker.Handle, frame: new PopupFrame(picker.Handle, display, picker.DisplayScale, PickerSize.Standard, beside));
+            if (!picker.openedBesideLine || picker.openingBounds is null)
+                throw new InvalidOperationException("A move beside a line belongs only to this opening.");
             picker.reviewingAddition = true;
             if (picker.DesiredFrame != LayoutTokens.PickerFrame(PickerSize.Large))
                 throw new InvalidOperationException("Give the addition review room even in a short opening.");
@@ -59,8 +62,8 @@ public sealed partial class PickerWindow
             if (picker.DesiredFrame != (720, 260))
                 throw new InvalidOperationException("Restore the short frame after a temporary enlargement.");
             picker.PlacePopup(picker.Handle);
-            if (picker.DesiredFrame != LayoutTokens.PickerFrame(PickerSize.Standard))
-                throw new InvalidOperationException("A new opening without a frame inherited the old height.");
+            if (picker.openedBesideLine || picker.DesiredFrame != LayoutTokens.PickerFrame(PickerSize.Standard))
+                throw new InvalidOperationException("A new opening without a frame inherited the old line or height.");
 
             picker.ShowScreen(null);
             if (picker.LibraryTool.Visibility != Microsoft.UI.Xaml.Visibility.Visible ||
@@ -76,9 +79,16 @@ public sealed partial class PickerWindow
             if (picker.Search.SelectionLength != picker.Search.Text.Length)
                 throw new InvalidOperationException("A restored search must be replaceable.");
             picker.SetSearchText("");
+            picker.ShowEmptySearchHint("First hint");
+            if (picker.EmptySearchHint.Visibility != Microsoft.UI.Xaml.Visibility.Visible || picker.EmptySearchHint.Opacity != 1)
+                throw new InvalidOperationException("Show the opening hint under an empty search.");
             long undo = picker.BeginInput();
             picker.Search.Text = "vale";
             picker.QueryChanged(picker.Search, null);
+            picker.ShowEmptySearchHint(null);
+            if (picker.EmptySearchHint.Visibility != Microsoft.UI.Xaml.Visibility.Visible ||
+                picker.EmptySearchHint.Opacity != 0 || picker.EmptySearchHint.Text != "First hint")
+                throw new InvalidOperationException("Typing hides the hint without moving the results.");
             if (picker.SearchAfterUndo(undo, "vale") != "vale" || picker.SearchAfterUndo(picker.inputRevision, "vale") != "")
                 throw new InvalidOperationException("Only words typed after Undo follow the library switch.");
             picker.Search.Select(4, 0);

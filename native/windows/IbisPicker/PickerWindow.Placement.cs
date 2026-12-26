@@ -11,6 +11,7 @@ namespace IbisPicker;
 public sealed partial class PickerWindow
 {
     private PointInt32? moveStart;
+    private bool openedBesideLine;
 
     // GetGUIThreadInfo reads the input queue immediately. Never wait for a UI Automation
     // provider here (the separate selection query in paste/windows has a 250 ms budget).
@@ -161,6 +162,9 @@ public sealed partial class PickerWindow
             if (end.Equals(start))
                 return;
             openingBounds = null;
+            // Every move beside a line lasts only for this opening.
+            if (openedBesideLine)
+                return;
             if (DisplayFor(Handle, out var info) && PositionFile(info) is { } file)
                 SavePosition(file, [(end.X - info.Bounds.Left) / DisplayScale, (end.Y - info.Bounds.Top) / DisplayScale]);
         };
