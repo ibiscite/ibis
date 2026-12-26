@@ -243,6 +243,7 @@ impl Change {
                     line,
                     files,
                     pdfs,
+                    ..
                 },
                 _,
             ) => HomeChangeResult::Refused {

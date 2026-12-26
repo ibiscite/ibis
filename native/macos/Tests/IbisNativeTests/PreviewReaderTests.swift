@@ -24,7 +24,7 @@ final class PreviewReaderTests: XCTestCase {
                                                  empty: false) { id, _ in id }
             XCTAssertTrue(label.contains("find-incomplete"))
             XCTAssertFalse(label.contains("no-matches"))
-            XCTAssertEqual(label.contains("find-count"), total > 0)
+            XCTAssertEqual(label.contains("match-count"), total > 0)
         }
     }
 

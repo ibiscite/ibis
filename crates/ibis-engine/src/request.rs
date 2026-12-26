@@ -287,10 +287,16 @@ pub enum BibRequest {
         #[serde(default)]
         apply: Option<Fingerprint>,
     },
-    /// Add another file's entries, leaving out works already here.
+    /// Add new works and take only the chosen differences for shared works.
     Merge {
         path: PathBuf,
         other: PathBuf,
+        /// Our key and the field to take, joined by a colon.
+        #[serde(default)]
+        take: Vec<String>,
+        /// The other writer's texts to check for keys that clash.
+        #[serde(default)]
+        documents: Vec<PathBuf>,
         #[serde(default)]
         apply: Option<Fingerprint>,
     },

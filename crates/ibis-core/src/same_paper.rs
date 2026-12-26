@@ -31,6 +31,7 @@ pub struct Description {
     language: String,
     container: Vec<String>,
     pages: Vec<String>,
+    first_page: String,
     parts: [Vec<String>; PARTS.len()],
 }
 
@@ -51,6 +52,7 @@ impl Description {
             let names = csl.get(field).and_then(Value::as_array);
             names.into_iter().flatten().map(Name::of).collect::<Vec<_>>()
         };
+        let page = text("page");
         Self {
             doi: crate::identifier::csl_doi(csl).map(|doi| doi.to_lowercase()),
             title: words(&text("title")),
@@ -65,7 +67,8 @@ impl Description {
                 .into_iter()
                 .filter(|word| !SMALL.contains(&word.as_str()))
                 .collect(),
-            pages: pages(&text("page")),
+            pages: pages(&page),
+            first_page: pages(page.split(['-', '–', '—', ',']).next().unwrap_or_default()).concat(),
             parts: PARTS.map(|field| words(&text(field)).iter().map(|word| unpadded(word)).collect()),
         }
     }
@@ -152,6 +155,55 @@ impl Description {
             && !self.authors.is_empty()
             && self.authors.len() == other.authors.len();
         (alike || self.doi.is_some() && self.doi == other.doi) && !self.contradicts(other)
+    }
+
+    /// Merge shows corrections to the person choosing between two copies.
+    pub fn same_for_merge(&self, other: &Self, same_isbn: bool) -> bool {
+        if differ(&self.title, &other.title) || self.translators.is_empty() != other.translators.is_empty() {
+            return false;
+        }
+        let identified = same_isbn || self.doi.is_some() && self.doi == other.doi;
+        let described = !self.title.is_empty()
+            && self.title == other.title
+            && self.year.is_some()
+            && self.year == other.year
+            && !self.authors.is_empty()
+            && !other.authors.is_empty();
+        if !identified && !described {
+            return false;
+        }
+        // A new coauthor can appear anywhere after the first. If each list
+        // names someone the other lacks, keep both publications.
+        let includes =
+            |one: &[Name], two: &[Name]| two.iter().all(|name| one.iter().any(|candidate| name.fits(candidate)));
+        if !identified && !includes(&self.authors, &other.authors) && !includes(&other.authors, &self.authors) {
+            return false;
+        }
+        // Online first and in print, one DOI and title can carry two years.
+        let one_title = !self.title.is_empty() && self.title == other.title;
+        let identity = |work: &Self| {
+            let mut work = work.clone();
+            work.authors.truncate(1);
+            if identified {
+                if one_title {
+                    work.year = None;
+                }
+                work.pages.clear();
+                for (name, part) in PARTS.iter().zip(&mut work.parts) {
+                    if matches!(*name, "volume" | "issue" | "number") {
+                        part.clear();
+                    }
+                }
+            } else {
+                // A supplement page can have several words, as in S 12.
+                work.pages.clear();
+                if !work.first_page.is_empty() {
+                    work.pages.push(std::mem::take(&mut work.first_page));
+                }
+            }
+            work
+        };
+        !identity(self).contradicts(&identity(other))
     }
 
     /// Whether they are sure to be one paper: one DOI under one title, in one

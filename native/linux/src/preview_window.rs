@@ -130,20 +130,29 @@ struct PageSlot {
     text_loaded: Cell<bool>,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum SelectionState {
+    #[default]
+    Ready,
+    Pending,
+    Refused,
+}
+
 #[derive(Default)]
 struct ReaderSelection {
     value: RefCell<Option<Selection>>,
+    state: Cell<SelectionState>,
     generation: Cell<u64>,
     anchor: Cell<Option<PreviewPoint>>,
-    /// The engine is still reading what was just selected.
-    pending: Cell<bool>,
     /// Share was pressed meanwhile, and whether to save. It goes on with the selection.
     share_next: Cell<Option<bool>>,
-    /// What was last selected could not be read, so nothing stands for it.
-    lost: Cell<bool>,
 }
 
 impl ReaderSelection {
+    fn blocked(&self) -> bool {
+        self.state.get() != SelectionState::Ready
+    }
+
     fn begin(
         &self,
         page: u32,
@@ -152,10 +161,9 @@ impl ReaderSelection {
         extend: bool,
     ) -> Option<(PreviewPoint, PreviewPoint)> {
         self.generation.set(self.generation.get() + 1);
+        self.state.set(SelectionState::Ready);
         self.value.take();
-        self.pending.set(false);
         self.share_next.take();
-        self.lost.set(false);
         let previous = self.anchor.take();
         let (from, to) = range.filter(|(from, to)| clicked || from != to)?;
         let start = PreviewPoint {
@@ -164,6 +172,7 @@ impl ReaderSelection {
             y: from.1,
         };
         let anchor = if extend { previous.unwrap_or(start) } else { start };
+        self.state.set(SelectionState::Pending);
         self.anchor.set(Some(anchor));
         Some((anchor, PreviewPoint { page, x: to.0, y: to.1 }))
     }
@@ -190,6 +199,7 @@ struct Reader {
     retry_page: gtk::Button,
     page_error: Cell<Option<u32>>,
     cite: gtk::Button,
+    cite_enabled: Cell<bool>,
     link: gtk::Button,
     linking: Cell<bool>,
     reading: tokio::sync::watch::Sender<u64>,
@@ -208,6 +218,7 @@ struct Reader {
     matches: gtk::Box,
     current_hit: Cell<Option<usize>>,
     find_failed: Cell<bool>,
+    find_notice: RefCell<Option<String>>,
     anchor_hit: RefCell<Option<Hit>>,
     anchored_query: RefCell<Option<String>>,
     hits: RefCell<Vec<Hit>>,
@@ -685,7 +696,10 @@ pub fn open(
     let matches = column();
     let stack = adw::ViewStack::new();
     // Shrinks, so the three names never widen the sidebar at the page's cost.
-    let switcher = adw::InlineViewSwitcher::builder().stack(&stack).can_shrink(true).build();
+    let switcher = adw::InlineViewSwitcher::builder()
+        .stack(&stack)
+        .can_shrink(true)
+        .build();
     stack.add_titled(&scroller(&contents), Some("contents"), &word("preview-contents"));
     stack.add_titled(&scroller(&page_list), Some("pages"), &word("preview-pages"));
     stack.add_titled(&scroller(&matches), Some("matches"), &word("preview-matches"));
@@ -708,7 +722,7 @@ pub fn open(
         .hexpand(true)
         .build();
     find.update_property(&[gtk::accessible::Property::Label(&word("preview-find"))]);
-    let find_count = gtk::Label::new(None);
+    let find_count = gtk::Label::builder().wrap(true).build();
     let previous = button("go-up-symbolic", "preview-previous-match");
     let next = button("go-down-symbolic", "preview-next-match");
     for control in [
@@ -797,6 +811,7 @@ pub fn open(
         retry_page: retry_page.clone(),
         page_error: Cell::new(None),
         cite,
+        cite_enabled: Cell::new(false),
         link,
         linking: Cell::new(false),
         reading: tokio::sync::watch::Sender::new(0),
@@ -814,6 +829,7 @@ pub fn open(
         matches,
         current_hit: Cell::new(None),
         find_failed: Cell::new(false),
+        find_notice: RefCell::default(),
         anchor_hit: RefCell::default(),
         anchored_query: RefCell::default(),
         hits: RefCell::default(),
@@ -1666,7 +1682,9 @@ impl Reader {
                 .scroll_to(place.page.saturating_sub(1), gtk::ListScrollFlags::NONE, None);
             self.page_revision.set(self.page_revision.get() + 1);
             self.cancel_reading();
-            self.say("");
+            if !self.selection.blocked() {
+                self.say("");
+            }
         }
         let page = self.flow.borrow().loaded.get(&place.page).cloned();
         if let Some(slot) = page {
@@ -2127,6 +2145,7 @@ impl Reader {
         self.find_revision.set(generation);
         self.hits.borrow_mut().clear();
         self.find_failed.set(false);
+        self.find_notice.take();
         self.current_hit.set(None);
         self.draw_marks();
         self.find_count.set_text("");
@@ -2163,6 +2182,7 @@ impl Reader {
                 if !current() {
                     return;
                 }
+                reader.find_notice.replace(found.notice);
                 for hit in found.hits {
                     let index = reader.hits.borrow().len();
                     let button = gtk::Button::with_label(&hit.snippet);
@@ -2184,9 +2204,7 @@ impl Reader {
                     reader.draw_marks();
                 }
                 // None yet is not none: the rest of the paper is still searched.
-                if let Some(notice) = found.notice {
-                    reader.show_count(&notice);
-                } else if done || !reader.hits.borrow().is_empty() {
+                if done || !reader.hits.borrow().is_empty() {
                     reader.match_count();
                 }
                 if done {
@@ -2234,6 +2252,13 @@ impl Reader {
             message.push_str(" · ");
             message.push_str(&word("preview-find-incomplete"));
         }
+        if let Some(notice) = self.find_notice.borrow().as_deref() {
+            if count == "0" {
+                return self.show_count(notice);
+            }
+            message.push_str(" · ");
+            message.push_str(notice);
+        }
         self.show_count(&message);
     }
 
@@ -2252,7 +2277,7 @@ impl Reader {
         };
         let clicked = matches!(mode, PreviewSelectionMode::Word | PreviewSelectionMode::Line);
         let extend = matches!(mode, PreviewSelectionMode::Text) && modifiers.contains(gdk::ModifierType::SHIFT_MASK);
-        if self.selection.lost.get() {
+        if self.selection.blocked() {
             self.say("");
         }
         let points = self.selection.begin(self.place.get().page, range, clicked, extend);
@@ -2262,7 +2287,6 @@ impl Reader {
         let (Some(doc), Some((from, to))) = (self.doc.get(), points) else {
             return;
         };
-        self.selection.pending.set(true);
         let generation = self.selection.generation.get();
         let reader = self.clone();
         glib::spawn_future_local(async move {
@@ -2273,40 +2297,44 @@ impl Reader {
                 .client
                 .request_preview_select(&PreviewSelectRequest { doc, from, to, mode }, current)
                 .await;
-            if reader.selection.generation.get() == generation {
-                reader.selection.pending.set(false);
-            }
             if !current() {
                 return;
             }
             let share = reader.selection.share_next.take();
-            if let Ok(Reply::Selection { value: selected }) = result {
-                reader.selection.value.replace(Some(selected));
-                reader.fill_pages();
-                reader.change_selection.set_visible(true);
-                reader.draw_marks();
-                if let Some(save) = share {
-                    reader.save_next.set(save);
-                    reader.act(Action::Share);
+            match result {
+                Ok(Reply::Selection { value }) => {
+                    reader.selection.value.replace(Some(value));
+                    reader.change_selection.set_visible(true);
+                    reader.draw_marks();
                 }
-            } else {
-                reader.selection.lost.set(true);
-                reader.say(&word("picker-native-request-failed"));
+                Ok(Reply::Empty {}) => {}
+                failure => {
+                    reader.selection.state.set(SelectionState::Refused);
+                    let message = match failure {
+                        Ok(Reply::Failure { message, .. }) => message,
+                        _ => word("picker-native-request-failed"),
+                    };
+                    return reader.say(&message);
+                }
+            }
+            reader.selection.state.set(SelectionState::Ready);
+            reader.fill_pages();
+            if let Some(save) = share {
+                reader.save_next.set(save);
+                reader.act(Action::Share);
             }
         });
     }
 
     fn act(self: &Rc<Self>, action: Action) {
         let Some(doc) = self.doc.get() else { return };
-        if matches!(action, Action::Share) && self.selection.pending.get() {
-            return self.selection.share_next.set(Some(self.save_next.take()));
-        }
-        // Never the whole PDF or the page in place of the passage.
-        if self.selection.lost.get()
-            && matches!(action, Action::Share | Action::Copy | Action::CopyWithCitation | Action::Cite)
-        {
-            self.save_next.set(false);
-            return self.say(&word("picker-native-request-failed"));
+        if matches!(action, Action::Share) && self.selection.blocked() {
+            let save = self.save_next.take();
+            if self.selection.state.get() == SelectionState::Pending {
+                self.selection.share_next.set(Some(save));
+            }
+            // Never the whole PDF in place of a passage that was refused. The window says why.
+            return;
         }
         let selection = action_selection(action, self.selection.value.borrow().as_ref());
         self.send_action(PreviewActRequest {
@@ -2322,6 +2350,10 @@ impl Reader {
     }
 
     fn send_action(self: &Rc<Self>, params: PreviewActRequest) {
+        if self.selection.blocked() && (params.action.cites() || matches!(params.action, Action::Copy | Action::Share))
+        {
+            return;
+        }
         let Some(doc) = self.doc.get() else { return };
         let proposing =
             (matches!(params.action, Action::LinkReference) || params.action.cites()) && self.link.get_visible();

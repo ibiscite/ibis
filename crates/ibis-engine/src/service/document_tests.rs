@@ -788,6 +788,96 @@ fn a_page_of_another_attached_edition_never_passes_unsaid() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn the_window_checks_both_ends_and_prefers_a_complete_copy() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture =
+        Fixture::new("@book{north,title={North},file={north.pdf}}\n@book{south,title={South},file={south.pdf}}\n");
+    fixture.file("north.pdf", "%PDF-1.7\nnorth\n");
+    fixture.file("south.pdf", "%PDF-1.7\nsouth\n");
+    let program = fixture.file(
+        "invented-ibis",
+        r#"#!/bin/sh
+case "$(cat)" in
+    *north*) printf '%s' '{"read":{"pages":2,"labels":["61","62"],"text":["The tide turns","The coast\nat dawn."]}}' ;;
+    *) printf '%s' '{"read":{"pages":2,"labels":["387","388"],"text":["The tide turns","at dawn."]}}' ;;
+esac
+"#,
+    );
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let cancel = Cancellation::default();
+    fixture.engine.reload_libraries(None, &cancel).unwrap();
+    let engine = fixture
+        .engine
+        .clone()
+        .with_pdf_reader(ibis_sources::pdf::PdfReader::new(program));
+    let draft = fixture.file(
+        "draft.md",
+        "\"The tide turns at dawn\" [@north, p. 61].\n\n\
+         \"The tide turns at dawn\" [@north, p. 61; @south, p. 388].\n\n\
+         \"The tide turns at dawn\" [@north, p. 61; @south, pp. 387–388].\n",
+    );
+    let result = read(engine.check_with_links(&draft, &cancel).unwrap().result);
+    let [start, span] = result.findings.as_slice() else {
+        panic!("{:?}", result.findings)
+    };
+    assert_eq!(start.problem, Problem::QuoteBeginning);
+    assert_eq!(start.pages, ["61"]);
+    assert_eq!(span.problem, Problem::QuotePageRange);
+    assert_eq!(span.pages, ["387–388"]);
+    assert_eq!(span.key.as_deref(), Some("south"));
+    assert_eq!(span.quote_end(), Some("388"));
+}
+
+#[test]
+fn each_copy_has_to_supply_both_ends_of_the_match() {
+    let span = |first: &str, last: &str| QuoteSpan {
+        first: Some(first.into()),
+        last: Some(last.into()),
+    };
+    let copies = [span("387", "388"), span("386", "387")];
+    assert_eq!(quote_locator("387–388", &copies).0, None);
+    assert_eq!(quote_locator("A-3-A-4", &[span("A-3", "A-4")]).0, None);
+    assert!(!on_page("A-3", "3"));
+    assert!(on_page("12-15", "14"));
+    assert_eq!(
+        quote_locator("387", &copies),
+        (Some(Problem::QuotePageRange), vec!["387–388".into(), "386–387".into()])
+    );
+    assert_eq!(quote_locator("387", &[span("387", "388"), span("387", "387")]).0, None);
+    assert_eq!(
+        quote_locator(
+            "387",
+            &[QuoteSpan {
+                first: Some("387".into()),
+                last: None
+            }]
+        ),
+        (Some(Problem::QuotePageUnknown), vec!["387".into()])
+    );
+    let editions = || {
+        copies
+            .iter()
+            .enumerate()
+            .map(|(i, span)| QuotedIn {
+                file: format!("Edition {i}"),
+                spans: vec![span.clone()],
+            })
+            .collect()
+    };
+    let (problem, files) = quoted_page("387–388", editions()).unwrap();
+    assert_eq!(problem, Problem::QuotePageDiffers);
+    assert_eq!(files[0].pages, ["387–388"]);
+    assert_eq!(files[1].pages, ["386–387"]);
+    assert_eq!(quoted_page("386–388", editions()), None);
+    assert_eq!(quoted_page("387", editions()).unwrap().0, Problem::QuotePageDiffers);
+    assert_eq!(
+        quoted_page("386, 388", editions()).unwrap().0,
+        Problem::QuoteOnOtherPage
+    );
+}
+
 #[test]
 fn a_cited_page_holds_its_following_pages_lettered_parts_and_roman_ranges() {
     for (locator, page) in [
@@ -1162,4 +1252,70 @@ fn check_reports_case_duplicate_keys_and_unclosed_entries_in_the_bibliography() 
         "{:?}",
         checked.findings
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_hundred_quotations_share_one_read_of_the_book() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = Fixture::new("@book{atlas,title={The tides},file={atlas.pdf}}\n");
+    fixture.file("atlas.pdf", "%PDF-1.7\ntides\n");
+    let lines: Vec<_> = (1..=100).map(|n| format!("The ship passed buoy {n}")).collect();
+    let data = serde_json::json!({"read":{"pages":1,"labels":["7"],"text":[lines.join(". ")]}});
+    let program = fixture.file(
+        "invented-ibis",
+        &format!(
+            r#"#!/bin/sh
+cat >/dev/null
+echo read >> "$0.runs"
+printf '%s' '{data}'
+"#
+        ),
+    );
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let cancel = Cancellation::default();
+    fixture.engine.reload_libraries(None, &cancel).unwrap();
+    let engine = fixture
+        .engine
+        .clone()
+        .with_pdf_reader(ibis_sources::pdf::PdfReader::new(program));
+    let draft = lines
+        .iter()
+        .map(|line| format!("\"{line}\" [@atlas, p. 7].\n\n"))
+        .collect::<String>();
+    let path = fixture.file("draft.md", &draft);
+    let result = read(engine.check_with_links(&path, &cancel).unwrap().result);
+    assert!(result.findings.is_empty(), "{:?}", result.findings);
+    assert_eq!(result.citations, 100);
+    let runs = std::fs::read_to_string(fixture.folder.path().join("invented-ibis.runs")).unwrap();
+    assert_eq!(runs.lines().count(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_missing_copy_leaves_an_absent_quote_unchecked_but_a_full_match_stands() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = Fixture::new("@book{atlas,title={The tides},file={:atlas.pdf:PDF;:missing.pdf:PDF}}\n");
+    fixture.file("atlas.pdf", "%PDF-1.7\ntides\n");
+    let program = fixture.file(
+        "invented-ibis",
+        r#"#!/bin/sh
+cat >/dev/null
+printf '%s' '{"read":{"pages":1,"labels":["7"],"text":["The tide turns at dawn."]}}'
+"#,
+    );
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let cancel = Cancellation::default();
+    fixture.engine.reload_libraries(None, &cancel).unwrap();
+    let engine = fixture
+        .engine
+        .clone()
+        .with_pdf_reader(ibis_sources::pdf::PdfReader::new(program));
+    let path = fixture.file(
+        "draft.md",
+        "\"The tide turns at dawn\" [@atlas, p. 7].\n\n\"The ship sailed away\" [@atlas, p. 8].\n",
+    );
+    let result = read(engine.check_with_links(&path, &cancel).unwrap().result);
+    assert_eq!(result.findings.len(), 1);
+    assert_eq!(result.findings[0].problem, Problem::QuoteUnchecked);
 }

@@ -814,8 +814,7 @@ enum PickerWord {
     case previewErrorUnavailable
     case previewFind
     case previewFindIncomplete
-    case previewFindNoText
-    case previewFindOneSkipped
+    case previewFindOneUnknown
     case previewFitWidth
     case previewForward
     case previewGoToPage
@@ -1752,8 +1751,7 @@ enum PickerWords {
             .previewErrorUnavailable: "تعذّر على Ibis فتح ملف PDF هذا",
             .previewFind: "بحث",
             .previewFindIncomplete: "البحث غير مكتمل",
-            .previewFindNoText: "This PDF has no text to search",
-            .previewFindOneSkipped: "No matches. Couldn’t search 1 page",
+            .previewFindOneUnknown: "Couldn’t search 1 PDF page",
             .previewFitWidth: "ملاءمة العرض",
             .previewForward: "تقدّم",
             .previewGoToPage: "انتقل إلى صفحة",
@@ -2626,8 +2624,7 @@ enum PickerWords {
             .previewErrorUnavailable: "Ibis couldn’t open this PDF",
             .previewFind: "Find",
             .previewFindIncomplete: "Search incomplete",
-            .previewFindNoText: "This PDF has no text to search",
-            .previewFindOneSkipped: "No matches. Couldn’t search 1 page",
+            .previewFindOneUnknown: "Couldn’t search 1 PDF page",
             .previewFitWidth: "Fit Width",
             .previewForward: "Forward",
             .previewGoToPage: "Go to Page",
@@ -3500,8 +3497,7 @@ enum PickerWords {
             .previewErrorUnavailable: "Ibis no pudo abrir este PDF",
             .previewFind: "Buscar",
             .previewFindIncomplete: "Búsqueda incompleta",
-            .previewFindNoText: "This PDF has no text to search",
-            .previewFindOneSkipped: "No matches. Couldn’t search 1 page",
+            .previewFindOneUnknown: "Couldn’t search 1 PDF page",
             .previewFitWidth: "Ajustar al ancho",
             .previewForward: "Adelante",
             .previewGoToPage: "Ir a la página",
@@ -4374,8 +4370,7 @@ enum PickerWords {
             .previewErrorUnavailable: "IbisでこのPDFを開けませんでした",
             .previewFind: "検索",
             .previewFindIncomplete: "検索が完了しませんでした",
-            .previewFindNoText: "This PDF has no text to search",
-            .previewFindOneSkipped: "No matches. Couldn’t search 1 page",
+            .previewFindOneUnknown: "Couldn’t search 1 PDF page",
             .previewFitWidth: "幅に合わせる",
             .previewForward: "進む",
             .previewGoToPage: "ページに移動",
@@ -5248,8 +5243,7 @@ enum PickerWords {
             .previewErrorUnavailable: "Ibis 无法打开此 PDF",
             .previewFind: "查找",
             .previewFindIncomplete: "搜索未完成",
-            .previewFindNoText: "This PDF has no text to search",
-            .previewFindOneSkipped: "No matches. Couldn’t search 1 page",
+            .previewFindOneUnknown: "Couldn’t search 1 PDF page",
             .previewFitWidth: "适合宽度",
             .previewForward: "前进",
             .previewGoToPage: "前往页面",

@@ -14,7 +14,20 @@ const MAX_VIEWS: usize = 16;
 pub(super) const MAX_JOBS: usize = 32;
 const WORKERS: usize = 2;
 /// The first use of on-device recognition may have to prepare a language.
-pub(super) const READ_TIME: Duration = Duration::from_secs(60);
+const READ_TIME: Duration = Duration::from_secs(60);
+
+pub(super) fn wait_seconds(work: &PreviewWork) -> Option<u64> {
+    matches!(
+        work,
+        PreviewWork::ReadPage(_)
+            | PreviewWork::Inspect {
+                recognize_inside: true,
+                ..
+            }
+    )
+    .then_some(READ_TIME.as_secs() + 5)
+}
+
 static NEXT_VIEW: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
@@ -140,7 +153,7 @@ impl PreviewSession {
         let job = PreviewJob { view, generation, id };
         let cancel = Cancellation::default();
         let deadline = Instant::now()
-            + if matches!(work, PreviewWork::ReadPage(_)) {
+            + if wait_seconds(&work).is_some() {
                 READ_TIME
             } else if opening
                 || matches!(
@@ -210,6 +223,15 @@ impl PreviewSession {
                     send(Err(RenderError::Timeout.into()));
                     return None;
                 }
+                let inside = match work {
+                    PreviewWork::Inspect {
+                        start,
+                        end,
+                        recognize_inside: true,
+                        ..
+                    } => Some(start.saturating_add(1)..end),
+                    _ => None,
+                };
                 let completion = match work {
                     PreviewWork::Open(_) | PreviewWork::OpenConfigured { .. } => {
                         let (target, printed, quote, passage, library, profile) = match work {
@@ -251,27 +273,60 @@ impl PreviewSession {
                         .and_then(|doc| doc.run(work, &engine, &cancel, deadline))
                         .map(Completion::PageWork),
                 };
-                if let Ok(Completion::PageWork(PreviewResult::Reading(info, Some(words), _))) = &completion
-                    && words.text.trim().is_empty()
-                {
+                let needs_scan = move |info: &PageInfo, words: &Option<PageText>| {
+                    inside.as_ref().is_some_and(|range| range.contains(&info.page))
+                        && words.as_ref().is_some_and(|words| {
+                            !crate::service::reading::page_body(&words.text, info.label.as_deref())
+                        })
+                };
+                let recognize = match &completion {
+                    Ok(Completion::PageWork(PreviewResult::Reading(_, Some(words), _))) => words.text.trim().is_empty(),
+                    Ok(Completion::PageWork(PreviewResult::Inspected(pages))) => {
+                        pages.iter().any(|(p, w)| needs_scan(p, w))
+                    }
+                    _ => false,
+                };
+                if recognize {
                     // Hand back both the renderer and its queue slot before OCR.
-                    let info = info.clone();
                     return Some(Task {
                         priority,
                         resource: Some(Resource::Recognition),
                         cancel: cancel.clone(),
                         run: Box::new(move || {
                             let stopped = || cancel.is_cancelled() || Instant::now() >= deadline;
-                            let snapshot = document.and_then(|doc| doc.upgrade()).map(|doc| doc.snapshot.clone());
-                            let scan = snapshot
-                                .and_then(|bytes| {
-                                    engine.pdf_reader()?.recognize_snapshot(bytes, info.page, &stopped).ok()
-                                })
-                                .filter(|s| !s.trim().is_empty() && s.len() <= 256 * 1024);
-                            send(
-                                scan.map(|text| Completion::PageWork(PreviewResult::Reading(info, None, text)))
+                            let scan = |page| {
+                                let bytes = document.as_ref()?.upgrade()?.snapshot.clone();
+                                engine
+                                    .pdf_reader()?
+                                    .recognize_snapshot(bytes, page, &stopped)
+                                    .ok()
+                                    .filter(|s| !s.trim().is_empty() && s.len() <= 256 * 1024)
+                            };
+                            send(match completion {
+                                Ok(Completion::PageWork(PreviewResult::Reading(info, _, _))) => scan(info.page)
+                                    .map(|text| Completion::PageWork(PreviewResult::Reading(info, None, text)))
                                     .ok_or(PreviewError::Scan),
-                            );
+                                Ok(Completion::PageWork(PreviewResult::Inspected(mut pages))) => {
+                                    for (info, words) in &mut pages {
+                                        if needs_scan(info, words) {
+                                            let Some(text) = scan(info.page) else { break };
+                                            *words = Some(PageText {
+                                                chars: vec![
+                                                    PreviewChar {
+                                                        rect: None,
+                                                        font_size: 0
+                                                    };
+                                                    text.chars().count()
+                                                ],
+                                                text,
+                                                runs: Vec::new(),
+                                            });
+                                        }
+                                    }
+                                    Ok(Completion::PageWork(PreviewResult::Inspected(pages)))
+                                }
+                                result => result,
+                            });
                             None
                         }),
                     });
@@ -446,6 +501,13 @@ impl PreviewSession {
         workers.active = 1;
         drop(workers);
         self.queue.drain();
+    }
+
+    /// Deliver a finished renderer reply while the real worker is held.
+    pub(super) fn complete_test_job(&mut self, job: PreviewJob, result: PreviewResult) {
+        let (tx, rx) = mpsc::sync_channel(1);
+        self.jobs.get_mut(&job).unwrap().rx = rx;
+        assert!(tx.send(Ok(Completion::PageWork(result))).is_ok());
     }
 
     pub(super) fn install_test_document(

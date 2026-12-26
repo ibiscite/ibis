@@ -174,13 +174,12 @@ ibis search '-a:smith type:article has:doi' --file refs.bib
 
 Search Zotero by tag with `--tag` or by collection name or key with
 `--collection`. Use either filter on its own or combine them with search
-words. A repeated collection name searches every match and shows each
-library, parent and key. Use the key to pick a collection. A collection filter
-matches references filed directly in that collection. The MCP `search` tool
-takes the same filters as `tag` and `collection`.
-
-If two libraries share a collection key, use `LIBRARY/KEY` with the library
-ID from the JSON result.
+words. A key takes priority over a name. If more than one collection
+matches, Ibis searches them all and shows each library and parent. Use
+the `LIBRARY/KEY` in parentheses to pick one, even if two libraries share a key.
+In JSON, use the `library` and `key` fields. A collection filter matches
+references filed directly in that collection. The MCP `search` tool takes
+the same filters as `tag` and `collection`.
 
 ```sh
 ibis search --zotero --tag maps --collection Reading
@@ -476,12 +475,14 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--field FIELD` | A field to change, such as journal; repeat for more |
 | `--yes` | Write the change without asking |
 
-**`ibis bib merge`**: Add another .bib file's entries, keeping what is the same
+**`ibis bib merge`**: Add new works and show where the two files differ
 
 | Option | Does |
 | --- | --- |
 | `BIB_FILE` | The .bib file to add to |
 | `OTHER_BIB` | The .bib file to add |
+| `--take KEY:FIELD` | Take this field from the other file for a key in yours. Repeat for more fields |
+| `--document TEXT` | Show where citations in the other writer’s text need a different key. Repeat for more texts |
 | `--yes` | Write the change without asking |
 
 **`ibis bib add`**: Add library references under the keys a manuscript already cites
@@ -1335,8 +1336,12 @@ reference under the cited key. Nothing is changed. With `--set`, it also names k
 lacks or holds twice, and records that changed since the set was written. The
 report offers to save missing references or forget changed keys. With
 `--quotes`, it looks for each quotation just before a citation in the cited
-reference's PDF text, on the cited page. Exit 0 means no problems in the markers
-read. Exit 1 means findings. A manuscript read only in part never
+reference's PDF text, from the first word to the last. If you cite just one
+end of a quotation that spans two pages, Ibis suggests the full range.
+That suggestion alone leaves the exit code at 0. A range or list that leaves
+out one end is wrong. If Ibis can’t find the whole quotation and couldn’t
+read a page or file, it reports the check as incomplete and names the unread
+PDF pages when known. These findings give exit 1. A manuscript read only in part never
 passes. `--json` gives each finding's `problem`, `place` and `key`. The report
 holds keys and page numbers, never the manuscript's or the source's text.
 
@@ -1478,7 +1483,8 @@ ibis bib check refs.bib
 ibis bib fix refs.bib --key-style author-year-word --document thesis.tex
 ibis bib fix refs.bib --journals --protect-capitals --sort
 ibis bib replace refs.bib --find 'https?://dx\.doi\.org/' --replace 'https://doi.org/' --field url
-ibis bib merge refs.bib other.bib
+ibis bib merge refs.bib other.bib --document draft.md --document paper.tex
+ibis bib merge refs.bib other.bib --take vale2024:pages --take vale2024:note --yes
 ibis bib add refs.bib lin2021lantern=lin-lanterns
 ibis bib export --from library.bib --document main.tex --to references.bib
 ibis bib undo refs.bib TOKEN
@@ -1509,9 +1515,41 @@ that cite each renamed key; keys named in BibDesk or JabRef groups are kept.
 spelling, `--protect-capitals` braces words in titles with inner capitals,
 such as `{DNA}`, and `--sort`
 orders entries by key, keeping cross-referenced parents last. `replace` applies
-a regular expression to the chosen fields only. `merge` adds the second file's
-entries, skipping duplicates by DOI or title and year and giving a clashing key
-a letter suffix. `export --from FILE --document D` writes only the entries a document cites, with their
+a regular expression to the chosen fields only.
+
+`merge` adds new works. For a work in both files, it shows each field the
+other writer added or changed. Even with `--yes`, your fields stay as they
+are unless you choose one with `--take KEY:FIELD`. Use your key and repeat
+the option for each field you want. A bad choice or two offers that disagree
+for a chosen field stops the whole write. The JSON `differences` list shows
+both values and which fields you chose.
+
+Taking a `date` replaces the separate year, month and day fields. Taking one
+of those parts splits your date and keeps the parts you did not choose. If
+the result would be February 31, Ibis refuses the change and tells you to
+take the day too (`--take KEY:day`, also shown in JSON as `also_take`). Ibis
+writes out abbreviations from the other file. A month such as `mar` stays a
+word unless your file redefines it at that entry, in which case Ibis writes
+the month number.
+
+When one key names two works, your work keeps the key. The other work gets
+a free key. Ibis also keeps a key free if an entry already points to a
+missing parent under that key. Aliases in `ids` count as keys in both files.
+Ibis leaves a conflicting alias off an added entry and names the key to use
+instead. It refuses to take `ids` if that would give a key two owners. A
+repeated key in your file stops the merge only when a link, a duplicate or
+a chosen field needs that key. The refusal names the key (`key` in JSON).
+
+If both files have the same work under different keys, Ibis keeps yours.
+When an incomplete entry could describe two different works, such as two
+volumes of the same title, Ibis keeps all three entries and lists their keys
+in `separate`. This also applies to works added in the same merge.
+
+Give `--document TEXT` for each of their texts to see where to change citation
+keys, including aliases. Ibis lists files and lines in `cited_in` on renamed
+entries and duplicates and leaves the texts alone.
+
+`export --from FILE --document D` writes only the entries a document cites, with their
 strings and cross-referenced parents, sorted by key, so the same document
 always gives the same `references.bib` to upload beside an Overleaf project.
 BibDesk groups, `@comment` blocks and JabRef group metadata are kept byte for
@@ -1533,6 +1571,11 @@ go on. `find` prints at most ten passages of about 400 characters that
 hold the words, ignoring case and line breaks, with their pages. With
 `--keys` it prints the citation key and the printed page to cite, one line
 per page, for `cite --keys-from`; a note says when the PDF doesn't give one.
+
+If Ibis could not search some pages, it says how many. It lists up to five
+runs of missing PDF pages, such as 2–7 and 10. For more runs it gives the
+count alone. The warning goes to standard error with `--keys` and appears in
+`notice` with `--json`.
 
 `quote` finds the exact words together on one PDF page and prints them in
 quotation marks followed by the citation. It keeps the PDF's wording and
@@ -1910,7 +1953,7 @@ as its command is: `bib_check` is `ibis bib check`, `attachments` is
 | `index_status` | No input; queued, ready and failed PDF text jobs and scan-recognition progress. |
 | `attachments` | `ref`; the reference's attachments, each with an `id` for `read`, `find` and `quote` and whether its text can be read. |
 | `read` | `attachment`, optional `first_page`, `last_page` and `offset`; at most 5 pages or 32 KiB, each with `pdf_page` and `cite_page`, and `next`. |
-| `find` | `attachment` and `query`; up to 10 passages, each with `pdf_page`, `cite_page` and the matched words in `quote`. `complete` says whether there are more. |
+| `find` | `attachment` and `query`; up to 10 passages, each with `pdf_page`, `cite_page` and the matched words in `quote`. `complete` says whether there are more matches. `notice` names pages left out of the search. |
 | `index_pdfs` | `ref`; queues the reference's local PDFs for background text indexing, read through `index_status`. |
 | `quote` | `attachment` and `quote`, with optional `pdf_page`, `page` and `style`. Returns the quote, its pages, a notice and paste-ready `text` when the printed page is known or the person supplied it in `page`. |
 | `page_image` | `attachment`, `pdf_page` and optional `width` (200 to 1600 pixels, 800 by default); the page as a PNG image, for figures, tables, equations and scans. Listed only where Ibis can draw pages; on Linux that takes Poppler. |

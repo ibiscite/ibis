@@ -5,6 +5,7 @@
 #![cfg(test)]
 mod app_libraries;
 mod better_bibtex_exports;
+mod bib_merge;
 mod check;
 mod citation_input;
 mod citation_review;
