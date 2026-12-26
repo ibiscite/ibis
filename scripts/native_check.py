@@ -37,9 +37,14 @@ def say(message, **args):
     return re.sub(r"\{ \$(\w+) \}", lambda match: args[match[1]], _CATALOGUE[message])
 
 
+def say_variant(message, variant):
+    """A literal choice in a Fluent message, such as a platform name or count."""
+    return re.search(rf"^{message} =.*\n(?: +.*\n)*? +\*?\[{variant}\] (.+)$", _FTL, re.M)[1]
+
+
 def say_one(message):
     """What a message with a count says for one."""
-    return re.search(rf"^{message} = .+\n *\[one\] (.+)$", _FTL, re.M)[1]
+    return say_variant(message, "one")
 
 
 class Unavailable(Exception):
