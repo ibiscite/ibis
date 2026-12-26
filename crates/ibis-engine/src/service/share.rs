@@ -196,6 +196,7 @@ impl Engine {
             .next()
             .ok_or_else(|| error(ErrorCode::NotFound))?;
         let destination = replaceable_path(destination)?;
+        let there = seen(&destination);
         let stopped = cancel.clone();
         let mut original = open_resident_file(&source, Arc::new(move || stopped.is_cancelled()))
             .map_err(|failure| match failure {
@@ -216,10 +217,7 @@ impl Engine {
         std::io::copy(&mut original, staged.file_mut()).map_err(|failure| written(&failure))?;
         let stored = staged.stored().map_err(|failure| written(&failure))?;
         cancel.check()?;
-        stored
-            .replace()
-            .map_err(|failure| destination_error(&destination, &failure))?;
-        Ok(())
+        place_copy(stored, &destination, there)
     }
 
     /// A reference's local PDFs, for `reach`.
@@ -1404,6 +1402,33 @@ fn replaceable_path(path: &Path) -> Result<PathBuf, EngineError> {
     }
 }
 
+/// What tells the file at `path` from one saved there later; none when the
+/// name is free.
+fn seen(path: &Path) -> Option<(u64, Option<std::time::SystemTime>)> {
+    let found = path.symlink_metadata().ok()?;
+    Some((found.len(), found.modified().ok()))
+}
+
+/// Give `stored` the name `path`, in place of the file `there` that the person
+/// chose to replace, and of no other: one that came since is refused.
+fn place_copy(
+    stored: ibis_os::atomic_file::StoredFile,
+    path: &Path,
+    there: Option<(u64, Option<std::time::SystemTime>)>,
+) -> Result<(), EngineError> {
+    let placed = match there {
+        Some(_) if seen(path) != there => {
+            return Err(EngineError::because(
+                ErrorCode::BadInput,
+                ErrorReason::DestinationChanged,
+            ));
+        }
+        Some(_) => stored.replace(),
+        None => stored.create(),
+    };
+    placed.map_err(|failure| destination_error(path, &failure))
+}
+
 /// An absolute path a save dialog gave, in its real folder.
 fn chosen_path(path: &Path) -> Result<PathBuf, EngineError> {
     let invalid = || EngineError::because(ErrorCode::BadInput, ErrorReason::DestinationUnwritable);
@@ -1764,6 +1789,35 @@ mod tests {
         assert_eq!(std::fs::metadata(&source).unwrap().modified().unwrap(), before);
         assert_eq!(std::fs::read(&source).unwrap(), b"%PDF-1.7\ninvented\n");
         assert_eq!(std::fs::read_dir(&copies).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_saved_copy_never_takes_the_place_of_a_file_that_came_since() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("Atlas.pdf");
+        let copy = || {
+            let staged = ibis_os::atomic_file::AtomicFile::export(&path, b"copy").unwrap();
+            staged.stored().unwrap()
+        };
+        let reason = |result: Result<(), EngineError>| result.unwrap_err().reason;
+        // The name was free when the copy began.
+        let (free, stored) = (seen(&path), copy());
+        std::fs::write(&path, "theirs").unwrap();
+        assert_eq!(
+            reason(place_copy(stored, &path, free)),
+            Some(ErrorReason::DestinationExists)
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"theirs");
+        // The person chose to replace a file, and another one is there now.
+        let (chosen, stored) = (seen(&path), copy());
+        std::fs::write(&path, "another").unwrap();
+        assert_eq!(
+            reason(place_copy(stored, &path, chosen)),
+            Some(ErrorReason::DestinationChanged)
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"another");
+        place_copy(copy(), &path, seen(&path)).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"copy");
     }
 
     #[test]
