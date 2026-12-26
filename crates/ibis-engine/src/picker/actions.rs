@@ -21,6 +21,8 @@ pub(super) struct ScreenInput<'a> {
     pub target_app: Option<&'a str>,
     pub query: &'a str,
     pub has_rows: bool,
+    /// What the search's filters hide, when nothing matches with them.
+    pub hidden: Option<&'a super::filters::Hidden>,
     pub palette: bool,
     pub open_reference: bool,
     pub open_at_page: bool,
@@ -409,6 +411,11 @@ impl ScreenInput<'_> {
                 ),
                 Some(_) => (E::NewLibrary, w("picker-native-search-hint"), None, None, None),
             };
+            let hidden = self.hidden.filter(|_| matches!(kind, E::NoMatches));
+            let (title, detail) = match hidden {
+                Some(hidden) => (hidden.title.clone(), Some(hidden.detail.clone())),
+                None => (title, detail),
+            };
             let retry = self
                 .query
                 .trim()
@@ -417,8 +424,17 @@ impl ScreenInput<'_> {
                     text.starts_with(char::is_alphabetic)
                         && !text.split_whitespace().next().unwrap_or_default().contains(':')
                 })
-                .filter(|_| matches!(kind, E::NoMatches));
-            let (primary, secondary) = if retry.is_some() {
+                .filter(|_| matches!(kind, E::NoMatches) && hidden.is_none());
+            // The same words again, without what kept them from matching.
+            let again = match (hidden, retry) {
+                (Some(hidden), _) => Some((hidden.query.as_str(), hidden.label.clone())),
+                (None, Some(query)) => Some((
+                    query,
+                    crate::catalogue::say(lang, "word-pane-cite-again", &[("title", &bounded(query, 60))]),
+                )),
+                (None, None) => None,
+            };
+            let (primary, secondary) = if again.is_some() {
                 (Some(ClearSearch), primary)
             } else {
                 (primary, secondary)
@@ -433,11 +449,12 @@ impl ScreenInput<'_> {
                     (E::Unreadable, OpenSource) => action.label = w("picker-open-zotero"),
                     (E::Missing, ChooseLibrary) => action.label = w("picker-native-settings-replace-library"),
                     (E::PracticeOffer | E::PracticeSearch, ChooseLibrary) => action.label = w("picker-use-own-library"),
-                    (E::NoMatches, ClearSearch) if let Some(query) = retry => {
+                    (E::NoMatches, ClearSearch) if let Some((query, label)) = &again => {
                         action.keys.clear();
-                        action.intent = Some(Box::new(PickerIntent::Type { query: query.into() }));
-                        action.label =
-                            crate::catalogue::say(lang, "word-pane-cite-again", &[("title", &bounded(query, 60))]);
+                        action.intent = Some(Box::new(PickerIntent::Type {
+                            query: (*query).to_owned(),
+                        }));
+                        action.label.clone_from(label);
                     }
                     (E::NoMatches, LookupOnline) => {
                         action.label = lookup_label(lang, &crate::online::outgoing(self.query))
@@ -475,13 +492,14 @@ impl ScreenInput<'_> {
         } else if (ready || self.practice) && (self.can_deliver || self.practice) {
             Some(PickerEnterAction::Deliver)
         } else if self.entries.is_empty()
-            && !self.online.contains(&EnableOnlineLookup)
             && empty.as_ref().is_some_and(|empty| {
                 matches!(empty.kind, PickerEmptyKind::NoMatches)
-                    && empty
-                        .primary
-                        .as_ref()
-                        .is_some_and(|primary| primary.enabled && primary.id == LookupOnline)
+                    && (self.hidden.is_some()
+                        || !self.online.contains(&EnableOnlineLookup)
+                            && empty
+                                .primary
+                                .as_ref()
+                                .is_some_and(|primary| primary.enabled && primary.id == LookupOnline))
             })
         {
             Some(PickerEnterAction::Recovery)

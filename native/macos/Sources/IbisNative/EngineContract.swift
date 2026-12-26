@@ -4038,6 +4038,7 @@ enum PickerEscapeStep: String, Codable, Hashable, Sendable {
 
 struct PickerFilter: Codable, Hashable, Sendable {
     let label: String
+    let remove: String
     let start: UInt64
 }
 

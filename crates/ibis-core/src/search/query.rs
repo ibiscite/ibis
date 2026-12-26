@@ -103,7 +103,7 @@ impl Sort {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Holding {
     Pdf,
     Doi,
@@ -468,25 +468,91 @@ pub fn palette_input(query: &str) -> Option<&str> {
     query.trim_start().strip_prefix('>').map(str::trim)
 }
 
-/// The exact tokens the picker can offer to remove, including their quotes and
-/// negation. Keep unfinished tokens in search so the person can keep typing.
-pub fn picker_filter_tokens(query: &str) -> impl Iterator<Item = (usize, &str)> {
-    split(query, |ch| ch == ';' || ch.is_whitespace()).filter_map(move |token| {
-        let (field, value, _) = field(token.strip_prefix('-').unwrap_or(token));
+/// What a filter asks for, so that the picker can say it in words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FilterMeaning {
+    Author(String),
+    Journal(String),
+    Tag(String),
+    /// The first and last year, without one where the range is open.
+    Years(Option<i32>, Option<i32>),
+    /// The start of a year, such as `201`.
+    YearStart(String),
+    Type(Vec<String>),
+    Collection(String),
+    Has(Holding),
+    Library(String),
+}
+
+/// A filter as typed, with its quotes and negation.
+pub struct FilterToken<'a> {
+    /// The byte offset in the query.
+    pub start: usize,
+    pub text: &'a str,
+    pub negated: bool,
+    /// The person typed on, or closed its quotes. Until then it stays only in the search.
+    pub finished: bool,
+    pub meaning: FilterMeaning,
+}
+
+/// The filters of a query, in every reference it names.
+pub fn filter_tokens(query: &str) -> impl Iterator<Item = FilterToken<'_>> {
+    split(query, |ch| ch == ';' || ch.is_whitespace()).filter_map(move |text| {
+        let body = text.strip_prefix('-');
+        let (field, value, _) = field(body.unwrap_or(text));
         let quotes = value.chars().filter(|&ch| is_quote(ch)).count();
-        let value = value.replace(is_quote, "");
-        let value = value.trim();
-        if value.is_empty() || !quotes.is_multiple_of(2) {
+        let plain = value.replace(is_quote, "");
+        let plain = plain.trim();
+        if plain.is_empty() || !quotes.is_multiple_of(2) {
             return None;
         }
-        let valid = match field?.kind {
-            FieldKind::Text(MatchField::Author) => true,
-            FieldKind::Year => Years::parse(value.trim_end_matches(',')).is_some(),
-            kind @ (FieldKind::Type | FieldKind::Collection) => filter(kind, value).is_some(),
-            _ => false,
+        let meaning = match field?.kind {
+            FieldKind::Text(MatchField::Author) => FilterMeaning::Author(plain.to_owned()),
+            FieldKind::Text(MatchField::Container) => FilterMeaning::Journal(plain.to_owned()),
+            FieldKind::Text(MatchField::Keyword) => FilterMeaning::Tag(plain.to_owned()),
+            FieldKind::Text(_) | FieldKind::Sort => return None,
+            FieldKind::Year => match Years::parse(plain.trim_end_matches(','))? {
+                Years::Range(from, to) => {
+                    FilterMeaning::Years((from != i32::MIN).then_some(from), (to != i32::MAX).then_some(to))
+                }
+                Years::Prefix(start) => FilterMeaning::YearStart(start),
+            },
+            kind => match filter(kind, plain)? {
+                Filter::Type(types) => FilterMeaning::Type(types),
+                Filter::Collection(name) => FilterMeaning::Collection(name),
+                Filter::Has(holding) => FilterMeaning::Has(holding),
+                Filter::Library(name) => FilterMeaning::Library(name),
+            },
         };
-        valid.then_some((token.as_ptr() as usize - query.as_ptr() as usize, token))
+        let start = text.as_ptr() as usize - query.as_ptr() as usize;
+        Some(FilterToken {
+            start,
+            text,
+            negated: body.is_some(),
+            finished: value.ends_with(is_quote) || start + text.len() < query.len(),
+            meaning,
+        })
     })
+}
+
+/// The query without the filters that start at these offsets.
+pub fn without_filters(query: &str, starts: &[usize]) -> String {
+    let mut left = query.to_owned();
+    let gone: Vec<_> = filter_tokens(query)
+        .filter(|token| starts.contains(&token.start))
+        .map(|token| token.start..token.start + token.text.len())
+        .collect();
+    for range in gone.into_iter().rev() {
+        let head = left[..range.start].trim_end();
+        let tail = left[range.end..].trim_start();
+        let space = if head.is_empty() || tail.starts_with(';') {
+            ""
+        } else {
+            " "
+        };
+        left = format!("{head}{space}{tail}");
+    }
+    left
 }
 
 /// A search as the world outside the library may read it: who, what, where published and

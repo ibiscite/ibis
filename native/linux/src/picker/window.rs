@@ -91,6 +91,10 @@ impl Picker {
             .build();
         let scopes = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_TIGHT);
         scopes.set_visible(false);
+        let filters = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_TIGHT);
+        filters.set_visible(false);
+        filters.set_margin_top(design::GAP_RELATED);
+        filters.set_margin_bottom(design::GAP_RELATED);
         let hint = gtk::Label::builder().wrap(true).xalign(0.0).visible(false).build();
         let copy = gtk::Button::builder()
             .label(word("picker-native-copy-citation"))
@@ -193,6 +197,7 @@ impl Picker {
         for band in [
             scrolled.upcast_ref::<gtk::Widget>(),
             scopes.upcast_ref(),
+            filters.upcast_ref(),
             hint.upcast_ref(),
             delivery.upcast_ref(),
         ] {
@@ -303,6 +308,7 @@ impl Picker {
         let shelf_home = gtk::Box::new(gtk::Orientation::Vertical, 0);
         shelf_home.append(&details_button);
         content.append(&scopes);
+        content.append(&filters);
         content.append(&suggestion.row);
         content.append(&divider(suggestion.row.upcast_ref()));
         content.append(&hint);
@@ -525,6 +531,7 @@ impl Picker {
             empty_title,
             empty_detail,
             scopes,
+            filters,
             hint,
             commands,
             footer: delivery,

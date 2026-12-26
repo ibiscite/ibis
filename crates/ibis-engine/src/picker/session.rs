@@ -28,7 +28,7 @@ mod suggestion;
 pub(super) mod surface;
 mod why_format;
 use ibis_core::search::query::palette_input;
-use ibis_core::search::query::picker_filter_tokens;
+use ibis_core::search::query::{filter_tokens, without_filters};
 use notice::{NoticeCandidates, NoticeOpening, NoticeProjection};
 pub use notice::{NoticeMemory, today};
 use suggestion::{SuggestionCard, SuggestionRead};
@@ -1295,18 +1295,9 @@ impl PickerSession {
                 }
             }
             RemoveFilter { query, start } if query == self.query && self.palette_input().is_none() => {
-                let end = picker_filter_tokens(&self.query)
-                    .find(|(offset, _)| *offset == start)
-                    .map(|(_, token)| start + token.len());
-                if let Some(end) = end {
-                    let mut query = self.query.clone();
-                    query.replace_range(start..end, "");
-                    return self.act(
-                        engine,
-                        Type {
-                            query: query.trim().to_owned(),
-                        },
-                    );
+                let query = without_filters(&self.query, &[start]);
+                if query != self.query {
+                    return self.act(engine, Type { query });
                 }
             }
             RemoveFilter { .. } => {}
@@ -2972,6 +2963,7 @@ impl PickerSession {
             target_app: self.opening.target_app.as_ref().map(|app| app.id.as_str()),
             query: &self.query,
             has_rows: input.is_some() || self.rows().next().is_some(),
+            hidden: self.found.as_ref().and_then(|found| found.hidden.as_ref()),
             palette: input.is_some(),
             open_reference: !self.practice && (self.reference_target().is_some() || self.typed_link().is_some()),
             open_at_page: links.page.is_some(),
@@ -3110,10 +3102,15 @@ impl PickerSession {
                 screen.empty = None;
                 reads_as = None;
             } else {
-                screen.filters = picker_filter_tokens(&self.query)
-                    .map(|(start, token)| PickerFilter {
-                        start,
-                        label: token.to_owned(),
+                screen.filters = filter_tokens(&self.query)
+                    .filter(|token| token.finished)
+                    .map(|token| {
+                        let label = super::filters::label(engine, language, &token);
+                        PickerFilter {
+                            start: token.start,
+                            remove: crate::catalogue::say(language, "picker-remove-filter", &[("filter", &label)]),
+                            label,
+                        }
                     })
                     .collect();
             }
