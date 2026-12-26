@@ -12,7 +12,7 @@ case "$mode" in
   *)
     printf '%s\n' 'Usage: scripts/native-macos.sh build|run [--file LIBRARY] [--show]' \
       '       scripts/native-macos.sh test [--filter TEST]' \
-      '       scripts/native-macos.sh test --skip-shell-replies|--replay-shell-replies' \
+      '       scripts/native-macos.sh test --skip-rust-tests|--replay-shell-replies' \
       '       scripts/dev.sh package [NOTICES [OUT]]  build the app and disk image' \
       '       scripts/native-macos.sh install  rebuild, put a test build in /Applications and open it' \
       '       scripts/native-macos.sh dev      open the picker on the review library' \
@@ -21,12 +21,12 @@ case "$mode" in
     ;;
 esac
 
-skip_shell_replies=false
+skip_rust_tests=false
 replay_shell_replies=false
 if [[ "$mode" == test ]]; then
   case "${1:-}" in
-    --skip-shell-replies)
-      skip_shell_replies=true
+    --skip-rust-tests)
+      skip_rust_tests=true
       shift
       set -- --skip ContractFixtureTests "$@"
       ;;
@@ -175,9 +175,10 @@ fi
 if [[ "$mode" == test ]]; then
   if [[ "$replay_shell_replies" == false ]]; then
     unset IBIS_SHELL_REPLIES_DIR
-    cargo test --locked -p ibis-native-ffi
+    # In CI, Test Mac core runs the bridge tests with the other Rust tests.
+    if [[ "$skip_rust_tests" == false ]]; then cargo test --locked -p ibis-native-ffi; fi
   fi
-  if [[ "$skip_shell_replies" == false && -z "${IBIS_SHELL_REPLIES_DIR:-}" ]]; then
+  if [[ "$skip_rust_tests" == false && -z "${IBIS_SHELL_REPLIES_DIR:-}" ]]; then
     echo 'Capturing shell replies with the local engine.'
     cargo test --locked -p ibis --test daemon shell_replies
   fi
