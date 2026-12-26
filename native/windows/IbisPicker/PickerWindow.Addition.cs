@@ -33,7 +33,8 @@ public sealed partial class PickerWindow
             XamlRoot = root,
             Title = review.Target,
             Content = content,
-            PrimaryButtonText = review.SaveLabel,
+            PrimaryButtonText = review.CiteLabel ?? review.SaveLabel,
+            SecondaryButtonText = review.CiteLabel is null ? "" : review.SaveLabel,
             CloseButtonText = review.CancelLabel,
             DefaultButton = screen?.EnterAction == PickerEnterAction.ConfirmAddition
                 ? ContentDialogButton.Primary : ContentDialogButton.None,
@@ -44,9 +45,10 @@ public sealed partial class PickerWindow
             var choice = await dialog.ShowAsync();
             if (!IsCurrent(source, input) || screen?.Addition?.Review?.Confirm != review.Confirm)
                 return;
-            if (choice != ContentDialogResult.Primary)
+            if (choice == ContentDialogResult.None)
                 SubmitAct(new PickerIntentCancelLookupPreview());
-            else if (screen?.EnterAction == PickerEnterAction.ConfirmAddition)
+            // The press Return sends: the engine saves, then hands back the citation where one can follow.
+            else if (choice == ContentDialogResult.Primary && screen?.EnterAction == PickerEnterAction.ConfirmAddition)
                 Press(runAction: true);
             else
                 SubmitAct(new PickerIntentConfirmLookup(review.Confirm));

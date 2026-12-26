@@ -37,16 +37,24 @@ impl Picker {
             .build();
         dialog.set_extra_child(Some(&contents));
         dialog.add_responses(&[("cancel", &review.cancel_label), ("save", &review.save_label)]);
+        if let Some(cite) = &review.cite_label {
+            dialog.add_response("cite", cite);
+        }
         dialog.set_close_response("cancel");
         if save_on_return {
-            dialog.set_default_response(Some("save"));
-            dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
+            let main = if review.cite_label.is_some() { "cite" } else { "save" };
+            dialog.set_default_response(Some(main));
+            dialog.set_response_appearance(main, adw::ResponseAppearance::Suggested);
         }
         let confirm = review.confirm.clone();
         let picker = Rc::downgrade(self);
         dialog.connect_response(None, move |_, response| {
             if let Some(picker) = picker.upgrade() {
                 picker.reviewing_addition.set(false);
+                if response == "cite" {
+                    // The press Return sends: the engine saves, then hands back the citation.
+                    return picker.press(None, DeliveryVariant::Primary, true);
+                }
                 let intent = if response == "save" {
                     PickerIntent::ConfirmLookup {
                         confirm: confirm.clone(),
