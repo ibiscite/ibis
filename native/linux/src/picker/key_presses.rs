@@ -124,6 +124,18 @@ impl Picker {
         true
     }
 
+    /// Between the search and the footer, Tab stops at the filters and at the places to save to.
+    pub(super) fn focus_bars(&self, direction: gtk::DirectionType) -> bool {
+        let mut bars = [&self.filters, &self.places];
+        if direction == gtk::DirectionType::TabBackward {
+            bars.reverse();
+        }
+        let at = bars.iter().position(|bar| bar.focus_child().is_some()).unwrap_or(0);
+        bars[at..]
+            .iter()
+            .any(|bar| bar.is_mapped() && bar.child_focus(direction))
+    }
+
     /// The picker's keys on every other control, once an input method and that control pass them on.
     pub(super) fn window_keys(self: &Rc<Self>, window: &impl IsA<gtk::Widget>) {
         let released = gtk::EventControllerKey::new();
@@ -138,8 +150,15 @@ impl Picker {
                 let back =
                     matches!(key, gdk::Key::ISO_Left_Tab | gdk::Key::Tab) && modifiers == gdk::ModifierType::SHIFT_MASK;
                 // GTK stops at the results, which take no focus.
-                if back && picker.details_button.has_focus() {
-                    return picker.search.grab_focus_without_selecting().into();
+                let past_results = picker.details_button.has_focus() || picker.places.focus_child().is_some();
+                if back && past_results {
+                    let moved = picker.focus_bars(gtk::DirectionType::TabBackward);
+                    return (moved || picker.search.grab_focus_without_selecting()).into();
+                }
+                let in_bar = picker.filters.focus_child().is_some() || picker.places.focus_child().is_some();
+                if in_bar && key == gdk::Key::Tab && modifiers.is_empty() {
+                    let moved = picker.focus_bars(gtk::DirectionType::TabForward);
+                    return (moved || picker.format.button.grab_focus()).into();
                 }
                 if picker.peek_pane.is_mapped() {
                     let pane = &picker.peek_pane;

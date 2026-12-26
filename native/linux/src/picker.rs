@@ -270,7 +270,7 @@ pub(crate) struct Picker {
     empty_detail: gtk::Label,
     scopes: gtk::Box,
     /// The search's finished filters, each a button that takes it away.
-    filters: gtk::Box,
+    filters: adw::WrapBox,
     hint: gtk::Label,
     commands: gtk::Button,
     footer: adw::WrapBox,
