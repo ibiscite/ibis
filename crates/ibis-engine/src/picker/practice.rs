@@ -11,21 +11,25 @@ use crate::demo::SAMPLES;
 pub struct PickerPractice {
     engine: Engine,
     session: PickerSession,
+    output: OutputSpec,
 }
 
 impl PickerPractice {
     pub fn open(
         language: Language,
+        words: Option<String>,
+        output: Option<String>,
         choices: super::PickerChoices,
     ) -> Result<(Self, PickerPracticeResult), EngineError> {
-        let records: Vec<serde_json::Value> = serde_json::from_str(SAMPLES).map_err(|_| ErrorCode::Internal)?;
-        let loaded = ibis_sources::request_records(&LibraryId::digest(b"ibis-native-practice"), &records)
-            .map_err(|_| ErrorCode::Internal)?;
-        let snapshot = Snapshot::new(loaded.records.into_iter().map(LibraryObject::Record).collect())
-            .map_err(|_| ErrorCode::Internal)?;
-        let engine = Engine::from_snapshot(Arc::new(snapshot));
-        let (session, state) = PickerSession::open_practice(&engine, language, choices);
-        let mut practice = Self { engine, session };
+        let output = crate::outputs::find(output.as_deref().unwrap_or("apa")).ok_or(ErrorCode::BadInput)?;
+        let output = output.output.clone();
+        let engine = samples()?;
+        let (session, state) = PickerSession::open_practice(&engine, language, words, choices);
+        let mut practice = Self {
+            engine,
+            session,
+            output,
+        };
         let result = practice.result(state, false)?;
         Ok((practice, result))
     }
@@ -49,20 +53,15 @@ impl PickerPractice {
     }
 
     fn result(&mut self, mut state: PickerState, complete: bool) -> Result<PickerPracticeResult, EngineError> {
-        // Use the picker's staged works and highlight, but never issue a delivery
-        // ticket or apply shorthand locators in the sample sentence.
-        state.reads_as = None;
-        for entry in &mut state.citation {
-            entry.details = PickerDetails::default();
-            entry.note = None;
-        }
+        // The picker's staged works, highlight and pages, but never a delivery ticket.
         let preview = (!state.citation.is_empty() && !self.session.blocked())
             .then(|| self.preview(&state.citation))
             .transpose()?;
-        let completed = if complete {
-            Some(preview.as_ref().ok_or(ErrorCode::BadInput)?.text.clone())
+        let (completed, cited) = if complete {
+            let text = preview.as_ref().ok_or(ErrorCode::BadInput)?.text.clone();
+            (Some(text), self.request(&state.citation)?.items)
         } else {
-            None
+            (None, Vec::new())
         };
         self.session.announcements.update(
             &mut state,
@@ -73,19 +72,21 @@ impl PickerPractice {
             state,
             preview,
             completed,
+            cited,
         })
     }
 
-    fn preview(&self, entries: &[PickerEntry]) -> Result<PickerPracticePreview, EngineError> {
+    fn request(&self, entries: &[PickerEntry]) -> Result<CitationRequest, EngineError> {
         let entries = entries.iter().map(|entry| (&entry.row, &entry.details));
         let mut draft = super::citation_draft(entries, "apa", false);
-        draft.output = OutputSpec::Csl { style: "apa".into() };
-        // Cleared details leave only the item count limit.
-        let request =
-            crate::citations::draft_request(draft).map_err(|_| EngineError::citation(CitationError::TooManyItems))?;
+        draft.output = self.output.clone();
+        crate::citations::draft_request(draft).map_err(|_| EngineError::citation(CitationError::TooManyItems))
+    }
+
+    fn preview(&self, entries: &[PickerEntry]) -> Result<PickerPracticePreview, EngineError> {
         let result = self
             .engine
-            .prepare_citation(&request, &Cancellation::default())?
+            .prepare_citation(&self.request(entries)?, &Cancellation::default())?
             .into_result();
         Ok(PickerPracticePreview {
             text: result.text,
@@ -94,15 +95,113 @@ impl PickerPractice {
     }
 }
 
+/// The bundled famous papers, apart from every library.
+pub(super) fn samples() -> Result<Engine, EngineError> {
+    let records: Vec<serde_json::Value> = serde_json::from_str(SAMPLES).map_err(|_| ErrorCode::Internal)?;
+    let loaded = ibis_sources::request_records(&LibraryId::digest(b"ibis-native-practice"), &records)
+        .map_err(|_| ErrorCode::Internal)?;
+    let snapshot = Snapshot::new(loaded.records.into_iter().map(LibraryObject::Record).collect())
+        .map_err(|_| ErrorCode::Internal)?;
+    Ok(Engine::from_snapshot(Arc::new(snapshot)))
+}
+
+/// The sheet as a whole, so a numbered style numbers it as a document would.
+pub(super) fn paper(engine: &Engine, request: PickerPracticePaperRequest) -> Result<PickerPracticePaper, EngineError> {
+    let output = crate::outputs::find(&request.output).ok_or(ErrorCode::BadInput)?;
+    let cancel = Cancellation::default();
+    if let OutputSpec::Csl { style } = &output.output {
+        return engine.sample_document(style, request.citations, &cancel);
+    }
+    let citations = request.citations.into_iter().map(|items| {
+        let request = CitationRequest {
+            strict: true,
+            items,
+            form: CitationForm::Normal,
+            keep_order: false,
+            output: output.output.clone(),
+            input_language: None,
+            output_locale: None,
+        };
+        Ok(engine.prepare_citation(&request, &cancel)?.into_result().text)
+    });
+    Ok(PickerPracticePaper {
+        citations: citations.collect::<Result<_, EngineError>>()?,
+        references: Vec::new(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
+    fn the_citation_looks_as_it_will_where_the_person_writes() {
+        for (output, expected) in [
+            (None, "(Shannon, 1948)"),
+            (Some("cite"), "\\cite{"),
+            (Some("pandoc"), "[@"),
+        ] {
+            let (mut practice, _) =
+                PickerPractice::open(Language::default(), None, output.map(String::from), Default::default()).unwrap();
+            let query = "Shannon".to_owned();
+            practice.act(PickerPracticeRequest::Type { query }).unwrap();
+            let cited = practice
+                .act(PickerPracticeRequest::Complete)
+                .unwrap()
+                .completed
+                .unwrap();
+            assert!(cited.starts_with(expected), "{cited}");
+        }
+        assert!(PickerPractice::open(Language::default(), None, Some("invented".into()), Default::default()).is_err());
+    }
+
+    #[test]
+    fn the_sheet_follows_every_style_and_editor() {
+        let (mut practice, _) = PickerPractice::open(Language::default(), None, None, Default::default()).unwrap();
+        let mut cite = |query: &str| {
+            practice
+                .act(PickerPracticeRequest::Type { query: query.into() })
+                .unwrap();
+            practice.act(PickerPracticeRequest::Complete).unwrap()
+        };
+        let paged = cite("shannon 380");
+        assert_eq!(paged.completed.as_deref(), Some("(Shannon, 1948, p. 380)"));
+        let plain = cite("turing");
+        assert_eq!(plain.completed.as_deref(), Some("(Turing, 1950)"));
+        let engine = samples().unwrap();
+        let paper = |output: &str| {
+            let citations = vec![paged.cited.clone(), plain.cited.clone()];
+            paper(
+                &engine,
+                PickerPracticePaperRequest {
+                    output: output.into(),
+                    citations,
+                },
+            )
+            .unwrap()
+        };
+        let ieee = paper("ieee");
+        assert_eq!(ieee.citations, ["[1, p. 380]", "[2]"]);
+        assert_eq!(ieee.references.len(), 2);
+        assert_eq!(paper("apa").citations, ["(Shannon, 1948, p. 380)", "(Turing, 1950)"]);
+        let latex = paper("cite");
+        assert_eq!(latex.citations, ["\\cite[p.~380]{shannon1948}", "\\cite{turing1950}"]);
+        assert!(latex.references.is_empty());
+    }
+
+    #[test]
     fn the_hint_follows_the_first_paper() {
-        let (mut practice, opened) = PickerPractice::open(Language::default(), Default::default()).unwrap();
-        let hint = |result: &PickerPracticeResult| result.state.screen.empty.as_ref().unwrap().detail.clone().unwrap();
+        let (mut practice, opened) = PickerPractice::open(Language::default(), None, None, Default::default()).unwrap();
+        let hint = |result: &PickerPracticeResult| {
+            let detail = result.state.screen.empty.as_ref().unwrap().detail.clone().unwrap();
+            // The catalogue marks where a value stands in a sentence of another direction.
+            detail.replace(['\u{2068}', '\u{2069}'], "")
+        };
         assert!(hint(&opened).starts_with("Type shannon"));
+        let asked = PickerPractice::open(Language::default(), Some("Turing 433".into()), None, Default::default())
+            .unwrap()
+            .1;
+        assert!(hint(&asked).starts_with("Type Turing 433"), "{}", hint(&asked));
         practice
             .act(PickerPracticeRequest::Type {
                 query: "shannon".into(),

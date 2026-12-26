@@ -280,6 +280,8 @@ impl Stream {
             Turn::PracticeOpen => self
                 .request_picker_practice_open(&PickerPracticeOpenRequest {
                     language: catalogue::language(),
+                    words: None,
+                    output: None,
                 })
                 .map(Box::new)
                 .map(Reply::Practice),

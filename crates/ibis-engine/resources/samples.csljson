@@ -33,6 +33,7 @@
     "author": [{ "family": "Turing", "given": "Alan M." }],
     "issued": { "date-parts": [[1950]] },
     "container-title": "Mind",
+    "container-title-short": "Mind",
     "volume": "59",
     "issue": "236",
     "page": "433-460",

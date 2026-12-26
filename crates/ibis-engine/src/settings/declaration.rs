@@ -1634,23 +1634,19 @@ pub fn tray_library(
 #[derive(Serialize, JsonSchema)]
 pub struct Onboarding {
     pub title: &'static str,
-    pub pages: Vec<OnboardingStep>,
-    pub column_width: usize,
-    pub bird_size: usize,
+    pub opening: OnboardingOpening,
+    /// Where the person can write, in the opening's order. The chosen one is where they practise.
+    pub places: Vec<OnboardingPlace>,
+    /// One thing at a time, on the page of the chosen place.
+    pub moments: Vec<OnboardingMoment>,
+    /// Over the reference list on that page.
+    pub references: &'static str,
     pub back: &'static str,
     pub more_sources: &'static str,
     /// After the first found libraries, in the order supplied by discovery.
     pub secondary_sources: Vec<SettingsLibrarySourceId>,
-    /// Open with the live shortcut (or the main button), type, then cite.
-    pub instructions: Vec<OnboardingInstruction>,
-    /// Replaces the practice heading, instructions and actions in place.
-    pub landed: OnboardingStep,
-    pub next_moves: Vec<OnboardingTip>,
-    pub before_writing: &'static str,
-    pub login: Row,
-    /// Add-ins are set up on this page of Settings: the engine cannot tell which editors are installed.
-    pub editors_label: &'static str,
-    pub editors_page: PageId,
+    /// What the last moment offers, before the rows of the chosen place.
+    pub ready: Vec<Row>,
     pub steps: Vec<OnboardingStep>,
     /// Over the library in use.
     pub library_title: &'static str,
@@ -1696,6 +1692,116 @@ pub struct Onboarding {
     pub demo: crate::demo::Demo,
 }
 
+/// The idea, before anything is asked: a shelf of papers, one key, and the same
+/// paper cited in every place the person may write. One line at a time.
+#[derive(Serialize, JsonSchema)]
+pub struct OnboardingOpening {
+    pub idea: &'static str,
+    /// With the shortcut under it.
+    pub kept: &'static str,
+    pub found: &'static str,
+    pub everywhere: &'static str,
+    /// Stays, with the places to choose from.
+    pub question: &'static str,
+    pub skip: &'static str,
+    /// From many fields, all real.
+    pub shelf: Vec<OnboardingPaper>,
+    pub heading: &'static str,
+    pub mail: OnboardingMail,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct OnboardingPaper {
+    pub title: &'static str,
+    pub author: &'static str,
+    pub year: &'static str,
+    /// The one the key finds.
+    pub chosen: bool,
+}
+
+/// The first lines of a message, for writing anywhere else.
+#[derive(Serialize, JsonSchema)]
+pub struct OnboardingMail {
+    pub to: &'static str,
+    pub people: &'static str,
+    pub subject: &'static str,
+    pub topic: &'static str,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum OnboardingPlaceId {
+    GoogleDocs,
+    Word,
+    Latex,
+    Markdown,
+    Anywhere,
+    LibreOffice,
+}
+
+/// A page the person recognises, and how a citation looks on it.
+#[derive(Serialize, JsonSchema)]
+pub struct OnboardingPlace {
+    pub id: OnboardingPlaceId,
+    /// Its mark, and what `settings/change` `choose-writing-places` takes.
+    pub writing: WritingPlace,
+    pub title: &'static str,
+    /// The page's own name.
+    pub document: &'static str,
+    /// An output id for `picker/practice-open` and `picker/practice-paper`.
+    pub output: &'static str,
+    /// The opening's paper, cited there.
+    pub citation: String,
+    /// The page holds keys, which something else turns into a finished paper.
+    pub finished: Option<&'static str>,
+    /// What the `Style` moment offers; the first is the one it starts in.
+    pub styles: Vec<OnboardingStyle>,
+    /// Whether the citation can still change after it is in the document.
+    pub line: &'static str,
+    pub setup: Vec<Row>,
+}
+
+/// The whole page in one style, or as the file holds it.
+#[derive(Serialize, JsonSchema)]
+pub struct OnboardingStyle {
+    /// An output id for `picker/practice-paper`.
+    pub output: &'static str,
+    pub title: &'static str,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum OnboardingMomentId {
+    Cite,
+    Page,
+    Style,
+    Library,
+    Ready,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct OnboardingMoment {
+    pub id: OnboardingMomentId,
+    pub title: &'static str,
+    pub line: Option<&'static str>,
+    pub next: &'static str,
+    /// Practice goes on to `Library`. In `Library`, in place of `next` while
+    /// nothing is chosen.
+    pub skip: Option<&'static str>,
+    /// What the person writes here, with `$value` where the citation goes.
+    pub sentence: Option<&'static str>,
+    /// Open with the live shortcut (or the main button), type, then cite.
+    pub instructions: Vec<OnboardingInstruction>,
+    /// Replaces the instructions and the main button once the citation lands.
+    pub landed: Option<OnboardingLanded>,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct OnboardingLanded {
+    pub line: Option<&'static str>,
+    pub next: &'static str,
+}
+
 #[derive(Serialize, JsonSchema)]
 pub struct OnboardingStep {
     pub id: OnboardingStepId,
@@ -1727,9 +1833,12 @@ pub enum PracticeProgress {
 #[derive(Serialize, JsonSchema)]
 pub struct OnboardingInstruction {
     pub event: PracticeProgress,
+    /// `$value` is what to press or type.
     pub title: &'static str,
-    /// With no fixed key, use the live shortcut or the page's main button.
+    /// Without one, the live shortcut.
     pub key: Option<String>,
+    /// While no shortcut is set up.
+    pub without_shortcut: Option<&'static str>,
 }
 
 /// One thing to do in practice; its words may name a key.
@@ -1812,6 +1921,213 @@ pub struct OnboardingWriting {
     pub setup: Vec<Row>,
 }
 
+/// The person learns by citing, twice, then sees the whole page change style.
+/// Return goes on from every moment.
+fn moments(platform: Platform) -> Vec<OnboardingMoment> {
+    use OnboardingMomentId::*;
+    let moment = |id, title, line, next| OnboardingMoment {
+        id,
+        title,
+        line,
+        next,
+        skip: None,
+        sentence: None,
+        instructions: Vec::new(),
+        landed: None,
+    };
+    let practice = |id, title, sentence, open: [&'static str; 2], typed: &str, landed| OnboardingMoment {
+        skip: Some("welcome-skip"),
+        sentence: Some(sentence),
+        instructions: vec![
+            OnboardingInstruction {
+                event: PracticeProgress::Opened,
+                title: open[0],
+                key: None,
+                without_shortcut: Some(open[1]),
+            },
+            OnboardingInstruction {
+                event: PracticeProgress::Typed,
+                title: "welcome-type",
+                key: Some(typed.to_owned()),
+                without_shortcut: None,
+            },
+            OnboardingInstruction {
+                event: PracticeProgress::Submitted,
+                title: "welcome-press",
+                key: crate::keys::Binding::parse("Return").map(|key| key.label(platform.system())),
+                without_shortcut: None,
+            },
+        ],
+        landed: Some(landed),
+        ..moment(id, title, None, "app-tray-open")
+    };
+    vec![
+        practice(
+            Cite,
+            "welcome-idea",
+            "welcome-cite-sentence",
+            ["welcome-cite-open", "welcome-cite-open-without"],
+            "Shannon",
+            OnboardingLanded {
+                line: None,
+                next: "welcome-cite-next",
+            },
+        ),
+        practice(
+            Page,
+            "welcome-page-title",
+            "welcome-page-sentence",
+            ["welcome-page-open", "welcome-page-open-without"],
+            "Turing 433",
+            OnboardingLanded {
+                line: Some("welcome-page-landed-line"),
+                next: "onboarding-next",
+            },
+        ),
+        moment(Style, "welcome-style-title", None, "welcome-set-up"),
+        OnboardingMoment {
+            skip: Some("welcome-not-now"),
+            ..moment(
+                Library,
+                "settings-welcome-choices-title",
+                Some("welcome-library-line"),
+                "onboarding-next",
+            )
+        },
+        moment(
+            Ready,
+            "welcome-ready-title",
+            Some(match platform {
+                Platform::MacOS => "welcome-real-mac",
+                Platform::Windows => "welcome-real-windows",
+                Platform::Linux => "welcome-real-linux",
+            }),
+            "settings-welcome-finish",
+        ),
+    ]
+}
+
+fn opening() -> OnboardingOpening {
+    let paper = |title, author, year| OnboardingPaper {
+        title,
+        author,
+        year,
+        chosen: year == "1948",
+    };
+    OnboardingOpening {
+        idea: "welcome-idea",
+        kept: "welcome-kept",
+        found: "welcome-found",
+        everywhere: "welcome-everywhere",
+        question: "settings-welcome-writing-title",
+        skip: "welcome-skip",
+        shelf: vec![
+            paper("On the Origin of Species", "Charles Darwin", "1859"),
+            paper("On the Electrodynamics of Moving Bodies", "Albert Einstein", "1905"),
+            paper("The Strength of Weak Ties", "Mark S. Granovetter", "1973"),
+            paper("Computing Machinery and Intelligence", "Alan M. Turing", "1950"),
+            paper("The Structure of Scientific Revolutions", "Thomas S. Kuhn", "1962"),
+            paper(
+                "Prospect Theory: An Analysis of Decision under Risk",
+                "Kahneman & Tversky",
+                "1979",
+            ),
+            paper("Molecular Structure of Nucleic Acids", "Watson & Crick", "1953"),
+            paper("Attention Is All You Need", "Vaswani et al.", "2017"),
+            paper(
+                "A Quantitative Description of Membrane Current",
+                "Hodgkin & Huxley",
+                "1952",
+            ),
+            paper("A Mathematical Theory of Communication", "Claude E. Shannon", "1948"),
+        ],
+        heading: "welcome-heading",
+        mail: OnboardingMail {
+            to: "welcome-mail-to",
+            people: "welcome-mail-people",
+            subject: "welcome-mail-subject",
+            topic: "welcome-mail-topic",
+        },
+    }
+}
+
+fn places(platform: Platform) -> Vec<OnboardingPlace> {
+    use OnboardingPlaceId::*;
+    let style = |output, title| OnboardingStyle { output, title };
+    let writing = writing(platform);
+    let place = |id, title, document, app: Option<WritingApp>| {
+        let place = match id {
+            GoogleDocs => WritingPlace::GoogleDocs,
+            Word | LibreOffice => WritingPlace::Word,
+            Latex => WritingPlace::Latex,
+            Markdown => WritingPlace::Markdown,
+            Anywhere => WritingPlace::Anywhere,
+        };
+        let known = writing.iter().find(|known| known.id == place)?;
+        let keys = key_format(place);
+        Some(OnboardingPlace {
+            id,
+            writing: place,
+            title,
+            document,
+            output: keys.unwrap_or("apa"),
+            citation: known.example.clone(),
+            finished: match place {
+                WritingPlace::Latex => Some("welcome-document-latex-finished"),
+                WritingPlace::Markdown => Some("welcome-document-markdown-finished"),
+                _ => None,
+            },
+            styles: match keys {
+                Some(keys) => vec![
+                    style(keys, "welcome-style-file"),
+                    style("apa", "welcome-style-finished"),
+                ],
+                None => vec![
+                    style("apa", "welcome-style-apa"),
+                    style("ieee", "welcome-style-ieee"),
+                    style("chicago-author-date", "welcome-style-chicago"),
+                ],
+            },
+            line: known.line,
+            setup: integrations(platform)
+                .into_iter()
+                .filter(|row| matches!(&row.control, Control::Integration { app: has } if Some(*has) == app))
+                .collect(),
+        })
+    };
+    [
+        place(
+            GoogleDocs,
+            "settings-welcome-writing-google-docs",
+            "welcome-document-docs",
+            Some(WritingApp::GoogleDocs),
+        ),
+        place(
+            Word,
+            "welcome-place-word",
+            "welcome-document-word",
+            Some(WritingApp::Word),
+        ),
+        place(Latex, "welcome-place-latex", "welcome-document-latex", None),
+        place(
+            Markdown,
+            "welcome-place-markdown",
+            "welcome-document-markdown",
+            Some(WritingApp::Obsidian),
+        ),
+        place(Anywhere, "welcome-place-anywhere", "welcome-document-mail", None),
+        place(
+            LibreOffice,
+            "settings-libreoffice",
+            "welcome-document-word",
+            Some(WritingApp::LibreOffice),
+        ),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
 fn onboarding(platform: Platform) -> Onboarding {
     let step = |id, title, line, next, other| OnboardingStep {
         id,
@@ -1821,66 +2137,28 @@ fn onboarding(platform: Platform) -> Onboarding {
         other,
     };
     let key = |key| crate::keys::Binding::parse(key).map(|key| key.label(platform.system()));
-    let instruction = |event, title, key| OnboardingInstruction { event, title, key };
     let try_step = |title, key| OnboardingTryStep { title, key };
     Onboarding {
         title: "onboarding-title",
-        column_width: 560,
-        bird_size: 64,
-        pages: vec![
-            step(
-                OnboardingStepId::Library,
-                "onboarding-title",
-                "settings-welcome-library-line",
-                "onboarding-next",
-                Some("welcome-not-now"),
-            ),
-            step(
-                OnboardingStepId::Practice,
-                "welcome-practice-title",
-                "welcome-practice-line",
-                "app-tray-open",
-                Some("welcome-skip"),
-            ),
-        ],
+        opening: opening(),
+        places: places(platform),
+        moments: moments(platform),
+        references: "picker-references",
         back: "onboarding-back",
         more_sources: "welcome-more-sources",
         secondary_sources: vec![
             SettingsLibrarySourceId::PreviousZotero,
             SettingsLibrarySourceId::ZoteroWeb,
         ],
-        instructions: vec![
-            instruction(PracticeProgress::Opened, "welcome-press", None),
-            instruction(PracticeProgress::Typed, "welcome-type", Some("Shannon".into())),
-            instruction(PracticeProgress::Submitted, "welcome-press", key("Return")),
-        ],
-        landed: step(
-            OnboardingStepId::Practice,
-            "welcome-landed",
-            match platform {
-                Platform::MacOS => "welcome-real-mac",
-                Platform::Windows => "welcome-real-windows",
-                Platform::Linux => "welcome-real-linux",
-            },
-            "settings-welcome-finish",
-            Some("settings-welcome-try-again"),
-        ),
-        next_moves: moves(platform)
-            .into_iter()
-            .filter_map(|mut tip| {
-                match tip.command {
-                    PickerActionId::Peek => tip.title = "welcome-look",
-                    PickerActionId::Actions => tip.title = "welcome-commands",
-                    PickerActionId::Toggle => (),
-                    _ => return None,
-                }
-                Some(tip)
-            })
-            .collect(),
-        before_writing: "welcome-before-writing",
-        login: login_row(),
-        editors_label: "welcome-editors",
-        editors_page: PageId::Editors,
+        ready: [
+            Some(shortcut_row(platform)),
+            Some(paste_access_row(platform)),
+            Some(login_row()),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|row| platform.supports(row.capability))
+        .collect(),
         steps: vec![
             step(
                 OnboardingStepId::Library,
@@ -2386,18 +2664,49 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         }
     }
     for row in std::iter::once(&onboarding.shortcut)
-        .chain([&onboarding.login])
+        .chain(&onboarding.ready)
         .chain(&onboarding.recommended.rows)
+        .chain(onboarding.places.iter().flat_map(|place| &place.setup))
         .chain(onboarding.writing.iter().flat_map(|place| &place.setup))
     {
         row_words(row).into_iter().try_for_each(&mut add)?;
     }
-    for step in onboarding
-        .pages
-        .iter()
-        .chain([&onboarding.landed])
-        .chain(&onboarding.steps)
-    {
+    for moment in &onboarding.moments {
+        let instructions = moment.instructions.iter();
+        let landed = moment.landed.iter();
+        [moment.title, moment.next]
+            .into_iter()
+            .chain(moment.line)
+            .chain(moment.skip)
+            .chain(moment.sentence)
+            .chain(instructions.flat_map(|step| std::iter::once(step.title).chain(step.without_shortcut)))
+            .chain(landed.flat_map(|landed| std::iter::once(landed.next).chain(landed.line)))
+            .try_for_each(&mut add)?;
+    }
+    for place in &onboarding.places {
+        [place.title, place.document, place.line]
+            .into_iter()
+            .chain(place.finished)
+            .chain(place.styles.iter().map(|style| style.title))
+            .try_for_each(&mut add)?;
+    }
+    let opening = &onboarding.opening;
+    for id in [
+        opening.idea,
+        opening.kept,
+        opening.found,
+        opening.everywhere,
+        opening.question,
+        opening.skip,
+        opening.heading,
+        opening.mail.to,
+        opening.mail.people,
+        opening.mail.subject,
+        opening.mail.topic,
+    ] {
+        add(id)?;
+    }
+    for step in &onboarding.steps {
         for id in [step.title, step.line, step.next].into_iter().chain(step.other) {
             add(id)?;
         }
@@ -2405,8 +2714,7 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
     for id in [
         onboarding.back,
         onboarding.more_sources,
-        onboarding.before_writing,
-        onboarding.editors_label,
+        onboarding.references,
         onboarding.library_title,
         onboarding.library_none,
         onboarding.library_later,
@@ -2429,8 +2737,6 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         onboarding.home,
     ]
     .into_iter()
-    .chain(onboarding.instructions.iter().map(|step| step.title))
-    .chain(onboarding.next_moves.iter().map(|tip| tip.title))
     .chain(onboarding.try_steps.iter().map(|step| step.title))
     .chain(onboarding.moves.iter().flat_map(|tip| [tip.title, tip.line]))
     .chain(onboarding.writing.iter().flat_map(|place| [place.title, place.line]))
@@ -2788,27 +3094,46 @@ mod tests {
         for platform in Platform::ALL {
             let declaration = compile(platform, Language::English).unwrap();
             let welcome = &declaration.onboarding;
+            use OnboardingMomentId as Moment;
             assert_eq!(
-                welcome.pages.iter().map(|page| page.id).collect::<Vec<_>>(),
-                [Library, Practice]
-            );
-            assert_eq!(welcome.landed.id, Practice);
-            assert_eq!(
-                welcome.instructions.iter().map(|item| item.event).collect::<Vec<_>>(),
+                welcome.moments.iter().map(|moment| moment.id).collect::<Vec<_>>(),
                 [
-                    PracticeProgress::Opened,
-                    PracticeProgress::Typed,
-                    PracticeProgress::Submitted
+                    Moment::Cite,
+                    Moment::Page,
+                    Moment::Style,
+                    Moment::Library,
+                    Moment::Ready
                 ]
             );
-            assert_eq!(welcome.instructions[1].key.as_deref(), Some("Shannon"));
+            for moment in &welcome.moments {
+                let practises = matches!(moment.id, Moment::Cite | Moment::Page);
+                assert_eq!(moment.landed.is_some(), practises);
+                assert_eq!(moment.instructions.len(), if practises { 3 } else { 0 });
+                assert!(moment.instructions.iter().skip(1).all(|step| step.key.is_some()));
+            }
+            assert_eq!(welcome.opening.shelf.iter().filter(|paper| paper.chosen).count(), 1);
+            assert_eq!(welcome.places.len(), 6);
+            for place in &welcome.places {
+                assert_eq!(place.styles[0].output, place.output, "{:?}", place.id);
+                assert!(
+                    place
+                        .styles
+                        .iter()
+                        .all(|style| crate::outputs::find(style.output).is_some())
+                );
+                assert_eq!(
+                    place.citation == PRACTICE_CITATION,
+                    place.finished.is_none(),
+                    "{:?}",
+                    place.id
+                );
+            }
+            let ready: Vec<_> = welcome.ready.iter().map(|row| row.id).collect();
+            assert!(ready.contains(&RowId::LoginItem));
             assert_eq!(
-                welcome.next_moves.iter().map(|tip| tip.command).collect::<Vec<_>>(),
-                [PickerActionId::Toggle, PickerActionId::Peek, PickerActionId::Actions]
+                ready.contains(&RowId::PasteAccess),
+                !matches!(platform, Platform::Windows)
             );
-            assert!(welcome.next_moves.iter().all(|tip| tip.keys.is_some()));
-            assert_eq!(welcome.editors_page, PageId::Editors);
-            assert!(matches!(welcome.login.control, Control::Toggle { default: false }));
             assert_eq!(
                 welcome.steps.iter().map(|step| step.id).collect::<Vec<_>>(),
                 [Library, Practice, Writing, Settings]

@@ -1353,7 +1353,7 @@ def try_practice(desktop, welcome):
     """Open the practice picker from Welcome, ready to type in."""
     click(welcome, say("settings-welcome-try-open"))
     frame = wait(lambda: showing_picker(desktop), "Welcome did not open the picker")
-    wait(lambda: named(frame, say("picker-sample-card-line")), "the practice picker did not show sample help")
+    wait(lambda: named(frame, say("picker-sample-card-line", words="shannon")), "the practice picker did not show sample help")
     wait(lambda: (search := named(frame, say("picker-search-label")))
          and search.getState().contains(pyatspi.STATE_FOCUSED), "practice Search did not take focus")
     type_text("shannon")

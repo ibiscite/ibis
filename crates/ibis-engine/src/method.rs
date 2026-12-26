@@ -946,6 +946,8 @@ rows! {
         PracticeOpen "picker/practice-open": PickerPracticeOpenRequest => PickerPracticeResult { action: PracticeOpen, turn: Read, deadline: Read }
         /// The practice's typing, moves and completion.
         Practice "picker/practice": PickerPracticeRequest => PickerPracticeResult { action: Practice, turn: Change, deadline: Change }
+        /// The practice sheet's citations and reference list in one output.
+        PracticePaper "picker/practice-paper": PickerPracticePaperRequest => PickerPracticePaper { action: PracticePaper, turn: Read, deadline: Read }
         /// One intent to the picker session.
         Act "picker/act": PickerIntent => PickerState { turn: Change, deadline: Change }
         /// The session again, with the format scope its destination has now.

@@ -16,10 +16,8 @@ enum LayoutTokens {
     static let settingsMinHeight = 240
     static let settingsMacSidebar = 240
     static let settingsSidebarBreakpoint = 680
-    static let welcomeWidth = 760
-    static let welcomeHeight = 540
-    static let welcomeSidePercent = 38
-    static let welcomeMark = 44
+    static let welcomeStageWidth = 900
+    static let welcomeStageHeight = 620
     static let sheetHeight = 440
     static let readerPageMargin = 16
     static let readerPageMax = 850

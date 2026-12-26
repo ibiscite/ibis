@@ -313,7 +313,7 @@ impl<'a> Connection<'a> {
             .cites()
             .map(|saved| saved.portable.picker_choices())
             .unwrap_or_default();
-        let (practice, result) = PickerPractice::open(request.language, choices)?;
+        let (practice, result) = PickerPractice::open(request.language, request.words, request.output, choices)?;
         self.stop_loading();
         self.engine.citations().invalidate(SessionId::PICKER);
         self.home.clear();

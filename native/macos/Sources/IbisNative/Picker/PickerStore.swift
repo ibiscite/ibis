@@ -37,7 +37,7 @@ final class PickerStore: ObservableObject {
     @Published private(set) var practicing = false
     @Published private(set) var practiceResult: PickerPracticeResult?
     var practiceProgress: ((PracticeProgress) -> Void)?
-    var practiceCompleted: ((String) -> Void)?
+    var practiceCompleted: ((String, [CitationItem]) -> Void)?
     @Published private(set) var isOpening = false
     var isReloading: Bool { isOpening && opening?.reload == true }
     /// The opening's library is still being read: its loading card shows until it is.
@@ -931,7 +931,8 @@ final class PickerStore: ObservableObject {
         beginPractice()
     }
 
-    func presentPractice() {
+    /// `words` is what the introduction asks for at this step.
+    func presentPractice(_ words: String? = nil, output: String? = nil) {
         dismiss()
         catalog = nil
         targetName = nil
@@ -942,7 +943,7 @@ final class PickerStore: ObservableObject {
         opening = PickerOpenRequest(app: nil, appRun: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: PickerWords.language,
                                     presentation: nil, reload: nil, resume: false, rowsFirst: true, site: nil, summoned: nil)
         openedOnlyForPractice = true
-        beginPractice()
+        beginPractice(words, output: output)
         practiceProgress?(.opened)
     }
 
@@ -951,7 +952,7 @@ final class PickerStore: ObservableObject {
         beginPractice()
     }
 
-    private func beginPractice() {
+    private func beginPractice(_ words: String? = nil, output: String? = nil) {
         guard let opening else { return }
         practicing = true
         query = ""
@@ -964,7 +965,7 @@ final class PickerStore: ObservableObject {
             do {
                 await closing?.value
                 try Task.checkCancellation()
-                let reply = try await practiceEngine.openPractice(opening.language)
+                let reply = try await practiceEngine.openPractice(opening.language, words: words, output: output)
                 try Task.checkCancellation()
                 isOpening = false
                 practiceResult = reply
@@ -1039,7 +1040,7 @@ final class PickerStore: ObservableObject {
                 if query == submitted {
                     practiceResult = reply
                     apply(reply.state)
-                    if let citation = reply.completed { practiceCompleted?(citation) }
+                    if let citation = reply.completed { practiceCompleted?(citation, reply.cited) }
                 }
             } catch {
                 guard !Task.isCancelled else { return }

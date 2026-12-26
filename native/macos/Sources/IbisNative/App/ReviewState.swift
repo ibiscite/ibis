@@ -522,7 +522,9 @@ enum ReviewState: String, CaseIterable {
             let welcome = welcome()
             welcome.showWindow(nil)
             if self == .welcomePractice || self == .welcomeLanded || self == .welcomeRecording {
-                welcome.showStepForReview(.practice)
+                welcome.showMomentForReview(.cite)
+            } else if self == .welcomeLibrary {
+                welcome.showMomentForReview(.library)
             }
             guard let window = welcome.window else { return }
             if let area = screen?.visibleFrame {

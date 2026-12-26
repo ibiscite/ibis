@@ -11,6 +11,7 @@ use super::super::formatting::formatter_error;
 use super::super::{Cancellation, Engine, error};
 use super::copy::{CopyError, CopyPaths};
 use super::{Problem as KeyProblem, key_problem, select_cited, stop};
+use ibis_core::contract::picker::PickerPracticePaper;
 use ibis_core::contract::{
     CitationError, CitationForm, CitationItem, CitationRequest, EngineError, ErrorCode, OutputSpec, RichText, Script,
     TextRun,
@@ -329,6 +330,50 @@ impl Engine {
             output_locale: request.output_locale.clone(),
         }))
     }
+    /// Welcome's practice sheet: each citation in turn, then the reference list.
+    pub(crate) fn sample_document(
+        &self,
+        style: &str,
+        citations: Vec<Vec<CitationItem>>,
+        cancel: &Cancellation,
+    ) -> Result<PickerPracticePaper, EngineError> {
+        let state = self.state()?;
+        let resolved = crate::settings::custom_styles::resolve(style, None).map_err(formatter_error)?;
+        let mut items = Vec::new();
+        let clusters: Vec<_> = citations
+            .into_iter()
+            .map(|cited| {
+                let start = items.len();
+                items.extend(cited);
+                ibis_csl::Cluster {
+                    items: (start..items.len()).collect(),
+                    note: 0,
+                    unsorted: false,
+                }
+            })
+            .collect();
+        within_document(items.len())?;
+        let request = office_request(style, None, items);
+        match self.render_office(
+            state.index.snapshot(),
+            &resolved,
+            request,
+            &clusters,
+            cancel,
+            &mut |_, _| (),
+        )? {
+            ibis_csl::DocumentAnswer::Formatted(written) => Ok(PickerPracticePaper {
+                citations: written
+                    .citations
+                    .iter()
+                    .map(|runs| runs.iter().map(|run| run.text.as_str()).collect())
+                    .collect(),
+                references: written.entries,
+            }),
+            ibis_csl::DocumentAnswer::Refused(_) => Err(error(ErrorCode::BadInput)),
+        }
+    }
+
     pub(super) fn render_office(
         &self,
         snapshot: &ibis_core::contract::Snapshot,
