@@ -380,6 +380,7 @@
             "changed-item",
             "missing-key",
             "missing-details",
+            "incomplete-names",
             "missing-doi",
             "ambiguous-key",
             "conflicting-key",

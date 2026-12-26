@@ -41,7 +41,7 @@ fn bibtex_truncated_authors_never_become_a_copyable_author_named_others() {
                 result.outcomes,
                 vec![ItemOutcome::Refused {
                     item: 0,
-                    error: CitationError::UnsupportedForm
+                    error: CitationError::IncompleteNames
                 }]
             );
             assert!(result.copy_content(1).is_none());
@@ -64,7 +64,7 @@ fn bibtex_truncated_authors_never_become_a_copyable_author_named_others() {
                 vec![
                     ItemOutcome::Refused {
                         item: 0,
-                        error: CitationError::UnsupportedForm
+                        error: CitationError::IncompleteNames
                     },
                     ItemOutcome::Rendered { item: 1 }
                 ]

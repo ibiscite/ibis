@@ -1255,6 +1255,7 @@ enum CitationError: String, Codable, Hashable, Sendable {
     case changedItem = "changed-item"
     case missingKey = "missing-key"
     case missingDetails = "missing-details"
+    case incompleteNames = "incomplete-names"
     case missingDoi = "missing-doi"
     case ambiguousKey = "ambiguous-key"
     case conflictingKey = "conflicting-key"
