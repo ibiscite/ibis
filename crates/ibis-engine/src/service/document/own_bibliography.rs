@@ -149,13 +149,9 @@ fn front_matter(text: &str) -> Vec<String> {
     names
 }
 
-/// The file or file list in the first argument of `bibliography(…)`, outside `//` comments.
+/// The file or file list in the first argument of `bibliography(…)`, outside comments.
 fn typst(text: &str) -> Vec<String> {
-    let code = text
-        .lines()
-        .map(|line| line.split("//").next().unwrap_or_default())
-        .collect::<Vec<_>>()
-        .join("\n");
+    let code = ibis_core::syntax::manuscript::active_typst(text).unwrap_or_default();
     code.split("bibliography(")
         .skip(1)
         .flat_map(|rest| {
@@ -241,6 +237,12 @@ mod tests {
         assert_eq!(
             typst("// #bibliography(\"old.bib\")\n#bibliography(\"refs.bib\", style: \"apa\")"),
             ["refs.bib"]
+        );
+        assert_eq!(
+            typst(
+                "/* #bibliography(\"old.bib\")\n/* nested */ #bibliography(\"older.bib\") */\n`#bibliography(\"raw.bib\")`\n#bibliography(\"refs.bib\") // #bibliography(\"late.bib\")\n#show: paper.with(bibliography: bibliography(\"a//b.bib\"))"
+            ),
+            ["refs.bib", "a//b.bib"]
         );
     }
 
