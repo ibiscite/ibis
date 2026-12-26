@@ -279,7 +279,10 @@ printf 'vale2024lanterns\n# another mention\nvale2024lanterns\n' | ibis cite --k
 spaces and ignores blank lines and lines starting with `#`. After a key and a
 tab a line can give the place to cite, as `--locator` takes it, and after
 another tab the words before the citation: `vale2024lanterns`, tab, `p. 417`,
-tab, `see`. A place Ibis can't read is refused, so a page never goes missing.
+tab, `see`. Ibis refuses a missing key, an unreadable place or extra columns.
+A shorthand such as `ch3` becomes `ch. 3` so the list can be read back.
+If a key would become a comment, split into columns or lines, or a printed
+page would change, `--keys` prints no list. Use `--json` to see the original.
 `bib export` and `pack` read the same lines and use only the keys. Order and
 duplicates are kept. `--keys-from -` explicitly reads stdin; when stdin is
 a terminal, stderr says it is waiting for keys and to end with Ctrl-D.

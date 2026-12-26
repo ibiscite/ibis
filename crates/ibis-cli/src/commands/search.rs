@@ -159,9 +159,13 @@ pub(super) fn search<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         let typed = search.shorthand.as_ref();
         let place = typed
             .and_then(|typed| typed.locator.as_ref())
-            .map(|place| place.typed.as_str());
+            .map(|place| keys::place(place.locator.term, &place.locator.value, Some(&place.typed)))
+            .transpose()?;
         let before = typed.and_then(|typed| typed.prefix.as_deref());
-        let lines: Vec<_> = keys.iter().map(|key| keys::line(key, place, before)).collect();
+        let lines = keys
+            .iter()
+            .map(|key| keys::line(key, place.as_deref(), before))
+            .collect::<Result<Vec<_>, _>>()?;
         let text = lines.join("\n");
         let mut result = result;
         result.text = Some(text);

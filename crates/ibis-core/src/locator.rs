@@ -139,7 +139,7 @@ const LABELS: [Label; 29] = {
 
 /// A short English label for `term`, as a reader writes it before a value:
 /// "ch.", "fig.", "s.v."; empty for a timestamp.
-pub(crate) fn short_label(term: LocatorTerm) -> String {
+pub fn short_label(term: LocatorTerm) -> String {
     match term {
         LocatorTerm::SubVerbo => return "s.v.".into(),
         LocatorTerm::Timestamp => return String::new(),
