@@ -230,8 +230,8 @@ pub(super) struct Copies {
     directory: PathBuf,
     names: String,
     claimed: BTreeSet<String>,
-    /// By key. None for a PDF that is there.
-    files: BTreeMap<String, Vec<(String, Option<super::Pdf>)>>,
+    /// By key: its place, what it holds, and the PDF unless it is there already.
+    files: BTreeMap<String, Vec<(String, Fingerprint, Option<super::Pdf>)>>,
 }
 
 impl Copies {
@@ -260,7 +260,9 @@ impl Copies {
         pdf: super::Pdf,
     ) -> Result<(), WriteError> {
         let name = crate::service::fields_file_name(fields, Path::new("new.pdf"));
-        let there = fingerprint(&self.directory.join(&name)) == Some(named_bytes(Sha256::digest(&pdf.bytes)));
+        let bytes = named_bytes(Sha256::digest(&pdf.bytes));
+        let there = inside(&self.base, &format!("{}{name}", self.folder)).and_then(|path| fingerprint(&path));
+        let there = there.as_ref() == Some(&bytes);
         let (name, pdf) = if there {
             (Some(name), None)
         } else {
@@ -269,7 +271,7 @@ impl Copies {
             (name, Some(pdf))
         };
         let to = format!("{}{}", self.folder, name.ok_or(WriteProblem::NotWritten)?);
-        self.files.entry(key.to_owned()).or_default().push((to, pdf));
+        self.files.entry(key.to_owned()).or_default().push((to, bytes, pdf));
         Ok(())
     }
 
@@ -279,7 +281,7 @@ impl Copies {
             return Ok(text);
         }
         let places: Vec<_> = (self.files.iter())
-            .flat_map(|(key, files)| files.iter().map(|(to, _)| (key.clone(), written_path(to))))
+            .flat_map(|(key, files)| files.iter().map(|(to, ..)| (key.clone(), written_path(to))))
             .collect();
         let file = BibFile::for_adding(&text).map_err(super::bib::problem)?;
         Ok(attach(&file, &places))
@@ -287,54 +289,70 @@ impl Copies {
 
     /// Where the first PDF goes, from the library's folder.
     pub(super) fn first(&self) -> Option<String> {
-        self.files.values().flatten().next().map(|(to, _)| to.clone())
+        self.files.values().flatten().next().map(|(to, ..)| to.clone())
     }
 
-    /// Put them all in place, or none.
-    pub(super) fn save(self, bib: &Path) -> Result<Vec<(PathBuf, Fingerprint)>, WriteError> {
+    /// What a person says yes to with `change`: these PDFs in these places too.
+    pub(super) fn confirm(&self, change: Fingerprint) -> Fingerprint {
+        let files: Vec<_> = self
+            .files
+            .values()
+            .flatten()
+            .map(|(to, bytes, _)| (to, bytes))
+            .collect();
+        if files.is_empty() {
+            return change;
+        }
+        Fingerprint::of_bytes(&serde_json::to_vec(&(change, files)).unwrap_or_default())
+    }
+
+    /// Put them in place, then `write` the `.bib` that names them.
+    pub(super) fn save<T>(self, bib: &Path, write: impl FnOnce() -> Result<T, WriteError>) -> Result<T, WriteError> {
         // Beside the library, which is there: its folder for PDFs may not be.
         let staged = |(to, pdf): (String, super::Pdf)| Ok((to, super::batch::staged(&self.base, &pdf.bytes)?));
         let new = self
             .files
             .into_values()
             .flatten()
-            .filter_map(|(to, pdf)| Some((to, pdf?)));
+            .filter_map(|(to, _, pdf)| Some((to, pdf?)));
         let staged: Result<Vec<_>, WriteError> = new.map(staged).collect();
-        save(bib, staged?)
+        save(bib, staged?, write)
     }
 }
 
-/// Put each new PDF at its path from the library's folder, never over a file;
-/// all or none. Each comes back with its fingerprint, for [`remove`].
-pub(super) fn save(
+/// Put each new PDF at its path from the library's folder, never over a file,
+/// then `write` the `.bib` that names them. When that fails, the PDFs in place
+/// stay and the error says where: another save may name them by now.
+pub(super) fn save<T>(
     bib: &Path,
     staged: impl IntoIterator<Item = (String, tempfile::NamedTempFile)>,
-) -> Result<Vec<(PathBuf, Fingerprint)>, WriteError> {
+    write: impl FnOnce() -> Result<T, WriteError>,
+) -> Result<T, WriteError> {
     let base = folder(bib).ok_or(WriteProblem::Changed)?;
-    let mut saved = Vec::new();
-    for (to, file) in staged {
-        let placed = place(&base, &to, file);
-        match placed {
-            Ok(done) => saved.push(done),
-            Err(error) => {
-                remove(&saved);
-                return Err(error);
-            }
+    let mut placed = Vec::new();
+    let all = staged.into_iter().try_for_each(|(to, file)| {
+        place(&base, &to, file)?;
+        placed.push(to);
+        Ok(())
+    });
+    all.and_then(|()| write()).map_err(|error| {
+        if placed.is_empty() {
+            error
+        } else {
+            WriteError::naming(WriteProblem::PdfsStay, placed.iter().map(String::as_str))
         }
-    }
-    Ok(saved)
+    })
 }
 
-fn place(base: &Path, relative: &str, file: tempfile::NamedTempFile) -> Result<(PathBuf, Fingerprint), WriteError> {
+fn place(base: &Path, relative: &str, file: tempfile::NamedTempFile) -> Result<(), WriteError> {
     let to = joined(base, relative).ok_or(WriteProblem::Invalid)?;
     let parent = to.parent().ok_or(WriteProblem::Invalid)?;
     std::fs::create_dir_all(parent).map_err(|_| WriteProblem::NotWritten)?;
     if std::fs::canonicalize(parent).ok().as_deref() != Some(parent) {
         return Err(WriteProblem::Changed.into());
     }
-    let fingerprint = fingerprint(file.path()).ok_or(WriteProblem::NotWritten)?;
     file.persist_noclobber(&to).map_err(|_| WriteProblem::Changed)?;
-    Ok((to, fingerprint))
+    Ok(())
 }
 
 /// The PDFs `after` attaches that `before` did not and that are there, from the
@@ -353,24 +371,13 @@ pub(super) fn left(bib: &Path, before: &str, after: &str) -> Vec<String> {
     let old = named(&old);
     named(&new)
         .into_iter()
-        .filter(|file| !old.contains(file) && beside(bib, file))
+        .filter(|file| !old.contains(file) && file.to_lowercase().ends_with(".pdf") && beside(bib, file))
         .collect()
 }
 
 /// Whether the file at `relative` from the folder of `bib` is there.
 pub(super) fn beside(bib: &Path, relative: &str) -> bool {
-    folder(bib)
-        .and_then(|base| joined(&base, relative))
-        .is_some_and(|path| path.is_file())
-}
-
-/// Remove files this change saved, each only while it is as saved.
-pub(super) fn remove(saved: &[(PathBuf, Fingerprint)]) {
-    for (path, bytes) in saved {
-        if fingerprint(path).as_ref() == Some(bytes) {
-            let _ = std::fs::remove_file(path);
-        }
-    }
+    folder(bib).and_then(|base| inside(&base, relative)).is_some()
 }
 
 /// The folder most of the library's attachments are in, from its folder,

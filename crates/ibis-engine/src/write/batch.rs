@@ -145,8 +145,7 @@ impl Engine {
         }
         let after = pdfs.attached(after)?;
         bib::check_write(file, &before, cancel)?;
-        let done = pdfs.save(&file.path)?;
-        let token = bib::replace(&store, file, &before, &after, cancel).inspect_err(|_| saved::remove(&done))?;
+        let token = pdfs.save(&file.path, || bib::replace(&store, file, &before, &after, cancel))?;
         let _ = self.reload_libraries(Some(&file.library), &Cancellation::default());
         let item = (self.snapshot().ok())
             .zip(keys.last())

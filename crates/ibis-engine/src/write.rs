@@ -382,9 +382,8 @@ impl WriteError {
         }
     }
 
-    /// The change was not made, and `files` are not where the library has them.
-    fn not_put_back<'a>(files: impl Iterator<Item = &'a str>) -> Self {
-        let kind = WriteProblem::NotPutBack;
+    /// The change was not made, and what it did to `files` stands.
+    fn naming<'a>(kind: WriteProblem, files: impl Iterator<Item = &'a str>) -> Self {
         let files = files.take(5).map(clean_label).collect::<Vec<_>>().join(", ");
         let Problem { code, info } = kind.problem();
         Self {
@@ -948,8 +947,8 @@ impl Engine {
                         before, after, pdfs, ..
                     },
                 ) => {
-                    let done = pdfs.save(&file.path)?;
-                    bib::replace(store, file, &before, &after, cancel).inspect_err(|_| saved::remove(&done))?;
+                    bib::check_write(file, &before, cancel)?;
+                    pdfs.save(&file.path, || bib::replace(store, file, &before, &after, cancel))?;
                     Ok(None)
                 }
                 (Destination::Zotero { route, zotero, .. }, Plan::Zotero { plan, .. }) => {
@@ -1130,8 +1129,13 @@ impl Plan {
     /// The change this plan makes, in the one change-set shape.
     fn preview(&self, target: &Destination) -> AddPreview {
         match (self, target) {
-            (Plan::Bibtex { before, after, .. }, Destination::Bibtex { file, .. }) => {
-                let confirm = bibtools::confirm(&file.resolved, before, after);
+            (
+                Plan::Bibtex {
+                    before, after, pdfs, ..
+                },
+                Destination::Bibtex { file, .. },
+            ) => {
+                let confirm = pdfs.confirm(bibtools::confirm(&file.resolved, before, after));
                 AddPreview {
                     changes: ChangeSet {
                         file: target.place(),

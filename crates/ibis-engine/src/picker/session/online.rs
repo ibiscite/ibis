@@ -512,6 +512,9 @@ impl PickerSession {
         let local = crate::online::local_pdf_reference(engine, &path, &cancel)?;
         let result = crate::online::preview_lookup(engine, local.record, None, None, &cancel)?;
         let existing = local.existing.as_ref().map(|record| record.id.clone());
+        let left_out = (existing.as_ref())
+            .filter(|_| !local.attached)
+            .map(|item| item.library.clone());
         self.online.lookup = Some(Lookup {
             identifier: self.query.trim().to_owned(),
             snapshot: if existing.is_none() {
@@ -527,6 +530,7 @@ impl PickerSession {
             saved: false,
         });
         self.online.pdf = Some(path);
+        self.online.result = left_out.and_then(|library| Some((self.pdf_left_out(engine, &library)?, false)));
         self.online.pdf_lookup = local.lookup;
         if self.online.pdf_lookup.is_some() {
             self.online.confirmation = Some(self.query.trim().to_owned());

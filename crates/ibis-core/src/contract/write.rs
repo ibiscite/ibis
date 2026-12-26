@@ -61,6 +61,8 @@ pub enum WriteProblem {
     NotDownloaded,
     /// The library was not changed, and files renamed for it could not be named back.
     NotPutBack,
+    /// The library was not changed, and the PDFs saved for it stay beside it.
+    PdfsStay,
 }
 
 impl WriteProblem {
@@ -93,6 +95,7 @@ impl WriteProblem {
             | Self::NotWritten
             | Self::NotDownloaded
             | Self::NotPutBack
+            | Self::PdfsStay
             | Self::ZoteroWrite
             | Self::LookupUnavailable => R::Retry,
             Self::Decided | Self::Cancelled => R::Close,
@@ -130,6 +133,7 @@ impl WriteProblem {
             Self::TooMany => info = info.argument("count", MAX_PENDING.to_string()),
             Self::TooLarge => info = info.argument("kib", (MAX_PROPOSAL_BYTES / 1024).to_string()),
             Self::NotPutBack => info = info.argument("files", ""),
+            Self::PdfsStay => info = info.argument("files", "none"),
             Self::NotClosed | Self::SameUnread => info = info.argument("line", "none"),
             _ => {}
         }
