@@ -415,9 +415,9 @@ internal static class EngineMethods
     /// <summary>The Library page the window starts on with no document.</summary>
     internal static EngineMethod<HomeOverviewRequest, HomeLibraryOverview> HomeOverview { get; } =
         new(ActionIdConverter.Wire(ActionId.HomeOverview), true, 10000, EngineContractJson.Default.HomeOverviewRequest, EngineContractJson.Default.HomeLibraryOverview);
-    /// <summary>Save a file the Share sheet has ready where the person chose.</summary>
+    /// <summary>Recheck a staged handoff, including a document's attachments, and save a file if asked.</summary>
     internal static EngineMethod<HomeSaveShareRequest, HomeSaveShareResult> HomeSaveShare { get; } =
-        new(ActionIdConverter.Wire(ActionId.HomeSaveShare), false, 20000, EngineContractJson.Default.HomeSaveShareRequest, EngineContractJson.Default.HomeSaveShareResult);
+        new(ActionIdConverter.Wire(ActionId.HomeSaveShare), false, 900000, EngineContractJson.Default.HomeSaveShareRequest, EngineContractJson.Default.HomeSaveShareResult);
     /// <summary>Start a window job on this connection.</summary>
     internal static EngineMethod<HomeStartRequest, HomeJobState> HomeStart { get; } =
         new(ActionIdConverter.Wire(ActionId.HomeStart), false, 20000, EngineContractJson.Default.HomeStartRequest, EngineContractJson.Default.HomeJobState);
@@ -2742,10 +2742,10 @@ public sealed partial record HomeSave(
     [property: JsonPropertyName("extension"), JsonRequired] string Extension);
 
 public sealed partial record HomeSaveShareRequest(
-    [property: JsonPropertyName("destination"), JsonRequired] string Destination,
     [property: JsonPropertyName("language"), JsonRequired] Language Language,
     [property: JsonPropertyName("path"), JsonRequired] string Path,
     [property: JsonPropertyName("replace"), JsonRequired] bool Replace,
+    [property: JsonPropertyName("destination")] string? Destination = null,
     [property: JsonPropertyName("library_file")] string? LibraryFile = null);
 
 public sealed partial record HomeSaveShareResult(

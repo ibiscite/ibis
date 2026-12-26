@@ -107,7 +107,7 @@ export const deadlineMs = {
   "home/record": 10000,
   "home/browse": 10000,
   "home/overview": 10000,
-  "home/save-share": 20000,
+  "home/save-share": 900000,
   "home/start": 20000,
   "home/cancel": 20000
 };

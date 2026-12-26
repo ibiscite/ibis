@@ -115,9 +115,28 @@ extension HomeStore {
         NoticeHUD.shared.show(words.copied, kind: .copy)
     }
 
+    /// With a destination the engine checks and saves in one request. Native handoffs only ask it to check.
+    private func checkShareFile(_ file: HomeShareFile, sheet: UUID, destination: String? = nil, replace: Bool = false) async -> Bool {
+        func current() -> Bool {
+            !Task.isCancelled && sharing?.id == sheet && sharing?.ready?.files.contains(file) == true
+        }
+        guard current() else { return false }
+        let problem: String?
+        do {
+            problem = try await engine.requestHomeSaveShare(.init(
+                destination: destination, language: PickerWords.language,
+                libraryFile: libraryFile?.path, path: file.path, replace: replace)).problem
+        } catch { problem = error.localizedDescription }
+        guard current() else { return false }
+        if let problem {
+            sharing?.problem = problem
+            return false
+        }
+        return true
+    }
+
     func saveShare() {
-        guard let files = sharing?.ready?.files, let first = files.first, let window else { return }
-        let sheet = sharing?.id
+        guard let sheet = sharing?.id, let files = sharing?.ready?.files, let first = files.first, let window else { return }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = first.filename
         let types = files.map { UTType(filenameExtension: ($0.filename as NSString).pathExtension) }
@@ -139,15 +158,10 @@ extension HomeStore {
             Task {
                 do {
                     if try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true {
-                        let saved = try await self.engine.requestHomeSaveShare(.init(
-                            destination: destination.path, language: PickerWords.language,
-                            libraryFile: self.libraryFile?.path, path: file.path, replace: replace))
-                        if let problem = saved.problem {
-                            if self.sharing?.id == sheet { self.sharing?.problem = problem }
-                            return
-                        }
+                        guard await self.checkShareFile(file, sheet: sheet, destination: destination.path, replace: replace) else { return }
                     } else {
                         // A pack that is a folder never replaces anything.
+                        guard await self.checkShareFile(file, sheet: sheet) else { return }
                         try FileManager.default.copyItem(at: source, to: destination)
                     }
                     guard self.sharing?.id == sheet, self.sharing?.uploading == false else { return }
@@ -161,8 +175,9 @@ extension HomeStore {
     }
 
     /// A copy in the cloud folder, whose own share menu makes the link.
-    func shareLink(in cloud: HomeCloudFolder, onSaved: ((URL) -> Void)? = nil) {
-        guard let file = sharing?.ready?.files.first else { return }
+    func shareLink(in cloud: HomeCloudFolder, onSaved: ((URL) -> Void)? = nil) async {
+        guard let sheet = sharing?.id, let file = sharing?.ready?.files.first,
+              await checkShareFile(file, sheet: sheet) else { return }
         let files = FileManager.default
         let folder = URL(fileURLWithPath: cloud.path, isDirectory: true).appendingPathComponent("Ibis Packs", isDirectory: true)
         do {
@@ -184,10 +199,9 @@ extension HomeStore {
             try files.copyItem(at: URL(fileURLWithPath: file.path), to: destination)
             if let onSaved { onSaved(destination) }
             else if let window, let view = (window.attachedSheet ?? window).contentView {
-                let sheet = sharing?.id
                 fileSharing.show([destination], relativeTo: view.bounds, of: view) { [weak self] in self?.shareFailed(sheet) }
             }
-        } catch { shareFailed(sharing?.id) }
+        } catch { shareFailed(sheet) }
     }
 
     /// The system's share menu gets the preview's own rendering: formatted text, web addresses or the file.
@@ -201,6 +215,41 @@ extension HomeStore {
             return [rich ?? NSAttributedString(string: handoff.text ?? "")]
         case .referenceFile, .pack: return handoff.files.first.map { [URL(fileURLWithPath: $0.path)] } ?? []
         }
+    }
+
+    func shareItems(sheet: UUID) async -> [Any] {
+        guard let sharing, sharing.id == sheet, let handoff = sharing.ready else { return [] }
+        let items = Self.shareItems(handoff, as: sharing.way)
+        if (items.first as? URL)?.isFileURL == true {
+            guard let file = handoff.files.first, await checkShareFile(file, sheet: sheet) else { return [] }
+        }
+        return items
+    }
+
+    func shareFileDrag(_ file: HomeShareFile, sheet: UUID) -> NSItemProvider {
+        guard let sharing, sharing.id == sheet, sharing.ready?.files.first == file else { return NSItemProvider() }
+        let url = URL(fileURLWithPath: file.path)
+        guard sharing.way == .pack else { return NSItemProvider(contentsOf: url) ?? NSItemProvider() }
+
+        // A recipient can ask for the file or its URL long after the drag begins. Check each request.
+        let provider = NSItemProvider()
+        provider.suggestedName = file.filename
+        let type: UTType = sharing.folder ? .folder : .zip
+        provider.registerFileRepresentation(forTypeIdentifier: type.identifier, fileOptions: [], visibility: .all) { completion in
+            Task { @MainActor in
+                if await self.checkShareFile(file, sheet: sheet) { completion(url, false, nil) }
+                else { completion(nil, false, CocoaError(.userCancelled)) }
+            }
+            return nil
+        }
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier, visibility: .all) { completion in
+            Task { @MainActor in
+                if await self.checkShareFile(file, sheet: sheet) { completion(url.dataRepresentation, nil) }
+                else { completion(nil, CocoaError(.userCancelled)) }
+            }
+            return nil
+        }
+        return provider
     }
 
     /// One confirmation is one upload. The file stays for Save As and Share.
@@ -334,14 +383,23 @@ struct HomeShareSheet: View {
                         if !clouds(share).isEmpty {
                             Menu(model.words.shareLink) {
                                 ForEach(clouds(share), id: \.path) { folder in
-                                    Button(folder.name) { store.shareLink(in: folder) }
+                                    Button(folder.name) {
+                                        Task {
+                                            guard store.sharing?.id == sharing.id else { return }
+                                            await store.shareLink(in: folder)
+                                        }
+                                    }
                                 }
                             }
                             .menuStyle(.borderlessButton)
                             .fixedSize()
                             .disabled(sharing.ready == nil || sharing.uploading)
                         }
-                        if let file = sharing.ready?.files.first { ShareFile(url: URL(fileURLWithPath: file.path)) }
+                        if let file = sharing.ready?.files.first {
+                            ShareFile(url: URL(fileURLWithPath: file.path)) {
+                                store.shareFileDrag(file, sheet: sharing.id)
+                            }
+                        }
                     }
                 } label: {
                     Text(detail).foregroundStyle(supportingInk)
@@ -414,9 +472,8 @@ struct HomeShareSheet: View {
         let asks = share?.acknowledge != nil && sharing.refused == nil
         return HStack(spacing: DesignTokens.gapRelated) {
             if share != nil, !asks {
-                HomeShareButton(label: words.share) { [weak store] in
-                    guard let sharing = store?.sharing, let handoff = sharing.ready else { return [] }
-                    return HomeStore.shareItems(handoff, as: sharing.share?.choice.way)
+                HomeShareButton(label: words.share) { [weak store, id = sharing.id] in
+                    await store?.shareItems(sheet: id) ?? []
                 } failed: { [weak store, id = sharing.id] in
                     store?.shareFailed(id)
                 }
@@ -490,13 +547,14 @@ private struct Selectable: ViewModifier {
 /// The file as Finder draws it: drag it into Mail, Messages or a folder.
 private struct ShareFile: View {
     let url: URL
+    let drag: () -> NSItemProvider
 
     var body: some View {
         Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
             .resizable()
             .frame(width: MacLayout.iconWidth, height: MacLayout.iconWidth)
             .help(url.lastPathComponent)
-            .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
+            .onDrag(drag)
             .accessibilityLabel(url.lastPathComponent)
     }
 }
@@ -504,7 +562,7 @@ private struct ShareFile: View {
 /// The system's share menu needs a view to open from.
 private struct HomeShareButton: NSViewRepresentable {
     let label: String
-    let items: () -> [Any]
+    let items: @MainActor () async -> [Any]
     let failed: () -> Void
     @Environment(\.isEnabled) private var enabled
 
@@ -526,13 +584,16 @@ private struct HomeShareButton: NSViewRepresentable {
     }
 
     @MainActor final class Coordinator: NSObject {
-        var items: () -> [Any] = { [] }
+        var items: @MainActor () async -> [Any] = { [] }
         var failed: () -> Void = {}
         private let picker = FileSharingPicker()
 
         @objc func show(_ sender: NSButton) {
-            let items = items()
-            if !items.isEmpty { picker.show(items, relativeTo: sender.bounds, of: sender, onFailure: failed) }
+            Task { [items, failed] in
+                let ready = await items()
+                guard !ready.isEmpty, sender.window != nil else { return }
+                picker.show(ready, relativeTo: sender.bounds, of: sender, onFailure: failed)
+            }
         }
     }
 }
