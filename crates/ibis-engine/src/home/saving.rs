@@ -1,10 +1,10 @@
 //! Saving over a file the person agreed to replace, and never over what Ibis reads.
 use super::document::absolute;
 use super::{Words, Work, library_source};
-use crate::Engine;
 use crate::service::{destination_path, place_copy, replaceable_path, same_file, seen};
 use crate::settings::{self, LibrarySetting};
 use crate::write::not_created;
+use crate::{Cancellation, Engine};
 use ibis_core::contract::home::{HomeResult, HomeSaveShareRequest, HomeSaveShareResult};
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use ibis_os::atomic_file::AtomicFile;
@@ -17,9 +17,14 @@ fn replaceable(
     library: Option<&LibrarySetting>,
     document: Option<&Path>,
     destination: &Path,
+    cancel: &Cancellation,
 ) -> Result<PathBuf, EngineError> {
     let path = replaceable_path(destination)?;
-    let own = document.map(crate::own_bibliography).unwrap_or_default();
+    let (mut own, failed) = match document {
+        Some(document) => crate::bibliography_files(document, cancel)?,
+        None => Default::default(),
+    };
+    own.extend(failed.into_iter().flatten());
     let library = match library {
         Some(LibrarySetting::Bibtex(file)) => Some(file.as_path()),
         _ => None,
@@ -49,8 +54,14 @@ impl Work {
             return write(destination);
         }
         let file_error = |error| self.words.error(not_created(error));
-        let target = replaceable(&self.engine, library, document, absolute(&destination, self.words)?)
-            .map_err(|error| self.words.error(error))?;
+        let target = replaceable(
+            &self.engine,
+            library,
+            document,
+            absolute(&destination, self.words)?,
+            &self.cancel,
+        )
+        .map_err(|error| self.words.error(error))?;
         let there = seen(&target);
         let folder = tempfile::tempdir().map_err(file_error)?;
         let staged = folder.path().join(target.file_name().unwrap_or_default());
@@ -89,7 +100,7 @@ pub(crate) fn save_share(request: HomeSaveShareRequest, engine: &Engine, setting
             let loaded = settings::load(settings);
             let defaults = settings::Settings::default();
             let library = library_source(request.library_file.clone(), loaded.cites().unwrap_or(&defaults))?;
-            replaceable(engine, library.as_ref(), None, destination)?
+            replaceable(engine, library.as_ref(), None, destination, &Cancellation::default())?
         } else {
             destination_path(destination)?
         };
