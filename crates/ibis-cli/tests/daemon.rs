@@ -6946,8 +6946,15 @@ fn the_reader_knows_a_reference_that_was_added_while_the_picker_was_open() {
     let named = text.replace("@book{reed,", "@book{reed, file={reed.pdf},");
     assert_ne!(named, text);
     std::fs::write(&library, named).unwrap();
-    let answer = open(&mut picker);
-    assert_ne!(answer["no_pdf"], true, "{answer}");
+    // The system reports the changed file a moment later, longer on a busy computer.
+    let until = std::time::Instant::now() + Duration::from_secs(20);
+    while open(&mut picker)["no_pdf"] == true {
+        assert!(
+            std::time::Instant::now() < until,
+            "The picker never noticed the PDF the file names"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
     picker.close();
     engine.close();
 }

@@ -439,7 +439,9 @@ impl ScreenInput<'_> {
                         action.label =
                             crate::catalogue::say(lang, "word-pane-cite-again", &[("title", &bounded(query, 60))]);
                     }
-                    (E::NoMatches, LookupOnline) => action.label = lookup_label(lang, self.query.trim()),
+                    (E::NoMatches, LookupOnline) => {
+                        action.label = lookup_label(lang, &crate::online::outgoing(self.query))
+                    }
                     _ => {}
                 }
                 if action.label != original {

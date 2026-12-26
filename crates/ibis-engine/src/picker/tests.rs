@@ -4004,6 +4004,85 @@ fn every_native_picker_completes_scopes_from_the_screen_it_showed() {
 }
 
 #[test]
+fn places_with_the_same_name_are_offered_apart_and_each_finds_its_own() {
+    use ibis_core::contract::Collection;
+    let dir = tempfile::tempdir().unwrap();
+    let mut files = Vec::new();
+    for folder in ["One", "Two"] {
+        let file = dir.path().join(folder).join("refs.csljson");
+        std::fs::create_dir(file.parent().unwrap()).unwrap();
+        std::fs::write(
+            &file,
+            format!(r#"[{{"id":"vale","type":"book","title":"Lantern {folder}"}}]"#),
+        )
+        .unwrap();
+        files.push(file);
+    }
+    let item = |key: &str| ItemRef {
+        library: LibraryId::new("invented").unwrap(),
+        key: key.into(),
+    };
+    let collection = |key: &str, parent: Option<&str>, name: &str| {
+        LibraryObject::Collection(Collection {
+            id: item(&format!("collection:{key}")),
+            parent: parent.map(|key| item(&format!("collection:{key}"))),
+            name: name.into(),
+            items: vec![],
+        })
+    };
+    let snapshot = Snapshot::new(vec![
+        collection("THESIS01", None, "Thesis"),
+        collection("GRANT001", None, "Grant"),
+        collection("DRAFTS01", Some("THESIS01"), "Drafts"),
+        collection("DRAFTS02", Some("GRANT001"), "Drafts"),
+        collection("DRAFTS03", None, "Drafts"),
+        collection("OLD00001", Some("DRAFTS01"), "Old"),
+        collection("OLD00002", Some("DRAFTS02"), "Old"),
+    ])
+    .unwrap();
+    let engine = Engine::from_snapshot(std::sync::Arc::new(snapshot)).without_file_watches();
+    let ids: Vec<_> = files
+        .iter()
+        .map(|file| engine.open_file_id(file, &Cancellation::default()).unwrap())
+        .collect();
+    let mut picker = session(&engine, "apa");
+    let mut offered = |query: &str| {
+        let state = act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        let choices = state.screen.scope_suggestions.unwrap();
+        choices
+            .into_iter()
+            .map(|choice| (choice.label, choice.query))
+            .collect::<Vec<_>>()
+    };
+    let choice = |label: &str, query: String| (label.to_owned(), query);
+    assert_eq!(
+        offered("in:dra"),
+        [
+            choice("Drafts (Thesis)", r#"in:"invented/DRAFTS01" "#.into()),
+            choice("Drafts (Grant)", r#"in:"invented/DRAFTS02" "#.into()),
+            choice("Drafts (Library)", r#"in:"invented/DRAFTS03" "#.into()),
+        ]
+    );
+    // The collections around them are called the same too.
+    assert_eq!(
+        offered("in:old"),
+        [
+            choice("Old (Library / Thesis / Drafts)", r#"in:"invented/OLD00001" "#.into()),
+            choice("Old (Library / Grant / Drafts)", r#"in:"invented/OLD00002" "#.into()),
+        ]
+    );
+    let mut files = offered("lib:refs");
+    files.sort();
+    assert_eq!(
+        files,
+        [
+            choice("refs.csljson (One)", format!(r#"lib:"{}" "#, ids[0].as_str())),
+            choice("refs.csljson (Two)", format!(r#"lib:"{}" "#, ids[1].as_str())),
+        ]
+    );
+}
+
+#[test]
 fn filter_chips_remove_the_exact_token_and_sort_keeps_the_citation_choice() {
     let (_dir, engine) = library(vec![
         json!({"id":"new","type":"book","title":"Invented Lantern New","author":[{"family":"Vale","given":"Mira"}],

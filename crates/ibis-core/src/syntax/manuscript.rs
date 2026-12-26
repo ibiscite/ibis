@@ -410,6 +410,12 @@ pub fn active_latex(text: &str) -> Option<String> {
     )
 }
 
+/// Active Typst only: comments, nested ones too, raw text and math are blank.
+pub fn active_typst(text: &str) -> Option<String> {
+    let mut work = Work::new(text.len().max(marker::MAX_MARKER_BYTES), &|| false);
+    lex_typst(text, &mut work).map(|lexed| lexed.masked)
+}
+
 fn mask_latex(text: &str, work: &mut Work<'_>) -> Option<String> {
     let mut bytes = text.as_bytes().to_vec();
     let mut at = 0;

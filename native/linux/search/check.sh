@@ -2,9 +2,13 @@
 # Run from the repo root with the debug CLI built.
 set -euo pipefail
 root=$(mktemp -d)
-# The background Ibis ends once its folder is gone, and may still write a file meanwhile.
+# The background Ibis outlives the check and still writes here, so it ends before its folder goes.
 clear() {
-  for _ in {1..25}; do rm -rf "$root" 2>/dev/null && return; sleep 0.2; done
+  local ours
+  while ours=$(grep -lsz "^HOME=$root$" /proc/[0-9]*/environ | cut -d/ -f3) || true; [ -n "$ours" ]; do
+    kill $ours 2>/dev/null || true
+    sleep 0.1
+  done
   rm -rf "$root"
 }
 trap clear EXIT

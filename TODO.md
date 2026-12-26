@@ -71,6 +71,10 @@ Everything in `resting.rs`, and web, EPUB and Office previews; free copies throu
 university's library; checking a quote against a free copy; KRunner and Walker; a Microsoft
 Store package; Wikipedia's `{{cite Q}}`.
 
+Any file attached to a source: open, look at, show or save it, as with a PDF
+(`picker/session/row_menu.rs`); then a ready question to paste into the person's own AI app;
+then dropping a file on a source to attach it.
+
 Two rare cases of saving an export, both only when its name is taken in the very moment it is
 saved: it can be read by others in its folder for that moment; and on a disk that has neither
 an exclusive rename nor links, as most USB sticks, the other new file is overwritten. Taking
