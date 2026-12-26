@@ -589,7 +589,9 @@ pub(super) fn bib_report(result: &BibResult, out: Out) -> String {
             line: Some(line),
             ..
         } => cli("cli-bib-damaged-at", &[("line", &line.to_string())]),
-        BibResult::Refused { refusal, files, .. } => catalogue::problem(&refusal.naming(files), Audience::Cli),
+        BibResult::Refused {
+            refusal, files, pdfs, ..
+        } => catalogue::problem(&refusal.told(files, pdfs), Audience::Cli),
     }
 }
 

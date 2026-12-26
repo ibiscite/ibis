@@ -322,7 +322,7 @@ impl Copies {
 
 /// Put each new PDF at its path from the library's folder, never over a file,
 /// then `write` the `.bib` that names them. When that fails, the PDFs in place
-/// stay and the error says where: another save may name them by now.
+/// stay and the error says where, beside why: another save may name them by now.
 pub(super) fn save<T>(
     bib: &Path,
     staged: impl IntoIterator<Item = (String, tempfile::NamedTempFile)>,
@@ -339,7 +339,7 @@ pub(super) fn save<T>(
         if placed.is_empty() {
             error
         } else {
-            WriteError::naming(WriteProblem::PdfsStay, placed.iter().map(String::as_str))
+            error.staying(&placed)
         }
     })
 }

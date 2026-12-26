@@ -430,11 +430,10 @@ refusal-no-safe-rename = This drive can’t rename a file without the risk of re
     .app = Rename the PDFs yourself, or keep them on another drive.
 refusal-not-put-back = The library file wasn’t changed, but these PDFs no longer have the names it uses: { $files }
     .app = Close any app that has them open and start Ibis again, or rename them yourself.
-refusal-pdfs-stay = { $files ->
-        [none] The library file couldn’t be changed. The new PDF stays in the folder with its PDFs.
-       *[other] The library file couldn’t be changed. These new PDFs stay beside it: { $files }.
+failed-pdfs-stay = { $files ->
+        [none] The new PDF stays in the folder with its PDFs.
+       *[other] New PDFs that stay beside it: { $files }
     }
-    .app = Check that the library file is writable and that there is free disk space, then try again.
 refusal-not-downloaded = None of the free PDFs could be downloaded; nothing was changed.
     .cli = The sites may show the PDF only on their web page. Open the reference's link to save it yourself.
     .app = The sites may show the PDF only on their web page. Open the reference's link to save it yourself.

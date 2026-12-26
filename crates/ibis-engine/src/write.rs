@@ -332,8 +332,16 @@ pub struct WriteError {
     pub credential: Option<ibis_os::secrets::SecretError>,
     /// The line of the library file that is in the way.
     line: Option<NonZeroU32>,
-    /// The attached files that are in the way, as a person can read them.
-    pub(crate) files: Vec<String>,
+    named: Option<Box<Named>>,
+}
+
+/// The files a refusal names, as a person can read them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Named {
+    /// Attached files that are in the way.
+    files: Vec<String>,
+    /// PDFs already in place for the change that was not made. They stay.
+    pdfs: Vec<String>,
 }
 
 impl WriteError {
@@ -359,7 +367,7 @@ impl From<WriteProblem> for WriteError {
             problem: Box::new(problem.problem()),
             credential: None,
             line: None,
-            files: Vec::new(),
+            named: None,
         }
     }
 }
@@ -371,7 +379,7 @@ impl WriteError {
             problem: Box::new(WriteProblem::Invalid.about(Some(field))),
             credential: None,
             line: None,
-            files: Vec::new(),
+            named: None,
         }
     }
 
@@ -383,7 +391,7 @@ impl WriteError {
             problem: Box::new(kind.on_line(line)),
             credential: None,
             line,
-            files: Vec::new(),
+            named: None,
         }
     }
 
@@ -392,9 +400,33 @@ impl WriteError {
         let files: Vec<_> = files.map(clean_label).collect();
         Self {
             problem: Box::new(kind.naming(&files)),
-            files,
+            named: Some(Box::new(Named {
+                files,
+                ..Named::default()
+            })),
             ..kind.into()
         }
+    }
+
+    /// The same refusal, saying too that the PDFs at `places` stay.
+    fn staying(self, places: &[String]) -> Self {
+        let pdfs: Vec<_> = places.iter().map(|place| clean_label(place)).collect();
+        let named = self.named.map(|named| *named).unwrap_or_default();
+        Self {
+            problem: Box::new(self.problem.with_pdfs(&pdfs)),
+            named: Some(Box::new(Named { pdfs, ..named })),
+            ..self
+        }
+    }
+
+    /// PDFs already in place for the change that was not made. They stay.
+    pub(crate) fn pdfs(&self) -> &[String] {
+        self.named.as_ref().map_or(&[], |named| &named.pdfs)
+    }
+
+    /// The attached files that are in the way.
+    fn files(&self) -> &[String] {
+        self.named.as_ref().map_or(&[], |named| &named.files)
     }
 
     pub fn problem(&self) -> &Problem {
@@ -418,9 +450,11 @@ impl From<WriteError> for Problem {
 impl From<WriteError> for EngineError {
     fn from(error: WriteError) -> Self {
         let mut refused = EngineError::from(error.kind);
-        refused.detail = error.line.map(|line| ErrorDetail {
+        let pdfs_stay = !error.pdfs().is_empty();
+        refused.detail = (pdfs_stay || error.line.is_some()).then_some(ErrorDetail {
             table: None,
-            line: Some(line),
+            line: error.line,
+            pdfs_stay,
         });
         let reason = match error.kind {
             WriteProblem::AddingDisabled => ErrorReason::AiAddingDisabled,
@@ -988,7 +1022,10 @@ impl Engine {
                 // an earlier try can still arrive whatever this one ran into.
                 if error.kind != WriteProblem::ZoteroWrite && !again {
                     proposal.unwritten();
-                    store.save(proposal)?;
+                    // Why the library was not changed matters more than this.
+                    if store.save(proposal).is_err() {
+                        ibis_os::sync::log(format_args!("Ibis could not note that a reference was not added"));
+                    }
                 }
                 return Err(error);
             }

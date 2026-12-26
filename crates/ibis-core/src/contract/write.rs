@@ -65,8 +65,6 @@ pub enum WriteProblem {
     NoSafeRename,
     /// The library was not changed, and files renamed for it could not be named back.
     NotPutBack,
-    /// The library was not changed, and the PDFs saved for it stay beside it.
-    PdfsStay,
 }
 
 impl WriteProblem {
@@ -90,9 +88,19 @@ impl WriteProblem {
         let Problem { code, info } = self.problem();
         let info = match files {
             [] => info,
-            files => info.argument("files", files.iter().take(5).cloned().collect::<Vec<_>>().join(", ")),
+            files => info.argument("files", listed(files)),
         };
         Problem { code, info }
+    }
+
+    /// [`Self::naming`], with the `pdfs` that stay, if there are any.
+    pub fn told(self, files: &[String], pdfs: &[String]) -> Problem {
+        let problem = self.naming(files);
+        if pdfs.is_empty() {
+            problem
+        } else {
+            problem.with_pdfs(pdfs)
+        }
     }
 
     /// [`Self::problem`], naming the input `field` that was refused.
@@ -109,7 +117,6 @@ impl WriteProblem {
             | Self::NotWritten
             | Self::NotDownloaded
             | Self::NotPutBack
-            | Self::PdfsStay
             | Self::ZoteroWrite
             | Self::LookupUnavailable => R::Retry,
             Self::Decided | Self::Cancelled | Self::FilesReplaced | Self::NoSafeRename => R::Close,
@@ -147,7 +154,6 @@ impl WriteProblem {
             Self::TooMany => info = info.argument("count", MAX_PENDING.to_string()),
             Self::TooLarge => info = info.argument("kib", (MAX_PROPOSAL_BYTES / 1024).to_string()),
             Self::NotPutBack | Self::FilesReplaced => info = info.argument("files", ""),
-            Self::PdfsStay => info = info.argument("files", "none"),
             Self::NotClosed | Self::SameUnread => info = info.argument("line", "none"),
             _ => {}
         }
@@ -172,6 +178,34 @@ impl WriteProblem {
             _ => ErrorCode::SourceUnavailable,
         }
     }
+}
+
+impl Problem {
+    /// The same problem, saying too that the PDFs saved for the change stay
+    /// beside the library, which was not changed: `pdfs` where their names are known.
+    pub fn with_pdfs(self, pdfs: &[String]) -> Self {
+        Self {
+            info: self.info.with_pdfs(pdfs),
+            ..self
+        }
+    }
+}
+
+impl RecoveryInfo {
+    /// [`Problem::with_pdfs`].
+    pub(super) fn with_pdfs(self, pdfs: &[String]) -> Self {
+        self.argument("pdfs", if pdfs.is_empty() { "none".into() } else { listed(pdfs) })
+    }
+}
+
+/// The first names, and a sign that there are more.
+fn listed(files: &[String]) -> String {
+    const MOST: usize = 5;
+    let mut names: Vec<_> = files.iter().take(MOST).map(String::as_str).collect();
+    if files.len() > MOST {
+        names.push("…");
+    }
+    names.join(", ")
 }
 
 /// Read-only recovery. Use the operation sent before the write and, for a

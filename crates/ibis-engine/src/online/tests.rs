@@ -1353,7 +1353,10 @@ fn a_failed_save_leaves_the_pdf_and_another_pdf_is_asked_about_again() {
     add["confirm"] = asked["preview"]["changes"]["confirm"].clone();
     std::fs::write(folder.path().join("library-backups"), "").unwrap();
     let refused = save(&add).unwrap_err();
-    assert_eq!(refused.refusal, Some(crate::write::WriteProblem::PdfsStay));
+    assert_eq!(refused.refusal, Some(crate::write::WriteProblem::BackupFailed));
+    assert!(refused.detail.unwrap().pdfs_stay);
+    let said = crate::catalogue::message(&refused.recovery_info().message, crate::catalogue::Audience::App);
+    assert!(said.contains("backup") && said.contains("The new PDF stays"), "{said}");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "");
     let files = || std::fs::read_dir(folder.path().join("PDFs")).unwrap().count();
     assert_eq!(files(), 1);
