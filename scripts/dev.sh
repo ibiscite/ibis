@@ -5,6 +5,7 @@
 #   scripts/dev.sh run [LIBRARY]
 #   scripts/dev.sh shots [OUT_DIR] [STATE_ID...]
 #   scripts/dev.sh try      build, open the picker, search, cite and use the Library, on every system
+#   scripts/dev.sh try --built    run the same checks on the app already built (Windows only)
 #   scripts/dev.sh verify [BASE] [--quick] [--dry-run]   check only what changed; --quick leaves out the apps
 #   scripts/dev.sh check [rust|tests [NEXTEST_ARGS...]|scripts|native|main [COMMIT]|real [--record]|release]
 #     Default: Rust format, Clippy and tests. Real asks the real Zotero and the real
@@ -78,6 +79,10 @@ if [[ $command == package ]]; then exec bash scripts/package.sh "$system" "$@"; 
 if [[ " $* " != *" --push "* && ( $command == verify || $command == check ) ]]; then test_tools; fi
 if [[ $command == verify ]]; then exec "${PYTHON:-python3}" scripts/verify.py "$@"; fi
 if [[ $command == library ]]; then exec "${PYTHON:-python3}" scripts/library.py "$@"; fi
+if [[ $command == try && ${1:-} == --built && ( $system != windows || $# != 1 ) ]]; then
+  echo "Usage: scripts/dev.sh try --built (Windows only)" >&2
+  exit 2
+fi
 if [[ $command == try && ${2:-} =~ ^(pass|fail)$ ]]; then exec "${PYTHON:-python3}" scripts/native_check.py "$@"; fi
 if [[ $command == compare ]]; then exec "${PYTHON:-python3}" scripts/compare-shots.py "$@"; fi
 library=fixtures/website/sample.bib
@@ -215,7 +220,16 @@ case "$system:$command" in
   windows:shots) out=${1:-.local/shots/windows}; shift || true
     exec python native/windows/qualification/shots.py "$windows_app" "$out" ${1:+--only "$@"} ;;
   windows:try)
-    exec "$PYTHON" -B scripts/kept_clipboard.py "$PYTHON" -B native/windows/qualification/check-home.py "$windows_app" --try "$(cygpath -w "$BASH")" "$@" ;;
+    if [[ ${1:-} == --built ]]; then
+      shift
+      if [[ ! -f $windows_app ]]; then
+        echo "Missing $windows_app. Run scripts/dev.sh build first." >&2
+        exit 1
+      fi
+    else
+      set -- "$(cygpath -w "$BASH")" "$@"
+    fi
+    exec "$PYTHON" -B scripts/kept_clipboard.py "$PYTHON" -B native/windows/qualification/check-home.py "$windows_app" --try "$@" ;;
   windows:check)
     bash scripts/dev.sh build
     dotnet run --project native/windows/ContractTests
