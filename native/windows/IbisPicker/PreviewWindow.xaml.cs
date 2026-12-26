@@ -117,11 +117,11 @@ public sealed partial class PreviewWindow : Window
         cite = Button("preview-cite", Symbol.Add, () => _ = RunAction("cite"));
         print = Button("preview-print", Symbol.Print, () => _ = Print(), secondary: true);
         share = Button("preview-share", Symbol.Share, () => _ = Share());
-        share.DynamicOverflowOrder = 1;
+        AutomationProperties.SetAutomationId(share, "PreviewShare");
         backButton.DynamicOverflowOrder = forwardButton.DynamicOverflowOrder = 2;
         sidebar.DynamicOverflowOrder = indicator.DynamicOverflowOrder = 3;
         findButton.DynamicOverflowOrder = linkReference.DynamicOverflowOrder = 3;
-        cite.DynamicOverflowOrder = CiteOverflowOrder;
+        cite.DynamicOverflowOrder = share.DynamicOverflowOrder = CiteOverflowOrder;
         original = Button("preview-open-original", Symbol.OpenFile, () => _ = RunAction("open"), secondary: true);
         zotero = Button("reader-open-in-zotero", Symbol.Link, () => _ = RunAction("zotero"), secondary: true);
         Button("preview-page-text", Symbol.Page, () => _ = RunAction("read-page"), secondary: true);
@@ -214,8 +214,7 @@ public sealed partial class PreviewWindow : Window
             if (transferred is null && registerDocument?.Invoke(this, opened) == false)
                 return;
             EmptyState.Visibility = Visibility.Collapsed;
-            selectionTurn++;
-            selection = null;
+            ForgetSelection();
             CancelDrag();
             back.Clear();
             forward.Clear();
@@ -492,8 +491,7 @@ public sealed partial class PreviewWindow : Window
         {
             back.Add(place);
             forward.Clear();
-            selectionTurn++;
-            selection = null;
+            ForgetSelection();
             CancelDrag();
         }
         if (move)

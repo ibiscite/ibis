@@ -1215,6 +1215,10 @@
           "format": "uint32",
           "minimum": 1
         },
+        "pdfs_stay": {
+          "description": "The library was not changed, and the PDFs saved for it stay beside it.",
+          "type": "boolean"
+        },
         "table": {
           "anyOf": [
             {
@@ -1523,6 +1527,11 @@
           "description": "Something is already where a pack of references was to be written;\nIbis never replaces it.",
           "type": "string",
           "const": "destination-exists"
+        },
+        {
+          "description": "The person chose to replace a file that holds their library or the\ndocument itself; Ibis never replaces either.",
+          "type": "string",
+          "const": "destination-in-use"
         },
         {
           "description": "Ibis wrote the `.bib` there and someone changed it since; Ibis never\nreplaces their work.",
@@ -2952,14 +2961,19 @@
           "const": "not-downloaded"
         },
         {
+          "description": "Files a change renamed are other files by now, so its undo moves nothing.",
+          "type": "string",
+          "const": "files-replaced"
+        },
+        {
+          "description": "The disk can't rename a file without a risk to another one.",
+          "type": "string",
+          "const": "no-safe-rename"
+        },
+        {
           "description": "The library was not changed, and files renamed for it could not be named back.",
           "type": "string",
           "const": "not-put-back"
-        },
-        {
-          "description": "The library was not changed, and the PDFs saved for it stay beside it.",
-          "type": "string",
-          "const": "pdfs-stay"
         }
       ]
     },

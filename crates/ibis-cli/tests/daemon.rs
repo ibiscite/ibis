@@ -3764,6 +3764,16 @@ fn shell_replies_are_captured_for_the_shells() {
     assert_eq!(reply(&cancelled)["result"], finished);
     window.extend(cancelled);
     window.extend(shell_turn(&mut window_engine, "home/cancel", json!({"id":0})));
+    // A file the Share sheet did not make is never saved anywhere.
+    let copy = home.0.path().join("copy.bib");
+    let refused = shell_turn(
+        &mut window_engine,
+        "home/save-share",
+        json!({"language":"en-US","path":library,"destination":copy,"replace":true}),
+    );
+    assert!(refused[1]["engine"]["result"]["problem"].is_string());
+    assert!(!copy.exists());
+    window.extend(refused);
     let proposal = intake_job(
         &mut window_engine,
         &mut window,

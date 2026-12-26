@@ -643,11 +643,17 @@ impl PickerSession {
         engine: &Engine,
         item: &ItemRef,
         destination: &str,
+        replace: bool,
     ) -> Result<PickerState, EngineError> {
         if self.practice || !self.opening.ready() {
             return Err(ErrorCode::Usage.into());
         }
-        engine.save_pdf_copy(item, std::path::Path::new(destination), &Cancellation::default())?;
+        engine.save_pdf_copy(
+            item,
+            std::path::Path::new(destination),
+            replace,
+            &Cancellation::default(),
+        )?;
         self.set_remark(crate::catalogue::say(self.language, "picker-row-pdf-copy-saved", &[]));
         Ok(self.state(engine))
     }

@@ -1222,7 +1222,11 @@ impl PickerSession {
             CancelLookupPreview => self.cancel_lookup_preview(engine)?,
             RowAction { item, action } => return self.run_row_action(engine, &item, action),
             OpenReference { item } => return self.open_reference(engine, item),
-            SavePdfCopy { item, destination } => return self.save_pdf_copy(engine, &item, &destination),
+            SavePdfCopy {
+                item,
+                destination,
+                replace,
+            } => return self.save_pdf_copy(engine, &item, &destination, replace),
             ReopenLast => return Err(ErrorCode::Usage.into()),
             DismissOnlineResult => self.online.dismiss(),
             ScreenText { lines } => {

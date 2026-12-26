@@ -18,7 +18,7 @@ internal sealed class EngineMethod<TParams, TReply>(string name, bool resend, in
 }
 
 [JsonConverter(typeof(ActionIdConverter))]
-public enum ActionId { Libraries, Search, Show, ZoteroLink, Cite, Lookup, Add, Undo, RetractionCheck, DeadLinkCheck, ArchiveLink, OpenAccess, CheckIdentifiers, SuggestNames, Records, Project, Bib, Authorities, Trials, Check, Verify, ImportPreview, Format, ReferenceSet, Entry, Attachments, Read, Find, Index, IndexStatus, Quote, Highlights, PageImage, Pack, ExportBib, Fields, Placement, Clues, Styles, Outputs, LibraryOpen, PickerPracticeOpen, PickerPractice, PickerFormat, PickerFormatMenu, PickerFormatPreview, PickerWhyFormat, PickerPeek, PickerDrag, PreviewOpen, PreviewPage, PreviewOutline, PreviewText, PreviewFind, PreviewGoTo, PreviewSelect, PreviewAct, PreviewPlace, PreviewHighlights, PreviewClose, PickerChangeFormat, PickerForms, PickerDeliver, BibRun, PickerProjectUndo, PickerProjectDecide, SettingsRead, SettingsChange, SettingsAi, SettingsAiChange, SystemAction, SystemReferenceChange, SystemSpotlightChange, SystemIntegration, SystemMaintenance, SettingsSearch, SettingsDetail, SettingsFile, AppUpdates, SettingsLicences, SettingsImport, SettingsExport, WelcomeLookup, DiagnosticsReport, AppFeedback, HomeModel, HomeRecord, HomeBrowse, HomeOverview, HomeStart }
+public enum ActionId { Libraries, Search, Show, ZoteroLink, Cite, Lookup, Add, Undo, RetractionCheck, DeadLinkCheck, ArchiveLink, OpenAccess, CheckIdentifiers, SuggestNames, Records, Project, Bib, Authorities, Trials, Check, Verify, ImportPreview, Format, ReferenceSet, Entry, Attachments, Read, Find, Index, IndexStatus, Quote, Highlights, PageImage, Pack, ExportBib, Fields, Placement, Clues, Styles, Outputs, LibraryOpen, PickerPracticeOpen, PickerPractice, PickerFormat, PickerFormatMenu, PickerFormatPreview, PickerWhyFormat, PickerPeek, PickerDrag, PreviewOpen, PreviewPage, PreviewOutline, PreviewText, PreviewFind, PreviewGoTo, PreviewSelect, PreviewAct, PreviewPlace, PreviewHighlights, PreviewClose, PickerChangeFormat, PickerForms, PickerDeliver, BibRun, PickerProjectUndo, PickerProjectDecide, SettingsRead, SettingsChange, SettingsAi, SettingsAiChange, SystemAction, SystemReferenceChange, SystemSpotlightChange, SystemIntegration, SystemMaintenance, SettingsSearch, SettingsDetail, SettingsFile, AppUpdates, SettingsLicences, SettingsImport, SettingsExport, WelcomeLookup, DiagnosticsReport, AppFeedback, HomeModel, HomeRecord, HomeBrowse, HomeOverview, HomeSaveShare, HomeStart }
 
 internal sealed class ActionIdConverter : JsonConverter<ActionId>
 {
@@ -113,6 +113,7 @@ internal sealed class ActionIdConverter : JsonConverter<ActionId>
         "home/record" => ActionId.HomeRecord,
         "home/browse" => ActionId.HomeBrowse,
         "home/overview" => ActionId.HomeOverview,
+        "home/save-share" => ActionId.HomeSaveShare,
         "home/start" => ActionId.HomeStart,
         _ => null,
     };
@@ -208,6 +209,7 @@ internal sealed class ActionIdConverter : JsonConverter<ActionId>
         ActionId.HomeRecord => "home/record",
         ActionId.HomeBrowse => "home/browse",
         ActionId.HomeOverview => "home/overview",
+        ActionId.HomeSaveShare => "home/save-share",
         ActionId.HomeStart => "home/start",
         _ => throw new JsonException($"Unknown ActionId {value}"),
     };
@@ -413,6 +415,9 @@ internal static class EngineMethods
     /// <summary>The Library page the window starts on with no document.</summary>
     internal static EngineMethod<HomeOverviewRequest, HomeLibraryOverview> HomeOverview { get; } =
         new(ActionIdConverter.Wire(ActionId.HomeOverview), true, 10000, EngineContractJson.Default.HomeOverviewRequest, EngineContractJson.Default.HomeLibraryOverview);
+    /// <summary>Save a file the Share sheet has ready where the person chose.</summary>
+    internal static EngineMethod<HomeSaveShareRequest, HomeSaveShareResult> HomeSaveShare { get; } =
+        new(ActionIdConverter.Wire(ActionId.HomeSaveShare), false, 20000, EngineContractJson.Default.HomeSaveShareRequest, EngineContractJson.Default.HomeSaveShareResult);
     /// <summary>Start a window job on this connection.</summary>
     internal static EngineMethod<HomeStartRequest, HomeJobState> HomeStart { get; } =
         new(ActionIdConverter.Wire(ActionId.HomeStart), false, 20000, EngineContractJson.Default.HomeStartRequest, EngineContractJson.Default.HomeJobState);
@@ -420,7 +425,7 @@ internal static class EngineMethods
     internal static EngineMethod<HomeJobRequest, HomeJobState> HomeCancel { get; } =
         new("home/cancel", false, 20000, EngineContractJson.Default.HomeJobRequest, EngineContractJson.Default.HomeJobState);
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/go-to", "preview/select", "preview/act", "preview/link", "preview/place", "preview/highlights", "preview/close", "preview/cancel", "preview/keys", "preview/words", "picker/change-format", "picker/forms", "picker/deliver", "write/lookup", "picker/delivery-receipt", "bib/run", "picker/project-undo", "picker/project-decide", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/record", "home/browse", "home/overview", "home/start", "home/cancel"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/go-to", "preview/select", "preview/act", "preview/link", "preview/place", "preview/highlights", "preview/close", "preview/cancel", "preview/keys", "preview/words", "picker/change-format", "picker/forms", "picker/deliver", "write/lookup", "picker/delivery-receipt", "bib/run", "picker/project-undo", "picker/project-decide", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/record", "home/browse", "home/overview", "home/save-share", "home/start", "home/cancel"];
 }
 
 /// <summary>How long a shell waits for a command that is no picker method, in milliseconds.</summary>
@@ -565,6 +570,8 @@ internal static class EngineRequests
         client.CallAsync(EngineMethods.HomeBrowse, request, cancellation);
     internal static Task<HomeLibraryOverview> HomeOverviewAsync(this PickerEngine client, HomeOverviewRequest request, CancellationToken cancellation) =>
         client.CallAsync(EngineMethods.HomeOverview, request, cancellation);
+    internal static Task<HomeSaveShareResult> HomeSaveShareAsync(this PickerEngine client, HomeSaveShareRequest request, CancellationToken cancellation) =>
+        client.CallAsync(EngineMethods.HomeSaveShare, request, cancellation);
     internal static Task<HomeJobState> HomeStartAsync(this PickerEngine client, HomeStartRequest request, CancellationToken cancellation) =>
         client.CallAsync(EngineMethods.HomeStart, request, cancellation);
     internal static Task<HomeJobState> HomeCancelAsync(this PickerEngine client, HomeJobRequest request, CancellationToken cancellation) =>
@@ -657,6 +664,8 @@ public sealed partial record DeliveryReceipt
 [JsonSerializable(typeof(HomeOverviewRequest))]
 [JsonSerializable(typeof(HomeReadRequest))]
 [JsonSerializable(typeof(HomeRecordRequest))]
+[JsonSerializable(typeof(HomeSaveShareRequest))]
+[JsonSerializable(typeof(HomeSaveShareResult))]
 [JsonSerializable(typeof(HomeStartRequest))]
 [JsonSerializable(typeof(IntegrationRequest))]
 [JsonSerializable(typeof(IntegrationResult))]
@@ -1803,7 +1812,7 @@ internal sealed class ErrorCodeConverter : JsonConverter<ErrorCode>
 }
 
 [JsonConverter(typeof(ErrorReasonConverter))]
-public enum ErrorReason { OnlineActionsOff, OnlineService, OnlineNotFound, OnlineDoiRegistry, OnlineInput, OnlinePdf, OnlineZotero, OnlineBib, AiAddingDisabled, AdditionDuplicate, AdditionChanged, ZoteroAddAuthorization, PdfIndexing, ImportFormat, StoreLocked, StoreUnavailable, StoreDenied, StoreAmbiguous, StoreFailed, StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, PdfChanged, ProjectName, FilePermission, LinkRefused, AppMissing, NotIbis, NoAnswer, NotTaken, SettingsReadTimeout, OnlineServiceOff, UnpaywallEmailMissing, OnlineOffline, OnlineLimited, OnlinePath, OnlineUnknownPrefix, ReferenceGone, UploadSignIn, NoLibraryChosen, ZoteroSharingOff, ZoteroUpdateNeeded, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, ZoteroReferenceNeeded, ZoteroPdfMissing, ZoteroPdfChoiceNeeded, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, NoPdfText, NoPdfReader, AttachmentOutsideLibrary, NoSuchPages, QuoteNotFound, QuoteNeedsPdf, QuoteMultiplePages, PageImagesUnavailable, DestinationExists, DestinationChanged, DestinationUnwritable, DocumentCitations, NoDocumentCitations, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed, ZoteroWebKeyNeeded, ZoteroWebKeyRefused, ZoteroWebUnfinished, SettingsInvalid, SettingsUnavailable }
+public enum ErrorReason { OnlineActionsOff, OnlineService, OnlineNotFound, OnlineDoiRegistry, OnlineInput, OnlinePdf, OnlineZotero, OnlineBib, AiAddingDisabled, AdditionDuplicate, AdditionChanged, ZoteroAddAuthorization, PdfIndexing, ImportFormat, StoreLocked, StoreUnavailable, StoreDenied, StoreAmbiguous, StoreFailed, StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, PdfChanged, ProjectName, FilePermission, LinkRefused, AppMissing, NotIbis, NoAnswer, NotTaken, SettingsReadTimeout, OnlineServiceOff, UnpaywallEmailMissing, OnlineOffline, OnlineLimited, OnlinePath, OnlineUnknownPrefix, ReferenceGone, UploadSignIn, NoLibraryChosen, ZoteroSharingOff, ZoteroUpdateNeeded, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, ZoteroReferenceNeeded, ZoteroPdfMissing, ZoteroPdfChoiceNeeded, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, NoPdfText, NoPdfReader, AttachmentOutsideLibrary, NoSuchPages, QuoteNotFound, QuoteNeedsPdf, QuoteMultiplePages, PageImagesUnavailable, DestinationExists, DestinationInUse, DestinationChanged, DestinationUnwritable, DocumentCitations, NoDocumentCitations, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed, ZoteroWebKeyNeeded, ZoteroWebKeyRefused, ZoteroWebUnfinished, SettingsInvalid, SettingsUnavailable }
 
 internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
 {
@@ -1882,6 +1891,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         "quote-multiple-pages" => ErrorReason.QuoteMultiplePages,
         "page-images-unavailable" => ErrorReason.PageImagesUnavailable,
         "destination-exists" => ErrorReason.DestinationExists,
+        "destination-in-use" => ErrorReason.DestinationInUse,
         "destination-changed" => ErrorReason.DestinationChanged,
         "destination-unwritable" => ErrorReason.DestinationUnwritable,
         "document-citations" => ErrorReason.DocumentCitations,
@@ -1975,6 +1985,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         ErrorReason.QuoteMultiplePages => "quote-multiple-pages",
         ErrorReason.PageImagesUnavailable => "page-images-unavailable",
         ErrorReason.DestinationExists => "destination-exists",
+        ErrorReason.DestinationInUse => "destination-in-use",
         ErrorReason.DestinationChanged => "destination-changed",
         ErrorReason.DestinationUnwritable => "destination-unwritable",
         ErrorReason.DocumentCitations => "document-citations",
@@ -2606,6 +2617,7 @@ public sealed partial record HomeModel(
     [property: JsonPropertyName("library_import_extensions"), JsonRequired] string[] LibraryImportExtensions,
     [property: JsonPropertyName("pack_defaults"), JsonRequired] HomePackOptions PackDefaults,
     [property: JsonPropertyName("sections"), JsonRequired] HomeSectionRow[] Sections,
+    [property: JsonPropertyName("share"), JsonRequired] HomeShareModel Share,
     [property: JsonPropertyName("styles"), JsonRequired] SettingsCatalogueOption[] Styles,
     [property: JsonPropertyName("words"), JsonRequired] HomeWords Words);
 
@@ -2636,12 +2648,15 @@ public sealed partial record HomePackOptions(
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "source", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(HomePackSourceCheckedDocument), "checked-document")]
+[JsonDerivedType(typeof(HomePackSourceShown), "shown")]
 [JsonDerivedType(typeof(HomePackSourceDraft), "draft")]
 [JsonDerivedType(typeof(HomePackSourceDocument), "document")]
 [JsonDerivedType(typeof(HomePackSourceSelection), "selection")]
 public abstract partial record HomePackSource;
 public sealed partial record HomePackSourceCheckedDocument(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomePackSource;
+public sealed partial record HomePackSourceShown(
+    [property: JsonPropertyName("query"), JsonRequired] HomeLibraryQuery Query) : HomePackSource;
 public sealed partial record HomePackSourceDraft(
     [property: JsonPropertyName("items"), JsonRequired] ItemRef[] Items) : HomePackSource;
 public sealed partial record HomePackSourceDocument(
@@ -2671,6 +2686,7 @@ public sealed partial record HomeReport(
     [property: JsonPropertyName("undo")] HomeUndo? Undo = null);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "outcome", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(HomeResultShare), "share")]
 [JsonDerivedType(typeof(HomeResultPack), "pack")]
 [JsonDerivedType(typeof(HomeResultDocument), "document")]
 [JsonDerivedType(typeof(HomeResultReport), "report")]
@@ -2682,6 +2698,8 @@ public sealed partial record HomeReport(
 [JsonDerivedType(typeof(HomeResultRecordProblems), "record-problems")]
 [JsonDerivedType(typeof(HomeResultLibraryChanged), "library-changed")]
 public abstract partial record HomeResult;
+public sealed partial record HomeResultShare(
+    [property: JsonPropertyName("share"), JsonRequired] HomeShare Share) : HomeResult;
 public sealed partial record HomeResultPack(
     [property: JsonPropertyName("pack"), JsonRequired] HomePack Pack) : HomeResult;
 public sealed partial record HomeResultDocument(
@@ -2718,6 +2736,16 @@ public sealed partial record HomeSave(
     [property: JsonPropertyName("basename"), JsonRequired] string Basename,
     [property: JsonPropertyName("extension"), JsonRequired] string Extension);
 
+public sealed partial record HomeSaveShareRequest(
+    [property: JsonPropertyName("destination"), JsonRequired] string Destination,
+    [property: JsonPropertyName("language"), JsonRequired] Language Language,
+    [property: JsonPropertyName("path"), JsonRequired] string Path,
+    [property: JsonPropertyName("replace"), JsonRequired] bool Replace,
+    [property: JsonPropertyName("library_file")] string? LibraryFile = null);
+
+public sealed partial record HomeSaveShareResult(
+    [property: JsonPropertyName("problem")] string? Problem = null);
+
 [JsonConverter(typeof(HomeSectionConverter))]
 public enum HomeSection { Library, ThisDocument }
 
@@ -2746,6 +2774,124 @@ internal sealed class HomeSectionConverter : JsonConverter<HomeSection>
 
 public sealed partial record HomeSectionRow(
     [property: JsonPropertyName("section"), JsonRequired] HomeSection Section,
+    [property: JsonPropertyName("title"), JsonRequired] string Title);
+
+public sealed partial record HomeShare(
+    [property: JsonPropertyName("can_copy"), JsonRequired] bool CanCopy,
+    [property: JsonPropertyName("choice"), JsonRequired] HomeShareChoice Choice,
+    [property: JsonPropertyName("exclusions"), JsonRequired] string[] Exclusions,
+    [property: JsonPropertyName("formats"), JsonRequired] HomeExport[] Formats,
+    [property: JsonPropertyName("has_style"), JsonRequired] bool HasStyle,
+    [property: JsonPropertyName("main"), JsonRequired] HomeShareMain Main,
+    [property: JsonPropertyName("preview"), JsonRequired] string[] Preview,
+    [property: JsonPropertyName("scope"), JsonRequired] string Scope,
+    [property: JsonPropertyName("ways"), JsonRequired] HomeShareWay[] Ways,
+    [property: JsonPropertyName("acknowledge")] ulong? Acknowledge = null,
+    [property: JsonPropertyName("detail")] string? Detail = null,
+    [property: JsonPropertyName("handoff")] HomeShareHandoff? Handoff = null,
+    [property: JsonPropertyName("more")] string? More = null);
+
+[JsonConverter(typeof(HomeShareAsConverter))]
+public enum HomeShareAs { Bibliography, Citation, Links, ReferenceFile, Pack }
+
+internal sealed class HomeShareAsConverter : JsonConverter<HomeShareAs>
+{
+    internal static HomeShareAs? Parse(string? wire) => wire switch
+    {
+        "bibliography" => HomeShareAs.Bibliography,
+        "citation" => HomeShareAs.Citation,
+        "links" => HomeShareAs.Links,
+        "reference-file" => HomeShareAs.ReferenceFile,
+        "pack" => HomeShareAs.Pack,
+        _ => null,
+    };
+
+    internal static string Wire(HomeShareAs value) => value switch
+    {
+        HomeShareAs.Bibliography => "bibliography",
+        HomeShareAs.Citation => "citation",
+        HomeShareAs.Links => "links",
+        HomeShareAs.ReferenceFile => "reference-file",
+        HomeShareAs.Pack => "pack",
+        _ => throw new JsonException($"Unknown HomeShareAs {value}"),
+    };
+
+    public override HomeShareAs Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown HomeShareAs");
+
+    public override void Write(Utf8JsonWriter writer, HomeShareAs value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+public sealed partial record HomeShareChoice(
+    [property: JsonPropertyName("folder")] bool? Folder = null,
+    [property: JsonPropertyName("format")] HomeExportFormat? Format = null,
+    [property: JsonPropertyName("numbered")] bool? Numbered = null,
+    [property: JsonPropertyName("pdfs")] bool? Pdfs = null,
+    [property: JsonPropertyName("reference_files")] bool? ReferenceFiles = null,
+    [property: JsonPropertyName("style")] string? Style = null,
+    [property: JsonPropertyName("way")] HomeShareAs? Way = null);
+
+public sealed partial record HomeShareFile(
+    [property: JsonPropertyName("filename"), JsonRequired] string Filename,
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("path"), JsonRequired] string Path);
+
+public sealed partial record HomeShareHandoff(
+    [property: JsonPropertyName("files"), JsonRequired] HomeShareFile[] Files,
+    [property: JsonPropertyName("uploads"), JsonRequired] HomeUploadOffer[] Uploads,
+    [property: JsonPropertyName("html")] string? Html = null,
+    [property: JsonPropertyName("rtf")] string? Rtf = null,
+    [property: JsonPropertyName("text")] string? Text = null);
+
+[JsonConverter(typeof(HomeShareMainConverter))]
+public enum HomeShareMain { Copy, Save }
+
+internal sealed class HomeShareMainConverter : JsonConverter<HomeShareMain>
+{
+    internal static HomeShareMain? Parse(string? wire) => wire switch
+    {
+        "copy" => HomeShareMain.Copy,
+        "save" => HomeShareMain.Save,
+        _ => null,
+    };
+
+    internal static string Wire(HomeShareMain value) => value switch
+    {
+        HomeShareMain.Copy => "copy",
+        HomeShareMain.Save => "save",
+        _ => throw new JsonException($"Unknown HomeShareMain {value}"),
+    };
+
+    public override HomeShareMain Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown HomeShareMain");
+
+    public override void Write(Utf8JsonWriter writer, HomeShareMain value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+public sealed partial record HomeShareModel(
+    [property: JsonPropertyName("words"), JsonRequired] HomeShareWords Words);
+
+public sealed partial record HomeShareWay(
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("way"), JsonRequired] HomeShareAs Way);
+
+public sealed partial record HomeShareWords(
+    [property: JsonPropertyName("as_label"), JsonRequired] string AsLabel,
+    [property: JsonPropertyName("cancel"), JsonRequired] string Cancel,
+    [property: JsonPropertyName("continue_without"), JsonRequired] string ContinueWithout,
+    [property: JsonPropertyName("copied"), JsonRequired] string Copied,
+    [property: JsonPropertyName("copy"), JsonRequired] string Copy,
+    [property: JsonPropertyName("file_format"), JsonRequired] string FileFormat,
+    [property: JsonPropertyName("folder"), JsonRequired] string Folder,
+    [property: JsonPropertyName("numbered"), JsonRequired] string Numbered,
+    [property: JsonPropertyName("open_with"), JsonRequired] string OpenWith,
+    [property: JsonPropertyName("pdfs"), JsonRequired] string Pdfs,
+    [property: JsonPropertyName("reference_files"), JsonRequired] string ReferenceFiles,
+    [property: JsonPropertyName("save_as"), JsonRequired] string SaveAs,
+    [property: JsonPropertyName("share"), JsonRequired] string Share,
+    [property: JsonPropertyName("style"), JsonRequired] string Style,
     [property: JsonPropertyName("title"), JsonRequired] string Title);
 
 public sealed partial record HomeStartRequest(
@@ -2865,6 +3011,8 @@ public sealed partial record HomeWords(
 [JsonDerivedType(typeof(HomeWorkReviewBibliography), "review-bibliography")]
 [JsonDerivedType(typeof(HomeWorkOpenReference), "open-reference")]
 [JsonDerivedType(typeof(HomeWorkExportReferences), "export-references")]
+[JsonDerivedType(typeof(HomeWorkPrepareShare), "prepare-share")]
+[JsonDerivedType(typeof(HomeWorkAcknowledgeShare), "acknowledge-share")]
 [JsonDerivedType(typeof(HomeWorkShare), "share")]
 [JsonDerivedType(typeof(HomeWorkAcknowledgePack), "acknowledge-pack")]
 [JsonDerivedType(typeof(HomeWorkUpload), "upload")]
@@ -2885,10 +3033,12 @@ public sealed partial record HomeWorkExportDocument(
     [property: JsonPropertyName("destination"), JsonRequired] string Destination,
     [property: JsonPropertyName("format"), JsonRequired] HomeExportFormat Format,
     [property: JsonPropertyName("path"), JsonRequired] string Path,
+    [property: JsonPropertyName("replace"), JsonRequired] bool Replace,
     [property: JsonPropertyName("style")] string? Style = null) : HomeWork;
 public sealed partial record HomeWorkFinishDocument(
     [property: JsonPropertyName("destination"), JsonRequired] string Destination,
     [property: JsonPropertyName("path"), JsonRequired] string Path,
+    [property: JsonPropertyName("replace"), JsonRequired] bool Replace,
     [property: JsonPropertyName("style")] string? Style = null) : HomeWork;
 public sealed partial record HomeWorkCopyCitation(
     [property: JsonPropertyName("items"), JsonRequired] ItemRef[] Items,
@@ -2902,7 +3052,13 @@ public sealed partial record HomeWorkExportReferences(
     [property: JsonPropertyName("destination"), JsonRequired] string Destination,
     [property: JsonPropertyName("format"), JsonRequired] HomeExportFormat Format,
     [property: JsonPropertyName("items"), JsonRequired] ItemRef[] Items,
+    [property: JsonPropertyName("replace"), JsonRequired] bool Replace,
     [property: JsonPropertyName("style")] string? Style = null) : HomeWork;
+public sealed partial record HomeWorkPrepareShare(
+    [property: JsonPropertyName("choice"), JsonRequired] HomeShareChoice Choice,
+    [property: JsonPropertyName("source"), JsonRequired] HomePackSource Source) : HomeWork;
+public sealed partial record HomeWorkAcknowledgeShare(
+    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision) : HomeWork;
 public sealed partial record HomeWorkShare(
     [property: JsonPropertyName("options"), JsonRequired] HomePackOptions Options,
     [property: JsonPropertyName("source"), JsonRequired] HomePackSource Source) : HomeWork;
@@ -4387,7 +4543,8 @@ public sealed partial record PickerIntentAssistantOutput(
     [property: JsonPropertyName("file")] string? File = null) : PickerIntent;
 public sealed partial record PickerIntentSavePdfCopy(
     [property: JsonPropertyName("destination"), JsonRequired] string Destination,
-    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : PickerIntent;
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("replace"), JsonRequired] bool Replace) : PickerIntent;
 public sealed partial record PickerIntentDismiss : PickerIntent;
 public sealed partial record PickerIntentStartOver : PickerIntent;
 

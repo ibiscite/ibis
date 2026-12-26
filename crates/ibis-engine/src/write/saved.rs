@@ -110,8 +110,16 @@ pub(super) fn plan(bib: &Path, text: &str, found: &BTreeMap<String, OpenAccess>)
 }
 
 /// `text` to look for file names in: an entry may name one that is missing now.
-fn names(text: &str) -> String {
-    text.replace('\\', "").to_lowercase()
+/// After it, each attached file's path as it is read, since a `file:` link
+/// writes a space as `%20`.
+pub(super) fn names(text: &str) -> String {
+    let mut names = text.replace('\\', "");
+    let attached = BibFile::read(text).ok().and_then(|file| tools::attached_paths(&file));
+    for path in attached.into_iter().flatten() {
+        names.push('\n');
+        names.push_str(&path);
+    }
+    names.to_lowercase()
 }
 
 /// Each PDF's entry and its path from the library's folder, as a field writes it.
@@ -322,7 +330,7 @@ impl Copies {
 
 /// Put each new PDF at its path from the library's folder, never over a file,
 /// then `write` the `.bib` that names them. When that fails, the PDFs in place
-/// stay and the error says where: another save may name them by now.
+/// stay and the error says where, beside why: another save may name them by now.
 pub(super) fn save<T>(
     bib: &Path,
     staged: impl IntoIterator<Item = (String, tempfile::NamedTempFile)>,
@@ -339,7 +347,7 @@ pub(super) fn save<T>(
         if placed.is_empty() {
             error
         } else {
-            WriteError::naming(WriteProblem::PdfsStay, placed.iter().map(String::as_str))
+            error.staying(&placed)
         }
     })
 }
@@ -397,17 +405,21 @@ fn attachments_folder(base: &Path, file: &BibFile<'_>) -> String {
         .map_or_else(|| NEW_FOLDER.to_owned(), |(folder, _)| folder)
 }
 
-fn fingerprint(path: &Path) -> Option<Fingerprint> {
-    let mut file = std::fs::File::open(path).ok()?;
+pub(super) fn fingerprint(path: &Path) -> Option<Fingerprint> {
+    content(&std::fs::File::open(path).ok()?).ok()
+}
+
+/// What `file` holds, from where it stands.
+pub(super) fn content(mut file: &std::fs::File) -> std::io::Result<Fingerprint> {
     let mut digest = Sha256::new();
     let mut buffer = vec![0u8; 64 * 1024];
     loop {
-        match file.read(&mut buffer).ok()? {
+        match file.read(&mut buffer)? {
             0 => break,
             read => digest.update(&buffer[..read]),
         }
     }
-    Some(named_bytes(digest.finalize()))
+    Ok(named_bytes(digest.finalize()))
 }
 
 fn named_bytes(digest: impl AsRef<[u8]>) -> Fingerprint {

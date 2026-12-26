@@ -541,7 +541,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         guard shown else { return }
         var rect = store.anchors[.referenceRow(item)] ?? host.bounds
         if !host.isFlipped { rect.origin.y = host.bounds.height - rect.maxY }
-        fileSharing.show(file, relativeTo: rect, of: host)
+        fileSharing.show([file], relativeTo: rect, of: host)
     }
 
     private func placementDisplay(_ screen: NSScreen) -> PickerPlacement.Display {

@@ -42,6 +42,11 @@ use std::rc::Rc;
 use std::sync::OnceLock;
 use std::time::Instant;
 
+/// A system dialog the person closed is no failure.
+fn dismissed(error: &glib::Error) -> bool {
+    error.matches(gtk::DialogError::Dismissed) || error.matches(gio::IOErrorEnum::Cancelled)
+}
+
 fn timing_start() -> Option<Instant> {
     static ENABLED: OnceLock<bool> = OnceLock::new();
     ENABLED
