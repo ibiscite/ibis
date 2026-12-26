@@ -82,6 +82,9 @@ if [[ $command == try && ${2:-} =~ ^(pass|fail)$ ]]; then exec "${PYTHON:-python
 if [[ $command == compare ]]; then exec "${PYTHON:-python3}" scripts/compare-shots.py "$@"; fi
 library=fixtures/website/sample.bib
 
+# For tests this builds with --no-run, then gives up the turn before running them.
+serial() { bash scripts/serial.sh "$@"; }
+
 if [[ $command == check ]]; then
   suite=${1:-rust}
   shift || true
@@ -89,11 +92,15 @@ if [[ $command == check ]]; then
     rust|tests)
       if [[ $suite == rust ]]; then
         cargo fmt --all --check
-        cargo clippy --all-targets --locked -- -D warnings
+        serial cargo clippy --all-targets --locked -- -D warnings
       fi
-      exec cargo nextest run --locked --no-fail-fast "$@" ;;
+      case " $* " in
+        *" --no-run "*|*" --no-fail-fast "*|*" --fail-fast "*|*" --max-fail "*|*" --max-fail="*) ;;
+        *) set -- --no-fail-fast "$@" ;;
+      esac
+      exec bash scripts/serial.sh cargo nextest run --locked "$@" ;;
     scripts)
-      if [[ ${1:-} != --no-gen ]]; then node scripts/gen.mjs --check; fi
+      if [[ ${1:-} != --no-gen ]]; then serial node scripts/gen.mjs --check; fi
       node --test scripts/*.test.mjs
       for test in scripts/*.test.py; do "${PYTHON:-python3}" -B "$test"; done
       exit ;;
@@ -101,9 +108,10 @@ if [[ $command == check ]]; then
     real|release)
       if [[ ${1:-} == --record ]]; then export IBIS_RECORD=1; fi
       "${PYTHON:-python3}" scripts/tried.py
-      "${PYTHON:-python3}" scripts/zotero.py cargo test --quiet --locked -p ibis-engine --lib what_the_zotero_app_answers
-      if [[ $suite == release ]]; then cargo test --quiet --locked -p ibis --test zotero_quick_copy -- --ignored; fi
-      cargo build --quiet --locked -p ibis
+      "${PYTHON:-python3}" scripts/zotero.py "${PYTHON:-python3}" scripts/build_turn.py \
+        cargo test --quiet --locked -p ibis-engine --lib what_the_zotero_app_answers
+      if [[ $suite == release ]]; then serial cargo test --quiet --locked -p ibis --test zotero_quick_copy -- --ignored; fi
+      serial cargo build --quiet --locked -p ibis
       exec "${PYTHON:-python3}" scripts/lookups.py "${CARGO_TARGET_DIR:-target}/debug/ibis" ;;
     native) ;;
     *) echo 'Expected rust, tests, scripts, native, main, real or release.' >&2; exit 2 ;;
@@ -114,7 +122,7 @@ fi
 cargo_executable() {
   local binary=$1
   shift
-  cargo build --locked --message-format=json-render-diagnostics "$@" | "${PYTHON:-python3}" -X utf8 -c '
+  serial cargo build --locked --message-format=json-render-diagnostics "$@" | "${PYTHON:-python3}" -X utf8 -c '
 import json
 import sys
 
@@ -129,7 +137,7 @@ print(paths[0])
 
 build_gtk() {
   # GTK starts the CLI next to itself.
-  cargo build --locked -p ibis >&2 || return
+  serial cargo build --locked -p ibis >&2 || return
   cargo_executable ibis-gtk --manifest-path native/linux/Cargo.toml
 }
 
@@ -150,7 +158,9 @@ gnome() {
     docker build -q --network host --build-arg https_proxy="${HTTPS_PROXY:-}" -t ibis-gnome50 "$context"
     rm -rf "$context"
   fi
-  docker run --rm --init --network host -e HTTPS_PROXY -e https_proxy="${HTTPS_PROXY:-}" -e LC_ALL=C.UTF-8 -e IBIS_TEST_PROFILE \
+  # Share the host's queue. The container takes turns only for compilation.
+  "${PYTHON:-python3}" scripts/build_turn.py --gnome --rm --init --network host \
+    -e HTTPS_PROXY -e https_proxy="${HTTPS_PROXY:-}" -e LC_ALL=C.UTF-8 -e IBIS_TEST_PROFILE \
     -e IBIS_REVISION="$(git describe --always --dirty '--exclude=*')" \
     -e PATH=/root/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     -e CARGO_TARGET_DIR=/work/target/gnome50 -e CARGO_PROFILE_DEV_DEBUG=0 -e CARGO_BUILD_JOBS \
@@ -188,11 +198,11 @@ case "$system:$command" in
     off_desktop -s '-screen 0 1600x1000x24' dbus-run-session -- "${PYTHON:-python3}" native/linux/shots.py "$gtk" "$out" ${1:+--only "$@"} ;;
   linux:check|linux:try)
     if [[ $command == check ]]; then
-      cargo test --locked -p ibis --test daemon shell_replies_are_captured_for_the_shells -- --exact
+      serial cargo test --locked -p ibis --test daemon shell_replies_are_captured_for_the_shells -- --exact
       profile=$(mktemp -d)
       trap 'rm -rf "$profile"' EXIT
       GDK_BACKEND=x11 IBIS_CONFIG_DIR="$profile" \
-        off_desktop dbus-run-session -- cargo test --locked --manifest-path native/linux/Cargo.toml \
+        off_desktop dbus-run-session -- bash scripts/serial.sh cargo test --locked --manifest-path native/linux/Cargo.toml \
           --bin ibis-gtk -- --include-ignored --test-threads=1 \
           --skip system_search::tests::providers_forward_exact_selections
       rm -rf "$profile"
@@ -208,7 +218,7 @@ case "$system:$command" in
     ibis=$(cargo_executable ibis -p ibis -p ibis-native-ffi)
     ibis=$(cygpath -u "$ibis")
     rust_bin=$(dirname "$ibis")
-    dotnet build native/windows/IbisPicker -p:Platform=x64 --output "$bundle"
+    serial dotnet build native/windows/IbisPicker -p:Platform=x64 --output "$bundle"
     "$PYTHON" scripts/pdfium.py win-x64 --output "$bundle"
     exec cp "$rust_bin"/{ibis.exe,ibis_native_ffi.dll,IbisOCR.exe} "$bundle" ;;
   windows:run) exec "$windows_app" ;;
@@ -218,7 +228,7 @@ case "$system:$command" in
     exec "$PYTHON" -B scripts/kept_clipboard.py "$PYTHON" -B native/windows/qualification/check-home.py "$windows_app" --try "$(cygpath -w "$BASH")" "$@" ;;
   windows:check)
     bash scripts/dev.sh build
-    dotnet run --project native/windows/ContractTests
+    serial dotnet run --project native/windows/ContractTests
     exec python -c '
 import subprocess, sys
 for check in ("tray-menu", "picker-commands"):
