@@ -165,8 +165,14 @@ impl Proposals {
         }
         for note in self.notes(RECOVERED) {
             if let Some((what, path)) = self.read_note::<(Recovered, PathBuf)>(&note) {
-                let id = crate::catalogue::id("recovered", what);
-                messages.push(crate::catalogue::say(language, &id, &[("file", &super::place(&path))]));
+                let id = match what {
+                    Recovered::UndoDone => "recovered-undo-done",
+                    Recovered::UndoReady => "recovered-undo-ready",
+                    Recovered::UndoChanged => "recovered-undo-changed",
+                    Recovered::Rename => "recovered-rename",
+                    Recovered::Damaged => "recovered-damaged",
+                };
+                messages.push(crate::catalogue::say(language, id, &[("file", &super::place(&path))]));
                 let _ = fs::remove_file(note);
             }
         }
