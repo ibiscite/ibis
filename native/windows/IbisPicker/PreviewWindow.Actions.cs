@@ -593,6 +593,7 @@ public sealed partial class PreviewWindow
             return ContentDialogResult.None;
         dialogOpen = true;
         dialog.XamlRoot = Layout.XamlRoot;
+        dialog.RequestedTheme = Layout.ActualTheme;
         try { return await dialog.ShowAsync(); }
         finally { dialogOpen = false; }
     }
