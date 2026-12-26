@@ -37,6 +37,8 @@ type Published = Arc<dyn Fn(&Loaded) + Send + Sync>;
 struct WatchState {
     edited: Option<Edited>,
     watcher: Option<notify::RecommendedWatcher>,
+    /// Looks at the files when the system can't report every change to them.
+    poll: Option<crate::picker::watches::Poll>,
     /// The file as the queue last saw it; see [`Owner::view`].
     view: Option<Arc<Loaded>>,
     published: Option<Published>,
@@ -304,6 +306,7 @@ impl Drop for Watching {
         let mut state = self.state.recover_lock();
         state.edited = None;
         state.watcher = None;
+        state.poll = None;
     }
 }
 /// A queued turn's start, waited for within the limits; see [`Owner::in_turn`].
@@ -582,33 +585,29 @@ impl Owner {
             .inspect_err(|error| crate::picker::watches::unwatched("settings", error))
             .ok();
         let mut target_folders = BTreeSet::new();
-        if let Some(watcher) = &mut watcher {
-            rebind(&files, &folder, &mut target_folders, watcher, &tracked);
-        }
-        let polled = watcher.is_none();
-        {
-            let mut state = self.watch.recover_lock();
-            state.edited = Some(Arc::new(edited));
-            state.watcher = watcher;
-        }
-        if polled {
-            let state = Arc::downgrade(&self.watch);
+        let covered = watcher
+            .as_mut()
+            .is_some_and(|watcher| rebind(&files, &folder, &mut target_folders, watcher, &tracked));
+        let watched = watcher.is_some();
+        let poll = if covered {
+            None
+        } else {
             let jobs = Arc::downgrade(&self.jobs);
-            let look = move || {
-                state.upgrade()?.recover_lock().edited.as_ref()?;
-                Some(files.each_ref().map(|file| {
-                    let about = std::fs::metadata(file).ok()?;
-                    Some((about.len(), about.modified().ok()))
-                }))
-            };
+            let files = files.clone();
+            // The contents, since an edit can keep both the size and the time.
+            let look = move || files.each_ref().map(|file| std::fs::read(file).ok());
             let changed = move || {
                 if let Some(jobs) = jobs.upgrade() {
                     enqueue(&jobs, Box::new(|_, _| Completion::default()));
                 }
             };
-            if !crate::picker::watches::poll(look, changed) {
-                return None;
-            }
+            Some(crate::picker::watches::poll(look, changed)?)
+        };
+        {
+            let mut state = self.watch.recover_lock();
+            state.edited = Some(Arc::new(edited));
+            state.watcher = watcher;
+            state.poll = poll;
         }
         // Compare the opening fingerprint once after registration: an edit
         // during startup may have happened before native events were watched.
@@ -616,7 +615,7 @@ impl Owner {
         let watching = Watching {
             state: Arc::clone(&self.watch),
         };
-        if polled {
+        if !watched {
             return Some(watching);
         }
         let state = Arc::clone(&self.watch);
@@ -963,6 +962,7 @@ impl Owner {
             let mut state = self.watch.recover_lock();
             state.edited = None;
             state.watcher = None;
+            state.poll = None;
             state.published = None;
         }
     }
@@ -1011,13 +1011,14 @@ fn busy() -> SettingsError {
         "settings did not answer in time",
     ))
 }
+/// False while the folder of a linked settings file has no watcher.
 fn rebind(
     files: &[PathBuf],
     folder: &Path,
     target_folders: &mut BTreeSet<PathBuf>,
     watcher: &mut notify::RecommendedWatcher,
     tracked: &Mutex<BTreeSet<PathBuf>>,
-) {
+) -> bool {
     use notify::Watcher;
     let targets: Vec<_> = files
         .iter()
@@ -1041,11 +1042,19 @@ fn rebind(
         let _ = watcher.unwatch(previous);
     }
     target_folders.retain(|previous| desired.contains(previous));
+    let mut covered = true;
     for added in desired {
-        if !target_folders.contains(&added) && watcher.watch(&added, notify::RecursiveMode::NonRecursive).is_ok() {
-            target_folders.insert(added);
+        if target_folders.contains(&added) {
+            continue;
+        }
+        match watcher.watch(&added, notify::RecursiveMode::NonRecursive) {
+            Ok(()) => {
+                target_folders.insert(added);
+            }
+            Err(_) => covered = false,
         }
     }
+    covered
 }
 
 #[cfg(test)]

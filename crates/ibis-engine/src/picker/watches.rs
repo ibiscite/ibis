@@ -64,7 +64,7 @@ type Targets = Arc<Mutex<BTreeSet<PathBuf>>>;
 pub(super) struct Files {
     watcher: Option<RecommendedWatcher>,
     changed: Arc<dyn Fn() + Send + Sync>,
-    polled: bool,
+    poll: Option<Poll>,
     folders: BTreeSet<PathBuf>,
     targets: Targets,
 }
@@ -92,7 +92,7 @@ impl Files {
         Self {
             watcher,
             changed,
-            polled: false,
+            poll: None,
             folders: BTreeSet::new(),
             targets,
         }
@@ -131,39 +131,37 @@ impl Files {
             }
         }
         self.folders.retain(|folder| folders.contains(folder));
+        let mut missed = self.watcher.is_none();
         for folder in folders {
             if self.folders.contains(&folder) {
                 continue;
             }
-            let watched = self.watcher.as_mut().is_some_and(|watcher| {
-                watcher
-                    .watch(&folder, RecursiveMode::NonRecursive)
-                    .inspect_err(|error| {
-                        // Once: every refresh tries again.
-                        if !self.polled {
-                            unwatched("a folder", error);
-                        }
-                    })
-                    .is_ok()
-            });
-            if watched {
-                self.folders.insert(folder);
-            } else if proposals && !self.polled {
-                let targets = Arc::downgrade(&self.targets);
-                let changed = self.changed.clone();
-                self.polled = poll(
-                    move || {
-                        let folders = targets.upgrade()?.recover_lock().clone();
-                        Some(
-                            folders
-                                .iter()
-                                .flat_map(|folder| additions(folder))
-                                .collect::<BTreeSet<_>>(),
-                        )
-                    },
-                    move || changed(),
-                );
+            let Some(watcher) = &mut self.watcher else { break };
+            match watcher.watch(&folder, RecursiveMode::NonRecursive) {
+                Ok(()) => {
+                    self.folders.insert(folder);
+                }
+                Err(error) => {
+                    // Once: every refresh tries again.
+                    if self.poll.is_none() {
+                        unwatched("a folder", &error);
+                    }
+                    missed = true;
+                }
             }
+        }
+        if !proposals || !missed {
+            self.poll = None;
+        } else if self.poll.is_none() {
+            let targets = self.targets.clone();
+            let changed = self.changed.clone();
+            self.poll = poll(
+                move || {
+                    let folders = targets.recover_lock().clone();
+                    folders.iter().map(|folder| additions(folder)).collect::<Vec<_>>()
+                },
+                move || changed(),
+            );
         }
     }
 }
@@ -200,42 +198,68 @@ fn native(
     })
 }
 
-/// Keep the system's reason in the engine's log. Its kind never names a file.
+/// Keep the system's reason in the engine's log. Only its number: the text can name a file.
 pub(crate) fn unwatched(what: &str, error: &notify::Error) {
     use std::io::Write;
-    let _ = writeln!(std::io::stderr(), "ibis: no watcher for {what}: {:?}", error.kind);
+    let reason = match &error.kind {
+        notify::ErrorKind::Io(error) => error.raw_os_error(),
+        notify::ErrorKind::MaxFilesWatch => {
+            let _ = writeln!(
+                std::io::stderr(),
+                "ibis: no watcher for {what}: the system's limit is reached"
+            );
+            return;
+        }
+        _ => None,
+    };
+    let reason = reason.map_or_else(|| "unknown".into(), |code| code.to_string());
+    let _ = writeln!(std::io::stderr(), "ibis: no watcher for {what}: system error {reason}");
 }
 
-/// Call `changed` whenever `look` sees something else, until it returns None.
+/// Polling ends when this is dropped.
+pub(crate) struct Poll(#[expect(dead_code, reason = "held")] Arc<()>);
+
+/// Call `changed` whenever `look` sees something else.
 pub(crate) fn poll<T: PartialEq + Send + 'static>(
-    look: impl Fn() -> Option<T> + Send + 'static,
+    look: impl Fn() -> T + Send + 'static,
     changed: impl Fn() + Send + 'static,
-) -> bool {
+) -> Option<Poll> {
+    let held = Arc::new(());
+    let wanted = Arc::downgrade(&held);
     let mut before = look();
     std::thread::Builder::new()
         .name("ibis-poll".into())
         .spawn(move || {
             loop {
                 std::thread::sleep(POLL);
-                let Some(now) = look() else { return };
-                if before.as_ref() != Some(&now) {
-                    before = Some(now);
+                if wanted.strong_count() == 0 {
+                    return;
+                }
+                let now = look();
+                if before != now {
+                    before = now;
                     changed();
                 }
             }
         })
-        .is_ok()
+        .ok()?;
+    Some(Poll(held))
 }
 
-fn additions(folder: &Path) -> Vec<(PathBuf, u64, Option<SystemTime>)> {
-    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
-    entries
-        .filter(|entry| entry.path().extension().is_some_and(|extension| extension == "json"))
-        .filter_map(|entry| {
-            let about = entry.metadata().ok()?;
-            Some((entry.path(), about.len(), about.modified().ok()))
-        })
-        .collect()
+type Addition = (PathBuf, u64, Option<SystemTime>);
+
+/// None while the folder can't be read, which is not the same as an empty one.
+fn additions(folder: &Path) -> Option<BTreeSet<Addition>> {
+    let entries = std::fs::read_dir(folder).ok()?.flatten();
+    Some(
+        entries
+            .filter(|entry| entry.path().extension().is_some_and(|extension| extension == "json"))
+            .filter_map(|entry| {
+                let about = entry.metadata().ok()?;
+                Some((entry.path(), about.len(), about.modified().ok()))
+            })
+            .collect(),
+    )
 }
 
 #[cfg(test)]
@@ -317,8 +341,9 @@ mod tests {
             }
             assert_ne!(changes.wait(after, Duration::from_secs(20), None), after);
         }
-        let watched = Arc::downgrade(&files.targets);
-        drop(files);
-        assert!(watched.upgrade().is_none(), "nothing keeps the poll alive");
+        // The next bind that is fully watched stops looking.
+        files.watcher = native(files.targets.clone(), files.changed.clone(), true).ok();
+        files.bind([proposals], true);
+        assert!(files.poll.is_none());
     }
 }
