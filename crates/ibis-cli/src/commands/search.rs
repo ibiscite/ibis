@@ -7,7 +7,7 @@ pub(super) fn declare_search(method: Method, subcommand: Command) -> Command {
     .arg(Arg::new("explain").long("explain").action(ArgAction::SetTrue)
         .help("Print how the query was parsed to stderr"))
     .arg(Arg::new("keys").long("keys").action(ArgAction::SetTrue)
-        .conflicts_with("json").help("Print only citation keys, one per line in rank order"))
+        .conflicts_with("json").help("Print only citation keys, one per line in rank order, with the page --shorthand read"))
     .after_help("Examples:\n  ibis search 'a:garcia y:2019..2021 sort:-year' --file refs.bib --explain\n  ibis search lantern --file refs.bib --json | jq '.data.hits[].item.object.data.csl.title'")
     .arg(
         Arg::new("query")
@@ -155,7 +155,14 @@ pub(super) fn search<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
                 ],
             ));
         }
-        let text = keys.join("\n");
+        // Whichever hit is cited, it is cited with what was typed around the words.
+        let typed = search.shorthand.as_ref();
+        let place = typed
+            .and_then(|typed| typed.locator.as_ref())
+            .map(|place| place.typed.as_str());
+        let before = typed.and_then(|typed| typed.prefix.as_deref());
+        let lines: Vec<_> = keys.iter().map(|key| keys::line(key, place, before)).collect();
+        let text = lines.join("\n");
         let mut result = result;
         result.text = Some(text);
         result

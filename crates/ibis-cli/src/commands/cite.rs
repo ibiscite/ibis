@@ -24,7 +24,7 @@ pub(super) fn declare_cite(subcommand: Command) -> Command {
         Arg::new("keys-from").long("keys-from").value_name("FILE")
             .value_parser(clap::value_parser!(PathBuf))
             .conflicts_with_all(["keys", "request", "records", "locator", "prefix", "suffix", "omit-author"])
-            .help("Read one citation key per line from FILE, or - for stdin; ignore blanks and # comments"),
+            .help("Read one citation key per line from FILE, or - for stdin, each with the page after a tab if there is one; ignore blanks and # comments"),
     )
     .arg(
         Arg::new("request")
@@ -482,14 +482,7 @@ pub(crate) fn key_items(args: &ArgMatches) -> Result<Vec<KeyItem>, Failure> {
     }
     for (position, flag, value) in resolved {
         let item = &mut items[position].1;
-        let text = || {
-            vec![TextRun {
-                text: value.cloned().unwrap_or_default(),
-                italic: false,
-                bold: false,
-                script: Script::Normal,
-            }]
-        };
+        let text = || plain(value.map_or("", String::as_str));
         let repeated = match flag {
             "locator" => item
                 .locator
@@ -513,6 +506,14 @@ pub(crate) fn key_items(args: &ArgMatches) -> Result<Vec<KeyItem>, Failure> {
 }
 
 /// The canonical locator reader, applied to the whole value.
+/// Words before or after a citation, without styling.
+pub(crate) fn plain(text: &str) -> RichText {
+    vec![TextRun {
+        text: text.to_owned(),
+        ..TextRun::default()
+    }]
+}
+
 pub(crate) fn locator(text: &str) -> Result<Locator, Failure> {
     ibis_core::locator::read_alone(text)
         .or_else(|| ibis_core::locator::read_time(text))
