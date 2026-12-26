@@ -3699,6 +3699,7 @@ struct PickerAdditionReview: Codable, Hashable, Sendable {
     let attachmentLabel: String
     let cancelLabel: String
     let changes: ChangeSet
+    let citeLabel: String?
     let confirm: Fingerprint
     let contents: String
     let saveLabel: String
@@ -3709,6 +3710,7 @@ struct PickerAdditionReview: Codable, Hashable, Sendable {
         case attachmentLabel = "attachment_label"
         case cancelLabel = "cancel_label"
         case changes = "changes"
+        case citeLabel = "cite_label"
         case confirm = "confirm"
         case contents = "contents"
         case saveLabel = "save_label"

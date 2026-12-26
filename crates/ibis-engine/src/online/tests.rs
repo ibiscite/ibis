@@ -472,7 +472,7 @@ fn a_zenodo_doi_for_all_versions_keeps_its_own_record() {
 }
 
 #[test]
-fn return_saves_the_reviewed_addition_and_offers_undo() {
+fn return_saves_and_cites_the_reviewed_addition_and_offers_undo() {
     use crate::picker::{PickerOpening, PickerSession, read_format};
     use ibis_core::contract::{Language, picker::*};
 
@@ -527,7 +527,11 @@ fn return_saves_the_reviewed_addition_and_offers_undo() {
         page: None,
         run_action: true,
     });
-    assert!(saved.deliver.is_none() && saved.screen.addition.is_none());
+    assert_eq!(
+        saved.deliver.unwrap().ticket,
+        saved.screen.preview.as_ref().unwrap().ticket
+    );
+    assert!(saved.screen.addition.is_none());
     assert!(matches!(saved.screen.enter_action, Some(PickerEnterAction::Deliver)));
     assert_eq!(saved.screen.notice.unwrap().command, Some(PickerActionId::UndoLookup));
     assert!(
@@ -539,6 +543,161 @@ fn return_saves_the_reviewed_addition_and_offers_undo() {
         command: PickerActionId::UndoLookup,
     });
     assert!(std::fs::read_to_string(&path).unwrap().is_empty());
+}
+
+/// A looked-up paper in front of an open `.bib`: one card, one Return, one Undo.
+#[test]
+fn a_new_paper_is_saved_and_cited_by_one_return_as_the_card_showed_it() {
+    use crate::picker::{PickerOpening, PickerSession, read_format};
+    use ibis_core::contract::{Language, LibraryKind, picker::*};
+
+    for (format, cited) in [("apa", "(Fen, 2025)"), ("pandoc", "[@fen2025invented]")] {
+        let server = Server::new();
+        let folder = tempfile::tempdir().unwrap();
+        let engine = server.engine(folder.path(), true);
+        let path = folder.path().join("invented.bib");
+        let before = "@book{elsewhere, title={Invented Place}}\n";
+        std::fs::write(&path, before).unwrap();
+        engine.open_file(&path, &Cancellation::default()).unwrap();
+        let owner = crate::settings::Owner::open(folder.path().join("settings.json"));
+        let opening = || {
+            let mut opening = PickerOpening::default();
+            opening.library = Some(PickerLibrary {
+                name: "Invented references".into(),
+                kind: LibraryKind::File,
+                condition: PickerLibraryCondition::Ready,
+                file: Some(path.to_string_lossy().into_owned()),
+            });
+            opening
+        };
+        let mut scope = read_format(&owner, None, None).unwrap();
+        scope.format = Some(format.into());
+        let mut session = PickerSession::default();
+        session.open(&engine, opening(), scope.clone(), Vec::new(), Language::English, None);
+        let enter = |shown: &PickerState, clicked: Option<ItemRef>| PickerIntent::Enter {
+            press: None,
+            shown: Some(shown.revision),
+            variant: Default::default(),
+            copy: false,
+            seen: shown.highlight.clone(),
+            run_action: clicked.is_none(),
+            clicked,
+            page: None,
+        };
+        let look_up = || PickerIntent::LookupText {
+            text: "10.5555/lanterns".into(),
+        };
+        let shown = session.act(&engine, look_up()).unwrap();
+        let screen = &shown.screen;
+        let addition = screen.addition.as_ref().unwrap();
+        let review = addition.review.as_ref().unwrap();
+        assert!(matches!(screen.enter_action, Some(PickerEnterAction::ConfirmAddition)));
+        assert_eq!(review.cite_label.as_deref(), Some("Save and Copy"), "{format}");
+        let on_shelf = screen.preview.as_ref().map(|preview| preview.text.as_str());
+        let to_come = screen.shown_preview.as_ref().map(|shown| shown.text.as_str());
+        assert_eq!(on_shelf.or(to_come), Some(cited));
+        // The other place stays on offer; the reviewed one is on screen.
+        let places: Vec<_> = addition.destinations.iter().map(|action| action.id).collect();
+        assert_eq!(places, [PickerActionId::AddLookupZotero]);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+
+        // A key that no file has yet can't leave the picker any other way.
+        if format == "pandoc" {
+            assert!(screen.preview.is_none());
+            let clicked = session.act(&engine, enter(&shown, shown.highlight.clone())).unwrap();
+            assert!(clicked.deliver.is_none());
+            let drag = PickerDragRequest {
+                item: None,
+                revision: clicked.revision,
+            };
+            assert!(session.drag(&engine, drag).is_err());
+        }
+
+        // Cancel goes back to the result, which can be cited without saving it.
+        let cancelled = session.act(&engine, PickerIntent::CancelLookupPreview).unwrap();
+        assert!(cancelled.screen.addition.unwrap().review.is_none());
+        assert_eq!(cancelled.screen.preview.unwrap().text, "(Fen, 2025)");
+        // A Return on the card that arrives after Cancel neither saves nor cites.
+        assert!(session.act(&engine, enter(&shown, None)).unwrap().deliver.is_none());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+
+        let shown = session.act(&engine, look_up()).unwrap();
+        let saved = session.act(&engine, enter(&shown, None)).unwrap();
+        let preview = saved.screen.preview.as_ref().unwrap();
+        assert_eq!(preview.text, cited);
+        assert_eq!(saved.deliver.as_ref().unwrap().ticket, preview.ticket);
+        let after = std::fs::read_to_string(&path).unwrap();
+        assert!(after.starts_with(before) && after.contains("fen2025invented"));
+        // A second press on the card's screen does nothing more.
+        assert!(session.act(&engine, enter(&shown, None)).unwrap().deliver.is_none());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), after);
+
+        // The picker closed with the delivery, which is recorded first. The next opening offers Undo.
+        session.delivered();
+        session.delivered();
+        session.act(&engine, PickerIntent::Type { query: "".into() }).unwrap();
+        let next = session.open(&engine, opening(), scope, Vec::new(), Language::English, None);
+        assert_eq!(next.screen.notice.unwrap().command, Some(PickerActionId::UndoLookup));
+        let undo = PickerIntent::Online {
+            command: PickerActionId::UndoLookup,
+        };
+        session.act(&engine, undo).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+    }
+}
+
+/// The file changed under the card: nothing is written or cited until the new card is seen.
+#[test]
+fn a_card_that_is_out_of_date_is_shown_again_before_anything_is_saved() {
+    use crate::picker::{PickerOpening, PickerSession, read_format};
+    use ibis_core::contract::{Language, LibraryKind, picker::*};
+
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let path = folder.path().join("invented.bib");
+    std::fs::write(&path, "@book{elsewhere, title={Invented Place}}\n").unwrap();
+    engine.open_file(&path, &Cancellation::default()).unwrap();
+    let owner = crate::settings::Owner::open(folder.path().join("settings.json"));
+    let mut opening = PickerOpening::default();
+    opening.library = Some(PickerLibrary {
+        name: "Invented references".into(),
+        kind: LibraryKind::File,
+        condition: PickerLibraryCondition::Ready,
+        file: Some(path.to_string_lossy().into_owned()),
+    });
+    let mut scope = read_format(&owner, None, None).unwrap();
+    scope.format = Some("pandoc".into());
+    let mut session = PickerSession::default();
+    session.open(&engine, opening, scope, Vec::new(), Language::English, None);
+    let shown = session
+        .act(
+            &engine,
+            PickerIntent::LookupText {
+                text: "10.5555/lanterns".into(),
+            },
+        )
+        .unwrap();
+    let taken = "@book{elsewhere, title={Invented Place}}\n@book{fen2025invented, title={Another}}\n";
+    std::fs::write(&path, taken).unwrap();
+    let enter = |shown: &PickerState| PickerIntent::Enter {
+        press: None,
+        shown: Some(shown.revision),
+        variant: Default::default(),
+        copy: false,
+        seen: shown.highlight.clone(),
+        clicked: None,
+        page: None,
+        run_action: true,
+    };
+    let again = session.act(&engine, enter(&shown)).unwrap();
+    assert!(again.deliver.is_none());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), taken);
+    let new_key = again.screen.shown_preview.as_ref().unwrap().text.clone();
+    assert_ne!(new_key, "[@fen2025invented]");
+    let saved = session.act(&engine, enter(&again)).unwrap();
+    assert!(saved.deliver.is_some());
+    assert_eq!(saved.screen.preview.unwrap().text, new_key);
 }
 
 #[test]
@@ -586,6 +745,7 @@ fn a_lookup_result_uses_the_regular_citation_ticket_and_can_supply_word_fields()
         shown.screen.sections[0].title.as_deref(),
         Some("Not in your libraries yet")
     );
+    let review = shown.screen.addition.unwrap().review.unwrap();
     let preview = shown.screen.preview.unwrap();
     assert_eq!(preview.text, "(Fen, 2025)");
     let checked = engine
@@ -607,18 +767,7 @@ fn a_lookup_result_uses_the_regular_citation_ticket_and_can_supply_word_fields()
     );
     assert_eq!(fields["outcome"], "refreshed", "{fields}");
     assert_eq!(fields["edits"][0]["text"], preview.text);
-    let item = shown.highlight.unwrap();
-    let review = session
-        .act(
-            &engine,
-            PickerIntent::RowAction {
-                action: PickerRowAction::AddLookupBibtex,
-                item,
-            },
-        )
-        .unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
-    let review = review.screen.addition.unwrap().review.unwrap();
     assert!(review.contents.contains("invented lantern trial"));
     let saved = session
         .act(

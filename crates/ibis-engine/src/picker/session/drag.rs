@@ -5,16 +5,13 @@ use ibis_core::contract::picker::{PickerDetails, PickerDragRequest, PickerDragRe
 use ibis_core::contract::{CitationResult, EngineError, ErrorCode};
 
 impl PickerSession {
-    pub(in crate::picker) fn drag(
-        &self,
-        engine: &Engine,
-        request: PickerDragRequest,
-    ) -> Result<PickerDragResult, EngineError> {
+    pub(crate) fn drag(&self, engine: &Engine, request: PickerDragRequest) -> Result<PickerDragResult, EngineError> {
         if request.revision != self.revision
             || !self.opening.ready()
             || self.practice
             || self.asked_from_outside()
             || self.palette_input().is_some()
+            || request.item.is_none() && self.pending().iter().any(|entry| self.online.gets_key(&entry.row.id))
         {
             return Err(ErrorCode::BadInput.into());
         }

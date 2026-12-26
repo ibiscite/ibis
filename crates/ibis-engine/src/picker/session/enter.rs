@@ -33,8 +33,17 @@ struct Pages {
 #[derive(Clone, PartialEq)]
 enum Offer {
     Deliver,
-    Confirm(Fingerprint),
+    /// Save the reviewed addition, and cite it as this where it can follow at once.
+    Confirm(Fingerprint, Option<Cited>),
     Recover(PickerActionId),
+}
+
+/// What Return would cite: the text, and the references behind it, which can
+/// change under the same numbers.
+#[derive(Clone, PartialEq)]
+struct Cited {
+    text: String,
+    entries: Vec<(ItemRef, PickerDetails)>,
 }
 
 impl Offer {
@@ -44,7 +53,16 @@ impl Offer {
             PickerEnterAction::Deliver => Some(Self::Deliver),
             PickerEnterAction::ConfirmAddition => {
                 let review = screen.addition.as_ref()?.review.as_ref()?;
-                Some(Self::Confirm(review.confirm.clone()))
+                let text = review.cite_label.is_some().then(|| shown_citation(screen)).flatten();
+                let cited = text.map(|text| Cited {
+                    text,
+                    entries: state
+                        .citation
+                        .iter()
+                        .map(|entry| (entry.row.id.clone(), entry.details.clone()))
+                        .collect(),
+                });
+                Some(Self::Confirm(review.confirm.clone(), cited))
             }
             PickerEnterAction::Recovery => {
                 let primary = screen.empty.as_ref()?.primary.as_ref()?;
@@ -53,6 +71,13 @@ impl Offer {
             PickerEnterAction::RunPalette => None,
         }
     }
+}
+
+/// The citation as this screen shows it, unless it is one from before.
+fn shown_citation(screen: &PickerScreen) -> Option<String> {
+    let waiting = screen.shown_preview.as_ref().filter(|_| !screen.preview_pending);
+    let ready = screen.preview.as_ref().map(|preview| preview.text.clone());
+    ready.or_else(|| waiting.map(|shown| shown.text.clone()))
 }
 
 type Plan = (DeliveryAction, Option<CopyReason>);
@@ -104,6 +129,12 @@ impl PickerSession {
         if self.shown.len() == SHOWN {
             self.shown.pop_front();
         }
+        let offer = Offer::of(state);
+        let delivers = state
+            .screen
+            .actions
+            .iter()
+            .any(|action| action.id == PickerActionId::Deliver && action.enabled);
         self.shown.push_back(Shown {
             pages: Pages {
                 shown: self.proposed_pages(&state.citation),
@@ -136,11 +167,7 @@ impl PickerSession {
                 .map(|entry| entry.row.id.clone())
                 .collect(),
             moved_to: None,
-            plan: state
-                .screen
-                .actions
-                .iter()
-                .any(|action| action.id == PickerActionId::Deliver && action.enabled)
+            plan: (delivers || matches!(offer, Some(Offer::Confirm(_, Some(_)))))
                 .then_some((state.screen.delivery_plan.action, state.screen.delivery_plan.reason)),
             editable: self.promises_editable,
             list: state
@@ -148,7 +175,7 @@ impl PickerSession {
                 .reference_list
                 .as_ref()
                 .map(|list| (list.plan.action, list.plan.reason)),
-            offer: Offer::of(state),
+            offer,
         });
     }
 
@@ -300,7 +327,12 @@ impl PickerSession {
             return Ok(state);
         }
         let mut state = self.state(engine);
-        if press.offer == Some(Offer::Recover(PickerActionId::LookupOnline)) && Offer::of(&state) != press.offer {
+        // Return on a lookup or a review meant that one. It never cites what took its place.
+        if matches!(
+            press.offer,
+            Some(Offer::Recover(PickerActionId::LookupOnline) | Offer::Confirm(..))
+        ) && Offer::of(&state) != press.offer
+        {
             return Ok(state);
         }
         // What the button said holds. If the citation can't be editable after all, or a
@@ -322,9 +354,18 @@ impl PickerSession {
                 Offer::of(&state).filter(|offer| *offer == Offer::Deliver || press.offer.as_ref() == Some(offer));
             match offer {
                 Some(Offer::Deliver) => {}
-                Some(Offer::Confirm(confirm)) => {
+                Some(Offer::Confirm(confirm, cited)) => {
+                    let editable = self.promises_editable;
                     self.confirm_lookup(engine, confirm)?;
-                    let state = self.state(engine);
+                    let mut state = self.state(engine);
+                    // It is cited only as it was shown. Otherwise it is saved, and the next Return cites.
+                    if let Some(cited) = cited
+                        && self.online.saved()
+                        && shown_citation(&state.screen) == Some(cited.text)
+                        && self.promises_editable == editable
+                    {
+                        state.deliver = self.delivery(&state, press);
+                    }
                     self.retire_presses(&state);
                     return Ok(state);
                 }

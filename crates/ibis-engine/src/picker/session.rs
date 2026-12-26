@@ -344,6 +344,7 @@ impl PickerSession {
             // A reload keeps what is on screen; closing has emptied this.
             shown: std::mem::take(&mut self.shown),
             closed_at: self.closed_at,
+            online: self.online.reopened(),
             ..Self::default()
         };
         if ready {
@@ -843,7 +844,7 @@ impl PickerSession {
         self.resumed = None;
         self.notices.clear_draft();
         self.palette_from_key = false;
-        self.online.reset();
+        self.online.delivered();
     }
 
     fn clear_selection(&mut self) {
@@ -1223,7 +1224,7 @@ impl PickerSession {
             LookupText { text } => self.lookup_text(engine, text)?,
             LookupBibtex { path } => self.preview_bibtex(engine, path.into())?,
             ConfirmLookup { confirm } => self.confirm_lookup(engine, confirm)?,
-            CancelLookupPreview => self.online.cancel_preview(),
+            CancelLookupPreview => self.cancel_lookup_preview(engine)?,
             RowAction { item, action } => return self.run_row_action(engine, &item, action),
             OpenReference { item } => return self.open_reference(engine, item),
             SavePdfCopy { item, destination } => return self.save_pdf_copy(engine, &item, &destination),
@@ -1252,7 +1253,10 @@ impl PickerSession {
                 let previous = std::mem::replace(&mut self.query, query);
                 if self.palette_input().is_none() {
                     self.focused_occurrence = None;
-                    self.online.reset();
+                    // A shell that empties its field again as it closes has not typed anything.
+                    if previous != self.query {
+                        self.online.reset();
+                    }
                     if self.choices.remember_search && self.opening.searchable() && !self.asked_from_outside() {
                         self.last_search.clone_from(&self.query);
                     }
@@ -2256,12 +2260,16 @@ impl PickerSession {
                 .any(|segment| segment.unresolved)
     }
 
-    pub(super) fn format(&self) -> Option<String> {
-        let format = self
-            .held
+    /// The format as the person has it, also where a reference can't be cited in it.
+    fn chosen_format(&self) -> Option<String> {
+        self.held
             .clone()
             .or_else(|| self.scope.as_ref().and_then(|scope| scope.format.clone()))
-            .filter(|format| !format.is_empty());
+            .filter(|format| !format.is_empty())
+    }
+
+    pub(super) fn format(&self) -> Option<String> {
+        let format = self.chosen_format();
         if self
             .highlight
             .as_ref()
@@ -2543,7 +2551,14 @@ impl PickerSession {
                 format!("{short} {}", locator.value)
             });
         }
-        let format = self.format();
+        // A reviewed addition shows the key it will have. Nothing can deliver that before it is saved.
+        let raw_format = self.chosen_format();
+        let gets_key = raw_format
+            .as_deref()
+            .and_then(outputs::find)
+            .is_some_and(|output| matches!(output.output, OutputSpec::Key { .. }) && !output.exports_records)
+            && entries.iter().any(|entry| self.online.gets_key(&entry.row.id));
+        let format = if gets_key { raw_format.clone() } else { self.format() };
         let keep_order = self.keep_order && entries.len() > 1;
         let defer = std::mem::take(&mut self.defer_preview) && !self.practice;
         let mut pending = false;
@@ -2679,9 +2694,17 @@ impl PickerSession {
                 .cloned()
         });
         status.extend(self.screen_problem.iter().cloned());
-        let can_deliver = preview.as_ref().is_some_and(|preview| {
+        let shows_citation = preview.as_ref().is_some_and(|preview| {
             !preview.ticket.is_empty() && !preview.content_hash.is_empty() && !preview.text.is_empty()
         });
+        let can_deliver = shows_citation && !gets_key;
+        // Return saves the reviewed addition and cites it, in the format the person chose.
+        let saves_and_cites = shows_citation
+            && !self.practice
+            && !self.word_pane()
+            && self.online.reviews()
+            && format == raw_format
+            && entries.iter().any(|entry| self.lookup_item(&entry.row.id));
         // A pending citation is offered as deliverable: Return waits for it.
         let offers_delivery = can_deliver || pending;
         let input = self.palette_input().map(str::to_owned);
@@ -2694,7 +2717,7 @@ impl PickerSession {
                 crate::SYSTEM,
                 self.delivery_target(),
                 if shares { None } else { self.delivery_refusal() },
-                !offers_delivery || !self.paste_ready(),
+                !(offers_delivery || saves_and_cites) || !self.paste_ready(),
                 shares,
             )
         };
@@ -2739,7 +2762,7 @@ impl PickerSession {
         }
         if self.corrects() {
             super::delivery::label_correction(&mut delivery_plan, language);
-        } else if offers_delivery && entries.len() > 1 {
+        } else if (offers_delivery || saves_and_cites) && entries.len() > 1 {
             super::delivery::label_several(&mut delivery_plan, entries.len(), language);
         }
         use ibis_core::destination::CopyReason;
@@ -3109,7 +3132,20 @@ impl PickerSession {
                 .collect();
         }
         if palette.is_none() {
-            screen.addition = self.online.addition(language, &screen.actions);
+            let cite_label = saves_and_cites.then(|| {
+                let action = if screen.delivery_plan.action == DeliveryAction::Copy {
+                    "picker-online-save-and-copy"
+                } else {
+                    "picker-online-save-and-cite"
+                };
+                let action = crate::catalogue::say(language, action, &[]);
+                if entries.len() == 1 {
+                    return action;
+                }
+                let several = &[("action", action.as_str())];
+                catalogue::count_with(language, "picker-bar-several", entries.len(), several).unwrap_or(action)
+            });
+            screen.addition = self.online.addition(language, &screen.actions, cite_label);
             if !self.opening.ready() && self.online.has_lookup() {
                 // The lookup replaces the library card, including its Return action.
                 screen.empty = None;
@@ -3149,6 +3185,10 @@ impl PickerSession {
             }
         }
         screen.sections = sections;
+        let keyed = preview.as_ref().filter(|_| gets_key).map(|preview| PickerShownPreview {
+            text: preview.text.clone(),
+            display: preview.display.clone(),
+        });
         screen.preview = (can_deliver && screen.show_action_row).then_some(preview).flatten();
         screen.preview_pending = pending && screen.show_action_row;
         if let Some(shown) = &screen.preview {
@@ -3159,7 +3199,11 @@ impl PickerSession {
         } else if !screen.preview_pending {
             self.last_shown = None;
         }
-        screen.shown_preview = screen.preview_pending.then(|| self.last_shown.clone()).flatten();
+        screen.shown_preview = if screen.preview_pending {
+            self.last_shown.clone()
+        } else {
+            keyed
+        };
         screen.notice = if palette.is_some() { None } else { notice };
         // Every system and the Word pane decide what adds from this one rule.
         if palette.is_none() && (self.practice || self.opening.ready()) {
