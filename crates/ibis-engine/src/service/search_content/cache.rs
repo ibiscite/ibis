@@ -264,49 +264,41 @@ mod tests {
     fn processes_share_the_bound_and_purge_invalidates_old_writers() {
         let dir = tempfile::tempdir().unwrap();
         if std::env::var_os("IBIS_CACHE_CHILD").is_none() {
-            let mut children: Vec<_> = (0..2)
-                .map(|i| {
-                    let test = concat!(
-                        "service::search_content::cache::tests::",
-                        "processes_share_the_bound_and_purge_invalidates_old_writers"
-                    );
-                    std::process::Command::new(std::env::current_exe().unwrap())
-                        .env("IBIS_CONFIG_DIR", dir.path())
-                        .env("IBIS_CACHE_CHILD", i.to_string())
-                        .args(["--exact", test])
-                        .spawn()
-                        .unwrap()
-                })
-                .collect();
-            for child in &mut children {
+            let start = |child: &str| {
+                let test = concat!(
+                    "service::search_content::cache::tests::",
+                    "processes_share_the_bound_and_purge_invalidates_old_writers"
+                );
+                std::process::Command::new(std::env::current_exe().unwrap())
+                    .env("IBIS_CONFIG_DIR", dir.path())
+                    .env("IBIS_CACHE_CHILD", child)
+                    .args(["--exact", test])
+                    .spawn()
+                    .unwrap()
+            };
+            for mut child in ["checks", "writes"].map(start) {
                 assert!(child.wait().unwrap().success());
             }
             let words = dir.path().join("cache/com.ibiscite.ibis/pdf-words");
             assert!(words.read_dir().unwrap().count() > 0);
+            // Alone: nobody can open the cache while its folder takes no changes.
+            #[cfg(unix)]
+            assert!(start("read-only").wait().unwrap().success());
             return;
         }
         let session = open(&[]).unwrap();
         let words = session.root.join("pdf-words");
         let file = words.join("a".repeat(64));
-        if std::env::var("IBIS_CACHE_CHILD").unwrap() == "1" {
+        let child = std::env::var("IBIS_CACHE_CHILD").unwrap();
+        if child == "writes" {
             for _ in 0..12 {
                 let _ = session.write(&file, "v", &["words".into()]);
             }
             return;
         }
-        let library = session.root.join("library.bib");
-        fs::write(&library, []).unwrap();
-        assert!(open(&[(library, LibraryId::new("sample").unwrap())]).is_none());
-        let large = words.join("b".repeat(64));
-        {
-            let _lock = session.lock().unwrap();
-            File::create(&large).unwrap().set_len(LIMIT).unwrap();
-        }
-        session.write(&file, "v", &["words".into()]).unwrap();
-        assert!(!large.exists());
-        assert_eq!(session.read(&file, "v").unwrap(), ["words"]);
         #[cfg(unix)]
-        {
+        if child == "read-only" {
+            session.write(&file, "v", &["words".into()]).unwrap();
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&words, fs::Permissions::from_mode(0o500)).unwrap();
             // Permissions stop no one who runs as root.
@@ -320,7 +312,19 @@ mod tests {
                 assert!(!file.exists());
             }
             fs::set_permissions(&words, fs::Permissions::from_mode(0o700)).unwrap();
+            return;
         }
+        let library = session.root.join("library.bib");
+        fs::write(&library, []).unwrap();
+        assert!(open(&[(library, LibraryId::new("sample").unwrap())]).is_none());
+        let large = words.join("b".repeat(64));
+        {
+            let _lock = session.lock().unwrap();
+            File::create(&large).unwrap().set_len(LIMIT).unwrap();
+        }
+        session.write(&file, "v", &["words".into()]).unwrap();
+        assert!(!large.exists());
+        assert_eq!(session.read(&file, "v").unwrap(), ["words"]);
         clear();
         assert!(session.write(&file, "v", &["stale".into()]).is_none());
         let fresh = open(&[]).unwrap();

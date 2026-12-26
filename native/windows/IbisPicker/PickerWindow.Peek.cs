@@ -1,4 +1,3 @@
-using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -16,6 +15,8 @@ public sealed partial class PickerWindow
     // Peek, as the Mac's Quick Look shows a file: a panel beside the picker that
     // never takes the keyboard, so typing goes on.
     private readonly Popup peekPopup = new() { ShouldConstrainToRootBounds = false };
+    private enum PeekSide { Left, Right, Inline }
+    private PeekSide? peekSide;
     private PickerPeekRequest? peekRequest;
     private bool previewPanel;
     private bool? peekOverride;
@@ -51,6 +52,10 @@ public sealed partial class PickerWindow
         peekRequest = null;
         peekPopup.IsOpen = false;
         peekPopup.Child = null;
+        InlinePeek.Child = null;
+        peekSide = null;
+        Results.Opacity = 1;
+        Results.IsHitTestVisible = true;
     }
 
     /// <summary>Peek follows the highlight, as Quick Look follows the selection.</summary>
@@ -141,8 +146,9 @@ public sealed partial class PickerWindow
             peekEngine = preview;
             opened = null;
             uint physical = ready.OpenAt.Page;
-            var info = physical == 1 && ready.First is { } first ? first
-                : await preview.Page(ready.Doc, physical, token);
+            peekPage = physical == 1 ? ready.First : null;
+            ShowPeek(row, peekDetails);
+            var info = peekPage ?? await preview.Page(ready.Doc, physical, token);
             var scale = PreviewWindow.ThumbnailScale(info, 250, 310, Layout.XamlRoot?.RasterizationScale ?? 1);
             var image = await preview.Tile(ready.Doc, info.Page, scale, null, token);
             if (!CurrentPeek(request) || token.IsCancellationRequested)
@@ -227,35 +233,64 @@ public sealed partial class PickerWindow
     {
         var panel = PeekPanel(row, rendered);
         panel.RequestedTheme = Layout.ActualTheme;
-        peekPopup.XamlRoot = Layout.XamlRoot;
-        peekPopup.Child = panel;
         FitPeek(panel);
-        peekPopup.IsOpen = true;
+    }
+
+    private static PeekSide ChoosePeekSide(double left, double right, double width) =>
+        right >= width + PeekGap ? PeekSide.Right : left >= width + PeekGap ? PeekSide.Left : PeekSide.Inline;
+
+    private void FollowPeek()
+    {
+        if ((InlinePeek.Child ?? peekPopup.Child) is Border panel)
+        {
+            peekSide = null;
+            FitPeek(panel);
+        }
     }
 
     private void FitPeek(Border panel)
     {
-        double scale = Layout.XamlRoot?.RasterizationScale ?? 1;
+        double scale = DisplayScale;
         var work = WorkArea();
-        panel.Width = Math.Min(PeekWidth * TextFactor, work.Width / scale);
+        var picker = AppWindow.Position;
+        double width = PeekWidth * TextFactor;
+        peekSide ??= ChoosePeekSide((picker.X - work.X) / scale,
+            (work.X + work.Width - picker.X - AppWindow.Size.Width) / scale, width);
+
+        // Keep the virtualized list arranged at its scroll offset under the paper.
+        bool inline = peekSide == PeekSide.Inline;
+        Results.Opacity = inline ? 0 : 1;
+        Results.IsHitTestVisible = !inline;
+        ((ScrollViewer)panel.Child).MaxHeight = inline ? double.PositiveInfinity : 360;
+        if (inline)
+        {
+            peekPopup.IsOpen = false;
+            peekPopup.Child = null;
+            panel.Width = double.NaN;
+            panel.MaxHeight = double.PositiveInfinity;
+            if (InlinePeek.Child != panel)
+                InlinePeek.Child = panel;
+            return;
+        }
+
+        InlinePeek.Child = null;
+        peekPopup.XamlRoot = Layout.XamlRoot;
+        if (peekPopup.Child != panel)
+            peekPopup.Child = panel;
+        panel.Width = width;
         panel.MaxHeight = work.Height / scale;
-        panel.Measure(new Windows.Foundation.Size(panel.Width, panel.MaxHeight));
-        PlacePeek(panel.Width, panel.DesiredSize.Height);
+        panel.Measure(new Windows.Foundation.Size(width, panel.MaxHeight));
+        PlacePeek(width, panel.DesiredSize.Height);
+        peekPopup.IsOpen = true;
     }
 
-    // Beside the picker on the side with room, as the Mac places it.
     private void PlacePeek(double peekWidth, double height)
     {
-        double scale = Layout.XamlRoot?.RasterizationScale ?? 1;
-        var picker = AppWindow.Position;
-        var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
-        double width = AppWindow.Size.Width / scale;
-        double right = (work.X + work.Width - picker.X) / scale;
-        double left = (picker.X - work.X) / scale;
-        peekPopup.HorizontalOffset = right >= width + PeekGap + peekWidth
-            ? width + PeekGap
-            : left >= peekWidth + PeekGap ? -(peekWidth + PeekGap) : right - peekWidth;
-        double below = (work.Y + work.Height - picker.Y) / scale;
+        double scale = DisplayScale;
+        var work = WorkArea();
+        peekPopup.HorizontalOffset = peekSide == PeekSide.Right
+            ? AppWindow.Size.Width / scale + PeekGap : -(peekWidth + PeekGap);
+        double below = (work.Y + work.Height - AppWindow.Position.Y) / scale;
         peekPopup.VerticalOffset = Math.Min(0, below - height);
     }
 
@@ -289,23 +324,27 @@ public sealed partial class PickerWindow
             }
         }
 
-        uint? physical = peekPage?.Page;
+        uint? physical = peekError is null ? peekPage?.Page ?? peekDocument?.OpenAt.Page : null;
         var shown = peekRequest;
         var anchor = peekDocument?.Anchor;
         var openLabel = peekDocument?.PeekOpenLabel;
-        if (openLabel is not null && peekImage is not null && peekPage is { } info)
+        if (openLabel is not null && peekError is null)
         {
-            var image = PreviewWindow.PeekImage(peekImage, info, anchor?.Hit);
-            AutomationProperties.SetAccessibilityView(image, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
             var thumbnail = new Button
             {
-                Content = image, Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Stretch,
+                IsEnabled = peekImage is not null, Height = 240, Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Stretch,
             };
+            if (peekImage is not null && peekPage is { } info)
+            {
+                var image = PreviewWindow.PeekImage(peekImage, info, anchor?.Hit);
+                AutomationProperties.SetAccessibilityView(image, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+                thumbnail.Content = image;
+            }
             thumbnail.Click += (_, _) => OpenPreviewFromPeek(row.Id, shown, anchor);
             AutomationProperties.SetName(thumbnail, openLabel);
             stack.Children.Add(thumbnail);
-            var caption = new TextBlock { Text = info.Short, FlowDirection = FlowDirection.LeftToRight };
-            ToolTipService.SetToolTip(caption, info.Indicator);
+            var caption = new TextBlock { Text = peekPage?.Short ?? " ", FlowDirection = FlowDirection.LeftToRight };
+            ToolTipService.SetToolTip(caption, peekPage?.Indicator);
             stack.Children.Add(caption);
             if (anchor?.Quote is { Length: > 0 } quote)
                 AddText(quote, "CaptionTextBlockStyle");
@@ -337,7 +376,7 @@ public sealed partial class PickerWindow
             {
                 var button = new Button
                 {
-                    Content = SettingsDeclaration.Text(label),
+                    IsEnabled = peekImage is not null, Content = SettingsDeclaration.Text(label),
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                 };
                 button.Click += async (_, _) => await ActOnPeek(row.Id, shown, number, action);
@@ -380,7 +419,7 @@ public sealed partial class PickerWindow
         var panel = new Border { Style = (Style)Layout.Resources["PeekSurface"] };
         foreach (var text in stack.Children.OfType<TextBlock>())
             TrackPickerText(text);
-        panel.Child = new ScrollViewer { Content = stack, MaxHeight = 360 };
+        panel.Child = new ScrollViewer { Content = stack };
         AutomationProperties.SetName(panel, row.Title);
         AutomationProperties.SetLiveSetting(panel, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         return panel;

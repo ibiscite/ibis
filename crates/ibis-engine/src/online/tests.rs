@@ -194,6 +194,8 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
             ("200 OK", "", r#"{"name":"Dune","created_at":"2008-01-02"}"#)
         }
         "/repos/invented/busy/releases/latest" => ("429 Too Many Requests", "", ""),
+        "/repos/invented/limited" => ("403 Forbidden", "", ""),
+        "/invented/full/HEAD/CITATION.cff" => ("429 Too Many Requests", "", ""),
 
         "/w/api.php" if target.contains("ids=Q98000") => ("429 Too Many Requests", "", ""),
         "/10.5555/law" => (
@@ -1616,7 +1618,9 @@ fn a_lookup_says_whether_it_was_offline_or_rate_limited() {
             .unwrap_err()
             .reason
     };
-    assert_eq!(lookup(&engine, "doi:10.5555/busy"), Some(ErrorReason::OnlineLimited));
+    for limited in ["doi:10.5555/busy", "github:invented/limited", "github:invented/full"] {
+        assert_eq!(lookup(&engine, limited), Some(ErrorReason::OnlineLimited), "{limited}");
+    }
 
     // A disconnected fixture fails before transmitting the request.
     let gone = Server::new();

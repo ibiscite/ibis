@@ -28,8 +28,8 @@
 4. your format for this kind of app: citation keys or a citation style;
 5. Ibis's suggestion.
 
-An app Ibis does not know takes keys. Word, LibreOffice and other document apps,
-unknown websites and Linux apps take a style.
+An app Ibis does not know takes keys, on every system. Word, LibreOffice, mail
+and other document apps, and unknown websites, take a style.
 
 - The format button names only the format. The list says whose format it is ("Remembered for overleaf.com") and removes that same setting. Each website keeps its own format, and Ibis stores only the host.
 - **Use Once** affects this citation. **Remember** saves the format for the app or site.

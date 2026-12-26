@@ -102,7 +102,7 @@ public sealed partial class PickerWindow
                 if (!closing.IsCancellationRequested && AppWindow.IsVisible)
                 {
                     Activate();
-                    if (!peekPopup.IsOpen || peekShowButton?.Focus(FocusState.Programmatic) != true)
+                    if (peekSide is null || peekShowButton?.Focus(FocusState.Programmatic) != true)
                         Search.Focus(FocusState.Programmatic);
                 }
             };

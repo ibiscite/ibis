@@ -1622,6 +1622,13 @@ fn styles_that_abbreviate_journals_use_the_medline_abbreviation_a_record_lacks()
     request.output = OutputSpec::Csl { style: "apa".into() };
     let full = formatter.format(&article(json!({})), &request).unwrap().text;
     assert!(full.contains("New England Journal of Medicine"), "{full}");
+    // Mind is a journal of its own, and also what Scientific American Mind is called.
+    request.output = OutputSpec::Csl { style: "ieee".into() };
+    let mind = formatter
+        .format(&article(json!({"container-title":"Mind"})), &request)
+        .unwrap()
+        .text;
+    assert!(mind.contains("Mind, vol. 394") && !mind.contains("Sci"), "{mind}");
 }
 
 #[test]

@@ -41,24 +41,34 @@ fn read(http: &Http, name: &str) -> Result<Value, EngineError> {
             }
         }
         404 => {}
+        403 | 429 => return Err(limited()),
         _ => return Err(service()),
     }
     let repository = endpoint(http, "https://api.github.com/repos/", &[owner, repo])?;
-    let repository = metadata(http, &repository, "application/vnd.github+json")?;
+    let repository = api(http, &repository)?;
     let release = endpoint(
         http,
         "https://api.github.com/repos/",
         &[owner, repo, "releases", "latest"],
     )?;
-    let release = match metadata(http, &release, "application/vnd.github+json") {
+    let release = match api(http, &release) {
         Ok(release) => Some(release),
         Err(error) if error.code == ErrorCode::NotFound => None,
         Err(error) => return Err(error),
     };
     let owner = text(&repository["owner"]["login"])
         .and_then(|login| endpoint(http, "https://api.github.com/users/", &[&login]).ok())
-        .and_then(|url| metadata(http, &url, "application/vnd.github+json").ok());
+        .and_then(|url| api(http, &url).ok());
     project(&repository, release.as_ref(), owner.as_ref(), &id)
+}
+
+/// GitHub asks to slow down with 403 as well as 429.
+fn api(http: &Http, url: &Url) -> Result<Value, EngineError> {
+    let response = http.get(url, "application/vnd.github+json")?;
+    if response.status().as_u16() == 403 {
+        return Err(limited());
+    }
+    metadata_response(response)
 }
 
 /// A CSL item from a repository and, when it has one, its latest release,

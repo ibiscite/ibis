@@ -62,6 +62,7 @@ public sealed partial class PickerWindow
         if (!registerDesktopActions)
             return;
 
+        ConfigureMove();
         WindowSubclass subclass = PopupWindowMessage;
         if (SetWindowSubclass(Handle, subclass, OpenPickerHotKey, 0))
         {
@@ -329,11 +330,9 @@ public sealed partial class PickerWindow
         NativePaste.Hidden();
     }
 
-    private void PlacePopup(nint foreground)
+    private void PlacePopup(nint foreground, bool reset = false)
     {
-        var monitor = MonitorFromWindow(foreground != 0 ? foreground : Handle, NearestMonitor);
-        var info = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
-        if (!GetMonitorInfo(monitor, ref info))
+        if (!DisplayFor(foreground != 0 ? foreground : Handle, out var info))
             return;
 
         var work = info.Work;
@@ -346,8 +345,20 @@ public sealed partial class PickerWindow
             Resize();
         }
         var popup = AppWindow.Size;
+        double header = Math.Max(SearchArea.ActualHeight, SearchArea.MinHeight);
+        if (PositionFile(info) is { } file)
+        {
+            if (reset)
+                SavePosition(file, null);
+            else if (ReadPosition(file) is { } offset &&
+                RestorePosition(info, offset, DisplayScale, popup.Width, Pixels(header, DisplayScale)) is { } position)
+            {
+                AppWindow.Move(position);
+                return;
+            }
+        }
         // Centred across the target app's display, with the search field's midpoint a quarter of the way down.
-        int search = Pixels(Math.Max(SearchArea.ActualHeight, SearchArea.MinHeight) / 2, DisplayScale) + (popup.Height - AppWindow.ClientSize.Height);
+        int search = Pixels(header / 2, DisplayScale) + (popup.Height - AppWindow.ClientSize.Height);
         AppWindow.Move(new PointInt32(
             work.Left + Math.Max(0, (width - popup.Width) / 2),
             work.Top + Math.Max(0, Math.Min(height - popup.Height, height / 4 - search))));
@@ -355,7 +366,7 @@ public sealed partial class PickerWindow
 
     private void HideIfInactive()
     {
-        if (active || menuOpen || closing.IsCancellationRequested || !AppWindow.IsVisible)
+        if (moveStart is not null || active || menuOpen || closing.IsCancellationRequested || !AppWindow.IsVisible)
             return;
 
         nint foreground = GetForegroundWindow();
@@ -553,6 +564,10 @@ public sealed partial class PickerWindow
         if (message == 0x0112 && (key & 0xFFF0) == 0xF100) // WM_SYSCOMMAND, SC_KEYMENU
             return 0;
 
+        // A double click on the row that moves the picker would fill the display with it.
+        if (message == 0x00A3 || message == 0x0112 && (key & 0xFFF0) == 0xF030) // WM_NCLBUTTONDBLCLK, SC_MAXIMIZE
+            return 0;
+
         if (message == HotKeyMessage && key == (nuint)openingId)
         {
             // Windows grants foreground activation to the registered hotkey handler.
@@ -703,13 +718,14 @@ public sealed partial class PickerWindow
         public int Left, Top, Right, Bottom;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct MonitorInfo
     {
         public uint Size;
         public MonitorRect Bounds;
         public MonitorRect Work;
         public uint Flags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Device;
     }
 
     private delegate nint WindowSubclass(nint hwnd, uint message, nuint key, nint data, nuint id, nuint reference);

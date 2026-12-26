@@ -33,7 +33,7 @@ public sealed partial class PickerWindow
     private void FitBody(object sender, SizeChangedEventArgs args)
     {
         double bands = SuggestionArea.DesiredSize.Height + FormatError.DesiredSize.Height
-            + PreviewStrip.DesiredSize.Height + CitationFooter.DesiredSize.Height + NoticeBar.DesiredSize.Height;
+            + PreviewStrip.DesiredSize.Height + CitationFooter.DesiredSize.Height + NoticeBand.DesiredSize.Height;
         double minimum = bands + LayoutTokens.PickerRow;
         double height = Math.Max(BodyViewport.ActualHeight, minimum);
         if (double.IsNaN(PickerBody.Height) || Math.Abs(PickerBody.Height - height) >= 1)
@@ -65,7 +65,7 @@ public sealed partial class PickerWindow
         SearchArea.SizeChanged += (_, _) => ShowSearchTools();
         foreach (var body in new FrameworkElement[] { Results, EmptyLibrary, CitationDetailsArea, FormatArea })
             Grid.SetRow(body, 1);
-        Grid.SetRow(NoticeBar, FooterRow(PickerFooterBand.Notice));
+        Grid.SetRow(NoticeBand, FooterRow(PickerFooterBand.Notice));
         Grid.SetRow(PreviewStrip, FooterRow(PickerFooterBand.Citation));
         Grid.SetRow(CitationFooter, FooterRow(PickerFooterBand.Actions));
         BodyViewport.SizeChanged += FitBody;
@@ -287,6 +287,34 @@ public sealed partial class PickerFooter : Panel
             }
             y += rowHeight + gap;
         }
+        return final;
+    }
+}
+
+/// Measure the words first. A key that would make them wrap gets no space.
+public sealed partial class PickerButtonLabel : Panel
+{
+    protected override Size MeasureOverride(Size available)
+    {
+        var label = Children[0];
+        var key = Children[1];
+        label.Measure(available);
+        key.Measure(new Size(double.PositiveInfinity, available.Height));
+        double width = label.DesiredSize.Width + DesignTokens.GapRelated + key.DesiredSize.Width;
+        return key.DesiredSize.Width > 0 && width <= available.Width
+            ? new Size(width, Math.Max(label.DesiredSize.Height, key.DesiredSize.Height))
+            : label.DesiredSize;
+    }
+
+    protected override Size ArrangeOverride(Size final)
+    {
+        var label = Children[0];
+        var key = Children[1];
+        label.Arrange(new Rect(0, 0, label.DesiredSize.Width, final.Height));
+        double x = label.DesiredSize.Width + DesignTokens.GapRelated;
+        key.Arrange(x + key.DesiredSize.Width <= final.Width
+            ? new Rect(x, 0, key.DesiredSize.Width, final.Height)
+            : new Rect());
         return final;
     }
 }

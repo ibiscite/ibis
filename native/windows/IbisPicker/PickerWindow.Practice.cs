@@ -123,7 +123,7 @@ public sealed partial class PickerWindow
             AutomationProperties.SetName(CitationPreviewButton, citation);
 
         string confirm = SettingsDeclaration.Text(result.Completed is null ? "practiceConfirm" : "ownLibrary");
-        CopyCitation.Content = confirm;
+        DeliveryLabel.Text = confirm;
         AutomationProperties.SetName(CopyCitation, confirm);
         ToolTipService.SetToolTip(CopyCitation, $"{confirm} (Enter)");
         CopyCitation.Visibility = result.State.Screen.EnterAction == PickerEnterAction.Deliver && result.Preview is not null
