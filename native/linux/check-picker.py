@@ -289,7 +289,12 @@ def preview_attachment(frame, _citation, _reopen, _app):
     assert not chosen(), "the key that opens the Reader cited in it"
     key("Return")
     wait(chosen, "Return in the Reader did not cite the page")
+    # The picker comes forward, to go on with the citation. The Reader stays open behind it.
+    name = lambda: output("xdotool", "getactivewindow", "getwindowname")
+    wait(lambda: name() == "Ibis", "citing from the Reader did not bring the picker forward")
+    output("xdotool", "search", "--onlyvisible", "--name", "^The Tidal Notebook$", "windowactivate", "--sync")
     key("alt+F4")
+    wait(lambda: name() == "Ibis", "closing the Reader did not lead back to the picker")
 
 
 def single_result(frame, citation, _reopen, _app):
@@ -367,6 +372,8 @@ def row_menu_keys(frame, _citation, _reopen, _app):
 
     titles = wait(ordered_titles, "the long results list did not load")
     wait(lambda: selected(frame, titles[0]), "the first result was not selected")
+    # GTK keeps the keyboard on the menu item a resting pointer is over.
+    output("xdotool", "mousemove", "2", "2")
     key(*(["Down"] * (len(titles) - 1)))
     wait(lambda: selected(frame, titles[-1]), "the last row did not become selected")
     expected_key = MENU_TITLES[titles[-1]].encode()
@@ -922,8 +929,8 @@ def details_and_headings(frame, _citation, _reopen, _app):
     title = "Lantern gardens and the rhythm of imaginary cities"
     type_text("lantern")
     wait(lambda: selected(frame, title), "the lantern gardens result was not selected")
-    # A lone list of matches stands without a heading, as the engine says.
-    assert not named(frame, say("picker-best-matches")), "a lone list of matches showed a heading"
+    # Every list stands under a heading, as the engine says, so the first row keeps its place.
+    assert named(frame, say("picker-best-matches")), "the matches had no heading"
     key("shift+Return")
     wait(lambda: search.queryText().getText(0, -1) == "", "Shift+Enter did not clear the search for the next one")
     shelf_button = wait(lambda: next((node for node in walk(frame)
@@ -953,15 +960,19 @@ def details_and_headings(frame, _citation, _reopen, _app):
 
     details = say("picker-details-add")
     assert wait(shelf, "the reference group preview was not shown").queryAction().doAction(0)
-    wait(lambda: named(frame, details) and selected(frame, title), "the details did not select the first reference")
+    # APA sorts by author, so Reed stands before the Vale that was added first.
+    wait(lambda: named(frame, details) and selected(frame, "Maps of islands that drift"),
+         "the details did not select the first reference")
     key("Down")
-    wait(lambda: selected(frame, "Maps of islands that drift"), "Down did not select Maps in the details")
+    wait(lambda: selected(frame, title), "Down did not select the lantern gardens in the details")
     key("alt+Up")
     wait(lambda: (preview := shelf()) and "Reed" in plain(preview.name)
-         and plain(preview.name).index("Reed") < plain(preview.name).index("417"),
+         and plain(preview.name).index("417") < plain(preview.name).index("Reed"),
          "the reference could not be moved earlier")
     assert named(frame, details), "reordering closed the details"
-    assert selected(frame, "Maps of islands that drift"), "selection did not follow the moved occurrence"
+    assert selected(frame, title), "selection did not follow the moved occurrence"
+    key("Down")
+    wait(lambda: selected(frame, "Maps of islands that drift"), "Down did not select Maps in the details")
     key("Delete")
     wait(lambda: any(node.getRole() == pyatspi.ROLE_PUSH_BUTTON and "417" in plain(node.name)
                      and "Reed" not in plain(node.name) for node in walk(frame)),
@@ -1000,10 +1011,6 @@ def resume_draft(binary):
                     wait(lambda: not draft(), "Undo did not remove the draft")
                     key("ctrl+shift+z")
                     wait(draft, "Ctrl+Shift+Z did not restore the draft")
-                    key("BackSpace")
-                    wait(lambda: not draft(), "Backspace in an empty search did not remove the last reference")
-                    key("ctrl+z")
-                    wait(draft, "Undo did not bring back the reference that Backspace removed")
                     key("ctrl+z")
                     wait(lambda: not draft(), "Undo did not remove the draft for the palette check")
                     type_text(">redo")
@@ -1013,6 +1020,10 @@ def resume_draft(binary):
                     wait(lambda: draft() and named(frame, say("palette-redone")),
                          "the palette did not restore the draft and say so")
                     print("Ctrl+Shift+Z and palette Redo both restored the draft and locator.")
+                    key("BackSpace")
+                    wait(lambda: not draft(), "Backspace in an empty search did not remove the last reference")
+                    key("ctrl+z")
+                    wait(draft, "Undo did not bring back the reference that Backspace removed")
                 finally:
                     app_action("quit")
                     app.wait(timeout=5)

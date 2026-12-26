@@ -756,16 +756,18 @@ pub fn open(
     layout.set_child(Some(&body));
     window.set_content(Some(&layout));
     // Everything that citing needs stays in view down to this size.
-    layout.set_size_request(540, 320);
-    for (width, collapsed) in [(800.0, false), (650.0, true)] {
+    layout.set_size_request(570, 320);
+    for (width, collapsed) in [(920.0, false), (650.0, true)] {
         let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
             adw::BreakpointConditionLengthType::MaxWidth,
             width,
             adw::LengthUnit::Sp,
         ));
         narrow.add_setter(&tools, "visible", Some(&false.to_value()));
+        narrow.add_setter(&linking, "visible", Some(&false.to_value()));
         if collapsed {
-            narrow.add_setter(&linking, "visible", Some(&false.to_value()));
+            // Four letters of a title say nothing, and the window list has it whole.
+            narrow.add_setter(&header, "show-title", Some(&false.to_value()));
             narrow.add_setter(&split, "collapsed", Some(&true.to_value()));
         }
         layout.add_breakpoint(narrow);
@@ -1384,6 +1386,10 @@ impl Reader {
                 Needs::Page | Needs::Zotero => &document,
             };
             section.append(Some(&command.title), Some(&format!("reader.command{index}")));
+            // The bar's Share button has it beside it, but a narrow window has no such button.
+            if matches!(command.action, Action::Share) {
+                section.append(Some(&word("preview-save-as")), Some("share.save-as"));
+            }
         }
         menu.append_section(None, &passage);
         menu.append_section(None, &document);
