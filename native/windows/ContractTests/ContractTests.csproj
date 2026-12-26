@@ -12,6 +12,7 @@
     <Compile Include="../IbisPicker/ReaderShare.cs" />
     <Compile Include="../IbisPicker/HighContrastEvents.cs" />
     <Compile Include="../IbisPicker/PickerLaunch.cs" />
+    <Compile Include="../IbisPicker/LayoutTokens.g.cs" />
     <Compile Include="../IbisPicker/PreviewScale.cs" />
     <Compile Include="../IbisPicker/PreviewDocument.cs" />
     <Compile Include="../IbisPicker/PreviewOpenQueue.cs" />
