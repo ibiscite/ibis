@@ -1474,10 +1474,10 @@ fn open_libraries_using(
         && let Some(document) = commands::chosen(check, "document")?
     {
         let declared = ibis_engine::own_bibliography(&document);
-        allow_partial = declared.len() > 1 && !document.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("typ"));
+        allow_partial = declared.len() > 1;
         (files, unread_bibliography) = declared.into_iter().partition(|file| file.is_file());
         if let Some(missing) = unread_bibliography.first()
-            && (!allow_partial || files.is_empty())
+            && files.is_empty()
         {
             let shown = |path: &Path| human::field(&path.display().to_string());
             return Err(Failure::new(

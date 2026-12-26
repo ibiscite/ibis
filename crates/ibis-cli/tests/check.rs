@@ -241,17 +241,19 @@ fn a_block_is_checked_against_the_cited_pdf() {
         > a glass [small] lantern by the door\n[@atlas2026, p. 2]\n\n\
         > a brass lantern by the door [@atlas2026, p. 1]\n\n\
         > [!NOTE]\n> a glass lantern [@atlas2026]\n\n\
-        > “a glass lantern” [@atlas2026]\n\n\
+        > “a glass lantern” [@atlas2026, p. 2]\n\n\
         > an uncited epigraph\n",
     );
     let (status, stdout, _) = project.run(&["check", "blocks.qmd", "--quotes", "--json"]);
     assert_eq!(status, 1);
     let data = &serde_json::from_str::<Value>(&stdout).unwrap()["data"];
     let findings = data["findings"].as_array().unwrap();
-    assert_eq!(findings.len(), 2, "{data}");
+    assert_eq!(findings.len(), 3, "{data}");
     assert_eq!(findings[0]["place"]["line"], 4);
     assert_eq!(findings[0]["problem"], "quote-not-found");
     assert_eq!(findings[1]["problem"], "quote-on-other-page");
+    assert_eq!(findings[2]["problem"], "quote-not-found");
+    assert_eq!(findings[2]["place"]["line"], 11);
 }
 
 #[test]
@@ -276,6 +278,10 @@ fn a_partial_bibliography_checks_readable_files_and_names_the_rest() {
             "---\nbibliography:\n  - refs.bib\n  - gone.bib\n---\nSee [@atlas2026; @ghost].",
         ),
         (
+            "draft.typ",
+            "See @atlas2026 and @ghost.\n#bibliography((\"refs.bib\", \"gone.bib\"))",
+        ),
+        (
             "draft.tex",
             "\\addbibresource{gone.bib}\n\\addbibresource{refs.bib}\n\\cite{atlas2026,ghost}",
         ),
@@ -298,6 +304,16 @@ fn a_partial_bibliography_checks_readable_files_and_names_the_rest() {
     );
     assert_eq!(check("draft.md", false).0, Some(1));
     project.write(
+        "draft.typ",
+        "See @atlas2026.\n#bibliography((\"refs.bib\", \"gone.bib\"))",
+    );
+    let (status, json) = check("draft.typ", true);
+    assert_eq!(status, Some(1), "{json}");
+    let data = &serde_json::from_str::<Value>(&json).unwrap()["data"];
+    assert_eq!(data["citations"], 1);
+    assert_eq!(data["findings"], serde_json::json!([]));
+    assert_eq!(data["unread_bibliography"][0], "gone.bib");
+    project.write(
         "draft.md",
         "---\nbibliography: [gone.bib, absent.bib]\n---\nSee [@atlas2026].",
     );
@@ -305,11 +321,11 @@ fn a_partial_bibliography_checks_readable_files_and_names_the_rest() {
 }
 
 #[test]
-fn a_manuscript_that_names_a_missing_bib_is_not_checked_without_it() {
+fn typst_refuses_a_bibliography_when_no_file_opens() {
     let project = Project::new();
     project.write(
         "draft.typ",
-        "See @atlas2026.\n#bibliography((\"refs.bib\", \"gone.bib\"))\n",
+        "See @atlas2026.\n#bibliography((\"gone.bib\", \"absent.bib\"))\n",
     );
     let check = |more: &[&str]| {
         let output = project

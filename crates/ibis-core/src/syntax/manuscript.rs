@@ -1144,6 +1144,14 @@ fn place(text: &str) -> Option<Locator> {
 
 // ---- Quotations ----
 
+const QUOTE_COMMANDS: [&str; 3] = ["\\enquote", "\\textquote", "\\foreignquote"];
+
+fn quote_marks(kind: TextKind) -> impl Iterator<Item = (&'static str, &'static str)> {
+    [("“", "”"), ("«", "»"), ("„", "“"), ("``", "''"), ("\"", "\"")]
+        .into_iter()
+        .filter(move |(open, _)| *open != "``" || kind == TextKind::Latex)
+}
+
 /// Only manuscript syntax identifies a block. Office paragraphs use
 /// quote_before directly, even if their text happens to start with '>'.
 fn citation_quote(text: &str, start: usize, end: usize, kind: TextKind) -> Option<String> {
@@ -1232,11 +1240,15 @@ fn citation_quote(text: &str, start: usize, end: usize, kind: TextKind) -> Optio
     let body = body.trim();
     // `**Note:** …` is the author's own remark.
     let remark = (body.split_whitespace().take(2)).any(|word| word.trim_end_matches(['*', '_']).ends_with(':'));
-    if remark
-        || body.contains('@')
-        || body.contains("cite{")
-        || body.contains("cite[")
-        || quote_before(body, body.len(), kind).is_some()
+    if remark || body.contains('@') || body.contains("cite{") || body.contains("cite[") {
+        return None;
+    }
+    if let Some(marked) = quote_before(body, body.len(), kind) {
+        return Some(marked);
+    }
+    // A quotation embedded in commentary does not make the commentary a quotation.
+    if quote_marks(kind).any(|(open, close)| body.split_once(open).is_some_and(|(_, rest)| rest.contains(close)))
+        || kind == TextKind::Latex && QUOTE_COMMANDS.iter().any(|mark| body.contains(mark))
     {
         return None;
     }
@@ -1270,20 +1282,12 @@ pub fn quote_before(text: &str, start: usize, kind: TextKind) -> Option<String> 
             false
         })?;
         let command = region[..open.0].trim_end_matches('*');
-        if !["\\enquote", "\\textquote", "\\foreignquote"]
-            .iter()
-            .any(|name| command.ends_with(name))
-        {
+        if !QUOTE_COMMANDS.iter().any(|name| command.ends_with(name)) {
             return None;
         }
         &region[open.0 + 1..close]
     } else {
-        let (open, close) = [("“", "”"), ("«", "»"), ("„", "“"), ("``", "''"), ("\"", "\"")]
-            .into_iter()
-            .find(|(_, close)| region.ends_with(close))?;
-        if open == "``" && kind != TextKind::Latex {
-            return None;
-        }
+        let (open, close) = quote_marks(kind).find(|(_, close)| region.ends_with(close))?;
         let inner = &region[..region.len() - close.len()];
         &inner[inner.rfind(open)? + open.len()..]
     };

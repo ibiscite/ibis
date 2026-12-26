@@ -1,6 +1,7 @@
 //! Only the initial RPC owns the picker turn. Wait for its scoped terminal
 //! event off the queue, including events already buffered by the pipe reader.
 use crate::engine::{Completion, Process, Stream};
+use futures_util::future::{Either, select};
 use gtk::{gio, glib};
 use ibis_core::contract::preview::PreviewReply as Reply;
 use ibis_engine::{ShellRow, preview::contract::*, shell_methods};
@@ -73,6 +74,16 @@ impl Client {
         params: &M::Params,
         current: impl Fn() -> bool,
     ) -> io::Result<Reply> {
+        self.request_until::<M>(params, current, std::future::pending::<()>())
+            .await
+    }
+
+    pub(crate) async fn request_until<M: ShellRow<Result = Reply>>(
+        &self,
+        params: &M::Params,
+        current: impl Fn() -> bool,
+        cancel: impl Future,
+    ) -> io::Result<Reply> {
         if !current() {
             return Err(io::ErrorKind::Interrupted.into());
         }
@@ -102,9 +113,12 @@ impl Client {
                     return Ok(Arc::unwrap_or_clone(reply));
                 }
             }
-        })
-        .await
-        .unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into()));
+        });
+        // Get the job id even if the page changed while the initial turn was pending.
+        let terminal = match select(std::pin::pin!(cancel), std::pin::pin!(terminal)).await {
+            Either::Left(_) => Err(io::ErrorKind::Interrupted.into()),
+            Either::Right((result, _)) => result.unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into())),
+        };
         if terminal.is_err() || !current() {
             let _ = self
                 .send::<shell_methods::PreviewCancel>(&PreviewJobRequest { job })
@@ -241,6 +255,47 @@ mod tests {
             );
             assert_eq!(calls.get(), 3);
         });
+    }
+
+    #[test]
+    fn a_page_change_cancels_recognition_without_a_completion() {
+        let context = glib::MainContext::new();
+        context
+            .with_thread_default(|| {
+                context.block_on(async {
+                    let cancelled = Rc::new(Cell::new(false));
+                    let sent = cancelled.clone();
+                    let (events, _) = broadcast::channel(1);
+                    let client = Client::new(None, move |method, params| {
+                        let reply = if method == "preview/cancel" {
+                            assert_eq!(params, serde_json::json!({"job":7}));
+                            sent.set(true);
+                            Reply::Empty {}
+                        } else {
+                            assert_eq!(method, "preview/act");
+                            Reply::Started {
+                                job: 7,
+                                wait_seconds: None,
+                            }
+                        };
+                        let recv = events.subscribe();
+                        Box::pin(async move { Ok((reply, recv)) })
+                    });
+                    let (generation, mut changes) = tokio::sync::watch::channel(0);
+                    let params = PreviewActRequest::new(3, PreviewAction::ReadPage);
+                    let mut request = std::pin::pin!(client.request_until::<shell_methods::PreviewAct>(
+                        &params,
+                        || *generation.borrow() == 0,
+                        changes.changed(),
+                    ));
+                    assert!(futures_util::poll!(&mut request).is_pending());
+                    generation.send_modify(|turn| *turn += 1);
+                    let result = futures_util::poll!(&mut request);
+                    assert!(matches!(result, std::task::Poll::Ready(Err(e)) if e.kind() == io::ErrorKind::Interrupted));
+                    assert!(cancelled.get());
+                })
+            })
+            .unwrap();
     }
 
     #[test]

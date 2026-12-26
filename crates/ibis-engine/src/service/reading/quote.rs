@@ -185,13 +185,13 @@ fn locate(
 }
 
 /// Keep a changed initial, drop an added ending or [sic], and compare the
-/// phrases on either side of a replacement as for an omission.
-pub(super) fn without_insertions(mut query: &str) -> Option<String> {
+/// phrases on either side of each replacement across a short gap.
+pub(super) fn without_insertions(mut query: &str) -> Option<Vec<String>> {
     if !query.contains('[') {
         return None;
     }
     let mut out = String::new();
-    let mut omitted = false;
+    let mut phrases = Vec::new();
     while let Some((before, rest)) = query.split_once('[') {
         let (insert, after) = rest.split_once(']')?;
         if insert.is_empty() || insert.contains('[') || before.contains(']') {
@@ -206,18 +206,21 @@ pub(super) fn without_insertions(mut query: &str) -> Option<String> {
                 out.truncate(out.trim_end().len());
             }
         } else {
-            omitted = true;
-            out.push_str("...");
+            phrases.push(std::mem::take(&mut out));
         }
         query = after;
     }
     out.push_str(query);
-    let out = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    phrases.push(out);
+    for phrase in &mut phrases {
+        *phrase = phrase.split_whitespace().collect::<Vec<_>>().join(" ");
+    }
     // A free omission needs more evidence than a corrected initial or suffix.
     if query.contains(']')
-        || (omitted
-            && out
-                .split("...")
+        || (phrases.len() > 1
+            && phrases
+                .iter()
+                .flat_map(|phrase| phrase.split("..."))
                 .flat_map(str::split_whitespace)
                 .filter(|word| word.chars().any(char::is_alphanumeric))
                 .count()
@@ -225,5 +228,5 @@ pub(super) fn without_insertions(mut query: &str) -> Option<String> {
     {
         return None;
     }
-    Some(out)
+    Some(phrases)
 }
