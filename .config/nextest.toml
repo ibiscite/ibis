@@ -1,3 +1,12 @@
+# The Mac pasteboard tests take turns. Their Rust mutex only works within
+# one process, and Nextest starts a separate process for each test.
+[test-groups]
+mac-pasteboard = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = 'binary_id(=ibis-native-ffi) & test(/^clipboard::tests::/)'
+test-group = 'mac-pasteboard'
+
 # A test that hangs fails after four minutes instead of holding the run for good.
 [profile.default]
 slow-timeout = { period = "60s", terminate-after = 4 }
