@@ -501,6 +501,7 @@ impl Session {
             .spawn(crate::catalogue::carried(move || {
                 let mut checked_path = None;
                 let mut offers = None;
+                let keep_format = share::keeps_format(&work);
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     if !offered {
                         return Err(words.get("home-report-changed"));
@@ -529,6 +530,10 @@ impl Session {
                     cited.record(&epoch, Some(&app), None, &items);
                     let _ = cited.flush();
                 }
+                let chosen = match &result {
+                    Ok(HomeResult::Share { share }) => share.choice.format,
+                    _ => None,
+                };
                 progress.finish(result, |result, memory| {
                     if checks_library {
                         memory.library = offers;
@@ -541,6 +546,9 @@ impl Session {
                         checked_documents.observe(path, &report.citations);
                     }
                 });
+                if let Some(format) = chosen {
+                    keep_format(format);
+                }
             }))
             .map_err(|_| EngineError::new(ErrorCode::ResourceLimit))?;
         self.next = id;

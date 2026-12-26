@@ -2172,6 +2172,15 @@ fn share_previews_the_staged_rendering_and_keeps_only_the_file_format() {
         assert!(share.scope.contains("selected reference"));
         assert_eq!(share.ways.len(), 5);
         assert_eq!(share.has_style, matches!(way, Bibliography | Citation | Pack));
+        let named: Vec<_> = share.formats.iter().map(|format| format.label.as_str()).collect();
+        assert_eq!(
+            named,
+            if way == ReferenceFile {
+                vec!["BibTeX", "RIS", "CSL-JSON", "CSV", "CITATION.cff"]
+            } else {
+                vec![]
+            }
+        );
         let out = share.handoff.unwrap();
         let text = out.text.unwrap();
         assert!(text.contains(&share.preview[0]), "{text} vs {:?}", share.preview);

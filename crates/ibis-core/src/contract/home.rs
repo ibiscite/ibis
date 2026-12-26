@@ -318,7 +318,7 @@ pub struct HomeShareModel {
     pub words: HomeShareWords,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct HomeShareWords {
     pub title: String,
     pub as_label: String,

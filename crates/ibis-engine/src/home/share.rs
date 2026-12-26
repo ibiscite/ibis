@@ -36,6 +36,23 @@ fn size(bytes: u64) -> String {
     }
 }
 
+/// Keep the file format for next time. This runs after the sheet has its
+/// answer: a busy disk can hold the write for seconds.
+pub(super) fn keeps_format(work: &Work) -> impl FnOnce(HomeExportFormat) + use<> {
+    let (owner, path, cancel) = (work.owner.clone(), work.settings.clone(), work.cancel.clone());
+    move |format| {
+        let Some(owner) = owner else { return };
+        if cancel.is_cancelled() || settings::load(&path).settings.device.share_format == Some(format) {
+            return;
+        }
+        // A choice that could not be kept costs one more press next time.
+        let _ = owner.change(|saved| {
+            saved.device.share_format = Some(format);
+            Ok::<_, settings::SettingsError>(())
+        });
+    }
+}
+
 impl Work {
     pub(super) fn prepare_share(
         &self,
@@ -72,10 +89,16 @@ impl Work {
         let mut formats = Vec::new();
         if way == ReferenceFile {
             formats = document::exports(words, document);
-            formats.retain(|entry| {
-                document::FORMATS
-                    .iter()
-                    .any(|f| f.kind == entry.format && f.preset != crate::outputs::READING_LIST)
+            formats.retain_mut(|entry| {
+                let format = document::FORMATS.iter().find(|f| f.kind == entry.format);
+                let Some(format) = format.filter(|f| f.preset != crate::outputs::READING_LIST) else {
+                    return false;
+                };
+                // A menu exports it; here it is only named.
+                if let Some(output) = crate::outputs::find(format.preset) {
+                    entry.label = crate::picker::output_name(&output, words.0);
+                }
+                true
             });
         }
         choice.format = (way == ReferenceFile).then(|| {
@@ -144,18 +167,6 @@ impl Work {
             share.main = HomeShareMain::Save;
         }
         share.handoff = Some(handoff);
-        if let Some(format) = share.choice.format
-            && saved.device.share_format != Some(format)
-            && let Some(owner) = &self.owner
-        {
-            owner
-                .change(|saved| {
-                    self.cancel.check().map_err(|_| settings::SettingsError::Changed)?;
-                    saved.device.share_format = Some(format);
-                    Ok::<_, settings::SettingsError>(())
-                })
-                .map_err(|_| words.get("picker-native-request-failed"))?;
-        }
         Ok(self.review(HomeResult::Share { share }))
     }
 
