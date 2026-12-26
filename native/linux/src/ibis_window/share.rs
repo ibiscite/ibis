@@ -49,6 +49,7 @@ impl Home {
                 .to_string_lossy()
                 .into_owned(),
             HomePackSource::Selection { items } => format!("{} ({})", words.chosen_references, items.len()),
+            HomePackSource::Shown { .. } => return,
             HomePackSource::Draft { .. } => words.current_draft.clone(),
         };
         content.append(&label(&name));

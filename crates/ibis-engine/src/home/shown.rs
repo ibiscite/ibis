@@ -56,19 +56,28 @@ impl Shown {
 pub(super) struct Checked {
     pub path: String,
     pub fingerprint: Fingerprint,
+    /// How many citations the library lacks.
+    pub unresolved: usize,
     pub items: Vec<ItemRef>,
 }
 
 impl Work {
     /// Stop before anything leaves when a reference is no longer the work the person saw, or the
     /// document no longer the one that was checked. A corrected title or year is still the same work.
-    pub(super) fn verify(&self, work: &mut HomeWork, source: Option<&settings::LibrarySetting>) -> Result<(), String> {
+    pub(super) fn verify(
+        &mut self,
+        work: &mut HomeWork,
+        source: Option<&settings::LibrarySetting>,
+    ) -> Result<(), String> {
         use HomeWork::*;
         let changed = || self.words.get("home-document-changed");
         let opens = matches!(work, OpenReference { .. });
         let from_picker = matches!(
             work,
-            Share {
+            PrepareShare {
+                source: HomePackSource::Draft { .. },
+                ..
+            } | Share {
                 source: HomePackSource::Draft { .. },
                 ..
             }
@@ -77,17 +86,29 @@ impl Work {
             CopyCitation { items, .. }
             | ReviewBibliography { items, .. }
             | ExportReferences { items, .. }
+            | PrepareShare {
+                source: HomePackSource::Selection { items } | HomePackSource::Draft { items },
+                ..
+            }
             | Share {
                 source: HomePackSource::Selection { items } | HomePackSource::Draft { items },
                 ..
             } => (items, None),
             OpenReference { item } => (std::slice::from_mut(item), None),
             // Nothing was shown that could be out of date.
-            Share {
+            PrepareShare {
+                source: HomePackSource::Document { path },
+                ..
+            }
+            | Share {
                 source: HomePackSource::Document { path },
                 ..
             } if self.checked.as_ref().is_none_or(|doc| doc.path != *path) => return Ok(()),
-            Share {
+            PrepareShare {
+                source: HomePackSource::CheckedDocument { path } | HomePackSource::Document { path },
+                ..
+            }
+            | Share {
                 source: HomePackSource::CheckedDocument { path } | HomePackSource::Document { path },
                 ..
             }
@@ -95,6 +116,7 @@ impl Work {
             | FinishDocument { path, .. } => (&mut [], Some(path.as_str())),
             _ => return Ok(()),
         };
+        let from_document = path.is_some();
         let mut cited = vec![];
         // The library the check read: a manuscript's own bibliography, or else the open one.
         let mut own = None;
@@ -141,10 +163,18 @@ impl Work {
             }
             *id = self.locate(&snapshot, id, known.as_ref())?;
         }
+        if from_document && let Some(doc) = &mut self.checked {
+            doc.items = cited;
+        }
         Ok(())
     }
 
-    fn locate(&self, snapshot: &Snapshot, id: &ItemRef, known: Option<&ConfirmedWork>) -> Result<ItemRef, String> {
+    pub(super) fn locate(
+        &self,
+        snapshot: &Snapshot,
+        id: &ItemRef,
+        known: Option<&ConfirmedWork>,
+    ) -> Result<ItemRef, String> {
         snapshot
             .get(id)
             .and_then(|row| row.object.as_record())

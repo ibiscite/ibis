@@ -224,6 +224,17 @@ impl Links {
         }
     }
 
+    /// Share only a public DOI or the work’s own web address.
+    pub(crate) fn share(record: &ibis_core::contract::Record) -> Option<String> {
+        let ids = ibis_core::identifier::of_record(record);
+        ["doi", "url"].into_iter().find_map(|kind| {
+            ids.iter()
+                .find(|id| id.kind == kind)?
+                .public_link()
+                .filter(|url| crate::actions::home::web_link(url))
+        })
+    }
+
     /// The page on the web a reference names.
     pub fn web(engine: &Engine, item: &ItemRef) -> Option<String> {
         let snapshot = engine.snapshot().ok()?;

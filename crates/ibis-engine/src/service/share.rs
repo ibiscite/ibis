@@ -45,6 +45,7 @@ pub const PDF_FOLDER: &str = "Attachments";
 #[derive(Default)]
 pub(crate) struct PackReview {
     pub expected: Option<(ibis_core::contract::Fingerprint, Vec<ItemRef>)>,
+    pub preview: Vec<String>,
     pub upload: UploadPlan,
     pub titles: Vec<String>,
     pub omitted: Vec<(&'static str, String)>,
@@ -509,6 +510,12 @@ impl Engine {
             pdfs: found.iter().any(|files| !files.is_empty()),
         };
         let list = reading_list(&listed, &fields, has, &not_in_ris, request.numbered)?;
+        let preview = list
+            .plain
+            .lines()
+            .take(list.items.len().min(3))
+            .map(str::to_owned)
+            .collect();
         let pdf_files = attachment_names(found, &fields, request.numbered.then_some(list.items.as_slice()));
         let mut files = vec![
             (READING_LIST.to_owned(), Content::Bytes(list.html.into_bytes())),
@@ -598,6 +605,7 @@ impl Engine {
                     (*index, title)
                 })
                 .collect();
+            review.preview = preview;
             review.titles = list
                 .items
                 .iter()
@@ -1206,7 +1214,7 @@ fn run_html(out: &mut String, run: &DisplayRun) {
     }
 }
 
-fn escape(out: &mut String, text: &str) {
+pub(crate) fn escape(out: &mut String, text: &str) {
     for character in text.chars() {
         match character {
             '&' => out.push_str("&amp;"),
