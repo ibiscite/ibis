@@ -284,7 +284,10 @@ impl PickerSession {
             let cleared_page = locator.is_none();
             details.locator = locator;
             added.push(Added {
-                origin: Origin { read: self.read_query, repeat: None },
+                origin: Origin {
+                    read: self.read_query,
+                    repeat: None,
+                },
                 occurrence: self.next_occurrence + 1,
                 row,
                 details,
