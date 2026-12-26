@@ -260,6 +260,9 @@ internal static class EngineMethods
     /// <summary>Render one visible reference independently of the citation to deliver.</summary>
     internal static EngineMethod<PickerPeekRequest, PickerPeek> PickerPeek { get; } =
         new(ActionIdConverter.Wire(ActionId.PickerPeek), true, 10000, EngineContractJson.Default.PickerPeekRequest, EngineContractJson.Default.PickerPeek);
+    /// <summary>Where the picker opens, without covering the sentence being written.</summary>
+    internal static EngineMethod<PickerPlaceRequest, PickerPlace> PickerPlace { get; } =
+        new("picker/place", true, 10000, EngineContractJson.Default.PickerPlaceRequest, EngineContractJson.Default.PickerPlace);
     /// <summary>Read the native drag representations for a row or the whole citation on this revision.</summary>
     internal static EngineMethod<PickerDragRequest, PickerDragResult> PickerDrag { get; } =
         new(ActionIdConverter.Wire(ActionId.PickerDrag), true, 10000, EngineContractJson.Default.PickerDragRequest, EngineContractJson.Default.PickerDragResult);
@@ -420,7 +423,7 @@ internal static class EngineMethods
     internal static EngineMethod<HomeJobRequest, HomeJobState> HomeCancel { get; } =
         new("home/cancel", false, 20000, EngineContractJson.Default.HomeJobRequest, EngineContractJson.Default.HomeJobState);
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/go-to", "preview/select", "preview/act", "preview/link", "preview/place", "preview/highlights", "preview/close", "preview/cancel", "preview/keys", "preview/words", "picker/change-format", "picker/forms", "picker/deliver", "write/lookup", "picker/delivery-receipt", "bib/run", "picker/project-undo", "picker/project-decide", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/record", "home/browse", "home/overview", "home/start", "home/cancel"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/place", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/go-to", "preview/select", "preview/act", "preview/link", "preview/place", "preview/highlights", "preview/close", "preview/cancel", "preview/keys", "preview/words", "picker/change-format", "picker/forms", "picker/deliver", "write/lookup", "picker/delivery-receipt", "bib/run", "picker/project-undo", "picker/project-decide", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/record", "home/browse", "home/overview", "home/start", "home/cancel"];
 }
 
 /// <summary>How long a shell waits for a command that is no picker method, in milliseconds.</summary>
@@ -499,6 +502,8 @@ internal static class EngineRequests
         client.CallAsync(EngineMethods.PickerWhyFormat, request, cancellation);
     internal static Task<PickerPeek> PickerPeekAsync(this PickerEngine client, PickerPeekRequest request, CancellationToken cancellation) =>
         client.CallAsync(EngineMethods.PickerPeek, request, cancellation);
+    internal static Task<PickerPlace> PickerPlaceAsync(this PickerEngine client, PickerPlaceRequest request, CancellationToken cancellation) =>
+        client.CallAsync(EngineMethods.PickerPlace, request, cancellation);
     internal static Task<PickerDragResult> PickerDragAsync(this PickerEngine client, PickerDragRequest request, CancellationToken cancellation) =>
         client.CallAsync(EngineMethods.PickerDrag, request, cancellation);
     internal static Task<PickerState> PickerChangeFormatAsync(this PickerEngine client, PickerChangeFormatRequest request, CancellationToken cancellation) =>
@@ -684,6 +689,8 @@ public sealed partial record DeliveryReceipt
 [JsonSerializable(typeof(PickerOpenResult))]
 [JsonSerializable(typeof(PickerPeek))]
 [JsonSerializable(typeof(PickerPeekRequest))]
+[JsonSerializable(typeof(PickerPlace))]
+[JsonSerializable(typeof(PickerPlaceRequest))]
 [JsonSerializable(typeof(PickerPracticeOpenRequest))]
 [JsonSerializable(typeof(PickerPracticeRequest))]
 [JsonSerializable(typeof(PickerPracticeResult))]
@@ -1546,21 +1553,23 @@ internal sealed class DeliveryVariantConverter : JsonConverter<DeliveryVariant>
 }
 
 [JsonConverter(typeof(DensityConverter))]
-public enum Density { Comfortable, Compact }
+public enum Density { Small, Medium, Large }
 
 internal sealed class DensityConverter : JsonConverter<Density>
 {
     internal static Density? Parse(string? wire) => wire switch
     {
-        "comfortable" => Density.Comfortable,
-        "compact" => Density.Compact,
+        "small" => Density.Small,
+        "medium" => Density.Medium,
+        "large" => Density.Large,
         _ => null,
     };
 
     internal static string Wire(Density value) => value switch
     {
-        Density.Comfortable => "comfortable",
-        Density.Compact => "compact",
+        Density.Small => "small",
+        Density.Medium => "medium",
+        Density.Large => "large",
         _ => throw new JsonException($"Unknown Density {value}"),
     };
 
@@ -3491,13 +3500,15 @@ internal sealed class OnlineServiceConverter : JsonConverter<OnlineService>
 }
 
 [JsonConverter(typeof(OpeningPlacementConverter))]
-public enum OpeningPlacement { Centre, TopLeft, TopRight, BottomLeft, BottomRight }
+public enum OpeningPlacement { Sentence, Centre, Side, TopLeft, TopRight, BottomLeft, BottomRight }
 
 internal sealed class OpeningPlacementConverter : JsonConverter<OpeningPlacement>
 {
     internal static OpeningPlacement? Parse(string? wire) => wire switch
     {
+        "sentence" => OpeningPlacement.Sentence,
         "centre" => OpeningPlacement.Centre,
+        "side" => OpeningPlacement.Side,
         "top-left" => OpeningPlacement.TopLeft,
         "top-right" => OpeningPlacement.TopRight,
         "bottom-left" => OpeningPlacement.BottomLeft,
@@ -3507,7 +3518,9 @@ internal sealed class OpeningPlacementConverter : JsonConverter<OpeningPlacement
 
     internal static string Wire(OpeningPlacement value) => value switch
     {
+        OpeningPlacement.Sentence => "sentence",
         OpeningPlacement.Centre => "centre",
+        OpeningPlacement.Side => "side",
         OpeningPlacement.TopLeft => "top-left",
         OpeningPlacement.TopRight => "top-right",
         OpeningPlacement.BottomLeft => "bottom-left",
@@ -3769,6 +3782,13 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         writer.WriteStringValue(Wire(value));
 }
 
+public sealed partial record PickerAddPage(
+    [property: JsonPropertyName("after"), JsonRequired] DisplayRun[] After,
+    [property: JsonPropertyName("before"), JsonRequired] DisplayRun[] Before,
+    [property: JsonPropertyName("description"), JsonRequired] string Description,
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("target"), JsonRequired] PickerEditTarget Target);
+
 public sealed partial record PickerAddition(
     [property: JsonPropertyName("choose_bibtex_label"), JsonRequired] string ChooseBibtexLabel,
     [property: JsonPropertyName("citation"), JsonRequired] string Citation,
@@ -3799,6 +3819,12 @@ public sealed partial record PickerAnnouncement(
 public sealed partial record PickerAssistantOutput(
     [property: JsonPropertyName("id"), JsonRequired] string Id,
     [property: JsonPropertyName("kind"), JsonRequired] PickerOutputKind Kind);
+
+public sealed partial record PickerBox(
+    [property: JsonPropertyName("height"), JsonRequired] long Height,
+    [property: JsonPropertyName("width"), JsonRequired] long Width,
+    [property: JsonPropertyName("x"), JsonRequired] long X,
+    [property: JsonPropertyName("y"), JsonRequired] long Y);
 
 public sealed partial record PickerCapturePolicyRequest(
     [property: JsonPropertyName("app"), JsonRequired] string App,
@@ -4629,7 +4655,8 @@ public sealed partial record PickerPeek(
     [property: JsonPropertyName("entry")] PickerPeekText? Entry = null,
     [property: JsonPropertyName("file_uri")] string? FileUri = null,
     [property: JsonPropertyName("history")] string[]? History = null,
-    [property: JsonPropertyName("note")] string? Note = null);
+    [property: JsonPropertyName("note")] string? Note = null,
+    [property: JsonPropertyName("sentence")] PickerSentence? Sentence = null);
 
 public sealed partial record PickerPeekRequest(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
@@ -4642,6 +4669,16 @@ public sealed partial record PickerPeekText(
     [property: JsonPropertyName("text"), JsonRequired] string Text,
     [property: JsonPropertyName("html")] string? Html = null,
     [property: JsonPropertyName("rtf")] string? Rtf = null);
+
+public sealed partial record PickerPlace(
+    [property: JsonPropertyName("frame"), JsonRequired] PickerBox Frame,
+    [property: JsonPropertyName("placement"), JsonRequired] OpeningPlacement Placement);
+
+public sealed partial record PickerPlaceRequest(
+    [property: JsonPropertyName("area"), JsonRequired] PickerBox Area,
+    [property: JsonPropertyName("placement"), JsonRequired] OpeningPlacement Placement,
+    [property: JsonPropertyName("size"), JsonRequired] PickerSize Size,
+    [property: JsonPropertyName("sentence")] PickerBox? Sentence = null);
 
 public sealed partial record PickerPracticeOpenRequest(
     [property: JsonPropertyName("language"), JsonRequired] Language Language);
@@ -4778,6 +4815,7 @@ public sealed partial record PickerRow(
     [property: JsonPropertyName("kind_label"), JsonRequired] string KindLabel,
     [property: JsonPropertyName("match_reasons"), JsonRequired] string[] MatchReasons,
     [property: JsonPropertyName("title"), JsonRequired] string Title,
+    [property: JsonPropertyName("about")] string? About = null,
     [property: JsonPropertyName("citation_key")] string? CitationKey = null,
     [property: JsonPropertyName("command")] PickerActionId? Command = null,
     [property: JsonPropertyName("date_text")] string? DateText = null,
@@ -4785,6 +4823,7 @@ public sealed partial record PickerRow(
     [property: JsonPropertyName("flag")] PickerRowFlag? Flag = null,
     [property: JsonPropertyName("item_type")] string? ItemType = null,
     [property: JsonPropertyName("journal")] string? Journal = null,
+    [property: JsonPropertyName("sentence")] PickerSentence? Sentence = null,
     [property: JsonPropertyName("year")] string? Year = null);
 
 [JsonConverter(typeof(PickerRowActionConverter))]
@@ -4960,6 +4999,7 @@ public sealed partial record PickerScreen(
     [property: JsonPropertyName("stay_rules"), JsonRequired] PickerStayRule[] StayRules,
     [property: JsonPropertyName("tokens"), JsonRequired] PickerCitationToken[] Tokens,
     [property: JsonPropertyName("add_key")] PickerKeyChord? AddKey = null,
+    [property: JsonPropertyName("add_page")] PickerAddPage? AddPage = null,
     [property: JsonPropertyName("addition")] PickerAddition? Addition = null,
     [property: JsonPropertyName("can_add")] bool? CanAdd = null,
     [property: JsonPropertyName("chosen_label")] string? ChosenLabel = null,
@@ -5019,6 +5059,10 @@ internal sealed class PickerSectionKindConverter : JsonConverter<PickerSectionKi
     public override void Write(Utf8JsonWriter writer, PickerSectionKind value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
+
+public sealed partial record PickerSentence(
+    [property: JsonPropertyName("place"), JsonRequired] string Place,
+    [property: JsonPropertyName("words"), JsonRequired] PreviewWireWords[] Words);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(PickerShelfReferences), "references")]
