@@ -30,7 +30,7 @@ final class PickerTests: XCTestCase {
                                 journal: "Estuary Institute", kind: .report, kindLabel: "Report",
                                 matchReasons: ["Matches the title"], title: "Invented estuary report", year: nil)
             let view = ResultRow(row: row, highlighted: true, emphasized: true, added: true,
-                                 note: nil, number: 1, density: .compact)
+                                 note: nil, number: 1, density: .small)
             let byline = ["Invented estuary report", "Jon Aster", "Lena Brook", "Estuary Institute", "Matches the title"]
             let tail = [PickerWords.text(.cited), "Report", "aster-report"]
             XCTAssertEqual(view.spokenLabel, (byline + [date].compactMap { $0 } + tail).joined(separator: ", "))
@@ -985,7 +985,7 @@ final class PickerTests: XCTestCase {
         try JSONSerialization.data(withJSONObject: records).write(to: fixture.library)
         try fixture.identifyDaemon()
         let engine = fixture.client()
-        _ = try await engine.setPreference(.density, .choice(Density.compact))
+        _ = try await engine.setPreference(.density, .choice(Density.small))
         _ = try await engine.setPreference(.textSize, .choice(TextSize.larger))
         let store = PickerStore(engine: engine, file: fixture.library)
         store.pinnedDestination = ("Invented Writer", IbisCopyOnly)

@@ -515,7 +515,7 @@ final class EngineClientTests: XCTestCase {
         let calls = fixture.root.appendingPathComponent("calls")
         try await writeSettingsReplies([
             "initial": [:],
-            "saved": ["preferences": ["appearance": "dark", "density": "comfortable", "text_size": "larger", "paste": false]],
+            "saved": ["preferences": ["appearance": "dark", "density": "large", "text_size": "larger", "paste": false]],
         ], in: fixture)
         try (relayFixture + #"""
         while read_request; do

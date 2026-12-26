@@ -959,6 +959,37 @@ fn picker_web_date_keeps_numeric_and_string_circa_flags() {
 }
 
 #[test]
+fn a_row_says_as_much_as_its_size_allows() {
+    use ibis_core::contract::settings::Density;
+    let (_dir, engine) = library(vec![
+        json!({
+            "id":"shore", "type":"article-journal", "title":"Shorelines", "container-title":"Quays",
+            "author":[{"family":"Vale"}], "issued":{"date-parts":[[2024]]},
+            "abstract":"<p>Abstract: Tides, <i>e.g.</i> in Fen, move sand. More follows.</p>"
+        }),
+        json!({"id":"fen", "type":"book", "title":"Shoreless", "abstract":" "}),
+    ]);
+    let snapshot = engine.snapshot().unwrap();
+    let shown = |key: &str, size| {
+        let object = snapshot
+            .objects()
+            .iter()
+            .find(|object| object.object.id().key.contains(key));
+        let details = RowDetails {
+            size,
+            ..RowDetails::default()
+        };
+        let row = super::row(object.unwrap(), Language::English, details).unwrap();
+        (row.bylines.first().cloned().unwrap_or_default(), row.about)
+    };
+    let about = Some("Tides, e.g. in Fen, move sand.".to_owned());
+    assert_eq!(shown("shore", Density::Small), ("Vale".into(), None));
+    assert_eq!(shown("shore", Density::Medium), ("Vale · Quays".into(), None));
+    assert_eq!(shown("shore", Density::Large), ("Vale · Quays".into(), about));
+    assert_eq!(shown("fen", Density::Large).1, None);
+}
+
+#[test]
 fn picker_title_keeps_comparisons_and_drops_formatting() {
     let (_dir, engine) = library(vec![json!({"id":"shore","type":"book",
         "title":"<span class = \"nocase\">X</span> <i>Sea birds</i> <I >海鳥</I> p < 0.05"})]);

@@ -162,7 +162,7 @@ final class PeekScaleTests: XCTestCase {
         XCTAssertGreaterThan(heights[1], heights[0])
         XCTAssertLessThan(heights[2], heights[0])
 
-        let saved = try await engine.setPreference(.density, .choice(Density.compact))
+        let saved = try await engine.setPreference(.density, .choice(Density.small))
         store.applySettings(saved)
         XCTAssertEqual(store.textSize, .smaller)
         try await checkFrame(size: .smaller)

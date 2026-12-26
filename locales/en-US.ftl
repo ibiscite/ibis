@@ -796,7 +796,7 @@ maintenance-step-ai-remove = Take Ibis out of { $target }
 maintenance-step-ai-repair = Update Ibis in { $target }
 maintenance-step-cache-remove = Delete downloaded data Ibis can fetch again
 maintenance-step-failed = { $step }: didn’t finish. { $detail }
-settings-density-words = rows spacing compact comfortable list size
+settings-density-words = rows small medium large size spacing compact list
 settings-about = About Ibis
 
 settings-citing = Citing
@@ -1011,9 +1011,10 @@ general-paste-guide-why =
     }
 general-paste-open = Open System Settings
 
-general-rows-description = Comfortable rows show two lines for each reference; compact rows show one, so more fit.
-general-density-compact = Compact
-general-density-comfortable = Comfortable
+general-rows-description = Small rows show one line, medium rows two, and large rows add a sentence from the paper.
+general-density-small = Small
+general-density-medium = Medium
+general-density-large = Large
 
 shortcuts-description = Click the shortcut, then type a new one. Esc cancels.
 shortcuts-record = Type a shortcut…
@@ -3122,7 +3123,7 @@ picker-native-open-source = Open Source
 picker-native-text-larger = Larger Text
 picker-native-text-smaller = Smaller Text
 picker-native-text-reset = Default Text Size
-picker-native-density = Row density
+picker-native-density = Row size
 # macOS and Windows: search the library for text recognized on screen.
 picker-native-search-from-screen = Search from Screen
 picker-native-snip-no-text = No text found in that area.

@@ -571,7 +571,7 @@ settings-reset-all-confirm = ¿Restablecer todos los ajustes?
 settings-reset-all-confirm-line = Se restaurarán los valores por omisión. Puedes deshacer el cambio durante ocho segundos.
 settings-reset-all-confirm-button = Restablecer
 settings-reset-all-done = Se han restablecido todos los ajustes.
-settings-density-words = espacio entre filas tamaño de lista compacto y cómodo
+settings-density-words = filas pequeño mediano grande tamaño espacio compacto lista
 settings-about = Acerca de Ibis
 
 settings-citing = Citas
@@ -744,9 +744,10 @@ general-paste-guide-why =
     }
 general-paste-open = Abrir Ajustes del Sistema
 
-general-rows-description = La vista cómoda muestra dos líneas por referencia. La vista compacta muestra una sola línea para que quepan más referencias.
-general-density-compact = Compacto
-general-density-comfortable = Cómodo
+general-rows-description = Las filas pequeñas muestran una línea, las medianas dos y las grandes añaden una frase.
+general-density-small = Pequeño
+general-density-medium = Mediano
+general-density-large = Grande
 
 shortcuts-description = Haz clic en el atajo y pulsa la nueva combinación. Pulsa Esc para cancelar.
 shortcuts-record = Pulsa las teclas del atajo…
@@ -2007,7 +2008,7 @@ picker-native-open-source = Abrir la fuente
 picker-native-text-larger = Texto más grande
 picker-native-text-smaller = Texto más pequeño
 picker-native-text-reset = Tamaño de texto por omisión
-picker-native-density = Densidad de las filas
+picker-native-density = Tamaño de las filas
 # macOS and Windows: search the library for text recognized on screen.
 picker-native-search-from-screen = Buscar texto de la pantalla
 picker-native-snip-no-text = No se encontró texto en esa área.

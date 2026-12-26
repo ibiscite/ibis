@@ -720,6 +720,7 @@ impl Portable {
                 citekey: self.row_citekey(),
                 doi: self.row_doi(),
                 tags: self.row_tags(),
+                size: self.density(),
             },
         }
     }
@@ -1785,12 +1786,12 @@ mod tests {
             assert!(!saved.contains(field), "{field} is written only once chosen");
         }
         let settings = parse(
-            r#"{"schema_version": 2, "output": "chicago-author-date", "density": "compact", "text_size": "smaller", "row_year": false, "paste": false, "shortcut":"Control+Command+R", "update_checks":false}"#,
+            r#"{"schema_version": 2, "output": "chicago-author-date", "density": "small", "text_size": "smaller", "row_year": false, "paste": false, "shortcut":"Control+Command+R", "update_checks":false}"#,
         )
         .unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(settings.portable.paste, Some(false));
         assert_eq!(settings.portable.output.as_deref(), Some("chicago-author-date"));
-        assert_eq!(settings.portable.density, Some(Density::Compact));
+        assert_eq!(settings.portable.density, Some(Density::Small));
         assert_eq!(settings.portable.text_size, Some(TextSize::Smaller));
         assert_eq!(settings.portable.row_year, Some(false));
         let directory = dir("preferences");
@@ -1925,12 +1926,12 @@ mod tests {
         let directory = dir("language");
         let path = directory.path().join("settings.json");
         let other_build =
-            serde_json::json!({"schema_version": 2, "output": "apa", "density": "compact", "interface_language": "de"});
+            serde_json::json!({"schema_version": 2, "output": "apa", "density": "small", "interface_language": "de"});
         fs::write(&path, other_build.to_string()).unwrap_or_else(|e| panic!("{e}"));
         let loaded = load(&path);
         assert!(loaded.problem.is_none(), "{:?}", loaded.problem);
         assert_eq!(loaded.settings.portable.output.as_deref(), Some("apa"));
-        assert_eq!(loaded.settings.portable.density, Some(Density::Compact));
+        assert_eq!(loaded.settings.portable.density, Some(Density::Small));
         update(&path, |s| s.portable.text_size = Some(TextSize::Larger)).unwrap_or_else(|e| panic!("{e}"));
         let written: Value =
             serde_json::from_str(&fs::read_to_string(&path).unwrap_or_default()).unwrap_or_else(|e| panic!("{e}"));

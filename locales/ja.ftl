@@ -562,7 +562,7 @@ settings-reset-all-confirm = すべての設定をリセットしますか？
 settings-reset-all-confirm-line = 設定がデフォルトに戻ります。8秒以内なら取り消せます。
 settings-reset-all-confirm-button = リセット
 settings-reset-all-done = すべての設定をリセットしました。
-settings-density-words = 行 間隔 コンパクト ゆったり リスト サイズ
+settings-density-words = 行 小 中 大 大きさ サイズ 間隔 コンパクト リスト
 settings-about = Ibisについて
 
 settings-citing = 引用
@@ -735,9 +735,10 @@ general-paste-guide-why =
     }
 general-paste-open = システム設定を開く
 
-general-rows-description = 「ゆったり」では参考文献1件を2行で表示します。「コンパクト」では1行で表示するため、一度に多くの結果が表示されます。
-general-density-compact = コンパクト
-general-density-comfortable = ゆったり
+general-rows-description = 「小」は1行、「中」は2行で表示し、「大」は論文の一文を加えます。
+general-density-small = 小
+general-density-medium = 中
+general-density-large = 大
 
 shortcuts-description = ショートカットをクリックして、新しいキーを入力します。Escキーでキャンセルできます。
 shortcuts-record = ショートカットを入力…
@@ -1956,7 +1957,7 @@ picker-native-open-source = 出典を開く
 picker-native-text-larger = 文字を大きくする
 picker-native-text-smaller = 文字を小さくする
 picker-native-text-reset = デフォルトの文字サイズ
-picker-native-density = 行の間隔
+picker-native-density = 行の大きさ
 # macOS and Windows: search the library for text recognized on screen.
 picker-native-search-from-screen = 画面から検索
 picker-native-snip-no-text = 指定した範囲にテキストが見つかりませんでした。

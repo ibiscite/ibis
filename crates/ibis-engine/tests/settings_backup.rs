@@ -13,11 +13,11 @@ use ibis_engine::settings_backup::{self as backup, BackupProblem};
 fn export_preview_and_restore_agree_and_dry_run_changes_nothing() {
     let directory = tempfile::tempdir().unwrap();
     let original = directory.path().join("original.json");
-    fs::write(&original, r#"{"density":"compact","output":"ieee","paste":true}"#).unwrap();
+    fs::write(&original, r#"{"density":"small","output":"ieee","paste":true}"#).unwrap();
     let source = directory.path().join("backup.json");
     fs::write(&source, backup::export_file(original, "0.2.8").unwrap()).unwrap();
     let target = directory.path().join("settings.json");
-    let before = r#"{"density":"comfortable","update_checks":false}"#;
+    let before = r#"{"density":"large","update_checks":false}"#;
     fs::write(&target, before).unwrap();
     let approvals = directory.path().join("apps.json");
     fs::write(&approvals, r#"{"invented.editor":{"paste":false}}"#).unwrap();
@@ -35,7 +35,7 @@ fn export_preview_and_restore_agree_and_dry_run_changes_nothing() {
         .restore(&plan)
         .unwrap();
     let reopened = fixture::read(&target);
-    assert_eq!(reopened.portable.density, Some(Density::Compact));
+    assert_eq!(reopened.portable.density, Some(Density::Small));
     assert_eq!(reopened.portable.output.as_deref(), Some("ieee"));
     assert_eq!(reopened.device.update_checks, Some(false));
     assert_eq!(
@@ -83,7 +83,7 @@ fn malformed_newer_and_unreadable_backups_refuse_without_echoing_private_input()
 fn failed_write_preserves_existing_settings_and_approvals() {
     let (directory, target) = fixture::file();
     let source = directory.path().join("backup.json");
-    fs::write(&target, r#"{"density":"compact"}"#).unwrap();
+    fs::write(&target, r#"{"density":"small"}"#).unwrap();
     fs::write(&source, backup::export_file(target.clone(), "0.2.8").unwrap()).unwrap();
     fs::write(&target, "{}").unwrap();
     let approvals = directory.path().join("apps.json");

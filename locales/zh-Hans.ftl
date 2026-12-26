@@ -679,7 +679,7 @@ picker-native-open-source = 打开来源
 picker-native-text-larger = 放大文字
 picker-native-text-smaller = 缩小文字
 picker-native-text-reset = 默认文字大小
-picker-native-density = 行密度
+picker-native-density = 行大小
 picker-native-search-from-screen = 从屏幕搜索
 picker-native-snip-no-text = 该区域中没有找到文本。
 picker-native-ocr-language = 请在 Windows 设置中安装适用于你的语言的文字识别功能，或手动输入搜索词。
@@ -989,7 +989,7 @@ settings-reset-all-confirm = 要重置所有设置吗？
 settings-reset-all-confirm-line = 你的偏好设置将恢复为默认值。你可以在八秒内撤销重置。
 settings-reset-all-confirm-button = 重置
 settings-reset-all-done = 已重置所有设置。
-settings-density-words = 行 间距 紧凑 舒适 列表 大小 rows spacing compact comfortable list size
+settings-density-words = 行 小 中 大 大小 间距 紧凑 列表 rows size spacing compact
 settings-citing = 引用
 settings-more = 更多选项
 settings-library-source = 来源
@@ -1336,9 +1336,10 @@ general-paste-guide-why =
         [macos] 为了安全地粘贴，Ibis 需要辅助功能权限来检查哪个窗口正在接收键盘输入，并需要按 ⌘V 的权限。它绝不会读取你输入的内容。
        *[other] 为了直接粘贴，Ibis 会检查哪个窗口正在接收键盘输入并按 Ctrl+V。它绝不会读取你输入的内容。
     }
-general-rows-description = 舒适行为每条参考文献显示两行；紧凑行只显示一行，可容纳更多。
-general-density-compact = 紧凑
-general-density-comfortable = 舒适
+general-rows-description = 小行显示一行，中行显示两行，大行再加上论文中的一句话。
+general-density-small = 小
+general-density-medium = 中
+general-density-large = 大
 general-small-surprises-label = 小惊喜
 general-small-surprises-description = 达到里程碑时显示一条简短提示。
 general-show-tips-label = 显示提示

@@ -53,8 +53,9 @@ const SCALED: &[(&str, &str, u32)] = &[
     ),
     (".ibis-count", "padding-left", layout::PICKER_INSET / 4),
     (".ibis-count", "padding-right", layout::PICKER_INSET / 4),
-    (".ibis-results > row", "min-height", layout::PICKER_COMPACT_ROW),
-    (".ibis-results.ibis-comfortable > row", "min-height", layout::PICKER_ROW),
+    (".ibis-results > row", "min-height", layout::PICKER_ROW_SMALL),
+    (".ibis-results.ibis-medium > row", "min-height", layout::PICKER_ROW_MEDIUM),
+    (".ibis-results.ibis-large > row", "min-height", layout::PICKER_ROW_LARGE),
     (
         ".ibis-results.ibis-commands > row",
         "min-height",

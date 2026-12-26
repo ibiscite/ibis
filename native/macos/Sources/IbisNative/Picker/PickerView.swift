@@ -610,7 +610,7 @@ struct ResultRow: View {
             .accessibilityHidden(!showsActions)
             .anchor(.referenceActions(row.id))
         }
-        .pickerRow(fill: fill, compact: density == .compact)
+        .pickerRow(fill: fill, compact: density == .small)
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
         .help(tooltip)

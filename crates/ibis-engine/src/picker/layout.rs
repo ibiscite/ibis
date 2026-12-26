@@ -30,8 +30,10 @@ layout! {
     PICKER_COMPACT_MAC_WIDTH = 560 => Mac,
     PICKER_COMPACT_DESKTOP_WIDTH = 600 => WindowsAndLinux,
     PICKER_HEADER = 56 => WindowsAndLinux,
-    PICKER_ROW = 52 => WindowsAndLinux,
-    PICKER_COMPACT_ROW = 44 => WindowsAndLinux,
+    // The least a row takes: its title, then a byline, then a sentence.
+    PICKER_ROW_SMALL = 36 => All,
+    PICKER_ROW_MEDIUM = 56 => All,
+    PICKER_ROW_LARGE = 80 => All,
     PICKER_PREVIEW_ONE_LINE = 36 => Linux,
     PICKER_ACTION_ROW = 48 => WindowsAndLinux,
     PICKER_PALETTE_ROW = 38 => WindowsAndLinux,
