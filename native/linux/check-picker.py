@@ -289,7 +289,8 @@ def preview_attachment(frame, _citation, _reopen, _app):
     assert not chosen(), "the key that opens the Reader cited in it"
     key("Return")
     wait(chosen, "Return in the Reader did not cite the page")
-    key("alt+F4")
+    wait(lambda: named(frame, say("picker-search-label")).getState().contains(pyatspi.STATE_FOCUSED),
+         "citing in the Reader did not go back to the picker")
 
 
 def single_result(frame, citation, _reopen, _app):
@@ -939,8 +940,8 @@ def details_and_headings(frame, _citation, _reopen, _app):
     title = "Lantern gardens and the rhythm of imaginary cities"
     type_text("lantern")
     wait(lambda: selected(frame, title), "the lantern gardens result was not selected")
-    # A lone list of matches stands without a heading, as the engine says.
-    assert not named(frame, say("picker-best-matches")), "a lone list of matches showed a heading"
+    # Matches stand under a heading too, so typing never moves the first row.
+    assert named(frame, say("picker-best-matches")), "the list of matches had no heading"
     key("shift+Return")
     wait(lambda: search.queryText().getText(0, -1) == "", "Shift+Enter did not clear the search for the next one")
     shelf_button = wait(lambda: next((node for node in walk(frame)

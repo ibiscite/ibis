@@ -636,7 +636,7 @@ mod tests {
     }
 
     #[test]
-    fn library_warning_stays_visible_with_a_copyable_match() {
+    fn an_entry_to_check_leaves_the_picker_calm_and_its_matches_copyable() {
         use ibis_core::contract::picker::PickerLibrary;
         use ibis_core::contract::{Language, LibraryKind};
         use ibis_engine::picker::{PickerOpening, PickerSession, read_format};
@@ -684,15 +684,14 @@ mod tests {
                 },
             )
             .unwrap();
-        let reply = serde_json::to_value(reply).unwrap();
-        assert_eq!(reply["screen"]["notice"]["kind"], "problem");
-        let state: PickerState = serde_json::from_value(reply).unwrap();
+        let state: PickerState = serde_json::from_value(serde_json::to_value(reply).unwrap()).unwrap();
 
         assert_eq!(
             state.screen.sections.iter().flat_map(|section| &section.rows).count(),
             1
         );
-        assert_eq!(state.screen.notice.as_ref().unwrap().text, "1 entry to check");
+        // The Library and Choose Library count what to check.
+        assert!(state.screen.notice.is_none());
         assert!(action(&state.screen, PickerActionId::Copy).unwrap().enabled);
         assert_eq!(state.screen.preview.unwrap().text, "[@lantern]");
     }
