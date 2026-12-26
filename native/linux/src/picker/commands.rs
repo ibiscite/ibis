@@ -2,6 +2,22 @@
 
 use super::*;
 
+/// A lookup as the pressed screen offers it. It is taken at the press, because a later screen can name another text.
+pub(super) fn pressed_lookup(action: &PickerAction) -> Option<PickerIntent> {
+    let intent = action.intent.as_deref().filter(|_| action.enabled)?;
+    matches!(intent, PickerIntent::Online { .. }).then(|| intent.clone())
+}
+
+/// What a command pressed before its screen came does on that screen. A lookup's text wasn't seen at the press,
+/// so it is shown first.
+pub(super) fn late_intent(action: &PickerAction) -> Option<PickerIntent> {
+    let mut intent = action.intent.as_deref().filter(|_| action.enabled)?.clone();
+    if let PickerIntent::Online { sends, .. } = &mut intent {
+        *sends = None;
+    }
+    Some(intent)
+}
+
 impl Picker {
     pub(super) fn toggle_commands(self: &Rc<Self>, mouse: bool) {
         if self.practice.get() {
@@ -427,15 +443,15 @@ impl Picker {
                 verification::show(&self.search, self.file.borrow().clone());
             }
             _ => {
-                let variant = self
-                    .row_actions
-                    .borrow()
-                    .iter()
-                    .find(|action| action.id == command)
-                    .and_then(|action| action.deliver);
-                match variant {
-                    Some(variant) => self.submit(None, variant),
-                    None => self.enqueue(Input::Command(command)),
+                let actions = self.row_actions.borrow();
+                let action = actions.iter().find(|action| action.id == command);
+                let variant = action.and_then(|action| action.deliver);
+                let lookup = action.and_then(pressed_lookup);
+                drop(actions);
+                match (variant, lookup) {
+                    (Some(variant), _) => self.submit(None, variant),
+                    (_, Some(lookup)) => self.enqueue(Input::Edit(lookup)),
+                    _ => self.enqueue(Input::Command(command)),
                 }
             }
         }
