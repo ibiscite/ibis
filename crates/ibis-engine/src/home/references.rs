@@ -213,8 +213,9 @@ impl Work {
             .map_err(|_| self.words.get("picker-native-request-failed"))?;
         let path = stage.path().join(&filename);
         let mut review = crate::service::PackReview::default();
-        if document.is_some()
-            && let Some(checked) = &self.checked
+        // Only this document's own check says what the pack may hold.
+        if let Some(checked) = &self.checked
+            && document.as_deref() == Some(std::path::Path::new(&checked.path))
         {
             review.expected = Some((checked.fingerprint.clone(), checked.items.clone()));
         }

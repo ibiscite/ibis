@@ -1703,7 +1703,7 @@ fn report_controls_follow_the_scan_and_export_in_citation_order() {
         let tools = report.tools.unwrap();
         assert_eq!(tools.items.len(), count, "{text}");
         match &tools.pack {
-            Some(HomePackSource::Document { path: source }) => {
+            Some(HomePackSource::CheckedDocument { path: source }) => {
                 assert!(count > 0);
                 assert_eq!(source, &path);
             }
@@ -1964,7 +1964,7 @@ fn a_report_stops_when_its_document_changes() {
     let report = f.report(HomeWork::OpenDocument { path: path.clone() });
     fs::write(&path, "Changed [@lantern2026]").unwrap();
     let share = f.run(HomeWork::Share {
-        source: HomePackSource::Document { path },
+        source: HomePackSource::CheckedDocument { path },
         options: Default::default(),
     });
     assert!(share.status.contains("document changed"), "{}", share.status);
@@ -1981,6 +1981,46 @@ fn a_report_stops_when_its_document_changes() {
 }
 
 #[test]
+fn sharing_compares_a_document_only_with_a_list_that_was_shown() {
+    let mut f = Fixture::new();
+    let path = f.path("paper.md");
+    fs::write(&path, "[@lantern2026]").unwrap();
+    let share = |source| HomeWork::Share {
+        source,
+        options: Default::default(),
+    };
+    let unseen = || share(HomePackSource::Document { path: path.clone() });
+    // No one saw a list, so the document is read as it stands, also after another one was checked.
+    let job = f.run(unseen());
+    assert!(matches!(job.result, Some(HomeResult::Pack { .. })), "{}", job.status);
+    let other = f.path("other.md");
+    fs::write(&other, "Another paper [@lantern2026]").unwrap();
+    f.report(HomeWork::OpenDocument { path: other });
+    let job = f.run(unseen());
+    assert!(matches!(job.result, Some(HomeResult::Pack { .. })), "{}", job.status);
+    // A list on screen that this engine no longer remembers, as after a restart, stops the share.
+    let pack = f
+        .report(HomeWork::OpenDocument { path: path.clone() })
+        .tools
+        .unwrap()
+        .pack
+        .unwrap();
+    let job = f.run(share(pack.clone()));
+    assert!(matches!(job.result, Some(HomeResult::Pack { .. })), "{}", job.status);
+    f.jobs = Session::default();
+    let job = f.run(share(pack));
+    assert!(
+        job.result.is_none() && job.status.contains("Check it again"),
+        "{}",
+        job.status
+    );
+    // Whoever asks, a document that was checked is still compared.
+    f.report(HomeWork::OpenDocument { path: path.clone() });
+    fs::write(&path, "Changed [@lantern2026]").unwrap();
+    assert!(f.run(unseen()).result.is_none());
+}
+
+#[test]
 fn a_document_with_its_own_bibliography_is_shared_until_a_key_there_moves() {
     let mut f = Fixture::new();
     let refs = f.path("refs.bib");
@@ -1990,7 +2030,7 @@ fn a_document_with_its_own_bibliography_is_shared_until_a_key_there_moves() {
     fs::write(&path, "\\cite{paper2025}\n\\bibliography{refs}\n").unwrap();
     f.report(HomeWork::OpenDocument { path: path.clone() });
     let share = || HomeWork::Share {
-        source: HomePackSource::Document { path: path.clone() },
+        source: HomePackSource::CheckedDocument { path: path.clone() },
         options: Default::default(),
     };
     let job = f.run(share());
@@ -2012,7 +2052,7 @@ fn a_document_pack_cannot_gain_a_work_after_the_report() {
     f.report(HomeWork::OpenDocument { path: path.clone() });
     fs::write(&f.library, format!("{LIBRARY}@book{{tide,title={{Tide tables}}}}")).unwrap();
     let job = f.run(HomeWork::Share {
-        source: HomePackSource::Document { path },
+        source: HomePackSource::CheckedDocument { path },
         options: Default::default(),
     });
     assert!(

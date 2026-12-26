@@ -2630,10 +2630,13 @@ public sealed partial record HomePackOptions(
     [property: JsonPropertyName("style")] string? Style = null);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "source", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(HomePackSourceCheckedDocument), "checked-document")]
 [JsonDerivedType(typeof(HomePackSourceDraft), "draft")]
 [JsonDerivedType(typeof(HomePackSourceDocument), "document")]
 [JsonDerivedType(typeof(HomePackSourceSelection), "selection")]
 public abstract partial record HomePackSource;
+public sealed partial record HomePackSourceCheckedDocument(
+    [property: JsonPropertyName("path"), JsonRequired] string Path) : HomePackSource;
 public sealed partial record HomePackSourceDraft(
     [property: JsonPropertyName("items"), JsonRequired] ItemRef[] Items) : HomePackSource;
 public sealed partial record HomePackSourceDocument(

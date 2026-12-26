@@ -279,7 +279,7 @@ impl Work {
         // order, with findings that have no document location at the end.
         findings.sort_by_key(|row| row.place.as_ref().map_or((usize::MAX, 0), |p| (p.line, p.column)));
         let tools = HomeDocumentTools {
-            pack: (!items.is_empty()).then(|| HomePackSource::Document {
+            pack: (!items.is_empty()).then(|| HomePackSource::CheckedDocument {
                 path: document.path.clone(),
             }),
             review: self
