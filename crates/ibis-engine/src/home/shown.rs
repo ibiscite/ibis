@@ -82,8 +82,13 @@ impl Work {
                 ..
             } => (items, None),
             OpenReference { item } => (std::slice::from_mut(item), None),
+            // Nothing was shown that could be out of date.
             Share {
                 source: HomePackSource::Document { path },
+                ..
+            } if self.checked.as_ref().is_none_or(|doc| doc.path != *path) => return Ok(()),
+            Share {
+                source: HomePackSource::CheckedDocument { path } | HomePackSource::Document { path },
                 ..
             }
             | ExportDocument { path, .. }

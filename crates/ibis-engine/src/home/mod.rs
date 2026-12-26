@@ -677,7 +677,7 @@ impl Work {
                 | ExportDocument { path, .. }
                 | UndoRename { path, .. }
                 | Share {
-                    source: HomePackSource::Document { path },
+                    source: HomePackSource::CheckedDocument { path } | HomePackSource::Document { path },
                     ..
                 } => crate::chosen::file(Path::new(path))
                     .ok()
