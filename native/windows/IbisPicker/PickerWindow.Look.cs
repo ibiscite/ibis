@@ -10,6 +10,8 @@ public sealed partial class PickerWindow
     private TextSize textSize = TextSize.Default;
     private Density density = Density.Medium;
     private PickerSize pickerSize = PickerSize.Standard;
+    private (PickerSize Size, int Width, int Height)? openingSize;
+    private RectInt32? openingBounds;
     private int sizeStep;
 
     private double TextFactor => ScaleFor(textSize);
@@ -30,11 +32,13 @@ public sealed partial class PickerWindow
 
     // Constrain the virtualized list inside the opening frame. On a short
     // display the outer scroller can still reveal a wrapped footer.
-    private void FitBody(object sender, SizeChangedEventArgs args)
+    private void FitBody(object sender, SizeChangedEventArgs args) => FitBody();
+
+    private void FitBody()
     {
         double bands = SuggestionArea.DesiredSize.Height + FormatError.DesiredSize.Height
             + PreviewStrip.DesiredSize.Height + CitationFooter.DesiredSize.Height + NoticeBand.DesiredSize.Height;
-        double minimum = bands + LayoutTokens.PickerRowMedium;
+        double minimum = bands + Math.Max(LayoutTokens.PickerRowMedium, RowHeight(density));
         double height = Math.Max(BodyViewport.ActualHeight, minimum);
         if (double.IsNaN(PickerBody.Height) || Math.Abs(PickerBody.Height - height) >= 1)
             PickerBody.Height = height;
@@ -93,6 +97,7 @@ public sealed partial class PickerWindow
         if (density != rows)
         {
             density = rows;
+            FitBody();
             foreach (var container in Results.ItemsPanelRoot?.Children.OfType<ListViewItem>() ?? [])
             {
                 ShowDensity(container, container.Content);
@@ -165,6 +170,20 @@ public sealed partial class PickerWindow
 
     private double DisplayScale => Math.Max(1, GetDpiForWindow(Handle) / 96.0);
 
+    // Loading results and refitting text keep the shorter frame. A dialog borrows the large one.
+    private (int Width, int Height) DesiredFrame =>
+        pickerDialog is not null || reviewingAddition ? LayoutTokens.PickerFrame(PickerSize.Large)
+        : openingSize is { } frame && frame.Size == pickerSize ? (frame.Width, frame.Height)
+        : LayoutTokens.PickerFrame(pickerSize);
+
+    private static SizeInt32 FittedSize((int Width, int Height) frame, double scale, int width, int height)
+    {
+        int margin = Pixels(LayoutTokens.PickerInset, scale);
+        return new SizeInt32(
+            Math.Min(Pixels(frame.Width, scale), Math.Max(1, width - 2 * margin)),
+            Math.Min(Pixels(frame.Height, scale), Math.Max(1, height - 2 * margin)));
+    }
+
     /// <summary>
     /// The opening frame fitted to the usable display less its margin. The list
     /// gives way first. It keeps its top and horizontal centre, so it never drifts or re-centres vertically.
@@ -172,12 +191,9 @@ public sealed partial class PickerWindow
     private void Resize()
     {
         double scale = DisplayScale;
-        var (width, height) = LayoutTokens.PickerFrame(pickerDialog is null ? pickerSize : PickerSize.Large);
         var work = WorkArea();
         int margin = Pixels(LayoutTokens.PickerInset, scale);
-        var size = new SizeInt32(
-            Math.Min(Pixels(width, scale), Math.Max(1, work.Width - 2 * margin)),
-            Math.Min(Pixels(height, scale), Math.Max(1, work.Height - 2 * margin)));
+        var size = FittedSize(DesiredFrame, scale, work.Width, work.Height);
         var before = AppWindow.Position;
         var old = AppWindow.Size;
         // The client area is the whole window (no Win32 frame), so the window takes the size itself.
@@ -186,9 +202,12 @@ public sealed partial class PickerWindow
         var now = AppWindow.Size;
         if (AppWindow.IsVisible && (old.Width != now.Width || old.Height != now.Height))
         {
-            // Keep the top, unless the taller frame would run past the display's foot.
-            int y = Math.Max(work.Y + margin, Math.Min(before.Y, work.Y + work.Height - margin - now.Height));
-            int x = Math.Max(work.X + margin, Math.Min(before.X + (old.Width - now.Width) / 2,
+            // A dialog or Larger Picker may have pushed the top up over the sentence.
+            var origin = openingBounds is { } bounds && bounds.Width == now.Width && bounds.Height == now.Height
+                ? new PointInt32(bounds.X, bounds.Y)
+                : new PointInt32(before.X + (old.Width - now.Width) / 2, before.Y);
+            int y = Math.Max(work.Y + margin, Math.Min(origin.Y, work.Y + work.Height - margin - now.Height));
+            int x = Math.Max(work.X + margin, Math.Min(origin.X,
                 work.X + work.Width - margin - now.Width));
             AppWindow.Move(new PointInt32(x, y));
         }

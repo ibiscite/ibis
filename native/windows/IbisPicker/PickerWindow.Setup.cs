@@ -47,7 +47,8 @@ public sealed partial class PickerWindow
         }
 
         // The settings are read first, and the person can move on to another window meanwhile.
-        nint? pressedIn = fromShortcut ? MainWindow(GetForegroundWindow()) : null;
+        nint foreground = GetForegroundWindow();
+        nint? pressedIn = fromShortcut ? MainWindow(foreground) : null;
         summonPending = true;
         Enqueue(async client =>
         {
@@ -64,6 +65,13 @@ public sealed partial class PickerWindow
                     }
                     catch (PickerRequestException) { return; }
                 }
+                // One channel answers in order. Queue placement first, but never wait for its
+                // UI continuation if settings have already arrived.
+                var known = savedSettings?.Preferences;
+                var placement = query is null && known is not null && settingsWindow is null &&
+                    (!AppWindow.IsVisible || fromShortcut && !reviewingAddition && !OwnWindowActive(foreground)) &&
+                    foreground != 0 && foreground == GetForegroundWindow()
+                    ? OpeningFrame(client, known, foreground) : null;
                 var state = await client.SettingsReadAsync(new SettingsReadRequestRead(), closing.Token);
                 if (closing.IsCancellationRequested)
                     return;
@@ -75,7 +83,12 @@ public sealed partial class PickerWindow
                     ShowWelcome(forceForeground);
                 }
                 else if (query is null)
-                    ShowSavedLibrary(forceForeground, pressedIn);
+                {
+                    var frame = placement is { IsCompletedSuccessfully: true } && known is not null &&
+                        known.PickerPlacement == state.Preferences.PickerPlacement && known.PickerSize == state.Preferences.PickerSize
+                        ? placement.Result : null;
+                    ShowSavedLibrary(forceForeground, pressedIn, frame);
+                }
                 else if (editorRequest is null && !composing && !formatOpen)
                 {
                     CancelScreenSearch();
@@ -107,13 +120,13 @@ public sealed partial class PickerWindow
         });
     }
 
-    private void ShowSavedLibrary(bool forceForeground, nint? pressedIn)
+    private void ShowSavedLibrary(bool forceForeground, nint? pressedIn, PopupFrame? frame = null)
     {
         welcomeWindow?.Close();
         if (settingsWindow is { } settings)
             BringForward(settings, forceForeground);
         else
-            ShowPopup(forceForeground, pressedIn: pressedIn);
+            ShowPopup(forceForeground, pressedIn: pressedIn, frame: frame);
     }
 
     private static void BringForward(Window window, bool fromShortcut)

@@ -18,6 +18,26 @@ public sealed partial class PickerWindow
             RestorePosition(display, [700, 100], 1.5, popup) is not null ||
             RestorePosition(display, [100, 600], 1.5, popup) is not null)
             throw new InvalidOperationException("The footer must fit on the display too.");
+        // A 150% display left of the primary, with the taskbar along its left edge.
+        var work = new MonitorRect { Left = -1848, Top = 100, Right = 0, Bottom = 1180 };
+        var caret = new MonitorRect { Left = -1547, Top = 1101, Right = -1545, Bottom = 1128 };
+        var request = PlacementRequest(OpeningPlacement.Sentence, PickerSize.Standard, work, caret, 1.5);
+        if (request.Area is not { X: 0, Y: 0, Width: 1232, Height: 720 } ||
+            request.Sentence is not { X: 200, Y: 667, Width: 2, Height: 19 } ||
+            PlacementRequest(request.Placement, request.Size, work, null, 1.5).Sentence is not null)
+            throw new InvalidOperationException("Send only a known line, in the same units as the usable display.");
+        var above = new PickerBox(X: 200, Y: 99, Width: 720, Height: 556);
+        if (ScreenFrame(above, work, 1.5) is not { X: -1548, Y: 249, Width: 1080, Height: 834 })
+            throw new InvalidOperationException("Put the returned frame above the line on the same display.");
+        work.Left--;
+        caret.Left = -1;
+        caret.Right = 0;
+        if (PlacementRequest(request.Placement, request.Size, work, caret, 1.5).Sentence is not { X: 1231 })
+            throw new InvalidOperationException("The last physical pixel belongs to the display.");
+        caret.Bottom = caret.Top;
+        if (PlacementRequest(request.Placement, request.Size, work, caret, 1.5).Sentence is not null)
+            throw new InvalidOperationException("Rounding must not turn an empty caret into a line.");
+
         double needed = PeekWidth + PeekGap;
         if (ChoosePeekSide(needed, needed, PeekWidth) != PeekSide.Right ||
             ChoosePeekSide(needed, needed - 1, PeekWidth) != PeekSide.Left ||
@@ -27,6 +47,21 @@ public sealed partial class PickerWindow
         var picker = new PickerWindow(connectServices: false);
         try
         {
+            picker.openingSize = (PickerSize.Standard, 720, 260);
+            picker.reviewingAddition = true;
+            if (picker.DesiredFrame != LayoutTokens.PickerFrame(PickerSize.Large))
+                throw new InvalidOperationException("Give the addition review room even in a short opening.");
+            picker.reviewingAddition = false;
+            picker.ApplyFrame(PickerSize.Large);
+            if (picker.DesiredFrame != LayoutTokens.PickerFrame(PickerSize.Large))
+                throw new InvalidOperationException("Larger Picker must override the opening size.");
+            picker.ApplyFrame(PickerSize.Standard);
+            if (picker.DesiredFrame != (720, 260))
+                throw new InvalidOperationException("Restore the short frame after a temporary enlargement.");
+            picker.PlacePopup(picker.Handle);
+            if (picker.DesiredFrame != LayoutTokens.PickerFrame(PickerSize.Standard))
+                throw new InvalidOperationException("A new opening without a frame inherited the old height.");
+
             picker.ShowScreen(null);
             if (picker.LibraryTool.Visibility != Microsoft.UI.Xaml.Visibility.Visible ||
                 picker.ScreenSearchTool.Visibility != Microsoft.UI.Xaml.Visibility.Visible ||
