@@ -1427,6 +1427,56 @@ fn manuscript_guard_skips_keyless_formats_beside_bibtex() {
 }
 
 #[test]
+fn manuscript_guard_reports_a_damaged_json_id_even_when_it_looks_like_a_cross_reference() {
+    let fixture = Fixture::new(LIBRARY);
+    fixture.file(
+        "papers.json",
+        r#"[{"id":"fig-lam","type":"book","title":"A","title":"B"},{"id":"ok","type":"book"}]"#,
+    );
+    let draft = fixture.file("draft.md", "---\nbibliography: papers.json\n---\n[@fig-lam]");
+    let check = fixture
+        .engine
+        .check_with_links(&draft, &Cancellation::default())
+        .unwrap();
+    assert_eq!(problems(&read(check.result)), [(4, Some("fig-lam"), Problem::Damaged)]);
+}
+
+#[test]
+fn manuscript_guard_keeps_only_unambiguous_names_of_unreadable_records() {
+    let fixture = Fixture::new(LIBRARY);
+    fixture.file(
+        "papers.json",
+        r#"[
+            {"id":"one","citation-key":"first","type":"book","title":"A","title":"B"},
+            {"id":"two","id":"other","citation-key":"second","type":"book"},
+            {"id":"three","citation-key":"a","citation-key":"b","type":"book"},
+            {"id":"ok","type":"book"}
+        ]"#,
+    );
+    let draft = fixture.file(
+        "draft.qmd",
+        "---\nbibliography: papers.json\n---\n[@one; @first; @two; @other; @second; @three; @a; @b]",
+    );
+    let check = fixture
+        .engine
+        .check_with_links(&draft, &Cancellation::default())
+        .unwrap();
+    assert_eq!(
+        problems(&read(check.result)),
+        [
+            (4, Some("one"), Problem::Damaged),
+            (4, Some("first"), Problem::Damaged),
+            (4, Some("two"), Problem::Missing),
+            (4, Some("other"), Problem::Missing),
+            (4, Some("second"), Problem::Damaged),
+            (4, Some("three"), Problem::Damaged),
+            (4, Some("a"), Problem::Missing),
+            (4, Some("b"), Problem::Missing),
+        ]
+    );
+}
+
+#[test]
 fn manuscript_guard_keeps_findings_for_skipped_records_without_a_correction() {
     let fixture = Fixture::new("@book{lamp,title={South}}");
     let cancel = Cancellation::default();

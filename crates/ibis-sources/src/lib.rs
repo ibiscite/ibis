@@ -372,8 +372,11 @@ struct ParsedLibrary {
 impl ParsedLibrary {
     /// Warn that an entry was skipped, remembering the key its header names.
     fn skip(&mut self, key: Option<&str>, warning: SourceWarning) {
+        self.skip_keys(key, warning);
+    }
+    fn skip_keys<'a>(&mut self, keys: impl IntoIterator<Item = &'a str>, warning: SourceWarning) {
         // A header without its comma can run on; real keys are short.
-        if let Some(key) = key.filter(|key| key.len() <= 1024) {
+        for key in keys.into_iter().filter(|key| key.len() <= 1024) {
             self.damaged_keys
                 .entry(key.to_owned())
                 .or_insert_with(|| warning.clone());

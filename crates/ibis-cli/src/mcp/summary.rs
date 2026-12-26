@@ -356,6 +356,9 @@ fn check(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
         ))];
     }
     let findings = array(data, "findings");
+    let complete = data.get("complete").and_then(Value::as_bool) != Some(false);
+    let skipped = strings(data.get("unread_bibliography"));
+    let unread = strings(data.get("unread_files"));
     let count = |name: &str| data.get(name).and_then(Value::as_u64).unwrap_or_default();
     let counted = |count: u64, one: &str, many: &str| format!("{count} {}", if count == 1 { one } else { many });
     let mut lines = vec![format!(
@@ -363,7 +366,7 @@ fn check(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
         counted(count("citations"), "citation", "citations"),
         counted(count("keys"), "key", "keys"),
         match findings.len() as u64 + count("more") {
-            0 => "nothing to fix".to_owned(),
+            0 if complete && skipped.is_empty() && unread.is_empty() => "nothing to fix".to_owned(),
             problems => counted(problems, "problem", "problems"),
         }
     )];
@@ -389,7 +392,7 @@ fn check(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
     if count("more") > 0 {
         lines.push(guidance.keep(format!("{} more; fix these and check again.", count("more"))));
     }
-    if data.get("complete").and_then(Value::as_bool) == Some(false) {
+    if !complete {
         lines.push(guidance.keep("Part of the text was not read, so the check does not settle.".to_owned()));
     }
     if data.get("cites_everything").and_then(Value::as_bool) == Some(true) {
@@ -398,7 +401,6 @@ fn check(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
         );
     }
     let files = strings(data.get("bibliography"));
-    let skipped = strings(data.get("unread_bibliography"));
     let mut coverage = Vec::new();
     if !files.is_empty() {
         coverage.push(catalogue::say(
@@ -416,7 +418,6 @@ fn check(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
             &[("files", &skipped.join(", "))],
         )));
     }
-    let unread = strings(data.get("unread_files"));
     if !unread.is_empty() {
         coverage.push(
             catalogue::counted(
@@ -651,6 +652,33 @@ fn highlights(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String>
 mod tests {
     use super::text;
     use serde_json::json;
+
+    #[test]
+    fn manuscript_guard_counts_problems_without_claiming_an_incomplete_check_is_clean() {
+        let mut result = json!({"complete":true,"findings":[],"unread_bibliography":["books.ris"]});
+        let summary = text("check", &mut result);
+        assert!(summary.contains("0 problems."), "{summary}");
+        assert!(
+            summary.contains("Didn’t check") && summary.contains("books.ris"),
+            "{summary}"
+        );
+
+        let summary = text("check", &mut json!({"complete":false,"findings":[]}));
+        assert!(summary.contains("0 problems."), "{summary}");
+        assert!(summary.contains("Part of the text was not read"), "{summary}");
+
+        let summary = text(
+            "check",
+            &mut json!({"complete":true,"findings":[],"unread_files":["part.tex"]}),
+        );
+        assert!(
+            summary.contains("0 problems.") && summary.contains("part.tex"),
+            "{summary}"
+        );
+
+        let summary = text("check", &mut json!({"complete":true,"findings":[]}));
+        assert!(summary.contains("nothing to fix."), "{summary}");
+    }
 
     #[test]
     fn highlights_read_one_per_line_with_the_citation_first_and_where_to_go_on() {

@@ -297,9 +297,11 @@ impl Blocks {
         loop {
             (line, column) = indentation(line, column);
             if line.is_empty() {
+                self.quotes = depth;
                 return (0, line);
             }
-            let quote = line.starts_with('>');
+            // Inside a fence, any further quote markers are literal code.
+            let quote = line.starts_with('>') && (!fenced || depth < self.quotes);
             while self
                 .items
                 .last()
@@ -360,7 +362,16 @@ fn mask_markdown(text: &str, work: &mut Work<'_>) -> Option<(String, bool)> {
             }
             continue;
         }
-        let (indent, trimmed) = blocks.content(line, fence.is_some());
+        let depth = blocks.quotes;
+        let (mut indent, mut trimmed) = blocks.content(line, fence.is_some());
+        if let Some((_, _, from)) = fence
+            && blocks.quotes < depth
+        {
+            // The quote ended before this line, which can start a new block.
+            blank(&mut bytes, from..start);
+            fence = None;
+            (indent, trimmed) = blocks.content(line, false);
+        }
         let run = |mark: u8| trimmed.bytes().take_while(|&b| b == mark).count();
         if fence.is_none() {
             if !blocks.paragraph && indent >= 4 {
