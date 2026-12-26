@@ -4614,7 +4614,10 @@ internal sealed class PickerOutputKindConverter : JsonConverter<PickerOutputKind
 }
 
 public sealed partial record PickerPalette(
-    [property: JsonPropertyName("action")] PickerActionId? Action = null);
+    [property: JsonPropertyName("behind"), JsonRequired] PickerSection[] Behind,
+    [property: JsonPropertyName("about")] string? About = null,
+    [property: JsonPropertyName("action")] PickerActionId? Action = null,
+    [property: JsonPropertyName("marked")] ItemRef? Marked = null);
 
 public sealed partial record PickerPeek(
     [property: JsonPropertyName("heading"), JsonRequired] string Heading,
@@ -4958,7 +4961,6 @@ public sealed partial record PickerScreen(
     [property: JsonPropertyName("can_add")] bool? CanAdd = null,
     [property: JsonPropertyName("chosen_label")] string? ChosenLabel = null,
     [property: JsonPropertyName("empty")] PickerEmpty? Empty = null,
-    [property: JsonPropertyName("empty_search_hint")] string? EmptySearchHint = null,
     [property: JsonPropertyName("enter_action")] PickerEnterAction? EnterAction = null,
     [property: JsonPropertyName("format_context")] string? FormatContext = null,
     [property: JsonPropertyName("format_owner")] string? FormatOwner = null,

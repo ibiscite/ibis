@@ -253,7 +253,7 @@ fn feature_tip(action: PickerActionId) -> Option<NoticePrompt> {
 pub(super) fn learned(intent: &ibis_core::contract::picker::PickerIntent) -> Vec<NoticePrompt> {
     use NoticePrompt::*;
     use ibis_core::contract::picker::PickerIntent;
-    use ibis_core::search::query::{filter_tokens, palette_input};
+    use ibis_core::search::query::filter_tokens;
     match intent {
         PickerIntent::InputUsed {
             action: Some(action),
@@ -265,9 +265,6 @@ pub(super) fn learned(intent: &ibis_core::contract::picker::PickerIntent) -> Vec
             .chain(feature_tip(*action))
             .collect(),
         PickerIntent::OpenPalette { .. } => vec![CommandsTip],
-        PickerIntent::Type { query } if super::accepts_query(query) && palette_input(query).is_some() => {
-            vec![CommandsTip]
-        }
         PickerIntent::Type { query } if filter_tokens(query).next().is_some() => vec![FieldTip],
         PickerIntent::LookupPdf { .. } | PickerIntent::LookupText { .. } => vec![LookupTip],
         _ => Vec::new(),

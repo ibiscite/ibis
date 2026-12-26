@@ -619,7 +619,7 @@ final class PickerTests: XCTestCase {
         store.type("lantern")
         try await eventually { store.settled && store.highlight != nil }
         let reference = store.highlight
-        store.type(">")
+        XCTAssertTrue(store.run(.actions))
         try await eventually { store.settled && store.inPalette }
         let command = try XCTUnwrap(store.rows.first { $0.command == .toggle }?.id)
         let other = try XCTUnwrap(store.rows.first { $0.id != command }?.id)

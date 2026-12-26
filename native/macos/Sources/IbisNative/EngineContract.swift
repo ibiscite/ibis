@@ -4737,7 +4737,10 @@ enum PickerOutputKind: String, Codable, Hashable, Sendable {
 }
 
 struct PickerPalette: Codable, Hashable, Sendable {
+    let about: String?
     let action: PickerActionId?
+    let behind: [PickerSection]
+    let marked: ItemRef?
 }
 
 struct PickerPeek: Codable, Hashable, Sendable {
@@ -5034,7 +5037,6 @@ struct PickerScreen: Codable, Hashable, Sendable {
     let chosenLabel: String?
     let deliveryPlan: DeliveryPlan
     let empty: PickerEmpty?
-    let emptySearchHint: String?
     let enterAction: PickerEnterAction?
     let escapeSteps: [PickerEscapeStep]
     let filters: [PickerFilter]
@@ -5073,7 +5075,6 @@ struct PickerScreen: Codable, Hashable, Sendable {
         case chosenLabel = "chosen_label"
         case deliveryPlan = "delivery_plan"
         case empty = "empty"
-        case emptySearchHint = "empty_search_hint"
         case enterAction = "enter_action"
         case escapeSteps = "escape_steps"
         case filters = "filters"
