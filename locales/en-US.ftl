@@ -4318,6 +4318,7 @@ search-no-matches-partial = No matches in what was searched. { $coverage }
 
 
 document-style-back = To go back, choose { $style } again.
+document-style-restoring = Restoring the previous style. Wait before typing in Word.
 document-style-restored = Restored the previous style.
 document-style-refused = Ibis couldn’t verify that this document is unchanged. Nothing was undone.
 document-style-kept = Word couldn’t undo the style change. The new style is still in place.

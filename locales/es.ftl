@@ -3834,6 +3834,7 @@ cli-check-bib-not-closed = La entrada de la línea { $line } de la bibliografía
 bib-export-untitled = referencia sin título
 
 document-style-back = Para volver atrás, elige { $style } de nuevo.
+document-style-restoring = Se está restaurando el estilo anterior. Espera antes de escribir en Word.
 
 home-pack-ris-date-shortened = References.ris ha abreviado u omitido la fecha de publicación de { $title }.
 

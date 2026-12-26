@@ -3720,6 +3720,7 @@ cli-check-bib-not-closed = 文献目録の { $line } 行目の項目が閉じら
 bib-export-untitled = 無題の文献
 
 document-style-back = 元に戻すには、もう一度 { $style } を選択してください。
+document-style-restoring = 前のスタイルに戻しています。完了するまでWordでの入力はお待ちください。
 
 home-pack-ris-date-shortened = References.ris では「{ $title }」の出版日を短縮または省略しました。
 

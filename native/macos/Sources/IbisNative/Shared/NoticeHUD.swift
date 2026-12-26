@@ -22,7 +22,7 @@ final class NoticeHUD {
 
     @discardableResult
     func show(_ text: String, kind: Kind = .info, animate: Bool = false, on display: NSScreen? = nil,
-              undo: (() -> Void)? = nil) -> NSWindow {
+              autoHide: Bool = true, undo: (() -> Void)? = nil) -> NSWindow {
         let notice = NoticeView(text: text, kind: kind, animate: animate, undo: undo.map { action in
             { [weak self] in
                 self?.hide?.cancel()
@@ -30,7 +30,7 @@ final class NoticeHUD {
                 action()
             }
         })
-        return present(notice, spoken: text, on: display, holdsUndo: undo != nil)
+        return present(notice, spoken: text, on: display, holdsUndo: undo != nil, autoHide: autoHide)
     }
 
     /// The copy receipt: one line in one pill, "Copied" and then, between the
@@ -41,7 +41,8 @@ final class NoticeHUD {
         return present(CopyReceiptView(copied: copied, animate: animate), spoken: spoken, on: display, holdsUndo: false)
     }
 
-    private func present(_ notice: some View, spoken text: String, on display: NSScreen?, holdsUndo: Bool) -> NSWindow {
+    private func present(_ notice: some View, spoken text: String, on display: NSScreen?, holdsUndo: Bool,
+                         autoHide: Bool = true) -> NSWindow {
         let screen = display ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         let area = screen?.visibleFrame ?? .zero
         // As wide as the picker at most, and always inside the screen's edges.
@@ -67,6 +68,7 @@ final class NoticeHUD {
         Self.announce(text)
         hide?.cancel()
         receipt &+= 1
+        guard autoHide else { return panel }
         let shown = receipt
         let work = DispatchWorkItem { [weak self] in self?.fade(shown) }
         hide = work

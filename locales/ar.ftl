@@ -3911,6 +3911,7 @@ cli-check-bib-not-closed = يوجد في السطر { $line } من قائمة ا
 bib-export-untitled = مرجع بلا عنوان
 
 document-style-back = للرجوع، اختر { $style } مرة أخرى.
+document-style-restoring = جارٍ استعادة النمط السابق. انتظر قبل الكتابة في Word.
 
 home-pack-ris-date-shortened = اختصر ملف References.ris تاريخ نشر «{ $title }» أو حذفه.
 

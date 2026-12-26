@@ -2277,6 +2277,7 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         add(id)?;
     }
     if matches!(platform, Platform::MacOS) {
+        add("document-style-restoring")?;
         // Static review captures use invented replies and never contact the engine.
         for id in [
             "settings-obsidian-vault-off",

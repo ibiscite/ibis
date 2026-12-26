@@ -3543,6 +3543,7 @@ cli-check-bib-not-closed = 参考文献第 { $line } 行的条目未闭合
 bib-export-untitled = 无标题文献
 
 document-style-back = 要恢复原样，请重新选择 { $style }。
+document-style-restoring = 正在恢复之前的样式。请暂时不要在 Word 中打字。
 
 home-pack-ris-date-shortened = References.ris 简化或省略了《{ $title }》的出版日期。
 

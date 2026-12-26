@@ -262,6 +262,7 @@ final class WordPane {
     func undoStyle(_ requested: UInt64) {
         guard requested == token, let style, Self.beginWriting() else { return }
         self.style = nil
+        NoticeHUD.shared.show(SettingsDeclaration.text("document-style-restoring"), autoHide: false)
         Task {
             defer { Self.endWriting() }
             do {
