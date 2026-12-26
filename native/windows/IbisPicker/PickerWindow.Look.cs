@@ -8,7 +8,7 @@ namespace IbisPicker;
 public sealed partial class PickerWindow
 {
     private TextSize textSize = TextSize.Default;
-    private Density density = Density.Compact;
+    private Density density = Density.Medium;
     private PickerSize pickerSize = PickerSize.Standard;
     private int sizeStep;
 
@@ -109,8 +109,15 @@ public sealed partial class PickerWindow
     private void ShowDensity(ListViewItem container, object? item)
     {
         container.MinHeight = item is PickerResult { Toggles: false } ? LayoutTokens.PickerPaletteRow
-            : density == Density.Compact ? LayoutTokens.PickerCompactRow : LayoutTokens.PickerRow;
+            : RowHeight(density);
     }
+
+    internal static int RowHeight(Density density) => density switch
+    {
+        Density.Small => LayoutTokens.PickerRowSmall,
+        Density.Large => LayoutTokens.PickerRowLarge,
+        _ => LayoutTokens.PickerRowMedium,
+    };
 
     private readonly Dictionary<FrameworkElement, double> pickerText = [];
 

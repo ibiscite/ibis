@@ -113,7 +113,7 @@ final class PickerStore: ObservableObject {
     /// Requests a scroll when keyboard navigation or a resumed draft needs to reveal a row.
     @Published private(set) var revealRequest: CGFloat?
     @Published var appearance: Appearance = .system
-    @Published var density: Density = .compact
+    @Published var density: Density = .medium
     @Published var doubleClickSends = true
     @Published var showItemType = true
     @Published var searchIcon: SearchIcon = .bird

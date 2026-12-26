@@ -117,7 +117,7 @@ fn failed_or_busy_writes_never_report_an_unsaved_writing() {
     let home = Home::new();
     let path = home.settings();
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(&path, json!({"schema_version":2,"density":"compact"}).to_string()).unwrap();
+    std::fs::write(&path, json!({"schema_version":2,"density":"small"}).to_string()).unwrap();
     let before = std::fs::read(&path).unwrap();
     assert_ne!(home.run(&["projects", "create", "", "--format", "pandoc"]).0, 0);
     assert_eq!(std::fs::read(&path).unwrap(), before);
@@ -136,7 +136,7 @@ fn failed_or_busy_writes_never_report_an_unsaved_writing() {
     assert_eq!(home.run(&["projects", "create", "Atlas", "--format", "pandoc"]).0, 0);
     assert_eq!(
         serde_json::from_slice::<Value>(&std::fs::read(&path).unwrap()).unwrap()["density"],
-        "compact"
+        "small"
     );
 }
 
@@ -144,7 +144,7 @@ fn failed_or_busy_writes_never_report_an_unsaved_writing() {
 fn settings_chosen_at_the_same_moment_are_all_saved() {
     let choices = [
         ("appearance", "dark"),
-        ("density", "compact"),
+        ("density", "small"),
         ("text_size", "larger"),
         ("show_tips", "false"),
         ("small_surprises", "false"),

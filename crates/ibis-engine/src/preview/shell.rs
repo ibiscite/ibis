@@ -1890,6 +1890,29 @@ pub(crate) fn said(said: &Said) -> Vec<PreviewWords> {
     sentence(&said.text, &said.place.found, &said.mentions)
 }
 
+/// The first sentence of an abstract.
+pub(crate) fn opening(text: &str) -> Option<String> {
+    let text = ibis_core::model::reading_text(text);
+    let heading = "abstract";
+    let body = match text.get(..heading.len()) {
+        Some(first) if first.eq_ignore_ascii_case(heading) => text[heading.len()..]
+            .strip_prefix(|c: char| !c.is_alphanumeric())
+            .map_or(&text[..], str::trim_start),
+        _ => &text[..],
+    };
+    // Enough for one sentence: the rest of a long abstract is not read.
+    let start = body
+        .char_indices()
+        .nth(4 * SENTENCE)
+        .map_or(body, |(end, _)| &body[..end]);
+    let first = start
+        .split(char::is_whitespace)
+        .next()
+        .filter(|word| !word.is_empty())?;
+    let words = sentence(start, std::slice::from_ref(&(0..first.chars().count())), &[]);
+    Some(words.into_iter().map(|words| words.text).collect()).filter(|text: &String| !text.is_empty())
+}
+
 /// What to say about the page a search's words opened. Nothing when it is the only one.
 fn passage_notice(sought: Sought) -> Option<String> {
     Some(match sought {

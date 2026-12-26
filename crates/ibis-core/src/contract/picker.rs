@@ -514,6 +514,10 @@ pub struct PickerRow {
     /// where the match reasons would.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sentence: Option<PickerSentence>,
+    /// The first sentence of the abstract, which large rows show below the byline when the row has
+    /// no `sentence`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
     /// The screen action represented by this row when searching commands.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub command: Option<PickerActionId>,

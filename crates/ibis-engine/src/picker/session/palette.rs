@@ -473,6 +473,7 @@ pub(super) fn row(action: &PickerAction) -> PickerRow {
         bylines: details.into_iter().collect(),
         match_reasons: Vec::new(),
         sentence: None,
+        about: None,
         command: Some(action.id),
         flag: None,
     }

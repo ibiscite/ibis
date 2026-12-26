@@ -488,6 +488,8 @@ pub struct RowDetails {
     pub citekey: bool,
     pub doi: bool,
     pub tags: bool,
+    /// Small rows leave the venue out. Large ones say what the paper is about.
+    pub size: settings_contract::Density,
 }
 
 impl Default for RowDetails {
@@ -499,6 +501,7 @@ impl Default for RowDetails {
             citekey: settings::DEFAULTS.row_citekey,
             doi: settings::DEFAULTS.row_doi,
             tags: settings::DEFAULTS.row_tags,
+            size: settings::DEFAULTS.density,
         }
     }
 }
@@ -751,7 +754,11 @@ pub(crate) fn row(item: &SnapshotObject, language: Language, details: RowDetails
     }
     .filter(|_| details.year);
     // A web page's site stands where a venue would, so the venue switch hides both.
-    let (venue, site) = if details.venue { (venue, site) } else { (None, None) };
+    let (venue, site) = if details.venue && details.size != settings_contract::Density::Small {
+        (venue, site)
+    } else {
+        (None, None)
+    };
     let authors = if details.authors {
         summary.authors.as_slice()
     } else {
@@ -802,7 +809,11 @@ pub(crate) fn row(item: &SnapshotObject, language: Language, details: RowDetails
             (!key.is_empty()).then(|| key.to_owned())
         })
         .unwrap_or_else(|| crate::catalogue::say(language, "picker-native-untitled", &[]));
+    let about = (details.size == settings_contract::Density::Large)
+        .then(|| crate::preview::opening(csl.get("abstract")?.as_str()?))
+        .flatten();
     Some(PickerRow {
+        about,
         id: record.id.clone(),
         cite: item.fingerprints.cite.clone(),
         title,

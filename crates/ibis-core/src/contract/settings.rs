@@ -435,9 +435,10 @@ declared_choice! {
 }
 
 declared_choice! {
-    Density, default Comfortable,
-    Comfortable => ("comfortable", "general-density-comfortable"),
-    Compact => ("compact", "general-density-compact"),
+    Density, default Medium,
+    Small => ("small", "general-density-small"),
+    Medium => ("medium", "general-density-medium"),
+    Large => ("large", "general-density-large"),
 }
 
 declared_choice! {

@@ -745,7 +745,7 @@ picker-native-open-source = افتح المصدر
 picker-native-text-larger = نص أكبر
 picker-native-text-smaller = نص أصغر
 picker-native-text-reset = حجم النص الافتراضي
-picker-native-density = كثافة الصفوف
+picker-native-density = حجم الصفوف
 # macOS and Windows: search the library for text recognized on screen.
 picker-native-search-from-screen = ابحث من الشاشة
 picker-native-snip-no-text = لم يُعثر على نص في تلك المنطقة.
@@ -1084,7 +1084,7 @@ settings-reset-all-confirm = أتعيد ضبط كل الإعدادات؟
 settings-reset-all-confirm-line = ستعود تفضيلاتك إلى قيمها الافتراضية. يمكنك التراجع عن إعادة الضبط خلال ثماني ثوانٍ.
 settings-reset-all-confirm-button = أعد الضبط
 settings-reset-all-done = أُعيد ضبط كل الإعدادات.
-settings-density-words = الصفوف التباعد مضغوط مريح القائمة الحجم rows spacing compact density
+settings-density-words = الصفوف صغيرة متوسطة كبيرة الحجم التباعد القائمة rows size spacing compact
 settings-citing = الاستشهاد
 settings-more = خيارات أخرى
 settings-library-source = المصدر
@@ -1446,9 +1446,10 @@ general-paste-guide-why =
         [macos] للصق بأمان، يحتاج Ibis إلى إذن تسهيلات الاستخدام ليعرف أي نافذة تستقبل لوحة المفاتيح، وإلى إذن بضغط ⌘V. لا يقرأ أبدًا ما تكتبه.
        *[other] للصق مباشرة، يتحقق Ibis من النافذة التي تستقبل لوحة المفاتيح ويضغط Ctrl+V. لا يقرأ أبدًا ما تكتبه.
     }
-general-rows-description = تعرض الصفوف المريحة سطرين لكل مرجع؛ وتعرض الصفوف المضغوطة سطرًا واحدًا، فيتسع المزيد.
-general-density-compact = مضغوطة
-general-density-comfortable = مريحة
+general-rows-description = تعرض الصفوف الصغيرة سطرًا واحدًا، والمتوسطة سطرين، وتضيف الكبيرة جملة من البحث.
+general-density-small = صغيرة
+general-density-medium = متوسطة
+general-density-large = كبيرة
 general-small-surprises-label = مفاجآت صغيرة
 general-small-surprises-description = اعرض ملاحظة قصيرة حين تبلغ إنجازًا.
 general-show-tips-label = اعرض النصائح

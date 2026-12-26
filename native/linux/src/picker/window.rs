@@ -26,7 +26,7 @@ impl Picker {
         // Search drives keyboard selection, so Tab skips the whole results subtree.
         let scrolled = gtk::ScrolledWindow::builder()
             .child(&results)
-            .min_content_height(layout_tokens::PICKER_ROW as i32)
+            .min_content_height(layout_tokens::PICKER_ROW_MEDIUM as i32)
             .focusable(false)
             .propagate_natural_height(true)
             .hscrollbar_policy(gtk::PolicyType::Never)
@@ -260,7 +260,7 @@ impl Picker {
             .hscrollbar_policy(gtk::PolicyType::Never)
             .width_request(280)
             // Three rows leave room for a notice above the footer.
-            .min_content_height(3 * layout_tokens::PICKER_ROW as i32)
+            .min_content_height(3 * layout_tokens::PICKER_ROW_MEDIUM as i32)
             .visible(false)
             .build();
         let separator = gtk::Separator::new(gtk::Orientation::Vertical);

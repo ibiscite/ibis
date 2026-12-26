@@ -102,10 +102,12 @@ pub(crate) fn apply_result_style(
     density: Density,
     size: TextSize,
 ) {
-    if density == Density::Comfortable {
-        results.add_css_class("ibis-comfortable");
-    } else {
-        results.remove_css_class("ibis-comfortable");
+    for (class, shown) in [("ibis-medium", Density::Medium), ("ibis-large", Density::Large)] {
+        if density == shown {
+            results.add_css_class(class);
+        } else {
+            results.remove_css_class(class);
+        }
     }
     let class = match size {
         TextSize::Smaller => Some("ibis-text-smaller"),
