@@ -110,13 +110,17 @@ pub(super) fn named(kind: TextKind, text: &str, folder: &Path) -> Vec<Name> {
                 return Err(folder.join(bibliography_label(&name)));
             }
             if kind == TextKind::Typst {
-                // Typst's root is the manuscript folder unless a project root is supplied.
-                let relative = Path::new(name.trim_start_matches('/'));
-                if relative
-                    .components()
-                    .any(|part| !matches!(part, Component::Normal(_) | Component::CurDir))
-                {
-                    return Err(folder.join(bibliography_label(&name)));
+                // A chapter may use --root .., but a leading slash starts at Typst's root.
+                let rooted = name.starts_with('/');
+                let mut relative = PathBuf::new();
+                for part in Path::new(name.trim_start_matches('/')).components() {
+                    match part {
+                        Component::Normal(_) => relative.push(part),
+                        Component::CurDir => {}
+                        Component::ParentDir if !rooted => relative.push(part),
+                        Component::ParentDir if relative.pop() => {}
+                        _ => return Err(folder.join(bibliography_label(&name))),
+                    }
                 }
                 return Ok(folder.join(relative));
             }
@@ -394,12 +398,32 @@ bibliography(style: "apa", title: text("skip,).bib"), ("a.bib", "b.bib"))"#
     }
 
     #[test]
+    fn reread_typst_chapter_can_name_a_parent_library() {
+        let folder = Path::new("project/chapters");
+        let text = r#"#bibliography("../refs.bib")"#;
+        assert_eq!(named(TextKind::Typst, text, folder), [Ok(folder.join("../refs.bib"))]);
+    }
+
+    #[test]
     fn reread_typst_stays_under_the_project_root() {
         let folder = Path::new("project");
         assert_eq!(
             named(TextKind::Typst, r#"#bibliography(title: none, "/refs.bib")"#, folder),
             [Ok(folder.join("refs.bib"))]
         );
+        assert_eq!(
+            named(TextKind::Typst, r#"#bibliography("/part/../refs.bib")"#, folder),
+            [Ok(folder.join("refs.bib"))]
+        );
+    }
+
+    #[test]
+    fn reread_typst_rooted_names_cannot_climb_out() {
+        for name in ["/../refs.bib", "/part/../../refs.bib"] {
+            let text = format!(r#"#bibliography("{name}")"#);
+            let names = named(TextKind::Typst, &text, Path::new("project/chapters"));
+            assert!(matches!(names.as_slice(), [Err(_)]), "{name}");
+        }
     }
 
     #[test]
