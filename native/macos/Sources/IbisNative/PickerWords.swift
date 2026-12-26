@@ -2017,7 +2017,7 @@ enum PickerWords {
             .whatsNew: "What’s New",
             .windowMenu: "Window",
             .windowShare: "Share",
-            .wordFieldUnconfirmed: "Word didn’t confirm the insert. Check whether the citation is in the document before retrying.",
+            .wordFieldUnconfirmed: "Word didn’t confirm the insert. An empty field may remain. Check the document before retrying.",
             .wordInsertFailed: "Not inserted. Word couldn’t add the citation. It’s still in the picker.",
             .wordInserted: "Inserted an editable citation in Word.",
             .aboutFactBill: "An ibis finds food by touch, probing mud with its long curved bill.",

@@ -4220,7 +4220,7 @@ internal static partial class SettingsDeclaration {
             ["deliveryCtrlHeld"] = "Ibis sent paste. Press and release Ctrl before typing.",
             ["deliveryVHeld"] = "Ibis sent paste. Press and release V, then delete the v it types.",
             ["deliveryCtrlAndVHeld"] = "Ibis sent paste. Press and release Ctrl, then V, and delete the v it types.",
-            ["wordFieldUnconfirmed"] = "Word didn’t confirm the insert. Check whether the citation is in the document before retrying.",
+            ["wordFieldUnconfirmed"] = "Word didn’t confirm the insert. An empty field may remain. Check the document before retrying.",
             ["deliveryPartialInput"] = "Ibis couldn’t finish sending paste. Check your document before retrying.",
             ["deliveryNoAnswer"] = "Ibis can’t say whether the citation went in. Check the document.",
             ["deliveryWriteFailed"] = "The clipboard didn’t accept the citation. Try again.",
