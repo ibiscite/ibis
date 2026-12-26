@@ -235,33 +235,32 @@ fn live_citations(
         return Err(Refusal::TooLarge);
     }
     fields.sort_by_key(|field| (field.paragraph, field.at));
-    let mut counts = std::collections::BTreeMap::<Part, usize>::new();
-    let numbers: Vec<usize> = (paragraphs.iter())
-        .map(|paragraph| {
-            let count = counts.entry(paragraph.part).or_default();
-            *count += 1;
-            *count
-        })
-        .collect();
+    let mut numbers = paragraphs.iter().scan(0, |count, paragraph| {
+        *count += usize::from(paragraph.part == Part::Body);
+        Some(*count)
+    });
+    let (mut number, mut next) = (0, 0);
     for field in fields {
+        while next <= field.paragraph {
+            number = numbers.next().unwrap_or(number);
+            next += 1;
+        }
         let paragraph = &paragraphs[field.paragraph];
-        let (live, problems) = match paragraph.part {
-            Part::Body => (&mut scan.live, &mut scan.problems),
-            Part::Note | Part::TextBox => (&mut scan.aside.live, &mut scan.aside.problems),
-            _ => continue,
-        };
+        if paragraph.part != Part::Body {
+            continue;
+        }
         let mut text: String = field.shown.chars().take(SHOWN).collect();
         if text.len() < field.shown.len() {
             text.push('…');
         }
         let place = OfficePlace {
-            part: paragraph.part,
-            paragraph: numbers[field.paragraph],
+            part: Part::Body,
+            paragraph: number,
             column: paragraph.text[..field.at].chars().count() + 1,
             text,
         };
         let Some(works) = works(&field.code) else {
-            problems.push(OfficeProblem {
+            scan.problems.push(OfficeProblem {
                 place,
                 issue: OfficeIssue::Marker {
                     problem: ibis_core::contract::ScanProblem::DamagedField,
@@ -270,7 +269,7 @@ fn live_citations(
             continue;
         };
         works_left = works_left.checked_sub(works.len()).ok_or(Refusal::TooLarge)?;
-        live.push(LiveCitation {
+        scan.live.push(LiveCitation {
             place,
             works,
             quote: ibis_core::syntax::manuscript::quote_before(

@@ -1678,11 +1678,14 @@ fn report_controls_follow_the_scan_and_export_in_citation_order() {
     );
     assert!(model.styles.iter().any(|style| style.id == "apa"));
     let path = fixture.path("Field notes.docx");
-    for (index, (text, count, finish)) in [
-        ("No citations", 0, false),
-        ("[@missing]", 0, false),
-        ("[@first] and [@missing]", 1, false),
-        ("[@second] and [@first] and [@second]", 2, true),
+    for (index, (text, note, count, finish)) in [
+        ("No citations", "", 0, false),
+        ("[@missing]", "", 0, false),
+        ("[@first] and [@missing]", "", 1, false),
+        // Notes are checked, and stay as they are when the text is formatted.
+        ("[@second]", "[@missing] and [@first]", 2, true),
+        ("No citations", "[@first] and [@missing]", 1, false),
+        ("[@second] and [@first] and [@second]", "", 2, true),
     ]
     .into_iter()
     .enumerate()
@@ -1697,11 +1700,13 @@ fn report_controls_follow_the_scan_and_export_in_citation_order() {
             .unwrap();
         archive.start_file("word/document.xml", options).unwrap();
         write!(archive,r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body></w:document>"#).unwrap();
+        archive.start_file("word/footnotes.xml", options).unwrap();
+        write!(archive,r#"<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:footnote w:id="1"><w:p><w:r><w:t>{note}</w:t></w:r></w:p></w:footnote></w:footnotes>"#).unwrap();
         let bytes = archive.finish().unwrap().into_inner();
         fs::write(&path, &bytes).unwrap();
         let report = fixture.report(HomeWork::OpenDocument { path: path.clone() });
         let tools = report.tools.unwrap();
-        assert_eq!(tools.items.len(), count, "{text}");
+        assert_eq!(tools.items.len(), count, "{text} {note}");
         match &tools.pack {
             Some(HomePackSource::CheckedDocument { path: source }) => {
                 assert!(count > 0);
@@ -1710,8 +1715,8 @@ fn report_controls_follow_the_scan_and_export_in_citation_order() {
             None => assert_eq!(count, 0),
             _ => panic!("a document must keep its own pack source"),
         }
-        assert_eq!(tools.finish.is_some(), finish, "{text}");
-        assert_eq!(report.findings.is_empty(), !text.contains("missing"));
+        assert_eq!(tools.finish.is_some(), finish, "{text} {note}");
+        assert_eq!(report.findings.is_empty(), ![text, note].concat().contains("missing"));
         if count == 0 {
             assert!(tools.exports.is_empty());
             continue;

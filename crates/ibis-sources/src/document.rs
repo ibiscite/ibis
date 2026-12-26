@@ -194,12 +194,12 @@ pub struct OfficeScan {
     pub placed: bool,
 }
 
-/// The citations in notes and text boxes, and what is wrong with any.
+/// The markers in notes and text boxes, and what is wrong with any. A live
+/// citation in a note is among the body's, where the text refers to the note.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OfficeAside {
     pub citations: Vec<OfficeCited>,
-    pub live: Vec<LiveCitation>,
     pub problems: Vec<OfficeProblem>,
 }
 
@@ -371,36 +371,39 @@ fn checked(manuscript: Manuscript, text: &str) -> Result<Manuscript, Refusal> {
 
 /// An office answer within every bound.
 fn checked_office(scan: OfficeScan) -> Result<OfficeScan, Refusal> {
-    let references = scan.citations.iter().map(|cited| cited.cites.len()).sum::<usize>()
+    let typed = || scan.citations.iter().chain(&scan.aside.citations);
+    let references = typed().map(|cited| cited.cites.len()).sum::<usize>()
         + scan.live.iter().map(|cited| cited.works.len()).sum::<usize>();
     if !scan.links.bounded() {
         return Err(Refusal::TooLarge);
     }
-    if scan.citations.len() + scan.live.len() > MAX_CITATIONS
+    if typed().count() + scan.live.len() > MAX_CITATIONS
         || references > MAX_CITATIONS
-        || scan.problems.len() + scan.left.len() > MAX_CITATIONS
+        || scan.problems.len() + scan.aside.problems.len() + scan.left.len() > MAX_CITATIONS
     {
         return Err(Refusal::TooLarge);
     }
     let place = |place: &OfficePlace| place.paragraph >= 1 && place.column >= 1 && place.text.len() <= MAX_SHOWN_BYTES;
-    let sound = scan.citations.iter().all(|cited| {
-        place(&cited.place)
-            && cited.place.part == Part::Body
-            && !cited.cites.is_empty()
-            && cited
-                .cites
-                .iter()
-                .all(|cite| !cite.key.is_empty() && cite.key.len() <= MAX_KEY_BYTES)
-    }) && scan.live.iter().all(|cited| {
-        let short = |text: &str| !text.is_empty() && text.len() <= MAX_KEY_BYTES;
-        place(&cited.place)
-            && cited.place.part == Part::Body
-            && !cited.works.is_empty()
-            && cited
-                .works
-                .iter()
-                .all(|work| !work.uris.is_empty() && work.uris.iter().all(|uri| short(uri)) && short(&work.title))
-    }) && scan.problems.iter().all(|problem| place(&problem.place))
+    let sound = scan.citations.iter().all(|cited| cited.place.part == Part::Body)
+        && typed().all(|cited| {
+            place(&cited.place)
+                && !cited.cites.is_empty()
+                && cited
+                    .cites
+                    .iter()
+                    .all(|cite| !cite.key.is_empty() && cite.key.len() <= MAX_KEY_BYTES)
+        })
+        && scan.live.iter().all(|cited| {
+            let short = |text: &str| !text.is_empty() && text.len() <= MAX_KEY_BYTES;
+            place(&cited.place)
+                && cited.place.part == Part::Body
+                && !cited.works.is_empty()
+                && cited
+                    .works
+                    .iter()
+                    .all(|work| !work.uris.is_empty() && work.uris.iter().all(|uri| short(uri)) && short(&work.title))
+        })
+        && (scan.problems.iter().chain(&scan.aside.problems)).all(|problem| place(&problem.place))
         && scan.left.iter().all(place);
     if !sound {
         return Err(Refusal::Damaged);
