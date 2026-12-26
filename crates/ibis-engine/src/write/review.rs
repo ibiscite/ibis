@@ -32,13 +32,14 @@ impl Proposals {
                 continue;
             }
             if proposal.undo_broke_off() {
-                if let (Destination::Bibtex { file, .. }, Some(key)) = (
-                    &proposal.target,
-                    proposal.receipt.as_ref().and_then(Receipt::bibtex_key),
-                ) && let Ok(text) = bib::read(&file.path)
-                    && BibFile::for_adding(&text).is_ok_and(|file| !file.key_taken(key))
+                if let (Destination::Bibtex { file, .. }, Some(undo)) = (&proposal.target, &proposal.undoing)
+                    && let Ok(text) = bib::read(&file.path)
+                    && let Ok(done) = undo.completed(file, &text)
                 {
-                    proposal.status = Status::Undone;
+                    if done {
+                        proposal.status = Status::Undone;
+                    }
+                    proposal.undoing = None;
                     self.save(proposal)?;
                 }
                 continue;
@@ -478,7 +479,8 @@ impl Engine {
                     // A try that failed on a file it left alone holds up no later one.
                     if let Ok(begun) = store.get(id)
                         && let Ok(text) = bib::read(&file.path)
-                        && begun.undoing == bib::created(&file.path, &file.resolved, &text).ok()
+                        && let Some(undo) = begun.undoing
+                        && undo.completed(file, &text) == Ok(false)
                     {
                         proposal.undoing = None;
                         let _ = store.save(&proposal);
@@ -490,6 +492,7 @@ impl Engine {
                     return Ok(undone);
                 }
                 proposal.status = Status::Undone;
+                proposal.undoing = None;
                 return Ok(proposal);
             }
             (

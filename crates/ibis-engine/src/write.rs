@@ -245,11 +245,15 @@ pub struct Proposal {
     pub status: Status,
     pub decided_ms: Option<u64>,
     pub receipt: Option<Receipt>,
-    /// The `.bib` an undo of this began on. The entry is gone from any later
-    /// one, or an equal entry was added since.
-    #[serde(default)]
-    pub undoing: Option<Fingerprint>,
+    pub undoing: Option<PendingUndo>,
     pub notified: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PendingUndo {
+    /// Only this file can be tried again. An equal entry in another may be new.
+    before: Option<Fingerprint>,
+    after: Fingerprint,
 }
 
 impl Proposal {
@@ -994,7 +998,7 @@ impl Engine {
                     },
                 ) => {
                     bib::check_write(file, &before, cancel)?;
-                    pdfs.save(&file.path, || bib::replace(store, file, &before, &after, cancel))?;
+                    pdfs.save(store, file, &before, &after, cancel)?;
                     Ok(None)
                 }
                 (Destination::Zotero { route, zotero, .. }, Plan::Zotero { plan, .. }) => {

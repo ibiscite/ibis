@@ -424,12 +424,18 @@ refusal-backup-failed = A backup of the file couldn’t be written; nothing was 
     .app = Check that Ibis can write to its settings folder and that there is free disk space, then try again.
 refusal-not-written = The file couldn’t be written; nothing was changed.
     .app = Check that the library file is writable and that there is free disk space, then try again.
-refusal-files-replaced = Nothing was undone, because these PDFs were changed, replaced or moved since: { $files }
-    .app = You can leave it as it is. Or put the PDFs back as they were, then undo again.
+refusal-files-replaced = Ibis left the library unchanged because these PDFs changed, moved or were replaced: { $files }
+    .app = You can leave it as it is. Or put the PDFs back as they were and try again.
 refusal-no-safe-rename = This drive can’t rename a file without the risk of replacing another one, so nothing was changed.
     .app = Rename the PDFs yourself, or keep them on another drive.
 refusal-not-put-back = The library file wasn’t changed, but these PDFs no longer have the names it uses: { $files }
     .app = Close any app that has them open and start Ibis again, or rename them yourself.
+attachments-written = The entries were added to { $library }, but some PDFs may have changed.
+attachments-unwritten = The entries weren’t added to { $library }. Try adding them again.
+attachments-interrupted = Ibis stopped while adding PDFs to { $library }. Check the entries before trying again.
+attachments-present = These copies are in place: { $files }.
+attachments-missing = Ibis couldn’t verify these copies: { $files }.
+rename-interrupted = Ibis couldn’t finish renaming files for { $library }. Check the attachment names for { $files }.
 failed-pdfs-stay = { $files ->
         [none] The new PDF stays in the folder with its PDFs.
        *[other] New PDFs that stay beside it: { $files }

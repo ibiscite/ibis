@@ -6,7 +6,6 @@
 //! Files Zotero keeps are never named here: Zotero's own libraries are not
 //! `.bib` files Ibis writes.
 
-use super::store::new_id;
 use super::{Proposals, WriteError, WriteProblem};
 use crate::Cancellation;
 use ibis_core::contract::{Fingerprint, LibraryObject, Record};
@@ -257,11 +256,7 @@ pub(super) fn rename_and<T>(
         bib: base.join(bib.file_name().ok_or(WriteProblem::Invalid)?),
         files: renamed,
     };
-    let bytes = serde_json::to_vec(&change).map_err(|_| WriteProblem::NotSaved)?;
-    let note = store.dir().join(format!("{UNFINISHED}{}.json", new_id(&bytes, 0)));
-    AtomicFile::new(&note, &bytes)
-        .and_then(AtomicFile::create)
-        .map_err(|_| WriteProblem::NotSaved)?;
+    let note = store.note(UNFINISHED, &change)?;
     let mut done = 0;
     let moved = change.files.iter().try_for_each(|(file, traits)| {
         let (from, to) = inside(&base, &file.from)
@@ -304,38 +299,65 @@ pub(super) fn rename_and<T>(
 
 /// Put right every change a crash cut short.
 pub(super) fn settle_all(store: &Proposals) {
-    let notes = || {
-        let entries = std::fs::read_dir(store.dir()).into_iter().flatten().flatten();
-        entries.filter(|entry| {
-            let name = entry.file_name();
-            name.to_str()
-                .is_some_and(|name| name.starts_with(UNFINISHED) && name.ends_with(".json"))
-        })
-    };
-    // A change under way holds the lock, and its note is gone when it lets go.
-    if notes().next().is_some()
+    if !store.notes(UNFINISHED).is_empty()
         && let Ok(_lock) = store.lock()
     {
-        notes().for_each(|note| settle(&note.path()));
+        for note in store.notes(UNFINISHED) {
+            settle(&note, None);
+        }
     }
 }
 
-/// Put right the change `note` tells of. It stays while that can't be done,
-/// and stops no other change. A file whose place someone filled stays put.
-fn settle(note: &Path) {
-    let Ok(bytes) = std::fs::read(note) else { return };
-    let change = serde_json::from_slice::<Unfinished>(&bytes);
-    if change.is_ok_and(|change| change.settle().iter().any(|left| !left.taken)) {
-        ibis_os::sync::log(format_args!("Ibis could not finish renaming attached files yet"));
-    } else {
+impl Proposals {
+    pub(crate) fn interrupted(&self, language: ibis_core::contract::Language) -> Option<String> {
+        if self.notes(UNFINISHED).is_empty() && self.notes(super::saved::ATTACHMENTS).is_empty() {
+            return None;
+        }
+        let _lock = self.lock().ok()?;
+        let mut messages = Vec::new();
+        for note in self.notes(UNFINISHED) {
+            messages.extend(settle(&note, Some(language)));
+        }
+        for note in self.notes(super::saved::ATTACHMENTS) {
+            messages.extend(super::saved::settle(&note, language));
+        }
+        (!messages.is_empty()).then(|| messages.join("\n"))
+    }
+}
+
+fn settle(note: &Path, language: Option<ibis_core::contract::Language>) -> Option<String> {
+    let bytes = std::fs::read(note).ok()?;
+    let change: Unfinished = serde_json::from_slice(&bytes).ok()?;
+    let left = change.settle();
+    if left.is_empty() {
+        let _ = std::fs::remove_file(note);
+        return None;
+    }
+    let language = language?;
+    let names = left
+        .iter()
+        .flat_map(|file| [Some(file.name), file.conflict])
+        .flatten()
+        .map(super::visible)
+        .collect::<Vec<_>>();
+    let message = crate::catalogue::text_in(
+        language,
+        "rename-interrupted",
+        None,
+        &[("library", &super::place(&change.bib)), ("files", &names.join(", "))],
+    )?;
+    if left.iter().all(|file| file.taken) {
         let _ = std::fs::remove_file(note);
     }
+    Some(message)
 }
 
 /// A file without the name the library has for it.
 struct Left<'a> {
     name: &'a str,
-    /// Another file has that name.
+    /// The library still needs both names.
+    conflict: Option<&'a str>,
+    /// Waiting for the drive will not free the name.
     taken: bool,
 }
 
@@ -346,38 +368,76 @@ impl Unfinished {
     /// left alone, and a name another reference uses by now stays: then the
     /// file is copied.
     fn settle(&self) -> Vec<Left<'_>> {
-        let named: Option<BTreeSet<(String, String)>> = super::bib::read(&self.bib).ok().and_then(|text| {
-            let file = BibFile::read(&text).ok()?;
-            let values = tools::field_values(&file, "file");
-            let names = values.into_iter().flat_map(|(key, value)| {
-                let names = file_tokens(value).into_iter().filter_map(|token| token.relative);
-                names.map(|name| (key.to_owned(), name))
-            });
-            Some(names.collect())
-        });
+        self.settle_with(rename_free)
+    }
+
+    fn settle_with(&self, rename: impl Fn(&Path, &Path) -> std::io::Result<()>) -> Vec<Left<'_>> {
         let base = self.bib.parent().unwrap_or(&self.bib);
-        let files = self.files.iter().rev();
-        files
+        let named = super::bib::read(&self.bib).ok().and_then(|text| {
+            let file = BibFile::read(&text).ok()?;
+            let paths = tools::attached_paths(&file)?;
+            let all: BTreeSet<_> = paths.iter().filter_map(|path| found(base, path)).collect();
+            let relative: BTreeSet<_> = tools::field_values(&file, "file")
+                .into_iter()
+                .flat_map(|(key, value)| {
+                    file_tokens(value)
+                        .into_iter()
+                        .filter_map(move |token| Some((key.to_owned(), token.relative?)))
+                })
+                .collect();
+            Some((all, relative))
+        });
+        self.files
+            .iter()
+            .rev()
             .filter_map(|(file, traits)| {
-                let Some(named) = &named else {
-                    let name = file.to.as_str();
-                    return Some(Left { name, taken: false });
+                let name = file.to.as_str();
+                let Some((all, relative)) = &named else {
+                    return Some(Left {
+                        name,
+                        conflict: None,
+                        taken: false,
+                    });
                 };
-                // By this reference, or any where its key changed meanwhile.
-                let own = [&file.from, &file.to].map(|name| named.contains(&(file.key.clone(), name.clone())));
-                let any = [&file.from, &file.to].map(|name| named.iter().any(|(_, other)| other == name));
-                let (right, name) = match if own[0] == own[1] { any } else { own } {
+                let names = [&file.from, &file.to];
+                let any = names.map(|name| joined(base, name).is_some_and(|path| all.contains(&path)));
+                let (right, name) = match any {
                     [true, false] => (&file.from, file.to.as_str()),
                     [false, true] => (&file.to, file.from.as_str()),
-                    _ => return None,
+                    [false, false] => return None,
+                    [true, true] => {
+                        let conflict = || {
+                            Some(Left {
+                                name,
+                                conflict: Some(&file.from),
+                                taken: true,
+                            })
+                        };
+                        // Only restore a copy for the original entry when both
+                        // references still use the two literal relative names.
+                        if !names.iter().all(|name| relative.iter().any(|(_, path)| path == *name)) {
+                            return conflict();
+                        }
+                        match names.map(|name| relative.contains(&(file.key.clone(), name.clone()))) {
+                            [true, false] => (&file.from, file.to.as_str()),
+                            [false, true] => (&file.to, file.from.as_str()),
+                            _ => return conflict(),
+                        }
+                    }
                 };
-                let left = |taken| Some(Left { name, taken });
+                let left = |taken| {
+                    Some(Left {
+                        name,
+                        conflict: None,
+                        taken,
+                    })
+                };
                 let ours = inside(base, name).filter(|path| traits.again(path).is_some());
                 let give = |ours: &Path, right: &Path| {
                     if any == [true, true] {
                         copy_free(ours, right)
                     } else {
-                        rename_free(ours, right)
+                        rename(ours, right)
                     }
                 };
                 match (ours, target(base, right)) {
@@ -451,8 +511,13 @@ pub(super) fn inside(base: &Path, relative: &str) -> Option<PathBuf> {
 
 /// The file `path` leads to, itself in full or from `base`.
 fn found(base: &Path, path: &str) -> Option<PathBuf> {
-    let mut full = base.to_path_buf();
-    for part in Path::new(path).components() {
+    let path = crate::settings::resolve_path(path, std::env::home_dir().as_deref());
+    let mut full = if path.is_absolute() {
+        PathBuf::new()
+    } else {
+        base.to_owned()
+    };
+    for part in path.components() {
         match part {
             Component::CurDir => {}
             // `base` is a Windows path that takes no `..`. Elsewhere the
@@ -461,7 +526,14 @@ fn found(base: &Path, path: &str) -> Option<PathBuf> {
             part => full.push(part),
         }
     }
-    std::fs::canonicalize(full).ok()
+    // A stopped rename can leave either last component missing.
+    match std::fs::canonicalize(&full) {
+        Ok(path) => Some(path),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            Some(std::fs::canonicalize(full.parent()?).ok()?.join(full.file_name()?))
+        }
+        Err(_) => None,
+    }
 }
 
 /// Where a file at `relative` under `base` may go: nothing there yet.
@@ -490,6 +562,20 @@ pub(super) fn split(relative: &str) -> (&str, &str) {
     relative.split_at(at)
 }
 
+pub(super) fn candidates(name: &str) -> impl Iterator<Item = String> {
+    let (stem, extension) = match name.rsplit_once('.') {
+        Some((stem, extension)) if !stem.is_empty() => (stem, format!(".{extension}")),
+        _ => (name, String::new()),
+    };
+    (1..=MAX_SUFFIX).map(move |n| {
+        if n == 1 {
+            name.to_owned()
+        } else {
+            format!("{stem} {n}{extension}")
+        }
+    })
+}
+
 /// `name`, or `name 2` and on, where no file is, no other file goes and which
 /// `names`, in lowercase, doesn't have;
 /// none when the file is already so named or the name would need escaping.
@@ -504,16 +590,7 @@ pub(super) fn free_name(
     if name.contains(['{', '}', '\\', ';', ':']) {
         return None;
     }
-    let (stem, extension) = match name.rsplit_once('.') {
-        Some((stem, extension)) if !stem.is_empty() => (stem, format!(".{extension}")),
-        _ => (name, String::new()),
-    };
-    for n in 1..=MAX_SUFFIX {
-        let candidate = if n == 1 {
-            name.to_owned()
-        } else {
-            format!("{stem} {n}{extension}")
-        };
+    for candidate in candidates(name) {
         if current.is_some_and(|current| candidate.to_lowercase() == current.to_lowercase()) {
             return None;
         }
@@ -549,6 +626,60 @@ mod tests {
             let (after, renamed) = plan(&folder.path().join("refs.bib"), &text);
             assert_eq!(renamed[0].to, "Lee 2026 - An Invented Atlas 2.pdf", "{named}");
             assert!(after.contains(named));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stopped_rename_respects_every_path_to_the_same_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().canonicalize().unwrap();
+        let folder = base.join("papers");
+        std::fs::create_dir(&folder).unwrap();
+        std::os::unix::fs::symlink(&folder, base.join("alias")).unwrap();
+        let new = folder.join("New Name.pdf");
+        let old = folder.join("old.pdf");
+        let renamed = RenamedFile {
+            key: "lee".into(),
+            from: "papers/old.pdf".into(),
+            to: "papers/New Name.pdf".into(),
+        };
+        let bib = base.join("refs.bib");
+        let home = std::env::home_dir().unwrap();
+        let up = "../".repeat(home.components().count() - 1);
+        for path in [
+            new.display().to_string(),
+            format!("file://{}", new.display()).replace(' ', "%20"),
+            base.join("alias/New Name.pdf").display().to_string(),
+            format!("~/{up}{}", new.strip_prefix("/").unwrap().display()),
+        ] {
+            std::fs::write(&new, "atlas").unwrap();
+            let change = Unfinished {
+                bib: bib.clone(),
+                files: vec![(renamed.clone(), Traits::read(&new).unwrap())],
+            };
+            let text = format!("@book{{lee,file={{papers/old.pdf}}}}\n@book{{vale,file={{{path}}}}}\n");
+            std::fs::write(&bib, &text).unwrap();
+            let store = Proposals::beside(&base.join("settings.json"));
+            let lock = store.lock().unwrap();
+            store.note(UNFINISHED, &change).unwrap();
+            drop(lock);
+            let message = store.interrupted(ibis_core::contract::Language::English).unwrap();
+            assert!(new.exists() && !old.exists(), "{path}");
+            assert!(
+                message.contains("New Name.pdf") && message.contains("old.pdf"),
+                "{message}"
+            );
+            assert_eq!(std::fs::read_to_string(&bib).unwrap(), text);
+            assert!(store.interrupted(ibis_core::contract::Language::English).is_none());
+            // Only the missing name is wanted, through the linked folder.
+            std::fs::write(&bib, "@book{other,file={alias/old.pdf}}").unwrap();
+            let refused = change.settle_with(|_, _| Err(std::io::ErrorKind::Unsupported.into()));
+            assert_eq!(refused.len(), 1);
+            assert!(!refused[0].taken && new.exists() && !old.exists());
+            assert!(change.settle().is_empty());
+            assert!(old.exists() && !new.exists());
+            std::fs::remove_file(&old).unwrap();
         }
     }
 

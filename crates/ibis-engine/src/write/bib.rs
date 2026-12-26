@@ -167,21 +167,21 @@ pub(crate) fn replace(
     after: &str,
     cancel: &Cancellation,
 ) -> Result<Fingerprint, WriteError> {
-    replace_while(store, target, before, after, &|| Ok(()), cancel)
+    replace_while(store, target, before, after, || Ok(()), cancel)
 }
 
-/// [`replace`] only while the change `stands`, asked just before the last look at the file.
+/// Run the last checks after flushing the new text and the backup.
 pub(super) fn replace_while(
     store: &Proposals,
     target: &Target,
     before: &str,
     after: &str,
-    stands: &dyn Fn() -> Result<(), WriteProblem>,
+    check: impl FnOnce() -> Result<(), WriteError>,
     cancel: &Cancellation,
 ) -> Result<Fingerprint, WriteError> {
     let backup = store.replace_library(target, before.as_bytes(), after.as_bytes(), None, || {
-        stands()?;
-        check_write(target, before, cancel)
+        check()?;
+        Ok(check_write(target, before, cancel)?)
     })?;
     Ok(token(&backup, before, after))
 }
@@ -196,7 +196,7 @@ pub(super) fn put_back(
     cancel: &Cancellation,
 ) -> Result<(), WriteError> {
     store.replace_library(target, current.as_bytes(), before.as_bytes(), Some(backup), || {
-        check_write(target, current, cancel)
+        Ok(check_write(target, current, cancel)?)
     })?;
     Ok(())
 }
@@ -244,6 +244,21 @@ pub(crate) fn undo(
     })
 }
 
+impl super::PendingUndo {
+    pub(super) fn completed(&self, file: &Target, text: &str) -> Result<bool, WriteError> {
+        if std::fs::canonicalize(&file.path).ok().as_ref() != Some(&file.resolved) {
+            return Err(WriteProblem::LinkMoved.into());
+        }
+        if Fingerprint::of_bytes(text.as_bytes()) == self.after {
+            return Ok(true);
+        }
+        if self.before.as_ref() == Some(&created(&file.path, &file.resolved, text)?) {
+            return Ok(false);
+        }
+        Err(WriteProblem::Changed.into())
+    }
+}
+
 /// Remove one appended entry its receipt names, while that entry is as it
 /// was added; an entry already gone is left gone. `begun` names the file an
 /// earlier try to remove it began on, and `begin` notes this one's. The caller
@@ -252,8 +267,8 @@ pub(super) fn remove_appended(
     store: &Proposals,
     file: &Target,
     receipt: &super::Receipt,
-    begun: Option<&Fingerprint>,
-    begin: impl FnOnce(Fingerprint) -> Result<(), WriteError>,
+    begun: Option<&super::PendingUndo>,
+    begin: impl FnOnce(super::PendingUndo) -> Result<(), WriteError>,
     cancel: &Cancellation,
 ) -> Result<(), WriteError> {
     let super::Receipt::Bibtex {
@@ -268,6 +283,11 @@ pub(super) fn remove_appended(
         return Err(WriteProblem::Invalid.into());
     };
     let before = read(&file.path)?;
+    if let Some(begun) = begun
+        && begun.completed(file, &before)?
+    {
+        return Ok(());
+    }
     let bibliography = BibFile::for_adding(&before).map_err(problem)?;
     let current = match bibliography.entry(key) {
         // Its key still stands here, in an entry that changed since.
@@ -299,13 +319,9 @@ pub(super) fn remove_appended(
     };
     let mut after = before.clone();
     after.replace_range(bounds, separator);
-    let whole = created(&file.path, &file.resolved, &before).ok();
-    // Another file by now: that try may have removed the entry, and this one,
-    // however equal, was added since.
-    if begun.is_some() && begun != whole.as_ref() {
-        return Err(WriteProblem::Changed.into());
-    }
-    // A drive that can't tell its files apart never matches again.
-    begin(whole.unwrap_or_else(|| entry.clone()))?;
+    begin(super::PendingUndo {
+        before: created(&file.path, &file.resolved, &before).ok(),
+        after: Fingerprint::of_bytes(after.as_bytes()),
+    })?;
     replace(store, file, &before, &after, cancel).map(|_| ())
 }
