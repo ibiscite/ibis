@@ -1051,6 +1051,22 @@ fn a_missing_key_suggests_the_likely_typo_and_the_work_its_words_name() {
     );
 }
 
+/// The Library offers to add a decided work under the missing key.
+#[test]
+fn a_missing_key_with_a_year_letter_is_offered_but_never_decided() {
+    let fixture = Fixture::new("@article{lanterns, title={Invented lanterns}, author={Moss, Tern}, year={2020}}\n");
+    let draft = fixture.file("draft.tex", "\\cite{moss2020a} and \\cite{moss2020lanterns}.\n");
+    let read = read(fixture.check(&draft, None));
+    let decided = |key: &str| {
+        let finding = read.findings.iter().find(|finding| finding.key.as_deref() == Some(key));
+        let help = finding.unwrap().help.as_ref().unwrap();
+        assert_eq!(help.candidates[0].title.as_deref(), Some("Invented lanterns"));
+        help.decided
+    };
+    assert!(!decided("moss2020a"));
+    assert!(decided("moss2020lanterns"));
+}
+
 #[test]
 fn a_live_citation_never_names_another_work_that_got_its_key() {
     let folder = tempfile::tempdir().unwrap();

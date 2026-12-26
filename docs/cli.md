@@ -1124,6 +1124,8 @@ including exact DOI matches, and the picker's rules for locators such as
 `p. 42`, `p42` and `pp. 7-9`. A candidate is decided when the best match
 has every word, has no typo, and ranks above any other match. A reference
 with no match has empty candidates and `decided: false`.
+A year letter, as in `Moss, 2020a`, never decides: it is the document's, and
+both papers of that year are candidates.
 `ibis schema clues` lists both shapes.
 
 ### Online actions

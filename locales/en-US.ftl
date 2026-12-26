@@ -1715,6 +1715,7 @@ verify-copy-corrected = Copy Corrected Text ({ $count })
 verify-copied = Copied
 verify-ambiguous = Several references match
 verify-year = Year differs
+verify-year-letter = Only the document’s own reference list says which work this letter means
 verify-doi = DOI differs
 verify-title = Title differs
 verify-author = First author differs
