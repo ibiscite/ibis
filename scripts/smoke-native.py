@@ -479,7 +479,7 @@ class LibraryPage:
         wait_for(lambda: words in self.control("AXTextArea", say("preview-page-text")).get("value", ""), "the page's words show")
 
     def leave_reader(self):
-        self.press(say("settings-cancel"))
+        self.press("OK")  # The system names an alert's only button.
         wait_for(lambda: not self.control("AXTextArea", say("preview-page-text"))["found"], "Page Text closes")
         self.keys("key", "w", "cmd")
 
