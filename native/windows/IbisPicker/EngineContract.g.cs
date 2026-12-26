@@ -4383,7 +4383,8 @@ public sealed partial record PickerIntentAssistantOutput(
     [property: JsonPropertyName("file")] string? File = null) : PickerIntent;
 public sealed partial record PickerIntentSavePdfCopy(
     [property: JsonPropertyName("destination"), JsonRequired] string Destination,
-    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : PickerIntent;
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("replace"), JsonRequired] bool Replace) : PickerIntent;
 public sealed partial record PickerIntentDismiss : PickerIntent;
 public sealed partial record PickerIntentStartOver : PickerIntent;
 

@@ -129,8 +129,8 @@ impl StoredFile {
 
     /// Take a free name without replacing a file that appears during the write.
     /// The file appears whole or not at all: a no-replace rename where the
-    /// system has one, else a hard link. Most USB sticks have neither: there
-    /// the name is looked at once more, right before an ordinary rename.
+    /// system has one, else a hard link. Many USB sticks have neither: there
+    /// the name is taken first, empty, and then filled.
     pub fn create(self) -> io::Result<()> {
         self.create_with(rename_new, |from, to| fs::hard_link(from, to))
     }
@@ -158,15 +158,7 @@ impl StoredFile {
             Err(_) => match link(from, to) {
                 Ok(()) => {}
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Err(error),
-                Err(_) => {
-                    match fs::symlink_metadata(to) {
-                        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                        Err(error) => return Err(error),
-                        Ok(_) => return Err(io::ErrorKind::AlreadyExists.into()),
-                    }
-                    fs::rename(from, to)?;
-                    temporary.placed = true;
-                }
+                Err(_) => copy_new(from, to)?,
             },
         }
         sync_directory(&path);
@@ -205,9 +197,6 @@ impl StagedDir {
     /// Publish the staged directory without replacing an existing entry.
     pub fn create(mut self) -> io::Result<()> {
         ordinary_mode(fs::set_permissions(&self.staged, self.ordinary.clone()))?;
-        #[cfg(windows)]
-        let renamed = move_new(&self.staged, &self.destination);
-        #[cfg(not(windows))]
         let renamed = rename_new(&self.staged, &self.destination);
         folder_after(renamed, &self.staged, &self.destination)?;
         self.placed = true;
@@ -230,13 +219,9 @@ impl Drop for StagedDir {
 /// `Unsupported`: an ordinary one could take the place of a file that came
 /// since the last look.
 pub fn rename_free(from: &Path, to: &Path) -> io::Result<()> {
-    #[cfg(windows)]
-    return move_new(from, to);
-    #[cfg(not(windows))]
     exclusive_only(rename_new(from, to))
 }
 
-#[cfg(not(windows))]
 fn exclusive_only(renamed: io::Result<()>) -> io::Result<()> {
     renamed.map_err(|error| {
         if unsupported(&error) {
@@ -260,10 +245,22 @@ fn folder_after(renamed: io::Result<()>, from: &Path, to: &Path) -> io::Result<(
     }
 }
 
+/// Copy `from` to the name `to`, which only this call can have made: a taken
+/// name refuses. A copy that fails gives the name back.
+fn copy_new(from: &Path, to: &Path) -> io::Result<()> {
+    let mut source = File::open(from)?;
+    let mut copy = fs::OpenOptions::new().write(true).create_new(true).open(to)?;
+    let filled = io::copy(&mut source, &mut copy)
+        .and_then(|_| ordinary_mode(copy.set_permissions(source.metadata()?.permissions())))
+        .and_then(|()| copy.sync_all());
+    drop(copy);
+    filled.inspect_err(|_| drop(fs::remove_file(to)))
+}
+
 /// Without the flag to replace, Windows refuses a name that is taken.
 #[cfg(windows)]
 #[allow(unsafe_code)]
-fn move_new(from: &Path, to: &Path) -> io::Result<()> {
+fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
     let [from, to] = [from, to].map(|path| path.as_os_str().encode_wide().chain([0]).collect::<Vec<u16>>());
@@ -283,7 +280,7 @@ fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 /// std has no no-replace rename here; a hard link stands in.
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 fn rename_new(_from: &Path, _to: &Path) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }
@@ -480,7 +477,33 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(not(windows))]
+    #[test]
+    fn of_two_files_for_one_name_on_such_a_drive_one_stays() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        for round in 0..100 {
+            let path = directory.path().join(format!("{round}.pdf"));
+            let ready = std::sync::Barrier::new(2);
+            let create = |bytes: &'static [u8]| {
+                AtomicFile::new(&path, bytes)?
+                    .stored()?
+                    .create_with(refused, |_, _| {
+                        ready.wait();
+                        Err(io::ErrorKind::PermissionDenied.into())
+                    })
+                    .map(|()| bytes)
+            };
+            let [one, other] = std::thread::scope(|scope| {
+                let tries = [&b"one"[..], b"other"].map(|bytes| scope.spawn(move || create(bytes)));
+                tries.map(|one| one.join().unwrap())
+            });
+            let (stayed, refused) = if one.is_ok() { (one, other) } else { (other, one) };
+            assert_eq!(refused.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+            assert_eq!(fs::read(&path)?, stayed?);
+        }
+        assert_eq!(fs::read_dir(directory.path())?.count(), 100);
+        Ok(())
+    }
+
     #[test]
     fn a_disk_that_cannot_keep_a_name_free_renames_no_file() -> io::Result<()> {
         let folder = tempfile::tempdir()?;

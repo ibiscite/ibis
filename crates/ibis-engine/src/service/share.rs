@@ -180,13 +180,14 @@ impl Engine {
     }
 
     /// Save a copy of the PDF the person opens from `item` at `destination`,
-    /// a path they chose in a save dialog, which asked before replacing a
-    /// file there. The copy is written beside it first, so a failed copy
-    /// leaves any file there as it was.
+    /// a path they chose in a save dialog. `replace` says that a file was there
+    /// and the dialog asked; without it no file is replaced. The copy is written
+    /// beside it first, so a failed copy leaves any file there as it was.
     pub(crate) fn save_pdf_copy(
         &self,
         item: &ItemRef,
         destination: &Path,
+        replace: bool,
         cancel: &Cancellation,
     ) -> Result<(), EngineError> {
         use ibis_sources::zotero_local::closed::{ClosedError, open_resident_file};
@@ -195,8 +196,12 @@ impl Engine {
             .into_iter()
             .next()
             .ok_or_else(|| error(ErrorCode::NotFound))?;
-        let destination = replaceable_path(destination)?;
-        let there = seen(&destination);
+        let destination = if replace {
+            replaceable_path(destination)?
+        } else {
+            destination_path(destination)?
+        };
+        let there = replace.then(|| seen(&destination)).flatten();
         let stopped = cancel.clone();
         let mut original = open_resident_file(&source, Arc::new(move || stopped.is_cancelled()))
             .map_err(|failure| match failure {
@@ -1618,11 +1623,11 @@ mod tests {
         .clone();
 
         let copy = folder.path().join("saved.pdf");
-        engine.save_pdf_copy(&item, &copy, &cancel).unwrap();
+        engine.save_pdf_copy(&item, &copy, false, &cancel).unwrap();
         assert_eq!(mode(&copy), mode(&plain_file));
 
         std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o640)).unwrap();
-        engine.save_pdf_copy(&item, &copy, &cancel).unwrap();
+        engine.save_pdf_copy(&item, &copy, true, &cancel).unwrap();
         assert_eq!(mode(&copy), 0o640);
     }
 
@@ -1774,7 +1779,15 @@ mod tests {
         std::fs::create_dir(&copies).unwrap();
         let copy = copies.join("Lee 2026 - An Invented Atlas.pdf");
         std::fs::write(&copy, "older").unwrap();
-        engine.save_pdf_copy(&item, &copy, &Cancellation::default()).unwrap();
+        // It came after the save dialog closed, which so never asked about it.
+        let failure = engine
+            .save_pdf_copy(&item, &copy, false, &Cancellation::default())
+            .unwrap_err();
+        assert_eq!(failure.reason, Some(ErrorReason::DestinationExists));
+        assert_eq!(std::fs::read(&copy).unwrap(), b"older");
+        engine
+            .save_pdf_copy(&item, &copy, true, &Cancellation::default())
+            .unwrap();
         assert_eq!(std::fs::read(&copy).unwrap(), b"%PDF-1.7\ninvented\n");
         // Saving over the PDF itself changes nothing.
         let source = directory.path().join("x1.pdf");
@@ -1785,7 +1798,9 @@ mod tests {
             .set_modified(std::time::SystemTime::UNIX_EPOCH)
             .unwrap();
         let before = std::fs::metadata(&source).unwrap().modified().unwrap();
-        engine.save_pdf_copy(&item, &source, &Cancellation::default()).unwrap();
+        engine
+            .save_pdf_copy(&item, &source, true, &Cancellation::default())
+            .unwrap();
         assert_eq!(std::fs::metadata(&source).unwrap().modified().unwrap(), before);
         assert_eq!(std::fs::read(&source).unwrap(), b"%PDF-1.7\ninvented\n");
         assert_eq!(std::fs::read_dir(&copies).unwrap().count(), 1);

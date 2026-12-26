@@ -110,7 +110,7 @@ pub(super) fn plan(bib: &Path, text: &str, found: &BTreeMap<String, OpenAccess>)
 }
 
 /// `text` to look for file names in: an entry may name one that is missing now.
-fn names(text: &str) -> String {
+pub(super) fn names(text: &str) -> String {
     text.replace('\\', "").to_lowercase()
 }
 
@@ -398,16 +398,20 @@ fn attachments_folder(base: &Path, file: &BibFile<'_>) -> String {
 }
 
 pub(super) fn fingerprint(path: &Path) -> Option<Fingerprint> {
-    let mut file = std::fs::File::open(path).ok()?;
+    content(&std::fs::File::open(path).ok()?).ok()
+}
+
+/// What `file` holds, from where it stands.
+pub(super) fn content(mut file: &std::fs::File) -> std::io::Result<Fingerprint> {
     let mut digest = Sha256::new();
     let mut buffer = vec![0u8; 64 * 1024];
     loop {
-        match file.read(&mut buffer).ok()? {
+        match file.read(&mut buffer)? {
             0 => break,
             read => digest.update(&buffer[..read]),
         }
     }
-    Some(named_bytes(digest.finalize()))
+    Ok(named_bytes(digest.finalize()))
 }
 
 fn named_bytes(digest: impl AsRef<[u8]>) -> Fingerprint {
