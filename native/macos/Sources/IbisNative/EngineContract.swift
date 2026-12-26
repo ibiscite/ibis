@@ -5356,6 +5356,7 @@ struct PickerWordReference: Codable, Hashable, Sendable {
 }
 
 struct Place: Codable, Hashable, Sendable {
+    let aside: Bool?
     let column: UInt64
     let line: UInt64
 }

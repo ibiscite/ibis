@@ -897,9 +897,13 @@ fn check_finding(finding: &Finding) -> String {
             &[("line", &finding.line.unwrap_or_default().to_string())],
         ),
     };
-    let place = finding
-        .place
-        .map_or_else(|| "-".to_owned(), |place| format!("{}:{}", place.line, place.column));
+    let place = finding.place.map_or_else(
+        || "-".to_owned(),
+        |place| match place.aside {
+            true => cli("cli-check-aside", &[]),
+            false => format!("{}:{}", place.line, place.column),
+        },
+    );
     let mut line = format!("{place}\t{key}\t{problem}");
     if let Some(help) = &finding.help {
         if !help.near_keys.is_empty() {

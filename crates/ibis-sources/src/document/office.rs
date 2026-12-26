@@ -109,6 +109,7 @@ fn read(bytes: &[u8], online_links: bool) -> Result<Read, Refusal> {
             live: Vec::new(),
             problems: Vec::new(),
             left: Vec::new(),
+            aside: Default::default(),
             placed: false,
         },
         spans: Vec::new(),
@@ -170,27 +171,39 @@ fn read(bytes: &[u8], online_links: bool) -> Result<Read, Refusal> {
                     .ok_or(Refusal::TooLarge)?;
             }
             match found {
-                Found::Marker(marker) if paragraph.part == Part::Body => {
-                    read.spans.push((index, marker.start, marker.end));
-                    read.scan.citations.push(OfficeCited {
-                        place: place(marker.start, marker.end),
-                        narrative: marker.narrative,
-                        scan: marker.scan,
-                        cites: marker.cites,
-                        // Pandoc markers sit in prose, as in Markdown.
-                        quote: ibis_core::syntax::manuscript::quote_before(
-                            &paragraph.text,
-                            marker.start,
-                            ibis_core::contract::TextKind::Markdown,
-                        ),
+                Found::Marker(marker) => {
+                    let body = paragraph.part == Part::Body;
+                    if body {
+                        read.spans.push((index, marker.start, marker.end));
+                    } else {
+                        read.scan.left.push(place(marker.start, marker.end));
+                    }
+                    if let Some(cited) = cited(&mut read.scan, paragraph.part) {
+                        cited.push(OfficeCited {
+                            place: place(marker.start, marker.end),
+                            narrative: marker.narrative,
+                            scan: marker.scan,
+                            cites: marker.cites,
+                            // Pandoc markers sit in prose, as in Markdown.
+                            quote: ibis_core::syntax::manuscript::quote_before(
+                                &paragraph.text,
+                                marker.start,
+                                ibis_core::contract::TextKind::Markdown,
+                            ),
+                        });
+                    }
+                }
+                Found::Problem(problem) => {
+                    let problems = match paragraph.part {
+                        Part::Body => &mut read.scan.problems,
+                        Part::Note | Part::TextBox => &mut read.scan.aside.problems,
+                        _ => continue,
+                    };
+                    problems.push(OfficeProblem {
+                        place: place(problem.start, problem.end),
+                        issue: OfficeIssue::Marker { problem: problem.kind },
                     });
                 }
-                Found::Marker(marker) => read.scan.left.push(place(marker.start, marker.end)),
-                Found::Problem(problem) if paragraph.part == Part::Body => read.scan.problems.push(OfficeProblem {
-                    place: place(problem.start, problem.end),
-                    issue: OfficeIssue::Marker { problem: problem.kind },
-                }),
-                Found::Problem(_) => {}
             }
         }
     }
@@ -198,6 +211,15 @@ fn read(bytes: &[u8], online_links: bool) -> Result<Read, Refusal> {
     read.scan.placed = read.bibliography.is_some();
     read.paragraphs = paragraphs;
     Ok(read)
+}
+
+/// Where the citations of `part` go. Headers and comments aren't the work's own text.
+fn cited(scan: &mut OfficeScan, part: Part) -> Option<&mut Vec<OfficeCited>> {
+    match part {
+        Part::Body => Some(&mut scan.citations),
+        Part::Note | Part::TextBox => Some(&mut scan.aside.citations),
+        Part::Header | Part::Comment | Part::Hidden => None,
+    }
 }
 
 /// The citations a word processor keeps up to date, in document order. A
@@ -213,32 +235,33 @@ fn live_citations(
         return Err(Refusal::TooLarge);
     }
     fields.sort_by_key(|field| (field.paragraph, field.at));
-    let mut numbers = paragraphs.iter().scan(0, |count, paragraph| {
-        *count += usize::from(paragraph.part == Part::Body);
-        Some(*count)
-    });
-    let (mut number, mut next) = (0, 0);
+    let mut counts = std::collections::BTreeMap::<Part, usize>::new();
+    let numbers: Vec<usize> = (paragraphs.iter())
+        .map(|paragraph| {
+            let count = counts.entry(paragraph.part).or_default();
+            *count += 1;
+            *count
+        })
+        .collect();
     for field in fields {
-        while next <= field.paragraph {
-            number = numbers.next().unwrap_or(number);
-            next += 1;
-        }
         let paragraph = &paragraphs[field.paragraph];
-        if paragraph.part != Part::Body {
-            continue;
-        }
+        let (live, problems) = match paragraph.part {
+            Part::Body => (&mut scan.live, &mut scan.problems),
+            Part::Note | Part::TextBox => (&mut scan.aside.live, &mut scan.aside.problems),
+            _ => continue,
+        };
         let mut text: String = field.shown.chars().take(SHOWN).collect();
         if text.len() < field.shown.len() {
             text.push('…');
         }
         let place = OfficePlace {
-            part: Part::Body,
-            paragraph: number,
+            part: paragraph.part,
+            paragraph: numbers[field.paragraph],
             column: paragraph.text[..field.at].chars().count() + 1,
             text,
         };
         let Some(works) = works(&field.code) else {
-            scan.problems.push(OfficeProblem {
+            problems.push(OfficeProblem {
                 place,
                 issue: OfficeIssue::Marker {
                     problem: ibis_core::contract::ScanProblem::DamagedField,
@@ -247,7 +270,7 @@ fn live_citations(
             continue;
         };
         works_left = works_left.checked_sub(works.len()).ok_or(Refusal::TooLarge)?;
-        scan.live.push(LiveCitation {
+        live.push(LiveCitation {
             place,
             works,
             quote: ibis_core::syntax::manuscript::quote_before(

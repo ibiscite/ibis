@@ -187,8 +187,20 @@ pub struct OfficeScan {
     pub problems: Vec<OfficeProblem>,
     /// Markers left as they are, outside the body.
     pub left: Vec<OfficePlace>,
+    /// What notes and text boxes cite, which a check reads and formatting leaves.
+    #[serde(default)]
+    pub aside: OfficeAside,
     /// A `[bibliography]` paragraph will hold the reference list.
     pub placed: bool,
+}
+
+/// The citations in notes and text boxes, and what is wrong with any.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OfficeAside {
+    pub citations: Vec<OfficeCited>,
+    pub live: Vec<LiveCitation>,
+    pub problems: Vec<OfficeProblem>,
 }
 
 /// One body paragraph of an office document, as plain text.
@@ -754,7 +766,11 @@ mod tests {
         let text = "As [@vale2024] says.";
         let cited = |key: &str, line| Cited {
             scan: false,
-            place: Place { line, column: 4 },
+            place: Place {
+                aside: false,
+                line,
+                column: 4,
+            },
             end: None,
             live: None,
             narrative: false,
@@ -776,7 +792,11 @@ mod tests {
         assert_eq!(checked(answer(vec![cited("vale2024", 9)]), text), Err(Refusal::Damaged));
         assert_eq!(checked(answer(vec![cited("", 1)]), text), Err(Refusal::Damaged));
         let backwards = Cited {
-            end: Some(Place { line: 1, column: 2 }),
+            end: Some(Place {
+                aside: false,
+                line: 1,
+                column: 2,
+            }),
             live: None,
             ..cited("vale2024", 1)
         };

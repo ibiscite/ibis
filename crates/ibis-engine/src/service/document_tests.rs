@@ -789,7 +789,14 @@ fn sent_text_lists_each_citation_with_its_parts_and_end() {
         panic!("{:?}", checked.cited);
     };
     assert_eq!((cited.place.line, cited.place.column), (1, 7));
-    assert_eq!(cited.end, Some(Place { line: 1, column: 38 }));
+    assert_eq!(
+        cited.end,
+        Some(Place {
+            aside: false,
+            line: 1,
+            column: 38
+        })
+    );
     assert_eq!(cited.cites[0].prefix, "see");
     assert_eq!(cited.cites[0].locator.as_ref().unwrap().value, "4");
     assert_eq!(cited.cites[1].key, "fen2023");

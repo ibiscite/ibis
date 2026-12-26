@@ -1904,7 +1904,16 @@ fn select_pages(id: u64, select: &Select, pages: &[(PageInfo, Option<PageText>)]
                 else {
                     continue;
                 };
-                let (lo, hi) = (first.min(last), first.max(last));
+                let (mut lo, mut hi) = (first.min(last), first.max(last));
+                // Over a page break, the number printed on the page is no part
+                // of what it says.
+                let (above, below) = printed_number(&words.text, page.label.as_deref());
+                if start.is_none() && lo < above && above <= hi {
+                    lo = above;
+                }
+                if end.is_none() && lo < below && below <= hi {
+                    hi = below - 1;
+                }
                 let (lo, hi) = (
                     unit(&words.text, select.mode, lo).0,
                     unit(&words.text, select.mode, hi).1,
@@ -1935,6 +1944,31 @@ fn select_pages(id: u64, select: &Select, pages: &[(PageInfo, Option<PageText>)]
         rects,
         region,
     }
+}
+
+/// Where a page's words begin and end without its printed number, `label`, alone
+/// on the first or the last line.
+fn printed_number(text: &str, label: Option<&str>) -> (usize, usize) {
+    let count = text.chars().count();
+    let Some(label) = label else {
+        return (0, count);
+    };
+    let alone = |line: &str| line.trim_matches(|c: char| !c.is_alphanumeric()) == label;
+    let trimmed = text.trim_start();
+    let first = trimmed.split(['\r', '\n']).next().unwrap_or_default();
+    let above = if alone(first) {
+        count - trimmed[first.len()..].trim_start().chars().count()
+    } else {
+        0
+    };
+    let trimmed = text.trim_end();
+    let last = trimmed.rsplit(['\r', '\n']).next().unwrap_or_default();
+    let below = if alone(last) {
+        trimmed[..trimmed.len() - last.len()].trim_end().chars().count()
+    } else {
+        count
+    };
+    (above, below)
 }
 
 /// Device pixels for the selected rectangle, at two pixels per point with an
@@ -2576,6 +2610,59 @@ mod tests {
         assert_eq!(selected.text, "αβ");
         assert_eq!(selected.rects[0].rects, [a, b]);
         assert_eq!(hit.rects, [a, b]);
+    }
+
+    #[test]
+    fn a_quotation_over_two_pages_leaves_out_the_printed_page_number() {
+        let page = |number: u32, label: &str, content: &str| {
+            let rect = |n: usize| PreviewRect {
+                left: n as i32 * 1_000,
+                top: 0,
+                right: n as i32 * 1_000 + 1_000,
+                bottom: 1_000,
+            };
+            let info = PageInfo {
+                page: number,
+                width: 600_000,
+                height: 800_000,
+                rotation: 0,
+                label: Some(label.into()),
+            };
+            let chars = (content.chars().enumerate())
+                .map(|(n, _)| PreviewChar {
+                    rect: Some(rect(n)),
+                    font_size: 12000,
+                })
+                .collect();
+            let text = PageText {
+                text: content.into(),
+                chars,
+                runs: vec![],
+            };
+            (info, Some(text))
+        };
+        let point = |page, n: i32| Point {
+            page,
+            x: n * 1_000 + 500,
+            y: 500,
+        };
+        let select = Select {
+            doc: 1,
+            from: point(1, 0),
+            to: point(2, 14),
+            mode: Mode::Text,
+        };
+        let read =
+            |first: &str, second: &str| select_pages(1, &select, &[page(1, "387", first), page(2, "388", second)]).text;
+        assert_eq!(
+            read("The tide\r\n– 387 –\r\n", "388\r\nturned late."),
+            "The tide\nturned lat"
+        );
+        // A number that isn't the page's own stays.
+        assert_eq!(
+            read("The tide of\r\n1204", "nights was the one"),
+            "The tide of 1204\nnights was the"
+        );
     }
 
     #[test]
