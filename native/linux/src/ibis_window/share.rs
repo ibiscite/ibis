@@ -35,6 +35,8 @@ pub(super) struct Sheet {
     open: gtk::Button,
     spinner: adw::Spinner,
     waiting: Rc<Cell<bool>>,
+    /// A file is on its way to the place that was picked.
+    saving: Cell<bool>,
     bar: gtk::ActionBar,
     /// Why there is nothing to share at all.
     nothing: adw::StatusPage,
@@ -317,14 +319,21 @@ impl Home {
     fn open_share(self: &Rc<Self>) {
         let file = self.shared(|share| share.handoff.as_ref()?.files.first().cloned());
         let Some(file) = file.flatten() else { return };
+        let Some(sheet) = self.sheet.borrow().as_ref().map(Rc::downgrade) else {
+            return;
+        };
         let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(&file.path)));
         launcher.set_always_ask(true);
-        let home = Rc::downgrade(self);
         launcher.launch(Some(&self.window), gio::Cancellable::NONE, move |result| {
-            let Some(home) = home.upgrade() else { return };
+            // Another sheet may be open by now.
+            let Some(sheet) = sheet.upgrade() else { return };
             match result {
-                Ok(()) => home.close_share(),
-                Err(problem) if !crate::dismissed(&problem) => home.share_failed(),
+                Ok(()) => {
+                    sheet.dialog.close();
+                }
+                Err(problem) if !crate::dismissed(&problem) => {
+                    sheet.fail(&word("picker-native-request-failed"));
+                }
                 Err(_) => {}
             }
         });
@@ -335,6 +344,10 @@ impl Home {
         let Some(HomeShareFile { filename, path, .. }) = file.flatten() else {
             return;
         };
+        let Some(sheet) = self.sheet.borrow().clone().filter(|sheet| !sheet.saving.get()) else {
+            return;
+        };
+        let sheet = Rc::downgrade(&sheet);
         let folder = std::path::Path::new(&path).is_dir();
         let source = gio::File::for_path(&path);
         let dialog = gtk::FileDialog::builder().initial_name(&filename).modal(true).build();
@@ -345,21 +358,37 @@ impl Home {
                 Ok(destination) if folder => destination.child(&filename),
                 Ok(destination) => destination,
                 Err(problem) => {
-                    if !crate::dismissed(&problem) {
-                        home.share_failed();
+                    if !crate::dismissed(&problem)
+                        && let Some(sheet) = sheet.upgrade()
+                    {
+                        sheet.fail(&word("picker-native-request-failed"));
                     }
                     return;
                 }
             };
+            if let Some(sheet) = sheet.upgrade()
+                && sheet.saving.replace(true)
+            {
+                return;
+            }
             glib::spawn_future_local(async move {
                 let to = destination.clone();
-                if !matches!(
+                let saved = matches!(
                     gio::spawn_blocking(move || save_pack(&source, &to, folder)).await,
                     Ok(Ok(()))
-                ) {
-                    return home.share_failed();
+                );
+                // The sheet this came from, which may be gone, and another open.
+                if let Some(sheet) = sheet.upgrade() {
+                    sheet.saving.set(false);
+                    if saved {
+                        sheet.dialog.close();
+                    } else {
+                        return sheet.fail(&word("picker-native-request-failed"));
+                    }
                 }
-                home.close_share();
+                if !saved {
+                    return home.say(&word("picker-native-request-failed"), None);
+                }
                 let shown = home.words(|words| words.reveal_file.clone());
                 let offer = destination
                     .path()
@@ -492,6 +521,7 @@ impl Sheet {
             }),
             share: RefCell::default(),
             again: Cell::default(),
+            saving: Cell::default(),
             preparing: Cell::default(),
             filling: Cell::default(),
             cancel,

@@ -230,7 +230,7 @@ impl Work {
                         .exclusions
                         .push(words.counted("home-share-unresolved", &[("count", checked.unresolved)]));
                 }
-                items.clone_from(&checked.items);
+                items = checked.items();
             }
             count = items.len();
             if count == 0 {
@@ -264,7 +264,12 @@ impl Work {
                     let text = export_text(format, &rendered).into_owned();
                     share.preview.push(first_entry(format, &text).to_owned());
                     handoff.text = Some(text);
-                    shown = count;
+                    // That file is one entry, shown whole.
+                    shown = if format == HomeExportFormat::CitationCff {
+                        1
+                    } else {
+                        count
+                    };
                 } else {
                     markdown = Some(if way == Bibliography {
                         export_text(HomeExportFormat::ReadingListMarkdown, &rendered).into_owned()

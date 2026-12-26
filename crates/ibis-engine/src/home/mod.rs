@@ -25,10 +25,11 @@ use crate::catalogue::{self, Audience};
 use crate::events::Subscription;
 use crate::recents::SessionReferences;
 use crate::request::BibRequest;
+use crate::service::verification::ConfirmedWork;
 use crate::write::{WriteProblem, bibtools::BibResult};
 use crate::{Cancellation, Engine, settings};
 use ibis_core::contract::home::*;
-use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, Language, Problem};
+use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, ItemRef, Language, Problem};
 use ibis_os::sync::MutexExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
@@ -460,6 +461,7 @@ impl Session {
             picked: self.picked.clone(),
             checked: state.memory.document.as_ref().and_then(|d| d.checked.clone()),
             fingerprint: Default::default(),
+            works: Default::default(),
             intake: self.intake.clone(),
             last: self.browse.last.clone(),
             revision: id,
@@ -599,6 +601,8 @@ struct Work {
     checked: Option<shown::Checked>,
     /// Of the document's text, with how many of its citations the library lacks.
     fingerprint: std::cell::OnceCell<(Fingerprint, usize)>,
+    /// The works the document cites, as this check read them.
+    works: std::cell::RefCell<Vec<(ItemRef, ConfirmedWork)>>,
     intake: library::intake::Pending,
     last: Last,
     checked_path: std::cell::Cell<Option<String>>,
@@ -624,6 +628,7 @@ impl Work {
             picked: Default::default(),
             checked: None,
             fingerprint: Default::default(),
+            works: Default::default(),
             intake: Default::default(),
             last: Default::default(),
             revision: 0,
@@ -669,11 +674,16 @@ impl Work {
         Offers {
             checked: report.tools.as_ref().and_then(|tools| {
                 let (fingerprint, unresolved) = self.fingerprint.into_inner()?;
+                let works = self.works.into_inner();
+                // A library that changed during the check has no answer to share.
+                if works.len() != tools.items.len() {
+                    return None;
+                }
                 Some(shown::Checked {
                     path: tools.path.clone(),
                     fingerprint,
                     unresolved,
-                    items: tools.items.clone(),
+                    works,
                 })
             }),
             revision: self.offers,

@@ -220,7 +220,7 @@ impl Work {
         if let Some(checked) = &self.checked
             && document.as_deref() == Some(std::path::Path::new(&checked.path))
         {
-            review.expected = Some((checked.fingerprint.clone(), checked.items.clone()));
+            review.expected = Some((checked.fingerprint.clone(), checked.items()));
         }
         let own = match document.as_deref() {
             Some(path) => {
