@@ -354,6 +354,7 @@ enum PickerWord {
     case demoTourProgress
     case demoTourTitle
     case demoWordUnavailable
+    case documentStyleRestoring
     case generalDensityComfortable
     case generalDensityCompact
     case generalLoginDescription
@@ -1291,6 +1292,7 @@ enum PickerWords {
             .demoTourProgress: "اكتمل \u{2068}{IBIS_VALUE}\u{2069} من \u{2068}{IBIS_COUNT}\u{2069}",
             .demoTourTitle: "جولة",
             .demoWordUnavailable: "ثبّت Microsoft Word لفتح المستند التجريبي القابل للتحرير.",
+            .documentStyleRestoring: "جارٍ استعادة النمط السابق. انتظر قبل الكتابة في Word.",
             .generalDensityComfortable: "مريحة",
             .generalDensityCompact: "مضغوطة",
             .generalLoginDescription: "يُبقي الاختصار جاهزًا بعد إعادة التشغيل.",
@@ -2164,6 +2166,7 @@ enum PickerWords {
             .demoTourProgress: "\u{2068}{IBIS_VALUE}\u{2069} of \u{2068}{IBIS_COUNT}\u{2069} done",
             .demoTourTitle: "Tour",
             .demoWordUnavailable: "Install Microsoft Word to open the editable demo document.",
+            .documentStyleRestoring: "Restoring the previous style. Wait before typing in Word.",
             .generalDensityComfortable: "Comfortable",
             .generalDensityCompact: "Compact",
             .generalLoginDescription: "Keeps the shortcut ready after a restart.",
@@ -3037,6 +3040,7 @@ enum PickerWords {
             .demoTourProgress: "\u{2068}{IBIS_VALUE}\u{2069} de \u{2068}{IBIS_COUNT}\u{2069} completados",
             .demoTourTitle: "Recorrido",
             .demoWordUnavailable: "Instala Microsoft Word para abrir el documento de demostración editable.",
+            .documentStyleRestoring: "Se está restaurando el estilo anterior. Espera antes de escribir en Word.",
             .generalDensityComfortable: "Cómodo",
             .generalDensityCompact: "Compacto",
             .generalLoginDescription: "Mantiene el atajo listo después de reiniciar.",
@@ -3910,6 +3914,7 @@ enum PickerWords {
             .demoTourProgress: "\u{2068}{IBIS_COUNT}\u{2069} 件中 \u{2068}{IBIS_VALUE}\u{2069} 件完了",
             .demoTourTitle: "ツアー",
             .demoWordUnavailable: "編集可能なデモ文書を開くにはMicrosoft Wordをインストールしてください。",
+            .documentStyleRestoring: "前のスタイルに戻しています。完了するまでWordでの入力はお待ちください。",
             .generalDensityComfortable: "ゆったり",
             .generalDensityCompact: "コンパクト",
             .generalLoginDescription: "再起動後もショートカットですぐにIbisを開けます。",
@@ -4783,6 +4788,7 @@ enum PickerWords {
             .demoTourProgress: "已完成 \u{2068}{IBIS_VALUE}\u{2069}/\u{2068}{IBIS_COUNT}\u{2069}",
             .demoTourTitle: "导览",
             .demoWordUnavailable: "请安装 Microsoft Word 以打开可编辑的演示文档。",
+            .documentStyleRestoring: "正在恢复之前的样式。请暂时不要在 Word 中打字。",
             .generalDensityComfortable: "舒适",
             .generalDensityCompact: "紧凑",
             .generalLoginDescription: "重新启动后，快捷键仍可随时使用。",

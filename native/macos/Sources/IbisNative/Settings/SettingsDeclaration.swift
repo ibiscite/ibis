@@ -3191,6 +3191,7 @@ enum SettingsDeclaration {
         "demo-tour-progress": .demoTourProgress,
         "demo-tour-title": .demoTourTitle,
         "demo-word-unavailable": .demoWordUnavailable,
+        "document-style-restoring": .documentStyleRestoring,
         "general-density-comfortable": .generalDensityComfortable,
         "general-density-compact": .generalDensityCompact,
         "general-login-description": .generalLoginDescription,
