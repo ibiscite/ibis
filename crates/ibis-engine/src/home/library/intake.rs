@@ -378,12 +378,7 @@ fn disagree(a: &Record, b: &Record) -> bool {
 }
 
 impl Work {
-    pub(super) fn read_intake(
-        &self,
-        inputs: Inputs,
-        again: Option<&'static str>,
-        decided: Decisions,
-    ) -> Result<HomeResult> {
+    pub(super) fn read_intake(&self, inputs: Inputs, again: Option<String>, decided: Decisions) -> Result<HomeResult> {
         let mut read = Read {
             work: self,
             bytes: 0,
@@ -409,7 +404,7 @@ impl Work {
         };
         read.inputs()?;
         self.cancel.check()?;
-        let again = again.or_else(|| read.lost_a_ticked_file().then_some("intake-changed"));
+        let again = again.or_else(|| read.lost_a_ticked_file().then(|| self.words.get("intake-changed")));
         let library = read.proposal.library.clone();
         let snapshot = self.engine.snapshot()?;
         let there = snapshot.objects().iter();
@@ -427,7 +422,7 @@ impl Work {
         rows.append(&mut read.unreadable);
         let mut message = vec![];
         if let Some(why) = again {
-            message.push(self.words.get(why));
+            message.push(why);
         }
         if rows.len() > 1 {
             message.push(self.words.counted("intake-summary", &counts));

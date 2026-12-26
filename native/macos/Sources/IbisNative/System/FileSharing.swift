@@ -1,16 +1,16 @@
 import AppKit
 
 @MainActor
-final class FileSharingPicker: NSObject, NSSharingServicePickerDelegate, NSSharingServiceDelegate {
+class FileSharingPicker: NSObject, NSSharingServicePickerDelegate, NSSharingServiceDelegate {
     private var picker: NSSharingServicePicker?
     private var failure: (() -> Void)?
 
-    func show(_ file: URL, relativeTo rect: CGRect, of view: NSView, onFailure: (() -> Void)? = nil) {
-        if let onFailure, NSSharingService.sharingServices(forItems: [file]).isEmpty {
+    func show(_ items: [Any], relativeTo rect: CGRect, of view: NSView, onFailure: (() -> Void)? = nil) {
+        if let onFailure, NSSharingService.sharingServices(forItems: items).isEmpty {
             onFailure()
             return
         }
-        let picker = NSSharingServicePicker(items: [file])
+        let picker = NSSharingServicePicker(items: items)
         picker.delegate = self
         failure = onFailure
         self.picker = picker

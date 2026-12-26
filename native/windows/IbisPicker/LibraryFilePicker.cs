@@ -12,10 +12,25 @@ internal static partial class LibraryFilePicker
 {
     private const int Cancelled = unchecked((int)0x800704C7);
 
-    private sealed record NewFile(string Title, string Name, string Format, bool AskToReplace = false);
+    private sealed record NewFile(string Title, string Name, string Format, bool AskToReplace = false,
+        HomeShareFile[]? Types = null)
+    {
+        public int SelectedType { get; set; }
+    }
 
-    internal static string? SaveNew(Window owner, string extension, string title, string filename, string format) =>
-        PickFiles(owner, [extension], null, true, null, new NewFile(title, filename, format)).SingleOrDefault();
+    internal static string? SaveNew(Window owner, string extension, string title, string filename, string format,
+        bool askToReplace = false) =>
+        PickFiles(owner, [extension], null, true, null, new NewFile(title, filename, format, askToReplace)).SingleOrDefault();
+
+    /// Where to save one of the kinds the sheet offers. The dialog asks before replacing a file, and the engine
+    /// never replaces a library.
+    internal static (HomeShareFile File, string Path)? SaveShare(Window owner, string title, HomeShareFile[] files)
+    {
+        string[] extensions = files.Select(file => Path.GetExtension(file.Filename).TrimStart('.')).ToArray();
+        var suggestion = new NewFile(title, files[0].Filename, files[0].Label, AskToReplace: true, Types: files);
+        var path = PickFiles(owner, extensions, null, true, null, suggestion).SingleOrDefault();
+        return path is null ? null : (files[suggestion.SelectedType], path);
+    }
 
     /// Where to save a copy of a file, suggesting `filename`. The dialog asks
     /// before replacing a file there.
@@ -61,7 +76,12 @@ internal static partial class LibraryFilePicker
             dialog.SetOptions(options);
             string[] patterns = extensions.Select(extension => $"*.{extension}").ToArray();
             string patternLabel = string.Join(", ", patterns);
-            SetFilter(dialog, newFile is null ? patternLabel : $"{newFile.Format} ({patternLabel})", string.Join(";", patterns));
+            if (newFile?.Types is { } types)
+            {
+                SetShareFilters(dialog, types, patterns);
+                dialog.SetFileTypeIndex(1);
+            }
+            else SetFilter(dialog, newFile is null ? patternLabel : $"{newFile.Format} ({patternLabel})", string.Join(";", patterns));
             if (save)
                 dialog.SetDefaultExtension(extensions[0]);
 
@@ -94,6 +114,12 @@ internal static partial class LibraryFilePicker
             Marshal.ThrowExceptionForHR(result);
             if (!multiple)
             {
+                if (newFile?.Types is not null)
+                {
+                    dialog.GetFileTypeIndex(out uint index);
+                    if (index == 0 || index > extensions.Length) throw new IOException();
+                    newFile.SelectedType = (int)index - 1;
+                }
                 dialog.GetResult(out var selection);
                 return [ReadPath(selection)];
             }
@@ -147,6 +173,28 @@ internal static partial class LibraryFilePicker
     {
         fixed (char* name = label, spec = patterns)
             dialog.SetFileTypes([new COMDLG_FILTERSPEC { pszName = name, pszSpec = spec }]);
+    }
+
+    private static unsafe void SetShareFilters(IFileDialog dialog, HomeShareFile[] files, string[] patterns)
+    {
+        var pins = new List<GCHandle>();
+        char* Pin(string value)
+        {
+            var handle = GCHandle.Alloc(value, GCHandleType.Pinned);
+            pins.Add(handle);
+            return (char*)handle.AddrOfPinnedObject();
+        }
+        try
+        {
+            var filters = new COMDLG_FILTERSPEC[files.Length];
+            for (int i = 0; i < files.Length; i++)
+                filters[i] = new() { pszName = Pin($"{files[i].Label} ({patterns[i]})"), pszSpec = Pin(patterns[i]) };
+            dialog.SetFileTypes(filters);
+        }
+        finally
+        {
+            foreach (var pin in pins) pin.Free();
+        }
     }
 
     private static unsafe string ReadPath(IShellItem item)

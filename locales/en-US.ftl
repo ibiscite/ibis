@@ -173,6 +173,7 @@ reason-quote-needs-pdf = Choose a PDF attachment to quote from.
 reason-quote-multiple-pages = These words appear on more than one PDF page. Choose a PDF page or give more of the quotation.
 reason-page-images-unavailable = Ibis can’t draw PDF pages here. On a Mac or Windows, install the Ibis app. On Linux, install Poppler.
 reason-destination-exists = Something is already there with that name. Choose another name or place; Ibis never replaces it.
+reason-destination-in-use = Ibis reads this file itself, so it never replaces it. Choose another name.
 reason-destination-changed = Someone changed this file, or an earlier Ibis wrote it, so Ibis left it alone. Move it or choose another name.
 reason-destination-unwritable = Ibis couldn’t write there. Choose a folder that exists and that you can write to, with room left on its disk.
 reason-document-citations = Ibis couldn’t read and resolve all the citation keys. Run ibis check on the manuscript for details.
@@ -424,13 +425,16 @@ refusal-backup-failed = A backup of the file couldn’t be written; nothing was 
     .app = Check that Ibis can write to its settings folder and that there is free disk space, then try again.
 refusal-not-written = The file couldn’t be written; nothing was changed.
     .app = Check that the library file is writable and that there is free disk space, then try again.
+refusal-files-replaced = Nothing was undone, because these PDFs were changed, replaced or moved since: { $files }
+    .app = You can leave it as it is. Or put the PDFs back as they were, then undo again.
+refusal-no-safe-rename = This drive can’t rename a file without the risk of replacing another one, so nothing was changed.
+    .app = Rename the PDFs yourself, or keep them on another drive.
 refusal-not-put-back = The library file wasn’t changed, but these PDFs no longer have the names it uses: { $files }
     .app = Close any app that has them open and start Ibis again, or rename them yourself.
-refusal-pdfs-stay = { $files ->
-        [none] The library file couldn’t be changed. The new PDF stays in the folder with its PDFs.
-       *[other] The library file couldn’t be changed. These new PDFs stay beside it: { $files }.
+failed-pdfs-stay = { $files ->
+        [none] The new PDF stays in the folder with its PDFs.
+       *[other] New PDFs that stay beside it: { $files }
     }
-    .app = Check that the library file is writable and that there is free disk space, then try again.
 refusal-not-downloaded = None of the free PDFs could be downloaded; nothing was changed.
     .cli = The sites may show the PDF only on their web page. Open the reference's link to save it yourself.
     .app = The sites may show the PDF only on their web page. Open the reference's link to save it yourself.
@@ -4232,3 +4236,43 @@ home-export-short-dates = { $count ->
 }
 home-document-changed = The document changed. Check it again.
 home-reference-changed = “{ $title }” changed in your library. Choose it again.
+home-share-as = As
+home-share-format = File Format
+home-share-pdfs = Include PDFs and other attached files
+home-share-files = Include Reference Files
+home-share-folder = Folder Instead of ZIP
+home-share-continue = Continue Without Them
+home-share-file = Reference File
+home-share-bundle = Pack
+home-share-limit = Choose up to { $count } references at a time.
+home-share-no-link = “{ $title }” has no web address.
+home-share-more = and { $count } more
+home-share-selected = { $count ->
+    [one] 1 selected reference
+   *[other] { $count } selected references
+}
+home-share-picker = { $count ->
+    [one] 1 reference from the picker
+   *[other] { $count } references from the picker
+}
+home-share-library = { $count ->
+    [one] 1 reference in your library
+   *[other] { $count } references in your library
+}
+home-share-matching = { $count ->
+    [one] 1 matching reference
+   *[other] { $count } matching references
+}
+home-share-document = { $count ->
+    [one] 1 reference cited in { $name }
+   *[other] { $count } references cited in { $name }
+}
+home-share-file-count = { $count ->
+    [one] 1 file
+   *[other] { $count } files
+}
+home-share-no-links = None of these references have a web address. Choose another way to share.
+home-share-unresolved = { $count ->
+    [one] Ibis couldn’t find one cited reference.
+   *[other] Ibis couldn’t find { $count } cited references.
+}

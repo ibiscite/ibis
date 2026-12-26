@@ -2,42 +2,92 @@ import XCTest
 @testable import IbisNative
 
 final class HomeSharingTests: XCTestCase {
-    func testConfirmedArchiveReplacesOnlyAFile() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let archive = root.appendingPathComponent("新しい pack.zip")
-        let destination = root.appendingPathComponent("old pack.zip")
-        let folder = root.appendingPathComponent("folder")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
-        try Data("new".utf8).write(to: archive)
-        try Data("old".utf8).write(to: destination)
-        XCTAssertThrowsError(try HomeStore.copyPack(folder, to: destination))
-        XCTAssertThrowsError(try HomeStore.copyPack(archive, to: folder))
-        XCTAssertEqual(try Data(contentsOf: destination), Data("old".utf8))
-        try HomeStore.copyPack(archive, to: destination)
-        XCTAssertEqual(try Data(contentsOf: destination), Data("new".utf8))
-        XCTAssertEqual(try Data(contentsOf: archive), Data("new".utf8))
-    }
-
     @MainActor
-    func testLibraryShareUsesChosenOrShownRows() async throws {
+    func testLibraryShareUsesChosenRowsOrTheWholeShownList() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let home = try await store(in: fixture)
-        home.sharing = false
+        home.sharing = nil
         home.share([], asDraft: true)
-        XCTAssertFalse(home.sharing)
-        try await eventually { !home.libraryLoading && !home.libraryRows.isEmpty }
+        XCTAssertNil(home.sharing)
+        try await eventually { !home.busy && !home.libraryLoading && !home.libraryRows.isEmpty }
         let items = home.libraryRows.map(\.item)
         home.shareShown()
-        XCTAssertEqual(home.packSource, .selection(items: items))
-        home.sharing = false
+        XCTAssertEqual(home.sharing?.source, .shown(query: try XCTUnwrap(home.library?.query)))
+        try await eventually { !home.busy }
+        XCTAssertNotNil(home.sharing?.ready, home.sharing?.problem ?? "")
+        home.sharing = nil
         let first = try XCTUnwrap(items.first)
         home.selectLibraryItems([first])
         try await eventually { !home.libraryLoading }
         home.shareShown()
-        XCTAssertEqual(home.packSource, .selection(items: [first]))
+        XCTAssertEqual(home.sharing?.source, .selection(items: [first]))
+    }
+
+    @MainActor
+    func testTheSheetOpensOnABibliographyAndHandsOverWhatItShows() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let home = try await store(in: fixture)
+        try await eventually { !home.busy }
+        let sharing = try XCTUnwrap(home.sharing), share = try XCTUnwrap(sharing.share, sharing.problem ?? "")
+        XCTAssertEqual(sharing.way, .bibliography)
+        XCTAssertEqual(share.main, .copy)
+        let handoff = try XCTUnwrap(sharing.ready)
+        XCTAssertTrue(try XCTUnwrap(handoff.text).contains(try XCTUnwrap(share.preview.first)))
+        XCTAssertEqual(SharePreview.lines(share).map { String($0.characters) }, share.preview)
+        let shared = try XCTUnwrap(HomeStore.shareItems(handoff, as: .bibliography).first as? NSAttributedString)
+        XCTAssertTrue(shared.string.contains(try XCTUnwrap(share.preview.first)))
+        XCTAssertEqual(handoff.files.map { ($0.filename as NSString).pathExtension }, ["rtf", "html", "md", "txt"])
+        home.chooseShare { $0.way = .referenceFile }
+        XCTAssertNil(home.sharing?.ready, "Nothing goes out while the preview shows an earlier choice.")
+        try await eventually { !home.busy }
+        let file = try XCTUnwrap(home.sharing?.ready?.files.first)
+        XCTAssertEqual(home.sharing?.share?.main, .save)
+        XCTAssertEqual(HomeStore.shareItems(try XCTUnwrap(home.sharing?.ready), as: .referenceFile) as? [URL],
+                       [URL(fileURLWithPath: file.path)])
+        XCTAssertEqual(try String(contentsOfFile: file.path, encoding: .utf8), home.sharing?.ready?.text)
+        // The style chosen before is still there after a kind that has none.
+        XCTAssertNotNil(home.sharing?.style)
+    }
+
+    @MainActor
+    func testTheLastChoiceWinsAndALateAnswerFillsNoOtherSheet() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let home = try await store(in: fixture)
+        // Chosen while the first preview is still prepared.
+        home.chooseShare { $0.way = .pack }
+        home.chooseShare { $0.way = .links }
+        home.chooseShare { $0.way = .pack }
+        try await eventually { !home.busy }
+        XCTAssertEqual(home.sharing?.share?.choice.way, .pack, home.sharing?.problem ?? "")
+        let staged = try XCTUnwrap(home.sharing?.ready?.files.first)
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: staged.path)).prefix(2), Data("PK".utf8))
+        home.chooseShare { $0.numbered = true }
+        home.sharing = nil
+        let items = home.libraryRows.isEmpty ? [ItemRef(key: "none", library: "fixture")] : home.libraryRows.map(\.item)
+        home.share(items)
+        try await eventually { !home.busy }
+        XCTAssertNotEqual(home.sharing?.share?.choice.way, .pack)
+        XCTAssertFalse(try XCTUnwrap(home.sharing).numbered)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: staged.path))
+    }
+
+    @MainActor
+    func testWhatIsLeftOutWaitsForAYes() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let home = try await store(in: fixture)
+        home.chooseShare { $0.way = .pack; $0.pdfs = true }
+        try await eventually { !home.busy }
+        let share = try XCTUnwrap(home.sharing?.share, home.sharing?.problem ?? "")
+        XCTAssertFalse(share.exclusions.isEmpty)
+        XCTAssertNil(home.sharing?.ready)
+        home.acknowledgeShare()
+        try await eventually { !home.busy }
+        XCTAssertNotNil(home.sharing?.ready)
+        XCTAssertNil(home.sharing?.share?.acknowledge)
     }
 
     @MainActor
@@ -45,51 +95,29 @@ final class HomeSharingTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let home = try await store(in: fixture)
-        let words = try XCTUnwrap(home.model?.words)
+        home.chooseShare { $0.way = .pack }
+        try await eventually { home.sharing?.ready?.files.first != nil && home.sharing?.share?.choice.way == .pack }
+        let staged = try XCTUnwrap(home.sharing?.ready?.files.first)
         let cloud = fixture.root.appendingPathComponent("Invented Cloud", isDirectory: true)
+        let folder = HomeCloudFolder(name: "Invented Cloud", path: cloud.path, service: .other)
+        var shared: [URL] = []
+        home.shareLink(in: folder) { shared.append($0) }
+        XCTAssertNotNil(home.sharing?.problem)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cloud.path))
+
         let packs = cloud.appendingPathComponent("Ibis Packs", isDirectory: true)
         try FileManager.default.createDirectory(at: packs, withIntermediateDirectories: true)
-        let original = packs.appendingPathComponent(words.referencesFilename + ".zip")
+        let original = packs.appendingPathComponent(staged.filename)
         let originalContents = Data("An earlier invented pack".utf8)
         try originalContents.write(to: original)
-        let folder = HomeCloudFolder(name: "Invented Cloud", path: cloud.path, service: .other)
-
-        home.preparePack()
-        try await eventually { !home.busy }
-        let staged = try XCTUnwrap(home.handoffPack, home.packMessage ?? "")
-        var shared: [URL] = []
+        let name = (staged.filename as NSString).deletingPathExtension
         for suffix in [2, 3] {
             home.shareLink(in: folder) { shared.append($0) }
-            try await eventually { !home.busy }
-            let file = try XCTUnwrap(shared.last, home.packMessage ?? "")
-            XCTAssertEqual(file.path, packs.appendingPathComponent("\(words.referencesFilename) \(suffix).zip").path)
+            let file = try XCTUnwrap(shared.last)
+            XCTAssertEqual(file.lastPathComponent, "\(name) \(suffix).zip")
             XCTAssertEqual(try Data(contentsOf: file), try Data(contentsOf: URL(fileURLWithPath: staged.path)))
-            XCTAssertEqual(try Data(contentsOf: file).prefix(2), Data("PK".utf8))
         }
-        XCTAssertEqual(shared.count, 2)
         XCTAssertEqual(try Data(contentsOf: original), originalContents)
-    }
-
-    @MainActor
-    func testStagedPackSurvivesChangingOptionsAndClosingShare() async throws {
-        let fixture = try Fixture()
-        try fixture.identifyDaemon()
-        let home = try await store(in: fixture)
-        home.preparePack()
-        try await eventually { !home.busy }
-        let first = try XCTUnwrap(home.handoffPack)
-        let url = URL(fileURLWithPath: first.path)
-        let contents = try Data(contentsOf: url)
-        home.numbered = true
-        XCTAssertNil(home.handoffPack)
-        home.preparePack()
-        try await eventually { !home.busy }
-        XCTAssertNotEqual(try XCTUnwrap(home.handoffPack).path, first.path)
-        home.sharing = false
-        XCTAssertEqual(try Data(contentsOf: url), contents)
-        home.shareShown()
-        XCTAssertFalse(home.numbered)
-        XCTAssertFalse(home.includeAttachments)
     }
 
     @MainActor
@@ -97,15 +125,22 @@ final class HomeSharingTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let home = try await store(in: fixture)
-        home.preparePack()
         try await eventually { !home.busy }
-        let pack = try XCTUnwrap(home.handoffPack)
+        let ready = try XCTUnwrap(home.sharing?.ready)
         let offer = HomeUploadOffer(confirmation: "invented-confirmation", destination: "Zenodo",
                                     label: "Upload", review: "Invented draft")
-        XCTAssertFalse(pack.uploads.contains(offer))
-        XCTAssertNil(home.uploadConfirmation(for: offer))
+        XCTAssertFalse(ready.uploads.contains(offer))
         home.upload(offer)
         XCTAssertFalse(home.busy)
+        // Nothing but its own end frees the sheet from an upload.
+        home.sharing?.uploading = true
+        home.shareFailed(home.sharing?.id)
+        home.chooseShare { $0.way = .links }
+        home.copyShare()
+        XCTAssertEqual(home.sharing?.uploading, true)
+        XCTAssertNotEqual(home.sharing?.way, .links)
+        home.uploadEnded(nil, problem: "Invented")
+        XCTAssertEqual(home.sharing?.uploading, false)
         let data = try JSONEncoder().encode(HomeWork.upload(confirmation: "invented-confirmation"))
         let request = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: String])
         XCTAssertEqual(request, ["action": "upload", "confirmation": "invented-confirmation"])

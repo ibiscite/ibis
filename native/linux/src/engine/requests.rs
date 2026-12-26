@@ -142,6 +142,9 @@ impl Stream {
     pub fn request_home_overview(&mut self, params: &<HomeOverview as ShellRow>::Params) -> io::Result<<HomeOverview as ShellRow>::Result> {
         self.call::<HomeOverview>(params)
     }
+    pub fn request_home_save_share(&mut self, params: &<HomeSaveShare as ShellRow>::Params) -> io::Result<<HomeSaveShare as ShellRow>::Result> {
+        self.call::<HomeSaveShare>(params)
+    }
     pub fn request_home_start(&mut self, params: &<HomeStart as ShellRow>::Params) -> io::Result<<HomeStart as ShellRow>::Result> {
         self.call::<HomeStart>(params)
     }

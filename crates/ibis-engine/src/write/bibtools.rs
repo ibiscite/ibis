@@ -49,6 +49,12 @@ pub enum BibResult {
         /// For a damaged file, the line where the first entry that cannot be read starts.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         line: Option<usize>,
+        /// The files that are in the way.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<String>,
+        /// PDFs saved for the change, from the file's folder. They stay there.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pdfs: Vec<String>,
     },
 }
 
@@ -598,6 +604,8 @@ fn refused(error: WriteError) -> BibResult {
     BibResult::Refused {
         refusal: error.kind(),
         line: None,
+        files: error.files().to_vec(),
+        pdfs: error.pdfs().to_vec(),
     }
 }
 
@@ -608,6 +616,8 @@ fn refused_in(text: &str, error: WriteError) -> BibResult {
         line: (error.kind() == WriteProblem::Damaged)
             .then(|| tools::malformed_lines(text).first().copied())
             .flatten(),
+        files: error.files().to_vec(),
+        pdfs: error.pdfs().to_vec(),
     }
 }
 
@@ -1068,23 +1078,30 @@ fn write(
     alongside: Alongside<'_>,
     cancel: &Cancellation,
 ) -> Result<Fingerprint, WriteError> {
+    // Before the lock: reading many PDFs must not hold up another save.
+    let renamed = match &alongside {
+        Alongside::Renamed(renamed) => files::noted(path, renamed.to_vec(), cancel)?,
+        Alongside::Saved(_) => Vec::new(),
+    };
     let _lock = store.lock()?;
     cancel.check().map_err(|_| WriteProblem::Cancelled)?;
     if create {
         new_target(path)?;
         let staged =
             ibis_os::atomic_file::AtomicFile::new(path, after.as_bytes()).map_err(|_| WriteProblem::NotWritten)?;
-        let undo = bib::created(path, staged.staged_path(), after)?;
-        staged.create().map_err(|_| WriteProblem::NotWritten)?;
-        return Ok(undo);
+        let known = |object: &Path| {
+            bib::created(path, object, after).map_err(|_| std::io::Error::from(std::io::ErrorKind::NotFound))
+        };
+        return Ok(staged.create_known(known).map_err(|_| WriteProblem::NotWritten)?);
     }
     let target = bib::target(Chosen::saved(path))?;
     match alongside {
         Alongside::Renamed([]) => bib::replace(store, &target, before, after, cancel),
-        Alongside::Renamed(renamed) => {
+        Alongside::Renamed(_) => {
             bib::check_write(&target, before, cancel)?;
-            files::rename_and(store, path, renamed.to_vec(), || {
-                bib::replace(store, &target, before, after, cancel)
+            let write = || bib::replace(store, &target, before, after, cancel);
+            files::rename_and(store, path, renamed, write, |token| {
+                bib::backup_of(store, &target, after, token)
             })
             .map(|token| files::token(&token))
         }
@@ -1273,7 +1290,8 @@ mod tests {
                 from: "scan.pdf".into(),
                 to: "Lee.pdf".into(),
             };
-            files::rename_and(&store, &path, vec![renamed], bib)
+            let renamed = files::noted(&path, vec![renamed], &Cancellation::default())?;
+            files::rename_and(&store, &path, renamed, bib, |()| None)
         };
         let notes = || {
             std::fs::read_dir(store.dir())
@@ -1315,6 +1333,13 @@ mod tests {
         std::fs::write(&path, entry("Lee.pdf") + &other).unwrap();
         files::settle_all(&store);
         assert_eq!((old.exists(), new.exists(), notes().count()), (false, true, 0));
+        // One that names the new name keeps it, and the first gets a copy.
+        crash(false);
+        let other = entry("Lee.pdf").replace("lee2026", "vale2024");
+        std::fs::write(&path, entry("scan.pdf") + &other).unwrap();
+        files::settle_all(&store);
+        assert_eq!((old.exists(), new.exists(), notes().count()), (true, true, 0));
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "atlas");
         // While the library can't be read, nothing moves.
         crash(false);
         let away = folder.join("away.bib");
@@ -1469,16 +1494,35 @@ mod tests {
         );
         assert_eq!(read("papers/shared.pdf").as_deref(), Some("shared"));
 
-        let undo = applied.undo.unwrap_or_else(|| panic!("no undo"));
-        engine
-            .bib(
-                &BibRequest::Undo {
-                    path: path.clone(),
-                    token: undo,
-                },
-                &cancel,
-            )
-            .unwrap_or_else(|error| panic!("{error:?}"));
+        // Another paper took the name meanwhile, as long as the first. It is not Ibis's to move.
+        let undo = BibRequest::Undo {
+            path: path.clone(),
+            token: applied.undo.unwrap_or_else(|| panic!("no undo")),
+        };
+        let renamed = dir.path().join("papers/Lee 2026 - An Invented Atlas 2.pdf");
+        let written = std::fs::metadata(&renamed).unwrap().modified().unwrap();
+        std::fs::write(&renamed, "other").unwrap();
+        std::fs::File::options()
+            .append(true)
+            .open(&renamed)
+            .unwrap()
+            .set_modified(written)
+            .unwrap();
+        let library = read("refs.bib");
+        match engine.bib(&undo, &cancel) {
+            Ok(BibResult::Refused { refusal, files, .. }) => {
+                assert_eq!(refusal, WriteProblem::FilesReplaced);
+                assert_eq!(files, ["Lee 2026 - An Invented Atlas 2.pdf"]);
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(read("refs.bib"), library);
+        assert_eq!(read("papers/scan_001.pdf"), None);
+        assert_eq!(std::fs::read_to_string(&renamed).unwrap(), "other");
+
+        // The same paper put back, by a sync service say, is the one.
+        std::fs::write(&renamed, "atlas").unwrap();
+        assert!(matches!(engine.bib(&undo, &cancel), Ok(BibResult::Undone { .. })));
         assert_eq!(read("refs.bib").as_deref(), Some(LINKED));
         assert_eq!(read("papers/scan_001.pdf").as_deref(), Some("atlas"));
         assert_eq!(read("papers/Lee 2026 - An Invented Atlas 2.pdf"), None);
@@ -1544,6 +1588,36 @@ mod tests {
             assert_eq!(dir.join("scan.pdf").exists(), at <= 1);
             assert!(bib::undo(&store, &path, undo, &cancel).is_err());
         }
+    }
+
+    #[test]
+    fn a_save_that_fails_says_why_and_which_pdfs_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let bib = real(&dir).join("refs.bib");
+        std::fs::write(&bib, "").unwrap();
+        let names: Vec<_> = (1..=6).map(|n| format!("PDFs/Atlas {n}.pdf")).collect();
+        let staged = names.iter().map(|name| {
+            let file = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+            (name.clone(), file)
+        });
+        // The library changed after the PDFs came: it is read again, as for any change.
+        let changed: Result<(), _> = saved::save(&bib, staged, || Err(WriteProblem::Changed.into()));
+        let error = changed.unwrap_err();
+        assert_eq!(error.kind(), WriteProblem::Changed);
+        let BibResult::Refused {
+            refusal, files, pdfs, ..
+        } = refused(error)
+        else {
+            panic!()
+        };
+        assert_eq!((refusal, &pdfs), (WriteProblem::Changed, &names));
+        let said = crate::catalogue::problem(&refusal.told(&files, &pdfs), crate::catalogue::Audience::App);
+        let why = crate::catalogue::problem(&WriteProblem::Changed.problem(), crate::catalogue::Audience::App);
+        assert!(said.starts_with(&why), "{said}");
+        assert!(
+            said.contains("PDFs/Atlas 5.pdf, …") && !said.contains("Atlas 6"),
+            "{said}"
+        );
     }
 
     #[test]
@@ -1704,6 +1778,8 @@ mod tests {
             Some(BibResult::Refused {
                 refusal: WriteProblem::Damaged,
                 line: Some(2),
+                files: Vec::new(),
+                pdfs: Vec::new(),
             })
         );
         // A file only merged from keeps its readable entries.
@@ -1782,6 +1858,8 @@ mod tests {
             Some(BibResult::Refused {
                 refusal: WriteProblem::KeyTaken,
                 line: None,
+                files: Vec::new(),
+                pdfs: Vec::new(),
             })
         );
         let undo = BibRequest::Undo {

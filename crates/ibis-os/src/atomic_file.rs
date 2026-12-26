@@ -68,12 +68,6 @@ impl AtomicFile {
         Ok(StoredFile(self))
     }
 
-    /// Inspect the file identity before publication, while the destination
-    /// name is still free. The staged name is private to this write.
-    pub fn staged_path(&self) -> &Path {
-        &self.temporary.path
-    }
-
     /// Refuse a read-only target with `PermissionDenied`, even if the folder
     /// permits renaming over it. Keep an existing target's permissions.
     pub fn replace(self) -> io::Result<()> {
@@ -111,6 +105,13 @@ impl AtomicFile {
     pub fn create(self) -> io::Result<()> {
         self.stored()?.create()
     }
+
+    /// [`Self::create`], and what `know` says of the file that took the name.
+    /// It looks while the file still has a name private to this write.
+    pub fn create_known<T>(self, know: impl Fn(&Path) -> io::Result<T>) -> io::Result<T> {
+        self.stored()?
+            .create_known(know, rename_new, |from, to| fs::hard_link(from, to))
+    }
 }
 
 /// A write the disk already holds whole. Publishing it is only a rename, so
@@ -129,17 +130,33 @@ impl StoredFile {
 
     /// Take a free name without replacing a file that appears during the write.
     /// The file appears whole or not at all: a no-replace rename where the
-    /// system has one, else a hard link. Most USB sticks have neither: there
-    /// the name is looked at once more, right before an ordinary rename.
+    /// system has one, else a hard link. Many USB sticks have neither: there
+    /// the name is taken first, empty, and then filled.
     pub fn create(self) -> io::Result<()> {
         self.create_with(rename_new, |from, to| fs::hard_link(from, to))
+            .map(|_| ())
     }
 
+    fn create_known<T>(
+        self,
+        know: impl Fn(&Path) -> io::Result<T>,
+        rename: impl FnOnce(&Path, &Path) -> io::Result<()>,
+        link: impl FnOnce(&Path, &Path) -> io::Result<()>,
+    ) -> io::Result<T> {
+        let path = self.0.path.clone();
+        let known = know(&self.0.temporary.path)?;
+        if self.create_with(rename, link)? {
+            return Ok(known);
+        }
+        know(&path).inspect_err(|_| drop(fs::remove_file(&path)))
+    }
+
+    /// Whether the staged file itself took the name, and not a copy of it.
     fn create_with(
         self,
         rename: impl FnOnce(&Path, &Path) -> io::Result<()>,
         link: impl FnOnce(&Path, &Path) -> io::Result<()>,
-    ) -> io::Result<()> {
+    ) -> io::Result<bool> {
         let AtomicFile {
             file,
             ordinary,
@@ -151,6 +168,7 @@ impl StoredFile {
         }
         drop(file);
         let (from, to) = (temporary.path.as_path(), path.as_path());
+        let mut itself = true;
         match rename(from, to) {
             Ok(()) => temporary.placed = true,
             Err(error) if !unsupported(&error) => return Err(error),
@@ -159,18 +177,13 @@ impl StoredFile {
                 Ok(()) => {}
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Err(error),
                 Err(_) => {
-                    match fs::symlink_metadata(to) {
-                        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                        Err(error) => return Err(error),
-                        Ok(_) => return Err(io::ErrorKind::AlreadyExists.into()),
-                    }
-                    fs::rename(from, to)?;
-                    temporary.placed = true;
+                    copy_new(from, to)?;
+                    itself = false;
                 }
             },
         }
         sync_directory(&path);
-        Ok(())
+        Ok(itself)
     }
 }
 
@@ -205,7 +218,8 @@ impl StagedDir {
     /// Publish the staged directory without replacing an existing entry.
     pub fn create(mut self) -> io::Result<()> {
         ordinary_mode(fs::set_permissions(&self.staged, self.ordinary.clone()))?;
-        rename_free(&self.staged, &self.destination)?;
+        let renamed = rename_new(&self.staged, &self.destination);
+        folder_after(renamed, &self.staged, &self.destination)?;
         self.placed = true;
         sync_directory(&self.destination);
         Ok(())
@@ -222,16 +236,26 @@ impl Drop for StagedDir {
 
 /// Give the file `from` the name `to` in the same file system, unless
 /// something has that name: then it stays, with `AlreadyExists`. A disk that
-/// has no such rename, as most USB sticks, gets a last look and an ordinary one.
+/// has no such rename, as some USB sticks and network drives, refuses with
+/// `Unsupported`: an ordinary one could take the place of a file that came
+/// since the last look.
 pub fn rename_free(from: &Path, to: &Path) -> io::Result<()> {
-    #[cfg(windows)]
-    let renamed = move_new(from, to);
-    #[cfg(not(windows))]
-    let renamed = rename_new(from, to);
-    rename_free_after(renamed, from, to)
+    exclusive_only(rename_new(from, to))
 }
 
-fn rename_free_after(renamed: io::Result<()>, from: &Path, to: &Path) -> io::Result<()> {
+fn exclusive_only(renamed: io::Result<()>) -> io::Result<()> {
+    renamed.map_err(|error| {
+        if unsupported(&error) {
+            io::ErrorKind::Unsupported.into()
+        } else {
+            error
+        }
+    })
+}
+
+/// A folder on a disk without that rename gets a last look and an ordinary
+/// one, which never replaces a file nor a folder with something in it.
+fn folder_after(renamed: io::Result<()>, from: &Path, to: &Path) -> io::Result<()> {
     match renamed {
         Err(error) if unsupported(&error) => match fs::symlink_metadata(to) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => fs::rename(from, to),
@@ -242,10 +266,22 @@ fn rename_free_after(renamed: io::Result<()>, from: &Path, to: &Path) -> io::Res
     }
 }
 
+/// Copy `from` to the name `to`, which only this call can have made: a taken
+/// name refuses. A copy that fails gives the name back.
+fn copy_new(from: &Path, to: &Path) -> io::Result<()> {
+    let mut source = File::open(from)?;
+    let mut copy = fs::OpenOptions::new().write(true).create_new(true).open(to)?;
+    let filled = io::copy(&mut source, &mut copy)
+        .and_then(|_| ordinary_mode(copy.set_permissions(source.metadata()?.permissions())))
+        .and_then(|()| copy.sync_all());
+    drop(copy);
+    filled.inspect_err(|_| drop(fs::remove_file(to)))
+}
+
 /// Without the flag to replace, Windows refuses a name that is taken.
 #[cfg(windows)]
 #[allow(unsafe_code)]
-fn move_new(from: &Path, to: &Path) -> io::Result<()> {
+fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
     let [from, to] = [from, to].map(|path| path.as_os_str().encode_wide().chain([0]).collect::<Vec<u16>>());
@@ -265,7 +301,7 @@ fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 /// std has no no-replace rename here; a hard link stands in.
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 fn rename_new(_from: &Path, _to: &Path) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }
@@ -462,6 +498,60 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_new_file_is_known_by_the_one_that_took_the_name() -> io::Result<()> {
+        use std::os::unix::fs::MetadataExt;
+        let directory = tempfile::tempdir()?;
+        let inode = |path: &Path| Ok(fs::metadata(path)?.ino());
+        let no_link = |_: &Path, _: &Path| Err(io::ErrorKind::PermissionDenied.into());
+        let copied = directory.path().join("copied.bib");
+        let stored = AtomicFile::new(&copied, b"invented")?.stored()?;
+        assert_eq!(stored.create_known(inode, refused, no_link)?, inode(&copied)?);
+        let renamed = directory.path().join("renamed.bib");
+        let known = AtomicFile::new(&renamed, b"invented")?.create_known(inode)?;
+        assert_eq!(known, inode(&renamed)?);
+        Ok(())
+    }
+
+    #[test]
+    fn of_two_files_for_one_name_on_such_a_drive_one_stays() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        for round in 0..100 {
+            let path = directory.path().join(format!("{round}.pdf"));
+            let ready = std::sync::Barrier::new(2);
+            let create = |bytes: &'static [u8]| {
+                AtomicFile::new(&path, bytes)?
+                    .stored()?
+                    .create_with(refused, |_, _| {
+                        ready.wait();
+                        Err(io::ErrorKind::PermissionDenied.into())
+                    })
+                    .map(|_| bytes)
+            };
+            let [one, other] = std::thread::scope(|scope| {
+                let tries = [&b"one"[..], b"other"].map(|bytes| scope.spawn(move || create(bytes)));
+                tries.map(|one| one.join().unwrap())
+            });
+            let (stayed, refused) = if one.is_ok() { (one, other) } else { (other, one) };
+            assert_eq!(refused.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+            assert_eq!(fs::read(&path)?, stayed?);
+        }
+        assert_eq!(fs::read_dir(directory.path())?.count(), 100);
+        Ok(())
+    }
+
+    #[test]
+    fn a_disk_that_cannot_keep_a_name_free_renames_no_file() -> io::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let [old, new] = ["old.pdf", "new.pdf"].map(|name| folder.path().join(name));
+        fs::write(&old, b"mine")?;
+        let error = exclusive_only(refused(&old, &new)).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+        assert!(old.exists() && !new.exists());
+        Ok(())
+    }
+
     #[test]
     fn a_file_takes_a_new_name_and_never_the_place_of_another() -> io::Result<()> {
         let folder = tempfile::tempdir()?;
@@ -473,7 +563,7 @@ mod tests {
                 if native {
                     rename_free(&old, to)
                 } else {
-                    rename_free_after(refused(&old, to), &old, to)
+                    folder_after(refused(&old, to), &old, to)
                 }
             };
             assert_eq!(go(&other).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
@@ -576,14 +666,14 @@ mod tests {
         let shared = directory.path().join("shared.txt");
         let mut staged = AtomicFile::shared(&shared)?;
         assert_eq!(directory.path().read_dir()?.count(), 4); // No mode probe remains.
-        assert_eq!(mode(staged.staged_path())?, 0o600);
+        assert_eq!(mode(&staged.temporary.path)?, 0o600);
         staged.file_mut().write_all(b"shared")?;
         let stored = staged.stored()?;
-        assert_eq!(mode(stored.0.staged_path())?, 0o600);
+        assert_eq!(mode(&stored.0.temporary.path)?, 0o600);
         stored.create()?;
         let long = directory.path().join("x".repeat(250));
         let export = AtomicFile::export(&long, b"content")?;
-        let pending = export.staged_path().to_owned();
+        let pending = export.temporary.path.clone();
         assert_eq!(mode(&pending)?, 0o600);
         drop(export);
         assert!(!pending.exists());
@@ -594,7 +684,7 @@ mod tests {
         fs::set_permissions(&shared, Permissions::from_mode(0o640))?;
         let mut replacement = AtomicFile::shared(&shared)?;
         replacement.file_mut().write_all(b"replaced")?;
-        assert_eq!(mode(replacement.staged_path())?, 0o600);
+        assert_eq!(mode(&replacement.temporary.path)?, 0o600);
         replacement.stored()?.replace()?;
         assert_eq!(mode(&shared)?, 0o640);
 

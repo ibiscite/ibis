@@ -45,6 +45,7 @@ pub const PDF_FOLDER: &str = "Attachments";
 #[derive(Default)]
 pub(crate) struct PackReview {
     pub expected: Option<(ibis_core::contract::Fingerprint, Vec<ItemRef>)>,
+    pub preview: Vec<String>,
     pub upload: UploadPlan,
     pub titles: Vec<String>,
     pub omitted: Vec<(&'static str, String)>,
@@ -180,13 +181,14 @@ impl Engine {
     }
 
     /// Save a copy of the PDF the person opens from `item` at `destination`,
-    /// a path they chose in a save dialog, which asked before replacing a
-    /// file there. The copy is written beside it first, so a failed copy
-    /// leaves any file there as it was.
+    /// a path they chose in a save dialog. `replace` says that a file was there
+    /// and the dialog asked; without it no file is replaced. The copy is written
+    /// beside it first, so a failed copy leaves any file there as it was.
     pub(crate) fn save_pdf_copy(
         &self,
         item: &ItemRef,
         destination: &Path,
+        replace: bool,
         cancel: &Cancellation,
     ) -> Result<(), EngineError> {
         use ibis_sources::zotero_local::closed::{ClosedError, open_resident_file};
@@ -195,7 +197,12 @@ impl Engine {
             .into_iter()
             .next()
             .ok_or_else(|| error(ErrorCode::NotFound))?;
-        let destination = replaceable_path(destination)?;
+        let destination = if replace {
+            replaceable_path(destination)?
+        } else {
+            destination_path(destination)?
+        };
+        let there = replace.then(|| seen(&destination)).flatten();
         let stopped = cancel.clone();
         let mut original = open_resident_file(&source, Arc::new(move || stopped.is_cancelled()))
             .map_err(|failure| match failure {
@@ -216,10 +223,7 @@ impl Engine {
         std::io::copy(&mut original, staged.file_mut()).map_err(|failure| written(&failure))?;
         let stored = staged.stored().map_err(|failure| written(&failure))?;
         cancel.check()?;
-        stored
-            .replace()
-            .map_err(|failure| destination_error(&destination, &failure))?;
-        Ok(())
+        place_copy(stored, &destination, there)
     }
 
     /// A reference's local PDFs, for `reach`.
@@ -509,6 +513,13 @@ impl Engine {
             pdfs: found.iter().any(|files| !files.is_empty()),
         };
         let list = reading_list(&listed, &fields, has, &not_in_ris, request.numbered)?;
+        let preview = list
+            .plain
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .take(list.items.len().min(3))
+            .map(str::to_owned)
+            .collect();
         let pdf_files = attachment_names(found, &fields, request.numbered.then_some(list.items.as_slice()));
         let mut files = vec![
             (READING_LIST.to_owned(), Content::Bytes(list.html.into_bytes())),
@@ -598,6 +609,7 @@ impl Engine {
                     (*index, title)
                 })
                 .collect();
+            review.preview = preview;
             review.titles = list
                 .items
                 .iter()
@@ -1206,7 +1218,7 @@ fn run_html(out: &mut String, run: &DisplayRun) {
     }
 }
 
-fn escape(out: &mut String, text: &str) {
+pub(crate) fn escape(out: &mut String, text: &str) {
     for character in text.chars() {
         match character {
             '&' => out.push_str("&amp;"),
@@ -1393,7 +1405,7 @@ pub(crate) fn destination_path(path: &Path) -> Result<PathBuf, EngineError> {
 
 /// [`destination_path`] where a file may already be: the person chose to
 /// replace it. A link or folder there is still refused.
-fn replaceable_path(path: &Path) -> Result<PathBuf, EngineError> {
+pub(crate) fn replaceable_path(path: &Path) -> Result<PathBuf, EngineError> {
     let path = chosen_path(path)?;
     match path.symlink_metadata() {
         Ok(found) if !found.is_file() => Err(EngineError::because(
@@ -1402,6 +1414,33 @@ fn replaceable_path(path: &Path) -> Result<PathBuf, EngineError> {
         )),
         _ => Ok(path),
     }
+}
+
+/// What tells the file at `path` from one saved there later; none when the
+/// name is free.
+pub(crate) fn seen(path: &Path) -> Option<(u64, Option<std::time::SystemTime>)> {
+    let found = path.symlink_metadata().ok()?;
+    Some((found.len(), found.modified().ok()))
+}
+
+/// Give `stored` the name `path`, in place of the file `there` that the person
+/// chose to replace, and of no other: one that came since is refused.
+pub(crate) fn place_copy(
+    stored: ibis_os::atomic_file::StoredFile,
+    path: &Path,
+    there: Option<(u64, Option<std::time::SystemTime>)>,
+) -> Result<(), EngineError> {
+    let placed = match there {
+        Some(_) if seen(path) != there => {
+            return Err(EngineError::because(
+                ErrorCode::BadInput,
+                ErrorReason::DestinationChanged,
+            ));
+        }
+        Some(_) => stored.replace(),
+        None => stored.create(),
+    };
+    placed.map_err(|failure| destination_error(path, &failure))
 }
 
 /// An absolute path a save dialog gave, in its real folder.
@@ -1593,11 +1632,11 @@ mod tests {
         .clone();
 
         let copy = folder.path().join("saved.pdf");
-        engine.save_pdf_copy(&item, &copy, &cancel).unwrap();
+        engine.save_pdf_copy(&item, &copy, false, &cancel).unwrap();
         assert_eq!(mode(&copy), mode(&plain_file));
 
         std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o640)).unwrap();
-        engine.save_pdf_copy(&item, &copy, &cancel).unwrap();
+        engine.save_pdf_copy(&item, &copy, true, &cancel).unwrap();
         assert_eq!(mode(&copy), 0o640);
     }
 
@@ -1749,7 +1788,15 @@ mod tests {
         std::fs::create_dir(&copies).unwrap();
         let copy = copies.join("Lee 2026 - An Invented Atlas.pdf");
         std::fs::write(&copy, "older").unwrap();
-        engine.save_pdf_copy(&item, &copy, &Cancellation::default()).unwrap();
+        // It came after the save dialog closed, which so never asked about it.
+        let failure = engine
+            .save_pdf_copy(&item, &copy, false, &Cancellation::default())
+            .unwrap_err();
+        assert_eq!(failure.reason, Some(ErrorReason::DestinationExists));
+        assert_eq!(std::fs::read(&copy).unwrap(), b"older");
+        engine
+            .save_pdf_copy(&item, &copy, true, &Cancellation::default())
+            .unwrap();
         assert_eq!(std::fs::read(&copy).unwrap(), b"%PDF-1.7\ninvented\n");
         // Saving over the PDF itself changes nothing.
         let source = directory.path().join("x1.pdf");
@@ -1760,10 +1807,41 @@ mod tests {
             .set_modified(std::time::SystemTime::UNIX_EPOCH)
             .unwrap();
         let before = std::fs::metadata(&source).unwrap().modified().unwrap();
-        engine.save_pdf_copy(&item, &source, &Cancellation::default()).unwrap();
+        engine
+            .save_pdf_copy(&item, &source, true, &Cancellation::default())
+            .unwrap();
         assert_eq!(std::fs::metadata(&source).unwrap().modified().unwrap(), before);
         assert_eq!(std::fs::read(&source).unwrap(), b"%PDF-1.7\ninvented\n");
         assert_eq!(std::fs::read_dir(&copies).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_saved_copy_never_takes_the_place_of_a_file_that_came_since() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("Atlas.pdf");
+        let copy = || {
+            let staged = ibis_os::atomic_file::AtomicFile::export(&path, b"copy").unwrap();
+            staged.stored().unwrap()
+        };
+        let reason = |result: Result<(), EngineError>| result.unwrap_err().reason;
+        // The name was free when the copy began.
+        let (free, stored) = (seen(&path), copy());
+        std::fs::write(&path, "theirs").unwrap();
+        assert_eq!(
+            reason(place_copy(stored, &path, free)),
+            Some(ErrorReason::DestinationExists)
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"theirs");
+        // The person chose to replace a file, and another one is there now.
+        let (chosen, stored) = (seen(&path), copy());
+        std::fs::write(&path, "another").unwrap();
+        assert_eq!(
+            reason(place_copy(stored, &path, chosen)),
+            Some(ErrorReason::DestinationChanged)
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"another");
+        place_copy(copy(), &path, seen(&path)).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"copy");
     }
 
     #[test]
