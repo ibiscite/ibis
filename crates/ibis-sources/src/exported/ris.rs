@@ -222,8 +222,7 @@ enum Group {
     Other,
 }
 
-/// The allowlist: an unknown type is refused, never defaulted. `CONF` waits
-/// for a tested exporter, because portals use it for papers and whole volumes.
+/// The allowlist: an unknown type is refused, never defaulted.
 fn kind(ty: &str) -> Option<(&'static str, Group)> {
     use Group::*;
     Some(match ty {
@@ -277,6 +276,11 @@ fn csl(fields: &[(&str, String)]) -> Result<(BTreeMap<String, Value>, bool), Rec
         }
     };
     let kind_tag = one(&["TY"])?.ok_or((WarningCause::MissingField, Some("TY")))?;
+    // Portals use CONF for papers and for whole volumes. IEEE's papers name
+    // their proceedings and start on a page; anything else stays refused.
+    let conference = kind_tag == "CONF";
+    let paper = !all(&["C3", "BT", "T2"]).is_empty() && !all(&["SP"]).is_empty() && !all(&["AU", "A1"]).is_empty();
+    let kind_tag = if conference && paper { "CPAPER" } else { kind_tag };
     let (kind, group) = kind(kind_tag).ok_or((WarningCause::UnknownType, None))?;
     let mut csl = BTreeMap::new();
     let mut dropped = false;
@@ -313,12 +317,10 @@ fn csl(fields: &[(&str, String)]) -> Result<(BTreeMap<String, Value>, bool), Rec
     }
 
     let publication_dates = all(&["PY", "Y1"]).into_iter().chain(all(&["DA"]));
-    match date(publication_dates, DateKind::Publication)? {
-        (Some(issued), lost) => {
-            csl.insert("issued".into(), issued);
-            dropped |= lost;
-        }
-        (None, lost) => dropped |= lost,
+    let (issued, lost) = date(publication_dates, DateKind::Publication)?;
+    dropped |= lost;
+    if let Some(issued) = issued.or_else(|| worded_year(&all(&["PY", "Y1", "DA"]))) {
+        csl.insert("issued".into(), issued);
     }
 
     match date(all(&["Y2"]).into_iter().map(without_access_time), DateKind::Access) {
@@ -333,16 +335,18 @@ fn csl(fields: &[(&str, String)]) -> Result<(BTreeMap<String, Value>, bool), Rec
 
     match group {
         Group::Article => {
-            text(&mut csl, "container-title", one(&["T2", "JF"])?);
-            // Never expanded: an abbreviation stays the short title.
-            text(
-                &mut csl,
-                "container-title-short",
-                all(&["J2", "JO", "JA"]).first().copied(),
-            );
+            // Beside JF, the full title, T2 can name the same journal otherwise.
+            let full = one(&["JF"])?.map_or_else(|| one(&["T2"]), |full| Ok(Some(full)))?;
+            let short = all(&["J2", "JO", "JA"]).first().copied();
+            // Many publishers name the journal only here, and without it a
+            // reference has no journal. Beside a full title it stays the short one.
+            text(&mut csl, "container-title", full.or(short));
+            text(&mut csl, "container-title-short", full.and(short));
         }
         Group::Part => {
-            let container = if kind == "paper-conference" {
+            let container = if conference {
+                one(&["C3", "BT"])?.map_or_else(|| one(&["T2"]), |proceedings| Ok(Some(proceedings)))?
+            } else if kind == "paper-conference" {
                 // Zotero uses T2 for the meeting even when the proceedings are absent.
                 text(&mut csl, "event-title", one(&["T2"])?);
                 one(&["C3", "BT"])?
@@ -485,6 +489,20 @@ fn valid_access_day(year: &str, month: Option<&str>, day: Option<&str>) -> bool 
 enum DateKind {
     Publication,
     Access,
+}
+
+/// The year of a date in words, such as `2018 Mar` or `14 March 2018`, when it
+/// is the only one the record gives.
+fn worded_year(values: &[&str]) -> Option<Value> {
+    let mut years = values.iter().flat_map(|text| {
+        text.split(|c: char| !c.is_ascii_digit())
+            .filter(|digits| digits.len() == 4)
+    });
+    let year = years.next()?;
+    years
+        .all(|other| other == year)
+        .then(|| date_parts(year, None, None))
+        .flatten()
 }
 
 /// Read agreeing dates. Fuller dates must extend shorter ones. Publication

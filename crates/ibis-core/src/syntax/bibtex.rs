@@ -62,7 +62,7 @@ pub(super) fn write_entry(out: &mut impl Write, key: &str, fields: &CitableField
             "publisher",
             match kind {
                 "phdthesis" => "school",
-                "techreport" => "institution",
+                "techreport" | "report" | "thesis" => "institution",
                 _ => "publisher",
             },
         ),
