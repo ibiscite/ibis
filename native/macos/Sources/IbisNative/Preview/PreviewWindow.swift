@@ -71,6 +71,8 @@ final class PreviewReader: ObservableObject {
     private var selectTask: Task<Void, Never>?
     /// The engine could not read the last passage, which was then not cleared.
     private var selectionLost = false
+    /// Counts what was selected or cleared, so an action keeps to the passage it was pressed for.
+    private var selectionTurn = 0
     @Published var linking: PreviewLinkState?
     private var resumesAfterLink = false
     private var restoreTask: Task<Void, Never>?
@@ -455,6 +457,7 @@ final class PreviewReader: ObservableObject {
         selectTask = nil
         selection = nil
         selectionLost = false
+        selectionTurn += 1
         guard let drag, let document else { return }
         selectTask = Task { [weak self, client] in
             let reply: Result<PreviewSelection?, Error>
@@ -468,10 +471,11 @@ final class PreviewReader: ObservableObject {
 
     /// The passage may still be read when Share or Cite is pressed. False when nothing came of it, or
     /// something else was selected meanwhile: only that passage may go out, never the whole PDF.
-    private func selectionSettled() async -> Bool {
+    private func selectionSettled(_ turn: Int) async -> Bool {
+        guard turn == selectionTurn else { return false }
         guard let reading = selectTask else { return !selectionLost }
         await reading.value
-        return selectTask == nil && selection != nil
+        return turn == selectionTurn && selection != nil
     }
 
     private func handleLink(_ reply: PreviewWireReply, in doc: PreviewDocumentHandle) -> Bool {
@@ -557,9 +561,10 @@ final class PreviewReader: ObservableObject {
     func act(_ action: PreviewAction, withSelection: Bool = false, asShown: Bool = false) {
         guard let document, actTask == nil, linking == nil else { return }
         let page = current.page
+        let turn = selectionTurn
         actTask = Task { [weak self, client] in
             do {
-                let settled = withSelection ? await self?.selectionSettled() : true
+                let settled = withSelection ? await self?.selectionSettled(turn) : true
                 guard !Task.isCancelled, let shown = self, shown.document?.doc == document.doc else { return }
                 guard settled == true else { throw CocoaError(.fileReadUnknown) }
                 // Quick Look has no page field.
