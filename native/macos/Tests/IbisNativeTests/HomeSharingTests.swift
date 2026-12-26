@@ -18,6 +18,9 @@ final class HomeSharingTests: XCTestCase {
         try HomeStore.copyPack(archive, to: destination)
         XCTAssertEqual(try Data(contentsOf: destination), Data("new".utf8))
         XCTAssertEqual(try Data(contentsOf: archive), Data("new".utf8))
+        // A file that appeared after the panel closed was never agreed to.
+        XCTAssertThrowsError(try HomeStore.copyPack(archive, to: destination, replacing: false))
+        try HomeStore.copyPack(archive, to: root.appendingPathComponent("another.zip"), replacing: false)
     }
 
     @MainActor

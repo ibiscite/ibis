@@ -89,6 +89,7 @@ impl Work {
                 ..
             }
         );
+        let shares = matches!(work, PrepareShare { .. } | Share { .. });
         let (items, path): (&mut [ItemRef], _) = match work {
             CopyCitation { items, .. }
             | ReviewBibliography { items, .. }
@@ -126,6 +127,7 @@ impl Work {
         let mut cited = vec![];
         // The library the check read: a manuscript's own bibliography, or else the open one.
         let mut own = None;
+        let path_checked = path.is_some();
         if let Some(path) = path {
             let doc = self
                 .checked
@@ -171,6 +173,13 @@ impl Work {
         }
         for (id, work) in &cited {
             self.locate(&snapshot, id, Some(work))?;
+        }
+        // What is shown and handed over are the very entries that were compared.
+        if shares && path_checked {
+            self.compared = true;
+            if let Some(own) = own {
+                self.engine = own;
+            }
         }
         Ok(())
     }

@@ -71,6 +71,8 @@ final class PreviewReader: ObservableObject {
     private var outlineTask: Task<Void, Never>?
     private var placeTask: Task<Void, Never>?
     private var selectTask: Task<Void, Never>?
+    /// The engine could not read the last passage, which was then not cleared.
+    private var selectionLost = false
     @Published var linking: PreviewLinkState?
     private var resumesAfterLink = false
     private var restoreTask: Task<Void, Never>?
@@ -458,24 +460,24 @@ final class PreviewReader: ObservableObject {
         selectTask?.cancel()
         selectTask = nil
         selection = nil
+        selectionLost = false
         guard let drag, let document else { return }
         selectTask = Task { [weak self, client] in
-            let reply = try? await client.select(drag, in: document.doc)
+            let reply: Result<PreviewSelection?, Error>
+            do { reply = .success(try await client.select(drag, in: document.doc)) } catch { reply = .failure(error) }
             guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
-            self.selection = reply
+            self.selection = try? reply.get()
+            if case .failure = reply { self.selectionLost = true }
             self.selectTask = nil
         }
     }
 
-    /// The passage may still be read when Share or Cite is pressed. False when nothing came of it:
-    /// the whole PDF must never go out in place of the passage.
+    /// The passage may still be read when Share or Cite is pressed. False when nothing came of it, or
+    /// something else was selected meanwhile: only that passage may go out, never the whole PDF.
     private func selectionSettled() async -> Bool {
-        guard selectTask != nil else { return true }
-        while let reading = selectTask {
-            await reading.value
-            if selectTask == reading { selectTask = nil }
-        }
-        return selection != nil
+        guard let reading = selectTask else { return !selectionLost }
+        await reading.value
+        return selectTask == nil && selection != nil
     }
 
     private func handleLink(_ reply: PreviewWireReply, in doc: PreviewDocumentHandle) -> Bool {
