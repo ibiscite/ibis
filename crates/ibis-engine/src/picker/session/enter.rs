@@ -661,14 +661,84 @@ mod tests {
         let mut picker = session(&engine, "apa");
         let shown = act(&mut picker, &engine, json!({"intent":"type","query":"zzqxv"}));
         assert!(shown.screen.lookup_line.is_some());
-        picker.early = Some(true);
+        assert!(picker.screen_text(&[]).unwrap().is_none());
+        picker.early = Some((true, 1));
         assert!(picker.search_late(&engine).is_none());
+        assert!(picker.screen_problem.is_some());
         assert_eq!(
             picker.revision, shown.revision,
             "the screen that stays is still the current one"
         );
         act(&mut picker, &engine, press(&shown, false, false));
         assert!(picker.awaiting_lookup_consent());
+    }
+
+    #[test]
+    fn a_late_search_reports_a_changed_first_reference_with_the_same_last_rows() {
+        let (dir, engine) = library(vec![
+            json!({"id":"marsh","type":"book","title":"Marsh Lanterns"}),
+            json!({"id":"tide","type":"book","title":"Tide Tables"}),
+        ]);
+        let mut picker = session(&engine, "apa");
+        let found = act(
+            &mut picker,
+            &engine,
+            json!({"intent":"type","query":"lanterns zephyrs"}),
+        );
+        let paper = &found.screen.sections[0].rows[0];
+        act(&mut picker, &engine, json!({"intent":"highlight","item":paper.id}));
+        let shown = act(
+            &mut picker,
+            &engine,
+            json!({"intent":"type","query":"lanterns zephyrs; tide"}),
+        );
+        assert_eq!(shown.citation.len(), 2);
+        let path = dir.path().join("invented.csljson");
+        let mut books: Vec<serde_json::Value> = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        for id in ["east", "west"] {
+            books.push(json!({"id":id,"type":"book","title":"Lanterns Zephyrs"}));
+        }
+        std::fs::write(&path, serde_json::to_vec(&books).unwrap()).unwrap();
+        engine.open_file_id(&path, &Cancellation::default()).unwrap();
+        picker.early = Some((true, 1));
+        let changed = picker.search_late(&engine).unwrap();
+        assert!(shown.screen.references().eq(changed.screen.references()));
+        assert!(picker.blocked());
+        assert!(
+            changed
+                .status
+                .iter()
+                .any(|status| status.cause == PickerProblemKind::UnmatchedReference)
+        );
+        assert!(changed.screen.preview.is_none());
+    }
+
+    #[test]
+    fn a_late_search_replaces_the_unfinished_pdf_count_with_or_without_matches() {
+        let (_dir, engine) = two_books();
+        let unread = [crate::service::UnreadPdfs {
+            reason: crate::service::UnreadReason::StillReading,
+            count: 3,
+        }];
+        for query in ["zirconium", "lanterns"] {
+            let mut picker = session(&engine, "apa");
+            let complete = act(&mut picker, &engine, json!({"intent":"type","query":query}));
+            let found = picker.found.as_mut().unwrap();
+            if complete.citation.is_empty() {
+                found.empty_search = crate::no_matches_unread(&unread, picker.language);
+            } else {
+                found.hint = crate::service::unread_summary(&unread, picker.language);
+            }
+            let shown = picker.state(&engine);
+            assert!(shown.reads_as.as_ref().unwrap().contains("still reading"));
+            picker.early = Some((true, 3));
+            let finished = picker.search_late(&engine).unwrap();
+            assert_eq!(finished.reads_as, complete.reads_as);
+            assert!(picker.search_late(&engine).is_none());
+            if !complete.citation.is_empty() {
+                assert!(act(&mut picker, &engine, press(&shown, false, false)).deliver.is_some());
+            }
+        }
     }
 
     #[test]

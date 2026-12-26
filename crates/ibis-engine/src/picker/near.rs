@@ -11,9 +11,10 @@ use unicode_segmentation::UnicodeSegmentation;
 pub(super) struct Request {
     filters: String,
     words: Vec<String>,
+    picked: Option<session::Picked>,
 }
 
-pub(super) fn request(words: &str, result: &SearchResult) -> Option<Request> {
+pub(super) fn request(words: &str, result: &SearchResult, picked: Option<&session::Picked>) -> Option<Request> {
     if words.len() > 512 || !crate::online::lookup_input::by_word(words) {
         return None;
     }
@@ -32,7 +33,11 @@ pub(super) fn request(words: &str, result: &SearchResult) -> Option<Request> {
         .take(4)
         .map(str::to_owned)
         .collect();
-    (words.len() >= 2).then_some(Request { filters, words })
+    (words.len() >= 2).then(|| Request {
+        filters,
+        words,
+        picked: picked.cloned(),
+    })
 }
 
 /// The search owns its reader. New typing drops it without waiting.
@@ -86,7 +91,10 @@ pub(super) struct Sample {
 
 impl Sample {
     pub(super) fn apply(self, found: &mut PickerSearchResult) -> bool {
-        if !found.near || self.sections.is_empty() && found.sections.iter().all(|section| section.word.is_none()) {
+        if !found.near
+            || self.sections.is_empty() && found.sections.iter().all(|section| section.word.is_none())
+            || found.same_rows(&self.sections, &self.evidence)
+        {
             return false;
         }
         found.sections = self.sections;
@@ -106,7 +114,8 @@ impl Request {
         cancel: &Cancellation,
     ) -> Result<Sample, EngineError> {
         let words = self.words.iter().map(String::as_str).collect::<Vec<_>>();
-        let samples = engine.sample_words(&self.filters, &words, sort, cancel)?;
+        let chosen = self.picked.as_ref().map(|picked| &picked.item);
+        let samples = engine.sample_words(&self.filters, &words, sort, chosen, cancel)?;
         let flags = engine.online_status();
         let zotero = engine.zotero_reading_now();
         let mut sample = Sample::default();
@@ -135,7 +144,7 @@ impl Request {
                 rows,
             });
         }
-        trim(&mut sample.sections);
+        trim(&mut sample.sections, self.picked.as_ref());
         for (word, (_, hits)) in words.into_iter().zip(samples) {
             for hit in hits {
                 if sample.sections.iter().any(|section| {
@@ -150,7 +159,34 @@ impl Request {
     }
 }
 
-fn trim(groups: &mut Vec<PickerSection>) {
+fn trim(groups: &mut Vec<PickerSection>, picked: Option<&session::Picked>) {
+    // Keep the choice in its group, even if another word now matches it too.
+    if let Some(picked) = picked {
+        let has = |group: &PickerSection| group.rows.iter().any(|row| row.id == picked.item);
+        let chosen = groups
+            .iter()
+            .position(|group| group.word == picked.group && has(group))
+            .or_else(|| groups.iter().position(has));
+        for (index, group) in groups.iter_mut().enumerate() {
+            if Some(index) != chosen {
+                group.rows.retain(|row| row.id != picked.item);
+            }
+        }
+        groups.retain(|group| !group.rows.is_empty());
+        if let Some(index) = groups.iter().position(has).filter(|index| *index > 1) {
+            groups.swap(1, index);
+        }
+    }
+    groups.truncate(2);
+    let limit = |rows: &mut Vec<PickerRow>, count| {
+        if let Some(picked) = picked
+            && let Some(index) = rows.iter().position(|row| row.id == picked.item)
+            && index >= count
+        {
+            rows.swap(count - 1, index);
+        }
+        rows.truncate(count);
+    };
     // A paper can have two of three words. Each arrow stop needs its own paper.
     if let [first, second] = groups.as_mut_slice() {
         let reserved = &second.rows[0].id;
@@ -166,9 +202,9 @@ fn trim(groups: &mut Vec<PickerSection>) {
             }
             first.rows.retain(|row| row.id != *reserved);
         }
-        first.rows.truncate(2);
+        limit(&mut first.rows, 2);
         second.rows.retain(|row| !first.rows.iter().any(|one| one.id == row.id));
-        second.rows.truncate(3 - first.rows.len());
+        limit(&mut second.rows, 3 - first.rows.len());
     }
 }
 

@@ -2840,13 +2840,10 @@ fn a_word_sample_keeps_the_highlight_page_of_the_chosen_paper() {
     picker.wake = Some(Arc::new(move || {
         let _ = send.send(());
     }));
-    let sample = |picker: &mut PickerSession| {
-        woken.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
-        picker.search_late(&engine).unwrap()
-    };
     let words = "lanterns zzqxv kqqwc";
     typed(&mut picker, &engine, words);
-    let shown = sample(&mut picker);
+    woken.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+    let shown = picker.search_late(&engine).unwrap();
     assert_eq!(shown.screen.sections[0].word.as_deref(), Some("lanterns"));
     let row = &shown.screen.sections[0].rows[0];
     assert!(row.sentence.is_some());
@@ -2855,10 +2852,13 @@ fn a_word_sample_keeps_the_highlight_page_of_the_chosen_paper() {
     assert!(press_return(&mut picker, &engine, &moved).deliver.is_some());
     let query = format!("{words}, p. 23");
     let page = typed(&mut picker, &engine, &query);
-    for state in [page, sample(&mut picker)] {
-        assert_eq!(state.highlight.as_ref(), Some(&row.id));
-        assert_eq!(state.citation[0].details.locator.as_ref().unwrap().value, "23");
-    }
+    assert_eq!(page.highlight.as_ref(), Some(&row.id));
+    assert_eq!(page.citation[0].details.locator.as_ref().unwrap().value, "23");
+    woken.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+    assert!(
+        picker.search_late(&engine).is_none(),
+        "the same sample leaves the page on screen"
+    );
     let cleared = typed(&mut picker, &engine, words);
     assert_eq!(cleared.citation[0].details.locator.as_ref().unwrap().value, "42");
     // Return can beat both the page redraw and the next sample.
@@ -2867,6 +2867,54 @@ fn a_word_sample_keeps_the_highlight_page_of_the_chosen_paper() {
     assert!(sent.deliver.is_some());
     assert_eq!(sent.citation[0].row.id, row.id);
     assert_eq!(sent.citation[0].details.locator.as_ref().unwrap().value, "23");
+}
+
+#[test]
+fn a_chosen_paper_keeps_a_place_when_another_word_finds_papers() {
+    let book = |i: i32, title: &str| json!({"id":format!("book{i}"), "type":"book", "title":title, "issued":{"date-parts":[[2000 + i]]}});
+    let mut books: Vec<_> = (0..4).map(|i| book(i, &format!("Marsh lanterns {i}"))).collect();
+    let (dir, engine) = library(books.clone());
+    let mut picker = session(&engine, "apa");
+    act(&mut picker, &engine, json!({"intent":"sort","sort":"year"}));
+    let (send, woken) = std::sync::mpsc::channel();
+    picker.wake = Some(Arc::new(move || {
+        let _ = send.send(());
+    }));
+    let sample = |picker: &mut PickerSession| {
+        woken.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+        picker.search_late(&engine).unwrap()
+    };
+    typed(&mut picker, &engine, "lanterns zephyrs");
+    let shown = sample(&mut picker);
+    let fourth = &shown.screen.sections[0].rows[3];
+    choose(&mut picker, &engine, &shown, &fourth.title);
+
+    books.push(book(4, "Zephyrs"));
+    books.extend((5..10).map(|i| book(i, "Lanterns")));
+    let path = dir.path().join("invented.csljson");
+    std::fs::write(&path, serde_json::to_vec(&books).unwrap()).unwrap();
+    engine.open_file_id(&path, &Cancellation::default()).unwrap();
+    let page = typed(&mut picker, &engine, "lanterns zephyrs, p. 23");
+    assert_eq!(page.highlight.as_ref(), Some(&fourth.id));
+    let late = sample(&mut picker);
+    let groups = &late.screen.sections;
+    assert_eq!(groups[0].rows.len(), 2);
+    assert!(groups[0].rows.iter().any(|row| row.id == fourth.id));
+    assert_eq!(groups[1].word.as_deref(), Some("zephyrs"));
+    assert_eq!(late.highlight.as_ref(), Some(&fourth.id));
+    let sent = press_return(&mut picker, &engine, &page);
+    assert!(sent.deliver.is_some());
+    assert_eq!(sent.citation[0].row.id, fourth.id);
+    assert_eq!(sent.citation[0].details.locator.as_ref().unwrap().value, "23");
+
+    // The same record still exists, but no longer matches either word.
+    books[0]["title"] = json!("Tide Tables");
+    std::fs::write(&path, serde_json::to_vec(&books).unwrap()).unwrap();
+    engine.open_file_id(&path, &Cancellation::default()).unwrap();
+    typed(&mut picker, &engine, "lanterns zephyrs, p. 24");
+    let late = sample(&mut picker);
+    assert!(late.screen.references().all(|row| row.id != fourth.id));
+    assert!(late.citation.is_empty());
 }
 
 #[test]
@@ -6062,7 +6110,7 @@ fn the_next_opening_starts_at_the_last_citation() {
         picker.delivered();
         // The closed picker empties its search, over the recent list from before.
         act(picker, &engine, json!({"intent":"type","query":""}));
-        let resume = picker.take_resume(true);
+        let resume = picker.take_resume(false);
         let recent = recent.iter().map(|id| (*id).clone()).collect();
         picker.open(
             &engine,
@@ -6419,14 +6467,14 @@ fn a_style_never_asks_for_a_citation_key() {
 }
 
 /// Right after a start the words inside PDFs are still being read. The search
-/// runs again by itself, unless its rows are the same or already in use: a new
+/// runs again by itself, unless its screen is the same or already in use: a new
 /// screen would close an open Peek.
 #[test]
 fn a_search_before_the_words_in_pdfs_runs_again_with_them() {
     for (query, used, again) in [
         ("marbled gannets", false, true),
         ("marbled gannets", true, false),
-        ("zirconium", false, false),
+        ("zirconium", false, true),
     ] {
         let home = crate::test_support::scratch().unwrap();
         let engine = crate::service::sources::tests::invented_profiles(home.path(), 0)().unwrap();
@@ -6485,7 +6533,14 @@ fn a_search_before_the_words_in_pdfs_runs_again_with_them() {
             let [row] = &state.screen.sections[0].rows[..] else {
                 panic!("{query}")
             };
-            if query == "marbled gannets" {
+            if query == "zirconium" {
+                assert!(
+                    state
+                        .reads_as
+                        .as_ref()
+                        .is_none_or(|text| !text.contains("still reading"))
+                );
+            } else {
                 let sentence = row.sentence.as_ref().unwrap();
                 let words = sentence.words.iter().map(|words| (words.text.as_str(), words.found));
                 assert_eq!(

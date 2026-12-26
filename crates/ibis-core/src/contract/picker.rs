@@ -372,7 +372,7 @@ pub enum PickerSectionKind {
     Pasted,
 }
 
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PickerSection {
     /// A heading that searches for one word, with its count at the other end.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -391,7 +391,7 @@ pub struct PickerSection {
     pub rows: Vec<PickerRow>,
 }
 
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PickerStatus {
     pub kind: PickerStatusKind,
     pub cause: PickerProblemKind,

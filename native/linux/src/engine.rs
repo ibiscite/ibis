@@ -12,10 +12,10 @@ use ibis_core::contract::home::{
 use ibis_core::contract::picker::{
     DeliveryAck, DeliveryId, DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerAction, PickerActionId,
     PickerChangeFormatRequest, PickerDeliverRequest, PickerDelivery, PickerDeliveryReceiptRequest, PickerFormatMenu,
-    PickerFormatMenuRequest, PickerFormatPreviewRequest, PickerFormatPreviewResult, PickerFormatRequest,
-    PickerFormsRequest, PickerIntent, PickerOpenRequest, PickerOpenResult, PickerPeek, PickerPeekRequest,
-    PickerPracticeOpenRequest, PickerPracticeRequest, PickerPracticeResult, PickerPresentation, PickerRow,
-    PickerScreen, PickerState, PickerWhyFormat, PickerWhyFormatRequest, ShellError,
+    PickerFormatMenuRequest, PickerFormatPreviewRequest, PickerFormatPreviewResult, PickerFormsRequest, PickerIntent,
+    PickerOpenRequest, PickerOpenResult, PickerPeek, PickerPeekRequest, PickerPracticeOpenRequest,
+    PickerPracticeRequest, PickerPracticeResult, PickerPresentation, PickerRow, PickerScreen, PickerState,
+    PickerWhyFormat, PickerWhyFormatRequest, ShellError,
 };
 use ibis_core::contract::settings::{
     SettingsChangeRequest, SettingsFile, SettingsFileRequest, SettingsReadRequest, SettingsResult, ZoteroPresence,
@@ -291,7 +291,7 @@ impl Stream {
             Turn::Move(step, shown) => self.act(&PickerIntent::Move { step, shown }),
             Turn::Highlight(item) => self.act(&PickerIntent::Highlight { item }),
             Turn::Recover(words) => self
-                .request_picker_format(&PickerFormatRequest {})
+                .request_picker_act(&PickerIntent::Preview)
                 .map(|state| Reply::Recovered(Box::new(state), words)),
             Turn::UseFormat(id) => self.act(&PickerIntent::UseFormat { id: Some(id) }),
             Turn::FormatMenu(generation, request) => self

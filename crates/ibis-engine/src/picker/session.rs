@@ -99,6 +99,7 @@ pub(super) struct Typed {
 #[derive(Clone)]
 pub(super) struct Picked {
     pub(super) item: ItemRef,
+    pub(super) group: Option<String>,
     words: String,
 }
 
@@ -146,7 +147,7 @@ pub struct PickerSession {
     searched: Option<String>,
     /// What the last search still lacked of the words inside PDFs, until something
     /// is done with its rows.
-    early: Option<bool>,
+    early: Option<(bool, usize)>,
     /// The references in the search. Each keeps the row the person moved to while they
     /// type around its words, or go on to another. The last one is being typed.
     typed: Vec<Typed>,
@@ -381,7 +382,7 @@ impl PickerSession {
     ) -> PickerState {
         self.opening = opening;
         if let Some(mut resume) = resume {
-            if self.query == resume.query && self.chosen.is_none() {
+            if self.query == resume.query && self.highlight.is_none() && self.chosen.is_none() {
                 self.highlight = resume.highlight.take();
                 self.chosen = resume.chosen.take();
             }
@@ -709,7 +710,11 @@ impl PickerSession {
             query: self.reference_query().to_owned(),
             query_offered: self.query_offered || dismissed_for.is_some(),
             read_query: self.read_query,
-            highlight: self.moved_to().cloned(),
+            highlight: if dismissed_for.is_some() {
+                self.moved_to().cloned()
+            } else {
+                self.highlight.clone()
+            },
             chosen: self.chosen.clone(),
             typed: self.typed.clone(),
             dismissed_for,
@@ -1700,25 +1705,16 @@ impl PickerSession {
             }
             return Some(self.state(engine));
         }
-        let before: Vec<_> = self.rows().cloned().collect();
-        let commands = (
-            self.palette_highlight.clone(),
-            self.palette_rows.clone(),
-            self.palette_commands.clone(),
-            self.palette_source_query.clone(),
-        );
-        self.search(engine).ok()?;
-        if self.rows().eq(&before) {
-            // The app keeps its screen, so its commands and revision must stay valid.
-            (
-                self.palette_highlight,
-                self.palette_rows,
-                self.palette_commands,
-                self.palette_source_query,
-            ) = commands;
+        let next = self.find(engine).ok()?;
+        if let Some(current) = &mut self.found
+            && current.same_screen(&next)
+        {
+            // Only the reader changes. A press still names the whole search on screen.
+            current.sample = next.sample;
             return None;
         }
         self.suggestion_card = None;
+        self.install_search(engine, next);
         Some(self.state(engine))
     }
 
@@ -1726,6 +1722,19 @@ impl PickerSession {
         if self.palette_input().is_some() {
             return Ok(());
         }
+        self.follow_query();
+        if !self.opening.searchable() && !self.practice && !self.online.has_lookup() {
+            self.clear_commands();
+            self.found = None;
+            self.clear_selection();
+            return Ok(());
+        }
+        let found = self.find(engine)?;
+        self.install_search(engine, found);
+        Ok(())
+    }
+
+    fn clear_commands(&mut self) {
         self.problem = None;
         self.screen_problem = None;
         if self.rows().next().is_none() {
@@ -1735,12 +1744,9 @@ impl PickerSession {
         self.palette_rows.clear();
         self.palette_commands.clear();
         self.palette_source_query.clear();
-        self.follow_query();
-        if !self.opening.searchable() && !self.practice && !self.online.has_lookup() {
-            self.found = None;
-            self.clear_selection();
-            return Ok(());
-        }
+    }
+
+    fn find(&mut self, engine: &Engine) -> Result<PickerSearchResult, EngineError> {
         let shelf: Vec<_> = self.added.iter().map(|entry| entry.row.id.clone()).collect();
         let context = crate::recents::learning::Context {
             app: self.opening.target_app.as_ref(),
@@ -1783,31 +1789,36 @@ impl PickerSession {
             &snapshot,
             library,
         );
+        // Keep the word groups and their evidence while a page edit repeats the search.
+        if self.searched.as_ref() == Some(&found.words)
+            && found.sample.is_some()
+            && self.moved_to().is_some_and(|id| snapshot.get(id).is_some())
+            && let Some(previous) = self.found.as_ref()
+            && previous.sections.iter().any(|section| section.word.is_some())
+        {
+            found.sections.clone_from(&previous.sections);
+            found.evidence.clone_from(&previous.evidence);
+            found.count_label = None;
+        }
+        self.early = early;
+        Ok(found)
+    }
+
+    fn install_search(&mut self, engine: &Engine, found: PickerSearchResult) {
+        self.clear_commands();
         // New words select the first match. A reload keeps the row already on screen.
         let same = self.searched.as_ref().is_none_or(|words| *words == found.words);
         if !same && self.chosen != self.highlight {
             self.highlight = None;
         }
-        // Keep the word groups and their evidence while a page edit repeats the search.
-        if same
-            && found.sample.is_some()
-            && self.moved_to().is_some_and(|id| snapshot.get(id).is_some())
-            && let Some(previous) = self.found.as_mut()
-            && previous.sections.iter().any(|section| section.word.is_some())
-        {
-            found.sections = std::mem::take(&mut previous.sections);
-            found.evidence = std::mem::take(&mut previous.evidence);
-            found.count_label = None;
-        }
         self.searched = Some(found.words.clone());
-        self.early = early;
         let near = found.near;
         self.found = Some(found);
         self.list_cited(engine);
         // Only a paper chosen in this search can stay marked among suggestions.
         if near && !(same && self.moved_to().is_some_and(|id| self.rows().any(|row| row.id == *id))) {
             self.clear_selection();
-            return Ok(());
+            return;
         }
         self.move_hidden_highlight_to_shelf();
         let shelf_selected = self.highlight.is_none() && self.chosen.as_ref().is_some_and(|item| self.shelf_only(item));
@@ -1825,7 +1836,6 @@ impl PickerSession {
         if self.chosen.is_some() && self.chosen == self.highlight {
             self.keep_choice();
         }
-        Ok(())
     }
 
     /// An arrow reached this row or command in a list nobody has seen yet.
@@ -1879,6 +1889,14 @@ impl PickerSession {
             let text = typing.text.trim();
             let words = if text.contains(words) { words } else { text };
             typing.picked = self.chosen.clone().filter(|_| !words.is_empty()).map(|item| Picked {
+                group: self.found.as_ref().and_then(|found| {
+                    found
+                        .sections
+                        .iter()
+                        .find(|section| section.rows.iter().any(|row| row.id == item))?
+                        .word
+                        .clone()
+                }),
                 item,
                 words: words.to_owned(),
             });
