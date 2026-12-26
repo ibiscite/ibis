@@ -766,6 +766,42 @@ mod tests {
     }
 
     #[test]
+    fn repeating_a_paper_with_an_ambiguous_locator_needs_a_choice() {
+        let (_dir, engine) = library(vec![
+            json!({"id":"vale", "title":"Imaginary lanterns", "type":"book"}),
+            json!({"id":"fen", "title":"Imaginary bridges", "type":"book"}),
+        ]);
+        let mut picker = session(&engine, "apa");
+        act(&mut picker, &engine, json!({"intent":"type","query":"imaginary"}));
+        let first = picker.rows().next().unwrap().title.clone();
+        let query = format!("{first}; imaginary, p. 63");
+        let shown = act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        assert_eq!(shown.citation.len(), 1);
+        assert_eq!(page(&shown), Some("63"));
+        assert!(!shown.citation_decided);
+        let blind = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
+        assert!(blind.deliver.is_none());
+        let sent = act(&mut picker, &engine, press(&blind, false, false));
+        assert!(sent.deliver.is_some());
+        assert_eq!(page(&sent), Some("63"));
+    }
+
+    #[test]
+    fn typing_and_adding_the_proposed_page_makes_it_the_persons_own() {
+        let (_dir, engine) = two_books();
+        let mut picker = session(&engine, "apa");
+        let typed = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+        propose(&mut picker, &typed.highlight.unwrap(), Some("42"));
+        let shown = picker.state(&engine);
+        act(&mut picker, &engine, json!({"intent":"add","shown":shown.revision}));
+        act(&mut picker, &engine, json!({"intent":"type","query":"lanterns, p. 42"}));
+        let added = act(&mut picker, &engine, json!({"intent":"add"}));
+        assert_eq!(page(&added), Some("42"));
+        let again = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns, p. 63"}));
+        assert_eq!(page(&again), Some("42"));
+    }
+
+    #[test]
     fn typing_that_changes_the_selected_paper_shows_the_new_page_before_delivery() {
         let (_dir, engine) = library(vec![
             json!({"id":"vale", "title":"Imaginary lanterns", "type":"book"}),

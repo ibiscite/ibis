@@ -230,6 +230,7 @@ struct State {
 struct Job {
     withheld: Option<HomeHandoff>,
     upload: Option<crate::service::UploadPlan>,
+    reviewed: Option<Arc<crate::service::PackedDocument>>,
     state: Arc<HomeJobState>,
     words: Words,
     cancel: Cancellation,
@@ -278,6 +279,7 @@ impl Job {
         Self {
             withheld: None,
             upload: None,
+            reviewed: None,
             state: Arc::new(HomeJobState {
                 id,
                 status: words.get("home-opening"),
@@ -347,6 +349,14 @@ impl Progress {
                     state.status = job.words.get("home-cancelled")
                 }
                 Ok(result) => {
+                    // Changing the format or leaving out PDFs never forgets what was shown.
+                    if let Some(doc) = &job.reviewed
+                        && let Some(checked) = memory.document.as_mut().and_then(|d| d.checked.as_mut())
+                        && doc.path == Path::new(&checked.path)
+                        && (checked.pack.is_none() || doc.includes_files())
+                    {
+                        checked.pack = Some(doc.clone());
+                    }
                     before_publish(&result, memory);
                     state.status = job.words.get("home-done");
                     state.result = Some(result);
@@ -449,6 +459,13 @@ impl Session {
         } else {
             None
         };
+        // Consume the approval under the lock, then check its sources on the worker.
+        let reviewed = if acknowledged.is_some() || upload.is_some() {
+            state.last.as_mut().and_then(|prior| prior.reviewed.take())
+        } else {
+            None
+        };
+        job.reviewed = reviewed.clone();
         if matches!(target, Some(Target::ZoteroCollection { confirm: Some(_), .. })) {
             Arc::make_mut(&mut job.state).cancellable = false;
         }
@@ -501,6 +518,9 @@ impl Session {
                 let mut checked_path = None;
                 let mut offers = None;
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    if let Some(doc) = reviewed {
+                        work.recheck_pack(&doc, request.library_file.clone())?;
+                    }
                     if !offered {
                         return Err(words.get("home-report-changed"));
                     }
@@ -659,6 +679,7 @@ impl Work {
         Offers {
             checked: report.tools.as_ref().and_then(|tools| {
                 Some(shown::Checked {
+                    pack: None,
                     path: tools.path.clone(),
                     fingerprint: self.fingerprint.into_inner()?,
                     items: tools.items.clone(),
@@ -815,10 +836,10 @@ impl Words {
     }
 
     /// Why a `.bib` was left alone, with the line to mend in a damaged one.
-    fn refused(self, refusal: WriteProblem, line: Option<usize>) -> String {
+    fn refused(self, refusal: WriteProblem, line: Option<usize>, files: &[String], pdfs: &[String]) -> String {
         match (refusal, line) {
             (_, Some(line)) => self.with("home-bib-damaged-at", &[("line", &line.to_string())]),
-            _ => self.problem(refusal.problem()),
+            _ => self.problem(refusal.told(files, pdfs)),
         }
     }
 
