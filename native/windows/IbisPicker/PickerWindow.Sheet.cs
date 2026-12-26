@@ -13,8 +13,8 @@ namespace IbisPicker;
 // It keeps one height, so nothing above it moves when a page arrives.
 public sealed partial class PickerWindow
 {
-    private const double SheetHeight = 116;
-    private const double SheetPageWidth = 74;
+    private const double SheetHeight = 104;
+    private const double SheetPageWidth = 66;
     private PickerPeekRequest? sheetRequest;
     private CancellationTokenSource? sheetLoad;
     private WinPreviewDoc? sheetDocument;

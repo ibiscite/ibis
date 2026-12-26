@@ -290,7 +290,7 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <Button x:Name="CitationPreviewButton" Visibility="Collapsed" MinHeight="44" Padding="10,8,8,8"
+                        <Button x:Name="CitationPreviewButton" Visibility="Collapsed" MinHeight="56" Padding="10,8,8,8"
                                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                                 CornerRadius="{StaticResource RadiusCard}"
                                 Background="Transparent" BorderThickness="0"
