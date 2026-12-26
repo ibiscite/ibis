@@ -81,7 +81,7 @@ pub(super) fn write(
             }
             Ok(())
         };
-        match bib::replace_while(store, target, &edit.before, &edit.after, &stands, cancel) {
+        match bib::replace_while(store, target, &edit.before, &edit.after, stands, cancel) {
             Ok(token) if texts.is_empty() => change.undo = Some(token),
             Ok(token) => change.undos.push(FileUndo {
                 file: plain_path(&edit.path),

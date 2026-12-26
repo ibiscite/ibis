@@ -30,6 +30,8 @@ pub(super) struct Context<'a> {
     /// The collected citation, if this delivers one that is kept for a restart.
     pub draft: Option<Fingerprint>,
     pub until: Instant,
+    #[cfg(test)]
+    pub now: &'a dyn Fn() -> Instant,
     pub system: System,
     pub destination: Destination<'a>,
     pub target_label: Option<&'a str>,
@@ -61,6 +63,7 @@ impl Default for Context<'_> {
             session: None,
             draft: None,
             until: Instant::now() + crate::Deadline::Delivery.duration(),
+            now: &Instant::now,
             system: crate::SYSTEM,
             destination: None,
             target_label: None,
@@ -764,8 +767,12 @@ pub(super) fn deliver(
     format_is_current: impl FnOnce(Option<&settings::Settings>) -> bool,
     mut write: impl FnMut(PickerDeliverResult) -> io::Result<DeliveryAck>,
 ) -> Result<Delivered, SessionError> {
+    #[cfg(not(test))]
+    let now = Instant::now;
+    #[cfg(test)]
+    let now = context.now;
     let check_time = move || {
-        if Instant::now() >= context.until {
+        if now() >= context.until {
             Err(ErrorCode::TimedOut)
         } else {
             Ok(())
@@ -908,9 +915,9 @@ pub(super) fn deliver(
         // The claim can wait for another process. It stays spent even when
         // the deadline passes while taking that lock.
         check_time()?;
-        let send_until = send_left(context.until, Instant::now())
+        let send_until = send_left(context.until, now())
             .filter(|_| matches!(route, Write::Writer | Write::Lyx(_)))
-            .map(|left| Instant::now() + left);
+            .map(|left| now() + left);
         // From here on Writer or LyX may have it, whatever becomes of this turn.
         // Recorded first, so a lost answer is never taken for a citation not sent.
         if send_until.is_some() {
@@ -996,8 +1003,7 @@ pub(super) fn deliver(
             plan = make_plan(None, true, false);
         }
         // Word's own insertion checks that its document is still in front.
-        if plan.action == DeliveryAction::Paste && word.is_none() && paste_left(context.until, Instant::now()).is_zero()
-        {
+        if plan.action == DeliveryAction::Paste && word.is_none() && paste_left(context.until, now()).is_zero() {
             plan = make_plan(Some(CopyReason::PasteExpired), false, false);
         }
         let give_back = plan.action == DeliveryAction::Paste
@@ -1026,7 +1032,7 @@ pub(super) fn deliver(
             word,
         };
         // The transport refuses a late answer itself. It must still learn that the citation was sent.
-        let in_time = || Instant::now() < context.until || destination_send.is_some();
+        let in_time = || now() < context.until || destination_send.is_some();
         // Recorded at the last moment, and taken back if that took too long: only
         // what left Ibis may be in a document.
         let mut recorded = Ok(());
@@ -1526,14 +1532,13 @@ mod tests {
         use crate::picker::draft::Drafts;
         use ibis_core::contract::picker::DeliveryId;
         use serde_json::json;
-        use std::time::Duration;
 
         let (dir, engine) = tests::two_books();
         let settings_path = dir.path().join("settings.json");
         std::fs::write(&settings_path, r#"{"paste":true}"#).unwrap();
         let (drafts, deliveries) = (Drafts::beside(&settings_path), Deliveries::beside(&settings_path));
         let ids = ["a", "b", "c", "d"].map(|id| DeliveryId::try_from(id.repeat(32)).unwrap());
-        let paste = |id: &DeliveryId, until, answer: io::Result<DeliveryAck>| {
+        let paste = |id: &DeliveryId, expire_on_claim: bool, answer: io::Result<DeliveryAck>| {
             let mut session = tests::session(&engine, "apa");
             tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}));
             let preview = tests::act(&mut session, &engine, json!({"intent":"add"}))
@@ -1548,15 +1553,26 @@ mod tests {
                 refusal: None,
                 delivery: id.clone(),
             };
+            let start = Instant::now();
+            let until = start + crate::Deadline::Delivery.duration();
+            // Model a slow journal lock. Time advances only once the real claim is on disk.
+            let now = || {
+                if expire_on_claim && deliveries.contains(id) {
+                    until
+                } else {
+                    start
+                }
+            };
             let context = Context {
                 system: System::Linux,
                 draft: session.draft().fingerprint(),
                 until,
+                now: &now,
                 ..Context::default()
             };
             let mut left = false;
             let mut answer = Some(answer);
-            let _ = deliver(
+            let result = deliver(
                 &engine,
                 &settings_path,
                 request,
@@ -1567,21 +1583,12 @@ mod tests {
                     answer.take().unwrap()
                 },
             );
+            if expire_on_claim {
+                assert!(matches!(result, Err(SessionError::Engine(error)) if error.code == ErrorCode::TimedOut));
+            }
             left
         };
-        let whole = || Instant::now() + crate::Deadline::Delivery.duration();
-        // Another process holds the journal until the time is over: claimed, and never handed over.
-        let lock = ibis_os::atomic_file::open_private(&dir.path().join("deliveries.json.lock")).unwrap();
-        ibis_os::atomic_file::lock_within(&lock, Duration::ZERO).unwrap();
-        let until = Instant::now() + Duration::from_millis(1_200);
-        let left = std::thread::scope(|scope| {
-            scope.spawn(move || {
-                std::thread::sleep(Duration::from_millis(1_400));
-                drop(lock);
-            });
-            paste(&ids[0], until, Ok(DeliveryAck::Written))
-        });
-        assert!(!left);
+        assert!(!paste(&ids[0], true, Ok(DeliveryAck::Written)));
         assert!(deliveries.contains(&ids[0]));
         assert!(drafts.unsent(None, &deliveries).is_some());
         // Even if the receipt is lost, a stopped paste and a refused write stay distinct.
@@ -1589,7 +1596,7 @@ mod tests {
             (&ids[1], DeliveryAck::Declined, DeliveryEffect::WriteFailed {}),
             (&ids[2], DeliveryAck::Stopped, DeliveryEffect::Stopped {}),
         ] {
-            assert!(paste(id, whole(), Ok(ack)));
+            assert!(paste(id, false, Ok(ack)));
             assert!(drafts.unsent(None, &deliveries).is_some());
             let lookup = WriteLookup {
                 operation: id.clone().into(),
@@ -1600,7 +1607,7 @@ mod tests {
             assert_eq!(outcome.effect, Some(effect));
         }
         // The engine ends during the handover.
-        assert!(paste(&ids[3], whole(), Err(io::ErrorKind::BrokenPipe.into())));
+        assert!(paste(&ids[3], false, Err(io::ErrorKind::BrokenPipe.into())));
         assert!(drafts.unsent(None, &deliveries).is_none());
     }
 

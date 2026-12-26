@@ -7,7 +7,7 @@ use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
 use ibis_core::contract::events::{ChangeSnapshot, Subscribe};
 use ibis_core::contract::home::{
     HomeBrowseRequest, HomeChange, HomeChangeResult, HomeJobRequest, HomeJobState, HomeLibraryOverview,
-    HomeLibraryQuery, HomeLibraryView, HomeModel, HomeOverviewRequest, HomeReadRequest, HomeStartRequest, HomeWork,
+    HomeLibraryQuery, HomeLibraryView, HomeModel, HomeOverviewRequest, HomeReadRequest, HomeSaveShareRequest, HomeStartRequest, HomeWork,
 };
 use ibis_core::contract::picker::{
     DeliveryAck, DeliveryId, DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerAction, PickerActionId,
@@ -464,6 +464,24 @@ impl Stream {
             library_file,
             work,
         })
+    }
+
+    /// Save a file the Share sheet has ready. The answer is why it was not saved.
+    pub fn home_save_share(
+        &mut self,
+        library_file: Option<String>,
+        path: String,
+        destination: String,
+        replace: bool,
+    ) -> io::Result<Option<String>> {
+        let saved = self.request_home_save_share(&HomeSaveShareRequest {
+            language: catalogue::language(),
+            library_file,
+            path,
+            destination,
+            replace,
+        })?;
+        Ok(saved.problem)
     }
 
     pub fn home_cancel(&mut self, id: u64) -> io::Result<HomeJobState> {

@@ -108,6 +108,7 @@ enum PickerWord {
     case missingShortcut
     case moveEarlier
     case moveLater
+    case nameTaken
     case noEngine
     case noFormats
     case noLibrarySelected
@@ -140,6 +141,7 @@ enum PickerWord {
     case readerPrintedPage
     case readerPrintedTip
     case readerRecentlyCited
+    case readerSelectionRequired
     case readingScreenText
     case recentPickerCitations
     case recentlyAdded
@@ -833,6 +835,7 @@ enum PickerWord {
     case previewErrorPassword
     case previewErrorPrint
     case previewErrorScan
+    case previewErrorShareSpace
     case previewErrorSlow
     case previewErrorUnavailable
     case previewFind
@@ -1068,6 +1071,7 @@ enum PickerWords {
             .missingShortcut: "اختصار Ibis غير متاح.",
             .moveEarlier: "انقل إلى الأمام",
             .moveLater: "انقل إلى الخلف",
+            .nameTaken: "يوجد شيء بهذا الاسم هناك بالفعل. اختر اسمًا أو مكانًا آخر؛ لا يستبدله Ibis أبدًا.",
             .noEngine: "تعذّر على Ibis تشغيل محركه المحلي.",
             .noFormats: "لا تنسيقات مطابقة",
             .noLibrarySelected: "لم تُختر مكتبة",
@@ -1100,6 +1104,7 @@ enum PickerWords {
             .readerPrintedPage: "الصفحة المطبوعة",
             .readerPrintedTip: "أدخل الرقم المطبوع على الصفحة",
             .readerRecentlyCited: "استُشهد به مؤخرًا في",
+            .readerSelectionRequired: "Ibis needs the selected passage. Select it again or clear the selection.",
             .readingScreenText: "تجري القراءة…",
             .recentPickerCitations: "الاستشهادات الأخيرة",
             .recentlyAdded: "أُضيف مؤخرًا",
@@ -1512,7 +1517,7 @@ enum PickerWords {
             .settingsInstallCliButton: "ثبّت…",
             .settingsInstallCliLine: "اختر مجلدًا في PATH للأمر ibis.",
             .settingsItemType: "اعرض نوع العنصر",
-            .settingsItemTypeLine: "اعرض أيقونة لنوع كل مرجع بجانب عنوانه.",
+            .settingsItemTypeLine: "اعرض في كل صف ما إذا كان المرجع مقالة أو كتابًا أو شيئًا آخر.",
             .settingsItemTypeWords: "أيقونة كتاب مقال نوع حقول الصف icon book article type",
             .settingsKeptBib: "الاحتفاظ بملف \u{200e}.bib لمكتباتك",
             .settingsKeptBibLine: "ملف \u{200e}.bib واحد تقرؤه محررات Zettlr وTypst وLaTeX، ويُعاد إنشاؤه عند تغيّر مكتباتك.",
@@ -1793,6 +1798,7 @@ enum PickerWords {
             .previewErrorPassword: "ملف PDF هذا محمي بكلمة سر",
             .previewErrorPrint: "تعذّرت طباعة ملف PDF هذا",
             .previewErrorScan: "تعذّر التعرّف على النص في هذه الصفحة",
+            .previewErrorShareSpace: "There isn’t enough disk space to share this file. Free some space and try again.",
             .previewErrorSlow: "استغرق فتح ملف PDF هذا وقتًا طويلًا جدًا",
             .previewErrorUnavailable: "تعذّر على Ibis فتح ملف PDF هذا",
             .previewFind: "بحث",
@@ -1964,6 +1970,7 @@ enum PickerWords {
             .missingShortcut: "The Ibis shortcut is unavailable.",
             .moveEarlier: "Move Earlier",
             .moveLater: "Move Later",
+            .nameTaken: "Something is already there with that name. Choose another name or place; Ibis never replaces it.",
             .noEngine: "Ibis couldn’t start its local engine.",
             .noFormats: "No matching formats",
             .noLibrarySelected: "No library chosen",
@@ -1996,6 +2003,7 @@ enum PickerWords {
             .readerPrintedPage: "Printed page",
             .readerPrintedTip: "Enter the number printed on the page",
             .readerRecentlyCited: "Recently cited in",
+            .readerSelectionRequired: "Ibis needs the selected passage. Select it again or clear the selection.",
             .readingScreenText: "Reading…",
             .recentPickerCitations: "Recent Citations",
             .recentlyAdded: "Recently added",
@@ -2408,7 +2416,7 @@ enum PickerWords {
             .settingsInstallCliButton: "Install…",
             .settingsInstallCliLine: "Choose a folder on your PATH for the ibis command.",
             .settingsItemType: "Show item type",
-            .settingsItemTypeLine: "Show an icon for each reference’s type beside its title.",
+            .settingsItemTypeLine: "Show in each row whether a reference is an article, a book or something else.",
             .settingsItemTypeWords: "icon book article kind type row fields",
             .settingsKeptBib: "Keep a .bib of Your Libraries",
             .settingsKeptBibLine: "One .bib that Zettlr, Typst and LaTeX editors read, rewritten as your libraries change.",
@@ -2689,6 +2697,7 @@ enum PickerWords {
             .previewErrorPassword: "This PDF is password-protected",
             .previewErrorPrint: "Couldn’t print this PDF",
             .previewErrorScan: "Couldn’t recognize text on this page",
+            .previewErrorShareSpace: "There isn’t enough disk space to share this file. Free some space and try again.",
             .previewErrorSlow: "This PDF took too long to open",
             .previewErrorUnavailable: "Ibis couldn’t open this PDF",
             .previewFind: "Find",
@@ -2860,6 +2869,7 @@ enum PickerWords {
             .missingShortcut: "El atajo de Ibis no está disponible.",
             .moveEarlier: "Mover a una posición anterior",
             .moveLater: "Mover a una posición posterior",
+            .nameTaken: "Ya hay algo con ese nombre. Elige otro nombre o lugar. Ibis nunca lo reemplaza.",
             .noEngine: "Ibis no pudo arrancar su motor local.",
             .noFormats: "No hay formatos coincidentes",
             .noLibrarySelected: "Ninguna biblioteca elegida",
@@ -2892,6 +2902,7 @@ enum PickerWords {
             .readerPrintedPage: "Número de página impreso",
             .readerPrintedTip: "Introduce el número impreso en la página",
             .readerRecentlyCited: "Citado recientemente en",
+            .readerSelectionRequired: "Ibis needs the selected passage. Select it again or clear the selection.",
             .readingScreenText: "Leyendo el texto de la pantalla…",
             .recentPickerCitations: "Citas recientes",
             .recentlyAdded: "Añadidas recientemente",
@@ -3304,7 +3315,7 @@ enum PickerWords {
             .settingsInstallCliButton: "Instalar…",
             .settingsInstallCliLine: "Elige una carpeta de tu PATH para el comando ibis.",
             .settingsItemType: "Mostrar tipo de elemento",
-            .settingsItemTypeLine: "Muestra un icono junto al título para identificar el tipo de referencia.",
+            .settingsItemTypeLine: "Muestra en cada fila si la referencia es un artículo, un libro u otra cosa.",
             .settingsItemTypeWords: "icono libro artículo tipo fila campos",
             .settingsKeptBib: "Mantener un .bib de tus bibliotecas",
             .settingsKeptBibLine: "Un único .bib para Zettlr, Typst y editores de LaTeX que se actualiza al cambiar tus bibliotecas.",
@@ -3585,6 +3596,7 @@ enum PickerWords {
             .previewErrorPassword: "Este PDF está protegido con contraseña",
             .previewErrorPrint: "No se pudo imprimir este PDF",
             .previewErrorScan: "No se pudo reconocer el texto de esta página",
+            .previewErrorShareSpace: "There isn’t enough disk space to share this file. Free some space and try again.",
             .previewErrorSlow: "Este PDF tardó demasiado en abrirse",
             .previewErrorUnavailable: "Ibis no pudo abrir este PDF",
             .previewFind: "Buscar",
@@ -3756,6 +3768,7 @@ enum PickerWords {
             .missingShortcut: "Ibisのショートカットを利用できません。",
             .moveEarlier: "前に移動",
             .moveLater: "後ろに移動",
+            .nameTaken: "同じ名前の項目がすでにあります。Ibisは既存の項目を置き換えません。別の名前または場所を選択してください。",
             .noEngine: "このコンピュータのIbisエンジンを起動できませんでした。",
             .noFormats: "該当する形式はありません。",
             .noLibrarySelected: "ライブラリが選択されていません",
@@ -3788,6 +3801,7 @@ enum PickerWords {
             .readerPrintedPage: "印刷ページ番号",
             .readerPrintedTip: "ページに印刷されている番号を入力",
             .readerRecentlyCited: "最近の引用先",
+            .readerSelectionRequired: "Ibis needs the selected passage. Select it again or clear the selection.",
             .readingScreenText: "読み取り中…",
             .recentPickerCitations: "最近の引用",
             .recentlyAdded: "最近追加した参考文献",
@@ -4200,7 +4214,7 @@ enum PickerWords {
             .settingsInstallCliButton: "インストール…",
             .settingsInstallCliLine: "ibis コマンドのインストール先として、PATHに含まれるフォルダを選択してください。",
             .settingsItemType: "文献の種類を表示",
-            .settingsItemTypeLine: "タイトルの横に参考文献の種類を示すアイコンを表示します。",
+            .settingsItemTypeLine: "各行に、参考文献が論文、書籍、その他のどれであるかを表示します。",
             .settingsItemTypeWords: "アイコン 書籍 論文 種類 行 フィールド",
             .settingsKeptBib: "ライブラリの.bibを維持",
             .settingsKeptBibLine: "ライブラリの変更に合わせて、Zettlr、Typst、LaTeXエディタで読める1つの.bibファイルを更新します。",
@@ -4481,6 +4495,7 @@ enum PickerWords {
             .previewErrorPassword: "このPDFはパスワードで保護されています",
             .previewErrorPrint: "このPDFをプリントできませんでした",
             .previewErrorScan: "このページのテキストを認識できませんでした",
+            .previewErrorShareSpace: "There isn’t enough disk space to share this file. Free some space and try again.",
             .previewErrorSlow: "このPDFを開くのに時間がかかりすぎました",
             .previewErrorUnavailable: "IbisでこのPDFを開けませんでした",
             .previewFind: "検索",
@@ -4652,6 +4667,7 @@ enum PickerWords {
             .missingShortcut: "Ibis 快捷键不可用。",
             .moveEarlier: "前移",
             .moveLater: "后移",
+            .nameTaken: "该位置已有同名项目。请选择其他名称或位置；Ibis 绝不会替换它。",
             .noEngine: "Ibis 无法启动其本地引擎。",
             .noFormats: "没有匹配的格式",
             .noLibrarySelected: "尚未选择文献库",
@@ -4684,6 +4700,7 @@ enum PickerWords {
             .readerPrintedPage: "印刷页码",
             .readerPrintedTip: "输入页面上印的页码",
             .readerRecentlyCited: "最近引用于",
+            .readerSelectionRequired: "Ibis needs the selected passage. Select it again or clear the selection.",
             .readingScreenText: "正在读取…",
             .recentPickerCitations: "最近的引用",
             .recentlyAdded: "最近添加",
@@ -5096,7 +5113,7 @@ enum PickerWords {
             .settingsInstallCliButton: "安装…",
             .settingsInstallCliLine: "为 ibis 命令选择 PATH 中的一个文件夹。",
             .settingsItemType: "显示条目类型",
-            .settingsItemTypeLine: "在每条参考文献的标题旁显示其类型图标。",
+            .settingsItemTypeLine: "在每一行中显示参考文献是文章、图书还是其他类型。",
             .settingsItemTypeWords: "图标 书籍 文章 类型 行 字段 icon book article kind type row fields",
             .settingsKeptBib: "为文献库维护 .bib 文件",
             .settingsKeptBibLine: "供 Zettlr、Typst 和 LaTeX 编辑器读取的单个 .bib 文件，随文献库更改而更新。",
@@ -5377,6 +5394,7 @@ enum PickerWords {
             .previewErrorPassword: "此 PDF 受密码保护",
             .previewErrorPrint: "无法打印此 PDF",
             .previewErrorScan: "无法识别此页的文本",
+            .previewErrorShareSpace: "There isn’t enough disk space to share this file. Free some space and try again.",
             .previewErrorSlow: "打开此 PDF 超时",
             .previewErrorUnavailable: "Ibis 无法打开此 PDF",
             .previewFind: "查找",

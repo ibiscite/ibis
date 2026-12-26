@@ -31,10 +31,10 @@ public sealed partial record PickerRow
     {
         var mark = Marks?.FirstOrDefault(candidate => candidate.Line == text);
         int offset = 0;
-        if (mark is null && Byline is { } byline && text.StartsWith($"\u2068{byline}\u2069", StringComparison.Ordinal))
+        if (mark is null && Byline is { } byline && text.IndexOf($"\u2068{byline}\u2069", StringComparison.Ordinal) is >= 0 and var at)
         {
             mark = Marks?.FirstOrDefault(candidate => candidate.Line == byline);
-            offset = 1;
+            offset = at + 1;
         }
         int from = 0;
         if (mark is not null)

@@ -269,10 +269,13 @@ pub fn read_attachment(
 pub fn read_text(path: &Path, max: u64, cancelled: Arc<dyn Fn() -> bool + Send + Sync>) -> Result<String, Refusal> {
     let bytes = read(path, max, cancelled)?;
     let mut text = String::from_utf8(bytes).map_err(|_| Refusal::NotText)?;
-    if text.starts_with('\u{feff}') {
-        text.drain(..'\u{feff}'.len_utf8());
-    }
+    text.drain(..text.len() - without_bom(&text).len());
     Ok(text)
+}
+
+/// The document as read, even when the original bytes are kept for undo.
+pub fn without_bom(text: &str) -> &str {
+    text.strip_prefix('\u{feff}').unwrap_or(text)
 }
 
 /// What the parent asks of the child.

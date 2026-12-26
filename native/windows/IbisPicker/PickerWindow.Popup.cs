@@ -46,7 +46,6 @@ public sealed partial class PickerWindow
             presenter.SetBorderAndTitleBar(false, false);
         }
 
-        SystemBackdrop = new ThinAcrylic(appearance, accessibility);
         if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
         {
             uint preference = RoundedCorners;
@@ -130,7 +129,8 @@ public sealed partial class PickerWindow
         DwmSetWindowAttribute(Handle, ImmersiveDarkMode, in dark, sizeof(uint));
     }
 
-    private void ShowPopup(bool forceForeground = false, bool openLibrary = true, nint? pressedIn = null)
+    private void ShowPopup(bool forceForeground = false, bool openLibrary = true, nint? pressedIn = null,
+        PopupFrame? frame = null)
     {
         if (closing.IsCancellationRequested)
             return;
@@ -149,7 +149,7 @@ public sealed partial class PickerWindow
             editorRequest = null;
             nint foreground = GetForegroundWindow();
             TakeTarget(foreground, pressedIn);
-            PresentPopup(foreground, openLibrary: openLibrary);
+            PresentPopup(foreground, openLibrary: openLibrary, frame: frame);
         }
         else
             Activate();
@@ -176,14 +176,17 @@ public sealed partial class PickerWindow
         captureSuperseded = false;
     }
 
-    private void PresentPopup(nint foreground, string[]? screenLines = null, bool openLibrary = true)
+    private void PresentPopup(nint foreground, string[]? screenLines = null, bool openLibrary = true,
+        PopupFrame? frame = null)
     {
         pendingScreenLines = screenLines;
         // NativePaste retains the previous capture when the picker itself is in front.
         if (foreground != Handle)
             targetWindow = foreground;
         showing++;
-        PlacePopup(foreground);
+        // Capture can outlast another foreground change. Keep screen search's explicit source.
+        nint displayWindow = frame is null ? foreground : GetForegroundWindow();
+        PlacePopup(displayWindow, frame: frame?.Window == foreground && displayWindow == foreground ? frame : null);
         AppWindow.IsShownInSwitchers = true;
         AppWindow.Show();
         if (savedSettings is { } saved && welcomeWindow is null)
@@ -331,30 +334,60 @@ public sealed partial class PickerWindow
         NativePaste.Hidden();
     }
 
-    private async void PlacePopup(nint foreground, bool reset = false)
+    private void PlacePopup(nint foreground, bool reset = false, PopupFrame? frame = null)
+    {
+        // A new editor request can replace a visible picker. Reset is also a fresh placement.
+        openingSize = null;
+        openingBounds = null;
+        openedBesideLine = frame?.Place.Placement == OpeningPlacement.Sentence;
+        if (frame is not null)
+        {
+            pickerSize = frame.Size;
+            var area = frame.Display.Work;
+            var normal = FittedSize(LayoutTokens.PickerFrame(pickerSize), frame.Scale,
+                area.Right - area.Left, area.Bottom - area.Top);
+            RectInt32 bounds;
+            if (!openedBesideLine && SavedPosition(frame.Display, frame.Scale, normal) is { } saved)
+                bounds = new RectInt32(saved.X, saved.Y, normal.Width, normal.Height);
+            else
+            {
+                var box = frame.Place.Frame;
+                openingSize = (frame.Size, (int)box.Width, (int)box.Height);
+                bounds = ScreenFrame(box, area, frame.Scale);
+                openingBounds = bounds;
+            }
+            // Let Windows apply a change of DPI before setting the final size.
+            if (DisplayScale != frame.Scale)
+                AppWindow.Move(new PointInt32(bounds.X, bounds.Y));
+            AppWindow.MoveAndResize(bounds);
+        }
+        else
+            PlaceWithoutLine(foreground, reset);
+    }
+
+    private async void PlaceWithoutLine(nint foreground, bool reset)
     {
         if (!DisplayFor(foreground != 0 ? foreground : Handle, out var info))
+        {
+            Resize();
             return;
+        }
 
         var work = info.Work;
         int width = work.Right - work.Left;
         int height = work.Bottom - work.Top;
-        if (!AppWindow.IsVisible)
-        {
-            // The frame is fitted to the display the picker is on: go there first.
+        // The frame is fitted to the display the picker is on: go there first.
+        if (!AppWindow.IsVisible || !reset && foreground != 0 &&
+            MonitorFromWindow(Handle, NearestMonitor) != MonitorFromWindow(foreground, NearestMonitor))
             AppWindow.Move(new PointInt32(work.Left, work.Top));
-            Resize();
-        }
+        Resize();
         var popup = AppWindow.Size;
         double scale = DisplayScale;
         PointInt32? saved = null;
-        if (PositionFile(info) is { } file)
-        {
-            if (reset)
-                SavePosition(file, null);
-            else if (ReadPosition(file) is { } offset)
-                saved = RestorePosition(info, offset, scale, popup);
-        }
+        if (!reset)
+            saved = SavedPosition(info, scale, popup);
+        else if (PositionFile(info) is { } file)
+            SavePosition(file, null);
         // Keep the whole window accessible even while the engine starts.
         int search = Pixels(Math.Max(SearchArea.ActualHeight, SearchArea.MinHeight) / 2, scale);
         var initial = saved ?? new PointInt32(

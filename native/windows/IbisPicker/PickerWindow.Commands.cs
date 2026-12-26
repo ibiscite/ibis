@@ -479,8 +479,8 @@ public sealed partial class PickerWindow
         }
         if (mode == PickerMode.Results && ScopeKey(pressed, inSearch ? Search : origin, args.KeyStatus.WasKeyDown))
             return true;
-        // Return and Space still press a focused button.
-        if (pressed is "Return" or "Space" && origin is ButtonBase)
+        // Return and Space still press a focused button, and Return the word that asks for a page.
+        if (pressed is "Return" or "Space" && (origin is ButtonBase || FocusManager.GetFocusedElement(Layout.XamlRoot) is Microsoft.UI.Xaml.Documents.Hyperlink))
             return false;
         if (pressed == "Escape")
         {

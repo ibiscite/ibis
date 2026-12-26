@@ -13,17 +13,13 @@ internal sealed record WinPreviewTarget(string Kind, ItemRef? Item = null, strin
     private static bool PathIsAbsolute(string value) => System.IO.Path.IsPathFullyQualified(value);
 }
 
-internal sealed record WinPreviewRect(int Left, int Top, int Right, int Bottom);
 internal sealed record WinPreviewClip(uint X, uint Y, uint Width, uint Height);
-internal sealed record WinPreviewPoint(uint Page, int X, int Y);
 internal sealed record WinPreviewShortcut(string Id, string Title, PickerKeyChord Key, string Label);
 internal sealed record WinPreviewShortcuts(WinPreviewShortcut[] Shortcuts, PreviewWireCommand[] Commands);
 internal sealed record WinPreviewBookmark(string Title, uint Level, WinPreviewPlace Place);
 internal sealed record WinPreviewOutline(WinPreviewBookmark[] Entries, bool Inferred);
 internal sealed record WinPreviewHit(WinPreviewPlace Place, WinPreviewRect[] Rects, string Snippet);
 internal sealed record WinPreviewFind(WinPreviewHit[] Hits, uint SearchedPages, bool Done, string? Notice);
-internal sealed record WinPreviewRects(uint Page, WinPreviewRect[] Rects);
-internal sealed record WinPreviewSelection(ulong Id, string Text, WinPreviewRects[] RectsByPage, string Pages);
 internal sealed class PreviewFailure(PreviewWireReplyFailure failure) : IOException(failure.Message)
 {
     internal PreviewWireReplyFailure Failure { get; } = failure;
@@ -156,7 +152,7 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
         await PreviewGoToAsync(new(doc, printed), token) is PreviewWireReplyGoTo { Value: not null } result
             ? result.Value : throw InvalidReply();
 
-    /// <summary>Null when a click lands on blank paper.</summary>
+    /// Null means the requested selection couldn't be read.
     internal async Task<WinPreviewSelection?> Select(ulong doc, WinPreviewPoint from, WinPreviewPoint to,
         PreviewWireSelectionMode mode, CancellationToken token) =>
         await PreviewSelectAsync(new(doc, new(from.Page, from.X, from.Y), mode, new(to.Page, to.X, to.Y)), token) switch

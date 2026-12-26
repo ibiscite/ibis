@@ -30,8 +30,11 @@ mod link;
 
 fn action_selection(action: Action, selection: Option<&Selection>) -> Option<u64> {
     match action {
-        Action::Share | Action::Copy | Action::CopyWithCitation | Action::Cite => selection.map(|s| s.id),
+        Action::Share | Action::Copy | Action::CopyWithCitation | Action::Cite | Action::CitePage => {
+            selection.map(|s| s.id)
+        }
         Action::RestoreLink
+        | Action::ClearSelection
         | Action::LinkReference
         | Action::CiteThrough
         | Action::Resume
@@ -151,14 +154,6 @@ struct ReaderSelection {
 impl ReaderSelection {
     fn blocked(&self) -> bool {
         self.state.get() != SelectionState::Ready
-    }
-
-    fn page_changed(&self) {
-        if self.state.get() == SelectionState::Pending {
-            self.generation.set(self.generation.get() + 1);
-            self.anchor.set(None);
-            self.state.set(SelectionState::Ready);
-        }
     }
 
     fn begin(
@@ -801,16 +796,18 @@ pub fn open(
     layout.set_child(Some(&body));
     window.set_content(Some(&layout));
     // Everything that citing needs stays in view down to this size.
-    layout.set_size_request(540, 320);
-    for (width, collapsed) in [(800.0, false), (650.0, true)] {
+    layout.set_size_request(570, 320);
+    for (width, collapsed) in [(920.0, false), (650.0, true)] {
         let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
             adw::BreakpointConditionLengthType::MaxWidth,
             width,
             adw::LengthUnit::Sp,
         ));
         narrow.add_setter(&tools, "visible", Some(&false.to_value()));
+        narrow.add_setter(&linking, "visible", Some(&false.to_value()));
         if collapsed {
-            narrow.add_setter(&linking, "visible", Some(&false.to_value()));
+            // Four letters of a title say nothing, and the window list has it whole.
+            narrow.add_setter(&header, "show-title", Some(&false.to_value()));
             narrow.add_setter(&split, "collapsed", Some(&true.to_value()));
         }
         layout.add_breakpoint(narrow);
@@ -1434,6 +1431,10 @@ impl Reader {
                 Needs::Page | Needs::Zotero => &document,
             };
             section.append(Some(&command.title), Some(&format!("reader.command{index}")));
+            // The bar's Share button has it beside it, but a narrow window has no such button.
+            if matches!(command.action, Action::Share) {
+                section.append(Some(&word("preview-save-as")), Some("share.save-as"));
+            }
         }
         menu.append_section(None, &passage);
         menu.append_section(None, &document);
@@ -1716,18 +1717,13 @@ impl Reader {
         self.apply_jump();
     }
 
-    fn revise_page(&self) {
-        self.page_revision.set(self.page_revision.get() + 1);
-        self.selection.page_changed();
-    }
-
     fn activate_place(self: &Rc<Self>, place: PreviewPlace) {
         let previous = self.place.replace(place);
         self.page_selection.set_selected(place.page.saturating_sub(1));
         if previous.page != place.page {
             self.page_list
                 .scroll_to(place.page.saturating_sub(1), gtk::ListScrollFlags::NONE, None);
-            self.revise_page();
+            self.page_revision.set(self.page_revision.get() + 1);
             self.cancel_reading();
             if !self.selection.blocked() {
                 self.say("");
@@ -1778,7 +1774,7 @@ impl Reader {
         }
         let mut flow = self.flow.borrow_mut();
         let epoch = old.epoch + 1;
-        self.revise_page();
+        self.page_revision.set(self.page_revision.get() + 1);
         let default_height = f64::from(width) * 1.3 + PAGE_GAP;
         *flow = Flow {
             epoch,
@@ -2328,21 +2324,24 @@ impl Reader {
         if self.selection.blocked() {
             self.say("");
         }
+        let had_passage = self.selection.anchor.get().is_some();
         let points = self.selection.begin(self.place.get().page, range, clicked, extend);
         self.fill_pages();
         self.change_selection.set_visible(false);
         self.draw_marks();
-        let (Some(doc), Some((from, to))) = (self.doc.get(), points) else {
-            return;
-        };
-        let revision = self.page_revision.get();
+        let Some(doc) = self.doc.get() else { return };
         let generation = self.selection.generation.get();
         let reader = self.clone();
         glib::spawn_future_local(async move {
             let current = || {
-                reader.open.get()
-                    && reader.page_revision.get() == revision
-                    && reader.selection.generation.get() == generation
+                reader.open.get() && reader.doc.get() == Some(doc) && reader.selection.generation.get() == generation
+            };
+            let Some((from, to)) = points else {
+                if had_passage {
+                    let clear = PreviewActRequest::new(doc, Action::ClearSelection);
+                    let _ = reader.client.request_preview_act(&clear, current).await;
+                }
+                return;
             };
             let result = reader
                 .client
@@ -2925,22 +2924,6 @@ mod tests {
         let state = ReaderSelection::default();
         assert!(state.begin(1, Some(((5, 6), (5, 6))), true, false).is_some());
         assert!(state.begin(1, Some(((5, 6), (5, 6))), false, false).is_none());
-    }
-
-    #[test]
-    fn changing_pages_releases_only_an_unfinished_selection() {
-        let state = ReaderSelection::default();
-        let drag = || state.begin(1, Some(((5, 6), (7, 8))), false, false);
-        assert!(drag().is_some());
-        let pending = state.generation.get();
-        assert!(state.blocked());
-        state.page_changed();
-        assert!(!state.blocked());
-        assert_ne!(pending, state.generation.get());
-        assert!(drag().is_some());
-        state.state.set(SelectionState::Refused);
-        state.page_changed();
-        assert!(state.blocked());
     }
 
     #[test]

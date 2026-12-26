@@ -143,7 +143,7 @@ fn place_sized(request: &PickerPlaceRequest, width: i32, height: i32) -> PickerP
         line.width >= 0
             && line.height > 0
             && line.x < request.area.x + request.area.width
-            && line.x + line.width >= request.area.x
+            && line.x + line.width.max(1) > request.area.x
             && line.y < request.area.y + request.area.height
             && line.y + line.height > request.area.y
     });
@@ -320,6 +320,16 @@ mod tests {
             }
         }
         assert!(looked > 1000);
+    }
+
+    #[test]
+    fn a_caret_in_the_margin_still_anchors_the_picker() {
+        use OpeningPlacement::*;
+        for caret in [line(0, 200, 1, 18), line(1279, 200, 1, 18), line(300, 0, 0, 14)] {
+            let found = placed(Sentence, line(0, 0, 1280, 720), Some(caret));
+            assert_eq!(found.placement, Sentence);
+            assert!(apart(found.frame, caret));
+        }
     }
 
     #[test]

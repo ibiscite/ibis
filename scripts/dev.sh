@@ -106,9 +106,20 @@ if [[ $command == check ]]; then
       exec bash scripts/serial.sh cargo nextest run --locked "$@" ;;
     scripts)
       if [[ ${1:-} != --no-gen ]]; then serial node scripts/gen.mjs --check; fi
-      node --test scripts/*.test.mjs
-      for test in scripts/*.test.py; do "${PYTHON:-python3}" -B "$test"; done
-      exit ;;
+      # Run one Python file at a time alongside Node. Keep their output separate.
+      node_log=$(mktemp)
+      trap 'rm -f "$node_log"' EXIT
+      node --test scripts/*.test.mjs >"$node_log" 2>&1 &
+      node_pid=$!
+      status=0
+      for test in scripts/*.test.py; do
+        echo "== $test =="
+        "${PYTHON:-python3}" -B "$test" 2>&1 || status=1
+      done
+      wait "$node_pid" || status=1
+      echo "== node --test scripts/*.test.mjs =="
+      cat "$node_log"
+      exit "$status" ;;
     main) exec bash scripts/check-main.sh "$@" ;;
     real|release)
       if [[ ${1:-} == --record ]]; then export IBIS_RECORD=1; fi

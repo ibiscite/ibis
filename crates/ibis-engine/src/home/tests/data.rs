@@ -91,7 +91,7 @@ fn document_findings_rank_unicode_swaps_and_break_ties_by_key() {
     let line = swap.action.as_ref().unwrap().line.as_ref().unwrap();
     assert_eq!(
         (line.before.as_str(), line.after.as_str()),
-        ("See [@øélune].", "See [@éølune].")
+        ("See [@øélune].", "See [@{éølune}].")
     );
     assert!(
         crate::catalogue::unmarked(&tied.text).contains("Did you mean éølantern, øélanters, aélantemn?"),

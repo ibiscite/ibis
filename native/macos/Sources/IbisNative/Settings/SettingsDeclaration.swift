@@ -3791,6 +3791,7 @@ enum SettingsDeclaration {
         "preview-error-password": .previewErrorPassword,
         "preview-error-print": .previewErrorPrint,
         "preview-error-scan": .previewErrorScan,
+        "preview-error-share-space": .previewErrorShareSpace,
         "preview-error-slow": .previewErrorSlow,
         "preview-error-unavailable": .previewErrorUnavailable,
         "preview-find": .previewFind,

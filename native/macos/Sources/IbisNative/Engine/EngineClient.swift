@@ -1,6 +1,7 @@
 import AppKit
 import CIbisNative
 import Foundation
+import Synchronization
 
 extension PreferenceValue {
     /// A choice's id, or nil for a switch.
@@ -518,6 +519,20 @@ final class EngineClient: @unchecked Sendable {
             return (reply, pending, self.linkGeneration)
         }
         guard case .started(let job, _) = reply, let pending else { return (reply, generation) }
+        if let document, let act = params as? PreviewWireActRequest,
+           [.cite, .citePage, .citeThrough, .resume].contains(act.action) {
+            // Cancel the job, but still receive its answer if it already changed the picker.
+            return try await withTaskCancellationHandler {
+                try await Task { try await self.previewResult(pending, job: job, generation: generation) }.value
+            } onCancel: {
+                Task { await self.previewCleanup(PreviewCancelMethod.self, .init(job: job), document: document) }
+            }
+        }
+        return try await previewResult(pending, job: job, generation: generation)
+    }
+
+    private func previewResult(_ pending: Pending<PreviewWireReply>, job: UInt64, generation: UInt64) async throws
+        -> (PreviewWireReply, UInt64) {
         do {
             var iterator = pending.stream.makeAsyncIterator()
             guard let result = try await iterator.next() else { throw CancellationError() }
@@ -892,8 +907,16 @@ final class EngineClient: @unchecked Sendable {
 
     private func onQueue<T>(cancellable: Bool = true, _ body: @escaping @Sendable () throws -> T) async throws -> T {
         if cancellable { try Task.checkCancellation() }
-        return try await withCheckedThrowingContinuation { continuation in
-            queue.async { continuation.resume(with: Result(catching: body)) }
+        let cancelled = Mutex(false)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                queue.async {
+                    if cancelled.withLock({ $0 }) { continuation.resume(throwing: CancellationError()) }
+                    else { continuation.resume(with: Result(catching: body)) }
+                }
+            }
+        } onCancel: {
+            if cancellable { cancelled.withLock { $0 = true } }
         }
     }
 

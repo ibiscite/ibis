@@ -323,10 +323,13 @@ impl EditorEndpoint {
     }
 }
 
-// Rows show the Mac default for the menu bar. Other systems use a colour icon.
+// Other systems use a colour menu icon. Windows opts into a written item type.
 macro_rules! preference_default {
     (monochrome_menu_bar: bool($on:literal)) => {
         cfg!(target_os = "macos") && $on
+    };
+    (show_item_type: bool($on:literal)) => {
+        !cfg!(target_os = "windows") && $on
     };
     ($field:ident: bool($on:literal)) => {
         $on

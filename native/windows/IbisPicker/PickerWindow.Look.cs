@@ -10,9 +10,16 @@ public sealed partial class PickerWindow
     private TextSize textSize = TextSize.Default;
     private Density density = Density.Medium;
     private PickerSize pickerSize = PickerSize.Standard;
+    private (PickerSize Size, int Width, int Height)? openingSize;
+    private RectInt32? openingBounds;
     private int sizeStep;
 
+    // Search 18, titles, citation and actions 14, supporting captions 12.
     private double TextFactor => ScaleFor(textSize);
+    private double ReadingScale => TextFactor * appearance.TextScaleFactor;
+    private const double TextEdge = DesignTokens.GapSection + DesignTokens.GapPage + DesignTokens.GapRelated;
+    private const double CaptionText = 12;
+    private const double BodyLine = 20;
 
     internal static double ScaleFor(TextSize size) => size switch
     {
@@ -30,11 +37,16 @@ public sealed partial class PickerWindow
 
     // Constrain the virtualized list inside the opening frame. On a short
     // display the outer scroller can still reveal a wrapped footer.
-    private void FitBody(object sender, SizeChangedEventArgs args)
+    private void FitBody(object sender, SizeChangedEventArgs args) => FitBody();
+
+    private void FitBody()
     {
         double bands = SuggestionArea.DesiredSize.Height + FormatError.DesiredSize.Height
-            + PreviewStrip.DesiredSize.Height + CitationFooter.DesiredSize.Height + NoticeBand.DesiredSize.Height;
-        double minimum = bands + LayoutTokens.PickerRowMedium;
+            + PreviewStrip.DesiredSize.Height + CitationFooter.DesiredSize.Height + HighlightArea.DesiredSize.Height;
+        if (Results.Visibility != Visibility.Visible)
+            bands += NoticeBar.DesiredSize.Height;
+        double minimum = bands + (Results.Visibility == Visibility.Visible && palette is null
+            ? ReferenceHeight : LayoutTokens.PickerRowMedium);
         double height = Math.Max(BodyViewport.ActualHeight, minimum);
         if (double.IsNaN(PickerBody.Height) || Math.Abs(PickerBody.Height - height) >= 1)
             PickerBody.Height = height;
@@ -57,15 +69,21 @@ public sealed partial class PickerWindow
         SearchArea.MinHeight = LayoutTokens.PickerHeader;
         Search.MinHeight = DesignTokens.SearchHeight;
         CitationFooter.MinHeight = LayoutTokens.PickerActionRow;
-        double markWidth = IbisSearchMark.Width + IbisSearchMark.Margin.Left + IbisSearchMark.Margin.Right;
-        ReadsAs.Margin = new Thickness(SearchArea.Padding.Left + markWidth + Search.Padding.Left, 0,
-            SearchArea.Padding.Right, DesignTokens.GapRelated);
+        ReadsAs.Margin = new Thickness(TextEdge, 0, SearchArea.Padding.Right, DesignTokens.GapRelated);
+        ShowPageAction(false);
+        SheetCiteLabel.Text = SettingsDeclaration.Text("preview-cite-page");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(SheetCite, SheetCiteLabel.Text);
+        CitationFooter.SizeChanged += (_, args) =>
+        {
+            if (args.NewSize.Width != args.PreviousSize.Width)
+                FitCitation();
+        };
         ReferencesBadge.SizeChanged += (_, args) =>
             ReferencesBadge.CornerRadius = Themed.FullRadius(args.NewSize.Height);
         SearchArea.SizeChanged += (_, _) => ShowSearchTools();
         foreach (var body in new FrameworkElement[] { Results, EmptyLibrary, CitationDetailsArea, FormatArea })
             Grid.SetRow(body, 1);
-        Grid.SetRow(NoticeBand, FooterRow(PickerFooterBand.Notice));
+        Grid.SetRow(HighlightArea, FooterRow(PickerFooterBand.Notice));
         Grid.SetRow(PreviewStrip, FooterRow(PickerFooterBand.Citation));
         Grid.SetRow(CitationFooter, FooterRow(PickerFooterBand.Actions));
         BodyViewport.SizeChanged += FitBody;
@@ -76,53 +94,82 @@ public sealed partial class PickerWindow
             if (args.ItemContainer is ListViewItem container)
             {
                 ShowDensity(container, args.Item);
-                ShowRowTools(container);
-                ShowRowWords(container, args.Item as PickerResult);
-                if (trackedRows.Add(container))
-                    TrackRowTools(container);
+                if (!trackedRows.TryGetValue(container, out var refresh))
+                    trackedRows[container] = refresh = TrackRowTools(container);
+                refresh();
+                ShowRowWords(container.ContentTemplateRoot, args.Item as PickerResult);
             }
         };
     }
 
-    private readonly HashSet<ListViewItem> trackedRows = [];
+    private readonly Dictionary<ListViewItem, Action> trackedRows = [];
+
+    // Reserve both lines even for a short citation. When the text is large, give the
+    // controls the next line. Keep room for all three buttons in the footer.
+    private void FitCitation()
+    {
+        double scale = ReadingScale;
+        double width = CitationFooter.ActualWidth - CitationFooter.Padding.Left - CitationFooter.Padding.Right;
+        if (width <= 0)
+            return;
+        bool stack = width < (LayoutTokens.PickerCompactDesktopWidth - TextEdge - DesignTokens.GapSection) * scale;
+        Grid.SetRow(CitationTools, stack ? 1 : 0);
+        Grid.SetColumn(CitationTools, stack ? 0 : 1);
+        Grid.SetColumnSpan(CitationTools, stack ? 2 : 1);
+        Grid.SetColumnSpan(CitationPreviewButton, stack ? 2 : 1);
+        // Keep the style beside Commands as delivery appears and disappears.
+        double half = Math.Max(0, (width - DesignTokens.GapRelated) / 2);
+        CitationTools.MaxWidth = stack ? width : half;
+        SheetCite.MaxWidth = CitationTools.MaxWidth;
+        ActionsButton.MaxWidth = FormatChooser.MaxWidth = CopyCitation.MaxWidth =
+            Math.Max(0, (width - 2 * DesignTokens.GapRelated) / 3);
+        CitationPreviewButton.MinHeight = BodyLine * 2 * scale + DesignTokens.GapRelated;
+        CitationLine.MinHeight = CitationPreviewButton.MinHeight;
+    }
+
+    private double ReferenceHeight => RowHeight(density, ReadingScale);
+
+    private void ReflowRows()
+    {
+        foreach (var container in Results.ItemsPanelRoot?.Children.OfType<ListViewItem>() ?? [])
+        {
+            ShowDensity(container, container.Content);
+            ShowRowWords(container.ContentTemplateRoot, container.Content as PickerResult);
+        }
+        FitCitation();
+        FitBody();
+    }
 
     /// <summary>The saved size and density, from an opening or from Settings.</summary>
     private void ApplyLook(TextSize size, Density rows)
     {
-        bool resize = textSize != size || density != rows;
-        if (density != rows)
-        {
-            density = rows;
-            foreach (var container in Results.ItemsPanelRoot?.Children.OfType<ListViewItem>() ?? [])
-            {
-                ShowDensity(container, container.Content);
-                ShowRowWords(container, container.Content as PickerResult);
-            }
-        }
+        if (textSize == size && density == rows)
+            return;
+        density = rows;
         textSize = size;
-        if (resize)
-        {
-            foreach (var (element, fontSize) in pickerText)
-                SetPickerFont(element, fontSize * TextFactor);
-            ShowSearchTools();
-            ReflowFormatSample();
-            Resize();
-        }
+        foreach (var (element, fontSize) in pickerText)
+            SetPickerFont(element, fontSize * TextFactor);
+        ReflowRows();
+        ShowSearchTools();
+        ReflowFormatSample();
+        Resize();
     }
 
     /// <summary>Reference rows use the chosen density. Palette commands use the shared command height.</summary>
     private void ShowDensity(ListViewItem container, object? item)
     {
-        container.MinHeight = item is PickerResult { IsCommand: true } ? LayoutTokens.PickerPaletteRow
-            : RowHeight(density);
+        bool command = item is PickerResult { IsCommand: true };
+        container.MinHeight = command ? LayoutTokens.PickerPaletteRow : 0;
+        container.Height = command ? double.NaN : ReferenceHeight;
     }
 
-    internal static int RowHeight(Density density) => density switch
+    // Large rows also have room for two lines of abstract.
+    internal static double RowHeight(Density density, double scale) => Math.Ceiling(scale * (density switch
     {
-        Density.Small => LayoutTokens.PickerRowSmall,
-        Density.Large => LayoutTokens.PickerRowLarge,
-        _ => LayoutTokens.PickerRowMedium,
-    };
+        Density.Small => 56,
+        Density.Large => 92,
+        _ => 64,
+    }));
 
     private readonly Dictionary<FrameworkElement, double> pickerText = [];
 
@@ -165,6 +212,20 @@ public sealed partial class PickerWindow
 
     private double DisplayScale => Math.Max(1, GetDpiForWindow(Handle) / 96.0);
 
+    // Loading results and refitting text keep the shorter frame. A dialog borrows the large one.
+    private (int Width, int Height) DesiredFrame =>
+        pickerDialog is not null || reviewingAddition ? LayoutTokens.PickerFrame(PickerSize.Large)
+        : openingSize is { } frame && frame.Size == pickerSize ? (frame.Width, frame.Height)
+        : LayoutTokens.PickerFrame(pickerSize);
+
+    private static SizeInt32 FittedSize((int Width, int Height) frame, double scale, int width, int height)
+    {
+        int margin = Pixels(LayoutTokens.PickerInset, scale);
+        return new SizeInt32(
+            Math.Min(Pixels(frame.Width, scale), Math.Max(1, width - 2 * margin)),
+            Math.Min(Pixels(frame.Height, scale), Math.Max(1, height - 2 * margin)));
+    }
+
     /// <summary>
     /// The opening frame fitted to the usable display less its margin. The list
     /// gives way first. It keeps its top and horizontal centre, so it never drifts or re-centres vertically.
@@ -172,12 +233,9 @@ public sealed partial class PickerWindow
     private void Resize()
     {
         double scale = DisplayScale;
-        var (width, height) = LayoutTokens.PickerFrame(pickerDialog is null ? pickerSize : PickerSize.Large);
         var work = WorkArea();
         int margin = Pixels(LayoutTokens.PickerInset, scale);
-        var size = new SizeInt32(
-            Math.Min(Pixels(width, scale), Math.Max(1, work.Width - 2 * margin)),
-            Math.Min(Pixels(height, scale), Math.Max(1, work.Height - 2 * margin)));
+        var size = FittedSize(DesiredFrame, scale, work.Width, work.Height);
         var before = AppWindow.Position;
         var old = AppWindow.Size;
         // The client area is the whole window (no Win32 frame), so the window takes the size itself.
@@ -186,9 +244,12 @@ public sealed partial class PickerWindow
         var now = AppWindow.Size;
         if (AppWindow.IsVisible && (old.Width != now.Width || old.Height != now.Height))
         {
-            // Keep the top, unless the taller frame would run past the display's foot.
-            int y = Math.Max(work.Y + margin, Math.Min(before.Y, work.Y + work.Height - margin - now.Height));
-            int x = Math.Max(work.X + margin, Math.Min(before.X + (old.Width - now.Width) / 2,
+            // A dialog or Larger Picker may have pushed the top up over the sentence.
+            var origin = openingBounds is { } bounds && bounds.Width == now.Width && bounds.Height == now.Height
+                ? new PointInt32(bounds.X, bounds.Y)
+                : new PointInt32(before.X + (old.Width - now.Width) / 2, before.Y);
+            int y = Math.Max(work.Y + margin, Math.Min(origin.Y, work.Y + work.Height - margin - now.Height));
+            int x = Math.Max(work.X + margin, Math.Min(origin.X,
                 work.X + work.Width - margin - now.Width));
             AppWindow.Move(new PointInt32(x, y));
         }

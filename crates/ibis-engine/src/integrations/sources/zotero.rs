@@ -135,6 +135,7 @@ pub(crate) fn zotero_error(failure: ZoteroError) -> EngineError {
         detail: failure.schema_table().map(|table| ErrorDetail {
             table: Some(table),
             line: None,
+            pdfs_stay: false,
         }),
         ..EngineError::new(code)
     }

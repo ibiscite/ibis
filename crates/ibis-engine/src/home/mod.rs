@@ -9,6 +9,7 @@ mod offers;
 mod pack_scope;
 mod references;
 mod review;
+mod saving;
 mod share;
 mod shown;
 pub(crate) use shown::Shown;
@@ -20,6 +21,7 @@ use offers::{Change, Memory, Offers};
 pub(crate) use offers::{Rename, Target};
 
 pub(crate) use references::clear_old_packs;
+pub(crate) use saving::save_share;
 
 use crate::catalogue::{self, Audience};
 use crate::events::Subscription;
@@ -234,6 +236,7 @@ struct State {
 struct Job {
     withheld: Option<HomeResult>,
     upload: Option<crate::service::UploadPlan>,
+    reviewed: Option<Arc<crate::service::PackedDocument>>,
     state: Arc<HomeJobState>,
     words: Words,
     cancel: Cancellation,
@@ -280,6 +283,7 @@ impl Job {
         Self {
             withheld: None,
             upload: None,
+            reviewed: None,
             state: Arc::new(HomeJobState {
                 id,
                 status: words.get("home-opening"),
@@ -345,6 +349,14 @@ impl Progress {
                     state.status = job.words.get("home-cancelled")
                 }
                 Ok(result) => {
+                    // Changing the format or leaving out PDFs never forgets what was shown.
+                    if let Some(doc) = &job.reviewed
+                        && let Some(checked) = memory.document.as_mut().and_then(|d| d.checked.as_mut())
+                        && doc.path == Path::new(&checked.path)
+                        && (checked.pack.is_none() || doc.includes_files())
+                    {
+                        checked.pack = Some(doc.clone());
+                    }
                     before_publish(&result, memory);
                     state.status = job.words.get("home-done");
                     state.result = Some(result);
@@ -450,6 +462,13 @@ impl Session {
         } else {
             None
         };
+        // Consume the approval under the lock, then check its sources on the worker.
+        let reviewed = if acknowledged.is_some() || upload.is_some() {
+            state.last.as_mut().and_then(|prior| prior.reviewed.take())
+        } else {
+            None
+        };
+        job.reviewed = reviewed.clone();
         if matches!(target, Some(Target::ZoteroCollection { confirm: Some(_), .. })) {
             Arc::make_mut(&mut job.state).cancellable = false;
         }
@@ -506,6 +525,9 @@ impl Session {
                 let mut offers = None;
                 let keep_format = share::keeps_format(&work);
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    if let Some(doc) = reviewed {
+                        work.recheck_pack(&doc, request.library_file.clone())?;
+                    }
                     if !offered {
                         return Err(words.get("home-report-changed"));
                     }
@@ -591,7 +613,7 @@ impl Session {
 }
 
 /// The text, its fingerprint, and the places of the keys it cites.
-type Manuscript = (String, Fingerprint, Vec<std::ops::Range<usize>>);
+type Manuscript = (String, Fingerprint, crate::write::manuscript::Keys);
 
 struct Work {
     /// The whole list a query showed, when that is what is shared.
@@ -684,6 +706,7 @@ impl Work {
                     return None;
                 }
                 Some(shown::Checked {
+                    pack: None,
                     path: tools.path.clone(),
                     fingerprint,
                     unresolved,
@@ -745,7 +768,8 @@ impl Work {
                     ..
                 } => crate::chosen::file(Path::new(path))
                     .ok()
-                    .is_some_and(|file| crate::own_bibliography(&file).iter().any(|bib| bib.is_file())),
+                    .and_then(|file| crate::bibliography_files(&file, &self.cancel).ok())
+                    .is_some_and(|(files, _)| !files.is_empty()),
                 _ => false,
             };
             if let Err(error) = self.engine.open_chosen(source.as_ref(), profile, &self.cancel)
@@ -784,12 +808,18 @@ impl Work {
                 format,
                 destination,
                 style,
-            } => self.export_document(path, format, destination, style, saved),
+                replace,
+            } => self.save(destination, replace, source.as_ref(), Some(Path::new(&path)), |to| {
+                self.export_document(path.clone(), format, to, style, saved)
+            }),
             FinishDocument {
                 path,
                 destination,
                 style,
-            } => self.finish(path, destination, style, saved),
+                replace,
+            } => self.save(destination, replace, source.as_ref(), Some(Path::new(&path)), |to| {
+                self.finish(path.clone(), to, style, saved)
+            }),
             CopyCitation { items, app } => self.copy(items, app, saved),
             ReviewBibliography { items, style } => self.bibliography(items, style, saved),
             OpenReference { item } => self.open_reference(item),
@@ -798,7 +828,10 @@ impl Work {
                 format,
                 destination,
                 style,
-            } => self.export_references(items, format, destination, style, saved),
+                replace,
+            } => self.save(destination, replace, source.as_ref(), None, |to| {
+                self.export_references(items, format, to, style, saved)
+            }),
             Share { source, options } => {
                 let (pack, handoff, _, _) = self.stage_pack(source, options, saved)?;
                 Ok(self.review(HomeResult::Pack {
@@ -847,10 +880,10 @@ impl Words {
     }
 
     /// Why a `.bib` was left alone, with the line to mend in a damaged one.
-    fn refused(self, refusal: WriteProblem, line: Option<usize>) -> String {
+    fn refused(self, refusal: WriteProblem, line: Option<usize>, files: &[String], pdfs: &[String]) -> String {
         match (refusal, line) {
             (_, Some(line)) => self.with("home-bib-damaged-at", &[("line", &line.to_string())]),
-            _ => self.problem(refusal.problem()),
+            _ => self.problem(refusal.told(files, pdfs)),
         }
     }
 
