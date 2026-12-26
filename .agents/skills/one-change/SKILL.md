@@ -1,6 +1,6 @@
 ---
 name: one-change
-description: Take one feature, fix or TODO.md line in Ibis from the idea to merged. Use when starting, continuing or handing over any change to the code.
+description: Take one feature, fix or issue in Ibis from the idea to merged. Use when starting, continuing or handing over any change to the code.
 ---
 
 # One change, from idea to merged
@@ -20,7 +20,7 @@ Keep out what is not needed for it: a second fault found on the way becomes its 
 5. **Build it in the other two apps.** Run `scripts/dev.sh verify` once. After a failure run
    only the tests it names. Do what it says still needs a device, or hand that over by name.
 6. **Get one review** where AGENTS.md asks for it. Fix what loses work, cites wrongly or
-   stops a person; the rest becomes a line in TODO.md or nothing.
+   stops a person; the rest becomes an issue or nothing.
 7. **Push once**, mark the pull request ready and turn on squash auto-merge. If a check
    fails, read its one line, never the log:
    `gh api repos/ibiscite/ibis/commits/SHA/check-runs --jq '.check_runs[] | select(.conclusion == "failure") | .id'`,
@@ -28,7 +28,7 @@ Keep out what is not needed for it: a second fault found on the way becomes its 
    If it broke in a test your change can't touch, repeat the failed job once. If it breaks
    again, look for a branch named after the test. Only if there is none, push `fix/TEST-NAME`
    and repair it there: an unsteady test is often a real fault in Ibis.
-8. **Close it**: delete the line in TODO.md, the branch, the worktree and old notes that are
+8. **Close it**: close the issue, delete the branch, the worktree and old notes that are
    no longer true. The next change starts in a fresh conversation.
 
 To save work: run long builds and tests in the main conversation, one at a time, with the
