@@ -16,7 +16,13 @@ final class PreviewReader: ObservableObject {
     @Published private(set) var pageInfo: [Int: PreviewPageInfo] = [:] { didSet { fillPages() } }
     @Published private(set) var current = PreviewPlace(page: 1) {
         didSet {
-            if current.page != oldValue.page { stopReading() }
+            if current.page != oldValue.page {
+                stopReading()
+                if let drag = passage.drag {
+                    let range = min(drag.from.page, drag.to.page)...max(drag.from.page, drag.to.page)
+                    passageElsewhere = !range.contains(current.page)
+                }
+            }
             fillPages(again: current.page != oldValue.page)
         }
     }
@@ -27,11 +33,17 @@ final class PreviewReader: ObservableObject {
     @Published private(set) var searchFailure: String?
     @Published private var searchNotice: String?
     private enum Passage {
-        case cleared, dragging, reading(PreviewCanvasDrag), selected(PreviewSelection, PreviewCanvasDrag), refused(String)
+        case cleared, dragging(UUID, PreviewAction?), reading(PreviewCanvasDrag), selected(PreviewSelection, PreviewCanvasDrag), refused(String)
+
+        var drag: PreviewCanvasDrag? {
+            switch self {
+            case .reading(let drag), .selected(_, let drag): drag
+            default: nil
+            }
+        }
     }
-    @Published private var passage: Passage = .cleared {
-        didSet { fillPages(again: true) }
-    }
+    @Published private var passage: Passage = .cleared
+    private var passageElsewhere = false
     var selection: PreviewSelection? {
         if case .selected(let value, _) = passage { return value }
         return nil
@@ -56,7 +68,7 @@ final class PreviewReader: ObservableObject {
     /// Whether a search still goes to its first match: not once the person went somewhere else.
     private var jumpsToMatch = false
     /// The pages, which take the keyboard back when the find field goes.
-    weak var pagesView: NSView?
+    weak var pagesView: PreviewDocumentView?
     /// Closing Go to Page also ends the search for a page.
     @Published var showGo = false { didSet { if oldValue, !showGo { pageLookupTask?.cancel() } } }
     @Published var printed = "" {
@@ -78,7 +90,6 @@ final class PreviewReader: ObservableObject {
     private var outlineTask: Task<Void, Never>?
     private var placeTask: Task<Void, Never>?
     private var selectTask: Task<Void, Never>?
-    private var afterDrag: PreviewAction?
     @Published var linking: PreviewLinkState?
     private var resumesAfterLink = false
     private var restoreTask: Task<Void, Never>?
@@ -126,6 +137,9 @@ final class PreviewReader: ObservableObject {
     var marks: [Int: [PreviewCanvasMark]] {
         var result = Dictionary(grouping: matches, by: { Int($0.place.page) })
             .mapValues { $0.flatMap { $0.rects.map { PreviewCanvasMark(rect: $0.canvas) } } }
+        if currentMatch == nil, let hit = document?.anchor.hit {
+            result[Int(hit.place.page), default: []].append(contentsOf: hit.rects.map { PreviewCanvasMark(rect: $0.canvas) })
+        }
         for mark in savedMarks {
             for place in mark.places {
                 result[Int(place.page), default: []]
@@ -135,12 +149,8 @@ final class PreviewReader: ObservableObject {
         return result
     }
     var selectionMarks: [Int: [CGRect]] {
-        var result = Dictionary(grouping: selection?.rectsByPage ?? [], by: { Int($0.page) })
+        Dictionary(grouping: selection?.rectsByPage ?? [], by: { Int($0.page) })
             .mapValues { $0.flatMap { $0.rects.map(\.canvas) } }
-        if let hit = currentMatch.flatMap({ matches.indices.contains($0) ? matches[$0] : nil }) ?? document?.anchor.hit {
-            result[Int(hit.place.page), default: []].append(contentsOf: hit.rects.map(\.canvas))
-        }
-        return result
     }
 
     func open(compact: Bool = false) {
@@ -240,6 +250,7 @@ final class PreviewReader: ObservableObject {
     }
 
     func applyOpen(_ request: PreviewOpenRequest, find: String?, reopening: Bool) {
+        if reopening { endPassage() }
         if reopening, let anchor = request.handoff {
             pageLookupTask?.cancel()
             stopReading()
@@ -452,6 +463,7 @@ final class PreviewReader: ObservableObject {
 
     func chooseMatch(_ index: Int) {
         guard matches.indices.contains(index) else { return }
+        endPassage()
         currentMatch = index
         move(to: PreviewPlace(matches[index].place))
         if let window {
@@ -467,26 +479,42 @@ final class PreviewReader: ObservableObject {
         chooseMatch((index + matches.count + direction) % matches.count)
     }
 
+    private func endPassage() {
+        if case .cleared = passage, actTask?.usesSelection != true { return }
+        setSelection(nil)
+    }
+
     private func resetSelection(to next: Passage = .cleared) {
         selectTask?.cancel()
         selectTask = nil
-        afterDrag = nil
+        passageElsewhere = false
         if actTask?.usesSelection == true {
             actTask?.task.cancel()
             actTask = nil
         }
         if case .refused(let message) = passage, status == message { status = nil }
         passage = next
+        fillPages(again: true)
     }
 
-    func beginSelection() {
-        resetSelection(to: .dragging)
+    func beginSelection(_ gesture: UUID) {
+        resetSelection(to: .dragging(gesture, nil))
     }
 
-    func setSelection(_ drag: PreviewCanvasDrag?) {
+    func setSelection(_ drag: PreviewCanvasDrag?, gesture: UUID? = nil) {
         guard let document else { return }
-        let waiting = afterDrag
-        resetSelection(to: drag.map(Passage.reading) ?? .cleared)
+        var waiting: PreviewAction?
+        if let gesture {
+            guard case .dragging(let active, let action) = passage, active == gesture else { return }
+            waiting = action
+        } else {
+            pagesView?.stopTracking()
+        }
+        if gesture != nil, let drag {
+            passage = .reading(drag)
+        } else {
+            resetSelection(to: drag.map(Passage.reading) ?? .cleared)
+        }
         selectTask = Task { [weak self, client] in
             let result: Passage
             do {
@@ -504,6 +532,7 @@ final class PreviewReader: ObservableObject {
             guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
             self.selectTask = nil
             self.passage = result
+            self.fillPages()
             if case .refused(let message) = result { self.status = message }
         }
         // A click clears the selection. Only a drag can satisfy a waiting command.
@@ -584,15 +613,6 @@ final class PreviewReader: ObservableObject {
         return menu.items.isEmpty ? nil : menu
     }
 
-    // Recognized words can have no rectangles. Keep the pages of the drag.
-    private var passageElsewhere: Bool {
-        switch passage {
-        case .reading(let drag), .selected(_, let drag):
-            !(min(drag.from.page, drag.to.page)...max(drag.from.page, drag.to.page)).contains(current.page)
-        default: false
-        }
-    }
-
     private func fillPages(again: Bool = false) {
         let known: String?
         switch passage {
@@ -625,25 +645,25 @@ final class PreviewReader: ObservableObject {
 
     /// `asShown` cites the pages on a button, whatever the field says.
     func act(_ action: PreviewAction, asShown: Bool = false) {
-        guard let document, actTask == nil, afterDrag == nil, linking == nil else { return }
+        guard let document, actTask == nil, linking == nil else { return }
         let usesSelection = [PreviewAction.copy, .copyWithCitation, .cite, .citePage, .share].contains(action)
         if usesSelection {
             if case .refused(let message) = passage { status = message; return }
-            if case .dragging = passage {
-                afterDrag = action
+            if case .dragging(let gesture, let waiting) = passage {
+                if waiting == nil { passage = .dragging(gesture, action) }
                 return
             }
         }
         if action == .citeThrough && (selecting || !canCite) { return }
         let page = current.page
         let reading = usesSelection ? selectTask : nil
-        let field = compactOpening || asShown || selecting || (passageElsewhere && action != .citePage)
+        let field = compactOpening || asShown || (passageElsewhere && action != .citePage)
             ? nil : PreviewWirePageField(filled: filledPages, text: pages)
         if action == .readPage {
             stopReading()
             status = word("reading")
         }
-        let task = Task { [weak self, client] in
+        let task = Task { [weak self, client, connectedPicker, citeAdded] in
             do {
                 await reading?.value
                 guard !Task.isCancelled, let shown = self, shown.document?.doc == document.doc else { return }
@@ -662,6 +682,8 @@ final class PreviewReader: ObservableObject {
                     return
                 }
                 let reply = try await client.act(action, page: page, field: field, selection: selectionID, in: document.doc)
+                // A committed citation belongs to the picker even after this window closes.
+                if case .effect(_, _, .added) = reply, connectedPicker() { citeAdded() }
                 guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
                 if action == .readPage {
                     self.readTask = nil
@@ -675,6 +697,7 @@ final class PreviewReader: ObservableObject {
                 if let selected, case .selected(var selection, let drag) = self.passage {
                     selection.pages = selected
                     self.passage = .selected(selection, drag)
+                    self.fillPages()
                 }
                 if case .none = effect, action == .zotero {
                     self.document?.zotero = false
@@ -737,7 +760,6 @@ final class PreviewReader: ObservableObject {
             } } }
             if copied { status = notice ?? word("copied") }
         case .added(let notice):
-            if connectedPicker() { citeAdded() }
             if let notice { status = notice }
         case .uri(let uri):
             if let url = URL(string: uri) { NSWorkspace.shared.open(url) }
@@ -794,6 +816,7 @@ final class PreviewReader: ObservableObject {
             return true
         }
         if event.keyCode == 53, modifiers.isEmpty {
+            if case .dragging = passage { endPassage(); return true }
             if showFind { closeFind(); return true }
             if showGo { showGo = false; return true }
             return false

@@ -68,10 +68,22 @@ final class EngineClientTests: XCTestCase {
             *'"changes/subscribe"'*)
               result='{"epoch":1,"sequence":0,"session":"preview","changes":[]}' ;;
             *'"preview/cancel"'*)
-              case "$request" in *'"job":7'*) touch cancelled ;; *'"job":12'*) ;; *) exit 2 ;; esac
+              case "$request" in
+                *'"job":7'*) touch cancelled ;;
+                *'"job":12'*) ;;
+                *'"job":13'*)
+                  send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"epoch":1,"sequence":1,"session":"preview","revision":13,"event":{"kind":"preview","job":13,"reply":{"kind":"effect","relabeled":[],"value":{"kind":"added"}}}}}' ;;
+                *) exit 2 ;;
+              esac
               result='{"kind":"empty"}' ;;
             *atlas.pdf*)
               result='{"kind":"open","value":{"doc":1,"identity":"atlas","handle_key":"first","cite_enabled":true,"pages":9,"title":"Atlas","zotero":false,"anchor":{"place":{"page":7,"y":0},"revision":"spring"}}}' ;;
+            *'"query":"ebb"'*)
+              result='{"kind":"hits","value":{"done":true,"searched_pages":9,"hits":[{"place":{"page":7,"y":0},"rects":[{"top":1,"left":1,"right":20,"bottom":20}],"snippet":"ebb"}]}}' ;;
+            *'"printed":"hold"'*)
+              touch held
+              while [ ! -e release ] && [ -d "$PWD" ]; do sleep 0.01; done
+              result='{"kind":"go-to","value":{"kind":"page","page":7}}' ;;
             *'"preview/find"'*|*'"preview/go-to"'*)
               result='{"kind":"failure","message":"Invented page is offline","no_pdf":false,"title":"Atlas","retry":true}' ;;
             *'"preview/place"'*|*'"preview/close"'*)
@@ -107,9 +119,11 @@ final class EngineClientTests: XCTestCase {
               # Report the request without opening a share sheet or writing the clipboard.
               action=$(printf '%s' "$request" | sed -n 's/.*"action":"\([^"]*\)".*/\1/p')
               selection=$(printf '%s' "$request" | sed -n 's/.*"selection":\([0-9]*\).*/\1/p')
+              printf '%s\n' "$request" >> actions
               case "$action $selection" in
                 'clear-selection ') touch cleared; result='{"kind":"empty"}' ;;
                 'share 40') touch pending; result='{"kind":"started","job":12}' ;;
+                'cite 40') touch staged; result='{"kind":"started","job":13}' ;;
                 *)
                   if [ "$action" = share ] && [ -z "$selection" ]; then
                     [ -e cleared ] || touch widened
@@ -149,10 +163,12 @@ final class EngineClientTests: XCTestCase {
     }
 
     @MainActor
-    private func passageReader(_ fixture: Fixture) async throws -> PreviewReader {
+    private func passageReader(_ fixture: Fixture, connected: @escaping () -> Bool = { false },
+                               added: @escaping () -> Void = {}) async throws -> PreviewReader {
         _ = NSApplication.shared
         let reader = PreviewReader(client: try previewClient(fixture),
-            request: PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("passages.pdf"))))
+            request: PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("passages.pdf"))),
+            connectedPicker: connected, citeAdded: added)
         reader.open()
         try await eventually { reader.isReady && !reader.commands.joined().isEmpty }
         return reader
@@ -184,20 +200,202 @@ final class EngineClientTests: XCTestCase {
     }
 
     @MainActor
+    private func canvasWindow() -> NSWindow {
+        NSWindow(contentRect: CGRect(x: 0, y: 0, width: 644, height: 280), styleMask: [], backing: .buffered, defer: false)
+    }
+
+    @MainActor
+    private func canvas(_ reader: PreviewReader, in window: NSWindow,
+                        selected: @escaping (PreviewCanvasDrag?) -> Void = { _ in }) throws -> PreviewDocumentView {
+        let view = PreviewDocumentView()
+        try XCTUnwrap(window.contentView).addSubview(view)
+        reader.window = window
+        reader.pagesView = view
+        let page = PreviewCanvasPage(number: 7, size: CGSize(width: 612, height: 120), accessibilityLabel: "Seven")
+        view.update(PreviewCanvas(pageCount: 8, initialPage: page, title: "Tides",
+            loadPage: { _ in page }, loadTile: { _ in throw CancellationError() }, loadText: { _ in [] },
+            onPlace: reader.remember, onSelectionStart: reader.beginSelection,
+            onSelection: { drag, gesture in
+                selected(drag)
+                reader.setSelection(drag, gesture: gesture)
+            }))
+        return view
+    }
+
+    @MainActor
+    private func mouse(_ type: NSEvent.EventType, in view: NSView, lower: Bool = false,
+                       flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+        let point = CGPoint(x: type == .leftMouseDown ? 60 : 160, y: view.bounds.maxY - (lower ? 70 : 210))
+        return try XCTUnwrap(NSEvent.mouseEvent(with: type, location: view.convert(point, to: nil),
+            modifierFlags: flags, timestamp: 0, windowNumber: view.window?.windowNumber ?? 0, context: nil,
+            eventNumber: 1, clickCount: 1, pressure: 1))
+    }
+
+    @MainActor
     func testReturnAndShareWaitForMouseUp() async throws {
         let fixture = try Fixture()
         let reader = try await passageReader(fixture)
-        let window = NSWindow()
-        reader.beginSelection()
+        let window = canvasWindow()
+        let view = try canvas(reader, in: window)
+        view.mouseDown(with: try mouse(.leftMouseDown, in: view))
+        view.mouseDragged(with: try mouse(.leftMouseDragged, in: view))
         XCTAssertTrue(try reader.handle(keyEvent("\r", key: 36, flags: [], to: window)))
-        reader.setSelection(passage())
+        view.mouseUp(with: try mouse(.leftMouseUp, in: view))
         try await eventually(observed: reader.status) { reader.status == "cite 41" }
         XCTAssertEqual(reader.pages, "xiv")
-        reader.beginSelection()
+        view.mouseDown(with: try mouse(.leftMouseDown, in: view))
+        view.mouseDragged(with: try mouse(.leftMouseDragged, in: view))
         reader.run(try XCTUnwrap(reader.commands.joined().first { $0.action == .share }))
-        reader.setSelection(passage())
+        view.mouseUp(with: try mouse(.leftMouseUp, in: view))
         try await eventually(observed: reader.status) { reader.status == "share 41" }
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("widened").path))
+    }
+
+    @MainActor
+    func testFreshSelectionOnLowerPageOwnsReturn() async throws {
+        let fixture = try Fixture()
+        let reader = try await passageReader(fixture)
+        let window = canvasWindow()
+        var drag: PreviewCanvasDrag?
+        let view = try canvas(reader, in: window) { drag = $0 }
+        view.mouseDown(with: try mouse(.leftMouseDown, in: view, lower: true))
+        view.mouseDragged(with: try mouse(.leftMouseDragged, in: view, lower: true))
+        view.mouseUp(with: try mouse(.leftMouseUp, in: view, lower: true))
+        XCTAssertEqual(drag?.from.page, 8)
+        XCTAssertEqual(reader.current.page, 7)
+        XCTAssertTrue(try reader.handle(keyEvent("\r", key: 36, flags: [], to: window)))
+        try await eventually(observed: reader.status) { reader.status == "cite 41" }
+    }
+
+    @MainActor
+    func testRegionStopsAtTheEdgeOfItsFirstPage() async throws {
+        let fixture = try Fixture()
+        let reader = try await passageReader(fixture)
+        let window = canvasWindow()
+        var drag: PreviewCanvasDrag?
+        let view = try canvas(reader, in: window) { drag = $0 }
+        view.mouseDown(with: try mouse(.leftMouseDown, in: view, flags: .option))
+        view.mouseDragged(with: try mouse(.leftMouseDragged, in: view, lower: true))
+        view.mouseUp(with: try mouse(.leftMouseUp, in: view, lower: true))
+        XCTAssertEqual(drag?.mode, .region)
+        XCTAssertEqual(drag?.from.page, 7)
+        XCTAssertEqual(drag?.to.page, 7)
+        XCTAssertEqual(drag?.to.point.y, 120)
+    }
+
+    @MainActor
+    func testInterruptedDragCannotShareAnIndependentSelection() async throws {
+        let fixture = try Fixture()
+        let reader = try await passageReader(fixture)
+        let window = canvasWindow()
+        let view = try canvas(reader, in: window)
+        view.mouseDown(with: try mouse(.leftMouseDown, in: view))
+        reader.act(.share)
+        reader.setSelection(passage())
+        view.mouseUp(with: try mouse(.leftMouseUp, in: view))
+        reader.cite()
+        try await eventually(observed: reader.status) { reader.status == "cite 41" }
+        view.mouseDown(with: try mouse(.leftMouseDown, in: view))
+        reader.act(.share)
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+        reader.act(.open)
+        let cleared = fixture.root.appendingPathComponent("cleared")
+        try await eventually { reader.status != "cite 41" && FileManager.default.fileExists(atPath: cleared.path) }
+        view.mouseDown(with: try mouse(.leftMouseDown, in: view))
+        reader.act(.share)
+        view.removeFromSuperview()
+        XCTAssertFalse(reader.allows(.init(action: .copy, cites: false, needs: .text, title: "Copy")))
+        reader.setSelection(passage())
+        reader.cite()
+        try await eventually(observed: reader.status) { reader.status == "cite 41" }
+        let actions = try String(contentsOf: fixture.root.appendingPathComponent("actions"), encoding: .utf8)
+        XCTAssertFalse(actions.contains(#""action":"share""#))
+    }
+
+    @MainActor
+    func testReopenAndMatchEndThePreviousPassage() async throws {
+        let fixture = try Fixture()
+        let reader = try await passageReader(fixture)
+        reader.setSelection(passage())
+        try await eventually { reader.selection != nil }
+        var incoming = reader.request
+        let place = PdfRenderPreviewPlace(page: 7, y: 0)
+        let hit = PreviewWireHit(place: place, rects: [.init(bottom: 20, left: 1, right: 20, top: 1)], snippet: "ebb")
+        incoming.handoff = PreviewWireAnchor(hit: hit, place: place, quote: nil, revision: "spring")
+        reader.applyOpen(incoming, find: nil, reopening: true)
+        XCTAssertNil(reader.selection)
+        XCTAssertTrue(reader.selectionMarks.isEmpty)
+        XCTAssertEqual(reader.marks[7]?.count, 1)
+        reader.act(.share)
+        try await eventually(observed: reader.status) { reader.status == "share PDF" }
+        reader.find("ebb")
+        try await eventually { !reader.matches.isEmpty }
+        reader.setSelection(passage())
+        try await eventually { reader.selection != nil }
+        reader.chooseMatch(0)
+        XCTAssertNil(reader.selection)
+        XCTAssertTrue(reader.selectionMarks.isEmpty)
+        XCTAssertEqual(reader.marks[7]?.count, 1)
+    }
+
+    @MainActor
+    func testPageTypedDuringReadIsSentWithTheCitation() async throws {
+        let fixture = try Fixture()
+        let reader = try await passageReader(fixture)
+        reader.setSelection(passage())
+        XCTAssertNil(reader.selection)
+        reader.pages = "xvii"
+        reader.cite()
+        try await eventually(observed: reader.status) { reader.status == "cite 41" }
+        XCTAssertEqual(reader.pages, "xvii")
+        let actions = try String(contentsOf: fixture.root.appendingPathComponent("actions"), encoding: .utf8)
+        XCTAssertTrue(actions.contains(#""text":"xvii""#))
+    }
+
+    @MainActor
+    func testCommittedCitationStillRefreshesThePickerAfterClose() async throws {
+        let fixture = try Fixture()
+        var added = 0
+        let reader = try await passageReader(fixture, connected: { true }, added: { added += 1 })
+        reader.setSelection(passage(.line))
+        reader.cite()
+        try await eventually { FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("staged").path) }
+        reader.close(rememberPlace: false)
+        try await eventually { added == 1 }
+        XCTAssertNil(reader.document)
+    }
+
+    func testCancelledCitationNeverStartsOnTheBusyEngineQueue() async throws {
+        let fixture = try Fixture()
+        let client = try await previewClient(fixture)
+        let doc = try await client.open(.init(target: .file(fixture.root.appendingPathComponent("passages.pdf")))).doc
+        let held = Task { try await client.goTo("hold", in: doc) }
+        try await eventually { FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("held").path) }
+        let cite = Task.immediate { try await client.act(.cite, page: 7, selection: nil, in: doc) }
+        cite.cancel()
+        try Data().write(to: fixture.root.appendingPathComponent("release"))
+        _ = try await held.value
+        do {
+            _ = try await cite.value
+            XCTFail("The cancelled citation reached the engine.")
+        } catch is CancellationError {}
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("actions").path))
+    }
+
+    @MainActor
+    func testPreviewConnectionDoesNotFollowTheNextPickerOpening() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { _ in 0 })
+        store.present(app: nil)
+        try await eventually { store.libraryReady }
+        let connected = store.previewConnection
+        XCTAssertTrue(connected())
+        store.present(app: nil)
+        XCTAssertFalse(connected())
+        XCTAssertTrue(store.previewConnection())
+        store.dismiss()
+        await store.dismissal?.value
     }
 
     @MainActor

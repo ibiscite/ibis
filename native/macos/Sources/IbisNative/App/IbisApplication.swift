@@ -690,7 +690,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         let identifier = UUID()
         let client = fromPicker ? store.previewClient : PreviewClient(engine: previewEngine)
         let reader = PreviewReader(client: client, request: request, title: title, find: find,
-            connectedPicker: { [weak self] in fromPicker && self?.panel.pickerIsOpen == true },
+            connectedPicker: fromPicker ? store.previewConnection : { false },
             citeAdded: { [weak store] in store?.refreshAfterPreviewCitation() })
         let preview = PreviewWindow(reader: reader) { [weak self] in
             self?.previewWindows.removeValue(forKey: identifier)
