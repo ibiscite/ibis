@@ -428,7 +428,7 @@ pub(crate) struct Browse {
     /// What the overview read, for a search to use as the picker does.
     pub(super) engine: Option<crate::Engine>,
     /// What Undo takes back.
-    pub(super) last: adding::Last,
+    pub(crate) last: adding::Last,
     cache: Option<Cache>,
 }
 
@@ -850,7 +850,8 @@ fn text(value: &str, limit: usize) -> Result<&str, EngineError> {
 
 mod adding;
 mod lists;
-pub(super) use adding::Last;
+pub(crate) use adding::Last;
+pub(super) use adding::{changed_file, taken_back};
 pub(crate) use lists::Beside;
 mod fields;
 

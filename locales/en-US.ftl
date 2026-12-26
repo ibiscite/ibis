@@ -4028,6 +4028,7 @@ home-pdf-attached = Attached { $file }. The PDF stays where it is.
 home-pdf-detached = { $file } is no longer attached.
 home-pdf-attached-already = { $file } is attached already.
 home-local-undo = Undo { $action }
+home-local-undo-file = Undo Change to { $file }
 home-local-name = Name
 home-local-all = All
 home-local-filter = Filter
