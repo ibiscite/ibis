@@ -9,7 +9,9 @@ tools, and Ubuntu needs `libgtk-4-dev` and `libadwaita-1-dev` (or `nix develop`)
 
 ## Develop
 
-Start here: take one line from [TODO](TODO.md), which is in order, and follow
+Start here: [where Ibis stands](https://github.com/ibiscite/ibis/issues/3373) lists the open
+work. What is settled is in [decisions](docs/decisions.md), and what cost others an hour in
+[working notes](docs/working-notes.md). Take one issue and follow
 [one change, from idea to merged](.agents/skills/one-change/SKILL.md). Each change
 goes in by itself, the same day. Public bug reports go to
 [GitHub Issues](https://github.com/ibiscite/ibis/issues).
@@ -39,8 +41,8 @@ style (`feat:`, `fix:`, `chore:`), because release notes come from the titles.
    a setting or action in `crates/ibis-engine/src/settings/declaration.rs`, words
    in `locales/en-US.ftl`.
 2. `node scripts/gen.mjs` regenerates the Swift, C# and Rust bindings, the CLI
-   reference and the settings pages. Or push: when they are stale, the scripts
-   check fails and attaches the right ones as `generated-files`.
+   reference and the settings pages. If you push stale files, Quick check
+   fails and attaches the right ones as `generated-files`, even on drafts.
 3. Build each app: the compiler names every place that must handle the new case.
    Keep platform code to what only that system can do ([patterns](docs/patterns.md)).
 4. `scripts/dev.sh verify` checks what the change touches and lists what still
@@ -117,10 +119,8 @@ uses the computer, and `--uninstall` stops it.
 Set one build folder for all worktrees in your shell environment:
 `export CARGO_TARGET_DIR="$HOME/ibis-target/dev" CARGO_INCREMENTAL=0`. The cleanup only
 finds folders named `ibis-target*` in the home folder or beside the checkout.
-Before a heavy build, check for 5 GB of free memory and 20 GB of free disk. When
-there is less, wait or use another computer.
-Builds take turns, tests don't: `scripts/serial.sh cargo nextest run --locked --no-run`,
-then `scripts/dev.sh check tests`.
+Check for 20 GB of free disk. `scripts/dev.sh` waits for memory and a turn to build,
+then runs tests without the turn. Set `CARGO_BUILD_JOBS` to choose the worker count.
 
 Releases: [docs/releasing.md](docs/releasing.md). AI apps:
 [docs/connect-assistants.md](docs/connect-assistants.md).

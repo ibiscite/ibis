@@ -53,7 +53,7 @@ mod output;
 mod runtime;
 mod service;
 
-pub use catalog::{Curated, LocaleEntry, Release, StyleEntry, StylePage, curated, files, locales, style_title, styles};
+pub use catalog::{Curated, LocaleEntry, Release, StyleEntry, StylePage, curated, locales, style_title, styles};
 use ibis_core::citable::FieldProjection;
 use ibis_core::contract::{CitationForm, CitationRequest, CitationResult, Snapshot};
 pub use input::CitationRepresentations;

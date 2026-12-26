@@ -780,7 +780,8 @@ mod picker {
     fn a_semicolon_keeps_the_page_of_the_best_or_chosen_row() {
         with_marked_atlas(false, |picker| {
             for (words, choose, page) in [
-                ("invented atlas", false, None),
+                ("invented atlas", false, Some("42")),
+                ("atlas invented", false, None),
                 ("brass lantern", true, Some("42")),
                 ("invented atlas, p. 63", false, Some("63")),
                 ("brass lantern, p. 63", true, Some("63")),
@@ -817,6 +818,42 @@ mod picker {
     }
 
     #[test]
+    fn a_repeated_title_takes_the_typed_page_over_a_proposal() {
+        with_marked_atlas(false, |picker| {
+            let check = |state: &PickerState, page: &str| {
+                assert_eq!(state.citation.len(), 1);
+                assert_eq!(state.citation[0].details.locator.as_ref().unwrap().value, page);
+                assert!(state.screen.preview.as_ref().unwrap().text.contains(page));
+            };
+            for (query, page) in [
+                ("invented atlas; invented atlas, p. 63", "63"),
+                ("atlas invented; invented atlas, p. 63", "63"),
+                ("invented atlas; invented atlas, p. 63;", "63"),
+                ("invented atlas, p. 17; invented atlas, p. 63", "17"),
+                ("invented atlas; invented atlas, p. 42", "42"),
+            ] {
+                let shown = picker.act(PickerIntent::Type { query: query.into() });
+                check(&shown, page);
+                // Even a typed 42 is the person's own page.
+                let sent = picker.act(serde_json::from_value(json!({"intent":"enter","run_action":true})).unwrap());
+                assert!(sent.deliver.is_some(), "{query}");
+                check(&sent, page);
+            }
+            picker.act(PickerIntent::Type {
+                query: "invented atlas, p. 17".into(),
+            });
+            picker.act(PickerIntent::Add {
+                shown: None,
+                details: None,
+            });
+            let held = picker.act(PickerIntent::Type {
+                query: "invented atlas; invented atlas, p. 63".into(),
+            });
+            check(&held, "17");
+        });
+    }
+
+    #[test]
     fn return_delivers_the_previewed_highlight_page_or_the_page_typed() {
         let mark = |key: &str, page: &str, text: &str, comment: &str| {
             json!({
@@ -848,7 +885,9 @@ mod picker {
                     std::thread::sleep(Duration::from_millis(10));
                 }
                 for (words, expected) in [
-                    ("invented atlas", None),
+                    ("invented atlas", (!second).then_some("42")),
+                    ("invented atla", None),
+                    ("atlas invented", None),
                     ("invented atlas, p. 63", Some("63")),
                     ("brass lantern", Some("xii")),
                     ("check the crossing", Some("S12")),
