@@ -18,7 +18,7 @@ import unohelper
 from com.sun.star.awt.MessageBoxButtons import BUTTONS_OK, BUTTONS_YES_NO, DEFAULT_BUTTON_NO
 from com.sun.star.awt.MessageBoxType import INFOBOX, QUERYBOX
 from com.sun.star.document import XDocumentEventListener, XUndoManagerListener
-from ibis_writer import Writer, WriterError
+from ibis_writer import Writer, WriterError, seen
 # Ibis writes this module when it builds the add-on: the words shown in Writer,
 # in the person's Ibis language (the rest come from `ibis`), and the `ibis`
 # that built it, the one program this add-on runs.
@@ -41,7 +41,11 @@ def ibis_command():
             places.append(os.path.join(os.environ["LOCALAPPDATA"], "Microsoft", "WindowsApps", "ibis.exe"))
     elif sys.platform.startswith("linux"):
         places += ["/usr/bin/ibis", "/usr/local/bin/ibis"]
-    return next((place for place in places if os.path.isabs(place) and os.path.isfile(place)), None)
+    for place in places:
+        if os.path.isabs(place) and os.path.isfile(place):
+            return place
+    borrow(None)
+    return None
 
 
 # Keeps a console window from flashing up on Windows.
@@ -78,6 +82,7 @@ class Front(unohelper.Base, XDocumentEventListener):
     picker, a menu or a dialog is no change."""
 
     def __init__(self, context, document):
+        self.closed = False
         self.document, self.changed, self.started = document and document.RuntimeUID, None, now()
         context.getValueByName("/singletons/com.sun.star.frame.theGlobalEventBroadcaster").addDocumentEventListener(self)
 
@@ -85,9 +90,13 @@ class Front(unohelper.Base, XDocumentEventListener):
         document = getattr(event.Source, "RuntimeUID", None)
         if event.EventName == "OnFocus" and document and document != self.document:
             self.document, self.changed = document, now()
+        elif event.EventName == "OnUnload":
+            seen.pop(document, None)
+            told.difference_update({entry for entry in told if entry[0] == document})
 
     def disposing(self, _):
-        pass
+        self.closed = True
+        borrow(None)
 
     def moved_since(self, moment):
         """A time still to come is from before the clock was set back."""
@@ -130,16 +139,28 @@ def finish(process):
     with suppress(OSError):
         process.stdin.close()
     process.stdout.close()
-    return process.wait()
+    try:
+        process.wait(timeout=1)
+    except subprocess.TimeoutExpired:
+        with suppress(OSError):
+            process.kill()
+        with suppress(subprocess.TimeoutExpired):
+            process.wait(timeout=1)
+
+
+def executable(path):
+    info = os.stat(path)
+    return path, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
 def borrow(ibis):
+    """Take the idle helper for this executable, or close it if it no longer matches."""
     with idle_lock:
         if not idle:
             return None
-        path, process, timer = idle.pop()
+        saved, process, timer = idle.pop()
         timer.cancel()
-    if path == ibis and process.poll() is None:
+    if saved == ibis and process.poll() is None:
         return process
     finish(process)
     return None
@@ -154,7 +175,7 @@ def park(ibis, process):
         finish(process)
 
     with idle_lock:
-        if idle:
+        if idle or front and front.closed:
             return False
         timer = threading.Timer(DEADLINE, expire)
         timer.daemon = True
@@ -178,7 +199,10 @@ class Step(unohelper.Base, XUndoManagerListener):
             self.manager.leaveUndoContext()
         except Exception:
             failed = failed or "unfinished"
-        self.manager.removeUndoManagerListener(self)
+        try:
+            self.manager.removeUndoManagerListener(self)
+        except Exception:
+            return "unfinished"
         if failed and self.changed:
             try:
                 self.manager.undo()
@@ -199,7 +223,7 @@ class Step(unohelper.Base, XUndoManagerListener):
 
 
 def run(writer, command, *args, title="", moved=None, **asked):
-    """What Ibis made of the command: its outcome, or the key of what stopped it.
+    """The outcome, or the key or message that says what stopped the command.
     `moved` hears how much is written, out of how much; `asked` answers the
     questions a command from the menu may have."""
     actions = {
@@ -211,7 +235,6 @@ def run(writer, command, *args, title="", moved=None, **asked):
         "placeholder": writer.placeholder,
         "remove": writer.remove,
         "write": writer.apply,
-        "after": writer.after,
         **asked,
     }
     ibis = ibis_command()
@@ -219,24 +242,40 @@ def run(writer, command, *args, title="", moved=None, **asked):
         return None, "no-ibis"
     done, failed = None, None
     step = None
+
+    def start():
+        return subprocess.Popen(
+            [ibis, "libreoffice", "edit", command], stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **hidden())
+
     try:
-        process = borrow(ibis) if command == "insert" else None
-        if process is None:
-            process = subprocess.Popen(
-                [ibis, "libreoffice", "edit", command], stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **hidden())
+        key = executable(ibis) if command == "insert" else None
+        borrowed = borrow(key) if key else None
+        process = borrowed or start()
     except OSError:
+        borrow(None)
         return None, "no-ibis"
 
     def wait():
         timer = threading.Timer(DEADLINE, process.kill)
+        timer.daemon = True
         timer.start()
         return timer
 
     watchdog = wait()
     try:
-        if command == "insert":
-            send(process, args[0])
+        if key:
+            try:
+                send(process, args[0])
+            except OSError:
+                if not borrowed:
+                    raise
+                # Only the first write can be repeated, with the same single-use token.
+                watchdog.cancel()
+                finish(process)
+                process = start()
+                watchdog = wait()
+                send(process, args[0])
         for message in frames(process.stdout):
             watchdog.cancel()  # The person may take their time with a question.
             if "moved" in message:
@@ -261,25 +300,23 @@ def run(writer, command, *args, title="", moved=None, **asked):
                 send(process, reply)
             elif "failed" in message:
                 failed = message["failed"]
+                break
             elif "done" in message:
                 done = {**message["done"], "corrected": message.get("corrected")}
-            if "done" in message:
-                if command != "insert":
-                    watchdog = wait()
                 break
             watchdog = wait()
         else:
-            failed = failed or "failed"
+            failed = "failed"
     except Exception:
         failed = "failed"
-        process.kill()
+        with suppress(OSError):
+            process.kill()
     finally:
-        if command != "insert" or failed or not park(ibis, process):
-            if finish(process) != 0 and failed is None:
-                failed = "failed"
         watchdog.cancel()
         if step:
             failed = step.end(failed)
+        if not key or failed or not park(key, process):
+            finish(process)
     return done, failed
 
 

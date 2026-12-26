@@ -294,7 +294,7 @@ def own(code, text):
     return None if stored[-1].isalnum() and text[len(stored)].isalnum() else len(stored)
 
 
-# The text and code of each citation seen in a document since it was opened, by
+# The text of each citation seen in a document since it was opened, by
 # the document's id. Writer pastes a copied citation as text only.
 seen = {}
 
@@ -304,12 +304,12 @@ NUMBERED = re.compile(r"\[\d.*\]")
 
 def remember(document):
     """The citations seen so far, whose text is enough to know a copy by."""
-    known = seen.setdefault(document.RuntimeUID, {})
+    known = seen.setdefault(document.RuntimeUID, set())
     for name in document.getReferenceMarks().getElementNames():
         text = printed(name) if name.startswith(CITATION) else ""
         # A bare or raised number may be anything; one in square brackets is a citation.
         if len(text) >= 5 and any(sign.isalpha() for sign in text) or NUMBERED.fullmatch(text):
-            known[text] = name
+            known.add(text)
     return known
 
 
@@ -514,6 +514,7 @@ class Writer:
         self.left = []  # The codes of those that stay text in that file.
         self.survey = None  # What only `apply` changes.
         self.made_note = False  # Whether the last citation got a new note, which typing leaves.
+        self.placeholder_name = None
         self.properties = document.getDocumentProperties().getUserDefinedProperties()
         self.snapshot = None
         if live:
@@ -601,9 +602,14 @@ class Writer:
         held = from_word(self.document, self.look_over().word)
         for prefix, contents in (("ZOTERO_ITEM ", self.document.getReferenceMarks()),
                                  (BIBLIOGRAPHY, self.document.getTextSections())):
-            # After Undo Writer can list the same mark name twice.
-            held += [(code, contents.getByName(code)) for code in dict.fromkeys(contents.getElementNames())
-                     if code.startswith(prefix)]
+            # Undo can list one mark twice. A name shared by two marks is unsafe to delete.
+            names = [name for name in contents.getElementNames() if name.startswith(prefix)]
+            marks = {name: contents.getByName(name) for name in dict.fromkeys(names)}
+            if len(names) != len(marks):
+                for obj in entries(contents):
+                    if obj.Name in marks and obj != marks[obj.Name]:
+                        raise WriterError("field-changed")
+            held.extend(marks.items())
         located = []
         for code, obj in held:
             anchor = obj.getAnchor()
@@ -966,16 +972,15 @@ class Writer:
             return
 
     # Puts the window's cursor just after a field, or after the note made for it, as typing continues there.
-    def after(self, code):
-        marks = (self.document.getTextSections() if code.startswith(BIBLIOGRAPHY)
-                 else self.document.getReferenceMarks())
-        place = marks.getByName(code).getAnchor()
+    def after(self, mark):
+        place = mark.getAnchor()
         if self.made_note:
             place = place.getText().getAnchor()
         self.document.getCurrentController().getViewCursor().gotoRange(place.getEnd(), False)
 
     def apply(self, prefs, edits):
         fields = {field["id"]: (field, obj) for field, obj in self.check()}
+        placed = None
         with self.changing():
             for edit in edits:
                 if edit["id"] not in fields or fields[edit["id"]][0]["code"] != edit["expect"]:
@@ -994,13 +999,18 @@ class Writer:
                 commented = any(edit["expect"] in self.survey.commented for edit in edits)
                 comments = Comments(self.document) if commented else None
                 for edit in edits:
-                    self.write(fields[edit["id"]][1], edit, comments)
+                    mark = self.write(fields[edit["id"]][1], edit, comments)
+                    if edit["expect"] == self.placeholder_name:
+                        placed = mark
                 if comments:
                     comments.answer()
             self.survey = None
             if prefs is not None:
                 self.write_prefs(prefs)
-            return []
+        if placed is not None:
+            with suppress(Exception):  # A cursor that cannot move does not undo the edit.
+                self.after(placed)
+        return []
 
     def keep_codes(self, fields):
         codes = [code for code, _ in fields]
@@ -1250,7 +1260,7 @@ class Writer:
                 # UNO uses hundredths of a millimetre; the engine uses points.
                 cursor.ParaLeftMargin = round(indent.get("left_points", 0) * 2540 / 72)
                 cursor.ParaFirstLineIndent = round(indent.get("first_line_points", 0) * 2540 / 72)
-        self.attach(cursor, edit["code"], bibliography)
+        return self.attach(cursor, edit["code"], bibliography)
 
     def write_text(self, cursor, paragraphs):
         cursor.String = ""

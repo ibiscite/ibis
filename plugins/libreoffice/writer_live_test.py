@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 # The add-on's own commands on real documents in a private, headless Writer.
 # Run with a Python that imports UNO and IBIS set to the program to test:
-#   IBIS=/path/to/ibis /usr/bin/python3 plugins/libreoffice/writer_live_test.py
+#   IBIS=/path/to/ibis timeout 5m /usr/bin/python3 plugins/libreoffice/writer_live_test.py
+# For the 100th insertion and three updates alone, append WriterLiveTest.time_chicago.
 # It needs no script provider: the menu runs here and drives Writer through UNO,
 # with only its message boxes and dialogs replaced by what a person would see
 # or answer.
@@ -987,6 +988,32 @@ class WriterLiveTest(unittest.TestCase):
     def names(self):
         return self.document.getReferenceMarks().getElementNames()
 
+    def time_chicago(self):
+        """Seed the first 98 notes so this can run over a slow UNO connection."""
+        from writer_adapter_test import island
+        writer = self.writer.Writer(self.document)
+        with writer.still():
+            for n in range(98):
+                self.body.insertString(self.body.getEnd(), f" Claim {n}.", False)
+                note = self.document.createInstance("com.sun.star.text.Footnote")
+                self.body.insertTextContent(self.body.getEnd(), note, False)
+                writer.attach(note.createTextCursor(), island(n), False)
+        for book in (VALE, FEN):
+            self.type(" One more.")
+            start = time.monotonic()
+            self.assertEqual(self.cite(book, style="chicago-notes-bibliography"), [])
+            self.assertEqual(self.answer, "Arrived")
+        print(f"Insertion 100 took {time.monotonic() - start:.3f} s", flush=True)
+        paper = writer.read()
+        self.assertEqual(len(paper["fields"]), 100)
+        self.assertEqual(self.document.getFootnotes().getCount(), 100)
+        self.assertTrue(all(field["text"] for field in paper["fields"]))
+        for _ in range(3):
+            start = time.monotonic()
+            self.assertEqual(self.command("refresh"), [])
+            print(f"Update Citations took {time.monotonic() - start:.3f} s", flush=True)
+            self.assertEqual(self.writer.Writer(self.document).read(), paper)
+
     def test_damaged_citation_in_a_paper(self):
         for n in range(30):
             self.type(f" Claim {n}.")
@@ -999,13 +1026,14 @@ class WriterLiveTest(unittest.TestCase):
         def rename(old, new):
             writer = self.writer.Writer(self.document)
             mark = self.document.getReferenceMarks().getByName(old)
-            cursor = self.body.createTextCursorByRange(mark.getAnchor())
+            anchor = mark.getAnchor()
+            cursor = anchor.getText().createTextCursorByRange(anchor)
             writer.loosen(mark)
             writer.attach(cursor, new, False)
 
         from writer_adapter_test import island_style
         file = island_style(self.folder / "ibis" / "styles")
-        for style in ("APA", "IEEE", "Island Notes"):
+        for style in ("APA", "IEEE", "Chicago (notes)", "Island Notes"):
             self.assertEqual(self.restyle(style), [])
             if style == "Island Notes":
                 file.unlink()
@@ -1013,6 +1041,9 @@ class WriterLiveTest(unittest.TestCase):
             self.assertEqual(len(paper["fields"]), 30)
             field = paper["fields"][16]
             code = field["code"]
+            second = paper["fields"][22]
+            broken_second = "ZOTERO_ITEM CSL_CITATION {} RNDsecond"
+            rename(second["code"], broken_second)
             for broken in ("ZOTERO_ITEM CSL_CIT RNDdamaged", 'ZOTERO_ITEM CSL_CITATION {"citationItems":[{"id":"unknown"}]}',
                            "ZOTERO_ITEM CSL_CITATION {bad}"):
                 with self.subTest(style=style, broken=broken):
@@ -1020,13 +1051,18 @@ class WriterLiveTest(unittest.TestCase):
                     before = snapshot()
                     told, = self.command("refresh")
                     self.assertIn("17", told)
-                    self.assertIn(field["text"], told)
+                    self.assertIn(field["text"][:80], told)
+                    self.assertIn("23", told)
+                    self.assertIn(second["text"][:80], told)
+                    if style == "Chicago (notes)":
+                        self.assertIn("footnote 17", told)
                     self.assertNotIn("Swap", told)
                     if style == "Island Notes":
                         self.assertIn(style, told)
                         self.assertIn(".csl", told)
                     self.assertEqual(snapshot(), before)
                     rename(broken, code)
+            rename(broken_second, second["code"])
             if style == "Island Notes":
                 island_style(file.parent)
                 self.addCleanup(file.unlink)

@@ -1647,7 +1647,14 @@ picker-word-inserted = Inserted an editable citation in Word.
 picker-word-insert-failed = Not inserted. Word couldn’t add the citation. It’s still in the picker.
 picker-damaged-kept = Citation { $position } “{ $text }” couldn’t be read and was left unchanged — check it before refreshing.
 picker-insert-unknown = Ibis couldn’t confirm the insertion — check the document before trying again.
-picker-writer-damaged = Ibis couldn’t read citation { $position } “{ $text }” and left it unchanged. Save a copy, delete that citation in Writer, then cite the reference again and update the citations.
+picker-writer-damaged = Ibis couldn’t read citation { $position } “{ $text }” — repair it in Writer and try again.
+picker-writer-footnote = Look in footnote { $number }.
+picker-writer-endnote = Look in endnote { $number }.
+picker-writer-repair =
+    1. In Writer, choose File › Save As and give the copy a new name.
+    2. In the copy, find each citation above. Count citations from the start, including notes where their numbers appear. Note the references and page numbers before you delete anything.
+    3. Delete all the damaged citations before adding any back. Keep the surrounding text.
+    4. At each spot, choose Ibis › Add Citation and cite the references again. Then choose Ibis › Update Citations.
 picker-damaged-citation = Ibis couldn’t read citation { $position } “{ $text }” — repair it with Swap in the Word pane and try again.
 # Why nothing was written into Word; $reason is one of the engine's codes.
 picker-word-refused =

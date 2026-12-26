@@ -1623,6 +1623,42 @@ fn damaged_citations_are_repaired_one_at_a_time_and_the_last_one_settles_the_doc
 }
 
 #[test]
+fn writer_names_both_damaged_citations_in_reading_order_before_a_missing_style() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request = numbered(&engine, &["vale2024"; 30]);
+    request.app = FieldsApp::Libreoffice;
+    request.prefs = None;
+    request.fields[16].code = "ZOTERO_ITEM CSL_CITATION {} RNDlost".into();
+    request.fields[16].text = "Island".into();
+    request.fields[16].note = 4;
+    request.fields[22].code = "ZOTERO_ITEM CSL_CIT".into();
+    request.fields[22].text = "River".into();
+    let list = request.fields.pop().unwrap();
+    request.fields.insert(2, list);
+    for (style, restore) in [("ieee", false), ("missing-island-style", true)] {
+        request.fields[0].set = restore.then_some(FieldSet::Restore);
+        request.style = Some(style.into());
+        let FieldsRefusal::Damaged { field, message } = refused(&engine, &request) else {
+            panic!()
+        };
+        assert_eq!(field, request.fields[17].id);
+        for part in [
+            "17",
+            "footnote 4",
+            "Island",
+            "23",
+            "River",
+            "Save As",
+            "Add Citation",
+            "Update Citations",
+        ] {
+            assert!(message.contains(part), "{message}");
+        }
+        assert_eq!(message.contains(".csl"), style != "ieee");
+    }
+}
+
+#[test]
 fn damaged_insert_names_the_field_in_word_and_writer() {
     let (engine, _folder) = open(Some(LIBRARY));
     let independent = ibis_csl::styles("", 500, 0)

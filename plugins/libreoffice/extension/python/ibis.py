@@ -11,6 +11,7 @@ from com.sun.star.awt import XActionListener, XItemListener, XTextListener
 from com.sun.star.awt.MessageBoxResults import YES
 from com.sun.star.awt.PosSize import POS
 from com.sun.star.io import IOException
+from com.sun.star.lang import DisposedException
 from com.sun.star.ui.dialogs.TemplateDescription import FILESAVE_AUTOEXTENSION
 from ibis_build import WORDS
 from ibis_session import Lent, Step, hidden, ibis_command, message_box, once, run, watch_front
@@ -222,6 +223,7 @@ def working(document, title):
     """Says in Writer's status bar what Ibis is doing and how far it is: Writer
     answers to nothing else until it is done, which takes seconds in a long paper."""
     context = XSCRIPTCONTEXT.getComponentContext()  # noqa: F821
+    watch_front(context, document)
     # Without the first True it would take clicks and keys in the middle of a change.
     # The bar shows only as long as its factory is kept.
     factory = context.ServiceManager.createInstanceWithArgumentsAndContext(
@@ -240,6 +242,13 @@ def working(document, title):
 
 def edit(command, *args):
     """Whether the command went through."""
+    try:
+        return edit_document(command, *args)
+    except DisposedException:
+        return False
+
+
+def edit_document(command, *args):
     document = writer_document()
     ibis = ibis_command()
     if command == "insert" and (document is None or ibis is None):
@@ -281,10 +290,7 @@ def edit(command, *args):
     # A new citation says what stays as it is only once in a document.
     new = command == "insert" and not (done or {}).get("corrected")
     if failed:
-        if failed.startswith("message:"):
-            say(failed[len("message:"):])
-        else:
-            say(WORDS.get(failed, WORDS["failed"]))
+        say(failed["message"] if isinstance(failed, dict) else WORDS.get(failed, WORDS["failed"]))
         return False
     # All of it in one message: each names something else to settle.
     told = []

@@ -84,7 +84,6 @@ pub(super) fn run(
                 let mut writer = Writer {
                     input: &mut *input,
                     output: &output,
-                    placed: None,
                     shown: None,
                     corrects: false,
                 };
@@ -98,7 +97,7 @@ pub(super) fn run(
                 );
                 let line = match &answer {
                     Ok(outcome) => json!({ "done": outcome, "corrected": writer.corrects }),
-                    Err(problem) => json!({ "failed": sentence(problem) }),
+                    Err(problem) => json!({ "failed": refusal(problem) }),
                 };
                 protocol::write_frame(*output.borrow_mut(), &line)
                     .map_err(|_| EngineError::new(ErrorCode::Internal))?;
@@ -162,13 +161,15 @@ fn change(
     let command = match name {
         "insert" => {
             // The picker left what it chose; without it there is nothing to insert.
-            let (citation, corrected) = token
-                .and_then(libreoffice::take)
-                .ok_or(Problem::Refused("no-citation".into()))?;
+            let missing = || Problem::Refused("no-citation".into());
+            let token = token.ok_or_else(missing)?;
+            let (citation, corrected) = libreoffice::take(token).ok_or_else(missing)?;
             if let Some(corrected) = corrected {
                 writer.corrects = true;
-                let field = asked_field(&writer.read()?, &corrected.asked)
-                    .ok_or(Problem::Refused("citation-changed".into()))?;
+                let Some(field) = writer.read().ok().and_then(|now| asked_field(&now, &corrected.asked)) else {
+                    libreoffice::answer(token, libreoffice::Answer::Refused(libreoffice::Refusal::Changed));
+                    return Err(Problem::Refused("citation-changed".into()));
+                };
                 Edit::Revise(
                     field,
                     ibis_engine::FieldSet::Correct {
@@ -259,8 +260,6 @@ struct Writer<'a, R, W> {
     input: &'a mut R,
     /// Shared with the word of how far the citations are.
     output: &'a RefCell<W>,
-    /// The empty field placed for this command, where the cursor goes after.
-    placed: Option<String>,
     /// The next edit must start from the document the dialog showed.
     shown: Option<Snapshot>,
     /// The picker changed a citation that was already there.
@@ -441,9 +440,7 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
             }
         };
         let placed = self.ask(placed)?;
-        let id = placed.as_str().ok_or(Problem::Word(None))?.to_owned();
-        self.placed = Some(id.clone());
-        Ok(id)
+        placed.as_str().map(str::to_owned).ok_or(Problem::Word(None))
     }
 
     fn remove(&mut self, id: &str, _code: &str) -> Result<(), Problem> {
@@ -456,12 +453,6 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
             "prefs": prefs,
             "edits": edits.iter().map(|edit| &edit.source).collect::<Vec<_>>(),
         }))?;
-        if let Some(id) = self.placed.take()
-            && let Some(edit) = edits.iter().find(|edit| edit.id == id)
-        {
-            // Typing goes on after the new citation. Where the cursor ends is no failure.
-            let _ = self.ask(json!({ "action": "after", "code": edit.source.code }));
-        }
         Ok(())
     }
 
@@ -476,7 +467,7 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
 }
 
 /// What the add-on shows when an edit stops, in Writer's terms.
-fn sentence(problem: &Problem) -> String {
+fn refusal(problem: &Problem) -> Value {
     match problem {
         // `no-citation` tells a late insert to exit quietly after picker fallback.
         Problem::Refused(reason)
@@ -495,13 +486,13 @@ fn sentence(problem: &Problem) -> String {
                     | "kept-held"
             ) =>
         {
-            reason.clone()
+            reason.as_str().into()
         }
-        Problem::MissingStyle(style) => format!("message:{}", libreoffice::missing_style(style)),
-        Problem::Damaged(message) => format!("message:{message}"),
-        Problem::NoDocument => "open-first".to_owned(),
+        Problem::MissingStyle(style) => json!({"message": libreoffice::missing_style(style)}),
+        Problem::Damaged(message) => json!({"message": message}),
+        Problem::NoDocument => "open-first".into(),
         Problem::Changed | Problem::Switched => "field-changed".into(),
-        Problem::Refused(reason) => format!("refusal-{reason}"),
+        Problem::Refused(reason) => format!("refusal-{reason}").into(),
         // The add-on takes back whatever a stopped edit had changed.
         _ => "failed".into(),
     }

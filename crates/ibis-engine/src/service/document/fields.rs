@@ -585,11 +585,11 @@ pub enum FieldsRefusal {
 
 impl FieldsRequest {
     fn damaged_citation(&self, safe: bool) -> Option<(&Field, String)> {
-        let (position, field) = self
+        let mut damaged = self
             .fields
             .iter()
             .filter(|field| {
-                field.set.is_none()
+                (field.set.is_none() || !field.text.is_empty())
                     && field
                         .code
                         .trim_start()
@@ -597,15 +597,42 @@ impl FieldsRequest {
                         .starts_with("ZOTERO_ITEM ")
             })
             .enumerate()
-            .find(|(_, field)| field.review().issues.contains(&"missing"))?;
+            .filter(|(_, field)| field.set.is_none() && field.review().issues.contains(&"missing"));
+        let first = damaged.next()?;
         let id = match (self.app, safe) {
             (FieldsApp::Libreoffice, _) => "picker-writer-damaged",
             (_, true) => "picker-damaged-kept",
             _ => "picker-damaged-citation",
         };
-        let text: String = field.text.trim().chars().take(80).collect();
-        let message = crate::catalogue::say(None, id, &[("position", &(position + 1).to_string()), ("text", &text)]);
-        Some((field, message))
+        let describe = |(position, field): (usize, &Field)| {
+            let text: String = field.text.trim().chars().take(80).collect();
+            let position = (position + 1).to_string();
+            let mut line = crate::catalogue::say(None, id, &[("position", &position), ("text", &text)]);
+            if self.app == FieldsApp::Libreoffice && field.note != 0 {
+                let note = if field.endnote {
+                    "picker-writer-endnote"
+                } else {
+                    "picker-writer-footnote"
+                };
+                line.push(' ');
+                line.push_str(&crate::catalogue::say(
+                    None,
+                    note,
+                    &[("number", &field.note.to_string())],
+                ));
+            }
+            line
+        };
+        let mut message = describe(first);
+        if self.app == FieldsApp::Libreoffice {
+            for line in damaged.map(describe) {
+                message.push('\n');
+                message.push_str(&line);
+            }
+            message.push_str("\n\n");
+            message.push_str(&crate::catalogue::say(None, "picker-writer-repair", &[]));
+        }
+        Some((first.1, message))
     }
 
     /// The other damaged citations of a document whose damaged citation is
