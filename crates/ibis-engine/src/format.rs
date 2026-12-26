@@ -25,8 +25,7 @@ pub use ibis_core::destination::{FormatChoice, FormatFrom, FormatKind, WritingNa
 /// whether Ibis knows its kind. An app Ibis does not list takes keys (the
 /// key syntax Ibis falls back to). A listed app of unknown kind (Notepad, a
 /// terminal, an AI app) counts as documents, and so does no app at all: with
-/// nothing captured (Linux, or a picker opened from Ibis) the text is copied
-/// for any app.
+/// nothing captured (a picker opened from Ibis) the text is copied for any app.
 fn kind(app: Option<&AppId>) -> (FormatKind, &'static str, bool) {
     let Some(app) = app else {
         return (FormatKind::Documents, outputs::DEFAULT_STYLE, false);
@@ -35,12 +34,8 @@ fn kind(app: Option<&AppId>) -> (FormatKind, &'static str, bool) {
         Some(Some(OutputClass::Key(id))) => (FormatKind::Keys, id, true),
         Some(Some(OutputClass::Formatted)) => (FormatKind::Documents, outputs::DEFAULT_STYLE, true),
         Some(None) => (FormatKind::Documents, outputs::DEFAULT_STYLE, false),
-        // A website Ibis does not list is a page in a browser. Linux names
-        // apps by program and the table lists none yet, so an unlisted one
-        // keeps the format Linux used before it could name apps.
-        None if matches!(app.system, System::Web | System::Linux) => {
-            (FormatKind::Documents, outputs::DEFAULT_STYLE, false)
-        }
+        // A website Ibis does not list is a page in a browser.
+        None if app.system == System::Web => (FormatKind::Documents, outputs::DEFAULT_STYLE, false),
         None => (FormatKind::Keys, outputs::UNLISTED_APP_KEYS, false),
     }
 }
