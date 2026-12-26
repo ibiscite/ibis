@@ -21,7 +21,7 @@ struct RowPassage: Equatable {
             var part = AttributedString(word.text)
             if word.found {
                 part.inlinePresentationIntent = .stronglyEmphasized
-                part.backgroundColor = selected ? .white.opacity(0.24) : Color(nsColor: .systemYellow).opacity(0.34)
+                part.backgroundColor = selected ? .white.opacity(0.16) : Color(nsColor: .systemYellow).opacity(0.34)
             }
             line += part
         }

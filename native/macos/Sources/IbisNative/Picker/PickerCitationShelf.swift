@@ -30,13 +30,17 @@ struct PickerCitationShelf: View {
 
     /// The words stand where the page will, so they are a button of their own over the citation's text.
     private func addPage(_ place: CGRect) -> some View {
-        Button { _ = store.run(.page) } label: { Color.clear.contentShape(Rectangle()) }
+        Button { store.addPage(store.action(.page)?.editTarget) } label: { Color.clear.contentShape(Rectangle()) }
             .buttonStyle(.plain)
             .pointerStyle(.link)
             .allowsWindowActivationEvents()
             .accessibilityLabel(PickerWords.text(.addPage))
             .help([PickerWords.text(.addPage), store.key(for: .page)?.glyph].compactMap { $0 }.joined(separator: "  "))
             .frame(width: place.width + scale.tightSpacing, height: max(place.height, scale.iconWidth))
+            .popover(isPresented: Binding(get: { store.addingPage }, set: { if !$0, store.addingPage { store.closeEditing() } }),
+                     arrowEdge: .top) {
+                if let item = store.editingTarget { PageField(store: store, item: item) }
+            }
             .position(x: place.midX, y: place.midY)
     }
 
@@ -162,6 +166,45 @@ struct PickerCitationShelf: View {
 }
 
 private struct AddPage: TextAttribute {}
+
+/// One field, as a page is one small thing. Return or a click elsewhere keeps what was typed, Escape does
+/// not. Nothing changes behind it before that: a page adds the reference, which starts the next search.
+private struct PageField: View {
+    @ObservedObject var store: PickerStore
+    let item: CitationTarget
+    @State private var page = ""
+    private var scale: PickerScale { PickerScale(store.textSize) }
+
+    var body: some View {
+        let term = store.locatorKind(for: item)
+        let name = store.catalog?.locators.first { $0.term == term }?.name ?? PickerWords.text(.page)
+        LabeledContent(name) {
+            NativeTextField(
+                text: page, focusOnAttach: true, label: name, style: .inset,
+                register: { store.locatorField = $0 },
+                clicked: { store.reportInput(.page, mouse: true) },
+                command: { command in
+                    let cancels = command == #selector(NSResponder.cancelOperation(_:))
+                    guard cancels || command == #selector(NSResponder.insertNewline(_:)) else { return false }
+                    if cancels { page = "" }
+                    // Let AppKit finish the field editor's key event before removing it.
+                    DispatchQueue.main.async { store.closeEditing() }
+                    return true
+                },
+                change: { page = $0 }
+            )
+            .pickerFieldSurface(scale)
+            .frame(width: 9 * scale.bodyPoints)
+        }
+        .padding(scale.columnGap)
+        .environment(\.pickerScale, scale)
+        .environment(\.backgroundMaterial, .regular)
+        .onDisappear {
+            let typed = page.trimmingCharacters(in: .whitespaces)
+            if !typed.isEmpty { store.changeLocator(item, value: typed) }
+        }
+    }
+}
 
 private extension Text.Layout {
     var addPage: CGRect? {

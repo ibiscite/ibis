@@ -88,6 +88,8 @@ final class PickerStore: ObservableObject {
     /// The reference whose page and details are open in the popover.
     @Published private(set) var editingTarget: CitationTarget?
     var focusedReference: CitationTarget?
+    /// Only its page is being typed, in a small popover on the citation, with the results still there.
+    var addingPage: Bool { editingTarget != nil && !citationDetailsOpen }
 
     var focusedEdit: PickerEditTarget? {
         guard citationDetailsOpen, let focus = editingTarget ?? focusedReference else { return nil }
@@ -2043,6 +2045,16 @@ final class PickerStore: ObservableObject {
         editingTarget = target
         formExamples = []
         examples(for: target)
+        DispatchQueue.main.async { [weak self] in self?.locatorField?.focus(caretAtEnd: true) }
+    }
+
+    func addPage(_ target: PickerEditTarget?) {
+        guard let target, target.revision == state?.revision, !citationDetailsOpen,
+              let entry = citation.first(where: { $0.editTarget == target }) else { return }
+        closeWhyFormat(refocus: false)
+        closeFormatMenu(refocus: false)
+        promotedEditingOccurrence = nil
+        editingTarget = entry.target
         DispatchQueue.main.async { [weak self] in self?.locatorField?.focus(caretAtEnd: true) }
     }
 
