@@ -97,7 +97,7 @@ pub struct VerifiedCitation {
     fix: Vec<CitationCorrection>,
     #[serde(skip)]
     #[schemars(skip)]
-    online_identifier: Option<String>,
+    pub(crate) online_identifier: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
@@ -150,6 +150,10 @@ pub enum VerificationProblem {
     LimitReached,
     /// The reference has an identifier no service Ibis asks can answer for.
     IdentifierNotTried,
+    /// Another identifier of the reference belongs to a different work.
+    IdentifierMismatch,
+    /// arXiv has the work, but did not answer for the version asked for.
+    VersionNotChecked,
     /// The year has a letter, as in `Moss, 2020a`, and the text has no
     /// reference that says which work of that author and year it means.
     YearLetter,
@@ -791,23 +795,25 @@ impl Engine {
                 result.problems.push(VerificationProblem::YearMismatch);
             } else if let Some(http) = &http {
                 let mut trouble = None;
+                // What an identifier of some other work says of this reference.
+                let mut other_work: Option<(VerificationProblem, Vec<VerificationProblem>)> = None;
                 for id in &item.ids {
                     let Some(registry) = registry(id) else {
                         untried = true;
                         continue;
                     };
                     if !online.contains_key(id) && online.len() < MAX_ONLINE {
-                        let mut looked_up = http.identified(id.clone(), cancel);
+                        let mut looked_up = http.identified(id.clone(), cancel).map(|record| (id.clone(), record));
                         // arXiv may not say now what a version says. The work is no less real.
                         let work = id.of_work();
                         if work != *id
                             && matches!(&looked_up, Err(error) if error.code != ErrorCode::NotFound)
-                            && let Ok(latest) = http.identified(work, cancel)
+                            && let Ok(latest) = http.identified(work.clone(), cancel)
                             && !Metadata::read(|field| latest.get(field), None)
                                 .problems(&item)
                                 .contains(&VerificationProblem::TitleMismatch)
                         {
-                            looked_up = Ok(latest);
+                            looked_up = Ok((work, latest));
                         }
                         cancel.check()?;
                         online.insert(id.clone(), looked_up);
@@ -815,8 +821,8 @@ impl Engine {
                     if online.contains_key(id) && !result.checked.contains(&registry) {
                         result.checked.push(registry);
                     }
-                    let record = match online.get(id) {
-                        Some(Ok(record)) => record,
+                    let (answered, record) = match online.get(id) {
+                        Some(Ok(answer)) => answer,
                         Some(Err(error)) if error.code == ErrorCode::NotFound => {
                             unknown = true;
                             continue;
@@ -842,23 +848,41 @@ impl Engine {
                     if other_doi && !problems.contains(&VerificationProblem::DoiMismatch) {
                         problems.push(VerificationProblem::DoiMismatch);
                     }
-                    trouble = None;
-                    result.problems = problems;
-                    if !other_doi && !result.problems.contains(&VerificationProblem::TitleMismatch) {
-                        result.status = VerificationStatus::FoundOnline;
-                        result.source = Some(registry);
-                        result.doi = metadata
-                            .doi
-                            .clone()
-                            .or_else(|| (id.kind == "arxiv").then(|| arxiv_doi(&id.of_work().value)));
-                        result.fix = metadata.corrections(&request.text, &item, &result.problems);
-                        result.online_identifier = Some(match id.kind.as_str() {
-                            "doi" => id.value.clone(),
-                            kind => format!("{kind}:{}", id.value),
-                        });
+                    if other_doi || problems.contains(&VerificationProblem::TitleMismatch) {
+                        let which = if id.kind == "doi" {
+                            VerificationProblem::DoiMismatch
+                        } else {
+                            VerificationProblem::IdentifierMismatch
+                        };
+                        other_work.get_or_insert((which, problems));
+                        continue;
                     }
+                    if answered != id {
+                        problems.push(VerificationProblem::VersionNotChecked);
+                    }
+                    if let Some((which, _)) = other_work.take()
+                        && !problems.contains(&which)
+                    {
+                        problems.push(which);
+                    }
+                    trouble = None;
+                    result.status = VerificationStatus::FoundOnline;
+                    result.source = Some(registry);
+                    result.doi = metadata
+                        .doi
+                        .clone()
+                        .or_else(|| (id.kind == "arxiv").then(|| arxiv_doi(&id.of_work().value)));
+                    result.fix = metadata.corrections(&request.text, &item, &problems);
+                    result.problems = problems;
+                    result.online_identifier = Some(match answered.kind.as_str() {
+                        "doi" => answered.value.clone(),
+                        kind => format!("{kind}:{}", answered.value),
+                    });
                     break;
                 }
+                result
+                    .problems
+                    .extend(other_work.into_iter().flat_map(|(_, problems)| problems));
                 result.problems.extend(trouble);
             }
             if let Some(http) = searcher
@@ -1106,7 +1130,8 @@ impl VerifiedCitation {
         if self.status == VerificationStatus::Ambiguous {
             self.candidates.join(" · ")
         } else {
-            problem_labels(language, &self.problems).join(" · ")
+            let number = self.online_identifier.as_deref().unwrap_or_default();
+            problem_labels(language, &self.problems, &number.replacen("arxiv:", "arXiv:", 1)).join(" · ")
         }
     }
 
@@ -1206,24 +1231,30 @@ pub(crate) fn pasted_reference(
     };
     Some((|| {
         let ids = item.ids.iter().filter(|id| registry(id).is_some() && id.kind != "isbn");
-        let mut known = None;
+        let mut missing = None;
         for id in ids {
-            let looked_up = online::lookup_record(engine, id, cancel);
-            let unknown = matches!(&looked_up, Err(error) if error.code == ErrorCode::NotFound);
-            known = Some(looked_up);
-            if !unknown {
-                break;
+            let error = match online::lookup_record(engine, id, cancel) {
+                Ok(record) => {
+                    let doi = record["DOI"].as_str().and_then(public_doi);
+                    // A DOI on someone else's work is a typo; saving that work would be wrong.
+                    if !disagrees(&Metadata::read(|field| record.get(field), doi).problems(&item)) {
+                        return Ok(record);
+                    }
+                    not_found()
+                }
+                Err(error) => error,
+            };
+            cancel.check()?;
+            // A service that never answered matters more than one that has nothing.
+            if missing
+                .as_ref()
+                .is_none_or(|error: &EngineError| error.code == ErrorCode::NotFound)
+            {
+                missing = Some(error);
             }
         }
-        if let Some(record) = known {
-            let record = record?;
-            let found = Metadata::read(|field| record.get(field), record["DOI"].as_str().and_then(public_doi));
-            // A DOI on someone else's work is a typo; saving that work would be wrong.
-            return if disagrees(&found.problems(&item)) {
-                Err(not_found())
-            } else {
-                Ok(record)
-            };
+        if let Some(error) = missing {
+            return Err(error);
         }
         let title = item.title.ok_or_else(not_found)?;
         online::may_leave(title)?;
@@ -1311,13 +1342,19 @@ fn parse_text<'a>(
             });
             continue;
         }
-        for id in identifiers_in(line) {
-            citations.push(Evidence {
-                line: at,
-                shown: line,
-                ..Evidence::identified(vec![id])
-            });
-        }
+        // One of each kind is one work, as PubMed copies it. Two DOIs are two works.
+        let ids = identifiers_in(line);
+        let kinds: BTreeSet<_> = ids.iter().map(|id| id.kind.clone()).collect();
+        let works = if ids.is_empty() || kinds.len() < ids.len() {
+            ids.into_iter().map(|id| vec![id]).collect()
+        } else {
+            vec![ids]
+        };
+        citations.extend(works.into_iter().map(|ids| Evidence {
+            line: at,
+            shown: line,
+            ..Evidence::identified(ids)
+        }));
         let mut remainder = line;
         while let Some((before, rest)) = remainder.split_once('(') {
             let Some((inside, after)) = rest.split_once(')') else {
@@ -1749,7 +1786,8 @@ impl Verification {
     }
 }
 
-fn problem_labels(language: Language, problems: &[VerificationProblem]) -> Vec<String> {
+/// `number` is the identifier that answered.
+fn problem_labels(language: Language, problems: &[VerificationProblem], number: &str) -> Vec<String> {
     use VerificationProblem::*;
     problems
         .iter()
@@ -1768,11 +1806,13 @@ fn problem_labels(language: Language, problems: &[VerificationProblem]) -> Vec<S
                     LooksLikePath => "verify-path",
                     LimitReached => "verify-limit",
                     IdentifierNotTried => "verify-identifier-not-tried",
+                    IdentifierMismatch => "verify-identifier",
+                    VersionNotChecked => "verify-version-not-checked",
                     YearLetter => "verify-year-letter",
                     Retracted => "verify-retracted",
                     ExpressionOfConcern => "verify-concern",
                 },
-                &[],
+                &[("number", number)],
             )
         })
         .collect()

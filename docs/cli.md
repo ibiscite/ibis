@@ -1191,6 +1191,24 @@ only initials. Both return `changes` (each a proposal-shaped change, its
 `not_checked`, the works not checked online; they write nothing. Use
 `--library` for the open libraries or `--bib FILE` for a file.
 
+`verify --online` reads the text on this computer and sends only what it finds
+there of references your library lacks, each to a service you have on:
+
+| In the text | Sent to |
+| --- | --- |
+| A DOI | doi.org, then the registry it names: Crossref or DataCite. OpenAlex for a DOI of another registry. |
+| An arXiv number, as `arXiv:2601.00001v2` or `abs/2601.00001` | arXiv. Without an answer for that version, arXiv is asked about the paper; without a version, doi.org is next. |
+| A PubMed ID, as `PMID: 1234567` | NCBI |
+| An ISBN | Open Library, then Crossref |
+| A reported case, by volume, reporter and page | CourtListener |
+
+A marked number counts wherever it stands in the text, also outside a reference
+list. The DOI of every work found, in the library too, goes to Crossref to ask
+about retractions. Titles, authors and years go to Crossref, then OpenAlex, only
+with `--search`. One identifier of each kind on a line means one work. When one
+belongs to another work, or a service gives no answer, the next is asked, and
+the result says so.
+
 Lookup accepts DOI, arXiv, PMID and ISBN, public web URLs, legal citations,
 pasted BibTeX, RIS or CSL-JSON, and search text. Use `--pdf FILE` to read a
 local PDF's identifier or its own metadata. Ibis reads citation metadata from

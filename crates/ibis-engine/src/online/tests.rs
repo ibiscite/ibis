@@ -269,6 +269,13 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
             "",
             r#"{"type":"journal-article","title":["Invented beacon study"],"author":[{"family":"Fen","given":"Rui"}],"issued":{"date-parts":[[2025]]},"container-title":"Invented Signals","DOI":"10.5555/beacon"}"#,
         ),
+        "/10.5555/paused" => ("503 Service Unavailable", "", ""),
+        "/api/query" if target.contains("2601.00005v2") => ("503 Service Unavailable", "", ""),
+        "/api/query" if target.contains("2601.00005") => (
+            "200 OK",
+            "",
+            r#"<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>http://arxiv.org/abs/2601.00005v5</id><title>Invented tides</title><author><name>Bo Vale</name></author><published>2026-01-05T12:00:00Z</published></entry></feed>"#,
+        ),
         "/api/query" if target.contains("2601.00001") => (
             "200 OK",
             "",
@@ -3129,4 +3136,146 @@ fn an_orcid_person_must_fit_only_one_author() {
         );
         assert_eq!(names["changes"], json!([]));
     }
+}
+
+/// What a check says of `text`, and every request it sent, in order.
+fn checked_online(text: &str) -> (Vec<crate::verification::VerifiedCitation>, Vec<String>, String) {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let request = crate::VerifyRequest {
+        text: text.into(),
+        online: true,
+        search: false,
+        related: None,
+    };
+    let checked = server
+        .engine(folder.path(), true)
+        .verify(&request, &Cancellation::default())
+        .unwrap()
+        .value;
+    let said = checked.report(ibis_core::contract::Language::default());
+    let sent = server.requests.lock().unwrap();
+    let sent = sent
+        .iter()
+        .map(|request| request.line.split_whitespace().nth(1).unwrap().to_owned())
+        .collect();
+    (checked.citations, sent, said)
+}
+
+/// PubMed copies a reference with its DOI, PMID and PMCID on one line.
+#[test]
+fn one_identifier_of_each_kind_on_a_line_is_one_work() {
+    use crate::service::verification::VerificationStatus as Status;
+    let copied = "Vale B, Moss T. Invented lantern use. Inv Signals. 2025 Jan;1(2):3-4. \
+                  doi: 10.5555/lanterns. PMID: 1234567; PMCID: PMC12345.";
+    let (rows, sent, _) = checked_online(copied);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].status, Status::FoundOnline);
+    assert_eq!(sent, ["/10.5555/lanterns", "/works/10.5555/lanterns"]);
+
+    // Two DOIs are two works.
+    let (rows, sent, _) = checked_online("Compare 10.5555/lanterns and 10.5555/beacon, PMID: 1234567.");
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    assert_eq!(
+        sent,
+        [
+            "/10.5555/lanterns",
+            "/10.5555/beacon",
+            "/lit/ctxp/v1/pubmed/?id=1234567&format=csl",
+            "/works/10.5555/lanterns",
+            "/works/10.5555/beacon"
+        ]
+    );
+}
+
+#[test]
+fn a_service_that_failed_is_remembered_when_another_answers_with_other_work() {
+    use crate::service::verification::{VerificationProblem as Problem, VerificationStatus as Status};
+    let (rows, sent, _) =
+        checked_online("Vale, B. (2025). An invented lamp. https://doi.org/10.5555/paused PMID:1234567");
+    assert_eq!(rows[0].status, Status::NotChecked, "{rows:?}");
+    assert_eq!(rows[0].problems, [Problem::TitleMismatch, Problem::OnlineUnavailable]);
+    assert_eq!(sent, ["/10.5555/paused", "/lit/ctxp/v1/pubmed/?id=1234567&format=csl"]);
+}
+
+#[test]
+fn a_wrong_identifier_is_shown_beside_the_work_the_next_one_finds() {
+    use crate::service::verification::{
+        VerificationProblem as Problem, VerificationSource as Source, VerificationStatus as Status,
+    };
+    let text = "Vale, B. (2025). Invented lantern use. https://doi.org/10.5555/beacon PMID:1234567";
+    let (rows, sent, _) = checked_online(text);
+    assert_eq!(
+        (rows[0].status, rows[0].source),
+        (Status::FoundOnline, Some(Source::Pubmed)),
+        "{rows:?}"
+    );
+    assert_eq!(rows[0].problems, [Problem::DoiMismatch]);
+    assert_eq!(sent, ["/10.5555/beacon", "/lit/ctxp/v1/pubmed/?id=1234567&format=csl"]);
+
+    let text = "Vale, B. (2026). Invented tides. PMID:1234567 arXiv:2601.00005";
+    let (rows, sent, _) = checked_online(text);
+    assert_eq!(rows[0].source, Some(Source::Arxiv), "{rows:?}");
+    assert_eq!(rows[0].problems, [Problem::IdentifierMismatch]);
+    assert_eq!(
+        sent,
+        [
+            "/lit/ctxp/v1/pubmed/?id=1234567&format=csl",
+            "/api/query?id_list=2601.00005",
+            "/works/10.48550/arxiv.2601.00005"
+        ]
+    );
+
+    // Alone, it finds nothing.
+    let (rows, ..) = checked_online("Vale, B. (2025). An invented lamp. https://doi.org/10.5555/beacon");
+    assert_eq!(rows[0].status, Status::NotFound);
+}
+
+#[test]
+fn a_version_arxiv_did_not_answer_for_is_never_said_to_be_found() {
+    use crate::service::verification::{VerificationProblem as Problem, VerificationStatus as Status};
+    let text = "Vale, B. (2026). Invented tides. arXiv:2601.00005v2\narXiv:2601.00005v2";
+    let (rows, sent, said) = checked_online(text);
+    for row in &rows {
+        assert_eq!(row.status, Status::FoundOnline, "{row:?}");
+        assert_eq!(row.problems, [Problem::VersionNotChecked]);
+        assert_eq!(row.online_identifier.as_deref(), Some("arxiv:2601.00005"));
+    }
+    assert!(
+        said.contains("arXiv:2601.00005\u{2069}") || said.ends_with("arXiv:2601.00005"),
+        "{said}"
+    );
+    // Two rows ask once. The last is Crossref, about retractions.
+    assert_eq!(
+        sent,
+        [
+            "/api/query?id_list=2601.00005v2",
+            "/api/query?id_list=2601.00005",
+            "/works/10.48550/arxiv.2601.00005"
+        ]
+    );
+}
+
+#[test]
+fn a_pasted_reference_with_a_wrong_doi_is_found_by_its_next_identifier() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let look_up = |text: &str| engine.dispatch(Method::Lookup, &json!({"identifier": text}), &Cancellation::default());
+    let found = look_up("Vale, B. (2025). Invented lantern use. https://doi.org/10.5555/beacon PMID:1234567").unwrap();
+    assert_eq!(found.data["record"]["title"], "Invented lantern use");
+    let error = look_up("Vale, B. (2025). An invented lamp. https://doi.org/10.5555/paused PMID:1234567").unwrap_err();
+    assert_eq!(error.code, ErrorCode::SourceUnavailable);
+    let sent: Vec<_> = (server.requests.lock().unwrap().iter())
+        .map(|request| request.line.split_whitespace().nth(1).unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        sent,
+        [
+            "/10.5555/beacon",
+            "/lit/ctxp/v1/pubmed/?id=1234567&format=csl",
+            "/10.5555/paused",
+            "/lit/ctxp/v1/pubmed/?id=1234567&format=csl"
+        ]
+    );
 }
