@@ -237,7 +237,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build and run the native Mac tests
         timeout-minutes: 20
-        run: python3 scripts/why.py scripts/dev.sh check native --skip-shell-replies
+        run: python3 scripts/why.py scripts/dev.sh check native --skip-rust-tests
       - name: Build the app as people get it
         timeout-minutes: 10
         run: python3 scripts/why.py scripts/dev.sh build
@@ -285,7 +285,7 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: '1'
         run: |
           brew install --quiet pandoc # A test compares with it.
-          core=(-p ibis-core -p ibis-engine -p ibis-native -p ibis-os -p ibis-sources)
+          core=(-p ibis-core -p ibis-engine -p ibis-native -p ibis-native-ffi -p ibis-os -p ibis-sources)
           # Each test in a process of its own: a library changed in one is no news to another.
           python3 scripts/why.py cargo nextest run --locked --no-fail-fast "${core[@]}"
           python3 scripts/why.py cargo test --locked --doc "${core[@]}"
