@@ -36,7 +36,7 @@ impl Reader {
         self.title.set_subtitle(&subtitle);
         self.scroll.update_property(&[gtk::accessible::Property::Label(title)]);
         self.cite_enabled.set(cite);
-        self.cite.set_sensitive(cite && !self.selection.blocked());
+        self.cite.set_sensitive(cite);
         self.zotero.set_visible(zotero);
     }
 }

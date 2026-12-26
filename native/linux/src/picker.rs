@@ -615,10 +615,16 @@ mod tests {
             Some(PickerIntent::Online { sends, .. }) => sends,
             _ => panic!("no lookup"),
         };
-        assert_eq!(sends(commands::pressed_lookup(&screen("tidal maps"))).as_deref(), Some("tidal maps"));
+        assert_eq!(
+            sends(commands::pressed_lookup(&screen("tidal maps"))).as_deref(),
+            Some("tidal maps")
+        );
         // Pressed before this screen came, so nobody saw its text yet.
         assert_eq!(sends(commands::late_intent(&screen("a pasted paragraph"))), None);
-        let off = PickerAction { enabled: false, ..screen("tidal maps") };
+        let off = PickerAction {
+            enabled: false,
+            ..screen("tidal maps")
+        };
         assert!(commands::pressed_lookup(&off).is_none() && commands::late_intent(&off).is_none());
     }
 

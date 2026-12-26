@@ -46,10 +46,12 @@ impl Reader {
             let Some(doc) = reader.doc.get() else { return };
             // The pages on the button, whatever the field says.
             let page = Some(reader.place.get().page);
-            reader.send_action(PreviewActRequest {
+            let params = PreviewActRequest {
                 page,
                 ..PreviewActRequest::new(doc, Action::CiteThrough)
-            });
+            };
+            let outcome = reader.selection.borrow_mut().press(params, Origin::Bar);
+            reader.dispatch(outcome);
         });
         let weak = Rc::downgrade(self);
         self.pages_field.entry.connect_activate(move |_| {
@@ -68,9 +70,10 @@ impl Reader {
     /// What a person types stays until the page or the selection changes.
     pub(super) fn fill_pages(&self) {
         let field = &self.pages_field;
-        self.cite
-            .set_sensitive(self.cite_enabled.get() && !self.selection.blocked());
-        if self.selection.blocked() {
+        self.cite.set_sensitive(self.cite_enabled.get());
+        let passage = self.selection.borrow();
+        field.entry.set_editable(!passage.blocked());
+        if passage.blocked() {
             field.entry.set_text("");
             field.filled.replace((None, self.place.get().page, None));
             field.since.set_visible(false);
@@ -78,9 +81,9 @@ impl Reader {
         }
         let page = self.place.get().page;
         let meta = self.page_meta();
-        let selection = self.selection.value.borrow();
-        let id = selection.as_ref().map(|selection| selection.id);
-        let known = match (&*selection, &meta) {
+        let selection = passage.value().filter(|_| passage.on_page(page));
+        let id = selection.map(|selection| selection.id);
+        let known = match (selection, &meta) {
             (Some(selection), _) => Some(selection.pages.clone()),
             (None, meta) => meta.as_ref().map(|meta| meta.label.clone().unwrap_or_default()),
         };

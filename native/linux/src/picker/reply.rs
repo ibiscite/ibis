@@ -61,7 +61,10 @@ impl Picker {
 
     /// The row runs a command rather than standing for a reference.
     pub(super) fn is_command(&self, item: &ItemRef) -> bool {
-        self.rows.borrow().iter().any(|row| row.command.is_some() && row.id == *item)
+        self.rows
+            .borrow()
+            .iter()
+            .any(|row| row.command.is_some() && row.id == *item)
     }
 
     /// `selected`: the next key replaces it.

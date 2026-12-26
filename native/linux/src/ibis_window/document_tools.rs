@@ -157,12 +157,14 @@ impl Home {
             line.append(
                 &self.export_menu(actions, words, "document", &tools.exports, move |home, export| {
                     let (path, format, style) = (path.clone(), export.format, home.style(section));
-                    home.save(filename(&export.file), move |destination, replace| HomeWork::ExportDocument {
-                        path,
-                        format,
-                        destination,
-                        style,
-                        replace,
+                    home.save(filename(&export.file), move |destination, replace| {
+                        HomeWork::ExportDocument {
+                            path,
+                            format,
+                            destination,
+                            style,
+                            replace,
+                        }
                     });
                 }),
             );
@@ -186,12 +188,14 @@ impl Home {
 
     pub(super) fn export_references(self: &Rc<Self>, items: Vec<ItemRef>, export: &HomeExport) {
         let (format, style) = (export.format, self.style(self.section.get()));
-        self.save(filename(&export.file), move |destination, replace| HomeWork::ExportReferences {
-            items,
-            format,
-            destination,
-            style,
-            replace,
+        self.save(filename(&export.file), move |destination, replace| {
+            HomeWork::ExportReferences {
+                items,
+                format,
+                destination,
+                style,
+                replace,
+            }
         });
     }
 }

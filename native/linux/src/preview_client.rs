@@ -7,11 +7,15 @@ use ibis_core::contract::preview::PreviewReply as Reply;
 use ibis_engine::{ShellRow, preview::contract::*, shell_methods};
 use serde_json::Value;
 use std::{
+    cell::Cell,
     future::Future,
     io,
     pin::Pin,
     rc::Rc,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
     time::Duration,
 };
 use tokio::sync::broadcast;
@@ -19,54 +23,91 @@ use tokio::sync::broadcast;
 pub type Result = io::Result<(Reply, broadcast::Receiver<Completion>)>;
 type Turn = Pin<Box<dyn Future<Output = Result>>>;
 type Transport = dyn Fn(&'static str, Value) -> Turn;
-type Connection = Arc<Mutex<Option<(Process, Stream)>>>;
+#[derive(Default)]
+struct Connection {
+    stream: Arc<tokio::sync::Mutex<Option<(Process, Stream)>>>,
+    generation: AtomicU64,
+}
+
+impl Connection {
+    fn generation(&self) -> u64 {
+        self.generation.load(Ordering::Acquire)
+    }
+
+    async fn turn(self: Arc<Self>, generation: u64, method: &'static str, params: Value) -> Result {
+        // Keep selection and clear requests in the order GTK sent them.
+        let mut stream = self.stream.clone().lock_owned().await;
+        if self.generation() != generation {
+            return Err(failed());
+        }
+        gio::spawn_blocking(move || {
+            if stream.is_none() {
+                *stream = Some(Process::start_picker()?);
+            }
+            let (_, pipe) = stream.as_mut().ok_or_else(failed)?;
+            let reply = pipe.preview_turn(method, params);
+            if reply.as_ref().is_err_and(|e| e.kind() != io::ErrorKind::InvalidInput) {
+                self.generation.fetch_add(1, Ordering::Release);
+                stream.take();
+            }
+            reply
+        })
+        .await
+        .map_err(|_| failed())?
+    }
+}
 
 thread_local! {
-    static STANDALONE: Connection = Arc::default();
+    static STANDALONE: Arc<Connection> = Arc::default();
 }
 
 #[derive(Clone)]
 pub struct Client {
     pub picker: Option<u64>,
     send_turn: Rc<Transport>,
+    current: Rc<dyn Fn() -> bool>,
 }
 
 impl Client {
-    pub fn new(picker: Option<u64>, f: impl Fn(&'static str, Value) -> Turn + 'static) -> Self {
+    pub fn new(
+        picker: Option<u64>,
+        current: impl Fn() -> bool + 'static,
+        f: impl Fn(&'static str, Value) -> Turn + 'static,
+    ) -> Self {
         Self {
             picker,
             send_turn: Rc::new(f),
+            current: Rc::new(current),
         }
     }
 
     pub fn standalone() -> Self {
-        Self::new(None, move |method, params| {
-            let connection = STANDALONE.with(Arc::clone);
-            Box::pin(async move {
-                gio::spawn_blocking(move || {
-                    let mut connection = connection.lock().map_err(|_| failed())?;
-                    if connection.is_none() {
-                        *connection = Some(Process::start_picker()?);
-                    }
-                    let (_, stream) = connection.as_mut().ok_or_else(failed)?;
-                    let reply = stream.preview_turn(method, params);
-                    // Any other fault closed the connection: the next question starts a new one.
-                    if reply
-                        .as_ref()
-                        .is_err_and(|error| error.kind() != io::ErrorKind::InvalidInput)
-                    {
-                        connection.take();
-                    }
-                    reply
-                })
-                .await
-                .map_err(|_| failed())?
-            })
-        })
+        let connection = STANDALONE.with(Arc::clone);
+        let generation = Rc::new(Cell::new(connection.generation()));
+        let bound = generation.clone();
+        let live = connection.clone();
+        Self::new(
+            None,
+            move || bound.get() == live.generation(),
+            move |method, params| {
+                if method == shell_methods::PreviewOpen::METHOD.as_str() {
+                    generation.set(connection.generation());
+                }
+                Box::pin(connection.clone().turn(generation.get(), method, params))
+            },
+        )
+    }
+
+    pub fn current(&self) -> bool {
+        (self.current)()
     }
 
     async fn send<M: ShellRow<Result = Reply>>(&self, params: &M::Params) -> Result {
-        (self.send_turn)(M::METHOD.as_str(), serde_json::to_value(params)?).await
+        if M::METHOD != shell_methods::PreviewOpen::METHOD && !self.current() {
+            return Err(failed());
+        }
+        let answer = (self.send_turn)(M::METHOD.as_str(), serde_json::to_value(params)?).await?;
+        self.current().then_some(answer).ok_or_else(failed)
     }
 
     pub(crate) async fn request<M: ShellRow<Result = Reply>>(
@@ -100,7 +141,9 @@ impl Client {
             first?
         };
         let Reply::Started { job, wait_seconds } = reply else {
-            return Ok(reply);
+            return current()
+                .then_some(reply)
+                .ok_or_else(|| io::ErrorKind::Interrupted.into());
         };
         let terminal = glib::future_with_timeout(Duration::from_secs(wait_seconds.unwrap_or(20)), async {
             loop {
@@ -119,6 +162,9 @@ impl Client {
             Either::Left(_) => Err(io::ErrorKind::Interrupted.into()),
             Either::Right((result, _)) => result.unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into())),
         };
+        if !self.current() {
+            return Err(failed());
+        }
         if terminal.is_err() || !current() {
             let _ = self
                 .send::<shell_methods::PreviewCancel>(&PreviewJobRequest { job })
@@ -206,6 +252,9 @@ impl Client {
         if !current() {
             return Err(io::ErrorKind::Interrupted.into());
         }
+        if !self.current() {
+            return Err(failed());
+        }
         Ok((actual, bytes?))
     }
 }
@@ -227,13 +276,74 @@ mod tests {
     use std::cell::Cell;
 
     #[test]
+    fn reused_document_numbers_do_not_reach_a_new_connection() {
+        let client = Client::standalone();
+        let old = client.clone();
+        assert!(client.current());
+        STANDALONE.with(|connection| connection.generation.fetch_add(1, Ordering::Release));
+        assert!(!old.current());
+        assert!(Client::standalone().current());
+    }
+
+    #[test]
+    fn restart_drops_immediate_and_buffered_answers_and_never_sends_cleanup() {
+        let context = glib::MainContext::new();
+        context
+            .with_thread_default(|| {
+                context.block_on(async {
+                    for buffered in [false, true] {
+                        let live = Rc::new(Cell::new(true));
+                        let check = live.clone();
+                        let restart = live.clone();
+                        let (events, _) = broadcast::channel(1);
+                        let sender = events.clone();
+                        let client = Client::new(
+                            None,
+                            move || check.get(),
+                            move |method, _| {
+                                assert_eq!(method, "preview/act");
+                                assert!(live.get());
+                                let reply = if buffered {
+                                    Reply::Started {
+                                        job: 1,
+                                        wait_seconds: None,
+                                    }
+                                } else {
+                                    live.set(false);
+                                    Reply::Empty {}
+                                };
+                                let recv = sender.subscribe();
+                                Box::pin(async move { Ok((reply, recv)) })
+                            },
+                        );
+                        let request = PreviewActRequest::new(1, PreviewAction::Share);
+                        let mut answer = std::pin::pin!(client.request_preview_act(&request, || true));
+                        if buffered {
+                            assert!(futures_util::poll!(&mut answer).is_pending());
+                            restart.set(false);
+                            assert!(events.send(Some((1, Arc::new(Reply::Empty {})))).is_ok());
+                        }
+                        assert!(answer.await.is_err());
+                        client.close(1).await;
+                        assert!(client.request_preview_act(&request, || true).await.is_err());
+                    }
+                })
+            })
+            .unwrap();
+    }
+
+    #[test]
     fn a_dead_standalone_connection_retries_open_only_once() {
         let calls = Rc::new(Cell::new(0));
         let count = calls.clone();
-        let client = Client::new(None, move |_, _| {
-            count.set(count.get() + 1);
-            Box::pin(async { Err(failed()) })
-        });
+        let client = Client::new(
+            None,
+            || true,
+            move |_, _| {
+                count.set(count.get() + 1);
+                Box::pin(async { Err(failed()) })
+            },
+        );
         glib::MainContext::new().block_on(async {
             let open = PreviewOpenRequest {
                 target: PreviewTargetRequest::File {
@@ -266,21 +376,25 @@ mod tests {
                     let cancelled = Rc::new(Cell::new(false));
                     let sent = cancelled.clone();
                     let (events, _) = broadcast::channel(1);
-                    let client = Client::new(None, move |method, params| {
-                        let reply = if method == "preview/cancel" {
-                            assert_eq!(params, serde_json::json!({"job":7}));
-                            sent.set(true);
-                            Reply::Empty {}
-                        } else {
-                            assert_eq!(method, "preview/act");
-                            Reply::Started {
-                                job: 7,
-                                wait_seconds: None,
-                            }
-                        };
-                        let recv = events.subscribe();
-                        Box::pin(async move { Ok((reply, recv)) })
-                    });
+                    let client = Client::new(
+                        None,
+                        || true,
+                        move |method, params| {
+                            let reply = if method == "preview/cancel" {
+                                assert_eq!(params, serde_json::json!({"job":7}));
+                                sent.set(true);
+                                Reply::Empty {}
+                            } else {
+                                assert_eq!(method, "preview/act");
+                                Reply::Started {
+                                    job: 7,
+                                    wait_seconds: None,
+                                }
+                            };
+                            let recv = events.subscribe();
+                            Box::pin(async move { Ok((reply, recv)) })
+                        },
+                    );
                     let (generation, mut changes) = tokio::sync::watch::channel(0);
                     let params = PreviewActRequest::new(3, PreviewAction::ReadPage);
                     let mut request = std::pin::pin!(client.request_until::<shell_methods::PreviewAct>(
@@ -312,24 +426,28 @@ mod tests {
                     ] {
                         let cancelled = Rc::new(Cell::new(false));
                         let sent = cancelled.clone();
-                        let client = Client::new(None, move |method, params| {
-                            let (send, recv) = broadcast::channel(4);
-                            let reply = if method == "preview/cancel" {
-                                assert_eq!(params, serde_json::json!({"job":7}));
-                                sent.set(true);
-                                Reply::Empty {}
-                            } else {
-                                assert_eq!(method, "preview/page");
-                                assert_eq!(params, serde_json::json!({"doc":3,"page":2}));
-                                assert!(send.send(Some((6, Arc::new(Reply::Cancelled {})))).is_ok());
-                                assert!(send.send(frame.clone().map(|reply| (7, Arc::new(reply)))).is_ok());
-                                Reply::Started {
-                                    job: 7,
-                                    wait_seconds: None,
-                                }
-                            };
-                            Box::pin(async move { Ok((reply, recv)) })
-                        });
+                        let client = Client::new(
+                            None,
+                            || true,
+                            move |method, params| {
+                                let (send, recv) = broadcast::channel(4);
+                                let reply = if method == "preview/cancel" {
+                                    assert_eq!(params, serde_json::json!({"job":7}));
+                                    sent.set(true);
+                                    Reply::Empty {}
+                                } else {
+                                    assert_eq!(method, "preview/page");
+                                    assert_eq!(params, serde_json::json!({"doc":3,"page":2}));
+                                    assert!(send.send(Some((6, Arc::new(Reply::Cancelled {})))).is_ok());
+                                    assert!(send.send(frame.clone().map(|reply| (7, Arc::new(reply)))).is_ok());
+                                    Reply::Started {
+                                        job: 7,
+                                        wait_seconds: None,
+                                    }
+                                };
+                                Box::pin(async move { Ok((reply, recv)) })
+                            },
+                        );
                         let started = Cell::new(false);
                         let result = client
                             .request_preview_page(&PreviewPageRequest { doc: 3, page: 2 }, || {

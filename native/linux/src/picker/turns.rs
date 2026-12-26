@@ -209,7 +209,8 @@ impl Picker {
     /// The engine knows what each screen showed. It decides whether this
     /// delivers, now or once the library is read.
     pub(super) fn submit(self: &Rc<Self>, clicked: Option<ItemRef>, variant: DeliveryVariant) {
-        let run_action = variant == DeliveryVariant::Primary && clicked.as_ref().is_none_or(|item| self.is_command(item));
+        let run_action =
+            variant == DeliveryVariant::Primary && clicked.as_ref().is_none_or(|item| self.is_command(item));
         self.press(clicked, variant, run_action);
     }
 
