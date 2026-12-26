@@ -1293,11 +1293,15 @@ fn search_words(title: &str, item: &Evidence<'_>) -> String {
     words.trim().to_owned()
 }
 
-/// What `pasted_reference` sends for `text`. `None` when that isn't a reference.
+/// What `pasted_reference` sends first for `text`. `None` when that isn't a reference
+/// or its title may not leave.
 pub(crate) fn sent_for_reference(text: &str) -> Option<String> {
     let line = one_reference(text)?;
     let item = reference(&line)?;
-    item.doi.clone().or_else(|| Some(search_words(item.title?, &item)))
+    item.doi.clone().or_else(|| {
+        let title = item.title.filter(|title| online::may_leave(title).is_ok())?;
+        Some(search_words(title, &item))
+    })
 }
 
 /// The work one pasted reference names, as a record to review before
