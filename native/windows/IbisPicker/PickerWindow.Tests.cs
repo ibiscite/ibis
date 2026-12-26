@@ -315,20 +315,20 @@ public sealed partial class PickerWindow
         if (toggle.Visibility != Visibility.Visible)
             throw new InvalidOperationException("A selected row must keep Add for touch.");
         const double fieldInset = 4; // WinUI's ListViewItemPresenter
-        if (edge != Results.Padding.Left + header.Margin.Left + label.Margin.Left ||
+        if (edge != Results.Padding.Left + header.Margin.Left + caption.Margin.Left ||
             edge != Results.Padding.Left + paper.Padding.Left || edge - Results.Padding.Left - fieldInset != 16 ||
             Results.Padding.Right + fieldInset != CitationFooter.Padding.Right)
             throw new InvalidOperationException("Align the heading and title, with selection from 16 before them to the Paste edge.");
         double plus = Results.Padding.Right + paper.Padding.Right + toggle.MinWidth / 2;
         double clear = SearchArea.Padding.Right + SearchTools.Margin.Right + LibraryTool.MinWidth / 2;
         if (plus != clear || clear != 38 || Search.Padding.Top != 8 || Search.Padding.Bottom != 8 ||
-            SearchArea.RowDefinitions.Count != 0 || SearchArea.Padding.Bottom + label.Margin.Top != 12)
+            SearchArea.RowDefinitions.Count != 0 || SearchArea.Padding.Bottom + caption.Margin.Top != 12)
             throw new InvalidOperationException("Keep one search row, 12 px before the heading and Add under Clear.");
         if (header.HorizontalContentAlignment != HorizontalAlignment.Stretch ||
             Results.Padding.Right + header.Margin.Right + hint.Margin.Right != CitationFooter.Padding.Right ||
             Grid.GetRow(hint) != Grid.GetRow(label) || Grid.GetColumn(label) != 0 || Grid.GetColumn(hint) != 1 ||
             caption.ColumnDefinitions[0].Width.GridUnitType != GridUnitType.Auto ||
-            caption.ColumnDefinitions[1].Width.GridUnitType != GridUnitType.Star || label.Margin.Right < DesignTokens.GapRelated ||
+            caption.ColumnDefinitions[1].Width.GridUnitType != GridUnitType.Star || caption.ColumnSpacing < DesignTokens.GapRelated ||
             hint.TextAlignment != TextAlignment.Right || hint.TextWrapping != TextWrapping.NoWrap ||
             hint.TextTrimming != TextTrimming.CharacterEllipsis ||
             AutomationProperties.GetAccessibilityView(hint) != Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw)
