@@ -136,7 +136,7 @@ public sealed partial class PickerWindow
         var focused = Layout.XamlRoot is { } root ? FocusManager.GetFocusedElement(root) : null;
         DeliveryKey.Opacity = !composing && mode == PickerMode.Results && screen?.EnterAction == PickerEnterAction.Deliver
             && (focused is not ButtonBase || ReferenceEquals(focused, CopyCitation)) ? 1 : 0;
-        ((UIElement)DeliveryKey.Parent).Opacity = DeliveryKey.Opacity;
+        DeliveryCap.Opacity = DeliveryKey.Opacity;
     }
 
     private void RunEarlyKey()

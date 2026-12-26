@@ -413,7 +413,7 @@
                                 Style="{StaticResource AccentButtonStyle}" Visibility="Collapsed" Click="CopyClicked">
                             <local:PickerButtonLabel>
                                 <TextBlock x:Name="DeliveryLabel" VerticalAlignment="Center" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" TextWrapping="Wrap" />
-                                <Border VerticalAlignment="Center" CornerRadius="4" Padding="5,1,5,2" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorOnAccentDefaultBrush}" Background="Transparent">
+                                <Border x:Name="DeliveryCap" VerticalAlignment="Center" CornerRadius="4" Padding="5,1,5,2" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorOnAccentDefaultBrush}" Background="Transparent">
 <TextBlock x:Name="DeliveryKey" Text="&#xE751;" FontFamily="{ThemeResource SymbolThemeFontFamily}" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" VerticalAlignment="Center"
                                            Foreground="{ThemeResource TextOnAccentFillColorSecondaryBrush}" FlowDirection="LeftToRight"
                                            AutomationProperties.AccessibilityView="Raw" />
