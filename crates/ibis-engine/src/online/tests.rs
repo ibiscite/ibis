@@ -776,6 +776,28 @@ fn a_lookup_goes_only_after_its_own_line_was_on_screen() {
     session.act(&engine, look_up("Invented mirrors")).unwrap();
     assert!(!asked(), "the line was put away");
 
+    // A command of that name stands where the card would. Add Reference shows the line first.
+    let mut session = over_a_file(&path, |_| {}, &engine);
+    let state = session
+        .act(
+            &engine,
+            PickerIntent::Type {
+                query: "settings".into(),
+            },
+        )
+        .unwrap();
+    assert!(state.screen.empty.is_none());
+    assert!(matches!(state.screen.enter_action, Some(PickerEnterAction::RunPalette)));
+    let state = session.act(&engine, look_up("settings")).unwrap();
+    let line = state.screen.empty.and_then(|empty| empty.detail).unwrap();
+    assert!(
+        crate::catalogue::unmarked(&line).ends_with("sends “settings”."),
+        "{line}"
+    );
+    assert!(!asked());
+    session.act(&engine, look_up("settings")).unwrap();
+    assert!(asked());
+
     // Another text typed in Commands is not what the line was about.
     let mut session = over_a_file(&path, |_| {}, &engine);
     session.act(&engine, look_up("Invented mirrors")).unwrap();

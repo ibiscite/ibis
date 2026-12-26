@@ -3026,17 +3026,6 @@ impl PickerSession {
             let line = |query: &String| crate::catalogue::say(language, "picker-online-sends", &[("query", query)]);
             empty.detail = sends.as_ref().map(line);
         }
-        let on_card = screen.empty.as_ref().is_some_and(|empty| {
-            let actions = [&empty.primary, &empty.secondary];
-            let offers = |action: &&PickerAction| action.id == PickerActionId::LookupOnline;
-            matches!(empty.kind, PickerEmptyKind::NoMatches)
-                && empty.detail.is_some()
-                && actions.into_iter().flatten().any(|action| offers(&action))
-        });
-        let in_message = notice
-            .as_ref()
-            .is_some_and(|notice| waits && notice.command == Some(PickerActionId::LookupOnline));
-        self.online.shown = sends.filter(|_| on_card || in_message);
         self.notice_prompt = notice.as_ref().and_then(|notice| notice.prompt);
         let mut sections = self
             .found
@@ -3098,7 +3087,7 @@ impl PickerSession {
             }
         }
         if palette.is_none() && screen.search_prompt.is_some() {
-            if !self.word_pane() && self.opening.ready() && !self.practice {
+            if !self.word_pane() && self.opening.ready() && !self.practice && !self.online.waits() {
                 screen.scope_suggestions = engine.picker_scopes(&self.query);
             }
             screen.chosen_label = (!self.added.is_empty())
@@ -3209,6 +3198,19 @@ impl PickerSession {
             keyed
         };
         screen.notice = if palette.is_some() { None } else { notice };
+        // Read off the finished screen: a command or a suggestion can take the card's place.
+        let on_card = screen.empty.as_ref().is_some_and(|empty| {
+            let actions = [&empty.primary, &empty.secondary];
+            let offers = |action: &&PickerAction| action.id == PickerActionId::LookupOnline;
+            matches!(empty.kind, PickerEmptyKind::NoMatches)
+                && empty.detail.is_some()
+                && actions.into_iter().flatten().any(|action| offers(&action))
+        });
+        let in_message = screen
+            .notice
+            .as_ref()
+            .is_some_and(|notice| waits && notice.command == Some(PickerActionId::LookupOnline));
+        self.online.shown = sends.filter(|_| on_card || in_message);
         // Every system and the Word pane decide what adds from this one rule.
         if palette.is_none() && (self.practice || self.opening.ready()) {
             screen.add_key = crate::keys::default_chords(PickerActionId::Toggle, crate::SYSTEM).pop();

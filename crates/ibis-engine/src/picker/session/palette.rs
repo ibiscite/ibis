@@ -125,6 +125,8 @@ impl PickerSession {
             && !self.practice
             && !self.word_pane()
             && !self.online.has_lookup()
+            // Asked to add this text, the person sees what a lookup sends, not a command.
+            && !self.online.waits()
             && found.is_none_or(|found| found.hidden.is_none())
             && filter_tokens(&self.query).next().is_none();
         let actions = if listens {
