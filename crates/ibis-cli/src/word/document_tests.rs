@@ -615,6 +615,7 @@ fn word_style_undo_checks_the_paper_before_and_after_every_stop() {
         typing: bool,
         coauthor: bool,
         recovering: bool,
+        unanswered_undo_landed: Option<bool>,
         lost: bool,
     }
     impl Word {
@@ -650,12 +651,17 @@ fn word_style_undo_checks_the_paper_before_and_after_every_stop() {
                 Mark::Present
             })
         }
-        fn undo_one(&mut self) -> bool {
+        fn undo_one(&mut self) -> Option<bool> {
+            if self.unanswered_undo_landed == Some(false) {
+                return None;
+            }
             if self.stop == 0 {
-                return false;
+                return Some(false);
             }
             self.stop -= 1;
-            let Some(step) = self.past.pop() else { return false };
+            let Some(step) = self.past.pop() else {
+                return Some(false);
+            };
             assert_ne!(step, (3, ""), "crossed the person's earlier edit");
             let inverse = self.swap(step);
             self.future.push(inverse);
@@ -667,7 +673,7 @@ fn word_style_undo_checks_the_paper_before_and_after_every_stop() {
                     self.body[3] = "remote";
                 }
             }
-            true
+            self.unanswered_undo_landed.is_none().then_some(true)
         }
         fn recover(&mut self) -> bool {
             self.recovering = true;
@@ -703,6 +709,7 @@ fn word_style_undo_checks_the_paper_before_and_after_every_stop() {
         typing: false,
         coauthor: false,
         recovering: false,
+        unanswered_undo_landed: None,
         lost: false,
     };
     for step in [
@@ -738,6 +745,16 @@ fn word_style_undo_checks_the_paper_before_and_after_every_stop() {
     assert_eq!(undo(&mut w), Undo::Refused);
     assert_eq!(w.body[5], "bold");
     assert_eq!(w.past.len(), steps + 2);
+    for landed in [true, false] {
+        let mut w = Word {
+            unanswered_undo_landed: Some(landed),
+            ..word.clone()
+        };
+        w.edit((5, "bold"));
+        assert_eq!(undo(&mut w), Undo::Unconfirmed);
+        assert!(w.recovering);
+        assert_eq!(w.body[5], if landed { "" } else { "bold" });
+    }
     for stop in 0..steps {
         let mut w = Word { stop, ..word.clone() };
         assert_eq!(undo(&mut w), Undo::StillChanged);

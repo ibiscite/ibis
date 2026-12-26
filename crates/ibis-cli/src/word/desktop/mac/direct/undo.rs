@@ -229,8 +229,12 @@ impl Word {
                 last,
                 before,
                 after,
+                path_failed: false,
             };
             let outcome = word_undo::undo(&mut history);
+            if history.path_failed {
+                return Ok(Outcome::Unconfirmed);
+            }
             if outcome == Outcome::Refused && history.b.check(history.s).is_err() {
                 return Ok(Outcome::Elsewhere);
             }
@@ -252,6 +256,7 @@ struct WordHistory<'a> {
     last: Boundary,
     before: Paper,
     after: Paper,
+    path_failed: bool,
 }
 
 impl WordHistory<'_> {
@@ -267,7 +272,7 @@ impl WordHistory<'_> {
             || reply.descriptorType() == code(b"bool") && reply.booleanValue() != 0)
     }
 
-    fn set_piece(&self, index: usize, before: bool) -> Result<()> {
+    fn set_piece(&mut self, index: usize, before: bool) -> Result<()> {
         let (name, new) = &self.after.prefs[index];
         // Word won't delete surplus properties.
         let old = self
@@ -277,7 +282,9 @@ impl WordHistory<'_> {
             .find(|(key, _)| key == name)
             .map_or("", |(_, v)| v.as_str());
         if old != new {
-            let p = spec(PROPERTIES, b"name", &string(name), &self.b.doc()?)?;
+            let d = self.b.doc()?;
+            let p = spec(PROPERTIES, b"name", &string(name), &d)?;
+            self.b.check_path(self.s, &d).inspect_err(|_| self.path_failed = true)?;
             self.s.set(b"DPVu", &p, &string(if before { old } else { new }))?;
         }
         Ok(())
@@ -301,8 +308,8 @@ impl History for WordHistory<'_> {
     fn last(&self) -> Option<Mark> {
         self.last.probe(self.s, &self.b).ok()
     }
-    fn undo_one(&mut self) -> bool {
-        self.step(b"1435", 1).unwrap_or(false)
+    fn undo_one(&mut self) -> Option<bool> {
+        self.step(b"1435", 1).ok()
     }
     fn recover(&mut self) -> bool {
         self.s = self.recovery;

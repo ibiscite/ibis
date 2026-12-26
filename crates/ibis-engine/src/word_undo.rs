@@ -19,7 +19,7 @@ pub trait History {
     fn matches(&self, point: Checkpoint) -> bool;
     fn last(&self) -> Option<Mark>;
     fn first(&self) -> Option<Mark>;
-    fn undo_one(&mut self) -> bool;
+    fn undo_one(&mut self) -> Option<bool>;
     fn recover(&mut self) -> bool;
     fn redo(&mut self, steps: usize) -> bool;
     fn pieces(&self) -> usize;
@@ -60,9 +60,18 @@ pub fn undo(history: &mut impl History) -> Outcome {
     let mut seen = false;
     let mut covered = false;
     let mut restoring = false;
+    let mut unanswered = false;
     // Typing in this paper during the walk comes off with the next Undo.
     // It can clear Redo, so finish the walk even when the person types.
-    while history.undo_one() {
+    loop {
+        match history.undo_one() {
+            Some(true) => {}
+            Some(false) => break,
+            None => {
+                unanswered = true;
+                break;
+            }
+        }
         steps += 1;
         if steps == 1 {
             match history.last() {
@@ -98,8 +107,8 @@ pub fn undo(history: &mut impl History) -> Outcome {
             history.put(i, false);
         }
     }
-    let answered = steps == 0 || history.redo(steps);
-    if !history.matches(After) || !answered {
+    let redone = steps == 0 || history.redo(steps);
+    if !history.matches(After) || unanswered || !redone {
         Outcome::Unconfirmed
     } else if covered {
         Outcome::Refused
