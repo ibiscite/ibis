@@ -5,6 +5,8 @@ pub(super) struct Pages {
     pub(super) row: gtk::Box,
     entry: gtk::Entry,
     since: gtk::Button,
+    pub(super) prompt: Cell<Option<(u32, u64)>>,
+    pub(super) submitting: Cell<bool>,
     /// What the field was filled with once the page loaded, and for which page and selection.
     filled: RefCell<(Option<String>, u32, Option<u64>)>,
 }
@@ -31,6 +33,8 @@ impl Pages {
             row,
             entry,
             since,
+            prompt: Cell::default(),
+            submitting: Cell::default(),
             filled: RefCell::default(),
         }
     }
@@ -51,10 +55,25 @@ impl Reader {
                 ..PreviewActRequest::new(doc, Action::CiteThrough)
             });
         });
+        let focus = gtk::EventControllerFocus::new();
+        let weak = Rc::downgrade(self);
+        focus.connect_leave(move |_| {
+            if let Some(reader) = weak.upgrade() {
+                reader.pages_field.prompt.set(None);
+            }
+        });
+        self.pages_field.entry.add_controller(focus);
         let weak = Rc::downgrade(self);
         self.pages_field.entry.connect_activate(move |_| {
-            if let Some(reader) = weak.upgrade().filter(|reader| reader.cite.is_sensitive()) {
-                reader.act(Action::Cite);
+            if let Some(reader) = weak.upgrade()
+                && reader.cite.is_sensitive()
+                && !reader.pages_field.submitting.get()
+            {
+                match reader.pages_field.prompt.take() {
+                    Some(context) if context == reader.page_context() => reader.act(Action::Resume),
+                    None => reader.act(Action::Cite),
+                    _ => {}
+                }
             }
         });
     }
@@ -107,7 +126,16 @@ impl Reader {
         }
     }
 
-    pub(super) fn ask_pages(&self, problem: &str) {
+    pub(super) fn page_context(&self) -> (u32, u64) {
+        (self.place.get().page, self.selection.generation.get())
+    }
+
+    pub(super) fn ask_pages(&self, problem: &str, resume: bool, refill: bool) {
+        self.pages_field.prompt.set(resume.then(|| self.page_context()));
+        if refill {
+            let filled = self.pages_field.filled.borrow();
+            self.pages_field.entry.set_text(filled.0.as_deref().unwrap_or_default());
+        }
         self.say(problem);
         self.pages_field.entry.grab_focus();
     }

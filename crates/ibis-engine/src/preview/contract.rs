@@ -142,7 +142,8 @@ impl PreviewPageField {
         let text = self.text.trim();
         let untouched = match self.filled.as_deref() {
             None => text.is_empty(),
-            Some(filled) => !text.is_empty() && text == filled,
+            Some("") => self.text.is_empty(),
+            Some(filled) => text == filled,
         };
         (!untouched).then_some(text)
     }

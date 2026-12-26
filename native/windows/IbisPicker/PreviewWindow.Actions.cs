@@ -183,8 +183,13 @@ public sealed partial class PreviewWindow
         }
         else if (typing && args.Key == VirtualKey.Enter && CanCite)
         {
-            if (!args.KeyStatus.WasKeyDown)
-                _ = RunAction("cite");
+            if (!args.KeyStatus.WasKeyDown && pageSubmission is not { IsCompleted: false })
+            {
+                if (pagePrompt is { } prompt && (prompt.Navigation != navigationTurn || prompt.Selection != passage.Turn))
+                    DismissPages();
+                else
+                    pageSubmission = RunAction(pagePrompt is null ? "cite" : "resume");
+            }
         }
         else if (typing)
             return;
@@ -915,6 +920,9 @@ public sealed partial class PreviewWindow
         if (selectionRefused && action is ("copy" or "copy-with-citation" or "cite" or "share")
             || selectionBlocked && action is "cite-through")
             return;
+        var field = asShown ? null : new PreviewWirePageField(pages.Text, filledPages);
+        DismissPages();
+        int navigation = navigationTurn;
         using var read = action == "read-page" ? CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token) : null;
         if (read is not null)
         {
@@ -929,9 +937,8 @@ public sealed partial class PreviewWindow
             int turn = passage.Turn;
             uint physical = place.Page;
             bool onPassage = passage.OnPage(physical);
-            var field = asShown ? null : new PreviewWirePageField(pages.Text, filledPages);
             string request = action;
-            ulong? selectionId = null;
+            ulong? selectionId = action == "resume" ? selection?.Id : null;
             // Without the passage these mean the page or the whole PDF, which is not what was asked.
             if (ofSelection)
             {
@@ -951,6 +958,8 @@ public sealed partial class PreviewWindow
             }
             var reply = await engine.ActionReply(opened.Doc, request, physical, field, selectionId, token);
             if (token.IsCancellationRequested || !opened.SameHandle(document) || (ofSelection && turn != passage.Turn))
+                return;
+            if (action == "resume" && (navigation != navigationTurn || turn != passage.Turn))
                 return;
             if (reply is PreviewWireReplyLinked linked && linked.Doc == opened.Doc)
             {
@@ -975,7 +984,8 @@ public sealed partial class PreviewWindow
                     else ShowProblem(Word("requestFailed"));
                     break;
                 case PreviewWireEffectPage { Problem: var wanted }:
-                    AskPages(wanted, failed: true);
+                    if (navigation == navigationTurn && turn == passage.Turn)
+                        AskPages(wanted, failed: true, forSelection: request != "cite-page" && first.Selected is not null);
                     break;
                 case PreviewWireEffectAdded added:
                     refreshPicker?.Invoke();

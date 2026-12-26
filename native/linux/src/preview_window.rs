@@ -30,14 +30,13 @@ mod link;
 
 fn action_selection(action: Action, selection: Option<&Selection>) -> Option<u64> {
     match action {
-        Action::Share | Action::Copy | Action::CopyWithCitation | Action::Cite | Action::CitePage => {
+        Action::Share | Action::Copy | Action::CopyWithCitation | Action::Cite | Action::CitePage | Action::Resume => {
             selection.map(|s| s.id)
         }
         Action::RestoreLink
         | Action::ClearSelection
         | Action::LinkReference
         | Action::CiteThrough
-        | Action::Resume
         | Action::Open
         | Action::Zotero
         | Action::ReadPage
@@ -1198,7 +1197,10 @@ impl Reader {
             self.start_query(&query);
         }
         if location.asks_page {
-            self.ask_pages(&passage.unwrap_or_else(|| word("reader-printed-tip")));
+            if self.selection.anchor.get().is_some() {
+                self.select(None, 1, gdk::ModifierType::empty());
+            }
+            self.ask_pages(&passage.unwrap_or_else(|| word("reader-printed-tip")), false, true);
         }
     }
 
@@ -1502,6 +1504,9 @@ impl Reader {
                         reader.find_bar.set_visible(false);
                         reader.find.set_text("");
                         reader.find_matches(String::new());
+                        reader.scroll.grab_focus();
+                    }
+                    (Key::Escape, m) if m.is_empty() && reader.pages_field.prompt.take().is_some() => {
                         reader.scroll.grab_focus();
                     }
                     (Key::Menu, _) | (Key::F10, Mod::SHIFT_MASK) => {
@@ -2378,6 +2383,12 @@ impl Reader {
         } else {
             None
         };
+        let submitting = matches!(params.action, Action::Cite | Action::Resume);
+        if submitting {
+            self.pages_field.submitting.set(true);
+        }
+        self.pages_field.prompt.set(None);
+        let context = self.page_context();
         let reading = matches!(params.action, Action::ReadPage);
         if reading {
             self.cancel_reading();
@@ -2398,6 +2409,9 @@ impl Reader {
             } else {
                 reader.client.request_preview_act(&params, current).await
             };
+            if submitting {
+                reader.pages_field.submitting.set(false);
+            }
             let Some(window) = reader.window.upgrade().filter(|_| current()) else {
                 return;
             };
@@ -2408,7 +2422,10 @@ impl Reader {
                 reader.linking.set(false);
             }
             let action = params.action;
-            let effect = match result {
+            if action == Action::Resume && reader.page_context() != context {
+                return;
+            }
+            let (effect, refill) = match result {
                 Ok(linked @ Reply::Linked { doc: id, .. }) if id == doc => return reader.apply_link(linked),
                 Ok(Reply::Link { value }) if value.doc == doc => {
                     reader.linking.set(true);
@@ -2425,8 +2442,9 @@ impl Reader {
                     relabeled,
                     selected,
                 }) => {
+                    let refill = selected.is_some();
                     reader.relabel(relabeled, selected);
-                    value
+                    (value, refill)
                 }
                 Err(error)
                     if error
@@ -2468,7 +2486,11 @@ impl Reader {
                     Some(passage) => reader.share(&window, &path, &name, &passage),
                     None => reader.open_with(&window, &path),
                 },
-                Effect::Page { problem } => reader.ask_pages(&problem),
+                Effect::Page { problem } => {
+                    if reader.page_context() == context {
+                        reader.ask_pages(&problem, true, refill);
+                    }
+                }
                 Effect::None {} if matches!(action, Action::Zotero) => {
                     reader.zotero.set_visible(false);
                     reader.say(&word("preview-error-unavailable"));
@@ -2848,6 +2870,7 @@ mod tests {
         assert_eq!(action_selection(Action::Share, None), None);
         assert_eq!(action_selection(Action::Share, Some(&selection)), Some(1));
         assert_eq!(action_selection(Action::Cite, Some(&selection)), Some(1));
+        assert_eq!(action_selection(Action::Resume, Some(&selection)), Some(1));
         assert_eq!(action_selection(Action::CiteThrough, Some(&selection)), None);
         let marks = |page, hits: &[Hit]| page_marks(page, hits, Some(1), Some(&selection));
         assert_eq!(marks(2, &hits), (vec![rect(12)], vec![rect(7)]));

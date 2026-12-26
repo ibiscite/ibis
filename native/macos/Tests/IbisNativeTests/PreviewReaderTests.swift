@@ -282,6 +282,13 @@ final class PreviewReaderTests: XCTestCase {
         XCTAssertEqual(reader.back, [first.openAt])
         XCTAssertEqual(reader.query, "archipelago")
         XCTAssertTrue(reader.showFind)
+        reader.setSelection(PreviewCanvasDrag(from: .init(page: 1, point: .zero),
+                                              to: .init(page: 1, point: CGPoint(x: 60, y: 60)), mode: .text))
+        reader.pages = "31"
+        expansion.asksPage = true
+        reader.applyOpen(expansion, find: nil, reopening: true)
+        XCTAssertTrue(reader.canCite)
+        XCTAssertEqual(reader.pages, "")
     }
 
     @MainActor

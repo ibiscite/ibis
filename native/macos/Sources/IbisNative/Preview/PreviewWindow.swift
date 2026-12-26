@@ -17,6 +17,7 @@ final class PreviewReader: ObservableObject {
     @Published private(set) var current = PreviewPlace(page: 1) {
         didSet {
             if current.page != oldValue.page {
+                pageTurn += 1
                 stopReading()
                 if let drag = passage.drag {
                     let range = min(drag.from.page, drag.to.page)...max(drag.from.page, drag.to.page)
@@ -52,6 +53,10 @@ final class PreviewReader: ObservableObject {
     @Published var pages = ""
     /// Nil until the page has loaded.
     private var filledPages: String?
+    private var pageTurn = 0
+    private var pagePrompt: Int?
+    /// Whether the page is asked for the selected passage, also when another page shows.
+    private var asksForPassage = false
     /// Goes up when Cite needs something typed there.
     @Published private(set) var pagesWanted = 0
     @Published private var savedMarks: [PreviewWireHighlight] = []
@@ -233,6 +238,7 @@ final class PreviewReader: ObservableObject {
                 await client.close(document.doc)
             }
         }
+        pagePrompt = nil
         document = nil
     }
 
@@ -269,7 +275,11 @@ final class PreviewReader: ObservableObject {
             self.printed = printed
             goToPrinted()
         }
-        if request.asksPage { askPages(document?.passage ?? PickerWords.text(.readerPrintedTip)) }
+        if request.asksPage {
+            endPassage()
+            fillPages(again: true)
+            askPages(document?.passage ?? PickerWords.text(.readerPrintedTip))
+        }
     }
 
     /// Zotero can be slow or closed. The PDF reads the same without its marks.
@@ -494,6 +504,7 @@ final class PreviewReader: ObservableObject {
         }
         if case .refused(let message) = passage, status == message { status = nil }
         passage = next
+        pageTurn += 1
         fillPages(again: true)
     }
 
@@ -617,14 +628,17 @@ final class PreviewReader: ObservableObject {
         let known: String?
         switch passage {
         case .dragging, .reading, .refused: known = nil
-        case .selected(let value, _) where !passageElsewhere: known = value.pages
+        case .selected(let value, _) where !passageElsewhere || (pagePrompt != nil && asksForPassage): known = value.pages
         default: known = pageInfo[current.page].map { $0.label ?? "" }
         }
         if again || pages == (filledPages ?? "") { pages = known ?? "" }
         filledPages = known
     }
 
-    private func askPages(_ problem: String) {
+    private func askPages(_ problem: String, resume: Bool = false, passage: Bool = false) {
+        pagePrompt = resume ? pageTurn : nil
+        asksForPassage = passage
+        if passage { fillPages(again: true) }
         status = problem
         pagesWanted += 1
     }
@@ -636,6 +650,15 @@ final class PreviewReader: ObservableObject {
     }
 
     func cite() { act(passageElsewhere ? .citePage : .cite) }
+
+    func dismissPages() { pagePrompt = nil }
+
+    func submitPages() {
+        guard canCite else { return }
+        guard let pagePrompt else { return cite() }
+        dismissPages()
+        if pagePrompt == pageTurn { act(.resume) }
+    }
 
     private func stopReading() {
         readTask?.cancel()
@@ -655,9 +678,11 @@ final class PreviewReader: ObservableObject {
             }
         }
         if action == .citeThrough && (selecting || !canCite) { return }
+        pagePrompt = nil
+        let asked = pageTurn
         let page = current.page
         let reading = usesSelection ? selectTask : nil
-        let field = compactOpening || asShown || (passageElsewhere && action != .citePage)
+        let field = compactOpening || asShown || (passageElsewhere && action != .citePage && action != .resume)
             ? nil : PreviewWirePageField(filled: filledPages, text: pages)
         if action == .readPage {
             stopReading()
@@ -676,6 +701,8 @@ final class PreviewReader: ObservableObject {
                         shown.actTask = nil
                         return
                     }
+                } else if action == .resume, case .selected(let value, _) = shown.passage {
+                    selectionID = value.id
                 }
                 if action == .copy || action == .copyWithCitation, !shown.canCopy {
                     shown.actTask = nil
@@ -691,6 +718,7 @@ final class PreviewReader: ObservableObject {
                 } else {
                     self.actTask = nil
                 }
+                if action == .resume && asked != self.pageTurn { return }
                 if self.handleLink(reply, in: document.doc) { return }
                 guard case .effect(let relabeled, let selected, let effect) = reply else { throw CocoaError(.fileReadCorruptFile) }
                 for page in relabeled.map(PreviewPageInfo.init) { self.pageInfo[page.page] = page }
@@ -703,7 +731,12 @@ final class PreviewReader: ObservableObject {
                     self.document?.zotero = false
                     self.status = self.word("error-unavailable")
                 } else if case .page(let problem) = effect {
-                    if let asksInWindow = self.asksInWindow { asksInWindow() } else { self.askPages(problem) }
+                    guard asked == self.pageTurn else { return }
+                    if let asksInWindow = self.asksInWindow {
+                        asksInWindow()
+                    } else {
+                        self.askPages(problem, resume: true, passage: selected != nil)
+                    }
                 } else {
                     await self.perform(effect)
                 }
@@ -819,6 +852,11 @@ final class PreviewReader: ObservableObject {
             if case .dragging = passage { endPassage(); return true }
             if showFind { closeFind(); return true }
             if showGo { showGo = false; return true }
+            if pagePrompt != nil {
+                dismissPages()
+                if let pagesView { window?.makeFirstResponder(pagesView) }
+                return true
+            }
             return false
         }
         if modifiers == .command, event.shortcutCharacter?.lowercased() == "c",
@@ -1177,7 +1215,8 @@ private struct PreviewCitePages: View {
                 .monospacedDigit()
                 .frame(width: 110)
                 .focused($focused)
-                .onSubmit { if reader.canCite { reader.cite() } }
+                .onSubmit { reader.submitPages() }
+                .onChange(of: focused) { if !focused { reader.dismissPages() } }
         }
         .disabled(!reader.canCite)
         .onChange(of: reader.pagesWanted, initial: true) { if reader.pagesWanted > 0 { focused = true } }

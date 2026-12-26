@@ -93,6 +93,7 @@ struct View {
     cited_from: Option<u32>,
     /// A citation that waits for the reference chosen in the link dialog.
     after_link: Option<Act>,
+    after_page: Option<(Action, u32, Option<u64>)>,
     /// Pages as the window last heard of them.
     served: BTreeMap<u32, PreviewPageReply>,
     /// Whether a page may show another number than the window last heard.
@@ -401,6 +402,7 @@ impl Shell {
                 if !(1..=count).contains(&place.page) {
                     return Err(ErrorCode::BadInput.into());
                 }
+                view.after_page.take_if(|(_, page, _)| *page != place.page);
                 view.place = Some(PreviewPlace {
                     page: place.page,
                     y: place.y.unwrap_or_default().max(0),
@@ -451,6 +453,7 @@ impl Shell {
                 (PreviewWork::Shown, ReplyTo::GoTo(printed.to_owned()))
             }
             ShellMethod::PreviewSelect => {
+                view.after_page = None;
                 view.selection = None;
                 view.selection_unresolved = true;
                 self.cancel_selection(doc);
@@ -485,7 +488,21 @@ impl Shell {
             }
             ShellMethod::PreviewAct => {
                 let mut act: Act = decode(params)?;
-                if matches!(act.action, Action::Resume) {
+                // A field edited on another page belongs to that page until the selection asks for it.
+                if matches!(act.action, Action::Cite | Action::CopyWithCitation)
+                    && let (Some(page), Some(selection)) = (act.page, &view.selection)
+                    && !(selection.first..=selection.last).contains(&page)
+                {
+                    act.pages = None;
+                }
+                if let (Action::Resume, Some((action, page, selection))) = (act.action, view.after_page.take()) {
+                    let current = view.selection.as_ref().map(|s| s.id);
+                    if act.page != Some(page) || act.pages.is_none() || act.selection != current {
+                        return Err(ErrorCode::NotFound.into());
+                    }
+                    act.action = action;
+                    act.selection = selection;
+                } else if matches!(act.action, Action::Resume) {
                     act = info
                         .source
                         .reference
@@ -1611,6 +1628,20 @@ impl View {
         }
     }
 
+    fn ask_page(&mut self, act: &Act, page: u32, problem: &str) -> Reply {
+        self.after_page = Some((act.action, page, act.selection));
+        let selected = self.selection.as_ref().filter(|s| {
+            matches!(act.action, Action::Cite | Action::CopyWithCitation) && !(s.first..=s.last).contains(&page)
+        });
+        Reply::Effect {
+            value: Effect::Page {
+                problem: word(problem, &[]),
+            },
+            relabeled: Vec::new(),
+            selected: selected.map(|s| s.pages.clone()),
+        }
+    }
+
     fn action(&mut self, act: Act, cx: &mut Context<'_>) -> Result<link::Turn, EngineError> {
         self.catch_up(cx);
         let ready = |reply| Ok(link::Turn::Ready(reply));
@@ -1694,7 +1725,7 @@ impl View {
             Some(typed) => match read_field(LocatorTerm::Page, typed) {
                 // A quotation is found again by its page, not by a chapter.
                 Ok(pages) if !quotes || pages.term == LocatorTerm::Page => Some(Some(pages)),
-                _ => return ready(refused("preview-page-not-citable")),
+                _ => return ready(self.ask_page(&act, page, "preview-page-not-citable")),
             },
         };
         if typed.is_none()
@@ -1702,7 +1733,7 @@ impl View {
             && self.unplaced.as_ref().is_some_and(|unplaced| unplaced.page == page)
         {
             self.unplaced.take_if(|unplaced| !unplaced.peek);
-            return ready(refused("preview-passage-unplaced"));
+            return ready(self.ask_page(&act, page, "preview-passage-unplaced"));
         }
         let learned = typed
             .iter()
@@ -1725,7 +1756,7 @@ impl View {
         // Only a person can say that a citation has no page, and a quotation needs one.
         let alone = matches!(act.action, Action::Cite | Action::CitePage) && matches!(typed, Some(None));
         if locator.is_none() && !alone {
-            return ready(refused("reader-printed-tip"));
+            return ready(self.ask_page(&act, page, "reader-printed-tip"));
         }
         self.authorize(cx.engine)?;
         let notice = typed
@@ -1822,13 +1853,6 @@ fn spans(label: &str) -> bool {
     label
         .split_once('-')
         .is_some_and(|(from, to)| kind(from).is_some() && kind(from) == kind(to))
-}
-
-/// The page field needs another value.
-fn refused(problem: &str) -> Reply {
-    effect(Effect::Page {
-        problem: word(problem, &[]),
-    })
 }
 
 fn staged_file(result: Result<PathBuf, EngineError>) -> Result<Reply, EngineError> {
