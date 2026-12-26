@@ -1,6 +1,7 @@
 //! GNOME's native PDF Preview window.
 use crate::{
     design,
+    layout_tokens::{READER_PAGE_MARGIN, READER_PAGE_MAX},
     preview_client::Client,
     preview_page::{Page, PageRange},
     word, word_with,
@@ -77,7 +78,8 @@ fn page_marks(
 const PAGE_GAP: f64 = 44.0;
 
 fn page_width(viewport: i32, manual: Option<i32>) -> i32 {
-    manual.unwrap_or_else(|| (viewport - 36).max(300))
+    let (margin, most) = (READER_PAGE_MARGIN as i32, READER_PAGE_MAX as i32);
+    manual.unwrap_or_else(|| (viewport - 2 * margin).clamp(300, most))
 }
 
 #[derive(Default)]
@@ -1658,7 +1660,7 @@ impl Reader {
 
     fn layout_strip(&self) {
         let flow = self.flow.borrow();
-        let width = (flow.width + 24).max(flow.viewport);
+        let width = (flow.width + 2 * READER_PAGE_MARGIN as i32).max(flow.viewport);
         let height = flow.heights.iter().sum::<f64>().ceil() as i32;
         self.strip.set_size_request(width, height);
         let x = f64::from(width - flow.width) / 2.0;
@@ -2619,8 +2621,9 @@ mod tests {
 
     #[test]
     fn manual_zoom_keeps_its_width_until_reset() {
-        assert_eq!(page_width(836, None), 800);
-        assert_eq!(page_width(1036, None), 1000);
+        assert_eq!(page_width(580, None), 548);
+        assert_eq!(page_width(832, None), 800);
+        assert_eq!(page_width(1500, None), 850);
         assert_eq!(page_width(1036, Some(1200)), 1200);
         assert_eq!(page_width(836, Some(1200)), 1200);
     }
