@@ -4008,6 +4008,7 @@ struct PickerDeliverRequest: Codable, Hashable, Sendable {
 }
 
 struct PickerDeliverResult: Codable, Hashable, Sendable {
+    let authorizeSend: Bool?
     let destinationSend: DestinationSend?
     let editor: PickerEditorDelivery?
     let giveBack: Bool
@@ -4019,6 +4020,7 @@ struct PickerDeliverResult: Codable, Hashable, Sendable {
     let word: PickerWordCitation?
 
     enum CodingKeys: String, CodingKey {
+        case authorizeSend = "authorize_send"
         case destinationSend = "destination_send"
         case editor = "editor"
         case giveBack = "give_back"

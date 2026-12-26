@@ -4013,6 +4013,7 @@ public sealed partial record PickerDeliverResult(
     [property: JsonPropertyName("give_back"), JsonRequired] bool GiveBack,
     [property: JsonPropertyName("plan"), JsonRequired] DeliveryPlan Plan,
     [property: JsonPropertyName("text"), JsonRequired] string Text,
+    [property: JsonPropertyName("authorize_send")] bool? AuthorizeSend = null,
     [property: JsonPropertyName("destination_send")] DestinationSend? DestinationSend = null,
     [property: JsonPropertyName("editor")] PickerEditorDelivery? Editor = null,
     [property: JsonPropertyName("html")] string? Html = null,

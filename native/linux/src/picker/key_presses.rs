@@ -255,6 +255,7 @@ impl Picker {
     }
 
     fn escape(self: &Rc<Self>, window: &adw::ApplicationWindow) {
+        self.cancel_delivery();
         if let Some(dialog) = window.visible_dialog() {
             dialog.close();
             return;
@@ -345,7 +346,12 @@ impl Picker {
         }
     }
 
-    pub(super) fn cancel_return(&self) {
+    pub(super) fn cancel_delivery(&self) {
+        self.presses.cancel();
+        self.advance_input();
+    }
+
+    pub(super) fn advance_input(&self) {
         self.input_revision.set(self.input_revision.get().wrapping_add(1));
     }
 

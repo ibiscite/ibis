@@ -67,9 +67,9 @@ public sealed partial class PickerWindow
             SetWindowPos(Handle, 0, 0, 0, 0, 0, FrameChanged);
             notificationArea = new NotificationArea(Handle, () => OpeningLabel, (command, previous) =>
             {
-                if (command.Command == NotificationArea.Command.Open)
-                    CancelDelivery();
-                dispatcher.TryEnqueue(() => RunNotificationCommand(command, previous));
+                if (command.Command == NotificationArea.Command.Open) CancelDelivery();
+                var press = command.Command == NotificationArea.Command.Recent ? BeginPress() : null;
+                dispatcher.TryEnqueue(() => RunNotificationCommand(command, previous, press));
             });
         }
     }
@@ -374,6 +374,8 @@ public sealed partial class PickerWindow
         if (foreground == Handle || pickerPreview is { } reader && foreground == WinRT.Interop.WindowNative.GetWindowHandle(reader))
             return;
 
+        if (!handingOff && !OwnWindowActive(foreground))
+            CancelDelivery();
         if (screen?.KeepOpen == true && HighlightSuggestion(shownState) is not null)
             SubmitAct(new PickerIntentDismissSuggestion());
         foreach (var rule in screen?.StayRules ?? [])
@@ -593,6 +595,9 @@ public sealed partial class PickerWindow
 
     private nint PopupWindowMessage(nint hwnd, uint message, nuint key, nint data, nuint id, nuint reference)
     {
+        // WM_ACTIVATEAPP also catches leaving from the PDF window.
+        if (message == 0x001C && key == 0 && AppWindow.IsVisible)
+            presses.Deactivated(ownWindow: false, handingOff: handingOff);
         if (message == 0x0016 && key != 0) // WM_ENDSESSION, confirmed sign-out or shutdown
         {
             Close();
@@ -661,7 +666,7 @@ public sealed partial class PickerWindow
         });
     }
 
-    private void RunNotificationCommand(NotificationArea.Selection selection, nint previous)
+    private void RunNotificationCommand(NotificationArea.Selection selection, nint previous, DeliveryPresses.Press? press)
     {
         if (closing.IsCancellationRequested)
             return;
@@ -740,15 +745,18 @@ public sealed partial class PickerWindow
             case NotificationArea.Command.Preview when selection.Preview is { } preview:
                 OpenPreviewWindow(preview.Target, libraryFile: preview.LibraryFile);
                 break;
-            case NotificationArea.Command.Recent when selection.Copy is { } copy:
+            case NotificationArea.Command.Recent when selection.Copy is { } copy && press is not null:
                 RunTrayChange(async client =>
                 {
                     var request = new SystemActionRecent(copy);
                     if (await client.SystemActionAsync(request, closing.Token)
                         is not SystemActionResultCitation result)
                         return SettingsDeclaration.Text("requestFailed");
-                    return Copying.Put(result.Citation.Text, result.Citation.Html, result.Citation.Rtf)
-                        ? null : SettingsDeclaration.Text("requestFailed");
+                    if (!presses.Current(press)) return null;
+                    var citation = result.Citation;
+                    var receipt = await NativePaste.WriteAsync(NativePaste.Begin(null, press.Id), citation.Text, citation.Html,
+                        citation.Rtf, false, false, () => presses.Current(press), closing.Token);
+                    return receipt == 0 ? SettingsDeclaration.Text("requestFailed") : null;
                 });
                 break;
             case NotificationArea.Command.Help when selection.Help is { } help:

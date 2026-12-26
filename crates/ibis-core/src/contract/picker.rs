@@ -659,6 +659,9 @@ pub struct PickerDeliverRequest {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerDeliverResult {
+    /// Before Writer or LyX takes it, reply Held for the final grant or Stopped to cancel.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub authorize_send: bool,
     pub text: String,
     pub html: Option<String>,
     pub rtf: Option<String>,

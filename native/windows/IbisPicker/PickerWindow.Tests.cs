@@ -85,7 +85,7 @@ public sealed partial class PickerWindow
     // Use the picker's actual handlers and continuations without a grant, clipboard or Word process.
     private void CheckDeliveryCancellation()
     {
-        DeliveryPress PressNow() => TakePress(inputRevision, DeliveryMark, null);
+        DeliveryPresses.Press PressNow() => presses.Begin(inputRevision, editorRequest);
         void MustStop(string reason, System.Action change)
         {
             var press = PressNow();
@@ -105,6 +105,11 @@ public sealed partial class PickerWindow
         CloseFormats();
 
         ActivationChanged(true);
+        var own = PressNow();
+        ActivationChanged(false, ownWindow: true);
+        ActivationChanged(true);
+        if (!Wanted(own))
+            throw new InvalidOperationException("Moving to Preview retired Return.");
         MustStop("Reactivating a pinned picker revived Return.", () =>
         {
             ActivationChanged(false);
@@ -113,10 +118,10 @@ public sealed partial class PickerWindow
         summonPending = true; // Do not open an engine. Even a coalesced summon cancels immediately.
         MustStop("A queued shortcut left Return live.", () => Summon(fromShortcut: true));
 
-        var background = new InactiveCopy(DeliveryMark, 42);
+        var background = presses.Begin(inputRevision, editorRequest, 42);
         var copy = new PickerDeliverResult(false, new DeliveryPlan(DeliveryAction.Copy, "Copy", "Copy Citation"), "Vale");
         ForegroundChanged();
-        if (background.Allows(DeliveryMark, 42, new DeliveryIntentCopy(), copy))
+        if (presses.AllowsInactiveCopy(background, 42, new DeliveryIntentCopy(), copy))
             throw new InvalidOperationException("An inactive Copy survived a foreground round trip.");
 
         editorRequest = "first";
@@ -158,7 +163,7 @@ public sealed partial class PickerWindow
         var word = new NativeCapture(1, null, 42);
         capture = word;
         var held = PressNow();
-        bool Waiting() => WaitingForWord(held, word, libraryRevision, inputRevision);
+        bool Waiting() => WaitingForWord(held, word, libraryRevision);
         if (!Waiting())
             throw new InvalidOperationException("The picker's own hide prevented a Word insertion.");
         Summon(fromShortcut: true);

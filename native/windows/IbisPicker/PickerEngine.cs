@@ -396,21 +396,27 @@ internal sealed class PickerEngine : IDisposable
 
     /// <summary>
     /// Ask the engine for the citation, let the shell write it (<paramref name="write"/> returns a receipt, 0 on
-    /// failure or null if the picker changed), and run a granted paste before the acknowledgement.
-    /// The engine and the relay hold the delivery until then. Return the engine's receipt for a native delivery.
+    /// failure or null for cancellation), and run a granted paste before the acknowledgement: the engine and the relay hold the
+    /// delivery until then. Return the engine's receipt for a native delivery.
     /// </summary>
     /// <remarks>Held frees the RPC turn while the relay keeps the restart fence until the receipt.</remarks>
     public async Task<DeliveryReceipt?> DeliverAsync(PickerDelivery press, CopyReason? refusal,
+        Func<PickerDeliverResult, bool> current,
         Func<PickerDeliverResult, CancellationToken, Task<uint?>> write,
-        Func<uint, Task<DeliveryEffect>> pasteWritten, CancellationToken cancellation,
-        Func<PickerDeliverResult, CancellationToken, Task<WordInsertion>>? wordHeld = null, long? started = null,
-        Func<bool>? editorCurrent = null)
+        Func<uint, Task<DeliveryEffect>> pasteWritten, Func<uint, bool> copyCurrent, CancellationToken cancellation,
+        Func<PickerDeliverResult, CancellationToken, Task<WordInsertion?>>? wordHeld = null, long? started = null)
     {
         started ??= TimingStart();
         await GreetAsync(cancellation);
         var request = new PickerDeliverRequest(ContentHash: press.ContentHash, Delivery: Guid.NewGuid().ToString("N"),
             Intent: press.Intent, Refusal: refusal, Ticket: press.Ticket);
         var lookup = new WriteLookup(request.Delivery, session);
+        uint published = 0;
+        DeliveryReceipt LostCopy() =>
+            DeliveryReceipt.Disconnected(new DeliveryEffectCopied(CopyReason.ClipboardChanged), false)
+                with { Effect = new DeliveryEffectWriteFailed() };
+        DeliveryReceipt DisconnectedReceipt(DeliveryEffect effect, bool held) =>
+            effect is DeliveryEffectCopied && !copyCurrent(published) ? LostCopy() : DeliveryReceipt.Disconnected(effect, held);
         async Task<DeliveryReceipt?> RecoverAsync()
         {
             // The original session owns the receipt even on a new relay.
@@ -418,7 +424,7 @@ internal sealed class PickerEngine : IDisposable
             {
                 using var recovery = new PickerEngine(program, useDaemon, language);
                 var reply = await recovery.WriteLookupAsync(lookup, cancellation);
-                return reply.Receipt;
+                return reply.Receipt?.Effect is DeliveryEffectCopied && !copyCurrent(published) ? LostCopy() : reply.Receipt;
             }
             catch (Exception error) when (error is IOException or Win32Exception) { return null; }
         }
@@ -429,32 +435,56 @@ internal sealed class PickerEngine : IDisposable
         async Task<PickerDeliverResult> GrantAsync(CancellationToken token)
         {
             var result = await ExchangeAsync(EngineMethods.PickerDeliver, request, token);
+            if (result.AuthorizeSend == true && current(result))
+            {
+                Task<JsonElement> response;
+                int turn;
+                lock (Gate)
+                {
+                    token.ThrowIfCancellationRequested();
+                    turn = nextId;
+                    response = Expect(turn, EngineMethods.PickerDeliver.Name);
+                    relay.Send(channel, JsonSerializer.SerializeToUtf8Bytes(DeliveryAck.Held, EngineContractJson.Default.DeliveryAck));
+                }
+                result = Read(ReplyResult(await response.WaitAsync(token), turn), EngineMethods.PickerDeliver.Reply)
+                    ?? throw InvalidResponse("empty-result");
+            }
             Timing("return-to-grant", started, result.Word is not null);
             bool pasting = result.Plan.Action == DeliveryAction.Paste;
-            uint? receipt = 0;
+            uint receipt = 0;
             token.ThrowIfCancellationRequested();
-            if ((!pasting || (refusal is null && press.Intent is DeliveryIntentReturn { Shown: DeliveryAction.Paste }
+            if (result.AuthorizeSend == true || !current(result))
+                effect = new DeliveryEffectStopped();
+            else if ((!pasting || (refusal is null && press.Intent is DeliveryIntentReturn { Shown: DeliveryAction.Paste }
                     or DeliveryIntentReturnBibliography { Shown: DeliveryAction.Paste })) &&
                 !string.IsNullOrEmpty(result.Text) && !result.Text.Contains('\0'))
-                receipt = await write(result, token);
+            {
+                if (await write(result, token) is uint written)
+                    receipt = written;
+                else
+                    effect = new DeliveryEffectStopped();
+            }
 
-            // For an editor, Written itself sends the citation. Check again after the shell's await.
-            if (result.Editor is not null && editorCurrent?.Invoke() == false)
-                receipt = null;
             held = receipt == WordHeld;
             if (held && (result.Word is null || result.Editor is not null || wordHeld is null))
                 throw InvalidResponse("word-grant");
-            if (receipt is > 0 && !held)
-                effect = pasting ? await pasteWritten(receipt.Value) : new DeliveryEffectCopied();
-            if (result.DestinationSend is { } destinationSend)
+            if (receipt != 0 && !held)
+                effect = pasting ? await pasteWritten(receipt) : new DeliveryEffectCopied();
+            if (result.Editor is null && effect is DeliveryEffectCopied copied)
             {
-                effect = new DeliveryEffectDestinationSent(Copied: receipt is > 0, Send: destinationSend);
+                published = receipt;
+                await Task.Yield();
+                if (copied.Reason == CopyReason.ClipboardChanged || !copyCurrent(receipt))
+                {
+                    receipt = 0;
+                    effect = new DeliveryEffectCopied(CopyReason.ClipboardChanged);
+                }
             }
-            else if (receipt is null)
-                effect = new DeliveryEffectStopped();
+            if (result.DestinationSend is { } destinationSend)
+                effect = new DeliveryEffectDestinationSent(Copied: receipt != 0, Send: destinationSend);
             if (!held) effectAt = TimingStart();
             var ack = effect is DeliveryEffectStopped ? DeliveryAck.Stopped :
-                held ? DeliveryAck.Held : receipt is > 0 ? DeliveryAck.Written : DeliveryAck.Declined;
+                held ? DeliveryAck.Held : receipt == 0 ? DeliveryAck.Declined : DeliveryAck.Written;
             if (held) heldAt = Stopwatch.GetTimestamp();
             var flushed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             Task<JsonElement>? confirmation;
@@ -463,6 +493,12 @@ internal sealed class PickerEngine : IDisposable
             {
                 token.ThrowIfCancellationRequested();
                 id = nextId;
+                // Written itself sends the citation to an editor. Recheck after the clipboard wait.
+                if (result.Editor is not null && !current(result))
+                {
+                    effect = new DeliveryEffectStopped();
+                    ack = DeliveryAck.Stopped;
+                }
                 confirmation = result.Editor is null ? null : Expect(id, EngineMethods.PickerDeliver.Name);
                 relay.Send(channel, JsonSerializer.SerializeToUtf8Bytes(ack, EngineContractJson.Default.DeliveryAck), flushed);
             }
@@ -488,14 +524,13 @@ internal sealed class PickerEngine : IDisposable
             // Without an acknowledgement the held Word insertion never started.
             return DeliveryReceipt.Disconnected(effect, held);
         }
-        // A stopped editor request gets a refusal, not a lost receipt.
         catch (PickerRequestException error) when (effect is DeliveryEffectStopped && !error.ClosesConnection)
         {
             throw;
         }
         catch (IOException) when (effect is not DeliveryEffectWriteFailed && !cancellation.IsCancellationRequested)
         {
-            return await RecoverAsync() ?? DeliveryReceipt.Disconnected(effect, held);
+            return await RecoverAsync() ?? DisconnectedReceipt(effect, held);
         }
         catch (IOException error) when (!cancellation.IsCancellationRequested &&
             error is not PickerRequestException { ClosesConnection: false })
@@ -519,6 +554,7 @@ internal sealed class PickerEngine : IDisposable
                     word = await wordHeld!(grant, token);
                     effect = word switch
                     {
+                        null => new DeliveryEffectStopped(),
                         WordInsertionWritten or WordInsertionWrittenWithWarning => new DeliveryEffectWordInserted(),
                         WordInsertionRefused or WordInsertionDamaged => new DeliveryEffectWriteFailed(),
                         _ => effect,
@@ -528,12 +564,25 @@ internal sealed class PickerEngine : IDisposable
                 }
                 var receipt = await ExchangeAsync(EngineMethods.PickerDeliveryReceipt, new PickerDeliveryReceiptRequest(request.Delivery, effect, word), token);
                 Timing("effect-to-receipt", effectAt, held);
+                if (receipt.Effect is DeliveryEffectCopied && !copyCurrent(published))
+                {
+                    var changed = new DeliveryEffectCopied(CopyReason.ClipboardChanged);
+                    try
+                    {
+                        return await ExchangeAsync(EngineMethods.PickerDeliveryReceipt,
+                            new PickerDeliveryReceiptRequest(request.Delivery, changed, null), token);
+                    }
+                    catch (IOException)
+                    {
+                        return LostCopy();
+                    }
+                }
                 return receipt;
             }, held ? heldAt : null);
         }
         catch (IOException) when (!cancellation.IsCancellationRequested)
         {
-            return await RecoverAsync() ?? DeliveryReceipt.Disconnected(effect, held);
+            return await RecoverAsync() ?? DisconnectedReceipt(effect, held);
         }
     }
 

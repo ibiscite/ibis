@@ -69,7 +69,7 @@ impl<'a> Connection<'a> {
         &mut self,
         params: &Value,
         until: Instant,
-        grant: impl FnOnce(&PickerDeliverResult) -> io::Result<DeliveryAck>,
+        mut grant: impl FnMut(&PickerDeliverResult) -> io::Result<DeliveryAck>,
     ) -> io::Result<Turned> {
         let method = ShellMethod::Deliver.as_str();
         let refuse = |connection: &Self, error: EngineError| {
@@ -132,7 +132,7 @@ impl<'a> Connection<'a> {
         let mut editor_has_it = false;
         let mut pasting = false;
         let entered = self.session.take_entered();
-        let left_out = self
+        let mut left_out = self
             .session
             .take_receipt_loss(&request.ticket)
             .filter(|_| !request.intent.bibliography());
@@ -215,16 +215,25 @@ impl<'a> Connection<'a> {
                         DeliveryAck::Declined
                     });
                 }
-                pasting = result.plan.action == DeliveryAction::Paste || result.destination_send.is_some();
-                // The shell keeps the restart fence until its last native effect.
+                pasting = !result.authorize_send
+                    && (result.plan.action == DeliveryAction::Paste || result.destination_send.is_some());
+                // Only Held permits a direct send. Its actual result follows on this turn.
                 let accepted = grant(&result)?;
+                if result.authorize_send && accepted == DeliveryAck::Held {
+                    return Ok(accepted);
+                }
+                let accepted = if result.authorize_send {
+                    DeliveryAck::Stopped
+                } else {
+                    accepted
+                };
                 if accepted == DeliveryAck::Held && result.word.is_none() && !session.word_pane() {
                     return Err(io::ErrorKind::InvalidData.into());
                 }
                 granted = Some(delivery::Granted {
                     id: delivery.clone(),
                     promised_paste,
-                    left_out,
+                    left_out: left_out.take(),
                     expected: delivery::Expected::from_grant(&result, accepted),
                     text: result.text.clone(),
                     target_label: result.plan.target_label,
@@ -330,6 +339,12 @@ impl<'a> Connection<'a> {
                             delivered,
                         ));
                     } else {
+                        if let Some(grant) = &self.last_delivery
+                            && matches!(grant.expected, delivery::Expected::Clipboard(..))
+                        {
+                            let draft = self.session.delivery_draft(self.session.pending());
+                            self.confirming_copy = Some((grant.id.clone(), draft));
+                        }
                         self.record_delivery(delivered);
                         self.session.delivery_closed();
                         self.keep();

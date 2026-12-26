@@ -246,6 +246,29 @@ fn return_on_a_visible_loading_snapshot_keeps_the_seen_row() {
 }
 
 #[test]
+fn return_and_copy_on_the_same_search_echo_their_own_press() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "pandoc");
+    let shown = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let mut enter = |press: u64, copy: bool| {
+        act(
+            &mut picker,
+            &engine,
+            json!({
+                "intent":"enter","press":press,"shown":shown.revision,"copy":copy,"run_action":false
+            }),
+        )
+        .deliver
+        .unwrap()
+    };
+    let first = enter(41, false);
+    let second = enter(43, true);
+    assert_eq!((first.press, second.press), (41, 43));
+    assert!(matches!(second.intent, DeliveryIntent::Copy {}));
+    assert_eq!(first.content_hash, second.content_hash);
+}
+
+#[test]
 fn a_press_delivers_only_what_the_screen_it_names_showed() {
     let (_dir, engine) = ambiguous_books();
     let mut picker = session(&engine, "pandoc");
@@ -3775,6 +3798,8 @@ fn writer_seen_is_quiet_and_unknown_asks_once() {
                 None,
             );
             assert_eq!(result.show, send == DestinationSend::Unconfirmed);
+            // A later summon still needs the outcome of the earlier send.
+            assert!(!result.text.is_empty());
             assert_eq!(result.say_outside, result.show);
             assert!(!result.text.contains("Ctrl+V"));
         }

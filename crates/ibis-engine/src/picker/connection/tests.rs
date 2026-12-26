@@ -484,6 +484,52 @@ fn titles(state: &PickerState) -> Vec<String> {
 }
 
 #[test]
+fn only_the_copy_being_confirmed_can_return_to_the_picker() {
+    let rig = Switching::new();
+    let harbour = rig.file("harbour.bib", HARBOUR);
+    std::fs::write(&rig.settings, json!({"library":{"bibtex":harbour}}).to_string()).unwrap();
+    let mut picker = rig.picker();
+    picker.open(false);
+    type_in(&mut picker, "atlas");
+    let mut state = picker.act(add());
+    for replaced in ["before", "after", "too late"] {
+        let request = delivery_request(&state);
+        let id = &request["delivery"];
+        let changed = json!({"delivery":id, "effect":delivery::CLIPBOARD_CHANGED});
+        if replaced == "before" {
+            let until = Instant::now() + crate::Deadline::Delivery.duration();
+            let turn = picker
+                .picker
+                .answer(ShellMethod::Deliver, &request, until, |_| Ok(DeliveryAck::Declined));
+            assert!(matches!(turn, Ok(Turned::Delivered)));
+        } else {
+            deliver_request(&mut picker, &state, &request);
+            picker.call(
+                ShellMethod::DeliveryReceipt,
+                json!({"delivery":id,"effect":{"outcome":"copied"}}),
+            );
+            if replaced == "too late" {
+                type_in(&mut picker, "moss");
+                assert!(picker.reply(ShellMethod::DeliveryReceipt, changed).is_err());
+                assert_eq!(picker.act(PickerIntent::Preview).query, "moss");
+                break;
+            }
+        }
+        let retry = picker.call(ShellMethod::DeliveryReceipt, changed.clone());
+        assert_eq!(retry["effect"]["outcome"], "write-failed");
+        assert_eq!(retry["text"], "The clipboard changed. Copy the citation again.");
+        assert_eq!(retry["counts_for_login"], false);
+        assert!(picker.reply(ShellMethod::DeliveryReceipt, changed).is_err());
+        state = picker.act(PickerIntent::Preview);
+        assert_eq!(titles(&state), ["Island Atlas"]);
+        assert_ne!(
+            state.screen.preview.as_ref().unwrap().ticket,
+            request["ticket"].as_str().unwrap()
+        );
+    }
+}
+
+#[test]
 fn a_stopped_delivery_leaves_the_citation_and_undo_in_the_picker() {
     let rig = Switching::new();
     let harbour = rig.file("harbour.bib", HARBOUR);
@@ -1694,6 +1740,39 @@ fn changing_language_retires_the_old_return() {
     let entered = picker.act(press(&state, None));
     assert!(entered.deliver.is_some());
     assert_eq!(deliver(&mut picker, &entered), listed(&state)[0]);
+}
+
+#[test]
+fn a_stopped_word_reservation_releases_the_grant_and_keeps_the_citation() {
+    let rig = coast_library();
+    let (mut picker, _) = remembered(&rig);
+    let state = picker
+        .open_with(json!({
+            "language":"en-US", "app":"com.apple.TextEdit", "summoned":true,
+            "presentation":{"word_pane":true},
+            "history_document":{"name":"Invented Draft.md","identity":"a".repeat(64)}
+        }))
+        .1
+        .state;
+    let request = delivery_request(&state);
+    let until = Instant::now() + Duration::from_secs(5);
+    let held = picker
+        .picker
+        .answer(ShellMethod::Deliver, &request, until, |_| Ok(DeliveryAck::Held));
+    assert!(matches!(held, Ok(Turned::Delivered)));
+    assert!(picker.picker.pending.is_some());
+    let receipt = picker.call(
+        ShellMethod::DeliveryReceipt,
+        json!({"delivery":request["delivery"],"effect":{"outcome":"stopped"}}),
+    );
+    assert_eq!(receipt["effect"]["outcome"], "stopped");
+    assert!(picker.picker.pending.is_none());
+    let kept = picker.act(PickerIntent::Preview);
+    assert_eq!(listed(&kept), listed(&state));
+    assert_eq!(kept.highlight, state.highlight);
+    let preview = kept.screen.preview.unwrap();
+    assert_eq!(preview.text, state.screen.preview.unwrap().text);
+    assert_ne!(preview.ticket, request["ticket"].as_str().unwrap());
 }
 
 #[test]

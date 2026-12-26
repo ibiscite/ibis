@@ -38,8 +38,8 @@ use ibis_core::contract::picker::{
     PickerDeliveryReceiptRequest, PickerDetailControl, PickerDragRequest, PickerEditTarget, PickerEffect,
     PickerEmptyKind, PickerEnterAction, PickerEntry, PickerEscapeStep, PickerFilter, PickerForm, PickerFormsRequest,
     PickerIntent, PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerOpenResult,
-    PickerPalette, PickerPeek, PickerPeekRequest, PickerPracticeRequest, PickerResultAnnouncement, PickerRowMenu,
-    PickerScopeSuggestion, PickerSection, PickerSectionKind, PickerShelf, PickerState, PickerStayRule,
+    PickerPalette, PickerPeek, PickerPeekRequest, PickerPracticeRequest, PickerResultAnnouncement, PickerRowAction,
+    PickerRowMenu, PickerScopeSuggestion, PickerSection, PickerSectionKind, PickerShelf, PickerState, PickerStayRule,
     PickerSuggestionKind, TrayLibraryCommand,
 };
 use ibis_core::contract::settings::{
@@ -102,6 +102,65 @@ impl Drop for Outside {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Press {
+    id: u64,
+    clipboard: u64,
+    search: u64,
+    started: Option<Instant>,
+}
+
+#[derive(Default)]
+struct Presses {
+    serial: Cell<u64>,
+    pending: Cell<Option<Press>>,
+}
+
+impl Presses {
+    fn copies(action: PickerRowAction) -> bool {
+        use PickerRowAction::*;
+        matches!(
+            action,
+            CopyCitation | CopyEntry | CopyKey | CopyDoi | CopyBibtex | CopyRis | CopyCslJson | CopyLink | CopyPdfPath
+        )
+    }
+
+    fn begin(&self, clipboard: u64, search: u64) -> Press {
+        let id = self.serial.get().wrapping_add(1);
+        self.serial.set(id);
+        let press = Press {
+            id,
+            clipboard,
+            search,
+            started: timing_start(),
+        };
+        self.pending.set(Some(press));
+        press
+    }
+
+    fn cancel(&self) {
+        self.serial.set(self.serial.get().wrapping_add(1));
+        self.pending.set(None);
+    }
+
+    fn deactivated(&self, own_window: bool, visible: bool) {
+        if visible && !own_window {
+            self.cancel();
+        }
+    }
+
+    fn answer(&self, id: u64) -> Option<Press> {
+        let press = self.pending.get().filter(|press| press.id == id)?;
+        self.pending.set(None);
+        Some(press)
+    }
+
+    fn current(&self, press: Press, clipboard: Option<u64>) -> bool {
+        self.serial.get() == press.id
+            && clipboard.is_none_or(|count| untouched_since_press(Some(press.clipboard), Some(count)))
+    }
+}
+
 enum Input {
     Ask(Turn),
     /// A summon of the open window: opens again on the same connection.
@@ -111,7 +170,7 @@ enum Input {
     ReopenLibrary,
     LibraryChanged(Box<PickerOpenResult>),
     Worker(Box<ibis_core::contract::events::Change>),
-    CopyRecent(RecentAction),
+    CopyRecent(Press, RecentAction),
     RecordUse(Option<PickerActionId>, bool),
     Command(PickerActionId),
     Edit(PickerIntent),
@@ -134,10 +193,9 @@ enum Input {
     /// Copy the diagnostics report, as the Mac's Help menu does, with whether the shortcut is live.
     Diagnostics(bool),
     CopyOnlineResult,
-    /// Return, the main button or a chosen row: the input it was made at, and what the engine is asked.
-    Press(u64, PickerIntent),
+    Press(Press, PickerIntent),
     /// The engine answered a press with a delivery.
-    Deliver(Box<PickerDelivery>),
+    Deliver(Press, Box<PickerDelivery>),
 }
 
 type FirstOpen = Box<dyn FnOnce(bool)>;
@@ -328,11 +386,8 @@ pub(crate) struct Picker {
     online_result: RefCell<Option<String>>,
     reviewing_addition: Cell<bool>,
     accept_row_input: Cell<bool>,
-    /// When the last press was made, to time its delivery.
-    pressed: Cell<Option<Instant>>,
-    /// How often the clipboard has changed, and how often it had at the last press.
+    presses: Presses,
     clipboard_changes: Rc<Cell<u64>>,
-    clipboard_at_press: Cell<u64>,
     input_revision: Cell<u64>,
     closed: Cell<bool>,
     /// A lost connection was started again and has not opened yet.
@@ -413,13 +468,22 @@ impl Picker {
         }
     }
 
-    /// A summon of a hidden window opens again on the warm engine, which
-    /// checks the library for changes and resumes the search. A connection
-    /// that ended while hidden starts again and resumes there.
+    // GTK exposes the local provider, even on desktops without a clipboard sequence.
+    fn publish_copy(&self, content: &gdk::ContentProvider) -> bool {
+        let clipboard = self.search.clipboard();
+        clipboard.set_content(Some(content)).is_ok() && clipboard.content().as_ref() == Some(content)
+    }
+
+    fn begin_press(&self) -> Press {
+        self.presses
+            .begin(self.clipboard_changes.get(), self.search_revision.get())
+    }
+
+    /// A hidden window resumes on the warm engine, or restarts if disconnected.
     fn summoned(self: &Rc<Self>) {
         // A copy granted before the window was hidden or minimized never lands now.
         self.presentation.set(self.presentation.get().wrapping_add(1));
-        self.cancel_return();
+        self.advance_input();
         if self.process.borrow().is_none() {
             self.start(true);
             return;
@@ -476,6 +540,7 @@ impl Picker {
     }
 
     pub(crate) fn close(&self) {
+        self.presses.cancel();
         self.closed.set(true);
         self.cancel_notice_timer();
         self.cancel_speech();
@@ -488,6 +553,7 @@ impl Picker {
 
     /// Hides the picker without closing it: the draft waits to resume, as after a copy.
     fn step_aside(self: &Rc<Self>, window: &impl IsA<gtk::Widget>) {
+        self.presses.cancel();
         self.editor.replace(None);
         self.hide();
         window.set_visible(false);
@@ -517,7 +583,7 @@ impl Picker {
         }
         show_row_numbers(&self.results, &[]);
         self.presentation.set(self.presentation.get().wrapping_add(1));
-        self.cancel_return();
+        self.advance_input();
     }
 
     fn focused_citation(&self) -> Option<PickerEditTarget> {
@@ -532,7 +598,7 @@ impl Picker {
 
     fn disconnected(self: &Rc<Self>) {
         self.offering_sources.set(false);
-        self.cancel_return();
+        self.cancel_delivery();
         self.cancel_notice_timer();
         self.cancel_speech();
         self.notice_paused.take();
@@ -583,6 +649,58 @@ impl Picker {
 mod tests {
     use super::*;
     use ibis_core::contract::citation::{DisplayNode, DisplayRun};
+
+    #[test]
+    fn a_summon_stops_an_answered_press_before_the_send() {
+        let presses = Presses::default();
+        let press = presses.begin(12, 4);
+        let granted = presses.answer(press.id).unwrap();
+        presses.cancel();
+        assert!(!presses.current(granted, None));
+        assert!(!presses.current(granted, Some(12)));
+    }
+
+    #[test]
+    fn escape_then_copy_cannot_revive_a_delayed_return_on_the_same_search() {
+        let presses = Presses::default();
+        let first = presses.begin(12, 4);
+        presses.cancel();
+        let copy = presses.begin(12, 4);
+        assert!(presses.answer(first.id).is_none());
+        assert!(!presses.current(first, Some(12)));
+        assert_eq!(presses.answer(copy.id).unwrap().id, copy.id);
+        assert!(presses.answer(copy.id).is_none());
+    }
+
+    #[test]
+    fn a_row_copy_keeps_its_own_clipboard_count_and_permission() {
+        let presses = Presses::default();
+        assert!(!Presses::copies(PickerRowAction::QuickLookPdf));
+        for action in [PickerRowAction::CopyCitation, PickerRowAction::CopyEntry] {
+            assert!(Presses::copies(action));
+            let row = presses.begin(12, 4);
+            assert!(presses.current(row, Some(12)));
+            assert!(!presses.current(row, Some(13)));
+            presses.cancel();
+            assert!(!presses.current(row, Some(12)));
+        }
+    }
+
+    #[test]
+    fn typing_and_companion_focus_keep_the_granted_search() {
+        let presses = Presses::default();
+        let search = Cell::new(4);
+        let press = presses.begin(12, search.get());
+        search.set(5);
+        presses.deactivated(true, true);
+        let granted = presses.answer(press.id).unwrap();
+        assert_ne!(granted.search, search.get());
+        assert!(presses.current(granted, Some(12)));
+        presses.deactivated(false, false);
+        assert!(presses.current(granted, None));
+        presses.deactivated(false, true);
+        assert!(!presses.current(granted, None));
+    }
 
     #[test]
     fn the_launcher_keeps_close_on_the_side_the_desktop_chose() {

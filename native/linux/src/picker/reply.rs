@@ -542,7 +542,7 @@ impl Picker {
         self.ticket.replace(ticket);
         self.stream.set(Some(stream));
         if let Some(effect) = state.effect {
-            self.perform_effect(effect);
+            self.perform_effect(effect, None);
         }
         timing_end("input-to-rows", rows_started);
         self.next();

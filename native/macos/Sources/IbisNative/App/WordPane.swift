@@ -70,7 +70,8 @@ final class WordPane {
     /// One that already reads the document only waits for the citation.
     nonisolated static func insert(_ citation: PickerWordCitation, binary: URL, configuration: URL?,
                                    destination: AccessibilityWindow.WordDestination.Binding,
-                                   until deadline: ContinuousClock.Instant) -> WordInsertion {
+                                   until deadline: ContinuousClock.Instant,
+                                   authorize: @escaping @MainActor @Sendable () -> Bool = { true }) -> WordInsertion? {
         guard ContinuousClock.now < deadline, let input = try? JSONEncoder().encode(citation) else { return .refused(reason: .failed) }
         // Two helpers must never write in Word at once.
         guard !writing else { return .refused(reason: .changed) }
@@ -86,6 +87,11 @@ final class WordPane {
         let finished = DispatchSemaphore(value: 0)
         let said = Said()
         DispatchQueue.global(qos: .userInitiated).async {
+            guard DispatchQueue.main.sync(execute: authorize), ContinuousClock.now < deadline else {
+                try? request.fileHandleForWriting.close()
+                finished.signal()
+                return
+            }
             try? request.fileHandleForWriting.write(contentsOf: input)
             try? request.fileHandleForWriting.close()
             said.output = answer.fileHandleForReading.readDataToEndOfFile()
@@ -97,8 +103,9 @@ final class WordPane {
             unfinished.withLock { $0 = process }
             return .unconfirmed
         }
+        guard let output = said.output else { return nil }
         guard process.terminationReason == .exit else { return .unconfirmed }
-        return insertion(said.output)
+        return insertion(output)
     }
 
     /// The helper Ibis stopped waiting for, which can still be writing.
@@ -107,7 +114,7 @@ final class WordPane {
 
     /// Written before the semaphore says so, and read after.
     private final class Said: @unchecked Sendable {
-        var output = Data()
+        var output: Data?
     }
 
     /// What the helper answered. Without an answer Word may or may not have written it.

@@ -137,10 +137,14 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         })
         observers.append(NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
-        ) { [weak store] notification in
+        ) { [weak self, weak store] notification in
             guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
             let pid = app.processIdentifier
             let needsLine = MainActor.assumeIsolated {
+                if pid != ProcessInfo.processInfo.processIdentifier, self?.shown == true, self?.isKeyWindow == false {
+                    self?.heldKeys = []
+                    store?.retireReturn()
+                }
                 store?.pasteTargetActivated(pid)
                 return store?.pickerPlacement == .sentence
             }
@@ -321,8 +325,8 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     }
 
     func editorRequestEnded(_ request: String) {
-        guard shown, store.editorRequest == request else { return }
-        if store.isDelivering { endedEditor = request } else { dismiss() }
+        guard pickerIsOpen, store.editorRequest == request else { return }
+        if store.writingCitation { endedEditor = request } else { dismiss() }
     }
 
     deinit {
@@ -414,6 +418,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
 
     func summon(takeFocus: Bool = true) {
         guard opening == nil, positioning == nil else { return }
+        store.retireReturn()
         if let pinned {
             place(on: pinned.screen ?? NSScreen.main, restore: false)
             store.present(app: pinned.app, name: pinned.name)
@@ -532,6 +537,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         positioning?.cancel()
         positioning = nil
         shown = false
+        resigning = false
         stopMotion()
         heldKeys = []
         awaitingStayRules = false
@@ -572,11 +578,25 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
 
     func windowDidBecomeKey(_ notification: Notification) {
         awaitingStayRules = false
+        resigning = false
         store.panelKeyChanged(true)
+    }
+
+    private var resigning = false
+
+    static func companion(_ window: NSWindow?, quickLook: Bool) -> Bool {
+        window is PreviewNativeWindow || quickLook || (NSApp.isActive && window != nil)
+    }
+
+    var leavingPicker: Bool {
+        shown && resigning && !isKeyWindow && attachedSheet == nil
+            && !Self.companion(NSApp.keyWindow, quickLook: quickLookPanel?.isVisible == true)
     }
 
     func windowDidResignKey(_ notification: Notification) {
         store.panelKeyChanged(false)
+        guard shown else { return }
+        resigning = true
         commandHold?.cancel()
         commandHold = nil
         store.showNumbers(false)
@@ -586,13 +606,18 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     private func dismissIfUnfocused() {
         // AppKit settles the new key window after the resignation notification.
         DispatchQueue.main.async { [weak self] in
-            guard let self, !isKeyWindow else { return }
+            guard let self, resigning, !isKeyWindow else { return }
+            if leavingPicker {
+                heldKeys = []
+                store.retireReturn()
+            }
+            resigning = false
             dismissUnlessCompanion()
         }
     }
 
     private func dismissUnlessCompanion() {
-        guard shown, !store.isDelivering,
+        guard shown, !store.writingCitation,
               !(NSApp.keyWindow is PreviewNativeWindow), quickLookPanel?.isVisible != true,
               attachedSheet == nil, store.editing == nil, store.explainingFormat == nil,
               !store.formatMenuOpen, !store.citationDetailsOpen else { return }

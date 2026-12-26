@@ -24,7 +24,8 @@ extension PickerStore {
 
     /// The reply decides availability. A native operation can still be in flight.
     func canRun(_ id: PickerActionId) -> Bool {
-        guard !isOpening, !isDelivering, !isSearchingScreen, action(id)?.enabled == true else { return false }
+        guard !isOpening, !isSearchingScreen, action(id)?.enabled == true else { return false }
+        if isDelivering, id != .format || writingCitation { return false }
         if case .online? = action(id)?.intent { return settled }
         return switch id {
         case .focusFooter: searchField?.hasFocus == true
@@ -147,7 +148,7 @@ extension PickerStore {
 
     /// The one executor for what an engine reply asks: run a command as its key would,
     /// copy, open a link or file at its page, Quick Look, reveal, or save a copy.
-    func performEffect(_ effect: PickerEffect) {
+    func performEffect(_ effect: PickerEffect, copy: ((PickerDragResult) -> Bool)? = nil) {
         // A command reports its own outcome, as when its key runs it.
         if case .run(let action) = effect {
             run(action)
@@ -159,8 +160,8 @@ extension PickerStore {
         }
         let succeeded = switch effect {
         case .run, .preview, .reopenLibrary: true
-        case .copy(let text): copyText(text)
-        case .copyCitation(let content): copyCitation(content)
+        case .copy(let text): copy?(PickerDragResult(html: nil, rtf: nil, text: text)) == true
+        case .copyCitation(let content): copy?(content) == true
         case let .open(page, uri): openPickerLink(uri, at: page)
         case .quickLook(let uris): panel?.showQuickLook(uris) ?? false
         case .reveal(let uri):
@@ -172,18 +173,7 @@ extension PickerStore {
         case .saveCopy(let item, let name): saveCopy(of: item, suggesting: name)
         }
         if !succeeded { reportFailedAction() }
-    }
-
-    private func copyCitation(_ content: PickerDragResult) -> Bool {
-        let item = NSPasteboardItem()
-        item.setString(content.text, forType: .string)
-        if let html = content.html { item.setString(html, forType: .html) }
-        if let rtf = content.rtf { item.setData(Data(rtf.utf8), forType: .rtf) }
-        let board = NSPasteboard.general
-        board.clearContents()
-        guard board.writeObjects([item]) else { return false }
-        if let copyConfirmation { NoticeHUD.announce(copyConfirmation) }
-        return true
+        else if copy != nil, let copyConfirmation { NoticeHUD.announce(copyConfirmation) }
     }
 
     private func openPickerLink(_ uri: String, at page: UInt64?) -> Bool {
@@ -256,12 +246,12 @@ extension PickerStore {
     }
 
     private func shareReferenceFile(_ item: ItemRef, copy: Bool) {
-        let changeCount = copy ? NSPasteboard.general.changeCount : nil
+        let press = copy ? (beginCopyPress(), NSPasteboard.general.changeCount) : nil
         Task {
             do {
                 let file = try await referenceFile(item)
-                if let changeCount {
-                    guard NSPasteboard.general.changeCount == changeCount else { return }
+                if let (stillCurrent, changeCount) = press {
+                    guard stillCurrent(), NSPasteboard.general.changeCount == changeCount else { return }
                     if FileSharingPicker.copy(file) {
                         if let copyConfirmation { NoticeHUD.shared.show(copyConfirmation, kind: .copy, animate: smallSurprises) }
                         return
@@ -341,6 +331,7 @@ extension PickerStore {
 
     func openFormatMenu() {
         guard formatMode == nil, canRun(.format) else { return }
+        retireReturn()
         closeEditing(refocus: false)
         closeWhyFormat(refocus: false)
         closeCitationDetails()

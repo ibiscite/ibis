@@ -591,9 +591,8 @@ impl Picker {
             online_result: RefCell::new(None),
             reviewing_addition: Cell::new(false),
             accept_row_input: Cell::new(false),
-            pressed: Cell::default(),
+            presses: Presses::default(),
             clipboard_changes: Rc::default(),
-            clipboard_at_press: Cell::default(),
             input_revision: Cell::default(),
             closed: Cell::new(false),
             row_actions: RefCell::default(),
@@ -756,6 +755,7 @@ impl Picker {
             let Some(picker) = picker.upgrade() else { return };
             picker.applying_query.set(true);
             if open {
+                picker.cancel_delivery();
                 picker.close_details();
                 picker.close_peek();
                 picker.details_button.set_visible(false);
@@ -1106,7 +1106,7 @@ impl Picker {
                 self,
                 move |_, preedit| {
                     if !preedit.is_empty() && !picker.composing.get() {
-                        picker.cancel_return();
+                        picker.advance_input();
                     }
                     picker.composing.set(!preedit.is_empty());
                 }
@@ -1345,21 +1345,27 @@ impl Picker {
             .set_icon_from_icon_name(gtk::EntryIconPosition::Primary, icon.filter(|_| !self.format.is_open()));
     }
 
-    pub(super) fn stays_on_click_away(&self, picker: &adw::ApplicationWindow) -> bool {
+    pub(super) fn owns_focus(&self) -> bool {
+        gtk::Window::list_toplevels()
+            .iter()
+            .filter_map(|widget| widget.downcast_ref::<gtk::Window>())
+            .any(|window| window.is_visible() && window.is_active())
+    }
+
+    pub(super) fn stays_on_click_away(&self) -> bool {
         self.stay_rules.borrow().iter().any(|rule| match rule {
             PickerStayRule::KeepOpen => self.keep_open.get(),
             PickerStayRule::ReviewingAddition => self.reviewing_addition.get(),
             PickerStayRule::ReadingScreen => self.reading_screen.get(),
             PickerStayRule::ChooserOpen => self.outside.get() > 0,
-            // Adwaita can present a dialog in its own transient window.
-            // Wayland deactivates the picker before the modal gets focus.
+            // A transient dialog may still be waiting for focus on Wayland.
             PickerStayRule::OwnWindowActive => gtk::Window::list_toplevels()
                 .iter()
                 .filter_map(|widget| widget.downcast_ref::<gtk::Window>())
                 .any(|window| {
                     window.is_visible()
-                        && (window.is_active()
-                            || (window.is_modal() && window.transient_for().as_ref() == Some(picker.upcast_ref())))
+                        && window.is_modal()
+                        && window.transient_for() == self.search.root().and_downcast::<gtk::Window>()
                 }),
         })
     }

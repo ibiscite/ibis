@@ -130,13 +130,13 @@ impl Picker {
             self.search.set_text("");
         }
         match &input {
-            Input::Edit(intent) if !intent.is_passive() => self.cancel_return(),
+            Input::Edit(intent) if !intent.is_passive() => self.advance_input(),
             Input::Command(_)
             | Input::Ask(Turn::UseFormat(_) | Turn::ChangeFormat(_))
             | Input::CopyOnlineResult
             | Input::Reload
             | Input::StartPractice
-            | Input::WelcomePractice => self.cancel_return(),
+            | Input::WelcomePractice => self.advance_input(),
             _ => {}
         }
         let mut pending = self.pending.borrow_mut();
@@ -232,15 +232,13 @@ impl Picker {
             return;
         }
         if clicked.is_some() {
-            self.cancel_return();
+            self.advance_input();
         }
-        let press = self.input_revision.get();
-        self.pressed.set(timing_start());
-        self.clipboard_at_press.set(self.clipboard_changes.get());
+        let press = self.begin_press();
         self.enqueue(Input::Press(
             press,
             PickerIntent::Enter {
-                press: Some(press),
+                press: Some(press.id),
                 shown: Some(shown),
                 variant,
                 copy: false,
@@ -252,13 +250,13 @@ impl Picker {
         ));
     }
 
-    /// The one rule for a reply that answers a press: whatever the person did since then retires it.
     fn take_delivery(&self, state: &mut PickerState) {
         if let Some(press) = state.deliver.take()
-            && press.press == self.input_revision.get()
-            && !self.composing.get()
+            && let Some(attempt) = self.presses.answer(press.press)
         {
-            self.pending.borrow_mut().push_front(Input::Deliver(Box::new(press)));
+            self.pending
+                .borrow_mut()
+                .push_front(Input::Deliver(attempt, Box::new(press)));
         }
     }
 
@@ -272,7 +270,7 @@ impl Picker {
                 self.stream.set(Some(stream));
                 return;
             };
-            let mut return_started = None;
+            let mut attempt = None;
             let turn = match input {
                 Input::Open(_) | Input::Reload | Input::ReopenLibrary => Turn::Open {
                     editor: match input {
@@ -340,7 +338,10 @@ impl Picker {
                     return;
                 }
                 Input::Ask(turn) => turn,
-                Input::CopyRecent(copy) => Turn::CopyRecent(copy, self.file.borrow().clone()),
+                Input::CopyRecent(press, copy) => {
+                    attempt = Some(press);
+                    Turn::CopyRecent(copy, self.file.borrow().clone())
+                }
                 Input::RecordUse(_, _) if self.practice.get() => continue,
                 Input::RecordUse(action, mouse) => Turn::InputUsed(action, mouse),
                 Input::StartPractice | Input::WelcomePractice => {
@@ -464,31 +465,22 @@ impl Picker {
                     self.copy_online_result();
                     continue;
                 }
-                Input::Press(..) if self.composing.get() => continue,
-                // Later typing retires the delivery but keeps the row choice.
-                Input::Press(
-                    _,
-                    intent @ PickerIntent::Enter {
-                        clicked: Some(_),
-                        run_action: false,
-                        ..
-                    },
-                ) if !self.practice.get() => Turn::Edit(intent),
-                Input::Press(press, _) if press != self.input_revision.get() => continue,
+                Input::Press(press, _) if !self.presses.current(press, None) => continue,
                 Input::Press(..) if self.practice.get() => {
                     if !self.practice_can_complete.get() {
                         continue;
                     }
                     Turn::Practice(PickerPracticeRequest::Complete)
                 }
-                Input::Press(_, intent) => Turn::Edit(intent),
-                Input::Deliver(press) => {
-                    if press.press != self.input_revision.get() || self.composing.get() {
+                Input::Press(press, intent) => {
+                    attempt = Some(press);
+                    Turn::Edit(intent)
+                }
+                Input::Deliver(answer, press) => {
+                    if !self.presses.current(answer, None) {
                         continue;
                     }
-                    // A second Return waiting behind this one was meant for the same screen.
-                    self.cancel_return();
-                    return_started = self.pressed.take();
+                    attempt = Some(answer);
                     let refusal = (!self.paste_ready()).then_some(CopyReason::PasteUnavailable);
                     if let Some(words) = press.waiting.clone() {
                         self.say_waiting(words);
@@ -496,7 +488,7 @@ impl Picker {
                     Turn::Deliver(press, glib::uuid_string_random().replace('-', ""), refusal)
                 }
             };
-            self.request_timed(turn, stream, return_started);
+            self.request_timed(turn, stream, attempt);
             return;
         }
     }
@@ -621,9 +613,9 @@ impl Picker {
         self.request_timed(turn, stream, None);
     }
 
-    fn request_timed(self: &Rc<Self>, turn: Turn, mut stream: Stream, return_started: Option<Instant>) {
+    fn request_timed(self: &Rc<Self>, turn: Turn, mut stream: Stream, attempt: Option<Press>) {
         let submitted_query = self.format.reference_query();
-        let submitted_revision = self.search_revision.get();
+        let submitted_revision = attempt.map_or_else(|| self.search_revision.get(), |press| press.search);
         let input_revision = self.input_revision.get();
         let rows_started = if matches!(turn, Turn::Search(_)) && !self.search_queued() {
             self.search_started.get()
@@ -694,6 +686,32 @@ impl Picker {
                 picker.connection_lost(summoning);
                 return;
             };
+            let current = || {
+                picker.presentation.get() == presentation
+                    && !picker.closed.get()
+                    && attempt.is_some_and(|press| picker.presses.current(press, None))
+                    && (copying_recent || picker.owns_focus())
+            };
+            let can_copy = || {
+                current()
+                    && attempt.is_some_and(|press| picker.presses.current(press, Some(picker.clipboard_changes.get())))
+            };
+            let reply = match reply {
+                Ok(Reply::Copy(grant, id)) if grant.authorize_send && current() => {
+                    let Ok((returned, reply)) = gio::spawn_blocking(move || {
+                        let grant = stream.authorize_send();
+                        (stream, grant)
+                    })
+                    .await
+                    else {
+                        picker.connection_lost(false);
+                        return;
+                    };
+                    stream = returned;
+                    reply.map(|grant| Reply::Copy(grant, id))
+                }
+                other => other,
+            };
             // No grant came, but the engine may already have sent the citation into an app.
             if let Some((id, session)) = delivering
                 && let Err(error) = &reply
@@ -705,9 +723,13 @@ impl Picker {
                     return;
                 }
                 // The person looks in the document, and Return can't send it again.
-                if picker.presentation.get() == presentation
-                    && let Some(window) = picker.search.root().and_downcast::<gtk::Window>()
-                {
+                if matches!(receipt.effect, DeliveryEffect::Stopped {}) {
+                    if picker.presentation.get() == presentation {
+                        picker.receipt.show(&receipt.text, false);
+                    }
+                } else if picker.presentation.get() != presentation {
+                    notify("delivery", &receipt.text);
+                } else if let Some(window) = picker.search.root().and_downcast::<gtk::Window>() {
                     picker.search.set_text("");
                     picker.hide();
                     window.set_visible(false);
@@ -727,7 +749,7 @@ impl Picker {
                 Ok(Reply::Copy(grant, delivery)) => {
                     use ibis_core::contract::picker::DeliveryAck;
 
-                    timing_end("return-to-grant", return_started);
+                    timing_end("return-to-grant", attempt.and_then(|press| press.started));
                     let to_editor = grant.editor.is_some();
                     let reopen = grant.reopen;
                     picker.editor_delivering.set(to_editor);
@@ -735,28 +757,14 @@ impl Picker {
                     let text = grant.text;
                     // The engine decided whether this is still a paste. What the person copied since
                     // Return is never replaced.
-                    let current = picker.presentation.get() == presentation
-                        && picker.search_revision.get() == submitted_revision
-                        && picker.input_revision.get() == input_revision
-                        && !picker.composing.get();
-                    let untouched = untouched_since_press(
-                        Some(picker.clipboard_at_press.get()),
-                        Some(picker.clipboard_changes.get()),
-                    );
-                    let written = (current
-                        && untouched
-                        && grant.editor.as_ref().is_none_or(|editor| editor.copy)
-                        && !text.contains('\0'))
-                    .then(|| citation_content(&text, grant.html.as_deref(), grant.rtf.as_deref()))
-                    .filter(|content| picker.search.clipboard().set_content(Some(content)).is_ok());
-                    let copied = written.is_some();
+                    let current = !grant.authorize_send && current();
+                    let written =
+                        (current && grant.editor.as_ref().is_none_or(|editor| editor.copy) && !text.contains('\0'))
+                            .then(|| citation_content(&text, grant.html.as_deref(), grant.rtf.as_deref()))
+                            .filter(|content| can_copy() && picker.publish_copy(content));
+                    let published = picker.clipboard_changes.get();
+                    let mut copied = written.is_some();
                     let sent = grant.destination_send.is_some();
-                    let accepted = copied || current && grant.plan.action == DeliveryAction::SendToEditor;
-                    if accepted || sent {
-                        // The tray's recent citations and the Library's lists follow the delivery.
-                        picker.enqueue(Input::Ask(Turn::ReadSettings));
-                        let _ = picker.search.activate_action("app.cited-changed", None);
-                    }
                     let mut receipt_presentation = presentation;
                     let mut hid = false;
                     let mut effect = if let Some(send) = grant.destination_send {
@@ -774,9 +782,8 @@ impl Picker {
                     } else {
                         DeliveryEffect::WriteFailed {}
                     };
-                    // Give the editor its keyboard back. Keep the receipt inside Ibis.
                     if current
-                        && (copied || sent)
+                        && sent
                         && !to_editor
                         && !pasting
                         && let Some(window) = picker.search.root().and_downcast::<gtk::Window>()
@@ -786,7 +793,7 @@ impl Picker {
                         hid = true;
                         receipt_presentation = picker.presentation.get();
                     }
-                    if let Some(content) = written
+                    if let Some(content) = &written
                         && pasting
                         && let Some(window) = picker.search.root().and_downcast::<gtk::Window>()
                     {
@@ -802,13 +809,14 @@ impl Picker {
                             .focus
                             .paste(
                                 &display,
-                                &content,
+                                content,
                                 keyboard.as_deref(),
                                 started + Duration::from_millis(PASTE_DEADLINE_MS),
                                 picker.keep_open.get(),
                                 || {
                                     !window.is_visible()
                                         && !picker.closed.get()
+                                        && attempt.is_some_and(|press| picker.presses.current(press, None))
                                         && picker.delivery.enabled.get()
                                         && picker.presentation.get() == receipt_presentation
                                 },
@@ -823,10 +831,37 @@ impl Picker {
                             },
                         };
                     }
+                    let still_ours = || {
+                        picker.clipboard_changes.get() == published && picker.search.clipboard().content() == written
+                    };
+                    let changed = DeliveryEffect::Copied {
+                        reason: Some(CopyReason::ClipboardChanged),
+                    };
+                    if copied
+                        && !to_editor
+                        && matches!(
+                            effect,
+                            DeliveryEffect::Copied { .. } | DeliveryEffect::DestinationSent { .. }
+                        )
+                    {
+                        glib::timeout_future(Duration::ZERO).await;
+                        if !still_ours() || effect == changed {
+                            copied = false;
+                            effect = match grant.destination_send {
+                                Some(send) => DeliveryEffect::DestinationSent { send, copied },
+                                None => changed,
+                            };
+                        }
+                    }
+                    let accepted = copied || current && grant.plan.action == DeliveryAction::SendToEditor;
+                    if accepted || sent {
+                        picker.enqueue(Input::Ask(Turn::ReadSettings));
+                        let _ = picker.search.activate_action("app.cited-changed", None);
+                    }
                     let effect_finished = timing_start();
                     let operation = delivery.clone();
                     let session = stream.session.clone();
-                    let ack = gio::spawn_blocking(move || {
+                    let mut ack = gio::spawn_blocking(move || {
                         let request = (!to_editor).then_some(PickerDeliveryReceiptRequest {
                             delivery,
                             effect,
@@ -879,6 +914,33 @@ impl Picker {
                         }
                         return;
                     }
+                    if copied && matches!(effect, DeliveryEffect::Copied { .. }) && !still_ours() {
+                        copied = false;
+                        effect = changed;
+                        if let Ok((mut stream, _)) = ack {
+                            let delivery = operation.clone();
+                            ack = gio::spawn_blocking(move || {
+                                let receipt = stream.request_picker_delivery_receipt(&PickerDeliveryReceiptRequest {
+                                    delivery,
+                                    effect,
+                                    word: None,
+                                });
+                                (stream, receipt.map(Some))
+                            })
+                            .await;
+                        }
+                    }
+                    if copied
+                        && !hid
+                        && same_presentation
+                        && attempt.is_some_and(|press| picker.presses.current(press, None))
+                        && let Some(window) = picker.search.root().and_downcast::<gtk::Window>()
+                    {
+                        picker.hide();
+                        window.set_visible(false);
+                        hid = true;
+                        receipt_presentation = picker.presentation.get();
+                    }
                     if same_presentation && picker.search_revision.get() == submitted_revision {
                         if (copied || sent) && !submitted_query.is_empty() {
                             picker.search.set_text("");
@@ -893,7 +955,11 @@ impl Picker {
                         Ok((stream, Ok(receipt))) => (Some(stream), Ok(receipt)),
                         _ => (
                             None,
-                            engine::system_call(move |stream| stream.lookup(operation, session)).await,
+                            if effect == changed {
+                                Ok(Some(ibis_engine::picker::disconnected_receipt(changed)))
+                            } else {
+                                engine::system_call(move |stream| stream.lookup(operation, session)).await
+                            },
                         ),
                     };
                     if picker.closed.get() {
@@ -904,7 +970,9 @@ impl Picker {
                         if same_presentation && hid && reopen {
                             picker.reopen_pinned();
                         }
-                        if hid && receipt.say_outside && !picker.search.is_mapped() {
+                        if sent && (!hid || !same_presentation)
+                            || hid && receipt.say_outside && !picker.search.is_mapped()
+                        {
                             notify("delivery", &receipt.text);
                         } else if same_presentation && receipt.show {
                             if receipt.needs_attention {
@@ -922,7 +990,9 @@ impl Picker {
                         }
                     } else {
                         let receipt = ibis_engine::picker::disconnected_receipt(effect);
-                        if hid && receipt.say_outside && !picker.search.is_mapped() {
+                        if sent && (!hid || !same_presentation)
+                            || hid && receipt.say_outside && !picker.search.is_mapped()
+                        {
                             notify("delivery", &receipt.text);
                         } else if same_presentation {
                             picker.receipt.show(&receipt.text, true);
@@ -945,7 +1015,7 @@ impl Picker {
                 }
                 Ok(Reply::Recent(citation)) => {
                     let content = citation_content(&citation.text, citation.html.as_deref(), citation.rtf.as_deref());
-                    if picker.search.clipboard().set_content(Some(&content)).is_err() {
+                    if can_copy() && !picker.publish_copy(&content) {
                         picker.receipt.show(&word("picker-native-request-failed"), false);
                     }
                     picker.resume_turns(stream);
@@ -963,7 +1033,16 @@ impl Picker {
                     let current =
                         picker.search_revision.get() == submitted_revision && picker.presentation.get() == presentation;
                     // A command waits for the search it ran in; a chosen link or copy still happens.
-                    let current_press = !resolving_enter || picker.input_revision.get() == input_revision;
+                    let current_press =
+                        !resolving_enter || attempt.is_some_and(|press| picker.presses.current(press, None));
+                    if matches!(
+                        state.effect,
+                        Some(PickerEffect::CopyCitation { .. } | PickerEffect::Copy { .. })
+                    ) && let Some(press) = attempt
+                        && let Some(effect) = state.effect.take()
+                    {
+                        picker.perform_effect(effect, Some(press));
+                    }
                     // An undone library switch is reopened whatever was typed since.
                     if !matches!(state.effect, Some(PickerEffect::ReopenLibrary {}))
                         && (!current_press || !current && matches!(state.effect, Some(PickerEffect::Run { .. })))
@@ -1145,7 +1224,7 @@ impl Picker {
                     }
                     // The engine's own notice says so and offers to try again.
                     if engine::reason(&error) == Some(ErrorReason::NotTaken) {
-                        if !picker.search.is_mapped() {
+                        if !picker.search.is_mapped() || picker.presentation.get() != presentation {
                             notify("delivery", &error.to_string());
                         }
                         if picker.presentation.get() == presentation {
@@ -1162,7 +1241,7 @@ impl Picker {
                         && picker.input_revision.get() == input_revision
                         && picker.presentation.get() == presentation
                     {
-                        picker.cancel_return();
+                        picker.advance_input();
                         picker
                             .pending
                             .borrow_mut()

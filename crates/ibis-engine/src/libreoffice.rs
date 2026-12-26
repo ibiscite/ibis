@@ -830,6 +830,7 @@ pub fn cite(
     corrected: Option<&Corrected>,
     pressed: Instant,
     until: Instant,
+    authorize: impl FnOnce() -> bool,
 ) -> Option<Answer> {
     let program = program()?;
     if !ready() {
@@ -837,7 +838,7 @@ pub fn cite(
     }
     let windows = ibis_os::windows::libreoffice().unwrap_or(0);
     let pressed = now() - pressed.elapsed().as_millis() as u64;
-    send(&requests()?, (citation, corrected), until, |token| {
+    send(&requests()?, (citation, corrected), until, authorize, |token| {
         run(
             &program,
             &[script(&format!("insert({token},{pressed},{windows})")).as_str()],
@@ -850,6 +851,7 @@ fn send(
     folder: &Path,
     (citation, corrected): (&PickerWordCitation, Option<&Corrected>),
     until: Instant,
+    authorize: impl FnOnce() -> bool,
     ask: impl FnOnce(&str) -> bool,
 ) -> Option<Answer> {
     let token = crate::library::identity::random_id().ok()?;
@@ -864,7 +866,8 @@ fn send(
     leave(&handoff.request, &request).ok()?;
     // Preparing it can use up the time on a busy disk. Nobody else knows the
     // token yet, so nobody can take it.
-    if Instant::now() >= until || !ask(&token) {
+    let allowed = Instant::now() < until && authorize();
+    if !allowed || Instant::now() >= until || !ask(&token) {
         let _ = std::fs::remove_file(&handoff.request);
         return None;
     }
@@ -1019,16 +1022,39 @@ mod tests {
     }
 
     #[test]
+    fn a_stopped_grant_never_gives_writer_the_token() {
+        let folder = tempfile::tempdir().unwrap();
+        let sent = send(
+            folder.path(),
+            (&invented(), None),
+            within(4_500),
+            || {
+                assert!(std::fs::read_dir(folder.path()).unwrap().next().is_some());
+                false
+            },
+            |_| panic!("sent after cancellation"),
+        );
+        assert_eq!(sent, None);
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
+    }
+
+    #[test]
     fn writer_takes_a_citation_once() {
         let folder = tempfile::tempdir().unwrap();
         let mut taken = None;
         let started = Instant::now();
-        let sent = send(folder.path(), (&invented(), None), within(4_500), |token| {
-            taken = Some((token.to_owned(), take_from(folder.path(), token)));
-            let handoff = Handoff::new(folder.path(), token).unwrap();
-            leave(&handoff.request, &Answer::Arrived).unwrap();
-            true
-        });
+        let sent = send(
+            folder.path(),
+            (&invented(), None),
+            within(4_500),
+            || true,
+            |token| {
+                taken = Some((token.to_owned(), take_from(folder.path(), token)));
+                let handoff = Handoff::new(folder.path(), token).unwrap();
+                leave(&handoff.request, &Answer::Arrived).unwrap();
+                true
+            },
+        );
         assert_eq!(sent, Some(Answer::Arrived));
         // Ibis goes on as soon as Writer has it.
         assert!(started.elapsed() < Duration::from_secs(4));
@@ -1041,11 +1067,17 @@ mod tests {
     fn writer_returns_a_damaged_citation_instead_of_permission_to_paste() {
         let folder = tempfile::tempdir().unwrap();
         let refusal = Answer::Refused(Refusal::Damaged("(Vale, 2024)".into()));
-        let sent = send(folder.path(), (&invented(), None), within(1000), |token| {
-            take_from(folder.path(), token).unwrap();
-            leave(&Handoff::new(folder.path(), token).unwrap().request, &refusal).unwrap();
-            true
-        });
+        let sent = send(
+            folder.path(),
+            (&invented(), None),
+            within(1000),
+            || true,
+            |token| {
+                take_from(folder.path(), token).unwrap();
+                leave(&Handoff::new(folder.path(), token).unwrap().request, &refusal).unwrap();
+                true
+            },
+        );
         assert_eq!(sent, Some(refusal));
     }
 
@@ -1053,10 +1085,16 @@ mod tests {
     fn a_citation_ibis_took_back_never_reaches_writer() {
         let folder = tempfile::tempdir().unwrap();
         let mut asked = String::new();
-        let sent = send(folder.path(), (&invented(), None), within(40), |token| {
-            asked = token.to_owned();
-            true
-        });
+        let sent = send(
+            folder.path(),
+            (&invented(), None),
+            within(40),
+            || true,
+            |token| {
+                asked = token.to_owned();
+                true
+            },
+        );
         assert_eq!(sent, None);
         // The add-on runs only now, after Ibis pasted the text.
         assert_eq!(take_from(folder.path(), &asked), None);
@@ -1065,11 +1103,18 @@ mod tests {
     #[test]
     fn without_time_or_without_libreoffice_nothing_is_sent() {
         let folder = tempfile::tempdir().unwrap();
-        let sent = send(folder.path(), (&invented(), None), Instant::now(), |_| {
-            panic!("asked too late")
-        });
+        let sent = send(
+            folder.path(),
+            (&invented(), None),
+            Instant::now(),
+            || true,
+            |_| panic!("asked too late"),
+        );
         assert_eq!(sent, None);
-        assert_eq!(send(folder.path(), (&invented(), None), within(4_500), |_| false), None);
+        assert_eq!(
+            send(folder.path(), (&invented(), None), within(4_500), || true, |_| false),
+            None
+        );
         assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
         assert!(!run(&folder.path().join("missing"), &[]));
     }
@@ -1100,12 +1145,18 @@ mod tests {
     #[test]
     fn a_citation_a_stopped_ibis_left_ends_with_its_time() {
         let folder = tempfile::tempdir().unwrap();
-        let sent = send(folder.path(), (&invented(), None), within(150), |token| {
-            // Ibis is gone, and Writer runs the command late.
-            std::thread::sleep(Duration::from_millis(200));
-            assert_eq!(take_from(folder.path(), token), None);
-            true
-        });
+        let sent = send(
+            folder.path(),
+            (&invented(), None),
+            within(150),
+            || true,
+            |token| {
+                // Ibis is gone, and Writer runs the command late.
+                std::thread::sleep(Duration::from_millis(200));
+                assert_eq!(take_from(folder.path(), token), None);
+                true
+            },
+        );
         assert_eq!(sent, None);
     }
 

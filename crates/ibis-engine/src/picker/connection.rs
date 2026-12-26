@@ -165,6 +165,8 @@ pub struct Connection<'a> {
     editor: Option<editors::Request>,
     editor_listener: Option<Attached>,
     last_delivery: Option<delivery::Granted>,
+    /// A copy can be replaced while its confirmation travels back to the picker.
+    confirming_copy: Option<(DeliveryId, PickerDraft)>,
     ai_files: Option<watches::Files>,
     ai_dirty: Arc<AtomicBool>,
     library_files: Option<watches::Files>,
@@ -231,6 +233,7 @@ impl<'a> Connection<'a> {
             editor: None,
             editor_listener: None,
             last_delivery: None,
+            confirming_copy: None,
             ai_files: None,
             ai_dirty: Arc::default(),
             library_files: None,
@@ -391,14 +394,13 @@ impl<'a> Connection<'a> {
         refusal(self.language, error)
     }
 
-    /// Answer one turn. A held delivery calls `grant` with its grant, which
-    /// sends it and returns the shell's word that its native write ended.
+    /// A direct send asks permission before the final native grant.
     pub fn answer(
         &mut self,
         method: ShellMethod,
         params: &Value,
         until: Instant,
-        grant: impl FnOnce(&PickerDeliverResult) -> io::Result<DeliveryAck>,
+        grant: impl FnMut(&PickerDeliverResult) -> io::Result<DeliveryAck>,
     ) -> io::Result<Turned> {
         // Every word in this turn is in the shell's language, whatever the
         // process's: Settings, notices and refusals included.
@@ -414,6 +416,9 @@ impl<'a> Connection<'a> {
         }
         let places = self.check_history().then(|| PdfPlaces::beside(&self.settings));
         self.session.set_pdf_places(places);
+        if !matches!(method, ShellMethod::DeliveryReceipt) {
+            self.confirming_copy = None;
+        }
         // A refusal is kept for diagnostics once, where it is made.
         let mut noted = false;
         #[deny(unreachable_patterns)]
@@ -479,6 +484,18 @@ impl<'a> Connection<'a> {
                 )
             }),
             ShellMethod::DeliveryReceipt => answer::<shell_methods::DeliveryReceipt>(params, |mut request| {
+                // Only the very next turn can take back this exact copy. Never repeat the write.
+                if self.last_delivery.is_none()
+                    && request.effect == delivery::CLIPBOARD_CHANGED
+                    && request.word.is_none()
+                    && let Some((_, draft)) = self.confirming_copy.take_if(|(id, _)| *id == request.delivery)
+                {
+                    self.session.restore_citation(&self.engine, draft);
+                    self.keep();
+                    let mut receipt = delivery::clipboard_changed(self.language);
+                    self.session.set_receipt(&mut receipt);
+                    return Ok(receipt);
+                }
                 let grant = self.last_delivery.as_ref().ok_or(ErrorCode::BadInput)?;
                 grant.validate(&mut request)?;
                 let delivery::Granted { id, expected, .. } = grant;
@@ -493,7 +510,7 @@ impl<'a> Connection<'a> {
                     let ack = if let Some((_, mut delivered)) = self.pending.take() {
                         let owed = delivered.owed.take();
                         match request.effect {
-                            DeliveryEffect::WriteFailed {} => {
+                            DeliveryEffect::Stopped {} | DeliveryEffect::WriteFailed {} => {
                                 if let Some(owed) = owed {
                                     owed.failed();
                                 }
@@ -520,6 +537,9 @@ impl<'a> Connection<'a> {
                     }
                 }
                 let grant = self.last_delivery.take().ok_or(ErrorCode::BadInput)?;
+                if !matches!(request.effect, DeliveryEffect::Copied { .. }) {
+                    self.confirming_copy = None;
+                }
                 let mut receipt = grant.finish(request, &self.owner().view().settings.portable);
                 self.session.set_receipt(&mut receipt);
                 Ok(receipt)

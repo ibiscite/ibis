@@ -8,6 +8,8 @@ together. The parts and their order are in [Layout](layout.md#picker).
 [Citation details, Peek and Preview](inspector-and-reader.md) what opens beside
 the list.
 
+Each press of Return, Paste or Copy, including a copy from a row menu, has a fixed identity that the picker checks alongside the clipboard’s change count just before writing. Escape, leaving for another app, a new summon, opening the format list or losing the editor retires it before any work is queued, while typing, moving between the picker’s own windows and handing focus back for delivery leave it valid.
+
 ## Search bar
 
 - Search takes the keyboard on open. Text typed while Ibis opens is kept.

@@ -33,6 +33,51 @@ impl PickerApplication {
         icons::register();
         google_docs::start();
         self.desktop_changes(app);
+        // Leaving from a PDF window counts too. GTK settles focus after the notification.
+        let state = Rc::downgrade(self);
+        app.connect_window_added(move |_, window| {
+            let state = state.clone();
+            window.connect_is_active_notify(move |changed| {
+                let Some(state) = state.upgrade() else { return };
+                let Some(window) = state.window.borrow().clone() else {
+                    return;
+                };
+                let picker = &window.picker;
+                if changed.is_active() {
+                    picker.escape_held.set(false);
+                    return;
+                }
+                if !window.window.is_visible() {
+                    return;
+                }
+                // Only a move to another visible Ibis window needs focus to settle.
+                let settling = gtk::Window::list_toplevels()
+                    .iter()
+                    .filter_map(|widget| widget.downcast_ref::<gtk::Window>())
+                    .any(|other| other != changed && other.is_visible());
+                if !settling {
+                    picker.presses.cancel();
+                }
+                picker.cancel_speech();
+                glib::idle_add_local_once(move || {
+                    let picker = &window.picker;
+                    let own = picker.owns_focus();
+                    if settling {
+                        picker.presses.deactivated(own, window.window.is_visible());
+                    }
+                    if own || !window.window.is_visible() {
+                        return;
+                    }
+                    picker.advance_input();
+                    if picker.keep_open.get() && picker.suggestion.row.is_visible() {
+                        picker.enqueue(Input::Edit(PickerIntent::DismissSuggestion));
+                    }
+                    if !picker.stays_on_click_away() {
+                        picker.step_aside(&window.window);
+                    }
+                });
+            });
+        });
         if std::env::var_os("IBIS_CONFIRM_START").is_some()
             && let Ok(exe) = std::env::current_exe()
         {
@@ -156,7 +201,9 @@ impl PickerApplication {
                             if Compositor::current() != Compositor::X11 {
                                 window.present(None);
                             }
-                            window.picker.enqueue(Input::CopyRecent(copy));
+                            window
+                                .picker
+                                .enqueue(Input::CopyRecent(window.picker.begin_press(), copy));
                         }
                     }
                 }
@@ -589,6 +636,7 @@ impl PickerApplication {
                 .is_some_and(|id| waiting.as_ref() != Some(id))
             && !window.picker.editor_delivering.get()
         {
+            window.picker.cancel_delivery();
             window.picker.editor.replace(None);
             if window.window.is_visible() {
                 window.window.close();
@@ -749,6 +797,9 @@ impl PickerApplication {
 
     pub(crate) fn launch(self: &Rc<Self>, app: &adw::Application, file: Option<String>) {
         if Compositor::current() == Compositor::Kwin && !self.kwin.initialized() {
+            if let Some(window) = self.window.borrow().as_ref() {
+                window.picker.cancel_delivery();
+            }
             let (state, app, hold) = (Rc::clone(self), app.clone(), app.hold());
             glib::spawn_future_local(async move {
                 let _hold = hold;
@@ -799,8 +850,11 @@ impl PickerApplication {
         editor: Option<String>,
         desktop_query: Option<String>,
     ) {
-        let pdf = preview_window::active_title();
         let current = self.window.borrow().clone();
+        if let Some(window) = &current {
+            window.picker.cancel_delivery();
+        }
+        let pdf = preview_window::active_title();
         match current {
             Some(window)
                 if file
@@ -882,12 +936,11 @@ impl PickerApplication {
                     #[upgrade_or]
                     glib::Propagation::Proceed,
                     move |_, key, _, modifiers| {
-                        if key == gdk::Key::Escape
-                            && (modifiers & gtk::accelerator_get_default_mod_mask()).is_empty()
-                            && picker.escape_held.replace(true)
-                            && !picker.composing.get()
-                        {
-                            return glib::Propagation::Stop;
+                        if key == gdk::Key::Escape && (modifiers & gtk::accelerator_get_default_mod_mask()).is_empty() {
+                            picker.presses.cancel();
+                            if picker.escape_held.replace(true) && !picker.composing.get() {
+                                return glib::Propagation::Stop;
+                            }
                         }
                         glib::Propagation::Proceed
                     }
@@ -903,36 +956,6 @@ impl PickerApplication {
                 ));
                 window.window.add_controller(escape);
                 window.picker.window_keys(&window.window);
-                // Clicking another app hides the picker, as on the Mac and Windows. GTK settles
-                // the newly active window after this notification, so the check waits a turn.
-                let click_away = Rc::downgrade(&window.picker);
-                window.window.connect_is_active_notify(move |shown| {
-                    if shown.is_active() {
-                        if let Some(picker) = click_away.upgrade() {
-                            picker.escape_held.set(false);
-                        }
-                        return;
-                    }
-                    if let Some(picker) = click_away.upgrade() {
-                        picker.cancel_speech();
-                        if picker.keep_open.get() && picker.suggestion.row.is_visible() {
-                            picker.enqueue(Input::Edit(PickerIntent::DismissSuggestion));
-                        }
-                    }
-                    if !shown.is_visible() {
-                        return;
-                    }
-                    let (shown, picker) = (shown.clone(), click_away.clone());
-                    glib::idle_add_local_once(move || {
-                        if let Some(picker) = picker.upgrade()
-                            && shown.is_visible()
-                            && !shown.is_active()
-                            && !picker.stays_on_click_away(&shown)
-                        {
-                            picker.step_aside(&shown);
-                        }
-                    });
-                });
                 self.window.replace(Some(window.clone()));
                 window.picker.editor.replace(editor.clone());
                 if editor.is_none() {

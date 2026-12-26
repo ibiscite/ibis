@@ -1771,12 +1771,7 @@ impl PickerSession {
             return Ok(());
         }
         self.move_hidden_highlight_to_shelf();
-        let shelf_selected = self.highlight.is_none()
-            && self.query.trim().is_empty()
-            && self
-                .chosen
-                .as_ref()
-                .is_some_and(|item| self.added_index(item, None).is_some());
+        let shelf_selected = self.highlight.is_none() && self.chosen.as_ref().is_some_and(|item| self.shelf_only(item));
         // A search in between can miss the row, for a page not yet typed out or a library read again.
         let back = self.typed.last().and_then(|typing| typing.picked.as_ref());
         let back = back.and_then(|picked| self.rows().find(|row| row.id == picked.item));
@@ -1940,11 +1935,16 @@ impl PickerSession {
     }
 
     fn visible_result(&self, item: &ItemRef) -> bool {
-        !self.offers_cited() && (!self.reference_query().trim().is_empty() || self.added_index(item, None).is_none())
+        !self.offers_cited() && !self.shelf_only(item)
+    }
+
+    // A list of previous citations replaces search results without moving them to the shelf.
+    fn shelf_only(&self, item: &ItemRef) -> bool {
+        self.reference_query().trim().is_empty() && self.added_index(item, None).is_some()
     }
 
     fn move_hidden_highlight_to_shelf(&mut self) {
-        if self.highlight.as_ref().is_some_and(|item| !self.visible_result(item)) {
+        if self.highlight.as_ref().is_some_and(|item| self.shelf_only(item)) {
             self.chosen = self.highlight.take();
         }
     }

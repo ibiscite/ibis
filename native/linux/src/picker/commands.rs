@@ -121,10 +121,15 @@ impl Picker {
                     self,
                     move |_, _| {
                         if picker.current_menu_target(&item, revision) {
-                            picker.enqueue(Input::Edit(PickerIntent::RowAction {
+                            let intent = PickerIntent::RowAction {
                                 item: item.clone(),
                                 action,
-                            }));
+                            };
+                            if Presses::copies(action) {
+                                picker.enqueue(Input::Press(picker.begin_press(), intent));
+                            } else {
+                                picker.enqueue(Input::Edit(intent));
+                            }
                         }
                     }
                 ));
@@ -181,7 +186,12 @@ impl Picker {
 
     /// The one executor for what a reply asks: run a command, copy what a row command
     /// made, or open its PDF or Zotero item.
-    pub(super) fn perform_effect(self: &Rc<Self>, effect: PickerEffect) {
+    pub(super) fn perform_effect(self: &Rc<Self>, effect: PickerEffect, press: Option<Press>) {
+        let can_copy = || {
+            press.is_some_and(|press| {
+                self.owns_focus() && self.presses.current(press, Some(self.clipboard_changes.get()))
+            })
+        };
         let copying = matches!(effect, PickerEffect::CopyCitation { .. } | PickerEffect::Copy { .. });
         let done = match effect {
             PickerEffect::Run { action } => {
@@ -198,11 +208,16 @@ impl Picker {
             }
             PickerEffect::CopyCitation { content } => {
                 let data = citation_content(&content.text, content.html.as_deref(), content.rtf.as_deref());
-                self.search.clipboard().set_content(Some(&data)).is_ok()
+                if !can_copy() {
+                    return;
+                }
+                self.publish_copy(&data)
             }
             PickerEffect::Copy { text } => {
-                self.search.clipboard().set_text(&text);
-                true
+                if !can_copy() {
+                    return;
+                }
+                self.publish_copy(&gdk::ContentProvider::for_value(&text.to_value()))
             }
             PickerEffect::Open { uri, page } => open_link(&uri, page),
             // The file manager selects the file, through the portal when sandboxed.

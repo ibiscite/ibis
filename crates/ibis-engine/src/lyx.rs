@@ -103,9 +103,14 @@ fn pipes(flatpak: Option<bool>) -> Vec<PathBuf> {
 }
 
 /// Send to the requested LyX build, and wait until `until` for its answer. Try
-/// the next pipe only if opening or writing the first one had no effect. LyX
+/// the next pipe only until one opens for writing. LyX
 /// can't give a line back, so without an answer the citation counts as sent.
-pub fn cite(keys: &[String], app: &str, until: Instant) -> Option<DestinationSend> {
+pub fn cite(
+    keys: &[String],
+    app: &str,
+    until: Instant,
+    authorize: &mut impl FnMut() -> bool,
+) -> Option<DestinationSend> {
     let command = command(keys)?;
     // The reply pipe is shared. A late reply to a previous command must
     // never confirm this delivery or authorize a text fallback.
@@ -116,9 +121,8 @@ pub fn cite(keys: &[String], app: &str, until: Instant) -> Option<DestinationSen
         if Instant::now() >= until {
             return None;
         }
-        match send(&pipe, &line, &client, until) {
+        match send(&pipe, &line, &client, until, authorize) {
             PipeSend::Unavailable => {}
-            #[cfg(unix)]
             PipeSend::Rejected => return None,
             PipeSend::Sent(outcome) => return Some(outcome),
         }
@@ -129,14 +133,16 @@ pub fn cite(keys: &[String], app: &str, until: Instant) -> Option<DestinationSen
 #[derive(Debug, PartialEq, Eq)]
 enum PipeSend {
     Unavailable,
-    #[cfg(unix)]
     Rejected,
     Sent(DestinationSend),
 }
 
-fn write_line(mut pipe: std::fs::File, line: &str) -> PipeSend {
+fn write_line(mut pipe: std::fs::File, line: &str, until: Instant, authorize: &mut impl FnMut() -> bool) -> PipeSend {
+    if !authorize() || Instant::now() >= until {
+        return PipeSend::Rejected;
+    }
     match pipe.write(line.as_bytes()) {
-        Ok(0) | Err(_) => PipeSend::Unavailable,
+        Ok(0) | Err(_) => PipeSend::Rejected,
         Ok(_) => PipeSend::Sent(DestinationSend::Unconfirmed),
     }
 }
@@ -163,7 +169,7 @@ fn answered(reply: &str, client: &str) -> Option<bool> {
 }
 
 #[cfg(unix)]
-fn send(pipe: &Path, line: &str, client: &str, until: Instant) -> PipeSend {
+fn send(pipe: &Path, line: &str, client: &str, until: Instant, authorize: &mut impl FnMut() -> bool) -> PipeSend {
     use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
     let mut input = pipe.as_os_str().to_owned();
     input.push(".in");
@@ -194,7 +200,7 @@ fn send(pipe: &Path, line: &str, client: &str, until: Instant) -> PipeSend {
     else {
         return PipeSend::Unavailable;
     };
-    let sent = write_line(fifo, line);
+    let sent = write_line(fifo, line, until, authorize);
     let Some(answers) = answers.as_mut().filter(|_| matches!(sent, PipeSend::Sent(_))) else {
         return sent;
     };
@@ -219,7 +225,7 @@ fn send(pipe: &Path, line: &str, client: &str, until: Instant) -> PipeSend {
 }
 
 #[cfg(windows)]
-fn send(pipe: &Path, line: &str, _client: &str, _until: Instant) -> PipeSend {
+fn send(pipe: &Path, line: &str, _client: &str, until: Instant, authorize: &mut impl FnMut() -> bool) -> PipeSend {
     // LyX on Windows listens on `\\.\pipe\NAME.in`.
     let mut input = pipe.as_os_str().to_owned();
     input.push(".in");
@@ -229,7 +235,7 @@ fn send(pipe: &Path, line: &str, _client: &str, _until: Instant) -> PipeSend {
     std::fs::OpenOptions::new()
         .write(true)
         .open(PathBuf::from(input))
-        .map_or(PipeSend::Unavailable, |fifo| write_line(fifo, line))
+        .map_or(PipeSend::Unavailable, |fifo| write_line(fifo, line, until, authorize))
 }
 
 #[cfg(test)]
@@ -240,6 +246,15 @@ mod tests {
     #[cfg(unix)]
     fn soon() -> Instant {
         Instant::now() + std::time::Duration::from_millis(800)
+    }
+
+    #[test]
+    fn cancellation_at_the_pipe_writes_no_bytes() {
+        let pipe = tempfile::tempfile().unwrap();
+        let until = Instant::now() + std::time::Duration::from_secs(1);
+        let sent = write_line(pipe.try_clone().unwrap(), "invented", until, &mut || false);
+        assert_eq!(sent, PipeSend::Rejected);
+        assert_eq!(pipe.metadata().unwrap().len(), 0);
     }
 
     #[test]
@@ -285,7 +300,7 @@ mod tests {
         );
         // No reader yet: LyX is closed, so nothing waits.
         assert_eq!(
-            send(&pipe, "LYXCMD:ibis:citation-insert:a\n", "ibis", soon()),
+            send(&pipe, "LYXCMD:ibis:citation-insert:a\n", "ibis", soon(), &mut || true),
             PipeSend::Unavailable
         );
         let reader = std::thread::spawn({
@@ -310,7 +325,7 @@ mod tests {
             }
         });
         let started = std::time::Instant::now();
-        while send(&pipe, "LYXCMD:ibis:citation-insert:a\n", "ibis", soon()) == PipeSend::Unavailable {
+        while send(&pipe, "LYXCMD:ibis:citation-insert:a\n", "ibis", soon(), &mut || true) == PipeSend::Unavailable {
             assert!(started.elapsed() < std::time::Duration::from_secs(5));
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
@@ -318,7 +333,7 @@ mod tests {
         // A regular file with the pipe's name is never written.
         let fake = folder.path().join("fake");
         std::fs::write(folder.path().join("fake.in"), "").unwrap();
-        assert_eq!(send(&fake, "x\n", "ibis", soon()), PipeSend::Unavailable);
+        assert_eq!(send(&fake, "x\n", "ibis", soon(), &mut || true), PipeSend::Unavailable);
     }
 
     #[test]
@@ -376,11 +391,11 @@ mod tests {
             });
             let started = std::time::Instant::now();
             // Until the stand-in has the pipe open, nothing is read and nothing waits.
-            let mut answer = send(&pipe, "LYXCMD:ibis:citation-insert:a\n", "ibis", soon());
+            let mut answer = send(&pipe, "LYXCMD:ibis:citation-insert:a\n", "ibis", soon(), &mut || true);
             while answer == PipeSend::Unavailable {
                 assert!(started.elapsed() < std::time::Duration::from_secs(5));
                 std::thread::sleep(std::time::Duration::from_millis(10));
-                answer = send(&pipe, "LYXCMD:ibis:citation-insert:a\n", "ibis", soon());
+                answer = send(&pipe, "LYXCMD:ibis:citation-insert:a\n", "ibis", soon(), &mut || true);
             }
             assert_eq!(lyx.join().unwrap(), "LYXCMD:ibis:citation-insert:a\n");
             assert_eq!(answer, cited, "{reply}");

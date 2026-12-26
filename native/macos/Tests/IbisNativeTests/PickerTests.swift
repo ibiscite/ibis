@@ -692,6 +692,350 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
+    func testCopyNeedsAConfirmedWriteAndTheSameClipboardAtTheFooter() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let grant = Grant()
+        let engine = EngineClient(binary: fixture.binary, configuration: fixture.configuration, beforeGrant: { grant.hold() })
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        var replaceAt = 0
+        var checks = 0
+        var published = 0
+        var delivered = 0
+        @MainActor func replace() {
+            board.clearContents()
+            XCTAssertTrue(board.setString("Invented note", forType: .string))
+        }
+        let store = PickerStore(engine: engine, file: fixture.library, writeCitation: { content in
+            published = board.clearContents()
+            XCTAssertTrue(board.setString(content.text, forType: .string))
+            if replaceAt == 0 { replace() }
+            return board.changeCount == published ? 1 : 0
+        }, copyCurrent: { receipt in
+            XCTAssertEqual(receipt, 1)
+            checks += 1
+            if checks == replaceAt { replace() }
+            return board.changeCount == published
+        }, nativePasteDecision: { _, _ in IbisCopied })
+        store.didDeliver = { delivered += 1 }
+        store.present(app: "com.apple.Terminal", name: "Terminal")
+        defer { store.dismiss() }
+        try await eventually { store.libraryReady && store.settled }
+        store.type("lanterns")
+        try await eventually { store.settled && store.highlight != nil }
+        store.add()
+        try await eventually { store.settled && store.added.count == 1 && store.canRun(.deliver) }
+        let citation = try XCTUnwrap(store.screen?.preview?.text)
+        // During publication, before acknowledgement, then while the receipt comes back.
+        for step in 0...2 {
+            replaceAt = step
+            checks = 0
+            let ticket = try XCTUnwrap(store.screen?.preview?.ticket)
+            try await grant.press(store) {}
+            XCTAssertEqual(checks, step)
+            XCTAssertEqual(delivered, 0)
+            XCTAssertEqual(board.string(forType: .string), "Invented note")
+            XCTAssertEqual(store.engineNotice?.text, PickerWords.text(step == 0 ? .deliveryWriteFailed : .deliveryClipboardChanged))
+            XCTAssertEqual(store.engineNotice?.command, .deliver)
+            XCTAssertEqual(store.screen?.preview?.text, citation)
+            XCTAssertNotEqual(store.screen?.preview?.ticket, ticket)
+        }
+        replaceAt = -1
+        try await grant.press(store) {}
+        XCTAssertEqual(delivered, 1)
+        XCTAssertEqual(board.string(forType: .string), citation)
+    }
+
+    @MainActor
+    func testDeliveryFinishesWhenWritingAndHidingGiveUpFocus() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        weak var picker: PickerPanel?
+        let grant = Grant()
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        var pasted = false
+        let engine = EngineClient(binary: fixture.binary, configuration: fixture.configuration, nativePaste: { _, _, _ in
+            DispatchQueue.main.sync {
+                XCTAssertEqual(picker?.pickerIsOpen, false)
+                picker?.windowDidResignKey(Notification(name: NSWindow.didResignKeyNotification))
+                pasted = true
+            }
+            return IbisPasted
+        }, beforeGrant: { grant.hold() })
+        let store = PickerStore(engine: engine, file: fixture.library, writeCitation: { content in
+            XCTAssertTrue(board.setString(content.text, forType: .string))
+            picker?.store.panelKeyChanged(false)
+            XCTAssertEqual(picker?.store.isDelivering, true)
+            return 1
+        }, nativePasteDecision: { _, _ in IbisPasted })
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
+        picker = panel
+        await panel.openOffscreen(on: try XCTUnwrap(NSScreen.main), app: "com.apple.TextEdit", name: "TextEdit")
+        defer { panel.dismiss() }
+        var delivered = false
+        store.didDeliver = { delivered = true }
+        try await eventually { store.libraryReady && store.settled }
+        store.type("lanterns")
+        try await eventually { store.settled && store.canRun(.deliver) }
+        let citation = try XCTUnwrap(store.screen?.preview?.text)
+        try await grant.press(store) { XCTAssertTrue(panel.pickerIsOpen) }
+        XCTAssertEqual(board.string(forType: .string), citation)
+        XCTAssertTrue(pasted)
+        XCTAssertTrue(delivered)
+    }
+
+    /// Hold a real grant on the engine queue until the main thread has acted.
+    private final class Grant: Sendable {
+        let arrived = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+
+        func hold() {
+            arrived.signal()
+            XCTAssertEqual(release.wait(timeout: .now() + 6), .success)
+        }
+
+        @MainActor
+        func press(_ store: PickerStore, whileHeld: () async throws -> Void) async throws {
+            store.deliver()
+            try await eventually { self.arrived.wait(timeout: .now()) == .success }
+            let task = try XCTUnwrap(store.deliveryTask)
+            do {
+                try await whileHeld()
+                XCTAssertTrue(store.isDelivering)
+            } catch {
+                release.signal()
+                await task.value
+                throw error
+            }
+            release.signal()
+            await task.value
+            XCTAssertFalse(store.isDelivering)
+        }
+    }
+
+    @MainActor
+    func testDeliveryStopsWhenTheEditorDisconnectsDuringTheGrant() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        let grant = Grant()
+        weak var picker: PickerPanel?
+        do {
+            _ = try await withEditorRequest(fixture, query: "format=citet&clipboard=1", beforeGrant: { grant.hold() },
+                                            onEnd: { picker?.editorRequestEnded($0) }) { engine, id, disconnect in
+                let store = PickerStore(engine: engine, file: fixture.library, writeCitation: { _ in
+                    XCTFail("The editor has gone away.")
+                    return 1
+                })
+                let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
+                picker = panel
+                XCTAssertTrue(panel.summonForEditor(id))
+                defer { panel.dismiss() }
+                try await eventually { panel.isVisible && store.libraryReady && store.settled }
+                store.type("lanterns")
+                try await eventually { store.settled && store.canRun(.deliver) }
+                try await grant.press(store) {
+                    disconnect()
+                    try await eventually { !panel.pickerIsOpen }
+                }
+                await store.dismissal?.value
+            }
+            XCTFail("The disconnected editor received a reply.")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .cancelled)
+        }
+    }
+
+    @MainActor
+    func testDeliveryStopsOnLeavingOrEscapeAndKeepsTheDraftAndUndo() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let grant = Grant()
+        let engine = EngineClient(binary: fixture.binary, configuration: fixture.configuration, beforeGrant: { grant.hold() })
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.setString("Invented note", forType: .string)
+        let store = PickerStore(engine: engine, file: fixture.library, writeCitation: { content in
+            board.clearContents()
+            board.setString(content.text, forType: .string)
+            return 1
+        }, nativePasteDecision: { _, _ in IbisCopied })
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
+        await panel.openOffscreen(on: try XCTUnwrap(NSScreen.main), app: "com.apple.TextEdit", name: "TextEdit")
+        defer { panel.dismiss() }
+        try await eventually { store.libraryReady && store.settled }
+        store.keepOpen = true
+        store.type("lanterns")
+        try await eventually { store.settled && store.highlight != nil }
+        store.add()
+        try await eventually { store.settled && store.keepOpen && store.added.count == 1 && store.canRun(.deliver) }
+        let item = try XCTUnwrap(store.added.first?.row.id)
+        for action in ["details", "search", "leave", "format"] {
+            let ticket = try XCTUnwrap(store.screen?.preview?.ticket)
+            if action == "details" { store.openCitationDetails() }
+            try await grant.press(store) {
+                switch action {
+                case "details":
+                    XCTAssertTrue(store.citationDetailsOpen)
+                    XCTAssertTrue(store.escape())
+                    XCTAssertFalse(store.citationDetailsOpen)
+                case "search":
+                    let search = NSTextField()
+                    store.searchField = search
+                    withExtendedLifetime(search) {
+                        XCTAssertTrue(store.escape(returningToSearch: true))
+                    }
+                case "leave":
+                    panel.windowDidResignKey(Notification(name: NSWindow.didResignKeyNotification))
+                default:
+                    store.openFormatMenu()
+                    XCTAssertTrue(store.formatMenuOpen)
+                }
+                XCTAssertTrue(store.isDelivering)
+                if store.isDelivering {
+                    let drag = store.citationDrag(item: item, revision: store.state?.revision)
+                    XCTAssertTrue(drag.registeredTypeIdentifiers.isEmpty)
+                }
+            }
+            store.closeFormatMenu()
+            XCTAssertEqual(board.string(forType: .string), "Invented note", action)
+            XCTAssertEqual(store.engineNotice?.text, PickerWords.text(.deliveryStopped), action)
+            XCTAssertNotEqual(store.screen?.preview?.ticket, ticket, action)
+            XCTAssertEqual(store.added.first?.row.id, item)
+        }
+        store.run(.undo)
+        try await eventually { store.settled && store.added.isEmpty }
+    }
+
+    @MainActor
+    func testQuickLookAndThePDFWindowBelongToThePicker() throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let pdf = PreviewNativeWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        XCTAssertTrue(PickerPanel.companion(pdf, quickLook: false))
+        XCTAssertTrue(PickerPanel.companion(nil, quickLook: true))
+        XCTAssertFalse(PickerPanel.companion(nil, quickLook: false))
+    }
+
+    @MainActor
+    func testTypingWhileTheGrantWaitsKeepsThePressedCitation() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let grant = Grant()
+        let engine = EngineClient(binary: fixture.binary, configuration: fixture.configuration, beforeGrant: { grant.hold() })
+        var written: [String] = []
+        let store = PickerStore(engine: engine, file: fixture.library, writeCitation: { content in
+            written.append(content.text)
+            return 1
+        }, nativePasteDecision: { _, _ in IbisCopied })
+        store.present(app: fixture.opening.app)
+        defer { store.dismiss() }
+        try await eventually { store.libraryReady && store.settled }
+        store.type("lanterns")
+        try await eventually { store.settled && store.canRun(.deliver) }
+        let text = try XCTUnwrap(store.screen?.preview?.text)
+        try await grant.press(store) {
+            store.panelKeyChanged(false)
+            store.type("bridges")
+        }
+        XCTAssertEqual(written, [text])
+    }
+
+    @MainActor
+    func testWordChecksTheSummonBeforeHandingOverAndFinishesAfterwards() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let word = "com.microsoft.Word"
+        for before in [true, false] {
+            let fixture = try Fixture()
+            try fixture.identifyDaemon()
+            let grant = Grant()
+            weak var picker: PickerPanel?
+            var finished: DeliveryEffect?
+            var checkedFront = false
+            let engine = EngineClient(binary: fixture.binary, configuration: fixture.configuration, frontApp: {
+                checkedFront = true
+                XCTAssertEqual(picker?.pickerIsOpen, false)
+                if before { picker?.store.present(app: "com.apple.TextEdit") }
+                return word
+            }, insertWord: { _, _ in
+                XCTAssertFalse(before)
+                DispatchQueue.main.sync { picker?.store.present(app: "com.apple.TextEdit") }
+                return .written(edited: 0, stale: nil)
+            }, beforeGrant: { grant.hold() })
+            let store = PickerStore(engine: engine, file: fixture.library, writeCitation: { _ in
+                XCTFail("A Word grant never falls back to the clipboard.")
+                return 0
+            }, nativePasteDecision: { _, _ in IbisPasted })
+            let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
+            picker = panel
+            store.didReceiveDelivery = { _, effect in finished = effect }
+            await panel.openOffscreen(on: try XCTUnwrap(NSScreen.main), app: word, name: "Word")
+            defer { panel.dismiss(); store.dismiss() }
+            try await eventually { store.libraryReady && store.settled }
+            store.useFormatOnce("apa")
+            store.type("lanterns")
+            try await eventually { store.settled && store.canRun(.deliver) }
+            try await grant.press(store) {}
+            try await eventually { store.settled && store.libraryReady }
+            XCTAssertTrue(checkedFront)
+            XCTAssertEqual(finished, before ? nil : .wordInserted)
+        }
+    }
+
+    @MainActor
+    func testRowCopyHonorsEscapeAndALaterClipboardChange() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let grant = Grant()
+        let engine = EngineClient(binary: fixture.binary, configuration: fixture.configuration, beforeGrant: { grant.hold() })
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let store = PickerStore(engine: engine, file: fixture.library)
+        store.beginRowCopy = {
+            let count = board.changeCount
+            return { content in
+                guard board.changeCount == count else { return false }
+                board.clearContents()
+                return board.setString(content.text, forType: .string)
+            }
+        }
+        store.present(app: fixture.opening.app)
+        defer { store.dismiss() }
+        try await eventually { store.libraryReady && store.settled }
+        store.type("lanterns")
+        try await eventually { store.settled && store.highlight != nil }
+        let item = try XCTUnwrap(store.highlight)
+        let citation = try XCTUnwrap(store.screen?.preview?.text)
+        for (action, text) in [(PickerRowAction.copyCitation, citation), (.copyKey, "vale2024lanterns")] {
+            board.clearContents()
+            board.setString("Invented note", forType: .string)
+            for expected in ["Invented note", "More notes", text] {
+                store.send(.rowAction(action: action, item: item))
+                try await eventually { grant.arrived.wait(timeout: .now()) == .success }
+                if expected == "Invented note" {
+                    store.keyboardHelpOpen = true
+                    XCTAssertTrue(store.escape())
+                } else if expected == "More notes" {
+                    board.clearContents()
+                    board.setString(expected, forType: .string)
+                }
+                grant.release.signal()
+                try await eventually { store.settled }
+                XCTAssertEqual(board.string(forType: .string), expected)
+            }
+        }
+    }
+
+    @MainActor
     func testCompositionCancelsQueuedReturnAndTheNextPressWritesOnce() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()

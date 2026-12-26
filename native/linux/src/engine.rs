@@ -537,6 +537,11 @@ impl Stream {
         .map(|reply| reply.receipt)
     }
 
+    pub fn authorize_send(&mut self) -> io::Result<ibis_core::contract::picker::PickerDeliverResult> {
+        let until = self.grant_until.ok_or(io::ErrorKind::InvalidData)?;
+        self.exchange(json!(DeliveryAck::Held), until)
+    }
+
     pub fn acknowledge(
         &mut self,
         ack: DeliveryAck,
