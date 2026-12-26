@@ -639,8 +639,8 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     }
 
     // The film uses the same placement and store observers, without ordering a window on screen.
-    func openOffscreen(on screen: NSScreen, app: String? = nil, name: String? = nil) {
-        place(on: screen)
+    func openOffscreen(on screen: NSScreen, app: String? = nil, name: String? = nil, writing: PickerPlacement.Writing? = nil) {
+        place(on: screen, writing: writing)
         shown = true
         store.present(app: app, name: name, pid: app == nil ? nil : 42)
         store.panelKeyChanged(true)
