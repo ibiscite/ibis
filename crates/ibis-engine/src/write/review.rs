@@ -79,6 +79,13 @@ impl Proposals {
                     Status::Kept
                 };
             } else {
+                // A stop can fall between the PDF and the entry that names it.
+                if let (Destination::Bibtex { file, .. }, Some(Receipt::Bibtex { pdf: Some(pdf), .. })) =
+                    (&proposal.target, &proposal.receipt)
+                    && saved::as_saved(pdf) == Some(true)
+                {
+                    saved::remove_unnamed(&file.path, pdf);
+                }
                 proposal.unwritten();
             }
             self.save(proposal)?;
@@ -454,8 +461,16 @@ impl Engine {
             return Err(WriteProblem::Decided.into());
         }
         match (&proposal.target, proposal.receipt.as_ref()) {
-            (Destination::Bibtex { file, .. }, Some(receipt @ Receipt::Bibtex { .. })) => {
+            (Destination::Bibtex { file, .. }, Some(receipt @ Receipt::Bibtex { pdf, .. })) => {
+                let there = pdf.as_ref().map(|pdf| (pdf, saved::as_saved(pdf)));
+                // The person wrote in it since.
+                if matches!(there, Some((_, Some(false)))) {
+                    return Err(WriteProblem::Changed.into());
+                }
                 bib::remove_appended(store, file, receipt, cancel)?;
+                if let Some((pdf, Some(true))) = there {
+                    saved::remove_unnamed(&file.path, pdf);
+                }
             }
             (
                 Destination::Zotero { zotero, route, .. },

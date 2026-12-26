@@ -37,6 +37,14 @@ pub struct FreePdf {
     pub license: Option<String>,
 }
 
+/// A PDF saved with one new entry, as the journal keeps it for Undo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SavedPdf {
+    pub path: PathBuf,
+    pub bytes: Fingerprint,
+}
+
 /// Each entry's key and DOI where the entry has no file on this computer.
 pub(super) fn wanted(bib: &Path, text: &str) -> Vec<(String, String)> {
     let Some(base) = folder(bib) else { return Vec::new() };
@@ -216,14 +224,14 @@ impl crate::Engine {
     }
 }
 
-/// The PDFs of new entries, copied beside the library and not yet in place.
+/// The PDFs of new entries, each with its place beside the library and not yet there.
 pub(super) struct Copies {
     base: PathBuf,
     folder: String,
     directory: PathBuf,
     claimed: BTreeSet<String>,
     /// By key, as the undo token names them.
-    files: BTreeMap<String, Vec<(String, tempfile::NamedTempFile)>>,
+    files: BTreeMap<String, Vec<(String, super::Pdf)>>,
 }
 
 impl Copies {
@@ -246,30 +254,41 @@ impl Copies {
         &mut self,
         key: &str,
         fields: &serde_json::Map<String, serde_json::Value>,
-        pdf: &super::Pdf,
+        pdf: super::Pdf,
     ) -> Result<(), WriteError> {
         let name = crate::service::fields_file_name(fields, Path::new("new.pdf"));
         let name = free_name(&self.directory, &self.folder, None, &name, &mut self.claimed);
         let name = name.ok_or(WriteProblem::NotWritten)?;
-        // Beside the library, which is there: its folder for PDFs may not be.
-        let file = super::batch::staged(&self.base, &pdf.bytes)?;
         let to = format!("{}{name}", self.folder);
-        self.files.entry(key.to_owned()).or_default().push((to, file));
+        self.files.entry(key.to_owned()).or_default().push((to, pdf));
         Ok(())
     }
 
-    pub(super) fn is_empty(&self) -> bool {
-        self.files.is_empty()
+    /// `text` with each PDF attached to its entry.
+    pub(super) fn attached(&self, text: String) -> Result<String, WriteError> {
+        if self.files.is_empty() {
+            return Ok(text);
+        }
+        let places: Vec<_> = (self.files.iter())
+            .flat_map(|(key, files)| files.iter().map(|(to, _)| (key.clone(), written_path(to))))
+            .collect();
+        let file = BibFile::for_adding(&text).map_err(super::bib::problem)?;
+        Ok(attach(&file, &places))
     }
 
-    pub(super) fn places(&self) -> Vec<(String, String)> {
-        let each = self.files.iter();
-        each.flat_map(|(key, files)| files.iter().map(|(to, _)| (key.clone(), written_path(to))))
+    /// Where each PDF goes and what it holds, as [`Copies::save`] will return them.
+    pub(super) fn planned(&self) -> Vec<(PathBuf, Fingerprint)> {
+        (self.files.values().flatten())
+            .filter_map(|(to, pdf)| Some((joined(&self.base, to)?, named_bytes(Sha256::digest(&pdf.bytes)))))
             .collect()
     }
 
-    pub(super) fn staged(self) -> impl Iterator<Item = (String, tempfile::NamedTempFile)> {
-        self.files.into_values().flatten()
+    /// Put them all in place, or none.
+    pub(super) fn save(self, bib: &Path) -> Result<Vec<(PathBuf, Fingerprint)>, WriteError> {
+        // Beside the library, which is there: its folder for PDFs may not be.
+        let staged = |(to, pdf): (String, super::Pdf)| Ok((to, super::batch::staged(&self.base, &pdf.bytes)?));
+        let staged: Result<Vec<_>, WriteError> = self.files.into_values().flatten().map(staged).collect();
+        save(bib, staged?)
     }
 }
 
@@ -311,6 +330,28 @@ pub(super) fn remove(saved: &[(PathBuf, Fingerprint)]) {
     for (path, _) in saved {
         let _ = std::fs::remove_file(path);
     }
+}
+
+/// Remove `pdf`, which an addition to `bib` saved, unless an entry names it.
+/// The caller has checked that it is [`as_saved`].
+pub(super) fn remove_unnamed(bib: &Path, pdf: &SavedPdf) {
+    let unnamed = || {
+        let text = super::bib::read(bib).ok()?;
+        let file = BibFile::for_adding(&text).ok()?;
+        let base = folder(bib)?;
+        let values = tools::field_values(&file, "file");
+        let mut named = values.iter().flat_map(|(_, value)| file_tokens(value));
+        let is_it = |path: String| std::fs::canonicalize(base.join(path)).is_ok_and(|path| path == pdf.path);
+        (!named.any(|token| token.path.is_some_and(is_it))).then_some(())
+    };
+    if unnamed().is_some() {
+        let _ = std::fs::remove_file(&pdf.path);
+    }
+}
+
+/// Whether the PDF an addition saved is still those bytes; none when it is gone.
+pub(super) fn as_saved(pdf: &SavedPdf) -> Option<bool> {
+    fingerprint(&pdf.path).map(|now| now == pdf.bytes)
 }
 
 /// The undo token of a change that saved files: it names each file's bytes,
@@ -381,6 +422,10 @@ fn fingerprint(path: &Path) -> Option<Fingerprint> {
             read => digest.update(&buffer[..read]),
         }
     }
-    let hex: String = digest.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
-    Some(Fingerprint::of_bytes(hex.as_bytes()))
+    Some(named_bytes(digest.finalize()))
+}
+
+fn named_bytes(digest: impl AsRef<[u8]>) -> Fingerprint {
+    let hex: String = digest.as_ref().iter().map(|byte| format!("{byte:02x}")).collect();
+    Fingerprint::of_bytes(hex.as_bytes())
 }

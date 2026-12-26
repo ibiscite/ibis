@@ -408,7 +408,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--bib FILE` | Add the record to this BibTeX file |
 | `--to-zotero` | Add the record to Zotero, My Library unless --library names another |
 | `--library ID` | The Zotero library to add to, by its id in `ibis libraries` |
-| `--pdf FILE` | Attach this local PDF to the Zotero record |
+| `--pdf FILE` | Attach this local PDF to the new reference; a BibTeX file gets a copy beside it |
 | `--confirm TOKEN` | Save the exact addition from an earlier preview |
 | `--yes` | Save the addition without asking |
 

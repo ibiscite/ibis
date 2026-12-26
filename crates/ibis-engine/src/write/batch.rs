@@ -135,19 +135,17 @@ impl Engine {
             entries.push(bib::entry(&bibliography, key, &work.fields)?);
         }
         let named: Vec<_> = keys.iter().map(String::as_str).collect();
-        let mut after = bib::appended(&bibliography, &entries.join("\n\n"), &named)?;
+        let after = bib::appended(&bibliography, &entries.join("\n\n"), &named)?;
         let mut pdfs = saved::Copies::new(&file.path, &bibliography)?;
         for (work, key) in works.into_iter().zip(&keys) {
             for pdf in work.pdfs {
                 cancelled(cancel)?;
-                pdfs.add(key, &work.fields, &pdf)?;
+                pdfs.add(key, &work.fields, pdf)?;
             }
         }
-        if !pdfs.is_empty() {
-            after = saved::attach(&BibFile::for_adding(&after).map_err(bib::problem)?, &pdfs.places());
-        }
+        let after = pdfs.attached(after)?;
         bib::check_write(file, &before, cancel)?;
-        let done = saved::save(&file.path, pdfs.staged())?;
+        let done = pdfs.save(&file.path)?;
         let token = bib::replace(&store, file, &before, &after, cancel).inspect_err(|_| saved::remove(&done))?;
         let token = if done.is_empty() {
             token

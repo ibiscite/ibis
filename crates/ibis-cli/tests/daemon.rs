@@ -1726,11 +1726,24 @@ fn a_dropped_pdf_is_reviewed_saved_citable_and_undone_in_one_picker_connection()
         json!({"intent":"confirm-lookup","confirm":review["confirm"]}),
     );
     assert_eq!(saved["screen"]["notice"]["command"], "undo-lookup");
+    assert_eq!(saved["screen"]["notice"]["text"], "Reference and PDF saved to BibTeX.");
+    let written = std::fs::read_to_string(&file).unwrap();
+    let copy = std::fs::read_dir(home.0.path().join("PDFs"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap();
+    assert!(
+        written.contains(&format!("PDFs/{}", copy.file_name().to_str().unwrap())),
+        "{written}"
+    );
+    assert_eq!(std::fs::read(copy.path()).unwrap(), std::fs::read(&pdf).unwrap());
     assert!(saved["screen"]["preview"]["text"].as_str().unwrap().contains("Vale"));
     assert_ne!(saved["highlight"]["library"], looked_up["highlight"]["library"]);
     assert_eq!(saved["highlight"], saved["screen"]["sections"][0]["rows"][0]["id"]);
     engine.call("picker/act", json!({"intent":"online","command":"undo-lookup"}));
     assert_eq!(std::fs::read(&file).unwrap(), original);
+    assert!(!copy.path().exists() && pdf.exists());
 
     // Choosing the folder keeps its PDF. Dropping the same file again selects the kept reference.
     engine.call(

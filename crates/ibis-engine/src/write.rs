@@ -203,6 +203,9 @@ pub enum Receipt {
         offset: usize,
         length: usize,
         appended: Fingerprint,
+        /// The PDF saved beside the library with it.
+        #[serde(default)]
+        pdf: Option<saved::SavedPdf>,
     },
     Zotero {
         key: String,
@@ -855,6 +858,11 @@ impl Engine {
                 }
                 let entry = bib::entry(&bibliography, &key, &fields)?;
                 let after = bib::appended(&bibliography, &entry, &[&key])?;
+                let mut pdfs = saved::Copies::new(&file.path, &bibliography)?;
+                if let Some(pdf) = pdf {
+                    pdfs.add(&key, &fields, pdf)?;
+                }
+                let after = pdfs.attached(after)?;
                 let appended = &after[before.len()..];
                 let receipt = Receipt::Bibtex {
                     key,
@@ -862,8 +870,14 @@ impl Engine {
                     offset: before.len(),
                     length: appended.len(),
                     appended: Fingerprint::of_bytes(appended.as_bytes()),
+                    pdf: (pdfs.planned().pop()).map(|(path, bytes)| saved::SavedPdf { path, bytes }),
                 };
-                Ok(Planned::New(Box::new(Plan::Bibtex { before, after, receipt })))
+                Ok(Planned::New(Box::new(Plan::Bibtex {
+                    before,
+                    after,
+                    receipt,
+                    pdfs,
+                })))
             }
             Destination::Zotero {
                 library, zotero, route, ..
@@ -923,8 +937,14 @@ impl Engine {
         let published = permit_commit(settings_path, proposal, |proposal| {
             cancelled(cancel)?;
             match (&proposal.target, plan) {
-                (Destination::Bibtex { file, .. }, Plan::Bibtex { before, after, .. }) => {
-                    bib::replace(store, file, &before, &after, cancel)?;
+                (
+                    Destination::Bibtex { file, .. },
+                    Plan::Bibtex {
+                        before, after, pdfs, ..
+                    },
+                ) => {
+                    let done = pdfs.save(&file.path)?;
+                    bib::replace(store, file, &before, &after, cancel).inspect_err(|_| saved::remove(&done))?;
                     Ok(None)
                 }
                 (Destination::Zotero { route, zotero, .. }, Plan::Zotero { plan, .. }) => {
@@ -953,7 +973,11 @@ impl Engine {
                     attachment_saved = attachment.as_ref().map(|_| attachment_version.is_some());
                 }
             }
-            Ok(None) => {}
+            Ok(None) => {
+                if let Some(Receipt::Bibtex { pdf, .. }) = &proposal.receipt {
+                    attachment_saved = pdf.as_ref().map(|_| true);
+                }
+            }
             Err(error) => {
                 // A dropped Zotero response can follow a successful write.
                 // Recovery checks the exact object key before settling it, and
@@ -1090,6 +1114,7 @@ enum Plan {
         before: String,
         after: String,
         receipt: Receipt,
+        pdfs: saved::Copies,
     },
     Zotero {
         client: zotero::Client,

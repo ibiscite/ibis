@@ -621,14 +621,20 @@ impl PickerSession {
                 lookup.set_saved_record(engine, *record)?;
                 lookup.existing = true;
             }
-            Added::Bibtex { record, undo, .. } => {
+            Added::Bibtex {
+                record,
+                undo,
+                attachment_saved,
+                ..
+            } => {
                 lookup.set_saved_record(engine, *record)?;
                 lookup.saved = true;
                 self.online.undo = Some((undo, lookup.item.clone()));
-                self.online.result = Some((
-                    crate::catalogue::say(self.language, "picker-online-saved-bibtex", &[]),
-                    false,
-                ));
+                let id = match attachment_saved {
+                    Some(true) => "picker-online-saved-bibtex-pdf",
+                    _ => "picker-online-saved-bibtex",
+                };
+                self.online.result = Some((crate::catalogue::say(self.language, id, &[]), false));
             }
             Added::Zotero {
                 item,

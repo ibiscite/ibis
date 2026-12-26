@@ -37,7 +37,8 @@ pub enum Destination {
 pub struct AddRequest {
     pub record: Value,
     pub destination: Destination,
-    /// The dropped PDF, attached only when the destination is Zotero.
+    /// The dropped PDF, attached to the new reference. A `.bib` gets a copy
+    /// beside it, in the folder its other PDFs are in.
     pub pdf: Option<PathBuf>,
     /// The token returned by a preview of these exact inputs and destination.
     pub confirm: Option<Fingerprint>,
@@ -80,6 +81,8 @@ pub enum Added {
         key: String,
         record: Box<Record>,
         undo: AddUndo,
+        /// Whether the PDF was stored, when there was one.
+        attachment_saved: Option<bool>,
     },
     Zotero {
         item: ItemRef,
@@ -149,32 +152,25 @@ fn add_reference(engine: &Engine, request: AddRequest, cancel: &Cancellation) ->
         return Err(input());
     }
     let settings = engine.write_settings().map_err(EngineError::from)?;
-    let (target, pdf) = match request.destination {
+    let target = match request.destination {
         Destination::Zotero { library } => {
             let library = library
                 .map_or_else(|| engine.own_zotero(), Ok)
                 .map_err(EngineError::from)?;
-            let target = engine
+            engine
                 .zotero_destination(&settings, Some(&library))
-                .map_err(EngineError::from)?;
-            (target, request.pdf.map(|path| attachment(&path, cancel)).transpose()?)
+                .map_err(EngineError::from)?
         }
         Destination::Bibtex { path } => {
             let (path, _) = bibliography(&path)?;
             let file = write::bib::target(Chosen::saved(&path)).map_err(EngineError::from)?;
-            (write::Destination::Bibtex { file, project: None }, None)
+            write::Destination::Bibtex { file, project: None }
         }
-        Destination::Library { library } => {
-            let target = engine
-                .add_destination(&settings, library.as_ref())
-                .map_err(EngineError::from)?;
-            let pdf = match target {
-                write::Destination::Zotero { .. } => request.pdf.map(|path| attachment(&path, cancel)).transpose()?,
-                write::Destination::Bibtex { .. } => None,
-            };
-            (target, pdf)
-        }
+        Destination::Library { library } => engine
+            .add_destination(&settings, library.as_ref())
+            .map_err(EngineError::from)?,
     };
+    let pdf = request.pdf.map(|path| attachment(&path, cancel)).transpose()?;
     let title = pdf.as_ref().map(|pdf| pdf.title.clone());
     let outcome = engine
         .add(
@@ -205,12 +201,18 @@ fn add_reference(engine: &Engine, request: AddRequest, cancel: &Cancellation) ->
     };
     match proposal.receipt.ok_or(write::WriteProblem::NotWritten)? {
         write::Receipt::Bibtex { key, .. } => {
-            let text = format!("Added {key} to BibTeX.");
+            let with = if attachment_saved.is_some() {
+                " with the PDF"
+            } else {
+                ""
+            };
+            let text = format!("Added {key} to BibTeX{with}.");
             answer(
                 Added::Bibtex {
                     key,
                     record: record.ok_or(write::WriteProblem::NotWritten)?,
                     undo,
+                    attachment_saved,
                 },
                 text,
                 false,
