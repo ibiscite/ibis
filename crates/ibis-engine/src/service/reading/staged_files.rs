@@ -5,7 +5,7 @@ use crate::{
     Cancellation, Engine, error,
     preview::{PreviewSource, PreviewTarget},
 };
-use ibis_core::contract::{EngineError, ErrorCode, Fingerprint};
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint};
 use ibis_os::atomic_file::{create_private, lock_within, open_private};
 use std::{
     fs,
@@ -16,7 +16,8 @@ use std::{
 
 const PREFIX: &str = "ibis-share-";
 const KEEP: Duration = Duration::from_secs(15 * 60);
-const MAX_FILES: usize = 8;
+const GRACE: Duration = Duration::from_secs(2 * 60);
+const TARGET_FILES: usize = 8;
 
 pub(crate) fn stage_share(
     engine: &Engine,
@@ -54,12 +55,11 @@ fn stage_in_cache(
     save: impl FnOnce(&mut fs::File) -> io::Result<()>,
 ) -> Result<(tempfile::TempDir, PathBuf), EngineError> {
     let root = crate::identity::cache_dir().ok_or_else(|| error(ErrorCode::SourceUnavailable))?;
-    stage(&root.join("preview-shares"), name, SystemTime::now(), save).map_err(|failure| {
-        error(if failure.kind() == io::ErrorKind::StorageFull {
-            ErrorCode::ResourceLimit
-        } else {
-            ErrorCode::SourceUnavailable
-        })
+    stage(&root.join("preview-shares"), name, SystemTime::now(), save).map_err(|failure| match failure.kind() {
+        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => {
+            EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::DestinationUnwritable)
+        }
+        _ => error(ErrorCode::SourceUnavailable),
     })
 }
 
@@ -72,25 +72,29 @@ fn stage(
     ibis_os::paths::private_folder(root)?;
     let lock = open_private(&root.join("shares.lock"))?;
     lock_within(&lock, Duration::from_millis(100))?;
-    let mut count = 0;
-    for entry in fs::read_dir(root)? {
-        let entry = entry?;
-        if !entry.file_name().to_string_lossy().starts_with(PREFIX) || !entry.file_type()?.is_dir() {
+    let mut copies = Vec::new();
+    for entry in fs::read_dir(root)?.flatten() {
+        if !entry.file_name().to_string_lossy().starts_with(PREFIX) {
             continue;
         }
-        let elapsed = entry
-            .metadata()?
-            .modified()
-            .ok()
-            .and_then(|then| now.duration_since(then).ok());
-        if elapsed.is_some_and(|age| age >= KEEP) {
-            fs::remove_dir_all(entry.path())?;
-        } else {
-            count += 1;
+        if let Ok(metadata) = entry.metadata()
+            && metadata.is_dir()
+            && let Ok(modified) = metadata.modified()
+        {
+            copies.push((modified, entry.path()));
         }
     }
-    if count >= MAX_FILES {
-        return Err(io::ErrorKind::StorageFull.into());
+    copies.sort_unstable_by_key(|&(modified, _)| modified);
+    let mut count = copies.len() + 1; // Include the incoming copy.
+    for (modified, path) in copies {
+        let age = now.duration_since(modified).unwrap_or_default();
+        if age < GRACE || (age < KEEP && count <= TARGET_FILES) {
+            break;
+        }
+        // Windows may still have a copy open. Try it again on the next share.
+        if fs::remove_dir_all(path).is_ok() {
+            count -= 1;
+        }
     }
     let mut builder = tempfile::Builder::new();
     builder.prefix(PREFIX);
@@ -105,6 +109,26 @@ fn stage(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_twentieth_share_in_a_minute_keeps_the_first_copy_available() {
+        let root = tempfile::tempdir().unwrap();
+        let share = |now| {
+            let (dir, path) = stage(root.path(), "Selection.txt".as_ref(), now, |file| {
+                file.write_all(b"An invented passage")
+            })
+            .unwrap();
+            let _ = dir.keep();
+            path
+        };
+        let copies: Vec<_> = (0..20).map(|_| share(SystemTime::now())).collect();
+        assert_eq!(fs::read(&copies[0]).unwrap(), b"An invented passage");
+        assert!(copies[19].exists());
+
+        let latest = share(SystemTime::now() + Duration::from_secs(121));
+        assert!(latest.exists());
+        assert_eq!(copies.iter().filter(|path| path.exists()).count(), 7);
+    }
 
     #[test]
     fn a_delayed_reader_gets_the_staged_copy_and_abandoned_transfers_are_removed() {

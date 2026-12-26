@@ -108,25 +108,28 @@ impl Fixture {
             })),
             place: Some(PreviewPlace { page: 2, y: 317 }),
             labels: Some(vec![None, Some("xiv".into())]),
-            selection: Some(Selection {
-                id: 9,
-                text: "East wind".into(),
-                first: 2,
-                last: 2,
-                region: None,
-                pages: String::new(),
-                rects: vec![PreviewSelectionPage {
-                    page: 2,
-                    rects: vec![PreviewRect {
-                        left: 1,
-                        top: 5,
-                        right: 80,
-                        bottom: 30,
-                    }],
-                }],
-            }),
             ..View::default()
         }
+    }
+
+    fn select(view: &mut View) {
+        view.selection = Some(Selection {
+            id: 9,
+            text: "East wind".into(),
+            first: 2,
+            last: 2,
+            region: None,
+            pages: String::new(),
+            rects: vec![PreviewSelectionPage {
+                page: 2,
+                rects: vec![PreviewRect {
+                    left: 1,
+                    top: 5,
+                    right: 80,
+                    bottom: 30,
+                }],
+            }],
+        });
     }
 
     /// The library the picker shows, in the settings.
@@ -276,6 +279,7 @@ fn identifier_precedes_title_and_search_can_choose_another_row() {
 fn a_broken_neighbor_does_not_block_an_explicit_page() {
     let f = Fixture::new("@book{a,title={Invented Tides},author={Vale, Ada},year={2026}}\n@book{broken,title={Open");
     let mut view = f.view();
+    Fixture::select(&mut view);
     f.begin(&mut view);
     f.confirm(&mut view);
     view.labels = Some(vec![]);
@@ -317,6 +321,7 @@ fn one_title_match_keeps_place_selection_and_printed_citation() {
     let f = Fixture::new(bib);
     let mut cx = f.context();
     let mut view = f.view();
+    Fixture::select(&mut view);
     let before = view.info.clone().unwrap();
     let proposal = f.begin(&mut view);
     assert_eq!(proposal.rows.len(), 1);
@@ -823,6 +828,7 @@ fn citations_and_search_read_the_current_record() {
     let rows = f.search(&mut another, "Tides").rows;
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].title, "Revised Tides");
+    Fixture::select(&mut view);
     let mut copy = Act::new(1, Action::CopyWithCitation);
     copy.selection = Some(9);
     fs::write(&library, "\n").unwrap();
@@ -1105,6 +1111,7 @@ fn cite_joins_restore_and_gets_its_own_reply() {
         Action::CopyWithCitation,
     ] {
         let mut view = f.view();
+        Fixture::select(&mut view);
         view.labels = None;
         view.confirmed = BTreeMap::from([(1, "xiii".into()), (2, "xiv".into())]);
         view.cited_from = Some(2);
@@ -1740,7 +1747,48 @@ fn a_window_goes_over_to_the_pickers_library_once_that_has_the_reference() {
     assert_eq!(view.info.as_ref().unwrap().source.title.as_deref(), Some("Right Title"));
 }
 
+/// What the person told the reader puts no file in the reference, so a drop
+/// into the picker still says that the PDF wasn’t added.
+#[cfg(unix)]
+#[test]
+fn a_pdf_the_reader_was_told_about_is_attached_only_when_the_reference_has_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut f = Fixture::new("@book{a,title={Reed Lamps}}");
+    let mut view = f.view();
+    f.begin(&mut view);
+    f.search(&mut view, "Reed");
+    f.confirm(&mut view);
+    let said = Said {
+        pages: 1,
+        info: Default::default(),
+        xmp: Default::default(),
+        text: vec![],
+    };
+    let answer = serde_json::to_string(&ibis_sources::pdf::Answer::Details(Box::new(said))).unwrap();
+    let program = f.root.path().join("reader");
+    fs::write(&program, format!("#!/bin/sh\ncat >/dev/null\necho '{answer}'\n")).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+    f.engine = f.engine.with_pdf_reader(ibis_sources::pdf::PdfReader::new(program));
+    let cancel = Cancellation::default();
+    let dropped = || {
+        let local = crate::online::local_pdf_reference(&f.engine, &f.file, &cancel).unwrap();
+        (local.existing.unwrap().csl["title"].clone(), local.attached)
+    };
+    assert_eq!(dropped(), ("Reed Lamps".into(), false));
+
+    // A library that can't be read doesn't hide that another one has it.
+    let gone = f.root.path().join("gone.bib");
+    fs::write(&gone, "@book{b,title={Tide Tables}}").unwrap();
+    f.engine.open_file_id(&gone, &cancel).unwrap();
+    fs::remove_file(&gone).unwrap();
+    let library = f.root.path().join("voyages.bib");
+    fs::write(&library, "@book{a,title={Reed Lamps},file={loose.pdf}}").unwrap();
+    f.engine.open_file_id(&library, &cancel).unwrap();
+    assert_eq!(dropped(), ("Reed Lamps".into(), true));
+}
+
 fn selection_shell(f: &Fixture, mut view: View) -> Shell {
+    Fixture::select(&mut view);
     Arc::make_mut(view.info.as_mut().unwrap()).pages = 17;
     let pool = PreviewPool::new(PathBuf::new()).unwrap();
     let mut session = pool.session(&f.engine);
@@ -1762,6 +1810,49 @@ fn selection_action(id: u64, action: Action) -> Value {
     let mut act = Act::new(1, action);
     act.selection = Some(id);
     serde_json::to_value(act).unwrap()
+}
+
+#[test]
+fn a_missing_selection_id_never_widens_a_passage_action() {
+    let f = Fixture::new("");
+    let mut shell = selection_shell(&f, f.view());
+    let refused = |shell: &mut Shell| {
+        for action in ["share", "copy", "copy-with-citation", "cite", "cite-page"] {
+            let params = serde_json::json!({"doc":1,"action":action,"page":1});
+            assert!(
+                matches!(
+                    shell.call(ShellMethod::PreviewAct, params, f.context()),
+                    Ok(Reply::Failure { message, .. }) if !message.is_empty()
+                ),
+                "{action}"
+            );
+        }
+    };
+    refused(&mut shell);
+    let Reply::Started { job, .. } = shell
+        .call(ShellMethod::PreviewSelect, drag(1, "word"), f.context())
+        .unwrap()
+    else {
+        panic!()
+    };
+    refused(&mut shell);
+    let clear = serde_json::json!({"doc":1,"action":"clear-selection"});
+    assert!(matches!(
+        shell.call(ShellMethod::PreviewAct, clear, f.context()),
+        Ok(Reply::Empty {})
+    ));
+    assert!(matches!(shell.finish(job, &mut f.context()), Ok(Reply::Cancelled {})));
+    let share = serde_json::json!({"doc":1,"action":"share"});
+    let Ok(Reply::Effect {
+        value: Effect::File { path, .. },
+        ..
+    }) = shell.call(ShellMethod::PreviewAct, share, f.context())
+    else {
+        panic!()
+    };
+    let staged = PathBuf::from(path);
+    fs::remove_file(&staged).unwrap();
+    fs::remove_dir(staged.parent().unwrap()).unwrap();
 }
 
 #[test]

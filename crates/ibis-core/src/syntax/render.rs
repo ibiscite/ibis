@@ -95,7 +95,7 @@ fn key_template(caps: &SyntaxCapabilities, picks: &[Pick<'_>]) -> Option<Display
                 || pick.item.locator.is_some()
                 || !pick.item.prefix.is_empty()
                 || !pick.item.suffix.is_empty()
-                || caps.id == "typst" && (!typst_simple_label(pick.key) || pick.key.contains([':', '.']))
+                || caps.id == "typst" && !typst_simple_label(pick.key)
         })
     {
         return None;
@@ -375,7 +375,7 @@ fn typst(picks: &[Pick<'_>]) -> DisplayTree {
             };
             // Explicit labels also preserve punctuation in consumers whose
             // shorthand reader accepts a narrower subset than Typst itself.
-            let simple = typst_simple_label(pick.key) && !pick.key.contains([':', '.']);
+            let simple = typst_simple_label(pick.key);
             let body = if simple && form.is_none() {
                 format!(
                     "@{}{}",
@@ -407,7 +407,7 @@ fn typst(picks: &[Pick<'_>]) -> DisplayTree {
     groups(picks, parts, " ", "", "")
 }
 
-fn quoted(text: &str) -> String {
+pub(super) fn quoted(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 

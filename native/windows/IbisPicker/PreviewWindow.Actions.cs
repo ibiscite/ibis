@@ -192,7 +192,7 @@ public sealed partial class PreviewWindow
             MoveMatch(Held(VirtualKey.Shift) ? -1 : 1);
         else if (FindField.FocusState != FocusState.Unfocused || document is not { } opened)
             return;
-        else if (control && args.Key == VirtualKey.C && selection is not null)
+        else if (control && args.Key == VirtualKey.C && passage.Allows(text: true))
             _ = RunAction("copy");
         else if (args.Key is VirtualKey.PageUp or VirtualKey.PageDown || alt && args.Key is VirtualKey.Up or VirtualKey.Down)
             NavigateTo(new(args.Key is VirtualKey.PageUp or VirtualKey.Up
@@ -611,8 +611,10 @@ public sealed partial class PreviewWindow
             (int)Math.Clamp((where.Y - PageTop(number)) / DipPerMillipoint, 0, PageHeight(number) / DipPerMillipoint));
     }
 
-    private int selectionTurn;
+    private readonly ReaderSelection passage = new();
+    /// The passage is still being read, or was refused.
     private bool selectionBlocked;
+    private bool selectionRefused;
     private string? selectionNotice;
     private PreviewWireSelectionMode selectionMode;
     private (int Count, ulong At, Windows.Foundation.Point Where) press;
@@ -637,8 +639,7 @@ public sealed partial class PreviewWindow
             || args.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse)
             return;
         Viewport.Focus(FocusState.Pointer);
-        selectionTurn++;
-        selection = null;
+        ForgetSelection();
         DrawMarks();
         int presses = Presses(args.GetCurrentPoint(Viewport));
         selectionMode = Held(VirtualKey.Menu) ? PreviewWireSelectionMode.Region
@@ -689,6 +690,13 @@ public sealed partial class PreviewWindow
 
     private void SelectionCancelled(object sender, PointerRoutedEventArgs args) => CancelDrag();
 
+    private void ForgetSelection()
+    {
+        passage.Clear();
+        sharePresenter.Dispose();
+        selection = null;
+    }
+
     private async void SelectionFinished(object sender, PointerRoutedEventArgs args)
     {
         if (selectionOrigin is not { } from || document is not { } opened)
@@ -696,33 +704,53 @@ public sealed partial class PreviewWindow
         CancelDrag();
         Strip.ReleasePointerCapture(args.Pointer);
         var to = PointOnPaper(args, selectionMode is PreviewWireSelectionMode.Region ? from.Page : null);
-        int selectedTurn = selectionTurn;
         var mode = selectionMode;
-        bool clicked = mode is PreviewWireSelectionMode.Word or PreviewWireSelectionMode.Line;
         args.Handled = true;
-        try
+        string? reason = null;
+        selection = null;
+        passage.Start(from, to, mode, ReadSelection);
+        if (passage.Reading is { } reading)
         {
-            selection = null;
-            if (clicked || from.Page != to.Page || Math.Abs(from.X - to.X) + Math.Abs(from.Y - to.Y) >= 3000)
+            int turn = passage.Turn;
+            selectionBlocked = true;
+            FillPages(true);
+            var selected = await reading;
+            if (turn != passage.Turn || lifetime.IsCancellationRequested || !opened.SameHandle(document))
+                return;
+            if (selected is null)
             {
-                selectionBlocked = true;
-                FillPages(true);
-                UpdateActions();
-                var selected = await engine.Select(opened.Doc, from, to, mode, lifetime.Token);
-                if (selectedTurn != selectionTurn || lifetime.IsCancellationRequested)
-                    return;
-                selection = selected;
-            }
-            DrawMarks();
-            _ = Remember();
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception error) when (error is PreviewFailure || PickerWindow.IsEngineError(error))
-        {
-            if (selectedTurn == selectionTurn && !lifetime.IsCancellationRequested)
-            {
-                selectionNotice = error is PreviewFailure failure ? failure.Message : Word("requestFailed");
+                selectionRefused = true;
+                selectionNotice = reason ?? Word("preview-error-scan");
                 SetNotice(selectionNotice);
+                UpdateActions();
+                return;
+            }
+            selection = selected;
+        }
+        else
+        {
+            // A click without a drag clears the engine's passage too.
+            int turn = passage.Turn;
+            try { await engine.ActionReply(opened.Doc, "clear-selection", null, null, null, lifetime.Token); }
+            catch (OperationCanceledException) { return; }
+            catch (Exception error) when (error is PreviewFailure || PickerWindow.IsEngineError(error))
+            {
+                if (turn == passage.Turn && opened.SameHandle(document)) ShowProblem(Word("requestFailed"));
+                return;
+            }
+            if (turn != passage.Turn || !opened.SameHandle(document)) return;
+        }
+        DrawMarks();
+        _ = Remember();
+
+        async Task<WinPreviewSelection?> ReadSelection()
+        {
+            try { return await engine.Select(opened.Doc, from, to, mode, lifetime.Token); }
+            catch (OperationCanceledException) { return null; }
+            catch (Exception error) when (error is PreviewFailure || PickerWindow.IsEngineError(error))
+            {
+                reason = error is PreviewFailure failure ? failure.Message : Word("requestFailed");
+                return null;
             }
         }
     }
@@ -814,23 +842,23 @@ public sealed partial class PreviewWindow
         if (document is null || commands.Length == 0)
             return;
         var menu = new MenuFlyout();
-        bool passage = false;
+        bool previousSelects = false;
         foreach (var command in commands)
         {
             bool selects = command.Needs is PreviewWireCommandNeeds.Selection or PreviewWireCommandNeeds.Text;
             if (command.Needs is PreviewWireCommandNeeds.Zotero && document is not { Zotero: true })
                 continue;
-            if (passage && !selects)
+            if (previousSelects && !selects)
                 menu.Items.Add(new MenuFlyoutSeparator());
-            passage = selects;
+            previousSelects = selects;
             var item = new MenuFlyoutItem
             {
                 Text = command.Title,
-                IsEnabled = (!command.Cites || CanCite) && (!selects || selection is not null)
-                    && (command.Needs is not PreviewWireCommandNeeds.Text || selection is { Text.Length: > 0 }),
+                IsEnabled = (!command.Cites || CanCite)
+                    && (!selects || passage.Allows(command.Needs is PreviewWireCommandNeeds.Text)),
             };
             item.Click += (_, _) => _ = command.Action is PreviewWireAction.Print ? Print()
-                : RunAction(PreviewWireActionConverter.Wire(command.Action));
+                : RunAction(PreviewWireActionConverter.Wire(command.Action), requiresSelection: selects);
             menu.Items.Add(item);
         }
         if (args.TryGetPosition(Strip, out var point))
@@ -879,11 +907,13 @@ public sealed partial class PreviewWindow
     }
 
     /// `asShown` cites the pages on a button, whatever the field says.
-    private async Task RunAction(string action, bool asShown = false)
+    private async Task RunAction(string action, bool asShown = false, bool requiresSelection = false)
     {
         if (document is not { Doc: > 0 } opened || cancelPageField is not null)
             return;
-        if (selectionBlocked && action is ("copy" or "copy-with-citation" or "cite" or "cite-through" or "share"))
+        // Pressed while the passage is read, an action on it waits below.
+        if (selectionRefused && action is ("copy" or "copy-with-citation" or "cite" or "share")
+            || selectionBlocked && action is "cite-through")
             return;
         using var read = action == "read-page" ? CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token) : null;
         if (read is not null)
@@ -892,13 +922,35 @@ public sealed partial class PreviewWindow
             reading = read;
             SetNotice(Word("preview-reading"));
         }
-        var token = read?.Token ?? lifetime.Token;
+        var token = action == "share" ? passage.ReviewToken : read?.Token ?? lifetime.Token;
         try
         {
+            bool ofSelection = action is "copy" or "copy-with-citation" or "cite" or "share";
+            int turn = passage.Turn;
             uint physical = place.Page;
-            ulong? selectionId = action is "copy" or "copy-with-citation" or "cite" or "share" ? selection?.Id : null;
-            var reply = await engine.ActionReply(opened.Doc, action, physical, asShown ? null : new(pages.Text, filledPages), selectionId, token);
-            if (token.IsCancellationRequested || !opened.SameHandle(document))
+            bool onPassage = passage.OnPage(physical);
+            var field = asShown ? null : new PreviewWirePageField(pages.Text, filledPages);
+            string request = action;
+            ulong? selectionId = null;
+            // Without the passage these mean the page or the whole PDF, which is not what was asked.
+            if (ofSelection)
+            {
+                if (selectionOrigin is not null) return;
+                var result = await passage.ForAction();
+                // A refused passage says why where it was read.
+                if (turn != passage.Turn || !result.Ready || !opened.SameHandle(document) || token.IsCancellationRequested)
+                    return;
+                selectionId = result.Id;
+                if (requiresSelection && selectionId is null) return;
+                if (selectionId is not null && !onPassage)
+                {
+                    // The field now shows this page. Cite Selection and quotations still belong to the passage.
+                    if (action == "cite" && !requiresSelection) request = "cite-page";
+                    else field = null;
+                }
+            }
+            var reply = await engine.ActionReply(opened.Doc, request, physical, field, selectionId, token);
+            if (token.IsCancellationRequested || !opened.SameHandle(document) || (ofSelection && turn != passage.Turn))
                 return;
             if (reply is PreviewWireReplyLinked linked && linked.Doc == opened.Doc)
             {
@@ -916,7 +968,7 @@ public sealed partial class PreviewWindow
             switch (answer)
             {
                 case PreviewWireEffectCopy shared when action == "share":
-                    await ShareText(shared.Text);
+                    await ShareText(shared.Text, token);
                     break;
                 case PreviewWireEffectCopy { Text: { Length: > 0 } text } copy:
                     if (Copying.Put(text, copy.Html, copy.Rtf)) SetNotice(copy.Notice ?? Word("preview-copied"));
@@ -949,7 +1001,7 @@ public sealed partial class PreviewWindow
                     await ShowPageText(words);
                     break;
                 case PreviewWireEffectFile file:
-                    await ShareFile(file.Path, file.Name);
+                    await ShareFile(file.Path, file.Name, token);
                     break;
                 case PreviewWireEffectNone when action == "zotero":
                     if (document is { } current)
@@ -970,7 +1022,7 @@ public sealed partial class PreviewWindow
         {
             if (opened.SameHandle(document))
                 ShowProblem(error.Failure.Message, error.Failure.Retry, error.Failure.Recovery,
-                    () => RunAction(action, asShown));
+                    () => RunAction(action, asShown, requiresSelection));
         }
         catch (PickerRequestException error) { ShowProblem(error.Error.Text); }
         catch (Exception error) when (PickerWindow.IsShellError(error))
@@ -1010,7 +1062,7 @@ public sealed partial class PreviewWindow
         catch (Exception error) when (error is PreviewFailure || PickerWindow.IsEngineError(error)) { }
     }
 
-    private async Task ShareText(string text)
+    private async Task ShareText(string text, CancellationToken review)
     {
         var dialog = new ContentDialog
         {
@@ -1019,16 +1071,21 @@ public sealed partial class PreviewWindow
             PrimaryButtonText = Word("preview-share"), SecondaryButtonText = Word("preview-copy"),
             CloseButtonText = Word("cancel"),
         };
-        if (await ReviewShare(dialog, ReferenceTitle.Text, data => data.SetText(text)) == ContentDialogResult.Secondary)
+        if (await ReviewShare(dialog, ReferenceTitle.Text, data => data.SetText(text), review) == ContentDialogResult.Secondary)
             if (!Copying.Put(text)) ShowProblem(Word("requestFailed"));
     }
 
-    private async Task ShareFile(string path, string? suggestedName)
+    private async Task ShareFile(string path, string? suggestedName, CancellationToken review)
     {
         var file = await StorageFile.GetFileFromPathAsync(path);
+        review.ThrowIfCancellationRequested();
         string name = string.IsNullOrWhiteSpace(suggestedName) ? file.Name : suggestedName;
         var label = new TextBlock { Text = name, TextWrapping = TextWrapping.Wrap, CanDrag = true };
-        label.DragStarting += (_, args) => args.Data.SetStorageItems([file]);
+        label.DragStarting += (_, args) =>
+        {
+            if (review.IsCancellationRequested) args.Cancel = true;
+            else args.Data.SetStorageItems([file]);
+        };
         var copy = new Button { Content = Word("preview-copy"), HorizontalAlignment = HorizontalAlignment.Left };
         var body = new StackPanel { Spacing = DesignTokens.GapRelated, Children = { label } };
         Action<DataPackage> populate = package => package.SetStorageItems([file]);
@@ -1047,7 +1104,7 @@ public sealed partial class PreviewWindow
         }
         else if (file.FileType.Equals(".txt", StringComparison.OrdinalIgnoreCase) && new FileInfo(path).Length <= 256 * 1024)
         {
-            string text = await File.ReadAllTextAsync(path, lifetime.Token);
+            string text = await File.ReadAllTextAsync(path, review);
             populate = package => package.SetText(text);
             body.Children.Add(new ScrollViewer { MaxHeight = 230, Content = new TextBlock
             {
@@ -1062,24 +1119,39 @@ public sealed partial class PreviewWindow
         };
         copy.Click += (_, _) =>
         {
+            if (review.IsCancellationRequested) return;
             if (Copying.Put(populate)) dialog.Hide();
             else label.Text = Word("requestFailed");
         };
-        if (await ReviewShare(dialog, name, populate) == ContentDialogResult.Secondary &&
-            LibraryFilePicker.SaveCopy(this, name) is { } destination)
-            File.Copy(path, destination, overwrite: true);
+        if (await ReviewShare(dialog, name, populate, review) != ContentDialogResult.Secondary)
+            return;
+        try
+        {
+            if (LibraryFilePicker.SaveCopy(this, name) is { } destination)
+                await ReaderShare.SaveCopy(path, destination.Path, () => destination.Confirm(review), review);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or Win32Exception)
+        {
+            // Use the system's explanation without the random staging filename.
+            string message = (uint)error.HResult >> 16 == 0x8007
+                ? new Win32Exception(error.HResult & 0xffff).Message : error.Message;
+            ShowProblem($"{Word("preview-save-as")} {message}");
+        }
     }
 
-    private async Task<ContentDialogResult> ReviewShare(ContentDialog dialog, string title, Action<DataPackage> populate)
+    private async Task<ContentDialogResult> ReviewShare(ContentDialog dialog, string title, Action<DataPackage> populate,
+        CancellationToken review)
     {
         var choice = ContentDialogResult.None;
         await ReaderShare.Review(async failed =>
         {
+            using var dismiss = review.Register(dialog.Hide);
             if (failed)
                 dialog.Title = Word("requestFailed");
             choice = await ShowDialog(dialog);
             return choice == ContentDialogResult.Primary;
-        }, () => sharePresenter.Show(this, title, populate));
+        }, () => sharePresenter.Show(this, title, populate), review);
+        review.ThrowIfCancellationRequested();
         return choice;
     }
 

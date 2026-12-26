@@ -114,12 +114,19 @@ pub enum PreviewAction {
     ReadPage,
     Open,
     Zotero,
+    /// Discard the passage, including a read that has not finished.
+    ClearSelection,
+    /// Cite the displayed page. The selection ID still guards against replacement.
+    CitePage,
 }
 
 impl PreviewAction {
     /// Whether it ends in a citation, which needs a linked reference.
     pub fn cites(self) -> bool {
-        matches!(self, Self::Cite | Self::CiteThrough | Self::CopyWithCitation)
+        matches!(
+            self,
+            Self::Cite | Self::CitePage | Self::CiteThrough | Self::CopyWithCitation
+        )
     }
 }
 

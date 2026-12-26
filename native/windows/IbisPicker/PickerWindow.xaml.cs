@@ -755,11 +755,15 @@ public sealed partial class PickerWindow : Window
                     SetStatus(SettingsDeclaration.Text("requestFailed"));
                 break;
             case PickerEffectSaveCopy save:
-                // The dialog asks before replacing a file; the engine then copies.
                 try
                 {
-                    if (LibraryFilePicker.SaveCopy(this, save.Name) is { } destination)
-                        SubmitAct(new PickerIntentSavePdfCopy(destination, save.Item));
+                    if (LibraryFilePicker.SaveCopy(this, save.Name) is not { } destination) break;
+                    long input = BeginInput();
+                    long source = libraryRevision;
+                    // Check after any earlier requests in the queue have finished.
+                    Enqueue(client => destination.Confirm(closing.Token) is { } target
+                        ? Act(client, new PickerIntentSavePdfCopy(target.Path, save.Item, target.Replace), source, input)
+                        : Task.CompletedTask);
                 }
                 catch (Exception error) when (IsShellError(error))
                 {

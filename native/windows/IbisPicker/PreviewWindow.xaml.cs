@@ -64,10 +64,10 @@ public sealed partial class PreviewWindow : Window
         set
         {
             bool blocked = selectionBlocked;
-            selectionBlocked = false;
+            selectionBlocked = selectionRefused = false;
             bool changed = marked?.Id != value?.Id;
             marked = value;
-            FillPages(changed || blocked);
+            FillPages((changed || blocked) && (value is null || passage.OnPage(place.Page)));
             if (blocked)
             {
                 if (selectionNotice is not null && Notice.Message == selectionNotice) Notice.IsOpen = false;
@@ -125,11 +125,11 @@ public sealed partial class PreviewWindow : Window
         cite = Button("preview-cite", Symbol.Add, () => _ = RunAction("cite"));
         print = Button("preview-print", Symbol.Print, () => _ = Print(), secondary: true);
         share = Button("preview-share", Symbol.Share, () => _ = Share());
-        share.DynamicOverflowOrder = 1;
+        AutomationProperties.SetAutomationId(share, "PreviewShare");
         backButton.DynamicOverflowOrder = forwardButton.DynamicOverflowOrder = 2;
         sidebar.DynamicOverflowOrder = indicator.DynamicOverflowOrder = 3;
         findButton.DynamicOverflowOrder = linkReference.DynamicOverflowOrder = 3;
-        cite.DynamicOverflowOrder = CiteOverflowOrder;
+        cite.DynamicOverflowOrder = share.DynamicOverflowOrder = CiteOverflowOrder;
         original = Button("preview-open-original", Symbol.OpenFile, () => _ = RunAction("open"), secondary: true);
         zotero = Button("reader-open-in-zotero", Symbol.Link, () => _ = RunAction("zotero"), secondary: true);
         Button("preview-page-text", Symbol.Page, () => _ = RunAction("read-page"), secondary: true);
@@ -214,6 +214,8 @@ public sealed partial class PreviewWindow : Window
         try
         {
             var previous = document;
+            ForgetSelection();
+            CancelDrag();
             document = null;
             if (FindBar.Visibility == Visibility.Visible)
                 HideFind();
@@ -235,9 +237,6 @@ public sealed partial class PreviewWindow : Window
             if (transferred is null && registerDocument?.Invoke(this, opened) == false)
                 return;
             EmptyState.Visibility = Visibility.Collapsed;
-            selectionTurn++;
-            selection = null;
-            CancelDrag();
             back.Clear();
             forward.Clear();
             SetDocumentPages(opened);
@@ -477,7 +476,7 @@ public sealed partial class PreviewWindow : Window
         UpdateActions();
     }
 
-    private bool CanCite => document?.CiteEnabled == true && !selectionBlocked;
+    private bool CanCite => document?.CiteEnabled == true && !selectionRefused;
 
     private void UpdateActions()
     {
@@ -494,7 +493,7 @@ public sealed partial class PreviewWindow : Window
             linkReference.Label = label;
             AutomationProperties.SetName(linkReference, label);
         }
-        share.IsEnabled = page is not null && !selectionBlocked;
+        share.IsEnabled = page is not null && !selectionRefused;
         print.IsEnabled = document is { Pages: > 0 } && !printing;
         original.IsEnabled = page is not null;
         zotero.Visibility = document?.Zotero == true ? Visibility.Visible : Visibility.Collapsed;
@@ -513,8 +512,6 @@ public sealed partial class PreviewWindow : Window
         {
             back.Add(place);
             forward.Clear();
-            selectionTurn++;
-            selection = null;
             CancelDrag();
         }
         if (move)
@@ -689,6 +686,7 @@ public sealed partial class PreviewWindow : Window
     private async void CloseDocument()
     {
         lifetime.Cancel();
+        passage.Clear();
         DiscardPendingOpen();
         cancelPageField?.Invoke();
         sharePresenter.Dispose();

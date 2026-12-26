@@ -304,7 +304,7 @@ pub fn read(path: &Path, recovery: bool) -> Result<Backup, BackupError> {
 
 /// A file a sync service shows but has not downloaded: macOS marks it dataless,
 /// and Windows marks it offline or to be fetched when opened or read.
-fn placeholder(metadata: &fs::Metadata) -> bool {
+pub(crate) fn placeholder(metadata: &fs::Metadata) -> bool {
     #[cfg(target_os = "macos")]
     {
         use std::os::macos::fs::MetadataExt;

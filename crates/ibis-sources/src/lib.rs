@@ -61,7 +61,7 @@ use serde::{Deserialize, Serialize};
 pub use csl_json::{RequestRecords, request_records};
 pub use file::{
     FileLoads, MAX_LIBRARY_BYTES, SourceError, SourceRevision, SourceSnapshot, SourceWatch, attachment_file,
-    attachment_files, attachment_files_named, attachment_parents, file_kind, inspect_import, inspect_io,
+    attachment_files, attachment_files_named, attachment_parents, file_kind, inspect_import, inspect_io, is_file,
     library_file_extensions, library_id, load_file, load_file_snapshot, load_text, named_library_id, names_a_library,
     openable_file, original_entry, plain_disk, plain_path, reload_file, reload_file_snapshot,
 };
@@ -372,8 +372,11 @@ struct ParsedLibrary {
 impl ParsedLibrary {
     /// Warn that an entry was skipped, remembering the key its header names.
     fn skip(&mut self, key: Option<&str>, warning: SourceWarning) {
+        self.skip_keys(key, warning);
+    }
+    fn skip_keys<'a>(&mut self, keys: impl IntoIterator<Item = &'a str>, warning: SourceWarning) {
         // A header without its comma can run on; real keys are short.
-        if let Some(key) = key.filter(|key| key.len() <= 1024) {
+        for key in keys.into_iter().filter(|key| key.len() <= 1024) {
             self.damaged_keys
                 .entry(key.to_owned())
                 .or_insert_with(|| warning.clone());

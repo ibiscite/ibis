@@ -141,11 +141,28 @@ fn read_str(library: &LibraryId, text: &str, input: Input) -> Result<ParsedLibra
     for (raw, line, fields, native_ids) in candidates.finish(&mut result.duplicate_keys, &mut duplicates) {
         let warnings_before = result.warnings.len();
         let warning = |code| SourceWarning::at(code, line);
-        let Some(mut fields) = fields.ok().and_then(unique_fields) else {
-            result
-                .warnings
-                .push(warning(WarningCode::Syntax).because(WarningCause::Unreadable, None));
-            continue;
+        let mut fields = match fields {
+            Ok(fields) if fields.values().all(|values| values.len() == 1) => fields
+                .into_iter()
+                .map(|(name, values)| (name, values[0]))
+                .collect::<BTreeMap<_, _>>(),
+            fields => {
+                // A repeated field need not make both names ambiguous.
+                let fields = fields.unwrap_or_default();
+                let single = |name: &str| match fields.get(name)?.as_slice() {
+                    [value] => Some(*value),
+                    _ => None,
+                };
+                let id = single("id").and_then(id_string);
+                let key = single("citation-key")
+                    .and_then(|value| serde_json::from_str::<String>(value.get()).ok())
+                    .filter(|key| !key.trim().is_empty());
+                result.skip_keys(
+                    id.iter().chain(&key).map(String::as_str),
+                    warning(WarningCode::Syntax).because(WarningCause::Unreadable, None),
+                );
+                continue;
+            }
         };
         let scalar = |name: &str| {
             fields
@@ -198,7 +215,7 @@ fn read_str(library: &LibraryId, text: &str, input: Input) -> Result<ParsedLibra
             key: format!("record:{native}"),
         };
         if raw.get().len() > crate::MAX_RECORD_BYTES {
-            result.warnings.push(warning(WarningCode::WorkLimit));
+            result.skip(Some(&native), warning(WarningCode::WorkLimit));
             continue;
         }
         let kind = scalar("type");
@@ -213,11 +230,11 @@ fn read_str(library: &LibraryId, text: &str, input: Input) -> Result<ParsedLibra
                 }
                 Some(_) => because(WarningCode::Syntax, WarningCause::Value, "id"),
             };
-            result.warnings.push(cause);
+            result.skip(Some(&native), cause);
             continue;
         }
         if explicit.as_ref().is_some_and(|key| key.len() > 64 * 1024) || native.len() > 64 * 1024 {
-            result.warnings.push(warning(WarningCode::WorkLimit));
+            result.skip(Some(&native), warning(WarningCode::WorkLimit));
             continue;
         }
         if let Some(file) = fields.remove("file") {
@@ -317,13 +334,6 @@ fn object_fields(text: &str) -> serde_json::Result<ObjectFields<'_>> {
     let result = serde::Deserializer::deserialize_map(&mut parser, Fields)?;
     parser.end()?;
     Ok(result)
-}
-
-fn unique_fields(fields: ObjectFields<'_>) -> Option<BTreeMap<String, &serde_json::value::RawValue>> {
-    fields
-        .into_iter()
-        .map(|(name, values)| (values.len() == 1).then(|| (name, values[0])))
-        .collect()
 }
 
 /// Read every identity-bearing property, even when another property repeats.
