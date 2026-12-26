@@ -501,7 +501,7 @@ enum DateKind {
 }
 
 /// The year of a date in words, such as `2018 Mar`, `Spring 2018` or
-/// `14 March 2018`. Any other word, such as `accessed`, or a second year leaves
+/// `14 March 2018`, or of a day such as `2018-03-14`. Any other word, such as `accessed`, or a second year leaves
 /// the date out.
 fn worded_year(values: &[&str]) -> Option<Value> {
     const WORDS: &[&str] = &[
@@ -543,10 +543,16 @@ fn worded_year(values: &[&str]) -> Option<Value> {
                 part.len() < 3 && part.parse::<u8>().is_ok_and(|day| (1..=31).contains(&day))
             }
         });
-        let year = year.filter(|_| clear && month)?;
+        let numbers: Vec<_> = text.trim().split('-').collect();
+        let day = matches!(numbers[..], [year, month, day]
+            if year.len() == 4 && month.len() == 2 && day.len() == 2 && valid_access_day(year, Some(month), Some(day)));
+        let year = year.filter(|_| clear && (month || day))?;
+        if day {
+            return Some(year);
+        }
         // `2018/19` and `2018-19` are two years.
         let after = text.split_once(&year)?.1;
-        let mut after = after.chars();
+        let mut after = after.chars().filter(|c| !c.is_whitespace());
         let two = matches!(after.next(), Some('/' | '-' | '–')) && after.next().is_some_and(|c| c.is_ascii_digit());
         (!two).then_some(year)
     };

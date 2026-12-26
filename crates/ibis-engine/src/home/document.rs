@@ -145,8 +145,7 @@ impl Work {
             _ => None,
         }
         .filter(|_| {
-            read.complete
-                && read.live == 0
+            read.live == 0
                 && cited.iter().any(|citation| !citation.place.aside)
                 && (read.findings.iter()).all(|finding| finding.place.is_some_and(|place| place.aside))
         })
