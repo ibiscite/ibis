@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 #[cfg(test)]
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -492,7 +492,14 @@ impl Owner {
                             Duration::from_secs(30)
                         };
                         let due_at = *due.get_or_insert_with(|| Instant::now() + delay);
-                        match jobs.recv_timeout(due_at.saturating_duration_since(Instant::now())) {
+                        let left = due_at.saturating_duration_since(Instant::now());
+                        // Once due, the retry goes before any waiting turn.
+                        let job = if left.is_zero() {
+                            Err(mpsc::RecvTimeoutError::Timeout)
+                        } else {
+                            jobs.recv_timeout(left)
+                        };
+                        match job {
                             Ok(job) => job,
                             Err(mpsc::RecvTimeoutError::Disconnected) => break,
                             Err(mpsc::RecvTimeoutError::Timeout) => {
@@ -598,9 +605,18 @@ impl Owner {
         // An empty turn compares the file with what the queue last read.
         let start_poll = move || {
             let queue = queue.clone();
+            // One at a time: a slow disk must not pile them up in front of a save.
+            let waiting = Arc::new(AtomicBool::new(false));
             crate::picker::watches::regularly(move || {
-                if let Some(jobs) = queue.upgrade() {
-                    enqueue(&jobs, Box::new(|_, _| Completion::default()));
+                if let Some(jobs) = queue.upgrade()
+                    && !waiting.swap(true, Ordering::AcqRel)
+                {
+                    let done = Arc::clone(&waiting);
+                    let turn = move |_: &Path, _| {
+                        done.store(false, Ordering::Release);
+                        Completion::default()
+                    };
+                    enqueue(&jobs, Box::new(turn));
                 }
             })
         };
