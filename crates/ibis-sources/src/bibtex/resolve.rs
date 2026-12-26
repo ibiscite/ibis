@@ -693,6 +693,29 @@ impl<'a, 's> Resolver<'a, 's> {
         problems: &mut Vec<Problem>,
         report: bool,
     ) -> String {
+        let mut out = self.expand_raw(field, parts, epoch, problems, report);
+        if DATE_FIELDS.contains(&field) && !out.is_ascii() {
+            out = ascii_digits(&out);
+        }
+        let out = match dotless_to_plain(&out) {
+            Cow::Borrowed(_) => out,
+            Cow::Owned(plain) => plain,
+        };
+        match encode_literals(&out) {
+            Cow::Borrowed(_) => out,
+            Cow::Owned(encoded) => encoded,
+        }
+    }
+
+    /// A literal to write back to BibTeX, before encoding for the parser.
+    pub(super) fn expand_raw(
+        &self,
+        field: &str,
+        parts: &[Part<'_>],
+        epoch: usize,
+        problems: &mut Vec<Problem>,
+        report: bool,
+    ) -> String {
         let mut x = Expansion::default();
         for part in parts {
             match part {
@@ -736,18 +759,7 @@ impl<'a, 's> Resolver<'a, 's> {
             }
             return String::new();
         }
-        let mut out = x.out;
-        if DATE_FIELDS.contains(&field) && !out.is_ascii() {
-            out = ascii_digits(&out);
-        }
-        let out = match dotless_to_plain(&out) {
-            Cow::Borrowed(_) => out,
-            Cow::Owned(plain) => plain,
-        };
-        match encode_literals(&out) {
-            Cow::Borrowed(_) => out,
-            Cow::Owned(encoded) => encoded,
-        }
+        x.out
     }
 
     fn expand_macro(

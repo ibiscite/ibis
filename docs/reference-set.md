@@ -127,19 +127,23 @@ left out. Nothing is guessed or paraphrased.
 
 | Finding | When |
 | --- | --- |
-| `quote-not-found` | No attachment of the reference holds the words. |
+| `quote-not-found` | Ibis checked every attachment and found no match. |
 | `quote-on-other-page` | The words are there, but not on the cited page; the finding lists the pages they are on. |
-| `quote-page-differs` | One attached file has the words on the cited page, another has them elsewhere, such as an earlier edition. The finding lists the pages of each file. |
-| `quote-page-unknown` | The words are there, but the PDF has no printed page labels, so the cited page could not be checked. |
-| `quote-unchecked` | The reference has no attachment whose text Ibis can read. |
+| `quote-page-differs` | Attached editions disagree about the cited page or the range to cite. The finding lists each file’s pages. |
+| `quote-page-range` | The single page cited holds one end of the quotation. Ibis suggests the full printed range. This alone leaves the check passing. |
+| `quote-beginning` | Ibis found the opening words near a page break but could not confirm the whole passage. |
+| `quote-page-unknown` | The words are there, but one or both printed page labels are unknown. Ibis lists any label it could verify. |
+| `quote-unchecked` | Ibis could not confirm the quotation because a file or page was unread, or there was no text to check. Known gaps are given as PDF page numbers. |
 
 Every check, with or without the lookup, also names a quotation cited with
 no page or other locator as `quote-without-locator`, because the common
 styles ask for one.
 
 A citation of several references passes when one of them holds the words on
-its cited page. Pages are printed pages, from the PDF's own labels, never
-the file's page numbers. A cited `12f` holds pages 12 and 13, `12ff` page 12
+its cited pages, from the first word through the last. Each attached edition
+with known labels must agree. A range such as `A-3–A-4` uses the PDF's
+printed labels. Only unread pages are counted from the start of the file.
+A cited `12f` holds pages 12 and 13, `12ff` page 12
 on, `12a` page 12, and `i-iii` the Roman pages between; Roman and Arabic
 pages are never mixed. In Typst, the page is the supplement of a one-key
 citation, `@key[p. 12]` or `#cite(<key>, supplement: [p. 12])`.

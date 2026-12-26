@@ -143,7 +143,7 @@ impl Work {
         let read = checked.read;
         // Only a complete Office scan whose markers resolve can be formatted.
         // Notes are left as they are, so nothing in them stands in the way.
-        // A DOI or link warning added below does not block a static copy.
+        // Checking the source text, DOIs or links does not change whether the markers resolve.
         let path = Path::new(&document.path);
         let finish = match read.kind {
             crate::service::ManuscriptKind::Docx => Some("docx"),
@@ -153,7 +153,11 @@ impl Work {
         .filter(|_| {
             read.live == 0
                 && cited.iter().any(|citation| !citation.place.aside)
-                && (read.findings.iter()).all(|finding| finding.place.is_some_and(|place| place.aside))
+                && read.findings.iter().all(|finding| {
+                    finding.place.is_some_and(|place| place.aside)
+                        || (finding.problem != DocumentProblem::QuoteWithoutLocator
+                            && matches!(finding_kind(finding.problem), HomeFindingKind::Quote))
+                })
         })
         .map(|extension| HomeSave {
             basename: format!(
@@ -682,12 +686,16 @@ impl Work {
         findings
             .into_iter()
             .map(|finding| {
-                let mut text = self.words.finding(
-                    finding.problem,
-                    finding.key.as_deref().unwrap_or_default(),
-                    finding.current.as_deref(),
-                    finding.line,
-                );
+                let mut text = finding
+                    .quote_message(str::to_owned, |id, args| self.words.with(id, args))
+                    .unwrap_or_else(|| {
+                        self.words.finding(
+                            finding.problem,
+                            finding.key.as_deref().unwrap_or_default(),
+                            finding.current.as_deref(),
+                            finding.line,
+                        )
+                    });
                 if let Some(help) = &finding.help {
                     text = self.words.missing_help(text, help);
                 }
@@ -930,8 +938,8 @@ fn finding_kind(problem: DocumentProblem) -> HomeFindingKind {
         | CitesEverything
         | BibliographyCaseDuplicate
         | BibliographyNotClosed => HomeFindingKind::Document,
-        QuoteNotFound | QuoteOnOtherPage | QuotePageDiffers | QuotePageUnknown | QuoteUnchecked
-        | QuoteWithoutLocator => HomeFindingKind::Quote,
+        QuoteNotFound | QuoteOnOtherPage | QuotePageDiffers | QuotePageRange | QuoteBeginning | QuotePageUnknown
+        | QuoteUnchecked | QuoteWithoutLocator => HomeFindingKind::Quote,
         _ => HomeFindingKind::Citation,
     }
 }
@@ -965,6 +973,7 @@ impl Words {
             Renamed => "home-check-renamed",
             CitesEverything => "home-check-everything",
             QuoteWithoutLocator => "home-check-quote-page",
+            QuoteUnchecked => "home-check-quote-unchecked",
             BibliographyCaseDuplicate => "home-check-bib-case-duplicate",
             BibliographyNotClosed => "home-check-bib-not-closed",
             _ => "home-check-review",

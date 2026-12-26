@@ -3513,7 +3513,6 @@ preview-previous-match = 前の検索結果
 preview-next-match = 次の検索結果
 preview-previous-page = 前のページ
 preview-next-page = 次のページ
-preview-find-count = 全{ $count }件中{ $index }件目
 preview-match-count = 全{ $count }件中{ $index }件目
 preview-find-incomplete = 検索が完了しませんでした
 preview-no-matches = 一致する結果はありません

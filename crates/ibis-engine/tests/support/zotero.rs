@@ -237,7 +237,11 @@ impl Server {
                         .unwrap()
                         .iter()
                         .filter(|_| request.contains("start=0"))
-                        .map(|data| json!({"key":"ANNO0001","data":data}))
+                        .flat_map(|data| data.as_array().map_or(std::slice::from_ref(data), Vec::as_slice))
+                        .map(|data| {
+                            let key = data["key"].as_str().unwrap_or("ANNO0001");
+                            json!({"key":key,"data":data})
+                        })
                         .collect();
                     json!(rows)
                 } else if request

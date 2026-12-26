@@ -85,9 +85,14 @@ pub(super) fn declare_bib(subcommand: Command) -> Command {
     )
     .subcommand(
         Command::new("merge")
-            .about("Add another .bib file's entries, keeping what is the same")
+            .about("Add new works and show where the two files differ")
             .arg(file("The .bib file to add to"))
             .arg(Arg::new("other").value_name("OTHER_BIB").required(true).help("The .bib file to add"))
+            .arg(Arg::new("take").long("take").value_name("KEY:FIELD").action(ArgAction::Append)
+                .help("Take this field from the other file for a key in yours. Repeat for more fields"))
+            .arg(Arg::new("document").long("document").value_name("TEXT").action(ArgAction::Append)
+                .value_parser(clap::value_parser!(PathBuf))
+                .help("Show where citations in the other writer’s text need a different key. Repeat for more texts"))
             .arg(yes()),
     )
     .subcommand(
@@ -258,6 +263,13 @@ pub(super) fn bib<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
             params["entries"] = json!(entries);
         }
         "merge" => {
+            params["documents"] = json!(documents);
+            params["take"] = json!(
+                args.get_many::<String>("take")
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+            );
             params["other"] = json!(real(Path::new(other.ok_or_else(|| needs("OTHER.bib"))?))?);
         }
         "extract" => {
