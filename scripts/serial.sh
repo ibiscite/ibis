@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Build when no other checkout of this repository is building. Run the tests
-# afterwards, without it: a test that hangs would keep everyone waiting. A build
-# gives way to the apps in use, such as a try in Word.
+# Build when no other checkout is building. Cargo tests and nextest give up
+# the turn before running, so a hung test cannot keep other builds waiting.
 set -euo pipefail
 
 if [[ $# -eq 0 ]]; then

@@ -30,7 +30,7 @@ from contextlib import suppress
 from pathlib import Path
 from time import monotonic
 
-from build_turn import turn
+import build_turn
 
 ROOT = Path(__file__).resolve().parent.parent
 LOGS = ROOT / ".local/verify"
@@ -262,17 +262,8 @@ def finish(command, limit=None, **options):
 
 
 def check(command, **options):
-    """Build the same test selection first. A hung test must never hold the turn."""
-    if "CI" in os.environ:
-        return finish(command, **options)
-    if command == GENERATE or command[:2] == ["cargo", "clippy"]:
-        with turn(ROOT) as env:
-            return finish(command, env=env, **options)
-    if command[:2] == ["cargo", "nextest"]:
-        with turn(ROOT) as env:
-            code = finish([*NEXTEST, "--no-run", "-E", command[-1]], env=env, **options)
-        if code != 0:
-            return code
+    if command == GENERATE or command[:2] in (["cargo", "clippy"], ["cargo", "nextest"]):
+        return build_turn.run(command, finish, **options)
     return finish(command, **options)
 
 

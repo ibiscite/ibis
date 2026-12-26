@@ -134,12 +134,64 @@ with build_turn.turn():
             verify.check(generate)
             verify.check(lint)
             verify.check(tests)
-        self.assertEqual(calls, [(generate, True), (lint, True), ([*verify.NEXTEST, "--no-run", "-E", tests[-1]], True),
+        self.assertEqual(calls, [(generate, True), (lint, True), ([*verify.NEXTEST, "-E", tests[-1], "--no-run"], True),
                                  (tests, False), (generate, False), (lint, False), (tests, False)])
         del os.environ["CI"]
         with mock.patch.object(verify, "finish", return_value=9) as failed:
             self.assertEqual(verify.check(tests), 9)
             failed.assert_called_once()
+
+    def test_only_the_build_holds_the_turn_and_the_test_exit_code_survives(self):
+        nextest = ["cargo", "nextest", "run", "--locked"]
+        selected = ["-E", "test(one) + test(two)"]
+        gtk = ["cargo", "test", "--locked", "--manifest-path", "native/linux/Cargo.toml", "--bin", "ibis-gtk"]
+        contracts = ["dotnet", "run", "--project", "native/windows/ContractTests"]
+        for command, build, run in (
+            (nextest + ["--no-fail-fast"] + selected, nextest + selected + ["--no-run"], None),
+            (gtk + ["--", "--include-ignored", "--skip", "one"], gtk + ["--no-run"], None),
+            (contracts, ["dotnet", "build", contracts[-1]], contracts + ["--no-build"]),
+        ):
+            with self.subTest(command=command):
+                calls = []
+
+                def finish(words, env=None):
+                    held = any(build_turn.QUEUE.glob("target-*"))
+                    calls.append((words, held))
+                    return 0 if held else 13
+
+                self.assertEqual(build_turn.run(command, finish), 13)
+                self.assertEqual(calls, [(build, True), (run or command, False)])
+                calls.clear()
+                with mock.patch.dict(os.environ, CI="true"):
+                    self.assertEqual(build_turn.run(command, finish), 13)
+                    self.assertEqual(calls, [(command, False)])
+
+    def test_a_build_that_prints_json_runs_once_and_keeps_stdout(self):
+        command = ["cargo", "test", "--no-run", "--message-format=json-render-diagnostics"]
+        with mock.patch.object(build_turn, "available", side_effect=[0, 6 * build_turn.GIB]), \
+                mock.patch.object(build_turn, "sleep"), contextlib.redirect_stderr(io.StringIO()) as err, \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            def finish(words, env):
+                self.assertEqual(words, command)
+                self.assertIn("IBIS_BUILD_TURN", env)
+                print('{"executable":"target/debug/example"}')
+                return 0
+
+            self.assertEqual(build_turn.run(command, finish), 0)
+        self.assertEqual(out.getvalue(), '{"executable":"target/debug/example"}\n')
+        self.assertIn("Waiting", err.getvalue())
+
+    def test_gnome_shares_the_host_queue_and_memory_only_for_local_builds(self):
+        with mock.patch.object(os, "execvp") as launch:
+            build_turn.gnome(["--rm", "image"])
+            _, args = launch.call_args.args
+            self.assertIn(f"{build_turn.QUEUE}:/root/.cache/ibis-build", args)
+            self.assertIn("/proc/meminfo:/run/ibis-meminfo:ro", args)
+            self.assertIn(f"IBIS_HOST_TARGET={Path.cwd()}/target/gnome50", args)
+            self.assertTrue((build_turn.QUEUE / "turn.lock").is_file())
+            with mock.patch.dict(os.environ, CI="true"):
+                build_turn.gnome(["--rm", "image"])
+                launch.assert_called_with("docker", ["docker", "run", "-e", "CI", "--rm", "image"])
 
 
 if __name__ == "__main__":

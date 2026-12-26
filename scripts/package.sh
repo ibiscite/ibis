@@ -67,7 +67,7 @@ case "$system" in
     sums=(shasum -a 256) ;;
   windows)
     target=x86_64-pc-windows-msvc platform=Windows renderer=win-x64 binary=ibis.exe
-    cargo build --locked --release -p ibis -p ibis-native-ffi --target "$target"
+    bash scripts/serial.sh cargo build --locked --release -p ibis -p ibis-native-ffi --target "$target"
     bin=${CARGO_TARGET_DIR:-target}/$target/release
     zip=$dist/Ibis-Windows-x64.zip
     packager=native/windows/package/package.py
@@ -76,14 +76,14 @@ case "$system" in
           -n ${AZURE_TENANT_ID:-} && -n ${AZURE_CLIENT_ID:-} && -n ${AZURE_CLIENT_SECRET:-} &&
           -n ${IBIS_WINDOWS_SIGNING_ENDPOINT:-} && -n ${IBIS_WINDOWS_SIGNING_ACCOUNT:-} &&
           -n ${IBIS_WINDOWS_SIGNING_PROFILE:-} && -n ${IBIS_WINDOWS_PUBLISHER:-} ]]; then
-      "$python" "$packager" build --stage "$bin/$binary" "$notices" "$work/staged"
+      bash scripts/serial.sh "$python" "$packager" build --stage "$bin/$binary" "$notices" "$work/staged"
       AZURE_TENANT_ID="${AZURE_TENANT_ID:-}" AZURE_CLIENT_ID="${AZURE_CLIENT_ID:-}" \
         AZURE_CLIENT_SECRET="${AZURE_CLIENT_SECRET:-}" \
         "$python" "$packager" sign "$work/staged" "$zip" "$IBIS_WINDOWS_SIGNING_DLIB" --installer "$bin/ibis-install.exe"
       verify_flags=(--signed)
     else
       echo 'Skipping Windows signing because the signing configuration is incomplete. The ZIP will be unsigned.'
-      "$python" "$packager" build "$bin/$binary" "$notices" "$zip"
+      bash scripts/serial.sh "$python" "$packager" build "$bin/$binary" "$notices" "$zip"
       "$python" scripts/installer.py "$bin/ibis-install.exe" "$zip" "$dist/Ibis-Windows-x64.exe"
     fi
     # Use the executable from the verified ZIP in the standalone CLI archive.
@@ -96,10 +96,10 @@ case "$system" in
     bin=${CARGO_TARGET_DIR:-target}/release
     deb=$dist/Ibis-Linux-x64.deb
     cargo fetch --locked --manifest-path native/linux/Cargo.toml
-    cargo build --locked --release -p ibis
+    bash scripts/serial.sh cargo build --locked --release -p ibis
     flags=() args=()
     if [[ $channel == nightly ]]; then flags=(--features nightly); args=(--nightly); fi
-    cargo build --locked --release --manifest-path native/linux/Cargo.toml "${flags[@]}"
+    bash scripts/serial.sh cargo build --locked --release --manifest-path native/linux/Cargo.toml "${flags[@]}"
     "$python" native/linux/deb/notices.py "$PWD" "$work/gtk-notices"
     bash native/linux/deb/build.sh "${args[@]}" "$bin" "$work/gtk-notices" "$deb"
     bash native/linux/deb/check.sh "$deb" target/gtk-package-check "$IBIS_VERSION"

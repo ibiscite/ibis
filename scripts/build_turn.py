@@ -15,6 +15,21 @@ MEMORY_WAIT = 10 * 60
 GIB = 1 << 30
 
 
+def local():
+    return "CI" not in os.environ
+
+
+def gnome(args):
+    """Share the host's lock and memory. The container gives up the turn between builds."""
+    docker = ["docker", "run", "-e", "CI"]
+    if local():
+        QUEUE.mkdir(parents=True, exist_ok=True)
+        (QUEUE / "turn.lock").touch()
+        docker += ["-e", "IBIS_BUILD_TURN", "-e", f"IBIS_HOST_TARGET={Path.cwd()}/target/gnome50",
+                   "-v", f"{QUEUE}:/root/.cache/ibis-build", "-v", "/proc/meminfo:/run/ibis-meminfo:ro"]
+    os.execvp("docker", [*docker, *args])
+
+
 def available():
     """Physical memory free or available from caches, in bytes."""
     if os.name == "nt":
@@ -30,7 +45,8 @@ def available():
         stats = subprocess.check_output(["vm_stat"], text=True, timeout=5)
         size = int(re.search(r"page size of (\d+)", stats)[1])
         return size * sum(int(n) for n in re.findall(r"Pages (?:free|inactive|speculative):\s+(\d+)", stats))
-    return int(re.search(r"MemAvailable:\s+(\d+)", Path("/proc/meminfo").read_text())[1]) * 1024
+    memory = Path("/run/ibis-meminfo" if "IBIS_HOST_TARGET" in os.environ else "/proc/meminfo")
+    return int(re.search(r"MemAvailable:\s+(\d+)", memory.read_text())[1]) * 1024
 
 
 def take(lock):
@@ -77,12 +93,19 @@ def wait(lock):
 
 @contextmanager
 def turn(cwd=Path(".")):
+    if not local():
+        yield None
+        return
     if os.environ.get("IBIS_BUILD_TURN"):
         yield os.environ
         return
     QUEUE.mkdir(parents=True, exist_ok=True)
     target = (cwd / os.environ.get("CARGO_TARGET_DIR", "target")).resolve()
     with tempfile.NamedTemporaryFile("w", dir=QUEUE, prefix="target-", encoding="utf-8", newline="\n") as note:
+        if "IBIS_HOST_TARGET" in os.environ:
+            # The container runs as root. The host's sweep reads the note.
+            target = Path(os.environ["IBIS_HOST_TARGET"])
+            os.fchown(note.fileno(), QUEUE.stat().st_uid, -1)
         # Windows removes the note on close, even after a crash. Elsewhere sweep checks its lock.
         if os.name != "nt":
             import fcntl
@@ -96,9 +119,55 @@ def turn(cwd=Path(".")):
             yield env
 
 
+def test_build(args):
+    """Keep Cargo options and filters. Nextest rejects failure options with --no-run."""
+    build = []
+    words = iter(args)
+    for word in words:
+        if word == "--":
+            break
+        if word == "--no-run":
+            return None
+        if word in ("--no-fail-fast", "--fail-fast"):
+            continue
+        if word.partition("=")[0] in ("--max-fail", "--status-level", "--final-status-level",
+                                      "--show-progress", "--no-tests"):
+            if "=" not in word:
+                next(words, None)
+            continue
+        build.append(word)
+    return [*build, "--no-run"]
+
+
+def run(command, finish, **options):
+    """Only compilation holds the turn. Even a hung test leaves other builds free."""
+    with turn(options.get("cwd", Path("."))) as env:
+        if env is None:
+            return finish(command, **options)
+        build = None
+        if command[:2] == ["cargo", "test"] or command[:3] == ["cargo", "nextest", "run"]:
+            build = test_build(command)
+        elif command[:3] == ["dotnet", "run", "--project"]:
+            build = ["dotnet", "build", command[3]]
+            command = [*command, "--no-build"]
+        if build is None:
+            return finish(command, env=env, **options)
+        code = finish(build, env=env, **options)
+    return finish(command, **options) if code == 0 else code
+
+
+def execute(command, env=None):
+    flags = 0
+    if env is not None:
+        if os.name == "nt":
+            flags = subprocess.BELOW_NORMAL_PRIORITY_CLASS
+        else:
+            command = ["nice", "-n", "10", *command]
+    code = subprocess.run(command, env=env, creationflags=flags).returncode
+    return code if code >= 0 else 128 - code
+
+
 if __name__ == "__main__":
-    with turn() as env:
-        if os.name != "nt":
-            os.nice(10)
-        flags = subprocess.BELOW_NORMAL_PRIORITY_CLASS if os.name == "nt" else 0
-        sys.exit(subprocess.run(sys.argv[1:], env=env, creationflags=flags).returncode)
+    if sys.argv[1] == "--gnome":
+        gnome(sys.argv[2:])
+    sys.exit(run(sys.argv[1:], execute))
