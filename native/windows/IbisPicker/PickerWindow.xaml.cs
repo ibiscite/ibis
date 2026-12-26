@@ -703,7 +703,7 @@ public sealed partial class PickerWindow : Window
                 try
                 {
                     if (LibraryFilePicker.SaveCopy(this, save.Name) is { } destination)
-                        SubmitAct(new PickerIntentSavePdfCopy(destination, save.Item));
+                        SubmitAct(new PickerIntentSavePdfCopy(destination, save.Item, Replace: File.Exists(destination)));
                 }
                 catch (Exception error) when (IsShellError(error))
                 {

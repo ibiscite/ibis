@@ -1213,7 +1213,8 @@ pub enum PickerEffect {
     },
     /// Ask where to save a copy of the row's PDF, suggesting `name`, then
     /// send [`PickerIntent::SavePdfCopy`] with the chosen path. The save
-    /// dialog's own question about replacing a file is the confirmation.
+    /// dialog's own question about replacing a file is the confirmation: the
+    /// shell looks for that file as soon as the dialog closes.
     SaveCopy {
         item: ItemRef,
         name: String,
@@ -1645,6 +1646,8 @@ pub enum PickerIntent {
     SavePdfCopy {
         item: ItemRef,
         destination: String,
+        /// A file was there when the dialog closed, so it asked about replacing it.
+        replace: bool,
     },
     /// The window hid without delivering. The warm session can resume it.
     Dismiss,
