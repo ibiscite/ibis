@@ -17,6 +17,8 @@ text, loses work or stops a person goes before every line here.
   kept .bib use the same way (`write/`, `service/bibfile.rs`, `kept.rs`). A stop halfway
   then leaves all old or all new. Proven by `tests/stopped` on all three systems. Undo
   too: stopped before it is noted, the same Undo could later take out an equal new entry.
+- **Name an added PDF the same every time** (`write/saved.rs`): add, undo and add can leave
+  "Atlas 2" beside "Atlas 3", and an entry that names its file in parts gets no PDF.
 - **Show only the core's Undo.** It outlives the window (`home/library/adding.rs`), but
   the three apps still keep receipts of their own, and what the picker adds isn't in it.
   After the change above.

@@ -1090,8 +1090,9 @@ fn write(
         }
         Alongside::Saved(downloaded) => {
             bib::check_write(&target, before, cancel)?;
-            let done = saved::save(path, downloaded.into_iter().map(|(pdf, file)| (pdf.to, file)))?;
-            bib::replace(store, &target, before, after, cancel).inspect_err(|_| saved::remove(&done))
+            saved::save(path, downloaded.into_iter().map(|(pdf, file)| (pdf.to, file)), || {
+                bib::replace(store, &target, before, after, cancel)
+            })
         }
     }
 }

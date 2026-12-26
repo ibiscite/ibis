@@ -1312,6 +1312,128 @@ fn a_dropped_pdf_gets_a_name_of_its_own_and_undo_leaves_it() {
     assert_eq!(copies(), second);
 }
 
+/// Another save may name the PDF by the time this one fails, so it stays, and
+/// the yes in the preview is for the PDF shown there.
+#[test]
+fn a_failed_save_leaves_the_pdf_and_another_pdf_is_asked_about_again() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), false);
+    let path = folder.path().join("invented.bib");
+    let pdf = folder.path().join("dropped.pdf");
+    std::fs::write(&path, "").unwrap();
+    std::fs::write(&pdf, b"%PDF-1.7\ninvented\n").unwrap();
+    let mut add = json!({
+        "record": {"type":"book","title":"Invented lanterns","author":[{"family":"Vale","given":"Ada"}]},
+        "destination": {"kind":"bibtex","path":path},
+        "pdf": pdf,
+    });
+    let save = |request: &Value| engine.dispatch(Method::AddLookup, request, &Cancellation::default());
+    add["confirm"] = save(&add).unwrap().data["preview"]["changes"]["confirm"].clone();
+    std::fs::write(&pdf, b"%PDF-1.7\nanother\n").unwrap();
+    let asked = save(&add).unwrap().data;
+    assert_eq!(asked["destination"], "preview");
+    assert!(!folder.path().join("PDFs").exists());
+
+    // No backup can be written, which only shows once the PDF is in place.
+    add["confirm"] = asked["preview"]["changes"]["confirm"].clone();
+    std::fs::write(folder.path().join("library-backups"), "").unwrap();
+    let refused = save(&add).unwrap_err();
+    assert_eq!(refused.refusal, Some(crate::write::WriteProblem::PdfsStay));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "");
+    let files = || std::fs::read_dir(folder.path().join("PDFs")).unwrap().count();
+    assert_eq!(files(), 1);
+
+    // The next try names the PDF that stayed.
+    std::fs::remove_file(folder.path().join("library-backups")).unwrap();
+    assert_eq!(save(&add).unwrap().data["attachment_saved"], true);
+    assert_eq!(files(), 1);
+}
+
+/// A link with the right name leads to a file Ibis did not put there.
+#[cfg(unix)]
+#[test]
+fn a_link_in_the_folder_is_never_taken_for_the_pdf() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), false);
+    let path = folder.path().join("invented.bib");
+    let pdf = folder.path().join("dropped.pdf");
+    std::fs::write(&path, "").unwrap();
+    std::fs::write(&pdf, b"%PDF-1.7\ninvented\n").unwrap();
+    let add = json!({
+        "record": {"type":"book","title":"Invented lanterns","author":[{"family":"Vale","given":"Ada"}]},
+        "destination": {"kind":"bibtex","path":path},
+        "pdf": pdf,
+    });
+    let added = confirm(&server, &engine, add.clone());
+    let undone = dispatch(&engine, Method::UndoLookup, json!({"undo": added["undo"]}));
+    let copy = folder.path().join(undone["pdf"].as_str().unwrap());
+    std::fs::remove_file(&copy).unwrap();
+    std::os::unix::fs::symlink(&pdf, &copy).unwrap();
+    confirm(&server, &engine, add);
+    let real = std::fs::read_dir(folder.path().join("PDFs")).unwrap();
+    let real = real.filter(|file| file.as_ref().unwrap().file_type().unwrap().is_file());
+    assert_eq!(real.count(), 1, "the entry names a PDF of its own");
+}
+
+/// A dropped PDF of a reference the library has says that it was left out,
+/// unless that reference has it already.
+#[cfg(unix)]
+#[test]
+fn a_dropped_pdf_of_a_known_reference_says_it_was_left_out() {
+    use crate::picker::{PickerOpening, PickerSession, read_format};
+    use ibis_core::contract::{Language, picker::*};
+    use std::os::unix::fs::PermissionsExt;
+
+    for attached in [false, true] {
+        let server = Server::new();
+        let folder = tempfile::tempdir().unwrap();
+        let home = folder.path().canonicalize().unwrap();
+        let program = home.join("invented-ibis");
+        let info = ibis_sources::pdf::Stated {
+            title: Some("Invented lantern designs".into()),
+            doi: Some("10.5555/lantern".into()),
+            ..Default::default()
+        };
+        let said = ibis_sources::pdf::Said {
+            pages: 1,
+            info,
+            xmp: Default::default(),
+            text: vec![],
+        };
+        let answer = serde_json::to_string(&ibis_sources::pdf::Answer::Details(Box::new(said))).unwrap();
+        std::fs::write(&program, format!("#!/bin/sh\ncat >/dev/null\necho '{answer}'\n")).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let engine = server.engine(&home, false);
+        let engine = engine.with_pdf_reader(ibis_sources::pdf::PdfReader::new(program));
+        let pdf = home.join("dropped.pdf");
+        std::fs::write(&pdf, b"%PDF-1.7\ninvented\n").unwrap();
+        let path = home.join("invented.bib");
+        let file = if attached { ", file={dropped.pdf}" } else { "" };
+        let entry = format!("@article{{fen, title={{Invented lantern designs}}, doi={{10.5555/lantern}}{file}}}\n");
+        std::fs::write(&path, entry).unwrap();
+        engine.open_file(&path, &Cancellation::default()).unwrap();
+        let owner = crate::settings::Owner::open(home.join("settings.json"));
+        let scope = read_format(&owner, None, None).unwrap();
+        let mut session = PickerSession::default();
+        session.open(
+            &engine,
+            PickerOpening::default(),
+            scope,
+            Vec::new(),
+            Language::English,
+            None,
+        );
+        let dropped = PickerIntent::LookupPdf {
+            path: pdf.to_string_lossy().into_owned(),
+        };
+        let shown = session.act(&engine, dropped).unwrap();
+        let said = json!(shown.screen).to_string().contains("The PDF wasn’t added to it");
+        assert_eq!(said, !attached, "{}", json!(shown.screen));
+    }
+}
+
 #[test]
 fn undo_preserves_a_later_append_after_an_unterminated_comment() {
     let folder = tempfile::tempdir().unwrap();

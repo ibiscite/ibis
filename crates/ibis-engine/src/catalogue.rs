@@ -323,11 +323,17 @@ pub fn counted(id: &str, args: &[(&str, &str)], counts: &[(&str, usize)]) -> Opt
 /// the folder of the `.bib`. Plain text without a language, as [`counted`] gives.
 pub fn pdfs_stay(language: Option<Language>, pdfs: &[String]) -> Option<String> {
     let first = pdfs.first()?;
-    let folder = first.rfind(['/', '\\']).map(|at| &first[..at]);
+    let of = |file: &str| file.rfind(['/', '\\']).map(|at| file[..at].to_owned());
+    let folder = of(first);
+    let place = match &folder {
+        _ if pdfs.iter().any(|file| of(file) != folder) => "folders",
+        Some(_) => "folder",
+        None => "beside",
+    };
     let args = [
         ("file", first.as_str()),
-        ("folder", folder.unwrap_or_default()),
-        ("where", if folder.is_some() { "folder" } else { "beside" }),
+        ("folder", folder.as_deref().unwrap_or_default()),
+        ("where", place),
     ];
     let counts = [("count", pdfs.len())];
     match language {
@@ -596,6 +602,13 @@ pub fn code(code: ErrorCode, audience: Audience) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pdfs_of_several_folders_are_not_said_to_be_in_the_first() {
+        let say = |pdfs: [&str; 2]| pdfs_stay(Some(Language::English), &pdfs.map(str::to_owned)).unwrap();
+        assert!(say(["PDFs/a.pdf", "PDFs/b.pdf"]).contains("in the folder"));
+        assert!(!say(["PDFs/a.pdf", "b.pdf"]).contains("in the folder"));
+    }
     use ibis_core::contract::{CitationError, CitationForm, CitationWarningCode, ErrorReason, LossField, Notice};
     use schemars::JsonSchema;
     use std::collections::BTreeSet;

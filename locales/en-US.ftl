@@ -425,6 +425,11 @@ refusal-not-written = The file couldn’t be written; nothing was changed.
     .app = Check that the library file is writable and that there is free disk space, then try again.
 refusal-not-put-back = The library file wasn’t changed, but these PDFs no longer have the names it uses: { $files }
     .app = Close any app that has them open and start Ibis again, or rename them yourself.
+refusal-pdfs-stay = { $files ->
+        [none] The library file couldn’t be changed. The new PDF stays in the folder with its PDFs.
+       *[other] The library file couldn’t be changed. These new PDFs stay beside it: { $files }.
+    }
+    .app = Check that the library file is writable and that there is free disk space, then try again.
 refusal-not-downloaded = None of the free PDFs could be downloaded; nothing was changed.
     .cli = The sites may show the PDF only on their web page. Open the reference's link to save it yourself.
     .app = The sites may show the PDF only on their web page. Open the reference's link to save it yourself.
@@ -2174,6 +2179,7 @@ undone-pdfs-stay =
        *[other]
             { $where ->
                 [folder] { $count } PDFs stay in the folder { $folder }.
+                [folders] { $count } PDFs stay where they are, the first at { $file }.
                *[beside] { $count } PDFs stay beside the references file.
             }
     }

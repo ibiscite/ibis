@@ -2949,6 +2949,11 @@
           "description": "The library was not changed, and files renamed for it could not be named back.",
           "type": "string",
           "const": "not-put-back"
+        },
+        {
+          "description": "The library was not changed, and the PDFs saved for it stay beside it.",
+          "type": "string",
+          "const": "pdfs-stay"
         }
       ]
     },

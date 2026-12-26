@@ -197,7 +197,10 @@ pub(super) fn rename_and<T>(
             if left.iter().all(|left| left.taken) {
                 let _ = std::fs::remove_file(&note);
             }
-            return Err(WriteError::not_put_back(left.iter().map(|left| split(left.name).1)));
+            return Err(WriteError::naming(
+                WriteProblem::NotPutBack,
+                left.iter().map(|left| split(left.name).1),
+            ));
         }
     }
     let _ = std::fs::remove_file(&note);
