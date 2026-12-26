@@ -931,6 +931,9 @@ impl<'a> Connection<'a> {
                 self.home
                     .start(request, self.services.engine, self.settings.clone(), changes.clone())
             }),
+            ShellMethod::HomeSaveShare => answer::<shell_methods::HomeSaveShare>(params, |request| {
+                Ok(crate::home::save_share(request, &self.engine, &self.settings))
+            }),
             ShellMethod::HomeCancel => {
                 answer::<shell_methods::HomeCancel>(params, |request| self.home.cancel(request.id))
             }

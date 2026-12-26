@@ -404,24 +404,26 @@ public sealed partial class IbisWindow : Window
         {
             var item = new MenuFlyoutItem { Text = choice.Label };
             item.Click += (_, _) => DispatcherQueue.TryEnqueue(async () =>
-                await WhenFreeAsync(() => SaveAsync(choice.File, choice.Label, path => items is null
-                    ? new HomeWorkExportDocument(path, choice.Format, tools!.Path, StyleId(DocumentStyle))
-                    : new HomeWorkExportReferences(path, choice.Format, items, libraryStyle))));
+                await WhenFreeAsync(() => SaveAsync(choice.File, choice.Label, (path, replace) => items is null
+                    ? new HomeWorkExportDocument(path, choice.Format, tools!.Path, StyleId(DocumentStyle), replace)
+                    : new HomeWorkExportReferences(path, choice.Format, items, libraryStyle, replace))));
             menu.Add(item);
         }
     }
 
-    private async Task SaveAsync(HomeSave file, string label, Func<string, HomeWork> request)
+    private async Task SaveAsync(HomeSave file, string label, Func<string, bool, HomeWork> request)
     {
         if (model is not { Words: var words } || busy || closing.IsCancellationRequested)
             return;
         try
         {
-            if (LibraryFilePicker.SaveNew(this, file.Extension, label, file.Basename, label) is not { } path)
+            if (LibraryFilePicker.SaveNew(this, file.Extension, label, file.Basename, label, askToReplace: true) is not { } path)
                 return;
+            // The dialog asked before it gave the name of a file that is there.
+            bool replace = File.Exists(path);
             await RunAsync(async client =>
             {
-                if (await JobAsync(client, request(path)) is not HomeResultReport result)
+                if (await JobAsync(client, request(path, replace)) is not HomeResultReport result)
                     return;
                 var report = result.Report;
                 SaveReceipt.Title = report.Message;
@@ -711,7 +713,7 @@ public sealed partial class IbisWindow : Window
             {
                 var finish = new AppBarButton { Label = words.FinishDocument };
                 finish.Click += async (_, _) => await SaveAsync(file, words.FinishDocument,
-                    path => new HomeWorkFinishDocument(path, controls.Path, StyleId(DocumentStyle)));
+                    (path, replace) => new HomeWorkFinishDocument(path, controls.Path, StyleId(DocumentStyle), replace));
                 DocumentActions.SecondaryCommands.Add(finish);
             }
         }

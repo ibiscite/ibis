@@ -349,9 +349,17 @@ public sealed partial class IbisWindow
                 {
                     if (LibraryFilePicker.SaveShare(this, words.SaveAs, handoff.Files) is not { } target ||
                         !ReferenceEquals(ready, answer) || closed || closing.IsCancellationRequested) return;
-                    if (Taken(target.Path)) return;
+                    // The dialog asked before it gave the name of a file that is there.
+                    bool replace = File.Exists(target.Path);
                     SetSending(true);
-                    await Task.Run(() => File.Copy(target.File.Path, target.Path));
+                    var saved = await client.HomeSaveShareAsync(
+                        new(target.Path, client.InterfaceLanguage, target.File.Path, replace, file), closing.Token);
+                    if (saved.Problem is { } problem)
+                    {
+                        SetSending(false);
+                        Fail(problem);
+                        return;
+                    }
                     receipt = Path.GetFileName(target.Path);
                 }
                 if (closing.IsCancellationRequested) return;

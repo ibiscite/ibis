@@ -229,6 +229,7 @@ fn unreadable_office_file_never_offers_finish() {
     assert_eq!(job.opened_document.unwrap().path, path);
     let destination = fixture.path("copy.docx");
     let denied = fixture.run(HomeWork::FinishDocument {
+        replace: false,
         path,
         destination: destination.clone(),
         style: None,
@@ -558,6 +559,7 @@ fn exporting_a_cited_reference_without_a_key_explains_the_refusal_before_writing
     let item = loaded.snapshot.objects()[0].object.id().clone();
     let destination = fixture.path("references.bib");
     let job = fixture.run(HomeWork::ExportReferences {
+        replace: false,
         items: vec![item],
         format: HomeExportFormat::Bibtex,
         style: None,
@@ -740,6 +742,7 @@ fn check_exports_and_packs_the_references_a_document_cites() {
 
     let exported = fixture.path("cited.bib");
     let report = fixture.report(HomeWork::ExportDocument {
+        replace: false,
         path: path.clone(),
         format: HomeExportFormat::Bibtex,
         style: None,
@@ -1437,6 +1440,7 @@ fn a_document_swapped_for_a_link_since_it_was_checked_is_not_exported() {
     symlink(&other, &path).unwrap();
     let destination = fixture.path("cited.bib");
     let refused = fixture.run(HomeWork::ExportDocument {
+        replace: false,
         path,
         format: HomeExportFormat::Bibtex,
         style: None,
@@ -1890,6 +1894,7 @@ fn report_controls_follow_the_scan_and_export_in_citation_order() {
         assert_eq!(finish.basename, "Field notes-finished");
         let saved = fixture.path(&format!("copy{index}.{}", finish.extension));
         let result = fixture.report(HomeWork::FinishDocument {
+            replace: false,
             path: path.clone(),
             destination: saved.clone(),
             style: Some("apa".into()),
@@ -1902,12 +1907,14 @@ fn report_controls_follow_the_scan_and_export_in_citation_order() {
             let selection = destination("cited");
             let style = Some("ieee".to_owned());
             fixture.report(HomeWork::ExportDocument {
+                replace: false,
                 path: path.clone(),
                 format: document.format,
                 destination: file.clone(),
                 style: style.clone(),
             });
             fixture.report(HomeWork::ExportReferences {
+                replace: false,
                 items: tools.items.clone(),
                 format: cited.format,
                 destination: selection.clone(),
@@ -2036,6 +2043,7 @@ fn document_reading_list_uses_the_citation_language() {
     fixture.report(HomeWork::CheckDocument { path: path.clone() });
     let destination = fixture.path("list.md");
     fixture.report(HomeWork::ExportDocument {
+        replace: false,
         path,
         format: HomeExportFormat::ReadingListMarkdown,
         style: Some("apa".into()),
@@ -2060,6 +2068,7 @@ fn jobs_refuse_a_different_work_at_the_same_key() {
     for work in [
         copy,
         HomeWork::ExportReferences {
+            replace: false,
             items: items.clone(),
             destination: destination.clone(),
             style: None,
@@ -2475,4 +2484,61 @@ fn a_document_pack_cannot_gain_a_work_after_the_report() {
         "{}",
         job.status
     );
+}
+
+#[test]
+fn a_file_is_replaced_only_when_the_person_agreed_and_never_the_one_ibis_reads() {
+    let mut f = Fixture::new();
+    let item = f.rows().rows[0].item.clone();
+    let out = f.path("out.bib");
+    let before = fs::read(&f.library).unwrap();
+    let export = |to: String, replace| HomeWork::ExportReferences {
+        items: vec![item.clone()],
+        format: HomeExportFormat::Bibtex,
+        style: None,
+        destination: to,
+        replace,
+    };
+    assert_eq!(
+        f.report(export(out.clone(), false)).saved.as_deref(),
+        Some(out.as_str())
+    );
+    let first = fs::read(&out).unwrap();
+    fs::write(&out, "Invented older list").unwrap();
+    // It appeared after the system's window closed, so nobody agreed.
+    assert!(f.run(export(out.clone(), false)).result.is_none());
+    assert_eq!(fs::read(&out).unwrap(), b"Invented older list");
+    assert_eq!(f.report(export(out.clone(), true)).saved.as_deref(), Some(out.as_str()));
+    assert_eq!(fs::read(&out).unwrap(), first);
+    let library = f.library.to_str().unwrap().to_owned();
+    let refused = f.run(export(library, true));
+    assert!(refused.result.is_none());
+    assert!(
+        refused.status.contains("Ibis reads this file itself"),
+        "{}",
+        refused.status
+    );
+    assert_eq!(fs::read(&f.library).unwrap(), before);
+
+    // A document's own bibliography, and the document, stay too.
+    let (paper, own) = (f.path("paper.md"), f.path("own.bib"));
+    fs::write(&own, &before).unwrap();
+    fs::write(&paper, "---\nbibliography: own.bib\n---\nAs shown [@lantern2026].\n").unwrap();
+    f.report(HomeWork::CheckDocumentLocal { path: paper.clone() });
+    for kept in [&own, &paper] {
+        let was = fs::read(kept).unwrap();
+        let refused = f.run(HomeWork::ExportDocument {
+            path: paper.clone(),
+            format: HomeExportFormat::Bibtex,
+            style: None,
+            destination: kept.clone(),
+            replace: true,
+        });
+        assert!(
+            refused.status.contains("Ibis reads this file itself"),
+            "{}",
+            refused.status
+        );
+        assert_eq!(&fs::read(kept).unwrap(), &was);
+    }
 }

@@ -1405,7 +1405,7 @@ pub(crate) fn destination_path(path: &Path) -> Result<PathBuf, EngineError> {
 
 /// [`destination_path`] where a file may already be: the person chose to
 /// replace it. A link or folder there is still refused.
-fn replaceable_path(path: &Path) -> Result<PathBuf, EngineError> {
+pub(crate) fn replaceable_path(path: &Path) -> Result<PathBuf, EngineError> {
     let path = chosen_path(path)?;
     match path.symlink_metadata() {
         Ok(found) if !found.is_file() => Err(EngineError::because(
@@ -1418,14 +1418,14 @@ fn replaceable_path(path: &Path) -> Result<PathBuf, EngineError> {
 
 /// What tells the file at `path` from one saved there later; none when the
 /// name is free.
-fn seen(path: &Path) -> Option<(u64, Option<std::time::SystemTime>)> {
+pub(crate) fn seen(path: &Path) -> Option<(u64, Option<std::time::SystemTime>)> {
     let found = path.symlink_metadata().ok()?;
     Some((found.len(), found.modified().ok()))
 }
 
 /// Give `stored` the name `path`, in place of the file `there` that the person
 /// chose to replace, and of no other: one that came since is refused.
-fn place_copy(
+pub(crate) fn place_copy(
     stored: ibis_os::atomic_file::StoredFile,
     path: &Path,
     there: Option<(u64, Option<std::time::SystemTime>)>,

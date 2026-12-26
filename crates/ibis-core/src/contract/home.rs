@@ -143,6 +143,26 @@ pub struct HomeStartRequest {
     pub work: HomeWork,
 }
 
+/// Save one file the Share sheet has ready.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HomeSaveShareRequest {
+    pub language: Language,
+    pub library_file: Option<String>,
+    /// The ready file, as the sheet was given it.
+    pub path: String,
+    pub destination: String,
+    /// The system asked, and the person chose to replace the file there.
+    pub replace: bool,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct HomeSaveShareResult {
+    /// Why nothing was saved.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+}
+
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HomeJobRequest {
@@ -171,11 +191,15 @@ pub enum HomeWork {
         format: HomeExportFormat,
         destination: String,
         style: Option<String>,
+        /// The system asked, and the person chose to replace the file there.
+        replace: bool,
     },
     FinishDocument {
         path: String,
         destination: String,
         style: Option<String>,
+        /// The system asked, and the person chose to replace the file there.
+        replace: bool,
     },
     CopyCitation {
         items: Vec<ItemRef>,
@@ -193,6 +217,8 @@ pub enum HomeWork {
         format: HomeExportFormat,
         destination: String,
         style: Option<String>,
+        /// The system asked, and the person chose to replace the file there.
+        replace: bool,
     },
     /// Fill the Share sheet: the preview, and the same rendering ready to copy or save. A later
     /// choice replaces one that is still being prepared.

@@ -62,7 +62,7 @@ impl Work {
     ) -> Result<HomeResult, String> {
         let words = self.words;
         let document = match &source {
-            HomePackSource::Document { path } => Some(Path::new(path)),
+            HomePackSource::CheckedDocument { path } | HomePackSource::Document { path } => Some(Path::new(path)),
             _ => None,
         };
         let ways: Vec<_> = [
@@ -117,7 +117,7 @@ impl Work {
         let scope = match &source {
             HomePackSource::Selection { .. } => "home-share-selected",
             HomePackSource::Draft { .. } => "home-share-picker",
-            HomePackSource::Document { .. } => "home-share-document",
+            HomePackSource::CheckedDocument { .. } | HomePackSource::Document { .. } => "home-share-document",
             HomePackSource::Shown { query }
                 if query.query.trim().is_empty()
                     && query.source.is_none()
@@ -220,10 +220,12 @@ impl Work {
             handoff.html = out.html;
         } else {
             let (mut items, path) = self.pack_items(source, saved)?;
-            if path.is_some() {
+            if let Some(path) = path {
+                // Only this document's own check says what it cites.
                 let checked = self
                     .checked
                     .as_ref()
+                    .filter(|checked| Path::new(&checked.path) == path)
                     .ok_or_else(|| words.get("home-document-changed"))?;
                 if checked.unresolved > 0 {
                     share

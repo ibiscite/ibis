@@ -9,6 +9,7 @@ mod offers;
 mod pack_scope;
 mod references;
 mod review;
+mod saving;
 mod share;
 mod shown;
 pub(crate) use shown::Shown;
@@ -20,6 +21,7 @@ use offers::{Change, Memory, Offers};
 pub(crate) use offers::{Rename, Target};
 
 pub(crate) use references::clear_old_packs;
+pub(crate) use saving::save_share;
 
 use crate::catalogue::{self, Audience};
 use crate::events::Subscription;
@@ -736,6 +738,10 @@ impl Work {
                 | OpenDocument { path }
                 | ExportDocument { path, .. }
                 | UndoRename { path, .. }
+                | PrepareShare {
+                    source: HomePackSource::CheckedDocument { path } | HomePackSource::Document { path },
+                    ..
+                }
                 | Share {
                     source: HomePackSource::CheckedDocument { path } | HomePackSource::Document { path },
                     ..
@@ -780,12 +786,18 @@ impl Work {
                 format,
                 destination,
                 style,
-            } => self.export_document(path, format, destination, style, saved),
+                replace,
+            } => self.save(destination, replace, source.as_ref(), Some(Path::new(&path)), |to| {
+                self.export_document(path.clone(), format, to, style, saved)
+            }),
             FinishDocument {
                 path,
                 destination,
                 style,
-            } => self.finish(path, destination, style, saved),
+                replace,
+            } => self.save(destination, replace, source.as_ref(), Some(Path::new(&path)), |to| {
+                self.finish(path.clone(), to, style, saved)
+            }),
             CopyCitation { items, app } => self.copy(items, app, saved),
             ReviewBibliography { items, style } => self.bibliography(items, style, saved),
             OpenReference { item } => self.open_reference(item),
@@ -794,7 +806,10 @@ impl Work {
                 format,
                 destination,
                 style,
-            } => self.export_references(items, format, destination, style, saved),
+                replace,
+            } => self.save(destination, replace, source.as_ref(), None, |to| {
+                self.export_references(items, format, to, style, saved)
+            }),
             Share { source, options } => {
                 let (pack, handoff, _, _) = self.stage_pack(source, options, saved)?;
                 Ok(self.review(HomeResult::Pack {

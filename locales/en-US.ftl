@@ -173,6 +173,7 @@ reason-quote-needs-pdf = Choose a PDF attachment to quote from.
 reason-quote-multiple-pages = These words appear on more than one PDF page. Choose a PDF page or give more of the quotation.
 reason-page-images-unavailable = Ibis can’t draw PDF pages here. On a Mac or Windows, install the Ibis app. On Linux, install Poppler.
 reason-destination-exists = Something is already there with that name. Choose another name or place; Ibis never replaces it.
+reason-destination-in-use = Ibis reads this file itself, so it never replaces it. Choose another name.
 reason-destination-changed = Someone changed this file, or an earlier Ibis wrote it, so Ibis left it alone. Move it or choose another name.
 reason-destination-unwritable = Ibis couldn’t write there. Choose a folder that exists and that you can write to, with room left on its disk.
 reason-document-citations = Ibis couldn’t read and resolve all the citation keys. Run ibis check on the manuscript for details.

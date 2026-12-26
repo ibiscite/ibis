@@ -112,7 +112,7 @@ final class HomeStore: ObservableObject {
     weak var window: NSWindow?
     var openPreview: ((ItemRef) -> Void)?
     let openPicker: () -> Void
-    private let engine: EngineClient
+    let engine: EngineClient
     private let startHome: (HomeStartRequest) async throws -> EngineClient.HomeJobs
     private let noteRecentDocument: (URL) -> Void
     private var useLibrary: (URL) -> Void
@@ -522,20 +522,20 @@ final class HomeStore: ObservableObject {
     func finishDocument(_ file: HomeSave) {
         guard let document else { return }
         save(name: file.basename, ext: file.extension) { [style] in
-            .finishDocument(destination: $0, path: document.path, style: style?.id)
+            .finishDocument(destination: $0, path: document.path, replace: $1, style: style?.id)
         }
     }
 
     func exportDocument(_ choice: HomeExport) {
         guard let document else { return }
         save(name: choice.file.basename, ext: choice.file.extension) { [style] in
-            .exportDocument(destination: $0, format: choice.format, path: document.path, style: style?.id)
+            .exportDocument(destination: $0, format: choice.format, path: document.path, replace: $1, style: style?.id)
         }
     }
 
     func exportReferences(_ items: [ItemRef], choice: HomeExport) {
         save(name: choice.file.basename, ext: choice.file.extension) { [style] in
-            .exportReferences(destination: $0, format: choice.format, items: items, style: style?.id)
+            .exportReferences(destination: $0, format: choice.format, items: items, replace: $1, style: style?.id)
         }
     }
 
@@ -952,8 +952,11 @@ final class HomeStore: ObservableObject {
         }
     }
 
-    private func save(name: String, ext: String?, in section: HomeSection? = nil, work: @escaping (String) -> HomeWork) {
-        chooseSaveDestination(name: name, ext: ext) { [weak self] url in self?.run(work(url.path), in: section) }
+    private func save(name: String, ext: String?, in section: HomeSection? = nil, work: @escaping (String, Bool) -> HomeWork) {
+        chooseSaveDestination(name: name, ext: ext) { [weak self] url in
+            // The panel asked before it gave the name of a file that is there.
+            self?.run(work(url.path, FileManager.default.fileExists(atPath: url.path)), in: section)
+        }
     }
 
     private func chooseSaveDestination(name: String, ext: String?, save: @escaping (URL) -> Void) {

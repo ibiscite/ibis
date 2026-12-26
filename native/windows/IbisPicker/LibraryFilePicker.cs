@@ -18,14 +18,16 @@ internal static partial class LibraryFilePicker
         public int SelectedType { get; set; }
     }
 
-    internal static string? SaveNew(Window owner, string extension, string title, string filename, string format) =>
-        PickFiles(owner, [extension], null, true, null, new NewFile(title, filename, format)).SingleOrDefault();
+    internal static string? SaveNew(Window owner, string extension, string title, string filename, string format,
+        bool askToReplace = false) =>
+        PickFiles(owner, [extension], null, true, null, new NewFile(title, filename, format, askToReplace)).SingleOrDefault();
 
-    /// A new file, in one of the kinds the sheet offers. Like SaveNew it never replaces one: it could be the library.
+    /// Where to save one of the kinds the sheet offers. The dialog asks before replacing a file, and the engine
+    /// never replaces a library.
     internal static (HomeShareFile File, string Path)? SaveShare(Window owner, string title, HomeShareFile[] files)
     {
         string[] extensions = files.Select(file => Path.GetExtension(file.Filename).TrimStart('.')).ToArray();
-        var suggestion = new NewFile(title, files[0].Filename, files[0].Label, Types: files);
+        var suggestion = new NewFile(title, files[0].Filename, files[0].Label, AskToReplace: true, Types: files);
         var path = PickFiles(owner, extensions, null, true, null, suggestion).SingleOrDefault();
         return path is null ? null : (files[suggestion.SelectedType], path);
     }

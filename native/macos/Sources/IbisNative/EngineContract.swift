@@ -146,6 +146,7 @@ enum ActionId: String, Codable, Hashable, Sendable {
     case homeRecord = "home/record"
     case homeBrowse = "home/browse"
     case homeOverview = "home/overview"
+    case homeSaveShare = "home/save-share"
     case homeStart = "home/start"
 }
 
@@ -710,6 +711,15 @@ enum HomeOverviewMethod: ReconnectableRPC {
     typealias Reply = HomeLibraryOverview
 }
 
+/// Save a file the Share sheet has ready where the person chose.
+enum HomeSaveShareMethod: PickerRPC {
+    static let action = ActionId.homeSaveShare
+    static let name = action.rawValue
+    static let deadlineMs = 20000
+    typealias Parameters = HomeSaveShareRequest
+    typealias Reply = HomeSaveShareResult
+}
+
 /// Start a window job on this connection.
 enum HomeStartMethod: PickerRPC {
     static let action = ActionId.homeStart
@@ -890,6 +900,9 @@ extension EngineClient {
     func requestHomeOverview(_ request: HomeOverviewRequest) async throws -> HomeLibraryOverview {
         try await sendRead(HomeOverviewMethod.self, request)
     }
+    func requestHomeSaveShare(_ request: HomeSaveShareRequest) async throws -> HomeSaveShareResult {
+        try await sendChange(HomeSaveShareMethod.self, request)
+    }
     func requestHomeStart(_ request: HomeStartRequest) async throws -> HomeJobState {
         try await sendChange(HomeStartMethod.self, request)
     }
@@ -1018,6 +1031,7 @@ let pickerMethods: [any PickerRPC.Type] = [
     HomeRecordMethod.self,
     HomeBrowseMethod.self,
     HomeOverviewMethod.self,
+    HomeSaveShareMethod.self,
     HomeStartMethod.self,
     HomeCancelMethod.self,
 ]
@@ -1755,6 +1769,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case onlineOffline = "online-offline"
     case onlineLimited = "online-limited"
     case onlinePath = "online-path"
+    case onlineUnknownPrefix = "online-unknown-prefix"
     case referenceGone = "reference-gone"
     case uploadSignIn = "upload-sign-in"
     case noLibraryChosen = "no-library-chosen"
@@ -1782,6 +1797,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case quoteMultiplePages = "quote-multiple-pages"
     case pageImagesUnavailable = "page-images-unavailable"
     case destinationExists = "destination-exists"
+    case destinationInUse = "destination-in-use"
     case destinationChanged = "destination-changed"
     case destinationUnwritable = "destination-unwritable"
     case documentCitations = "document-citations"
@@ -2068,7 +2084,7 @@ enum HomeChange: Codable, Hashable, Sendable {
 enum HomeChangeResult: Codable, Hashable, Sendable {
     case preview(apply: HomeChange, changes: ChangeSet)
     case applied(changes: ChangeSet, undo: HomeChange?)
-    case undone
+    case undone(message: String?)
     case refused(message: String)
 
     private enum CodingKeys: String, CodingKey {
@@ -2084,7 +2100,7 @@ enum HomeChangeResult: Codable, Hashable, Sendable {
         switch try container.decode(String.self, forKey: .outcome) {
         case "preview": self = .preview(apply: try container.decode(HomeChange.self, forKey: .apply), changes: try container.decode(ChangeSet.self, forKey: .changes))
         case "applied": self = .applied(changes: try container.decode(ChangeSet.self, forKey: .changes), undo: try container.decodeIfPresent(HomeChange.self, forKey: .undo))
-        case "undone": self = .undone
+        case "undone": self = .undone(message: try container.decodeIfPresent(String.self, forKey: .message))
         case "refused": self = .refused(message: try container.decode(String.self, forKey: .message))
         default: throw DecodingError.dataCorruptedError(forKey: .outcome, in: container, debugDescription: "Unknown HomeChangeResult")
         }
@@ -2101,8 +2117,9 @@ enum HomeChangeResult: Codable, Hashable, Sendable {
             try container.encode("applied", forKey: .outcome)
             try container.encode(changes, forKey: .changes)
             try container.encodeIfPresent(undo, forKey: .undo)
-        case .undone:
+        case let .undone(message):
             try container.encode("undone", forKey: .outcome)
+            try container.encodeIfPresent(message, forKey: .message)
         case let .refused(message):
             try container.encode("refused", forKey: .outcome)
             try container.encode(message, forKey: .message)
@@ -2614,6 +2631,7 @@ struct HomePackOptions: Codable, Hashable, Sendable {
 }
 
 enum HomePackSource: Codable, Hashable, Sendable {
+    case checkedDocument(path: String)
     case shown(query: HomeLibraryQuery)
     case draft(items: [ItemRef])
     case document(path: String)
@@ -2621,14 +2639,15 @@ enum HomePackSource: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case source = "source"
+        case path = "path"
         case query = "query"
         case items = "items"
-        case path = "path"
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .source) {
+        case "checked-document": self = .checkedDocument(path: try container.decode(String.self, forKey: .path))
         case "shown": self = .shown(query: try container.decode(HomeLibraryQuery.self, forKey: .query))
         case "draft": self = .draft(items: try container.decode([ItemRef].self, forKey: .items))
         case "document": self = .document(path: try container.decode(String.self, forKey: .path))
@@ -2640,6 +2659,9 @@ enum HomePackSource: Codable, Hashable, Sendable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
+        case let .checkedDocument(path):
+            try container.encode("checked-document", forKey: .source)
+            try container.encode(path, forKey: .path)
         case let .shown(query):
             try container.encode("shown", forKey: .source)
             try container.encode(query, forKey: .query)
@@ -2788,6 +2810,26 @@ struct HomeSave: Codable, Hashable, Sendable {
         case basename = "basename"
         case `extension` = "extension"
     }
+}
+
+struct HomeSaveShareRequest: Codable, Hashable, Sendable {
+    let destination: String
+    let language: Language
+    let libraryFile: String?
+    let path: String
+    let replace: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case destination = "destination"
+        case language = "language"
+        case libraryFile = "library_file"
+        case path = "path"
+        case replace = "replace"
+    }
+}
+
+struct HomeSaveShareResult: Codable, Hashable, Sendable {
+    let problem: String?
 }
 
 enum HomeSection: String, Codable, Hashable, Sendable {
@@ -3147,12 +3189,12 @@ enum HomeWork: Codable, Hashable, Sendable {
     case openDocument(path: String)
     case checkDocument(path: String)
     case checkDocumentLocal(path: String)
-    case exportDocument(destination: String, format: HomeExportFormat, path: String, style: String?)
-    case finishDocument(destination: String, path: String, style: String?)
+    case exportDocument(destination: String, format: HomeExportFormat, path: String, replace: Bool, style: String?)
+    case finishDocument(destination: String, path: String, replace: Bool, style: String?)
     case copyCitation(app: String?, items: [ItemRef])
     case reviewBibliography(items: [ItemRef], style: String?)
     case openReference(item: ItemRef)
-    case exportReferences(destination: String, format: HomeExportFormat, items: [ItemRef], style: String?)
+    case exportReferences(destination: String, format: HomeExportFormat, items: [ItemRef], replace: Bool, style: String?)
     case prepareShare(choice: HomeShareChoice, source: HomePackSource)
     case acknowledgeShare(revision: UInt64)
     case share(options: HomePackOptions, source: HomePackSource)
@@ -3168,6 +3210,7 @@ enum HomeWork: Codable, Hashable, Sendable {
         case path = "path"
         case destination = "destination"
         case format = "format"
+        case replace = "replace"
         case style = "style"
         case app = "app"
         case items = "items"
@@ -3189,12 +3232,12 @@ enum HomeWork: Codable, Hashable, Sendable {
         case "open-document": self = .openDocument(path: try container.decode(String.self, forKey: .path))
         case "check-document": self = .checkDocument(path: try container.decode(String.self, forKey: .path))
         case "check-document-local": self = .checkDocumentLocal(path: try container.decode(String.self, forKey: .path))
-        case "export-document": self = .exportDocument(destination: try container.decode(String.self, forKey: .destination), format: try container.decode(HomeExportFormat.self, forKey: .format), path: try container.decode(String.self, forKey: .path), style: try container.decodeIfPresent(String.self, forKey: .style))
-        case "finish-document": self = .finishDocument(destination: try container.decode(String.self, forKey: .destination), path: try container.decode(String.self, forKey: .path), style: try container.decodeIfPresent(String.self, forKey: .style))
+        case "export-document": self = .exportDocument(destination: try container.decode(String.self, forKey: .destination), format: try container.decode(HomeExportFormat.self, forKey: .format), path: try container.decode(String.self, forKey: .path), replace: try container.decode(Bool.self, forKey: .replace), style: try container.decodeIfPresent(String.self, forKey: .style))
+        case "finish-document": self = .finishDocument(destination: try container.decode(String.self, forKey: .destination), path: try container.decode(String.self, forKey: .path), replace: try container.decode(Bool.self, forKey: .replace), style: try container.decodeIfPresent(String.self, forKey: .style))
         case "copy-citation": self = .copyCitation(app: try container.decodeIfPresent(String.self, forKey: .app), items: try container.decode([ItemRef].self, forKey: .items))
         case "review-bibliography": self = .reviewBibliography(items: try container.decode([ItemRef].self, forKey: .items), style: try container.decodeIfPresent(String.self, forKey: .style))
         case "open-reference": self = .openReference(item: try container.decode(ItemRef.self, forKey: .item))
-        case "export-references": self = .exportReferences(destination: try container.decode(String.self, forKey: .destination), format: try container.decode(HomeExportFormat.self, forKey: .format), items: try container.decode([ItemRef].self, forKey: .items), style: try container.decodeIfPresent(String.self, forKey: .style))
+        case "export-references": self = .exportReferences(destination: try container.decode(String.self, forKey: .destination), format: try container.decode(HomeExportFormat.self, forKey: .format), items: try container.decode([ItemRef].self, forKey: .items), replace: try container.decode(Bool.self, forKey: .replace), style: try container.decodeIfPresent(String.self, forKey: .style))
         case "prepare-share": self = .prepareShare(choice: try container.decode(HomeShareChoice.self, forKey: .choice), source: try container.decode(HomePackSource.self, forKey: .source))
         case "acknowledge-share": self = .acknowledgeShare(revision: try container.decode(UInt64.self, forKey: .revision))
         case "share": self = .share(options: try container.decode(HomePackOptions.self, forKey: .options), source: try container.decode(HomePackSource.self, forKey: .source))
@@ -3223,16 +3266,18 @@ enum HomeWork: Codable, Hashable, Sendable {
         case let .checkDocumentLocal(path):
             try container.encode("check-document-local", forKey: .action)
             try container.encode(path, forKey: .path)
-        case let .exportDocument(destination, format, path, style):
+        case let .exportDocument(destination, format, path, replace, style):
             try container.encode("export-document", forKey: .action)
             try container.encode(destination, forKey: .destination)
             try container.encode(format, forKey: .format)
             try container.encode(path, forKey: .path)
+            try container.encode(replace, forKey: .replace)
             try container.encodeIfPresent(style, forKey: .style)
-        case let .finishDocument(destination, path, style):
+        case let .finishDocument(destination, path, replace, style):
             try container.encode("finish-document", forKey: .action)
             try container.encode(destination, forKey: .destination)
             try container.encode(path, forKey: .path)
+            try container.encode(replace, forKey: .replace)
             try container.encodeIfPresent(style, forKey: .style)
         case let .copyCitation(app, items):
             try container.encode("copy-citation", forKey: .action)
@@ -3245,11 +3290,12 @@ enum HomeWork: Codable, Hashable, Sendable {
         case let .openReference(item):
             try container.encode("open-reference", forKey: .action)
             try container.encode(item, forKey: .item)
-        case let .exportReferences(destination, format, items, style):
+        case let .exportReferences(destination, format, items, replace, style):
             try container.encode("export-references", forKey: .action)
             try container.encode(destination, forKey: .destination)
             try container.encode(format, forKey: .format)
             try container.encode(items, forKey: .items)
+            try container.encode(replace, forKey: .replace)
             try container.encodeIfPresent(style, forKey: .style)
         case let .prepareShare(choice, source):
             try container.encode("prepare-share", forKey: .action)
@@ -3845,6 +3891,7 @@ struct PickerAdditionReview: Codable, Hashable, Sendable {
     let attachmentLabel: String
     let cancelLabel: String
     let changes: ChangeSet
+    let citeLabel: String?
     let confirm: Fingerprint
     let contents: String
     let saveLabel: String
@@ -3855,6 +3902,7 @@ struct PickerAdditionReview: Codable, Hashable, Sendable {
         case attachmentLabel = "attachment_label"
         case cancelLabel = "cancel_label"
         case changes = "changes"
+        case citeLabel = "cite_label"
         case confirm = "confirm"
         case contents = "contents"
         case saveLabel = "save_label"
@@ -5932,7 +5980,6 @@ struct PreviewWirePageField: Codable, Hashable, Sendable {
 }
 
 struct PreviewWirePageReply: Codable, Hashable, Sendable {
-    let citeLabel: String
     let description: String
     let height: Int64
     let indicator: String
@@ -5942,19 +5989,6 @@ struct PreviewWirePageReply: Codable, Hashable, Sendable {
     let short: String
     let through: String?
     let width: Int64
-
-    enum CodingKeys: String, CodingKey {
-        case citeLabel = "cite_label"
-        case description = "description"
-        case height = "height"
-        case indicator = "indicator"
-        case label = "label"
-        case page = "page"
-        case rotation = "rotation"
-        case short = "short"
-        case through = "through"
-        case width = "width"
-    }
 }
 
 struct PreviewWirePageRequest: Codable, Hashable, Sendable {
@@ -8607,6 +8641,7 @@ enum WordRefusal: String, Codable, Hashable, Sendable {
     case noDocument = "no-document"
     case automation = "automation"
     case notInFront = "not-in-front"
+    case noAnswer = "no-answer"
     case changed = "changed"
     case selection = "selection"
     case protected = "protected"

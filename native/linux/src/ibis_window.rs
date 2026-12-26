@@ -764,7 +764,7 @@ impl Home {
         });
     }
 
-    fn save(self: &Rc<Self>, name: String, work: impl FnOnce(String) -> HomeWork + 'static) {
+    fn save(self: &Rc<Self>, name: String, work: impl FnOnce(String, bool) -> HomeWork + 'static) {
         if self.busy.get() {
             return;
         }
@@ -776,7 +776,9 @@ impl Home {
             if generation == home.generation.get()
                 && let Some(path) = chosen.ok().and_then(crate::local_path)
             {
-                home.run_in(work(path), section);
+                // The system asked before it gave the name of a file that is there.
+                let replace = std::path::Path::new(&path).exists();
+                home.run_in(work(path, replace), section);
             }
         });
     }

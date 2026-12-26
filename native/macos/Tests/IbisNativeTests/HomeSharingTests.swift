@@ -2,27 +2,6 @@ import XCTest
 @testable import IbisNative
 
 final class HomeSharingTests: XCTestCase {
-    func testConfirmedArchiveReplacesOnlyAFile() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let archive = root.appendingPathComponent("新しい pack.zip")
-        let destination = root.appendingPathComponent("old pack.zip")
-        let folder = root.appendingPathComponent("folder")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
-        try Data("new".utf8).write(to: archive)
-        try Data("old".utf8).write(to: destination)
-        XCTAssertThrowsError(try HomeStore.copyPack(folder, to: destination))
-        XCTAssertThrowsError(try HomeStore.copyPack(archive, to: folder))
-        XCTAssertEqual(try Data(contentsOf: destination), Data("old".utf8))
-        try HomeStore.copyPack(archive, to: destination)
-        XCTAssertEqual(try Data(contentsOf: destination), Data("new".utf8))
-        XCTAssertEqual(try Data(contentsOf: archive), Data("new".utf8))
-        // A file that appeared after the panel closed was never agreed to.
-        XCTAssertThrowsError(try HomeStore.copyPack(archive, to: destination, replacing: false))
-        try HomeStore.copyPack(archive, to: root.appendingPathComponent("another.zip"), replacing: false)
-    }
-
     @MainActor
     func testLibraryShareUsesChosenRowsOrTheWholeShownList() async throws {
         let fixture = try Fixture()

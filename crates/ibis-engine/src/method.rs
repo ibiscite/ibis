@@ -1061,6 +1061,8 @@ rows! {
         /// The Library page the window starts on with no document.
         HomeOverview "home/overview": ibis_core::contract::home::HomeOverviewRequest => ibis_core::contract::home::HomeLibraryOverview { action: HomeOverview, turn: Read, deadline: Read }
 
+        /// Save a file the Share sheet has ready where the person chose.
+        HomeSaveShare "home/save-share": ibis_core::contract::home::HomeSaveShareRequest => ibis_core::contract::home::HomeSaveShareResult { action: HomeSaveShare, turn: Change, deadline: Change }
         /// Start a window job on this connection.
         HomeStart "home/start": HomeStartRequest => HomeJobState { action: HomeStart, turn: Change, deadline: Change }
         /// Cancel a window job on the connection that started it.
