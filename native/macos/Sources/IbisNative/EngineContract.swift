@@ -4245,7 +4245,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case useFormat(id: String?)
     case undo
     case redo
-    case online(command: PickerActionId)
+    case online(command: PickerActionId, sends: String?)
     case saveCitationKeys(offer: Fingerprint)
     case lookupPdf(path: String)
     case lookupText(text: String)
@@ -4297,6 +4297,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case on = "on"
         case id = "id"
         case command = "command"
+        case sends = "sends"
         case offer = "offer"
         case path = "path"
         case confirm = "confirm"
@@ -4347,7 +4348,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "use-format": self = .useFormat(id: try container.decodeIfPresent(String.self, forKey: .id))
         case "undo": self = .undo
         case "redo": self = .redo
-        case "online": self = .online(command: try container.decode(PickerActionId.self, forKey: .command))
+        case "online": self = .online(command: try container.decode(PickerActionId.self, forKey: .command), sends: try container.decodeIfPresent(String.self, forKey: .sends))
         case "save-citation-keys": self = .saveCitationKeys(offer: try container.decode(Fingerprint.self, forKey: .offer))
         case "lookup-pdf": self = .lookupPdf(path: try container.decode(String.self, forKey: .path))
         case "lookup-text": self = .lookupText(text: try container.decode(String.self, forKey: .text))
@@ -4479,9 +4480,10 @@ enum PickerIntent: Codable, Hashable, Sendable {
             try container.encode("undo", forKey: .intent)
         case .redo:
             try container.encode("redo", forKey: .intent)
-        case let .online(command):
+        case let .online(command, sends):
             try container.encode("online", forKey: .intent)
             try container.encode(command, forKey: .command)
+            try container.encodeIfPresent(sends, forKey: .sends)
         case let .saveCitationKeys(offer):
             try container.encode("save-citation-keys", forKey: .intent)
             try container.encode(offer, forKey: .offer)

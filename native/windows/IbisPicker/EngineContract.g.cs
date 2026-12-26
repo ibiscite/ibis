@@ -4344,7 +4344,8 @@ public sealed partial record PickerIntentUseFormat(
 public sealed partial record PickerIntentUndo : PickerIntent;
 public sealed partial record PickerIntentRedo : PickerIntent;
 public sealed partial record PickerIntentOnline(
-    [property: JsonPropertyName("command"), JsonRequired] PickerActionId Command) : PickerIntent;
+    [property: JsonPropertyName("command"), JsonRequired] PickerActionId Command,
+    [property: JsonPropertyName("sends")] string? Sends = null) : PickerIntent;
 public sealed partial record PickerIntentSaveCitationKeys(
     [property: JsonPropertyName("offer"), JsonRequired] string Offer) : PickerIntent;
 public sealed partial record PickerIntentLookupPdf(

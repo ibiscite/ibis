@@ -1209,7 +1209,9 @@ impl PickerSession {
                     self.notice_tip = None;
                 }
             }
-            Online { command } if command != PickerActionId::SaveCitationKeys => self.run_online(engine, command)?,
+            Online { command, sends } if command != PickerActionId::SaveCitationKeys => {
+                self.run_online(engine, command, sends.as_deref())?
+            }
             // Only an answer that names the offer it saw saves keys.
             Online { .. } => return Err(ErrorCode::BadInput.into()),
             SaveCitationKeys { offer } => self.save_offered_keys(engine, &offer)?,
