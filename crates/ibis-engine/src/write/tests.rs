@@ -505,6 +505,18 @@ fn a_relocated_copy_is_not_the_append_named_by_undo() {
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), replacement);
 }
 
+/// An Undo stopped before the file was replaced. It names the library as the addition does: the
+/// temporary folder can be a link, as on the Mac.
+fn begun_undo(proposal: &Proposal, with: &str, after: &str) -> PendingUndo {
+    let Destination::Bibtex { file, .. } = &proposal.target else {
+        panic!("a library")
+    };
+    PendingUndo {
+        before: super::bib::created(&file.path, &file.resolved, with).ok(),
+        after: Fingerprint::of_bytes(after.as_bytes()),
+    }
+}
+
 #[test]
 fn a_stopped_undo_waits_for_the_library_and_reports_the_result() {
     let fixture = Fixture::new();
@@ -515,10 +527,7 @@ fn a_stopped_undo_waits_for_the_library_and_reports_the_result() {
     };
     let bib = &fixture.bib;
     let with = fs::read_to_string(bib).unwrap();
-    proposal.undoing = Some(PendingUndo {
-        before: super::bib::created(bib, bib, &with).ok(),
-        after: Fingerprint::of_bytes(BIB.as_bytes()),
-    });
+    proposal.undoing = Some(begun_undo(&proposal, &with, BIB));
     let recover = || {
         fixture.state();
         store.get(&proposal.id).unwrap()
@@ -555,10 +564,7 @@ fn an_undo_that_broke_off_never_takes_out_an_equal_entry_added_since() {
     let with = text();
     // Stopped just before the file is replaced: the same file takes the next try.
     let mut begun = first.clone();
-    begun.undoing = Some(PendingUndo {
-        before: super::bib::created(&fixture.bib, &fixture.bib, &with).ok(),
-        after: Fingerprint::of_bytes(MESSY.as_bytes()),
-    });
+    begun.undoing = Some(begun_undo(&first, &with, MESSY));
     store.save(&begun).unwrap();
     assert_eq!(undo(&first.id).unwrap().status, Status::Undone);
     assert_eq!(text(), MESSY);
@@ -1036,10 +1042,7 @@ fn stopped_undo_after_an_edit_retires_the_receipt_and_tells_the_desktop_once() {
         let mut begun = store.get(&id).unwrap();
         let bib = &fixture.bib;
         let with = fs::read_to_string(bib).unwrap();
-        begun.undoing = Some(PendingUndo {
-            before: bib::created(bib, bib, &with).ok(),
-            after: Fingerprint::of_bytes(BIB.as_bytes()),
-        });
+        begun.undoing = Some(begun_undo(&begun, &with, BIB));
         fixture.decide(Remove { id: id.clone() }).unwrap();
         store.save(&begun).unwrap();
         let edited = if paste { with } else { BIB.replace("Atlas", "Map") };
