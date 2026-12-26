@@ -58,6 +58,7 @@ fn every_reply_keeps_its_kind_and_contents() {
         Fields => Fields {"outcome":"refused", "reason":"no-style"}
         Placement => Placement {"steps":[]}
         Clues => Clues {"clues":[]}
+        Typed => Typed {"citations":[]}
         Styles => Styles {"styles":[], "total":0, "locales":[], "styles_release":release, "locales_release":release}
         Outputs => Outputs {"outputs":[], "default":"key"}
         Choices => Choices {"style":"apa", "style_name":"APA", "citation_history":false, "libraries":[]}
