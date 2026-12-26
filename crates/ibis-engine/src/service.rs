@@ -452,6 +452,7 @@ pub(crate) struct Shared {
     events: crate::events::Feed,
     sources: Mutex<sources::Registry>,
     search_content: Mutex<Option<search_content::Indexing>>,
+    agent_search_content: Mutex<Option<search_content::Indexing>>,
     zotero_children: Mutex<Weak<ibis_sources::zotero_source::ZoteroReading>>,
 }
 impl Shared {
@@ -465,6 +466,7 @@ impl Shared {
             events,
             sources: Mutex::new(sources::Registry::default()),
             search_content: Mutex::default(),
+            agent_search_content: Mutex::default(),
             zotero_children: Mutex::default(),
         }
     }

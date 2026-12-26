@@ -1154,13 +1154,15 @@ impl ZoteroReading {
         }
     }
 
-    /// Feed a local search index with Zotero's already indexed attachment
-    /// text. This runs off the search thread, with a shared budget.
+    /// Feed a search index with Zotero's already indexed attachment text.
+    /// `allowed` is the app's grant, or `None` for the person's own search.
     pub fn index_search_text(
         &self,
         transport: LocalZotero,
         content: &mut ibis_core::search::SearchContent,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+        allowed: Option<&BTreeSet<LibraryId>>,
+        outside: bool,
         mut searched: impl FnMut(ItemRef, bool),
     ) {
         let mut transport = transport.with_byte_budget(32 * 1024 * 1024);
@@ -1171,6 +1173,49 @@ impl ZoteroReading {
         for (id, library) in &self.libraries {
             if cancelled() || !content.has_room() {
                 return;
+            }
+            if let Some(libraries) = allowed {
+                if !libraries.contains(id) {
+                    continue;
+                }
+                // Use the reader's listing and file checks for an app, even when
+                // Zotero has the words already. Never extract a PDF for this index.
+                let mut parents = BTreeSet::<&String>::new();
+                if let Some(children) = self.search_children.get(id) {
+                    parents.extend(children.attachments.iter().map(|(parent, _, _, _)| parent));
+                }
+                if let Some(closed) = self.closed.as_ref().and_then(|all| all.get(id)) {
+                    parents.extend(
+                        closed
+                            .iter()
+                            .filter(|(_, files)| files.iter().any(|file| file.indexed.is_some()))
+                            .map(|(parent, _)| parent),
+                    );
+                }
+                for parent in parents {
+                    if cancelled() || !content.has_room() {
+                        return;
+                    }
+                    let parent = item(id, parent);
+                    let Ok(files) = self.attachments(&mut transport, &parent) else {
+                        continue;
+                    };
+                    for file in files {
+                        if cancelled() || !content.has_room() {
+                            return;
+                        }
+                        if let Ok(TextState::Text(text)) =
+                            self.text(&mut transport, &parent, &file, None, outside, cancelled.clone())
+                        {
+                            let body = match text.body {
+                                crate::reading::Body::Whole(text) => text,
+                                crate::reading::Body::Pages(pages) => pages.join("\u{c}"),
+                            };
+                            searched(item(id, &file.key), content.add_attachment(parent.clone(), &body));
+                        }
+                    }
+                }
+                continue;
             }
             match self.mode {
                 Some(ZoteroMode::Live) => {

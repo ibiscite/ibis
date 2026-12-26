@@ -108,14 +108,26 @@ fn counts(pdfs: &Coverage, scope: SearchScope<'_>, access: TextAccess<'_>) -> Ve
 struct Revision {
     settings: u64,
     reader: bool,
+    allowed: Option<BTreeSet<LibraryId>>,
+    outside: bool,
     publication: Weak<()>,
     zotero: Option<Weak<ZoteroReading>>,
 }
 
 impl Revision {
+    fn slot<'a>(&self, shared: &'a Shared) -> &'a Mutex<Option<Indexing>> {
+        if self.allowed.is_some() {
+            &shared.agent_search_content
+        } else {
+            &shared.search_content
+        }
+    }
+
     fn matches(&self, other: &Self) -> bool {
         self.settings == other.settings
             && self.reader == other.reader
+            && self.allowed == other.allowed
+            && self.outside == other.outside
             && self.publication.ptr_eq(&other.publication)
             && match (&self.zotero, &other.zotero) {
                 (Some(previous), Some(current)) => previous.ptr_eq(current),
@@ -175,10 +187,15 @@ impl Engine {
         let revision = Revision {
             settings: SETTINGS.load(Ordering::Acquire),
             reader: self.pdf.is_some(),
+            allowed: match access {
+                TextAccess::Local => None,
+                TextAccess::Agent(ids) => Some(ids.clone()),
+            },
+            outside: matches!(access, TextAccess::Agent(_)) && self.outside_library(),
             publication: Arc::downgrade(&state.accepted),
             zotero: state.zotero_search.as_ref().map(|(reading, _)| Arc::downgrade(reading)),
         };
-        let mut cache = self.shared.search_content.recover_lock();
+        let mut cache = revision.slot(&self.shared).recover_lock();
         let mut wake = None;
         if let Some(previous) = cache.as_mut() {
             if previous.revision.matches(&revision) {
@@ -211,6 +228,7 @@ impl Engine {
         }
         let unread = counts(&pdfs, scope, access);
         if matches!(access, TextAccess::Agent(ids) if ids.is_empty()) {
+            *cache = None;
             return (None, unread);
         }
         let whole = state.zotero_search.is_none() && (!enabled || pdfs.is_empty());
@@ -236,8 +254,8 @@ impl Engine {
             .name("ibis-search-text".into())
             .spawn(move || {
                 let publish = |content, whole, pdfs| {
-                    let mut cache = engine.shared.search_content.recover_lock();
-                    if let Some(current) = cache.as_mut().filter(|current| current.revision.matches(&revision)) {
+                    let mut cache = revision.slot(&engine.shared).recover_lock();
+                    if let Some(current) = cache.as_mut().filter(|current| current.cancel.same(&cancel)) {
                         current.ready = Some(Arc::new(content));
                         current.whole = whole;
                         current.pdfs = pdfs;
@@ -250,21 +268,17 @@ impl Engine {
                     }
                 };
                 let mut content = SearchContent::default();
-                if let Some((zotero, _)) = &state.zotero_search {
+                if revision.allowed.is_none()
+                    && let Some((zotero, _)) = &state.zotero_search
+                {
                     // These are at hand. The text of every PDF takes a while.
                     zotero.index_marks(&mut content);
                     publish(content.clone(), false, pdfs.clone());
                 }
-                let content = engine.index_search_content(
-                    &state,
-                    content,
-                    &cancel,
-                    revision.settings,
-                    &mut pdfs,
-                    &|content, pdfs| {
+                let content =
+                    engine.index_search_content(&state, content, &cancel, &revision, &mut pdfs, &|content, pdfs| {
                         publish(content.clone(), false, pdfs.clone());
-                    },
-                );
+                    });
                 for (_, why) in pdfs.values_mut() {
                     if *why == Some(UnreadReason::StillReading) {
                         *why = Some(if content.has_room() {
@@ -293,7 +307,7 @@ impl Engine {
         state: &State,
         mut content: SearchContent,
         cancel: &Cancellation,
-        settings: u64,
+        revision: &Revision,
         pdfs: &mut Coverage,
         progress: &dyn Fn(&SearchContent, &Coverage),
     ) -> SearchContent {
@@ -307,6 +321,8 @@ impl Engine {
                 LocalZotero::on_port(*port),
                 &mut content,
                 stop.clone(),
+                revision.allowed.as_ref(),
+                revision.outside,
                 |id, complete| {
                     if let Some((_, why)) = pdfs.get_mut(&id) {
                         *why = (!complete).then_some(UnreadReason::TooLarge);
@@ -318,6 +334,7 @@ impl Engine {
         // Each local read already has a deadline. A slow file should not
         // strand every PDF that follows it.
         let cancel = cancel.clone();
+        let settings = revision.settings;
         let stop = Arc::new(move || cancel.is_cancelled() || SETTINGS.load(Ordering::Acquire) != settings);
         let mut last = Instant::now();
         let snapshot = state.index.snapshot();
@@ -326,6 +343,13 @@ impl Engine {
         for attachment in state.index.pdfs() {
             if stop() {
                 return content;
+            }
+            if revision
+                .allowed
+                .as_ref()
+                .is_some_and(|ids| !ids.contains(&attachment.id.library))
+            {
+                continue;
             }
             if let Some(parent) = attachment.parent.as_ref().and_then(|id| snapshot.get(id))
                 && let Some(path) = registry.file_path(&attachment.id.library)
@@ -339,6 +363,12 @@ impl Engine {
             return content;
         }
         let cache = cache::open(&folders);
+        let listed = revision.allowed.as_ref().map(|ids| {
+            Self::listed_files(state, None)
+                .filter(|(file, _)| ids.contains(&file.id.library) && file.availability != Availability::Online)
+                .map(|(file, _)| &file.id)
+                .collect::<BTreeSet<_>>()
+        });
         if stop() {
             return content;
         }
@@ -350,7 +380,7 @@ impl Engine {
                 .values()
                 .map(|row| (row.object.id(), &row.fingerprints.full))
                 .collect();
-            let Ok(attachments) = ibis_sources::attachment_files(&path, &source, false, &*stop) else {
+            let Ok(attachments) = ibis_sources::attachment_files(&path, &source, revision.outside, &*stop) else {
                 continue;
             };
             for ((parent, _), attachments) in parents.into_iter().zip(attachments) {
@@ -363,6 +393,9 @@ impl Engine {
                         key,
                     };
                     let Some((_, why)) = pdfs.get_mut(&id) else { continue };
+                    if listed.as_ref().is_some_and(|files| !files.contains(&id)) {
+                        continue;
+                    }
                     *why = match path {
                         Err(ibis_sources::SourceError::AttachmentOutsideLibrary) => Some(UnreadReason::OutsideLibrary),
                         Ok(Some(path)) => match cache::pages(cache.as_ref(), &id, reader, &path, stop.clone()) {
@@ -386,5 +419,132 @@ impl Engine {
             }
         }
         content
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use std::{fs, path::Path};
+
+    fn check_linked_pdf(engine: Engine, home: &Path, personal_hits: usize) {
+        let settings = home.join("settings.json");
+        let engine = engine.with_online_settings(settings.clone());
+        let cancel = Cancellation::default();
+        let request = serde_json::from_value(json!({"query":"brass lantern"})).unwrap();
+        let granted = BTreeSet::from([engine.libraries().unwrap().libraries[0].id.clone()]);
+
+        // Warm the person's index, including the live child inventory.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let reply = engine.search(&request, &cancel).unwrap();
+            if reply.hits.len() == personal_hits && !reply.unread.iter().any(|u| u.reason == UnreadReason::StillReading)
+            {
+                break;
+            }
+            assert!(Instant::now() < deadline, "personal search did not finish");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        for outside in [false, true, false] {
+            fs::write(
+                &settings,
+                json!({"schema_version":2, "attachment_text_outside_library":outside}).to_string(),
+            )
+            .unwrap();
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                let reply = engine.search_for_agent(&request, &granted, &cancel).unwrap();
+                if !outside {
+                    assert!(reply.hits.is_empty(), "a previous index exposed an outside PDF");
+                }
+                if !reply.unread.iter().any(|u| u.reason == UnreadReason::StillReading) {
+                    assert_eq!(reply.hits.len(), usize::from(outside));
+                    break;
+                }
+                assert!(Instant::now() < deadline, "agent indexing did not finish");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        assert_eq!(engine.search(&request, &cancel).unwrap().hits.len(), personal_hits);
+    }
+
+    #[test]
+    fn live_zotero_agent_search_respects_linked_pdf_permission() {
+        let home = crate::test_support::scratch().unwrap();
+        let linked = home.path().join("outside.pdf");
+        fs::write(&linked, b"%PDF-1.7\n").unwrap();
+        let server = sources::zotero_fixture::Server::new();
+        {
+            let mut file = server.attachment.lock().unwrap();
+            file["data"]["linkMode"] = json!("linked_file");
+            file["data"]["path"] = json!(linked);
+        }
+        let engine = Engine::with_zotero_port(server.port).unwrap();
+        engine
+            .dispatch(
+                Method::Libraries,
+                &json!({"action":"open-zotero"}),
+                &Cancellation::default(),
+            )
+            .unwrap();
+        check_linked_pdf(engine, home.path(), 1);
+    }
+
+    #[test]
+    fn closed_zotero_agent_search_respects_linked_pdf_permission() {
+        let home = crate::test_support::scratch().unwrap();
+        let engine = sources::tests::invented_profiles(home.path(), 0)().unwrap();
+        let linked = home.path().join("outside.pdf");
+        fs::write(&linked, b"%PDF-1.7\n").unwrap();
+        let data = home.path().join("library");
+        let db = rusqlite::Connection::open(data.join("zotero.sqlite")).unwrap();
+        db.execute(
+            "INSERT INTO itemAttachments VALUES(14,10,2,'application/pdf',?1,NULL)",
+            [linked.to_str().unwrap()],
+        )
+        .unwrap();
+        db.execute_batch("INSERT INTO fulltextItems VALUES(14,1,1,13,13,1,1);")
+            .unwrap();
+        drop(db);
+        let folder = data.join("storage/FILE0001");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join(".zotero-ft-cache"), "Brass lantern").unwrap();
+        let open = json!({"action":"open-zotero","profile":"Invented library"});
+        engine
+            .dispatch(Method::Libraries, &open, &Cancellation::default())
+            .unwrap();
+        check_linked_pdf(engine, home.path(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn bib_agent_search_respects_linked_pdf_permission_and_listing_limit() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let home = crate::test_support::scratch().unwrap();
+        let folder = home.path().join("library");
+        fs::create_dir(&folder).unwrap();
+        let linked = home.path().join("outside.pdf");
+        fs::write(&linked, b"%PDF-1.7\n").unwrap();
+        let bib = folder.join("books.bib");
+        // Attachment 99 sorts past the reader's limit even in snapshot key order.
+        let padding = "notes.txt;".repeat(99);
+        let path = linked.display();
+        fs::write(&bib, format!(
+            "@book{{atlas,title={{Atlas}},file={{{path}}}}}\n@book{{maps,title={{Maps}},file={{{padding}{path}}}}}\n"
+        )).unwrap();
+        let program = home.path().join("invented-ibis");
+        fs::write(
+            &program,
+            "#!/bin/sh\ncat >/dev/null\nprintf '{\"read\":{\"pages\":1,\"labels\":null,\"text\":[\"Brass lantern\"]}}'\n",
+        ).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+        let engine = Engine::new()
+            .unwrap()
+            .without_file_watches()
+            .with_pdf_reader(ibis_sources::pdf::PdfReader::new(program));
+        engine.open_file_id(&bib, &Cancellation::default()).unwrap();
+        check_linked_pdf(engine, home.path(), 0);
     }
 }
