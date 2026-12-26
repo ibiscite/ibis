@@ -1701,14 +1701,25 @@ impl PickerSession {
             return Some(self.state(engine));
         }
         let before: Vec<_> = self.rows().cloned().collect();
+        let commands = (
+            self.palette_highlight.clone(),
+            self.palette_rows.clone(),
+            self.palette_commands.clone(),
+            self.palette_source_query.clone(),
+        );
         self.search(engine).ok()?;
-        let changed = !self.rows().eq(&before);
-        if changed {
-            self.suggestion_card = None;
+        if self.rows().eq(&before) {
+            // The app keeps its screen, so its commands and revision must stay valid.
+            (
+                self.palette_highlight,
+                self.palette_rows,
+                self.palette_commands,
+                self.palette_source_query,
+            ) = commands;
+            return None;
         }
-        // Even unchanged rows need the commands that search cleared.
-        let state = self.state(engine);
-        changed.then_some(state)
+        self.suggestion_card = None;
+        Some(self.state(engine))
     }
 
     fn search(&mut self, engine: &Engine) -> Result<(), EngineError> {

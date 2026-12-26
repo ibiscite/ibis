@@ -663,6 +663,10 @@ mod tests {
         assert!(shown.screen.lookup_line.is_some());
         picker.early = Some(true);
         assert!(picker.search_late(&engine).is_none());
+        assert_eq!(
+            picker.revision, shown.revision,
+            "the screen that stays is still the current one"
+        );
         act(&mut picker, &engine, press(&shown, false, false));
         assert!(picker.awaiting_lookup_consent());
     }
