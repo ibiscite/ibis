@@ -211,7 +211,7 @@ fn walk(
                     b"w:p" => {
                         let index = frames.open(if hidden > 0 {
                             Part::Hidden
-                        } else if boxes > 0 {
+                        } else if boxes > 0 && matches!(part, Part::Body | Part::Note) {
                             Part::TextBox
                         } else {
                             part
@@ -338,7 +338,7 @@ fn walk(
                 b"w:p" => {
                     frames.open(if hidden > 0 {
                         Part::Hidden
-                    } else if boxes > 0 {
+                    } else if boxes > 0 && matches!(part, Part::Body | Part::Note) {
                         Part::TextBox
                     } else {
                         part

@@ -408,12 +408,14 @@ fn a_word_or_opendocument_draft_is_checked_like_a_text_manuscript() {
         r#"<w:p><w:r><w:t xml:space="preserve">Clouds gather [@ghost2020] and [@fen2023.</w:t></w:r></w:p>"#,
         r#"<w:p><w:r><w:t xml:space="preserve">They wrote “lanterns guide ships” [@vale2024].</w:t></w:r></w:p>"#,
     );
-    std::fs::write(folder.path("draft.docx"), docx(draft)).unwrap();
+    let note = r#"<w:footnote w:id="1"><w:p><w:r><w:t>See [@noted2020].</w:t></w:r></w:p></w:footnote>"#;
+    std::fs::write(folder.path("draft.docx"), docx_with_notes(draft, note)).unwrap();
     std::fs::write(
         folder.path("draft.odt"),
         odt(concat!(
             r#"<text:p>Clouds gather [@ghost2020] and [@fen2023.</text:p>"#,
-            r#"<text:p>They wrote “lanterns guide ships” [@vale2024].</text:p>"#,
+            r#"<text:p>They wrote “lanterns guide ships” [@vale2024].<text:note><text:note-body>"#,
+            r#"<text:p>See [@noted2020].</text:p></text:note-body></text:note></text:p>"#,
         )),
     )
     .unwrap();
@@ -439,7 +441,7 @@ fn a_word_or_opendocument_draft_is_checked_like_a_text_manuscript() {
             .iter()
             .map(|finding| {
                 (
-                    finding.place.map(|place| place.line),
+                    finding.place.map(|place| (place.aside, place.line)),
                     finding.key.clone(),
                     finding.problem,
                 )
@@ -448,13 +450,18 @@ fn a_word_or_opendocument_draft_is_checked_like_a_text_manuscript() {
         assert_eq!(
             found,
             [
-                (Some(line), Some("ghost2020".to_owned()), DocumentProblem::Missing),
-                (Some(line), None, DocumentProblem::Unclosed),
                 (
-                    Some(line + 1),
+                    Some((false, line)),
+                    Some("ghost2020".to_owned()),
+                    DocumentProblem::Missing
+                ),
+                (Some((false, line)), None, DocumentProblem::Unclosed),
+                (
+                    Some((false, line + 1)),
                     Some("vale2024".to_owned()),
                     DocumentProblem::QuoteWithoutLocator
                 ),
+                (Some((true, 1)), Some("noted2020".to_owned()), DocumentProblem::Missing),
             ],
             "{name}"
         );

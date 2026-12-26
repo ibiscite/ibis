@@ -82,6 +82,44 @@ fn explicit_identifiers_are_normalized_and_malformed_values_are_ignored() {
 }
 
 #[test]
+fn a_reference_gives_every_identifier_it_is_written_with() {
+    use ibis_core::identifier::{Identifier, identifiers_in, parse_asked, parse_lookup};
+
+    for (text, expected) in [
+        ("Preprint. arXiv:2101.00001v2 [cs.CL].", vec![("arxiv", "2101.00001v2")]),
+        ("arXiv preprint arXiv: 2101.00001.", vec![("arxiv", "2101.00001")]),
+        ("CoRR, abs/2101.00001, 2021.", vec![("arxiv", "2101.00001")]),
+        (
+            "(https://arxiv.org/abs/math.AG/0601001).",
+            vec![("arxiv", "math/0601001")],
+        ),
+        (
+            "Invented. ISBN 978 0 0000 0042 2. PMID: 12345; doi:10.1000/invented.",
+            vec![
+                ("doi", "10.1000/invented"),
+                ("isbn", "9780000000422"),
+                ("pmid", "12345"),
+            ],
+        ),
+        (
+            "Invented. PMCID: PMC12345. RFC 9110.",
+            vec![("pmcid", "PMC12345"), ("rfc", "9110")],
+        ),
+        // Pages, years and words that only look like a mark.
+        ("Invented absolutes, 2101.00001, patented 12345, 2021.", vec![]),
+    ] {
+        let expected: Vec<_> = expected
+            .into_iter()
+            .map(|(kind, value)| Identifier::new(kind, value.into()))
+            .collect();
+        assert_eq!(identifiers_in(text), expected, "{text}");
+    }
+    let asked = parse_asked("https://arxiv.org/pdf/2101.00001v2.pdf").unwrap();
+    assert_eq!(asked.value, "2101.00001v2");
+    assert_eq!(asked.of_work(), parse_lookup("arXiv:2101.00001").unwrap());
+}
+
+#[test]
 fn online_lookup_uses_the_shared_normalizers_and_only_public_lookup_schemes() {
     use ibis_core::identifier::{Identifier, parse_lookup, parse_query};
 

@@ -136,6 +136,7 @@ impl Work {
         }
         let read = checked.read;
         // Only a complete Office scan whose markers resolve can be formatted.
+        // Notes are left as they are, so nothing in them stands in the way.
         // A DOI or link warning added below does not block a static copy.
         let path = Path::new(&document.path);
         let finish = match read.kind {
@@ -143,7 +144,11 @@ impl Work {
             crate::service::ManuscriptKind::Odt => Some("odt"),
             _ => None,
         }
-        .filter(|_| read.settled() && read.citations > 0 && read.live == 0)
+        .filter(|_| {
+            read.live == 0
+                && cited.iter().any(|citation| !citation.place.aside)
+                && (read.findings.iter()).all(|finding| finding.place.is_some_and(|place| place.aside))
+        })
         .map(|extension| HomeSave {
             basename: format!(
                 "{}-{}",
@@ -199,7 +204,11 @@ impl Work {
                     "home-check-trial",
                     &[("number", trial.text.as_str()), ("digits", &digits.to_string())],
                 );
-                let place = trial.places.first().map(|&line| Place { line, column: 1 });
+                let place = trial.places.first().map(|&line| Place {
+                    aside: false,
+                    line,
+                    column: 1,
+                });
                 findings.push(self.finding(&document, text, place, HomeFindingKind::Identifier));
             }
         }
@@ -277,7 +286,11 @@ impl Work {
         }
         // Later checks can contribute earlier evidence. Keep ties in scan
         // order, with findings that have no document location at the end.
-        findings.sort_by_key(|row| row.place.as_ref().map_or((usize::MAX, 0), |p| (p.line, p.column)));
+        findings.sort_by_key(|row| {
+            row.place
+                .as_ref()
+                .map_or((true, usize::MAX, 0), |p| (p.aside, p.line, p.column))
+        });
         let tools = HomeDocumentTools {
             pack: (!items.is_empty()).then(|| HomePackSource::CheckedDocument {
                 path: document.path.clone(),
@@ -549,10 +562,7 @@ impl Work {
                         self.finding(
                             &document,
                             self.words.get("home-finish-left"),
-                            Some(Place {
-                                line: place.paragraph,
-                                column: place.column,
-                            }),
+                            Some(crate::service::document::place(&place)),
                             HomeFindingKind::Document,
                         )
                     })
@@ -578,10 +588,7 @@ impl Work {
                         self.finding(
                             &document,
                             text,
-                            Some(Place {
-                                line: issue.place.paragraph,
-                                column: issue.place.column,
-                            }),
+                            Some(crate::service::document::place(&issue.place)),
                             kind,
                         )
                     })
@@ -639,7 +646,9 @@ impl Work {
 
     /// “Paragraph 5” in Word and OpenDocument, “Line 5” in text files.
     fn place(&self, paragraphs: bool, place: &Place) -> String {
-        let id = if paragraphs {
+        let id = if place.aside {
+            "home-place-aside"
+        } else if paragraphs {
             "home-place-paragraph"
         } else {
             "home-place-line"

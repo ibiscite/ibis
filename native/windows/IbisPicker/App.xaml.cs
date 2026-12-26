@@ -1,5 +1,6 @@
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.Windows.AppLifecycle;
 using Microsoft.Windows.AppNotifications;
 using System.Security.Principal;
@@ -124,7 +125,37 @@ public partial class App : Application
             else
                 Resources.Remove(key);
         }
+        ShadeBrushes(Resources);
         return !first;
+    }
+
+    // The accent brush, and the shade it has on light and on dark. A brush already drawn with keeps the
+    // shade it was made with, so the main button would stay in the old colour.
+    private static readonly (string Brush, string Light, string Dark)[] AccentBrushes =
+    [
+        ("AccentFillColorDefaultBrush", "SystemAccentColorDark1", "SystemAccentColorLight2"),
+        ("AccentFillColorSecondaryBrush", "SystemAccentColorDark1", "SystemAccentColorLight2"),
+        ("AccentFillColorTertiaryBrush", "SystemAccentColorDark1", "SystemAccentColorLight2"),
+        ("AccentTextFillColorPrimaryBrush", "SystemAccentColorDark2", "SystemAccentColorLight3"),
+        ("AccentTextFillColorSecondaryBrush", "SystemAccentColorDark3", "SystemAccentColorLight3"),
+        ("AccentTextFillColorTertiaryBrush", "SystemAccentColorDark1", "SystemAccentColorLight2"),
+    ];
+
+    private void ShadeBrushes(ResourceDictionary from)
+    {
+        foreach (var inner in from.MergedDictionaries)
+            ShadeBrushes(inner);
+        foreach (var (theme, dark) in new[] { ("Light", false), ("Default", true), ("Dark", true) })
+            if (from.ThemeDictionaries.TryGetValue(theme, out var found) && found is ResourceDictionary colours)
+            {
+                foreach (var brush in AccentBrushes)
+                    if (colours.TryGetValue(brush.Brush, out var value) && value is SolidColorBrush solid)
+                        solid.Color = (Windows.UI.Color)Resources[dark ? brush.Dark : brush.Light];
+                // The line under a field being typed in.
+                if (colours.TryGetValue("TextControlElevationBorderFocusedBrush", out var line) &&
+                    line is LinearGradientBrush { GradientStops: [var stop, ..] })
+                    stop.Color = (Windows.UI.Color)Resources[dark ? "SystemAccentColorLight2" : "SystemAccentColorDark1"];
+            }
     }
 
     /// <summary>Names the process a relaunch after an update waits for, so the new version takes over

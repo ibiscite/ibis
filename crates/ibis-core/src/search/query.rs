@@ -179,6 +179,34 @@ impl Years {
     }
 }
 
+/// The year and the letter of a word such as `2020a`. The letter tells two
+/// papers of one document apart, by the order of its own list, so it says
+/// nothing about a library.
+fn lettered_year(word: &str) -> Option<(&str, &str)> {
+    let (year, letter) = word.split_at_checked(4)?;
+    let decade = letter == "s" && year.ends_with('0');
+    (year.bytes().all(|byte| byte.is_ascii_digit()) && matches!(letter.as_bytes(), [b'a'..=b'z']) && !decade)
+        .then_some((year, letter))
+}
+
+/// [`lettered_year`] of a word of a search, also in brackets and with more
+/// letters: `(2020a)`, `2020a,b`.
+fn cited_year(word: &str) -> Option<&str> {
+    let mut parts = word
+        .trim_matches(|c: char| !c.is_alphanumeric())
+        .split(|c: char| !c.is_alphanumeric());
+    let (year, _) = lettered_year(parts.next()?)?;
+    parts.all(|part| part.len() == 1).then_some(year)
+}
+
+/// The first letter a year has in `text`, as a citation prints it:
+/// `Moss, 2020a`, but not in the key `moss2020a`.
+pub fn year_letter(text: &str) -> Option<&str> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .find_map(lettered_year)
+        .map(|(_, letter)| letter)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct QueryTerm {
     pub field: Option<String>,
@@ -273,7 +301,9 @@ impl<'a> ParsedQuery<'a> {
             let value = if phrase {
                 text.replace(is_quote, "").trim().to_owned()
             } else {
-                text.to_owned()
+                // By itself it can only be a part of a key.
+                let cited = cited_year(text).filter(|_| field.is_none() && (n > 0 || !last));
+                cited.unwrap_or(text).to_owned()
             };
             if unknown {
                 parsed.issue(token, QueryIssueKind::UnknownField);

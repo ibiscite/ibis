@@ -88,6 +88,7 @@ impl<'a> Places<'a> {
             self.offset += c.len_utf8();
         }
         Place {
+            aside: false,
             line: self.line,
             column: self.column,
         }

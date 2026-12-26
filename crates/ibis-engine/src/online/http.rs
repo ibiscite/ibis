@@ -560,7 +560,13 @@ pub(super) fn body(mut response: Response<Body>) -> Result<Vec<u8>, EngineError>
         .with_config()
         .limit(MAX_BODY)
         .read_to_vec()
-        .map_err(|_| service())
+        .map_err(|error| match error {
+            ureq::Error::BodyExceedsLimit(_) => EngineError {
+                code: ErrorCode::ResourceLimit,
+                ..service()
+            },
+            _ => service(),
+        })
 }
 
 /// Web metadata normally appears near the beginning, even on large pages.

@@ -555,6 +555,22 @@ fn hidden_word_runs_neither_add_citations_nor_change_visible_marker_offsets() {
 }
 
 #[test]
+fn a_text_box_in_a_header_is_not_the_works_own_text() {
+    let seed = docx("");
+    let header = format!(
+        r#"<w:hdr {WORD_NAMESPACE}><w:p><w:r><w:txbxContent><w:p><w:r><w:t>[@banner]</w:t></w:r></w:p></w:txbxContent></w:r></w:p></w:hdr>"#
+    );
+    let scanned = scan(&archive(&[
+        ("[Content_Types].xml", part(&seed, "[Content_Types].xml").as_bytes()),
+        ("word/document.xml", part(&seed, "word/document.xml").as_bytes()),
+        ("word/header1.xml", header.as_bytes()),
+    ]))
+    .unwrap();
+    assert_eq!(scanned.left.len(), 1);
+    assert!(scanned.aside.citations.is_empty());
+}
+
+#[test]
 fn moved_word_text_and_fallback_text_boxes_are_not_counted() {
     let original = docx(concat!(
         r#"<w:p><w:r><w:t xml:space="preserve">See </w:t></w:r>"#,
@@ -571,6 +587,9 @@ fn moved_word_text_and_fallback_text_boxes_are_not_counted() {
     assert_eq!(scanned.citations[0].place.column, 5);
     assert_eq!(scanned.left.len(), 1, "{:?}", scanned.left);
     assert_eq!(scanned.left[0].text, "[@box]");
+    // A check reads the box; formatting leaves it.
+    assert_eq!(scanned.aside.citations.len(), 1);
+    assert_eq!(scanned.aside.citations[0].cites[0].key, "box");
     let written = write(&original, &[vec![run("(Vale, 2024)")]], &[entry("Lanterns")], true).unwrap();
     assert_eq!(body(&written)[0], "See (Vale, 2024)");
     assert!(part(&written, "word/document.xml").contains("<w:t>[@moved]</w:t>"));

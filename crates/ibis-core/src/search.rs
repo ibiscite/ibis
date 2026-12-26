@@ -26,6 +26,7 @@ mod snapshot;
 pub use content::{HighlightPages, SearchContent, TextAccess};
 use content::{Mark, Marks};
 pub use passage::{Passage, PassageFit, PassagePlace, PassageSearch};
+pub use query::year_letter;
 use query::{ParsedQuery, Sort, TextTerm, Years};
 use snapshot::Entry;
 pub use snapshot::{PastedList, RecordHit, SearchScope, SnapshotIndex};

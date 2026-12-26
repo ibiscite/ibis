@@ -430,8 +430,10 @@ fn what_portals_write_their_own_way_is_read_from_ris() {
         ("DA  - 14 March 2018\n", json!({"date-parts": [[2018]]})),
         ("PY  - 2018-2019\n", Value::Null),
         ("PY  - Spring 2018\n", json!({"date-parts": [[2018]]})),
+        ("PY  - 2018-03-14\n", json!({"date-parts": [[2018]]})),
         ("PY  - n.d. [accessed 2024]\n", Value::Null),
         ("PY  - Winter 2018/19\n", Value::Null),
+        ("PY  - Winter 2018 / 19\n", Value::Null),
     ] {
         assert_eq!(
             one(&format!("TY  - JOUR\nTI  - Invented\n{dates}"))["issued"],
@@ -448,6 +450,7 @@ fn what_portals_write_their_own_way_is_read_from_ris() {
         ("U. S. Invented Survey", json!({"literal": "U. S. Invented Survey"})),
         ("Vale J.A.", json!({"literal": "Vale J.A."})),
         ("A. B. Foundation", json!({"literal": "A. B. Foundation"})),
+        ("A. B. Laboratories", json!({"literal": "A. B. Laboratories"})),
     ] {
         let found = one(&format!("TY  - JOUR\nTI  - Invented\nAU  - {name}\n"));
         assert_eq!(found["author"], json!([person]), "{name}");

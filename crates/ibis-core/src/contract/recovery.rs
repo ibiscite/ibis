@@ -267,6 +267,7 @@ impl EngineError {
                 | ErrorReason::OnlineDoiRegistry
                 | ErrorReason::OnlineInput
                 | ErrorReason::OnlinePath
+                | ErrorReason::OnlineUnknownPrefix
                 | ErrorReason::OnlineBib
                 | ErrorReason::OnlinePdf
                 | ErrorReason::ImportFormat => R::EditInput,

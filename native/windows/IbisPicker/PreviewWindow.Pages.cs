@@ -90,6 +90,12 @@ public sealed partial class PreviewWindow
             if (oldTop > 0 && oldTop != PageTop(place.Page) && !navigating)
             {
                 Layout.UpdateLayout();
+                // A new position alone would drop the size still on its way.
+                if (zoom.Arriving)
+                {
+                    FitWidth();
+                    return;
+                }
                 var offset = Viewport.VerticalOffset + (PageTop(place.Page) - oldTop) * Viewport.ZoomFactor;
                 Viewport.ChangeView(null, Math.Clamp(offset, 0, Viewport.ScrollableHeight), null, disableAnimation: true);
             }

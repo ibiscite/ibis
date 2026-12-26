@@ -7,7 +7,9 @@ use crate::service::reading::Said;
 use crate::{Cancellation, Engine};
 use ibis_core::citable::PublicUrl;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, LibraryObject, Record};
-use ibis_core::identifier::{Identifier, arxiv_doi, arxiv_from_doi, of_record, parse_lookup, parse_query};
+use ibis_core::identifier::{
+    Identifier, arxiv_asked, arxiv_doi, arxiv_from_doi, of_record, parse_asked, parse_lookup, parse_query,
+};
 use ibis_sources::pdf::PdfReader;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -84,6 +86,15 @@ fn search_text(text: &str) -> bool {
         })
 }
 
+/// An identifier of a kind nothing here answers for, such as `gem:lamp`. As a
+/// search it would find an unrelated work that has the word somewhere.
+fn unknown_prefix(text: &str) -> bool {
+    text.split_once(':').is_some_and(|(kind, value)| {
+        let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.');
+        !kind.is_empty() && kind.chars().all(plain) && !value.is_empty() && !value.contains(char::is_whitespace)
+    })
+}
+
 /// The record a file, reference text, identifier, case or address names.
 /// `None` when only a search could find it, which sends the text itself.
 pub(crate) fn named(
@@ -128,7 +139,7 @@ pub(crate) fn named(
     if let Some(id) = lookup_wikidata::parse(text) {
         return lookup_wikidata::record(&engine.online_http(cancel)?, &id, cancel).map(|record| Some((record, None)));
     }
-    if let Some(identifier) = parse_lookup(text) {
+    if let Some(identifier) = parse_asked(text) {
         return identified(engine, identifier, cancel).map(|record| Some((record, None)));
     }
     if let Some(legal) = legal::parse(text) {
@@ -159,6 +170,12 @@ pub(crate) fn record(
         return found.map(|record| (record, None));
     }
     place::may_leave(text)?;
+    if unknown_prefix(text) {
+        return Err(EngineError::because(
+            ErrorCode::BadInput,
+            ErrorReason::OnlineUnknownPrefix,
+        ));
+    }
     if !search_text(text) || legal::is_bare(text) {
         return Err(input());
     }
@@ -252,7 +269,8 @@ fn pasted(format: &str, text: &str) -> Result<Value, EngineError> {
     let mut data = serde_json::to_value(&record.csl).map_err(|_| input())?;
     let arxiv = of_record(record).into_iter().find(|id| id.kind == "arxiv");
     let id = if let Some(arxiv) = arxiv {
-        data["number"] = json!(format!("arXiv:{}", arxiv.value));
+        let version = data["number"].as_str().and_then(|number| arxiv.version_in(number));
+        data["number"] = json!(format!("arXiv:{}", version.as_ref().unwrap_or(&arxiv.value)));
         // A preprint can carry the DOI of its published version. Keep it.
         if data["DOI"].is_null() {
             data["DOI"] = json!(arxiv_doi(&arxiv.value));
@@ -400,11 +418,16 @@ pub(super) fn identified(engine: &Engine, id: Identifier, cancel: &Cancellation)
 
 impl http::Http {
     pub(crate) fn identified(&self, id: Identifier, cancel: &Cancellation) -> Result<Value, EngineError> {
-        if id.kind == "arxiv" || id.kind == "doi" && arxiv_from_doi(&id.value).is_some() {
-            let arxiv = arxiv_from_doi(&id.value).unwrap_or(id.value);
-            return or_next(lookup_arxiv::record(self, &arxiv), || {
+        if let Some(asked) = arxiv_asked(&id) {
+            let work = arxiv_from_doi(&arxiv_doi(&asked)).ok_or_else(input)?;
+            let answer = lookup_arxiv::record(self, &asked);
+            // The DOI's registry only knows the latest version.
+            if asked != work {
+                return answer;
+            }
+            return or_next(answer, || {
                 cancel.check()?;
-                lookup_crossref::doi_record(self, &arxiv_doi(&arxiv))
+                lookup_crossref::doi_record(self, &arxiv_doi(&work))
             });
         }
         match id.kind.as_str() {

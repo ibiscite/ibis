@@ -8,6 +8,7 @@ use super::super::clues::{ClueCandidate, match_reference};
 use super::super::{Cancellation, State};
 use super::{Finding, Problem};
 use ibis_core::contract::{EngineError, LibraryObject};
+use ibis_core::search::year_letter;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -162,6 +163,10 @@ fn candidates(state: &State, key: &str, cancel: &Cancellation) -> Result<(Vec<Cl
     if words.len() < 2 || !words.iter().any(has_letters) {
         return Ok((Vec::new(), false));
     }
+    // `moss2020a` is one of two papers, and its words don't say which.
+    let lettered = key
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|word| year_letter(word.trim_start_matches(char::is_alphabetic)).is_some());
     let mut tries = vec![words.join(" ")];
     let year = words.iter().find(|word| !has_letters(word));
     if let (Some(first), Some(year)) = (words.iter().find(|word| has_letters(word)), year)
@@ -174,7 +179,7 @@ fn candidates(state: &State, key: &str, cancel: &Cancellation) -> Result<(Vec<Cl
         if !found.candidates.is_empty() {
             return Ok((
                 found.candidates.into_iter().take(MAX_CANDIDATES).collect(),
-                found.decided,
+                found.decided && !lettered,
             ));
         }
     }

@@ -106,12 +106,23 @@ fn a_damaged_marker_stops_only_its_paragraph() {
     assert_eq!(
         read.problems,
         [ScanFinding {
-            place: Place { line: 1, column: 8 },
+            place: Place {
+                aside: false,
+                line: 1,
+                column: 8
+            },
             kind: ScanProblem::Unclosed
         }]
     );
     assert_eq!(read.citations.len(), 1);
-    assert_eq!(read.citations[0].place, Place { line: 3, column: 7 });
+    assert_eq!(
+        read.citations[0].place,
+        Place {
+            aside: false,
+            line: 3,
+            column: 7
+        }
+    );
     assert!(read.complete());
 }
 
@@ -170,7 +181,14 @@ fn an_unclosed_latex_citation_is_a_problem() {
     });
     assert_eq!(read.citations.len(), 1);
     assert_eq!(read.problems[0].kind, ScanProblem::Unclosed);
-    assert_eq!(read.problems[0].place, Place { line: 1, column: 30 });
+    assert_eq!(
+        read.problems[0].place,
+        Place {
+            aside: false,
+            line: 1,
+            column: 30
+        }
+    );
 }
 
 #[test]

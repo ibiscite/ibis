@@ -387,7 +387,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--form FORM` | Citation form [default: normal] |
 | `--keep-order` | Keep the keys in the order given where a style would sort them |
 | `--locale LOCALE` | Language for --style output, such as de-DE; default the style's own. List them with: ibis styles --locales |
-| `--locator LOCATOR` | Pinpoint the key before it, such as "p. 12", "ch. 3" or "12-14" |
+| `--locator LOCATOR` | Pinpoint the key before it, such as "p. 12", "12-14" or "section 7.1.5" |
 | `--prefix TEXT` | Text before the key before it, such as "see" |
 | `--suffix TEXT` | Text after the key before it |
 | `--omit-author` | Leave out the author of the key before it |
@@ -529,8 +529,8 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | Option | Does |
 | --- | --- |
 | `TEXT` | Citations or a reference list, or a text file that holds one. Omit to read stdin. |
-| `--online` | Resolve missing DOIs and case citations online, and check every matched DOI for retractions, if Online actions are enabled. |
-| `--search` | With `online`: also search Crossref, then OpenAlex, by title for references that have no identifier or whose DOI no registry knows. |
+| `--online` | Look up identifiers and cases the library lacks online, and check every matched DOI for retractions, if Online actions are enabled. |
+| `--search` | With `online`: also search Crossref, then OpenAlex, by title for references that have no identifier or one no service knows. |
 | `--related DIRECTION` | With --online and one DOI, ask OpenAlex for up to 25 references or citing works |
 
 **`ibis import-preview`**: Preview which entries a BibTeX, RIS or EndNote XML file can supply
@@ -1124,6 +1124,8 @@ including exact DOI matches, and the picker's rules for locators such as
 `p. 42`, `p42` and `pp. 7-9`. A candidate is decided when the best match
 has every word, has no typo, and ranks above any other match. A reference
 with no match has empty candidates and `decided: false`.
+A year letter, as in `Moss, 2020a`, never decides: it is the document's, and
+both papers of that year are candidates.
 `ibis schema clues` lists both shapes.
 
 ### Online actions
@@ -1189,6 +1191,24 @@ only initials. Both return `changes` (each a proposal-shaped change, its
 `not_checked`, the works not checked online; they write nothing. Use
 `--library` for the open libraries or `--bib FILE` for a file.
 
+`verify --online` reads the text on this computer and sends only what it finds
+there of references your library lacks, each to a service you have on:
+
+| In the text | Sent to |
+| --- | --- |
+| A DOI | doi.org, then the registry it names: Crossref or DataCite. OpenAlex for a DOI of another registry. |
+| An arXiv number, as `arXiv:2601.00001v2` or `abs/2601.00001` | arXiv. Without an answer for that version, arXiv is asked about the paper; without a version, doi.org is next. |
+| A PubMed ID, as `PMID: 1234567` | NCBI |
+| An ISBN | Open Library, then Crossref |
+| A reported case, by volume, reporter and page | CourtListener |
+
+A marked number counts wherever it stands in the text, also outside a reference
+list. The DOI of every work found, in the library too, goes to Crossref to ask
+about retractions. Titles, authors and years go to Crossref, then OpenAlex, only
+with `--search`. One identifier of each kind on a line means one work. When one
+belongs to another work, or a service gives no answer, the next is asked, and
+the result says so.
+
 Lookup accepts DOI, arXiv, PMID and ISBN, public web URLs, legal citations,
 pasted BibTeX, RIS or CSL-JSON, and search text. Use `--pdf FILE` to read a
 local PDF's identifier or its own metadata. Ibis reads citation metadata from
@@ -1236,7 +1256,7 @@ ibis undo --yes "$(jq -r '.data.undo.addition' addition.json)"
 DOI when the source has one, its authors, year, URL and registry as publisher:
 
 ```sh
-ibis lookup pypi:requests
+ibis lookup pypi:requests          # or pypi:requests==2.31.0
 ibis lookup cran:ggplot2          # DOI 10.32614/CRAN.package.ggplot2
 ibis lookup npm:react
 ibis lookup github:owner/repo     # the repository's CITATION.cff if it has one
@@ -1869,7 +1889,7 @@ as its command is: `bib_check` is `ibis bib check`, `attachments` is
 | `check` | A manuscript's `text` and its `kind` (`markdown`, `quarto`, `latex` or `typst`), or the absolute `path` of a saved `.md`, `.qmd`, `.Rmd`, `.tex`, `.typ`, `.docx` or `.odt` file; optional `set` (a [reference set](reference-set.md)'s records); `settled`, citations and keys read, and each finding with its `place`, `key` and `problem`, at most 200. A path is read under the local-file rules and its text never comes back; words in a broken citation that no key could be are left out, leaving their place. Quotations cited without a locator are named; looking quotations up in PDFs is `ibis check --quotes`. |
 | `bib_check` | The absolute `path` of a saved `.bib` file; at most 200 findings, each with its `code`, `line`, `key` and `field`, and `more`. The file is never changed. |
 | `styles` | Optional `query`, `limit` and `offset`; matching styles and total; without a `query` also the locales. |
-| `verify` | Citations or a reference list as `text`, optionally `online` to resolve explicit DOIs; each checked against the library, with a `message` and never an added reference. |
+| `verify` | Citations or a reference list as `text`, optionally `online` to look up its DOI, arXiv number, PubMed ID or ISBN; each checked against the library, with a `message` and never an added reference. |
 | `index_status` | No input; queued, ready and failed PDF text jobs and scan-recognition progress. |
 | `attachments` | `ref`; the reference's attachments, each with an `id` for `read`, `find` and `quote` and whether its text can be read. |
 | `read` | `attachment`, optional `first_page`, `last_page` and `offset`; at most 5 pages or 32 KiB, each with `pdf_page` and `cite_page`, and `next`. |

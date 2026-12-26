@@ -213,28 +213,48 @@ pub fn read_leading(text: &str) -> Option<(Locator, &str)> {
 /// page with a number in it.
 pub fn read_marked(text: &str) -> Option<Locator> {
     let text = text.trim();
-    let labelled = || {
-        let (label, rest) = find_label(text)?;
-        let value = rest.trim();
-        value.chars().any(char::is_alphanumeric).then(|| Locator {
-            term: label.term,
-            value: value.to_owned(),
-        })
-    };
     let page = || {
         text.chars().any(char::is_numeric).then(|| Locator {
             term: LocatorTerm::Page,
             value: text.to_owned(),
         })
     };
-    read_given(text)
-        .or_else(|| {
-            read_leading(text)
-                .filter(|(_, rest)| rest.is_empty())
-                .map(|(locator, _)| locator)
-        })
-        .or_else(labelled)
-        .or_else(page)
+    read_printed(text).or_else(|| labelled(text)).or_else(page)
+}
+
+/// Read a place given by itself, outside any sentence, as a command's option
+/// or a tool's field gives it: what [`read_given`] reads, and what a law, a
+/// standard or a testimony prints after a label, such as `section 7.1.5`,
+/// `art. 5(1)(b)` or `p. 45:12-18`. A second place stays in the value, so
+/// `ch. 2, p. 4` keeps its page. Text without a label is never a place here.
+pub fn read_alone(text: &str) -> Option<Locator> {
+    let text = text.trim();
+    let placed = |locator: &Locator| {
+        locator.term != LocatorTerm::Timestamp
+            && (locator.value.contains(char::is_numeric) || !locator.value.contains(char::is_whitespace))
+    };
+    (text.len() <= MAX_LOCATOR_LEN)
+        .then(|| read_printed(text).or_else(|| labelled(text).filter(placed)))
+        .flatten()
+}
+
+/// What [`read_given`] reads, and one labelled place in printed values.
+fn read_printed(text: &str) -> Option<Locator> {
+    read_given(text).or_else(|| {
+        read_leading(text)
+            .filter(|(_, rest)| rest.is_empty())
+            .map(|(locator, _)| locator)
+    })
+}
+
+/// Any value after a label, as it is written.
+fn labelled(text: &str) -> Option<Locator> {
+    let (label, rest) = find_label(text)?;
+    let value = rest.trim();
+    value.chars().any(char::is_alphanumeric).then(|| Locator {
+        term: label.term,
+        value: value.to_owned(),
+    })
 }
 
 /// Whether a list ends in letters that more words would make a word: the
@@ -690,6 +710,38 @@ pub fn roman(text: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_place_given_by_itself_takes_what_a_law_or_a_standard_prints() {
+        use LocatorTerm::*;
+        let read = |text: &str| read_alone(text).map(|place| (place.term, place.value));
+        for (text, term, value) in [
+            ("section 7.1.5", Section, "7.1.5"),
+            ("§ 7.1", Section, "7.1"),
+            ("art. 5(1)(b)", ArticleLocator, "5(1)(b)"),
+            ("p. 45:12-18", Page, "45:12-18"),
+            ("ch. 2, p. 4", Chapter, "2, p. 4"),
+            ("section A", Section, "A"),
+            ("p. 12", Page, "12"),
+            ("12-14", Page, "12-14"),
+        ] {
+            assert_eq!(read(text), Some((term, value.to_owned())), "{text}");
+        }
+        let long = format!("section 1.{}", "1".repeat(MAX_LOCATOR_LEN));
+        for text in [
+            "",
+            "lanterns",
+            "2nd edition",
+            "section",
+            "§",
+            "part of the story",
+            "7.1.5",
+            "time 1:99",
+            &long,
+        ] {
+            assert_eq!(read(text), None, "{text}");
+        }
+    }
 
     #[test]
     fn a_list_of_pages_stops_where_the_sentence_goes_on() {

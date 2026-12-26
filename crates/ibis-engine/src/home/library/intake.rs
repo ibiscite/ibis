@@ -931,7 +931,7 @@ impl Read<'_> {
                         }
                     }
                 };
-                let id = ibis_core::identifier::parse_lookup(line);
+                let id = ibis_core::identifier::parse_asked(line);
                 if line.len() > 4096 || line.starts_with(['{', '[']) && !line.contains(']') {
                     self.reject(line.chars().take(80).collect(), "intake-unreadable");
                     return;

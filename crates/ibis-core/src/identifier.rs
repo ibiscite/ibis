@@ -23,6 +23,19 @@ impl Identifier {
         }
     }
 
+    /// The work this names, as the library knows it: an arXiv number without
+    /// the version that was asked for.
+    pub fn of_work(&self) -> Self {
+        let work = (self.kind == "arxiv").then(|| arxiv_id(&self.value)).flatten();
+        Self::new(&self.kind, work.unwrap_or_else(|| self.value.clone()))
+    }
+
+    /// The arXiv number `text` gives with its version, when it is this work's.
+    pub fn version_in(&self, text: &str) -> Option<String> {
+        let asked = parse_asked(text).filter(|asked| asked.of_work() == *self)?;
+        Some(asked.value)
+    }
+
     /// A public resolver address, constructed without contacting the resolver.
     pub fn public_link(&self) -> Option<String> {
         let scheme = SCHEMES.iter().find(|scheme| scheme.name == self.kind)?;
@@ -45,6 +58,9 @@ struct Scheme {
     normalize: fn(&str) -> Option<String>,
     link: &'static str,
 }
+
+/// The one for arXiv.
+const ARXIV: &Scheme = &SCHEMES[2];
 
 const SCHEMES: &[Scheme] = &[
     Scheme {
@@ -140,6 +156,10 @@ impl Scheme {
     }
 
     fn read(&self, text: &str, field: bool) -> Option<String> {
+        self.read_as(text, field, self.normalize)
+    }
+
+    fn read_as(&self, text: &str, field: bool, normalize: fn(&str) -> Option<String>) -> Option<String> {
         let text = text.trim();
         if self.name == "url" {
             return (field
@@ -166,16 +186,16 @@ impl Scheme {
                 "patent" => path.split('/').next()?,
                 _ => path,
             };
-            return (self.normalize)(path);
+            return normalize(path);
         }
         if let Some(value) = self.prefix(text) {
             if self.name == "doi" {
                 return self.read(value, true);
             }
-            return (self.normalize)(value);
+            return normalize(value);
         }
         let bare = self.bare && (self.name != "pmcid" || strip_prefix_ci(text, "PMC").is_some());
-        (field || bare).then(|| (self.normalize)(text)).flatten()
+        (field || bare).then(|| normalize(text)).flatten()
     }
 }
 
@@ -209,9 +229,19 @@ pub fn public_doi(text: &str) -> Option<String> {
     parse_query(text).filter(|id| id.kind == "doi").map(|id| id.value)
 }
 
-/// The identifiers accepted by an explicit online lookup. In this context
-/// an unprefixed number can name a PMID.
+/// The identifiers accepted by an explicit online lookup, as the library knows
+/// them. In this context an unprefixed number can name a PMID.
 pub fn parse_lookup(text: &str) -> Option<Identifier> {
+    lookup_as(text, arxiv_id)
+}
+
+/// [`parse_lookup`] for asking online: an arXiv number keeps the version it
+/// names, so that no other version answers for it.
+pub fn parse_asked(text: &str) -> Option<Identifier> {
+    lookup_as(text, arxiv_version)
+}
+
+fn lookup_as(text: &str, arxiv: fn(&str) -> Option<String>) -> Option<Identifier> {
     let text = trim_wrapping(text.trim());
     if text.len() > MAX_QUERY_LEN {
         return None;
@@ -220,7 +250,14 @@ pub fn parse_lookup(text: &str) -> Option<Identifier> {
         .iter()
         .find_map(|scheme| {
             matches!(scheme.name, "doi" | "isbn" | "pmid" | "arxiv")
-                .then(|| scheme.read(text, scheme.name == "pmid"))
+                .then(|| {
+                    let normalize = if scheme.name == "arxiv" {
+                        arxiv
+                    } else {
+                        scheme.normalize
+                    };
+                    scheme.read_as(text, scheme.name == "pmid", normalize)
+                })
                 .flatten()
                 .map(|value| Identifier::new(scheme.name, value))
         })
@@ -268,25 +305,74 @@ pub fn arxiv_from_doi(doi: &str) -> Option<String> {
     arxiv_id(strip_prefix_ci(doi, ARXIV_DOI_PREFIX)?)
 }
 
+/// The arXiv number a lookup asks for, with the version it names, whether as
+/// itself or as an arXiv DOI.
+pub fn arxiv_asked(id: &Identifier) -> Option<String> {
+    match id.kind.as_str() {
+        "arxiv" => arxiv_version(&id.value),
+        "doi" => arxiv_version(strip_prefix_ci(&id.value, ARXIV_DOI_PREFIX)?),
+        _ => None,
+    }
+}
+
 /// Explicit arXiv markings on a page. Bare numbers in running text are
 /// easily confused with dates, section numbers and other references.
 pub fn arxiv_ids_in(text: &str) -> impl Iterator<Item = String> + '_ {
-    let mut words = text.split_whitespace().peekable();
-    std::iter::from_fn(move || {
-        while let Some(word) = words.next() {
-            let word = trim_wrapping(word.trim_start_matches(['(', '[', '<', '{']));
-            let id = if word.eq_ignore_ascii_case("arxiv") {
-                words.peek().and_then(|next| arxiv_id(trim_wrapping(next)))
-            } else if SCHEMES[2].prefix(word).is_some() || strip_link(word, SCHEMES[2].hosts).is_some() {
-                SCHEMES[2].read(word, false)
-            } else {
-                None
-            };
-            if id.is_some() {
-                return id;
+    let words = words(text);
+    (0..words.len()).filter_map(move |at| marked_at(&words, at, ARXIV, 2).and_then(|id| arxiv_id(&id)))
+}
+
+/// Every identifier written in running text and marked as one, each once: DOIs
+/// first, then the others in order. The same reading for all who check a
+/// reference, so none they could look up is passed over.
+pub fn identifiers_in(text: &str) -> Vec<Identifier> {
+    let mut found: Vec<_> = (dois_in(text).into_iter())
+        .map(|doi| Identifier::new("doi", doi))
+        .collect();
+    let words = words(text);
+    for at in 0..words.len() {
+        for scheme in SCHEMES.iter().filter(|scheme| !matches!(scheme.name, "doi" | "url")) {
+            let longest = if scheme.name == "isbn" { 6 } else { 2 };
+            if let Some(value) = marked_at(&words, at, scheme, longest) {
+                let id = Identifier::new(scheme.name, value);
+                if !found.contains(&id) {
+                    found.push(id);
+                }
             }
         }
-        None
+    }
+    found
+}
+
+fn words(text: &str) -> Vec<&str> {
+    text.split_whitespace()
+        .map(|word| word.trim_start_matches(['(', '[', '<', '{']))
+        .collect()
+}
+
+/// The identifier of `scheme` whose mark starts at `words[at]`: its name, its
+/// address, or for arXiv the `abs/` that bibliographies of computer science give.
+fn marked_at(words: &[&str], at: usize, scheme: &Scheme, longest: usize) -> Option<String> {
+    let word = words[at];
+    let named = |name: &&str| strip_prefix_ci(word, name).is_some();
+    if word.len() > MAX_QUERY_LEN
+        || !(scheme.prefixes.iter().any(named)
+            || strip_link(word, scheme.hosts).is_some()
+            || scheme.name == "arxiv" && named(&"abs/")
+            || scheme.name == "pmcid" && named(&"PMC"))
+    {
+        return None;
+    }
+    let normalize = if scheme.name == "arxiv" {
+        arxiv_version
+    } else {
+        scheme.normalize
+    };
+    (1..=longest.min(words.len() - at)).find_map(|count| {
+        let text = words[at..at + count].join(" ");
+        let text = trim_wrapping(&text);
+        let text = text.strip_prefix("abs/").unwrap_or(text);
+        scheme.read_as(text, false, normalize)
     })
 }
 
@@ -636,10 +722,21 @@ pub(crate) fn doi_link(value: &str) -> String {
 
 /// New-style `2101.00001v2` or old-style `hep-th/9901001`, version dropped.
 fn arxiv_id(text: &str) -> Option<String> {
+    arxiv_parts(text).map(|(id, _)| id)
+}
+
+fn arxiv_version(text: &str) -> Option<String> {
+    arxiv_parts(text).map(|(id, version)| id + &version)
+}
+
+/// An arXiv number and the version after it, such as `v2`, or nothing.
+fn arxiv_parts(text: &str) -> Option<(String, String)> {
     let id = text.to_lowercase();
-    let id = match id.rsplit_once('v') {
-        Some((base, version)) if !version.is_empty() && version.chars().all(|c| c.is_ascii_digit()) => base.to_string(),
-        _ => id,
+    let (id, version) = match id.rsplit_once('v') {
+        Some((base, version)) if !version.is_empty() && version.chars().all(|c| c.is_ascii_digit()) => {
+            (base.to_string(), format!("v{version}"))
+        }
+        _ => (id, String::new()),
     };
     let new_style = id.split_once('.').is_some_and(|(month, number)| {
         month.len() == 4
@@ -648,7 +745,7 @@ fn arxiv_id(text: &str) -> Option<String> {
             && number.chars().all(|c| c.is_ascii_digit())
     });
     if new_style {
-        return Some(id);
+        return Some((id, version));
     }
     // Old style: `archive/YYMMNNN`; a subject class such as `math.AG/…` is
     // not part of the identifier.
@@ -658,7 +755,7 @@ fn arxiv_id(text: &str) -> Option<String> {
         && archive.chars().all(|c| c.is_ascii_lowercase() || c == '-')
         && number.len() == 7
         && number.chars().all(|c| c.is_ascii_digit());
-    valid.then(|| format!("{archive}/{number}"))
+    valid.then(|| (format!("{archive}/{number}"), version))
 }
 
 fn digits(text: &str) -> Option<String> {

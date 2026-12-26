@@ -565,6 +565,11 @@ public sealed partial class PreviewWindow : Window
         try
         {
             Layout.UpdateLayout();
+            if (zoom.FitsWidth && place == where)
+            {
+                FitWidth();
+                return;
+            }
             var offset = (PageTop(where.Page) - PageGap + where.Y * DipPerMillipoint) * Viewport.ZoomFactor;
             Viewport.ChangeView(null, Math.Clamp(offset, 0, Viewport.ScrollableHeight), null, disableAnimation: true);
         }
@@ -615,7 +620,7 @@ public sealed partial class PreviewWindow : Window
 
     private void ViewportChanged(object sender, ScrollViewerViewChangedEventArgs args)
     {
-        zoom.ObserveZoom(Viewport.ZoomFactor);
+        zoom.ObserveZoom(Viewport.ZoomFactor, settled: !args.IsIntermediate);
         if (pageTops.Length < 3 || layingOut || navigating)
             return;
         if (args.IsIntermediate)

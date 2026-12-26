@@ -1,5 +1,6 @@
 use super::*;
 use ibis_core::citable::PublicUrl;
+use ibis_core::search::normalize;
 
 pub(super) const SOURCE: Catalogue = Catalogue {
     id: ID,
@@ -35,11 +36,35 @@ pub(super) fn first(http: &Http, text: &str) -> Result<(Value, Option<String>), 
         if !title.is_empty()
             && let Ok(reply) = metadata(http, &endpoint, JSON)
             && let Some(work) = array(&reply["results"]).next()
+            && names(work, text)
         {
             return project(work);
         }
     }
-    project(top)
+    if names(top, text) {
+        project(top)
+    } else {
+        Err(not_found())
+    }
+}
+
+/// Whether a work's title, authors, journal and date hold at least half of the
+/// searched words. A search always has a first hit, and an unrelated one is no
+/// answer to a lookup.
+fn names(work: &Value, text: &str) -> bool {
+    let authors =
+        array(&work["authorships"]).flat_map(|author| [&author["raw_author_name"], &author["author"]["display_name"]]);
+    let rest = [
+        &work["title"],
+        &work["primary_location"]["source"]["display_name"],
+        &work["publication_date"],
+    ];
+    let known: Vec<_> = authors.chain(rest).filter_map(Value::as_str).collect();
+    let known = normalize(&known.join(" "));
+    let text = normalize(text);
+    let long: Vec<_> = words(&text).filter(|word| word.chars().count() >= 3).collect();
+    let held = long.iter().filter(|word| known.contains(**word)).count();
+    held * 2 >= long.len()
 }
 
 /// A search's words, for matching: letters and digits only, lowercase.
