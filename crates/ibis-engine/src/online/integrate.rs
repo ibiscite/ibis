@@ -103,6 +103,9 @@ pub struct UndoRequest {
 #[serde(deny_unknown_fields)]
 pub struct Undone {
     pub key: String,
+    /// The PDF saved with it, from the `.bib` file's folder. It stays there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pdf: Option<String>,
 }
 
 pub(crate) fn add(engine: &Engine, request: AddRequest, cancel: &Cancellation) -> Answer<Added> {
@@ -172,6 +175,7 @@ fn add_reference(engine: &Engine, request: AddRequest, cancel: &Cancellation) ->
     };
     let pdf = request.pdf.map(|path| attachment(&path, cancel)).transpose()?;
     let title = pdf.as_ref().map(|pdf| pdf.title.clone());
+    let with_pdf = pdf.is_some();
     let outcome = engine
         .add(
             &settings,
@@ -189,7 +193,7 @@ fn add_reference(engine: &Engine, request: AddRequest, cancel: &Cancellation) ->
                 attachment: title,
             });
         }
-        write::AddOutcome::Existing(record) => return existing(record),
+        write::AddOutcome::Existing(record) => return existing(record, with_pdf),
         write::AddOutcome::Added {
             proposal,
             record,
@@ -243,10 +247,13 @@ fn add_reference(engine: &Engine, request: AddRequest, cancel: &Cancellation) ->
     }
 }
 
-fn existing(record: Box<Record>) -> Answer<Added> {
+fn existing(record: Box<Record>, with_pdf: bool) -> Answer<Added> {
     let selector = record.id.opaque_reference();
     let key = record.citation_key().ok().flatten().unwrap_or(&selector);
-    let text = format!("This reference is already in the destination. Cite existing: {key}");
+    let mut text = format!("This reference is already in the destination. Cite existing: {key}");
+    if with_pdf {
+        text.push_str("\nThe PDF was not added.");
+    }
     answer(Added::Existing { record }, text, false)
 }
 
@@ -299,14 +306,21 @@ pub(crate) fn undo(engine: &Engine, request: UndoRequest, cancel: &Cancellation)
     let removed = engine
         .undo_addition(&settings, &request.undo.addition, cancel)
         .map_err(EngineError::from)?;
-    let (key, text) = match removed.receipt.ok_or(write::WriteProblem::NotWritten)? {
-        write::Receipt::Bibtex { key, .. } => {
-            let text = format!("Removed {key} from BibTeX.");
-            (key, text)
+    let (undone, text) = match removed.receipt.ok_or(write::WriteProblem::NotWritten)? {
+        write::Receipt::Bibtex { key, pdf, .. } => {
+            let pdf = pdf.filter(|pdf| removed.target.holds(pdf));
+            let mut text = format!("Removed {key} from BibTeX.");
+            if let Some(pdf) = &pdf {
+                text.push_str(&format!(" The PDF stays at {pdf}."));
+            }
+            (Undone { key, pdf }, text)
         }
-        write::Receipt::Zotero { key, .. } => (key, "Moved the Zotero addition to Trash.".into()),
+        write::Receipt::Zotero { key, .. } => {
+            let text = "Moved the Zotero addition to Trash.".into();
+            (Undone { key, pdf: None }, text)
+        }
     };
-    answer(Undone { key }, text, false)
+    answer(undone, text, false)
 }
 
 fn bibliography(path: &Path) -> Result<(PathBuf, String), EngineError> {

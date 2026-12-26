@@ -1741,9 +1741,12 @@ fn a_dropped_pdf_is_reviewed_saved_citable_and_undone_in_one_picker_connection()
     assert!(saved["screen"]["preview"]["text"].as_str().unwrap().contains("Vale"));
     assert_ne!(saved["highlight"]["library"], looked_up["highlight"]["library"]);
     assert_eq!(saved["highlight"], saved["screen"]["sections"][0]["rows"][0]["id"]);
-    engine.call("picker/act", json!({"intent":"online","command":"undo-lookup"}));
+    let undone = engine.call("picker/act", json!({"intent":"online","command":"undo-lookup"}));
     assert_eq!(std::fs::read(&file).unwrap(), original);
-    assert!(!copy.path().exists() && pdf.exists());
+    // Something else may name the copy by now, so it stays, and Undo says where.
+    let text = undone["screen"]["notice"]["text"].as_str().unwrap();
+    assert!(text.contains(copy.file_name().to_str().unwrap()), "{text}");
+    assert!(copy.path().exists() && pdf.exists());
 
     // Choosing the folder keeps its PDF. Dropping the same file again selects the kept reference.
     engine.call(

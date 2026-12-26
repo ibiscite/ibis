@@ -136,7 +136,7 @@ impl Engine {
         }
         let named: Vec<_> = keys.iter().map(String::as_str).collect();
         let after = bib::appended(&bibliography, &entries.join("\n\n"), &named)?;
-        let mut pdfs = saved::Copies::new(&file.path, &bibliography)?;
+        let mut pdfs = saved::Copies::new(&file.path, &before, &bibliography)?;
         for (work, key) in works.into_iter().zip(&keys) {
             for pdf in work.pdfs {
                 cancelled(cancel)?;

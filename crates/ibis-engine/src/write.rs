@@ -125,6 +125,11 @@ impl Destination {
         }
     }
 
+    /// Whether `file`, named from the library's folder, is there.
+    pub(crate) fn holds(&self, file: &str) -> bool {
+        matches!(self, Self::Bibtex { file: bib, .. } if saved::beside(&bib.path, file))
+    }
+
     /// What a review shows the person: for a `.bib` the real file that is
     /// written, since two can share a name and a link can carry any.
     pub fn place(&self) -> String {
@@ -203,9 +208,9 @@ pub enum Receipt {
         offset: usize,
         length: usize,
         appended: Fingerprint,
-        /// The PDF saved beside the library with it.
+        /// The PDF saved with it, from the library's folder.
         #[serde(default)]
-        pdf: Option<saved::SavedPdf>,
+        pdf: Option<String>,
     },
     Zotero {
         key: String,
@@ -858,9 +863,9 @@ impl Engine {
                 }
                 let entry = bib::entry(&bibliography, &key, &fields)?;
                 let after = bib::appended(&bibliography, &entry, &[&key])?;
-                let mut pdfs = saved::Copies::new(&file.path, &bibliography)?;
+                let mut pdfs = saved::Copies::new(&file.path, &before, &bibliography)?;
                 if let Some(pdf) = pdf {
-                    pdfs.add(&key, &fields, pdf)?;
+                    pdfs.add_or_name(&key, &fields, pdf)?;
                 }
                 let after = pdfs.attached(after)?;
                 let appended = &after[before.len()..];
@@ -870,7 +875,7 @@ impl Engine {
                     offset: before.len(),
                     length: appended.len(),
                     appended: Fingerprint::of_bytes(appended.as_bytes()),
-                    pdf: (pdfs.planned().pop()).map(|(path, bytes)| saved::SavedPdf { path, bytes }),
+                    pdf: pdfs.first(),
                 };
                 Ok(Planned::New(Box::new(Plan::Bibtex {
                     before,

@@ -1196,53 +1196,58 @@ fn a_changed_bibtex_preview_requires_confirmation_again_and_undo_checks_its_byte
 }
 
 #[test]
-fn undo_leaves_a_pdf_that_was_written_in_or_that_an_entry_still_names() {
+fn a_dropped_pdf_gets_a_name_of_its_own_and_undo_leaves_it() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), false);
     let path = folder.path().join("invented.bib");
     let pdf = folder.path().join("dropped.pdf");
+    let bytes = b"%PDF-1.7\ninvented\n";
     std::fs::write(&path, "").unwrap();
-    std::fs::write(&pdf, b"%PDF-1.7\ninvented\n").unwrap();
+    std::fs::write(&pdf, bytes).unwrap();
     let add = json!({
         "record": {"type":"book","title":"Invented lanterns","author":[{"family":"Vale","given":"Ada"}]},
         "destination": {"kind":"bibtex","path":path},
         "pdf": pdf,
     });
-    let undo = |added: &Value| {
-        engine.dispatch(
-            Method::UndoLookup,
-            &json!({"undo": added["undo"]}),
-            &Cancellation::default(),
-        )
-    };
-    let copy = || {
-        std::fs::read_dir(folder.path().join("PDFs"))
-            .unwrap()
-            .next()
-            .map(|file| file.unwrap().path())
+    let copies = || {
+        let files = std::fs::read_dir(folder.path().join("PDFs")).unwrap();
+        let mut names: Vec<_> = files
+            .map(|file| file.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
     };
 
+    // Another entry names it since, in a way Undo need not understand.
     let added = confirm(&server, &engine, add.clone());
     assert_eq!(added["attachment_saved"], true);
-    let kept = copy().unwrap();
-    std::fs::write(&kept, b"%PDF-1.7\ninvented\nwith my notes\n").unwrap();
-    let written = std::fs::read_to_string(&path).unwrap();
-    assert!(undo(&added).is_err());
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), written);
-    std::fs::copy(&pdf, &kept).unwrap();
-    undo(&added).unwrap();
-    assert!(std::fs::read_to_string(&path).unwrap().is_empty() && copy().is_none());
+    let first = copies();
+    let also = format!("\n@book{{other, title={{Other}}, file={{PDFs/}} # {{{}}}}}\n", first[0]);
+    let mut text = std::fs::read_to_string(&path).unwrap();
+    text.push_str(&also);
+    std::fs::write(&path, text).unwrap();
+    let undone = dispatch(&engine, Method::UndoLookup, json!({"undo": added["undo"]}));
+    assert_eq!(undone["pdf"], format!("PDFs/{}", first[0]));
+    assert_eq!(std::fs::read_to_string(&path).unwrap().trim(), also.trim());
+    assert_eq!(copies(), first);
+    // Once more, and the copy that stayed is the one named.
+    let added = confirm(&server, &engine, add.clone());
+    assert_eq!(copies(), first);
+    dispatch(&engine, Method::UndoLookup, json!({"undo": added["undo"]}));
 
-    // Under another key the entry is the person's, and so is its PDF.
-    let added = confirm(&server, &engine, add);
-    let renamed = std::fs::read_to_string(&path)
-        .unwrap()
-        .replacen(added["key"].as_str().unwrap(), "mine", 1);
-    std::fs::write(&path, &renamed).unwrap();
-    let _ = undo(&added);
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), renamed);
-    assert_eq!(copy(), Some(kept));
+    // That entry's file is missing now: a new PDF never takes its place.
+    std::fs::remove_file(folder.path().join("PDFs").join(&first[0])).unwrap();
+    confirm(&server, &engine, add.clone());
+    let second = copies();
+    assert!(second.len() == 1 && second != first, "{second:?}");
+
+    // The work is there already, so nothing is added, and the answer says so.
+    let again = engine
+        .dispatch(Method::AddLookup, &add, &Cancellation::default())
+        .unwrap();
+    assert!(again.text.unwrap().ends_with("The PDF was not added."));
+    assert_eq!(copies(), second);
 }
 
 #[test]
