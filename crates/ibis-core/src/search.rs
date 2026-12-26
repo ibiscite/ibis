@@ -23,8 +23,8 @@ mod pasted;
 pub mod query;
 mod readings;
 mod snapshot;
-use content::Mark;
 pub use content::{HighlightPages, SearchContent, TextAccess};
+use content::{Mark, Marks};
 pub use passage::{Passage, PassageFit, PassagePlace, PassageSearch};
 use query::{ParsedQuery, Sort, TextTerm, Years};
 use snapshot::Entry;
@@ -1195,6 +1195,19 @@ fn rank<'r>(
         candidates.truncate(limit);
     }
     candidates.sort_unstable_by(order);
+    if ranking.options.access.notes()
+        && !query.terms.is_empty()
+        && let Some(content) = ranking.options.content
+    {
+        for candidate in &mut candidates {
+            if candidate.highlight.is_none()
+                && !matches!(candidate.pass, Pass::Typo | Pass::Typos | Pass::Closest)
+                && let Some(marks) = content.marks_of(candidate.reference.identity())
+            {
+                candidate.highlight = also_marked(&query, texts, candidate.number, marks, stop)?;
+            }
+        }
+    }
     if stop() {
         return None;
     }
@@ -1465,6 +1478,63 @@ fn matching_content(
     Some(matches)
 }
 
+/// Whether the marked words or the comment have `term` at the start of a word.
+fn mark_has(mark: &Mark, term: &Term) -> bool {
+    let text = mark.text.as_bytes();
+    let cjk = term.chars.first().copied().is_some_and(is_cjk_char);
+    term.fields & MatchField::Highlight.bit() != 0
+        && (term.chars.len() > 1 || cjk)
+        && occurrences(&term.finder, text).any(|at| cjk || at == 0 || text[at - 1] == b' ')
+}
+
+fn mark_excluded(query: &Query, mark: &Mark) -> bool {
+    query
+        .excluded
+        .iter()
+        .any(|term| term.fields & MatchField::Highlight.bit() != 0 && term.finder.find(mark.text.as_bytes()).is_some())
+}
+
+/// The pages of highlights that have the words record `n` was found by, though
+/// its own fields have them too. Names, years and keys may stand outside the
+/// highlight; a single word says too little.
+fn also_marked(
+    query: &Query,
+    texts: &Texts,
+    n: usize,
+    marks: &Marks,
+    stop: &dyn Fn() -> bool,
+) -> Option<Option<HighlightPages>> {
+    const OUTSIDE: Fields = MatchField::Author.bit() | MatchField::Year.bit() | MatchField::Citekey.bit();
+    let mut near: Vec<&Mark> = marks
+        .list
+        .iter()
+        .filter(|mark| mark.page.is_some() && !mark_excluded(query, mark))
+        .collect();
+    let mut words = BTreeSet::new();
+    let mut letters = 0;
+    for term in &query.terms {
+        if near.is_empty() {
+            return Some(None);
+        }
+        if near.iter().any(|mark| mark_has(mark, term)) {
+            near.retain(|mark| mark_has(mark, term));
+            if term.chars.len() > 3 && words.insert(&term.text) {
+                letters += if term.chars.iter().copied().any(is_cjk_char) {
+                    2
+                } else {
+                    1
+                };
+            }
+            continue;
+        }
+        let own = best_in(term, texts, n, true, stop)?;
+        if own == 0 || 1 << unpack(own).1 & OUTSIDE == 0 {
+            return Some(None);
+        }
+    }
+    Some((letters > 1 && !near.is_empty()).then(|| HighlightPages::of(near)))
+}
+
 /// Papers one of whose highlights, alone or with the paper's own fields, has
 /// every term. The pages are those of all such highlights.
 #[allow(clippy::too_many_arguments)]
@@ -1479,13 +1549,6 @@ fn matching_highlights(
     stop: &dyn Fn() -> bool,
 ) -> Option<Vec<(Partial, HighlightPages)>> {
     const FIELD: MatchField = MatchField::Highlight;
-    let has = |mark: &Mark, term: &Term| {
-        let text = mark.text.as_bytes();
-        let cjk = term.chars.first().copied().is_some_and(is_cjk_char);
-        term.fields & FIELD.bit() != 0
-            && (term.chars.len() > 1 || cjk)
-            && occurrences(&term.finder, text).any(|at| cjk || at == 0 || text[at - 1] == b' ')
-    };
     let mut matches = Vec::new();
     for (id, marks) in content.marks() {
         if stop() {
@@ -1495,14 +1558,8 @@ fn matching_highlights(
         let mut near: Vec<&Mark> = marks
             .list
             .iter()
-            .filter(|mark| query.terms.iter().any(|term| has(mark, term)))
-            .filter(|mark| {
-                let excluded = |term: &Term| term.finder.find(mark.text.as_bytes()).is_some();
-                !query
-                    .excluded
-                    .iter()
-                    .any(|term| term.fields & FIELD.bit() != 0 && excluded(term))
-            })
+            .filter(|mark| query.terms.iter().any(|term| mark_has(mark, term)))
+            .filter(|mark| !mark_excluded(query, mark))
             .collect();
         if near.is_empty() {
             continue;
@@ -1521,7 +1578,7 @@ fn matching_highlights(
             let (weight, bit) = if own != 0 {
                 unpack(own)
             } else {
-                near.retain(|mark| has(mark, term));
+                near.retain(|mark| mark_has(mark, term));
                 (FIELD.weight() * WORD_START, FIELD as usize)
             };
             fields |= 1 << bit;
@@ -1530,12 +1587,7 @@ fn matching_highlights(
         if near.is_empty() || fields & FIELD.bit() == 0 {
             continue;
         }
-        let mut pages = HighlightPages::default();
-        for page in near.iter().filter_map(|mark| mark.page.as_ref()) {
-            if !pages.known.contains(page) {
-                pages.known.push(page.clone());
-            }
-        }
+        let mut pages = HighlightPages::of(near.iter().copied());
         let certain = !marks.incomplete && pages.known.len() == 1 && near.iter().all(|mark| mark.page.is_some());
         pages.certain = certain.then(|| pages.known[0].clone());
         matches.push(((n, score, fields), pages));
@@ -1918,6 +1970,7 @@ mod tests {
         let index = build_index(vec![
             reference("vale", "Invented atlas", "Vale", 2024),
             reference("fen", "Invented bridges", "Fen", 2025),
+            reference("moor", "A catalogue of the silver compass", "Moor", 2023),
         ]);
         let of = |key: &str| ItemRef {
             library: library_id("t"),
@@ -1934,6 +1987,7 @@ mod tests {
             content.add_highlight(of("vale"), text, comment, page, true);
         }
         content.add_highlight(of("fen"), "Copper kettle", "", Some("9"), true);
+        content.add_highlight(of("moor"), "The silver compass points south", "", Some("44"), true);
         let search = |content: &SearchContent, query: &str, access| {
             let options = SearchOptions {
                 content: Some(content),
@@ -1975,6 +2029,12 @@ mod tests {
             ("青い灯台", vec![hit("vale", &["5"], Some("5"))]),
             // Found by its title, whatever is marked in it.
             ("invented atlas", vec![hit("vale", &[], None)]),
+            // The title has the words too: the page is named, never certain.
+            ("silver compass", vec![hit("moor", &["44"], None)]),
+            ("compass moor silver", vec![hit("moor", &["44"], None)]),
+            // One word, or words that only the title has, name no page.
+            ("compass", vec![hit("moor", &[], None)]),
+            ("silver compass catalogue", vec![hit("moor", &[], None)]),
         ] {
             assert_eq!(search(&content, query, TextAccess::Local), expected, "{query}");
         }
@@ -1982,6 +2042,10 @@ mod tests {
         for query in ["brass lantern", "copper vale"] {
             assert!(search(&content, query, TextAccess::Agent(&all)).is_empty(), "{query}");
         }
+        assert_eq!(
+            search(&content, "silver compass", TextAccess::Agent(&all)),
+            [hit("moor", &[], None)]
+        );
         // A highlight that could not be read whole could match on another page.
         content.add_highlight(of("vale"), "", "", Some("80"), false);
         assert_eq!(
