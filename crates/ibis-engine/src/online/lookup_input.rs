@@ -39,16 +39,114 @@ pub(crate) fn outgoing(text: &str) -> String {
     }
 }
 
-/// The whole text a lookup sends, to show before anyone presses. `None` when Ibis
-/// reads it here and asks no one.
+/// Where one identifier, reference text or address leads, before anything is asked.
+enum Route {
+    Trial(crate::trials::Registry, String),
+    FederalRegister(String),
+    Pmc(String),
+    Software(software::Package),
+    OpenAlex(String),
+    Wikidata(String),
+    Identifier(Identifier),
+    Page(String),
+    /// Read on this computer: a pasted entry or a legal citation.
+    Here(Value),
+}
+
+impl Route {
+    /// `None` when only a search could find it.
+    fn of(text: &str) -> Option<Result<Self, EngineError>> {
+        if let Some(format) = pasted_format(text) {
+            return Some(pasted(format, text).map(Self::Here));
+        }
+        if place::is(text) {
+            return Some(Err(path()));
+        }
+        if let Some(route) = catalogue(text) {
+            return Some(route);
+        }
+        // Before identifiers and links: a Zenodo DOI or a GitHub link names software.
+        if let Some(package) = software::parse(text) {
+            return Some(Ok(Self::Software(package)));
+        }
+        if let Some(digits) = lookup_openalex::id(text) {
+            return Some(Ok(Self::OpenAlex(digits.to_owned())));
+        }
+        if let Some(id) = lookup_wikidata::parse(text) {
+            return Some(Ok(Self::Wikidata(id)));
+        }
+        if let Some(identifier) = parse_lookup(text) {
+            return Some(Ok(Self::Identifier(identifier)));
+        }
+        if let Some(legal) = legal::parse(text) {
+            return Some(legal.map(Self::Here));
+        }
+        web_address(text).map(|page| Ok(Self::Page(page)))
+    }
+
+    /// What it sends, in the form that leaves.
+    fn sends(self) -> Option<String> {
+        Some(match self {
+            Self::Trial(_, number) | Self::FederalRegister(number) => number,
+            Self::Pmc(id) | Self::Wikidata(id) => id,
+            Self::Software(package) => package.name,
+            Self::OpenAlex(digits) => format!("W{digits}"),
+            Self::Identifier(id) => id.value,
+            Self::Page(page) => page,
+            Self::Here(_) => return None,
+        })
+    }
+
+    fn read(self, engine: &Engine, cancel: &Cancellation) -> Result<(Value, Option<String>), EngineError> {
+        let http = || engine.online_http(cancel);
+        let record = match self {
+            Self::Here(record) => record,
+            Self::OpenAlex(digits) => return lookup_openalex::by_id(&http()?, &digits),
+            Self::Trial(registry, number) => super::medical::trial(&http()?, registry, &number)?,
+            Self::FederalRegister(number) => legal::federal_register(&http()?, &number)?,
+            Self::Pmc(id) => lookup_pubmed::summary(&http()?, "pmc", &id[3..])?,
+            Self::Software(software::Package { name, read }) => read(&http()?, &name)?,
+            Self::Wikidata(id) => lookup_wikidata::record(&http()?, &id, cancel)?,
+            Self::Identifier(identifier) => identified(engine, identifier, cancel)?,
+            Self::Page(page) => lookup_websites::record(engine, &page, cancel)?,
+        };
+        Ok((record, None))
+    }
+}
+
+/// What a lookup of `text` sends first, to show before anyone presses. `None` when
+/// nothing leaves: Ibis reads it here, or refuses it.
 pub(crate) fn sent(text: &str) -> Option<String> {
     let text = outgoing(text);
-    if text.is_empty() || pasted_format(&text).is_some() || legal::parse(&text).is_some() {
+    // A pasted entry can be long, and this is asked for every screen.
+    if text.is_empty() || text.len() > MAX_INPUT || pasted_format(&text).is_some() {
         return None;
     }
-    let whole = parse_lookup(&text).is_some() || web_address(&text).is_some();
-    let reference = || crate::service::verification::sent_for_reference(&text);
-    Some((!whole).then(reference).flatten().unwrap_or(text))
+    if let Some(route) = Route::of(&text) {
+        return route.ok()?.sends();
+    }
+    if crate::service::verification::is_list_of_references(&text) {
+        return None;
+    }
+    if let Some(reference) = crate::service::verification::sent_for_reference(&text) {
+        return Some(reference);
+    }
+    searchable(&text).ok().map(|()| text)
+}
+
+/// Whether a lookup of `text` waits until the person has seen what it sends. An
+/// identifier such as a DOI goes at once: asking about it is what they did. A page's
+/// address doesn't, because it can hold more than the page's name.
+pub(crate) fn shows_first(text: &str) -> bool {
+    sent(text).is_some() && !matches!(Route::of(&outgoing(text)), Some(Ok(route)) if !matches!(route, Route::Page(_)))
+}
+
+fn searchable(text: &str) -> Result<(), EngineError> {
+    place::may_leave(text)?;
+    if !search_text(text) || legal::is_bare(text) {
+        return Err(input());
+    }
+    Ok(())
 }
 
 pub(crate) fn identifier_title(title: &str) -> bool {
@@ -120,36 +218,11 @@ pub(crate) fn named(
     if text.len() > MAX_INPUT {
         return Err(EngineError::new(ErrorCode::ResourceLimit));
     }
-    if let Some(format) = pasted_format(text) {
-        return pasted(format, text).map(|record| Some((record, None)));
-    }
-    if place::is(text) {
-        return Err(path());
-    }
-    if let Some(found) = catalogue(engine, text, cancel) {
-        cancel.check()?;
-        return found.map(|record| Some((record, None)));
-    }
-    // Before identifiers and links: a Zenodo DOI or a GitHub link names software.
-    if let Some(software::Package { name, read }) = software::parse(text) {
-        return read(&engine.online_http(cancel)?, &name).map(|record| Some((record, None)));
-    }
-    if let Some(digits) = lookup_openalex::id(text) {
-        return lookup_openalex::by_id(&engine.online_http(cancel)?, digits).map(Some);
-    }
-    if let Some(id) = lookup_wikidata::parse(text) {
-        return lookup_wikidata::record(&engine.online_http(cancel)?, &id, cancel).map(|record| Some((record, None)));
-    }
-    if let Some(identifier) = parse_lookup(text) {
-        return identified(engine, identifier, cancel).map(|record| Some((record, None)));
-    }
-    if let Some(legal) = legal::parse(text) {
-        return legal.map(|record| Some((record, None)));
-    }
-    if let Some(page) = web_address(text) {
-        return lookup_websites::record(engine, &page, cancel).map(|record| Some((record, None)));
-    }
-    Ok(None)
+    let Some(route) = Route::of(text) else {
+        return Ok(None);
+    };
+    cancel.check()?;
+    route?.read(engine, cancel).map(Some)
 }
 
 pub(crate) fn record(
@@ -170,16 +243,13 @@ pub(crate) fn record(
     if let Some(found) = crate::service::verification::pasted_reference(engine, text, cancel) {
         return found.map(|record| (record, None));
     }
-    place::may_leave(text)?;
-    if !search_text(text) || legal::is_bare(text) {
-        return Err(input());
-    }
+    searchable(text)?;
     lookup_openalex::first(&engine.online_http(cancel)?, text)
 }
 
 /// Classify registry URLs before generic web pages and DOI-bearing publisher
 /// links. Invalid IDs on a known path must not fall through to another service.
-fn catalogue(engine: &Engine, text: &str, cancel: &Cancellation) -> Option<Result<Value, EngineError>> {
+fn catalogue(text: &str) -> Option<Result<Route, EngineError>> {
     let url = http::link(text).ok();
     let decoded;
     let id = if let Some(url) = &url {
@@ -209,26 +279,14 @@ fn catalogue(engine: &Engine, text: &str, cancel: &Cancellation) -> Option<Resul
         text
     };
     if let Some(trial) = crate::trials::lookup_id(id) {
-        return Some(
-            trial.and_then(|(registry, number)| super::medical::trial(&engine.online_http(cancel)?, registry, &number)),
-        );
+        return Some(trial.map(|(registry, number)| Route::Trial(registry, number)));
     }
     if let Some(number) = id.strip_prefix("FR Doc. ").or_else(|| id.strip_prefix("fr:")) {
-        return Some(
-            engine
-                .online_http(cancel)
-                .and_then(|http| legal::federal_register(&http, number)),
-        );
+        return Some(Ok(Route::FederalRegister(number.to_owned())));
     }
     if id.get(..3).is_some_and(|start| start.eq_ignore_ascii_case("PMC")) {
-        let Some(pmc) = ibis_core::identifier::parse_query(id).filter(|id| id.kind == "pmcid") else {
-            return Some(Err(input()));
-        };
-        return Some(
-            engine
-                .online_http(cancel)
-                .and_then(|http| lookup_pubmed::summary(&http, "pmc", &pmc.value[3..])),
-        );
+        let pmc = ibis_core::identifier::parse_query(id).filter(|id| id.kind == "pmcid");
+        return Some(pmc.map(|id| Route::Pmc(id.value)).ok_or_else(input));
     }
     (url.is_some() || id.starts_with("FR Doc.")).then(|| Err(input()))
 }
