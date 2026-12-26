@@ -68,8 +68,11 @@ struct StyleRow {
     locale: Option<String>,
     format: Option<String>,
     fields: Vec<String>,
+    #[cfg_attr(not(test), expect(dead_code, reason = "only the bundle's own test reads every file"))]
     block: usize,
+    #[cfg_attr(not(test), expect(dead_code, reason = "only the bundle's own test reads every file"))]
     offset: usize,
+    #[cfg_attr(not(test), expect(dead_code, reason = "only the bundle's own test reads every file"))]
     length: usize,
 }
 
