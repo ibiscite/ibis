@@ -12,6 +12,7 @@ use ibis_engine::{CitationPlace, MoveStep, WordInsertion, WordPlacement, WordSte
 struct Selection {
     start: i64,
     end: i64,
+    enclosing: usize,
     field: Option<Citation>,
 }
 
@@ -28,15 +29,19 @@ struct Citation {
 impl Selection {
     /// The first visible position is before the citation. Leave the rest
     /// of the field behind, including its hidden end mark.
-    fn point(self, preceding: &mut String) -> i64 {
+    fn point(self, preceding: &mut String) -> Option<i64> {
+        // Word can rebuild any enclosing result. Only a lone citation has a safe edge.
+        if self.enclosing != usize::from(self.field.is_some()) {
+            return None;
+        }
         let Some(field) = self.field else {
-            return self.end;
+            return Some(self.end);
         };
         if self.start == self.end && self.end == field.first {
-            return field.before;
+            return Some(field.before);
         }
         *preceding = field.through;
-        field.after
+        Some(field.after)
     }
 }
 
@@ -46,6 +51,7 @@ fn word_spaces_the_new_citation_at_the_edge_where_it_will_land() {
         let selection = Selection {
             start,
             end,
+            enclosing: 1,
             field: Some(Citation {
                 before: 0,
                 first: 80,
@@ -54,7 +60,7 @@ fn word_spaces_the_new_citation_at_the_edge_where_it_will_land() {
             }),
         };
         let mut text = before.to_owned();
-        let point = selection.point(&mut text);
+        let point = selection.point(&mut text).unwrap();
         (point, text)
     };
     let shown = "(Marsh, 2017)";
@@ -71,17 +77,35 @@ fn word_spaces_the_new_citation_at_the_edge_where_it_will_land() {
 }
 
 #[test]
+fn word_refuses_a_citation_inside_an_outer_field_even_when_only_the_outer_is_listed() {
+    for enclosing in [1, 2] {
+        let selection = Selection {
+            start: 81,
+            end: 81,
+            enclosing,
+            field: (enclosing == 2).then(|| Citation {
+                before: 10,
+                first: 80,
+                after: 94,
+                through: "(Vale)".into(),
+            }),
+        };
+        assert_eq!(selection.point(&mut String::new()), None);
+    }
+}
+
+#[test]
 fn word_keeps_the_selection_end_outside_citations() {
-    // Before the field, between touching fields, a whole field selected,
-    // and a selection inside an unrelated field.
-    for (start, end) in [(0, 0), (94, 94), (0, 94), (12, 17)] {
+    // Before the field, between touching fields and a whole field selected.
+    for (start, end) in [(0, 0), (94, 94), (0, 94)] {
         let selection = Selection {
             start,
             end,
+            enclosing: 0,
             field: None,
         };
         let mut text = "kept".to_owned();
-        assert_eq!(selection.point(&mut text), end);
+        assert_eq!(selection.point(&mut text), Some(end));
         assert_eq!(text, "kept");
     }
 }
@@ -809,24 +833,26 @@ on run argv
     set hereEnd to end of content of text object of here
     set prefixEnd to selectionEnd
     set out to ""
-    if includeOutline is "0" then
-      set body to text object of here
-      repeat with k from 1 to (count of fields of body)
-        set f to field k of body
-        set codeStart to start of content of field code of f
-        if codeStart > selectionEnd then exit repeat
-        set resultEnd to end of content of result range of f
-        if selectionEnd ≤ resultEnd then
+    -- A field can start in an earlier paragraph.
+    set enclosing to 0
+    repeat with k from 1 to (count of fields of d)
+      set f to field k of d
+      set codeStart to start of content of field code of f
+      if codeStart > selectionEnd then exit repeat
+      set resultEnd to end of content of result range of f
+      if selectionEnd ≤ resultEnd then
+        set enclosing to enclosing + 1
+        if includeOutline is "0" and codeStart > hereStart then
           set c to content of field code of f
           if c starts with " ADDIN ZOTERO_ITEM " or c starts with "ADDIN ZOTERO_ITEM " or c starts with " ZOTERO_ITEM " or c starts with "ZOTERO_ITEM " then
             set prefixEnd to codeStart - 1
             set throughField to my beforePoint(d, hereStart, resultEnd + 1)
             set out to "F" & unitSep & prefixEnd & unitSep & (start of content of result range of f) & unitSep & (resultEnd + 1) & unitSep & throughField & recordSep
           end if
-          exit repeat
         end if
-      end repeat
-    end if
+      end if
+    end repeat
+    set out to out & "E" & unitSep & enclosing & recordSep
     set out to out & "S" & unitSep & selectionStart & unitSep & selectionEnd & unitSep & my beforePoint(d, hereStart, prefixEnd) & recordSep
     set out to out & "C" & unitSep & my paragraphData(here, unitSep) & recordSep
     if hereStart > 0 then
@@ -1425,6 +1451,7 @@ end writeField{index}"#
                 outline: Vec::new(),
                 preceding: String::new(),
             };
+            let mut enclosing = None;
             let mut coordinates = None;
             let mut field = None;
             let position = |s: &str| s.parse::<i64>().map_err(|_| Problem::Word(None));
@@ -1433,6 +1460,9 @@ end writeField{index}"#
                 let mut parts = record.splitn(4, moves::UNIT);
                 match (parts.next(), parts.next(), parts.next(), parts.next()) {
                     (Some("T"), Some(text), None, None) => shown = Some(text.to_owned()),
+                    (Some("E"), Some(count), None, None) => {
+                        enclosing = count.parse().ok();
+                    }
                     (Some("S"), Some(start), Some(end), Some(text)) => {
                         coordinates = Some((position(start)?, position(end)?));
                         at.preceding = text.into();
@@ -1467,7 +1497,16 @@ end writeField{index}"#
                 }
             }
             let (start, end) = coordinates.ok_or(Problem::Word(None))?;
-            self.selection = Some((Selection { start, end, field }, at));
+            let enclosing = enclosing.ok_or(Problem::Word(None))?;
+            self.selection = Some((
+                Selection {
+                    start,
+                    end,
+                    enclosing,
+                    field,
+                },
+                at,
+            ));
             Ok(shown)
         }
 
@@ -1637,7 +1676,10 @@ end writeField{index}"#
             let (selection, mut at) = self.selection.take().ok_or(Problem::Word(None))?;
             let start = selection.start.to_string();
             let end = selection.end.to_string();
-            let point = selection.point(&mut at.preceding).to_string();
+            let point = selection
+                .point(&mut at.preceding)
+                .ok_or(Problem::Selection)?
+                .to_string();
             let steps = placement(&at, insert)?;
             self.space = space(&steps);
             let arguments = steps
@@ -2168,7 +2210,7 @@ mod windows {
 
         fn placeholder(&mut self, insert: WordInsertion) -> Result<String, Problem> {
             let (selection, mut at) = self.placement.take().ok_or(Problem::NoDocument)?;
-            let point = selection.point(&mut at.preceding);
+            let point = selection.point(&mut at.preceding).ok_or(Problem::Selection)?;
             let steps = placement(&at, insert)?;
             self.space = space(&steps);
             let id = self

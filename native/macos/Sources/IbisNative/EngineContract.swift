@@ -4438,6 +4438,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case saveCitationKeys(offer: Fingerprint)
     case lookupPdf(path: String)
     case lookupText(text: String)
+    case addReference(text: String)
     case lookupBibtex(path: String)
     case confirmLookup(confirm: Fingerprint)
     case cancelLookupPreview
@@ -4541,6 +4542,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "save-citation-keys": self = .saveCitationKeys(offer: try container.decode(Fingerprint.self, forKey: .offer))
         case "lookup-pdf": self = .lookupPdf(path: try container.decode(String.self, forKey: .path))
         case "lookup-text": self = .lookupText(text: try container.decode(String.self, forKey: .text))
+        case "add-reference": self = .addReference(text: try container.decode(String.self, forKey: .text))
         case "lookup-bibtex": self = .lookupBibtex(path: try container.decode(String.self, forKey: .path))
         case "confirm-lookup": self = .confirmLookup(confirm: try container.decode(Fingerprint.self, forKey: .confirm))
         case "cancel-lookup-preview": self = .cancelLookupPreview
@@ -4682,6 +4684,9 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case let .lookupText(text):
             try container.encode("lookup-text", forKey: .intent)
             try container.encode(text, forKey: .text)
+        case let .addReference(text):
+            try container.encode("add-reference", forKey: .intent)
+            try container.encode(text, forKey: .text)
         case let .lookupBibtex(path):
             try container.encode("lookup-bibtex", forKey: .intent)
             try container.encode(path, forKey: .path)
@@ -4783,6 +4788,11 @@ struct PickerLocator: Codable, Hashable, Sendable {
         case shortName = "short_name"
         case term = "term"
     }
+}
+
+struct PickerMark: Codable, Hashable, Sendable {
+    let line: String
+    let ranges: [PickerRange]
 }
 
 struct PickerMenuAction: Codable, Hashable, Sendable {
@@ -5128,6 +5138,11 @@ enum PickerProblemKind: String, Codable, Hashable, Sendable {
     case settingsUnreadable = "settings-unreadable"
 }
 
+struct PickerRange: Codable, Hashable, Sendable {
+    let end: UInt64
+    let start: UInt64
+}
+
 struct PickerReferenceList: Codable, Hashable, Sendable {
     let detail: String?
     let plan: DeliveryPlan
@@ -5166,7 +5181,7 @@ struct PickerRow: Codable, Hashable, Sendable {
     let kind: PickerRowKind
     let kindLabel: String
     let lineParts: [PickerLinePart]
-    let marks: [String]?
+    let marks: [PickerMark]?
     let matchReasons: [String]
     let sentence: PickerSentence?
     let title: String

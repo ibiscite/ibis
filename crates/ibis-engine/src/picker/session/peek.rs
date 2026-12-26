@@ -157,7 +157,7 @@ impl PickerSession {
     }
 
     fn peek_sentence(&self, item: &ItemRef) -> Option<&PickerSentence> {
-        if self.found.as_ref()?.pdf_sentences.contains(item) {
+        if self.found.as_ref()?.evidence.pdf_sentences.contains(item) {
             return None;
         }
         self.rows().find(|row| &row.id == item)?.sentence.as_ref()
@@ -204,7 +204,15 @@ impl PickerSession {
         if self.pending().iter().any(named) {
             return None;
         }
-        self.searched.clone().filter(|words| !words.trim().is_empty())
+        let section = self
+            .found
+            .as_ref()?
+            .sections
+            .iter()
+            .find(|section| section.rows.iter().any(|row| &row.id == item));
+        section
+            .and_then(|section| section.word.clone())
+            .or_else(|| self.searched.clone().filter(|words| !words.trim().is_empty()))
     }
 }
 

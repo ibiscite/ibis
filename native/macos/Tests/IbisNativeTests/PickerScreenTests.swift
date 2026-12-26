@@ -79,6 +79,21 @@ final class PickerScreenTests: XCTestCase {
     }
 
     @MainActor
+    func testAnOldHeadingKeepsNewlyTypedWords() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library)
+        store.present(app: nil)
+        defer { store.dismiss() }
+        try await eventually { store.settled && store.libraryReady }
+        store.type("north zzqxv")
+        try await eventually { store.settled && store.resultSections.contains { $0.word == "north" } }
+        store.type("north zzqxv bridges")
+        store.chooseWord("north")
+        XCTAssertEqual(store.query, "north zzqxv bridges")
+    }
+
+    @MainActor
     func testCompletingALibraryScopeKeepsTheReferenceWords() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
@@ -179,7 +194,7 @@ final class PickerScreenTests: XCTestCase {
         store.togglePeek()
         try await eventually { store.peek == other && store.renderedPeek?.entry != nil }
         store.type("invented zzqxv")
-        try await eventually { store.settled && store.screen?.lookupLine != nil }
+        try await eventually { store.settled && store.resultSections.first?.word == "invented" && store.screen?.lookupLine != nil }
         XCTAssertEqual(store.references.count, 2)
         XCTAssertNil(store.peek)
         XCTAssertNil(store.renderedPeek)

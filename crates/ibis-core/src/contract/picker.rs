@@ -512,11 +512,23 @@ pub struct PickerLinePart {
     pub priority: u32,
 }
 
+/// Half-open character ranges in one printed line, in Unicode scalars.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PickerMark {
+    pub line: String,
+    pub ranges: Vec<PickerRange>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PickerRange {
+    pub start: usize,
+    pub end: usize,
+}
+
 #[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PickerRow {
-    /// The matching words as printed, including their accents and capitals.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub marks: Vec<String>,
+    pub marks: Vec<PickerMark>,
     pub line_parts: Vec<PickerLinePart>,
     pub id: ItemRef,
     #[schemars(with = "String")]
@@ -1729,8 +1741,12 @@ pub enum PickerIntent {
     LookupPdf {
         path: String,
     },
-    /// Look up or import explicit text from the Ibis window.
+    /// Text from outside can only offer a lookup.
     LookupText {
+        text: String,
+    },
+    /// A press on Add Reference in the picker.
+    AddReference {
         text: String,
     },
     LookupBibtex {

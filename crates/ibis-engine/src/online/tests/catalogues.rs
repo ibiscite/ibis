@@ -193,10 +193,13 @@ fn picker_keeps_case_import_local_with_online_actions_off() {
         Language::English,
         None,
     );
-    let result = session
-        .act(&engine, PickerIntent::LookupText { text: CASE.into() })
-        .unwrap();
-    assert!(result.screen.addition.is_some());
+    for intent in [
+        PickerIntent::LookupText { text: CASE.into() },
+        PickerIntent::AddReference { text: CASE.into() },
+    ] {
+        let result = session.act(&engine, intent).unwrap();
+        assert!(result.screen.addition.is_some());
+    }
     assert!(server.requests.lock().unwrap().is_empty());
 }
 

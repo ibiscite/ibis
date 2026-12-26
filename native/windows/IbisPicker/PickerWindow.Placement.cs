@@ -81,14 +81,14 @@ public sealed partial class PickerWindow
         return GetMonitorInfo(MonitorFromWindow(window, NearestMonitor), ref info);
     }
 
-    private static PointInt32? RestorePosition(MonitorInfo info, double[] offset, double scale, int width, int header)
+    private static PointInt32? RestorePosition(MonitorInfo info, double[] offset, double scale, SizeInt32 popup)
     {
         if (offset.Length != 2)
             return null;
         double x = info.Bounds.Left + Math.Round(offset[0] * scale);
         double y = info.Bounds.Top + Math.Round(offset[1] * scale);
         var work = info.Work;
-        return x >= work.Left && x + width <= work.Right && y >= work.Top && y + header <= work.Bottom
+        return x >= work.Left && x + popup.Width <= work.Right && y >= work.Top && y + popup.Height <= work.Bottom
             ? new PointInt32((int)x, (int)y) : null;
     }
 

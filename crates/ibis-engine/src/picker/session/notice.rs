@@ -274,7 +274,9 @@ pub(super) fn learned(intent: &ibis_core::contract::picker::PickerIntent) -> Vec
             .collect(),
         PickerIntent::OpenPalette { .. } => vec![CommandsTip],
         PickerIntent::Type { query } if filter_tokens(query).next().is_some() => vec![FieldTip],
-        PickerIntent::LookupPdf { .. } | PickerIntent::LookupText { .. } => vec![LookupTip],
+        PickerIntent::LookupPdf { .. } | PickerIntent::LookupText { .. } | PickerIntent::AddReference { .. } => {
+            vec![LookupTip]
+        }
         _ => Vec::new(),
     }
 }

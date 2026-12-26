@@ -152,7 +152,8 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
             (commands?.FirstOrDefault(action => action.Id == id) is { } current &&
              Shortcut == (PickerKeys.Shown(current) ?? "") && Refusal == current.Refusal?.Text)) &&
         Row.Id == next.Id && Row.Title == next.Title && Row.Flag == next.Flag &&
-        (Row.Marks ?? []).SequenceEqual(next.Marks ?? []) &&
+        (Row.Marks ?? []).SelectMany(mark => mark.Ranges.Select(range => (mark.Line, range)))
+            .SequenceEqual((next.Marks ?? []).SelectMany(mark => mark.Ranges.Select(range => (mark.Line, range)))) &&
         Row.Bylines.SequenceEqual(next.Bylines) && Row.MatchReasons.SequenceEqual(next.MatchReasons) && Row.About == next.About &&
         Row.Sentence?.Place == next.Sentence?.Place &&
         (Row.Sentence?.Words ?? []).SequenceEqual(next.Sentence?.Words ?? []) &&
@@ -211,7 +212,8 @@ public sealed partial class PickerWindow
 
     private void WordClicked(object sender, RoutedEventArgs args)
     {
-        if (sender is Button { Tag: string word })
+        if (sender is Button { Tag: string word } && shownState?.Query == Search.Text &&
+            resultGroups.Any(group => group.Word == word))
         {
             Search.Text = word;
             Search.Select(word.Length, 0);

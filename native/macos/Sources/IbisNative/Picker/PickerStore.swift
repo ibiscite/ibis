@@ -1104,6 +1104,12 @@ final class PickerStore: ObservableObject {
         return true
     }
 
+    func chooseWord(_ word: String) {
+        guard state?.query == query, !composingText, resultSections.contains(where: { $0.word == word }) else { return }
+        type(word)
+        focusSearch()
+    }
+
     func type(_ text: String) {
         guard text != query else { return }
         if practicing && openedOnlyForPractice && !text.isEmpty { practiceProgress?(.typed) }
@@ -2263,7 +2269,7 @@ private extension PickerIntent {
 
     var isAddition: Bool {
         switch self {
-        case .lookupPdf, .lookupText, .lookupBibtex, .confirmLookup, .cancelLookupPreview, .dismissOnlineResult,
+        case .lookupPdf, .lookupText, .addReference, .lookupBibtex, .confirmLookup, .cancelLookupPreview, .dismissOnlineResult,
              .online(.enableOnlineLookup, _), .online(.addLookupBibtex, _), .online(.addLookupZotero, _), .online(.undoLookup, _),
              .saveCitationKeys:
             true

@@ -7,15 +7,16 @@ extension PickerSentence {
         Self.styled(words, selected: selected)
     }
 
-    static func marked(_ text: String, _ marks: [String]?, selected: Bool) -> AttributedString {
+    static func marked(_ text: String, _ marks: [PickerMark]?, selected: Bool) -> AttributedString {
         var line = AttributedString(text)
-        for mark in marks ?? [] where !mark.isEmpty {
-            var start = line.startIndex
-            while let range = line[start...].range(of: mark) {
-                line[range].inlinePresentationIntent = .stronglyEmphasized
-                line[range].backgroundColor = selected ? .white.opacity(0.16) : Color(nsColor: .systemYellow).opacity(0.34)
-                start = range.upperBound
-            }
+        guard let mark = marks?.first(where: { $0.line.unicodeScalars.elementsEqual(text.unicodeScalars) }) else { return line }
+        for span in mark.ranges {
+            let scalars = line.unicodeScalars
+            guard let start = scalars.index(scalars.startIndex, offsetBy: Int(span.start), limitedBy: scalars.endIndex),
+                  let end = scalars.index(scalars.startIndex, offsetBy: Int(span.end), limitedBy: scalars.endIndex),
+                  start < end else { continue }
+            line[start..<end].inlinePresentationIntent = .stronglyEmphasized
+            line[start..<end].backgroundColor = selected ? .white.opacity(0.16) : Color(nsColor: .systemYellow).opacity(0.34)
         }
         return line
     }

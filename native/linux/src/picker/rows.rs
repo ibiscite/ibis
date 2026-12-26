@@ -7,11 +7,11 @@ pub(super) struct SectionHead {
     pub index: usize,
     pub kind: PickerSectionKind,
     pub title: Option<String>,
-    pub word: Option<String>,
+    pub word: Option<(String, String)>,
     pub more: Option<String>,
 }
 
-pub(super) fn section_rows(sections: Vec<PickerSection>) -> (Vec<Row>, Vec<SectionHead>) {
+pub(super) fn section_rows(sections: Vec<PickerSection>, query: &str) -> (Vec<Row>, Vec<SectionHead>) {
     let mut rows = Vec::new();
     let mut heads = Vec::new();
     for section in sections.into_iter().filter(|section| !section.rows.is_empty()) {
@@ -21,7 +21,7 @@ pub(super) fn section_rows(sections: Vec<PickerSection>) -> (Vec<Row>, Vec<Secti
                 index: rows.len(),
                 kind: section.kind,
                 title: section.title,
-                word: section.word,
+                word: section.word.map(|word| (query.to_owned(), word)),
                 more: section.more,
             });
         }
@@ -141,29 +141,41 @@ pub(crate) fn apply_result_style(
     }
 }
 
-fn marked(text: &str, marks: &[String]) -> String {
+fn marked(text: &str, marks: &[ibis_core::contract::picker::PickerMark]) -> String {
+    let Some(mark) = marks.iter().find(|mark| mark.line == text) else {
+        return glib::markup_escape_text(text).to_string();
+    };
     let mut line = String::new();
-    let mut rest = text;
-    while let Some((start, word)) = marks
-        .iter()
-        .filter(|word| !word.is_empty())
-        .filter_map(|word| rest.find(word.as_str()).map(|start| (start, word)))
-        .min_by_key(|(start, _)| *start)
-    {
-        line.push_str(&glib::markup_escape_text(&rest[..start]));
-        line.push_str(&format!("<b><u>{}</u></b>", glib::markup_escape_text(word)));
-        rest = &rest[start + word.len()..];
+    let mut chars = text.chars();
+    let mut from = 0;
+    for range in &mark.ranges {
+        let before: String = chars.by_ref().take(range.start - from).collect();
+        let found: String = chars.by_ref().take(range.end - range.start).collect();
+        line.push_str(&glib::markup_escape_text(&before));
+        line.push_str(&format!("<b><u>{}</u></b>", glib::markup_escape_text(&found)));
+        from = range.end;
     }
-    line.push_str(&glib::markup_escape_text(rest));
+    line.push_str(&glib::markup_escape_text(chars.as_str()));
     line
 }
 
 #[test]
 fn marks_keep_a_title_literal_and_make_the_match_heavier() {
+    use ibis_core::contract::picker::{PickerMark, PickerRange};
+    let mark = PickerMark {
+        line: "Vale & <Hérons>".into(),
+        ranges: vec![PickerRange { start: 8, end: 14 }],
+    };
     assert_eq!(
-        marked("Vale & <Hérons>", &["Hérons".into()]),
+        marked("Vale & <Hérons>", &[mark]),
         "Vale &amp; &lt;<b><u>Hérons</u></b>&gt;"
     );
+    let text = "𠀀 & <中国历史>";
+    let mark = PickerMark {
+        line: text.into(),
+        ranges: vec![PickerRange { start: 5, end: 7 }],
+    };
+    assert_eq!(marked(text, &[mark]), "𠀀 &amp; &lt;<b><u>中国</u></b>历史&gt;");
 }
 
 pub(crate) fn reference_row(
@@ -175,12 +187,10 @@ pub(crate) fn reference_row(
     let date = row_date(row).unwrap_or_default();
     let note = note.unwrap_or_default();
     let flag = row.flag.as_ref().map_or("", |flag| flag.title.as_str());
-    let spoken = joined(
-        [flag, row.bylines.first().map_or("", String::as_str), date, note],
-        " · ",
-    );
+    let parts = [flag, row.bylines.first().map_or("", String::as_str), date, note];
+    let spoken = joined(parts, " · ");
     let reasons = row.match_reasons.join(" · ");
-    let label = |value: &str, lines, classes: &[&str]| {
+    let label = |value: &str, parts: &[&str], lines, classes: &[&str]| {
         let label = gtk::Label::builder()
             .label(value)
             .wrap(lines > 1)
@@ -192,7 +202,12 @@ pub(crate) fn reference_row(
             .css_classes(classes.to_vec())
             .build();
         if !row.marks.is_empty() {
-            label.set_markup(&marked(value, &row.marks));
+            let marked = parts
+                .iter()
+                .filter(|part| !part.is_empty())
+                .map(|part| marked(part, &row.marks))
+                .collect::<Vec<_>>();
+            label.set_markup(&marked.join(" · "));
         }
         label
     };
@@ -201,10 +216,11 @@ pub(crate) fn reference_row(
         .valign(gtk::Align::Center)
         .hexpand(true)
         .build();
-    text.append(&label(&row.title, 2, &["ibis-row-title"]));
-    text.append(&label(&spoken, 1, &["dim-label", "ibis-row-byline"]));
+    text.append(&label(&row.title, &[&row.title], 2, &["ibis-row-title"]));
+    text.append(&label(&spoken, &parts, 1, &["dim-label", "ibis-row-byline"]));
     text.append(&label(
         &reasons,
+        &[&reasons],
         1,
         &["dim-label", "ibis-row-byline", "ibis-match-reason"],
     ));

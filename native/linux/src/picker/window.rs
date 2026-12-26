@@ -662,7 +662,7 @@ impl Picker {
                     .find(|head| Some(head.index) == usize::try_from(row.index()).ok())
                     .map(|head| {
                         let label = section_header(head.kind, head.title.as_deref(), picker.palette.borrow().is_some());
-                        let Some(word) = head.word.clone() else {
+                        let Some((query, word)) = head.word.clone() else {
                             return label.upcast::<gtk::Widget>();
                         };
                         let line = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_GROUP);
@@ -673,6 +673,9 @@ impl Picker {
                         let button = gtk::Button::builder().child(&line).css_classes(["flat"]).build();
                         let search = picker.search.clone();
                         button.connect_clicked(move |_| {
+                            if search.text().as_str() != query.as_str() {
+                                return;
+                            }
                             search.set_text(&word);
                             search.grab_focus_without_selecting();
                             search.set_position(-1);

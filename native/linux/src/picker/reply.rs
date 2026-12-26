@@ -344,7 +344,8 @@ impl Picker {
         }
         self.repeat_reference.replace(state.screen.repeat_reference.take());
         self.shelf.replace(state.screen.shelf.take());
-        self.peek_target.replace(state.screen.peek_target.take().filter(Row::is_reference));
+        self.peek_target
+            .replace(state.screen.peek_target.take().filter(Row::is_reference));
         let previous = self.entries.replace(state.citation);
         if self.references_shown.get() && previous != *self.entries.borrow() {
             let index = restored_selection(&previous, &self.entries.borrow(), self.details_selection.get());
@@ -374,7 +375,7 @@ impl Picker {
         self.show_notice_controls(notice.as_ref());
         self.schedule_notice_refresh(notice.as_ref());
         let notice = notice.map(|notice| notice.text);
-        let (rows, heads) = section_rows(std::mem::take(&mut state.screen.sections));
+        let (rows, heads) = section_rows(std::mem::take(&mut state.screen.sections), &state.query);
         let highlight = state.highlight.and_then(|id| rows.iter().position(|row| row.id == id));
         self.accept_row_input.set(false);
         // An added row shows a check, as on the Mac.

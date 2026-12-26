@@ -1896,6 +1896,12 @@ fn a_missing_page_has_a_word_to_press_that_is_never_delivered() {
         picker.set_choices(&engine, choices);
         picker
     };
+    let mut added = session("apa");
+    act(&mut added, &engine, json!({"intent":"type","query":"vale"}));
+    let state = act(&mut added, &engine, json!({"intent":"add"}));
+    assert!(state.citation[0].added);
+    assert!(state.screen.add_page.unwrap().target == state.citation[0].edit_target);
+
     let mut picker = session("apa");
     let line = |state: &PickerState| {
         let add = state.screen.add_page.as_ref()?;
@@ -2803,6 +2809,70 @@ fn picker_primary_button_follows_return_across_screens() {
 }
 
 #[test]
+fn a_word_sample_keeps_the_highlight_page_of_the_chosen_paper() {
+    let home = crate::test_support::scratch().unwrap();
+    let engine = crate::service::sources::tests::invented_profiles(home.path(), 0)().unwrap();
+    let db = rusqlite::Connection::open(home.path().join("library/zotero.sqlite")).unwrap();
+    db.execute_batch(
+        "CREATE TABLE itemAnnotations(itemID INTEGER PRIMARY KEY,parentItemID INT,type INT,text TEXT,
+            comment TEXT,pageLabel TEXT,sortIndex TEXT,position TEXT);
+         INSERT INTO items VALUES(20,1,'PDFILE01',1,4,'2020-01-01','2020-01-01'),
+            (30,1,'MARK0001',1,5,'2020-01-01','2020-01-01');
+         INSERT INTO itemAttachments VALUES(20,10,0,'application/pdf','storage:invented.pdf',NULL);
+         INSERT INTO itemAnnotations VALUES(30,20,1,'Lanterns shine here.', '', '42', '1', '{\"pageIndex\":41}');",
+    )
+    .unwrap();
+    drop(db);
+    let open = json!({"action":"open-zotero","profile":"Invented library"});
+    engine
+        .dispatch(crate::Method::Libraries, &open, &Cancellation::default())
+        .unwrap();
+    // The first publication contains the marks. The PDF itself can still be pending.
+    let (send, ready) = std::sync::mpsc::channel();
+    let wake = Arc::new(move || {
+        let _ = send.send(());
+    });
+    if engine.words_unread(Some(wake)) == Some(false) {
+        ready.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+    }
+    let mut picker = session(&engine, "pandoc");
+    let shown = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns zzqxv"}));
+    let row = &shown.screen.sections[0].rows[0];
+    assert!(row.sentence.is_some());
+    let moved = act(&mut picker, &engine, json!({"intent":"highlight","item":row.id}));
+    assert_eq!(moved.citation[0].details.locator.as_ref().unwrap().value, "42");
+    assert!(press_return(&mut picker, &engine, &moved).deliver.is_some());
+}
+
+#[test]
+fn word_samples_are_bounded_and_never_hold_typing() {
+    let (_dir, engine) = two_books();
+    let long = find(
+        &engine,
+        "zzqxv xqqwa jqqwb kqqwc lanterns bridges",
+        &[],
+        Language::English,
+    );
+    assert!(long.sections.iter().all(|section| section.word.is_none()));
+    let mut picker = session(&engine, "apa");
+    let (wake, woken) = std::sync::mpsc::channel();
+    picker.wake = Some(Arc::new(move || {
+        let _ = wake.send(());
+    }));
+    let shown = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns zzqxv"}));
+    assert!(shown.screen.sections.iter().all(|section| section.word.is_none()));
+    woken.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+    let sample = picker.search_late(&engine).unwrap();
+    assert_eq!(sample.screen.sections[0].word.as_deref(), Some("lanterns"));
+    assert_eq!(sample.highlight, shown.highlight);
+    act(&mut picker, &engine, json!({"intent":"type","query":"bridges zzqxv"}));
+    woken.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+    let exact = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    assert!(picker.search_late(&engine).is_none());
+    assert!(press_return(&mut picker, &engine, &exact).deliver.is_some());
+}
+
+#[test]
 fn only_the_first_two_words_with_papers_get_a_sample() {
     let books = (0..7)
         .map(|i| {
@@ -2843,7 +2913,10 @@ fn only_the_first_two_words_with_papers_get_a_sample() {
         panic!()
     };
     assert_eq!(only.rows.len(), 4);
-    assert!(only.rows.iter().all(|row| row.marks == ["Hérons"]));
+    for row in &only.rows {
+        let title = row.marks.iter().find(|mark| mark.line == row.title).unwrap();
+        assert_eq!(title.ranges, [PickerRange { start: 0, end: 6 }]);
+    }
     assert_eq!(catalogue::unmarked(only.title.as_ref().unwrap()), "Only herons");
     assert_eq!(catalogue::unmarked(only.more.as_ref().unwrap()), "See all 5");
     let all = type_words(only.word.as_ref().unwrap());
@@ -2870,6 +2943,55 @@ fn a_paper_found_by_both_words_has_one_arrow_stop() {
     assert_eq!(first.rows.len(), 2);
     assert_eq!(second.rows[0].title, "Lanterns and bridges");
     assert!(first.rows.iter().all(|row| row.id != second.rows[0].id));
+}
+
+#[test]
+fn an_exact_match_leads_even_when_newer_spellings_fill_a_page() {
+    let books = (0..60)
+        .map(|id| {
+            let (name, year) = if id == 0 { ("Smith", 2020) } else { ("Smyth", 2025) };
+            json!({"id":format!("book{id}"), "type":"book", "title":format!("Lanterns {id}"),
+                "author":[{"family":name}], "issued":{"date-parts":[[year]]}})
+        })
+        .collect();
+    let (_dir, engine) = library(books);
+    let mut picker = session(&engine, "apa");
+    act(&mut picker, &engine, json!({"intent":"sort","sort":"year"}));
+    let shown = act(&mut picker, &engine, json!({"intent":"type","query":"smith "}));
+    let rows = &shown.screen.sections[0].rows;
+    assert_eq!(rows[0].title, "Lanterns 0");
+    assert_eq!(shown.highlight.as_ref(), Some(&rows[0].id));
+    let sent = press_return(&mut picker, &engine, &shown);
+    assert!(sent.deliver.is_some());
+    assert_eq!(sent.citation[0].row.id, rows[0].id);
+    act(
+        &mut picker,
+        &engine,
+        json!({"intent":"move","step":1,"shown":shown.revision}),
+    );
+    let sent = press_return(&mut picker, &engine, &shown);
+    assert!(sent.deliver.is_some());
+    assert_eq!(sent.citation[0].row.id, rows[1].id);
+}
+
+#[test]
+fn a_refresh_cannot_exchange_a_lookup_and_a_citation() {
+    let (_dir, empty) = library(vec![json!({"id":"other","type":"book","title":"Rivers"})]);
+    let (_books, full) = two_books();
+    for (before, after) in [(&empty, &full), (&full, &empty)] {
+        let mut picker = session(before, "apa");
+        let shown = act(&mut picker, before, json!({"intent":"type","query":"lanterns"}));
+        let refreshed = picker.refresh(after);
+        assert_ne!(
+            shown.screen.lookup_line.is_some(),
+            refreshed.screen.lookup_line.is_some()
+        );
+        let result = press_return(&mut picker, after, &shown);
+        assert!(result.deliver.is_none() && !picker.awaiting_lookup_consent());
+        let result = press_return(&mut picker, after, &refreshed);
+        assert_eq!(result.deliver.is_some(), refreshed.screen.lookup_line.is_none());
+        assert_eq!(picker.awaiting_lookup_consent(), refreshed.screen.lookup_line.is_some());
+    }
 }
 
 #[test]

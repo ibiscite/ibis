@@ -334,7 +334,7 @@ public sealed partial class PickerWindow
                 if (string.IsNullOrWhiteSpace(Search.Text))
                     OpenAddReference();
                 else
-                    SubmitAct(new PickerIntentLookupText(Search.Text));
+                    SubmitAct(new PickerIntentAddReference(Search.Text));
                 break;
             case PickerActionId.ResetPosition:
                 PlacePopup(Handle, reset: true);

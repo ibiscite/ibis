@@ -411,8 +411,8 @@ fn native_message(language: Language, message: &Message) -> Option<String> {
     (!message.id.starts_with("error-")).then(|| catalogue::message_in(language, message, Audience::App))
 }
 
-#[derive(Clone)]
 pub(crate) struct PickerSearchResult {
+    sample: Option<near::Work>,
     /// No complete match. The person must choose before citing a suggestion.
     pub near: bool,
     pub sections: Vec<PickerSection>,
@@ -424,14 +424,36 @@ pub(crate) struct PickerSearchResult {
     pub hint: Option<String>,
     /// What found these rows: the search without the prefix and locator read around it.
     pub words: String,
-    /// The page a row's matching highlights agree on.
-    pub pages: HashMap<ItemRef, Locator>,
-    /// The rows whose text has the searched words as a quotation.
-    pub quoted: Vec<ItemRef>,
-    /// Peek reads these sentences from the page it opens.
-    pub pdf_sentences: HashSet<ItemRef>,
+    evidence: Evidence,
     /// With no match for the search as typed: what its filters hide.
     pub hidden: Option<filters::Hidden>,
+}
+
+#[derive(Default)]
+struct Evidence {
+    /// The page a row's highlight gives, for rows found only by one.
+    pages: HashMap<ItemRef, Locator>,
+    /// The rows whose text has the searched words as a quotation.
+    quoted: Vec<ItemRef>,
+    /// Peek reads these sentences from the page it opens.
+    pdf_sentences: HashSet<ItemRef>,
+}
+
+impl Evidence {
+    fn remember(&mut self, hit: &crate::service::SearchHit, list: bool) {
+        let id = hit.item.object.id();
+        if !list && let Some(page) = highlight_page(hit) {
+            self.pages.insert(id.clone(), page);
+        }
+        if let Some(said) = &hit.said {
+            if said.field == ibis_core::search::MatchField::Attachment {
+                self.pdf_sentences.insert(id.clone());
+            }
+            if is_quotation(said) {
+                self.quoted.push(id.clone());
+            }
+        }
+    }
 }
 
 /// Facts captured when opening a library. The session keeps them for later replies.
@@ -913,6 +935,10 @@ fn search_row(
     Some(row)
 }
 
+fn highlight_page(hit: &crate::service::SearchHit) -> Option<Locator> {
+    page_locator(hit.highlight.as_ref()?.certain.as_deref()?)
+}
+
 /// Several words that stand together on a page as they were typed or selected: fewer are a subject.
 fn is_quotation(said: &ibis_core::search::Said) -> bool {
     use ibis_core::search::{MatchField, PassageFit};
@@ -1202,6 +1228,7 @@ fn source_status(health: health::SourceHealth, language: Language) -> Vec<Picker
 
 #[derive(Default)]
 pub(crate) struct SearchPresentation<'a> {
+    wake: Option<Arc<dyn Fn() + Send + Sync>>,
     details: RowDetails,
     sort: PickerSort,
     context: recents::learning::Context<'a>,
@@ -1255,6 +1282,7 @@ pub(crate) fn search(
     cancel: &Cancellation,
 ) -> Result<PickerSearchResult, EngineError> {
     let SearchPresentation {
+        wake,
         details,
         sort,
         context,
@@ -1316,7 +1344,6 @@ pub(crate) fn search(
         let list = result.list.as_ref();
         list.is_some_and(|list| list.repeated.contains(hit.item.object.id()))
     };
-    let highlight_page = |hit: &crate::service::SearchHit| page_locator(hit.highlight.as_ref()?.certain.as_deref()?);
     let segment = |complete, result: &crate::service::SearchResult| {
         let read = result.shorthand.as_ref();
         let best = result.hits.first().filter(|hit| {
@@ -1421,11 +1448,10 @@ pub(crate) fn search(
     let mut empty_search = None;
     let mut hint = None;
     let mut words = query.to_owned();
-    let mut pages: HashMap<ItemRef, Locator> = HashMap::new();
-    let mut quoted = Vec::new();
-    let mut pdf_sentences = HashSet::new();
+    let mut evidence = Evidence::default();
     let mut hidden = None;
     let mut near = false;
+    let mut sample = None;
     let (sections, total, health) = if query.trim().is_empty() {
         let (snapshot, libraries) = engine.health()?;
         let (cited, added): (Vec<_>, Vec<_>) = recents::resolve_with_added(&snapshot, recent, 12)
@@ -1502,23 +1528,9 @@ pub(crate) fn search(
         } else {
             PickerSectionKind::Best
         };
-        if result.list.is_none() {
-            pages.extend(
-                result
-                    .hits
-                    .iter()
-                    .filter_map(|hit| Some((hit.item.object.id().clone(), highlight_page(hit)?))),
-            );
+        for hit in &result.hits {
+            evidence.remember(hit, result.list.is_some());
         }
-        let from_pdf = result.hits.iter().filter(|hit| {
-            (hit.said.as_ref()).is_some_and(|said| matches!(said.field, ibis_core::search::MatchField::Attachment))
-        });
-        pdf_sentences.extend(from_pdf.map(|hit| hit.item.object.id().clone()));
-        let quotes = result
-            .hits
-            .iter()
-            .filter(|hit| hit.said.as_ref().is_some_and(is_quotation));
-        quoted.extend(quotes.map(|hit| hit.item.object.id().clone()));
         let flags = engine.online_status();
         let zotero = engine.zotero_reading_now();
         let draw = |result: &crate::service::SearchResult, hit: &crate::service::SearchHit| {
@@ -1543,12 +1555,10 @@ pub(crate) fn search(
                 .as_ref()
                 .is_none_or(|list| list.alone && result.hits.is_empty())
             && result.hits.iter().all(|hit| hit.partial || hit.typo);
-        let groups = if near && result.hits.first().is_none_or(|hit| hit.partial) {
-            near::groups(&words, &result, language, |word| search_one(word, sort), draw)?
-        } else {
-            Vec::new()
-        };
-        if groups.is_empty() {
+        if near && result.hits.first().is_none_or(|hit| hit.partial) {
+            sample = near::request(&words, &result);
+        }
+        {
             let rows = result.hits.iter().filter_map(|hit| draw(&result, hit)).collect();
             (
                 vec![PickerSection {
@@ -1574,12 +1584,11 @@ pub(crate) fn search(
                 Some(total),
                 result.source_health,
             )
-        } else {
-            (groups, None, result.source_health)
         }
     };
     status.extend(source_status(health, language));
-    Ok(PickerSearchResult {
+    let mut found = PickerSearchResult {
+        sample: None,
         near,
         sections,
         empty_search,
@@ -1588,11 +1597,17 @@ pub(crate) fn search(
         status,
         segments,
         words,
-        pages,
-        quoted,
-        pdf_sentences,
+        evidence,
         hidden,
-    })
+    };
+    if let Some(request) = sample {
+        if let Some(wake) = wake {
+            found.sample = near::Work::start(engine.clone(), request, language, details, sort, wake);
+        } else {
+            request.read(engine, language, details, sort, cancel)?.apply(&mut found);
+        }
+    }
+    Ok(found)
 }
 
 fn citation_draft<'a>(

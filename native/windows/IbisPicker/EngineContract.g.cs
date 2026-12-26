@@ -4417,6 +4417,7 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentSaveCitationKeys), "save-citation-keys")]
 [JsonDerivedType(typeof(PickerIntentLookupPdf), "lookup-pdf")]
 [JsonDerivedType(typeof(PickerIntentLookupText), "lookup-text")]
+[JsonDerivedType(typeof(PickerIntentAddReference), "add-reference")]
 [JsonDerivedType(typeof(PickerIntentLookupBibtex), "lookup-bibtex")]
 [JsonDerivedType(typeof(PickerIntentConfirmLookup), "confirm-lookup")]
 [JsonDerivedType(typeof(PickerIntentCancelLookupPreview), "cancel-lookup-preview")]
@@ -4518,6 +4519,8 @@ public sealed partial record PickerIntentLookupPdf(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : PickerIntent;
 public sealed partial record PickerIntentLookupText(
     [property: JsonPropertyName("text"), JsonRequired] string Text) : PickerIntent;
+public sealed partial record PickerIntentAddReference(
+    [property: JsonPropertyName("text"), JsonRequired] string Text) : PickerIntent;
 public sealed partial record PickerIntentLookupBibtex(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : PickerIntent;
 public sealed partial record PickerIntentConfirmLookup(
@@ -4610,6 +4613,10 @@ public sealed partial record PickerLocator(
     [property: JsonPropertyName("name"), JsonRequired] string Name,
     [property: JsonPropertyName("short_name"), JsonRequired] string ShortName,
     [property: JsonPropertyName("term"), JsonRequired] LocatorTerm Term);
+
+public sealed partial record PickerMark(
+    [property: JsonPropertyName("line"), JsonRequired] string Line,
+    [property: JsonPropertyName("ranges"), JsonRequired] PickerRange[] Ranges);
 
 public sealed partial record PickerMenuAction(
     [property: JsonPropertyName("id"), JsonRequired] PickerActionId Id,
@@ -4980,6 +4987,10 @@ internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKi
         writer.WriteStringValue(Wire(value));
 }
 
+public sealed partial record PickerRange(
+    [property: JsonPropertyName("end"), JsonRequired] ulong End,
+    [property: JsonPropertyName("start"), JsonRequired] ulong Start);
+
 public sealed partial record PickerReferenceList(
     [property: JsonPropertyName("plan"), JsonRequired] DeliveryPlan Plan,
     [property: JsonPropertyName("detail")] string? Detail = null);
@@ -5011,7 +5022,7 @@ public sealed partial record PickerRow(
     [property: JsonPropertyName("flag")] PickerRowFlag? Flag = null,
     [property: JsonPropertyName("item_type")] string? ItemType = null,
     [property: JsonPropertyName("journal")] string? Journal = null,
-    [property: JsonPropertyName("marks")] string[]? Marks = null,
+    [property: JsonPropertyName("marks")] PickerMark[]? Marks = null,
     [property: JsonPropertyName("sentence")] PickerSentence? Sentence = null,
     [property: JsonPropertyName("year")] string? Year = null);
 

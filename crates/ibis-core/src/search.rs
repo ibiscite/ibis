@@ -1200,7 +1200,11 @@ fn rank<'r>(
                 sort == Sort::Added,
             ),
         };
-        chosen
+        // A sort never promotes a spelling suggestion over a match as typed.
+        let spelling = |hit: &Candidate<'_>| matches!(hit.pass, Pass::Typo | Pass::Typos);
+        spelling(a)
+            .cmp(&spelling(b))
+            .then(chosen)
             .then(b.exact.cmp(&a.exact))
             .then(a.pass.cmp(&b.pass))
             .then(b.terms.cmp(&a.terms))

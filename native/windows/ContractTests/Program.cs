@@ -107,12 +107,27 @@ try
         (await engine.PickerActAsync(new PickerIntentDismissSuggestion(), token)).Suggestion is not null)
         throw new Exception("Clipboard suggestion did not round-trip.");
     await engine.PickerActAsync(new PickerIntentUseFormat("apa"), token);
-    var near = await engine.PickerActAsync(new PickerIntentType("lantern zzqxv"), token);
+    var sample = new TaskCompletionSource<PickerState>(TaskCreationOptions.RunContinuationsAsynchronously);
+    void SampleReady(Change change)
+    {
+        if (change.Event is EventPicker { State: var state } && state.Query == "lantern zzqxv" &&
+            state.Screen.Sections.FirstOrDefault()?.Word == "lantern")
+            sample.TrySetResult(state);
+    }
+    engine.Changed += SampleReady;
+    var typedMiss = await engine.PickerActAsync(new PickerIntentType("lantern zzqxv"), token);
+    if (typedMiss.Screen.Sections.Any(section => section.Word is not null))
+        throw new Exception("Typing must return before the word sample.");
+    var near = await sample.Task.WaitAsync(token);
+    engine.Changed -= SampleReady;
     var paper = near.References.Single();
     if (near.Screen.Sections.First().Word != "lantern" || near.Screen.LookupLine is null ||
         near.Highlight != near.Rows.Last().Id || near.Screen.PeekTarget is not null ||
         !paper.Marked(paper.Title).SequenceEqual([("Invented ", false), ("Lantern", true)]))
         throw new Exception("The word heading, marked title and online selection must agree.");
+    var chinese = paper with { Title = "𠀀研究中国历史", Marks = [new PickerMark("𠀀研究中国历史", [new PickerRange(5, 3)])] };
+    if (!chinese.Marked(chinese.Title).SequenceEqual([("𠀀研究", false), ("中国", true), ("历史", false)]))
+        throw new Exception("Draw only the marked range after a supplementary character.");
     var found = await engine.PickerActAsync(new PickerIntentType(resolved.Text), token);
     if (found.References.Single().Title != "Invented Lantern")
         throw new Exception("The desktop result did not open its reference.");

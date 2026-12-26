@@ -362,8 +362,7 @@ private struct ResultsList: View {
                         EmptyView()
                     } else if let word = section.word, let title = section.title {
                         Button {
-                            store.type(word)
-                            store.focusSearch()
+                            store.chooseWord(word)
                         } label: {
                             SectionHeading(title: title, note: section.more).contentShape(Rectangle())
                         }
@@ -795,7 +794,7 @@ struct ResultRow: View {
 struct RowByline: View {
     let parts: [PickerLinePart]
     let note: String?
-    var marks: [String]?
+    var marks: [PickerMark]?
     var selected = false
     @Environment(\.layoutDirection) private var direction
 
@@ -803,8 +802,9 @@ struct RowByline: View {
         HStack(spacing: 0) {
             ForEach(parts.indices, id: \.self) { index in
                 let part = parts[index]
-                let line = (index == 0 ? "" : " · ") + Self.line([part.text], direction)
-                Text(PickerSentence.marked(line, marks, selected: selected))
+                let prefix = (index == 0 ? "" : " · ") + (direction == .rightToLeft ? "\u{200F}" : "\u{200E}")
+                let line = PickerSentence.marked(part.text, marks, selected: selected)
+                Text(AttributedString(prefix + "\u{2068}") + line + AttributedString("\u{2069}"))
                     .layoutPriority(Double(part.priority))
             }
             if let note {

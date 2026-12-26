@@ -29,21 +29,30 @@ public sealed partial record PickerRow
 
     internal IEnumerable<(string Text, bool Found)> Marked(string text)
     {
-        while (text.Length > 0)
+        var mark = Marks?.FirstOrDefault(candidate => candidate.Line == text);
+        int offset = 0;
+        if (mark is null && Byline is { } byline && text.StartsWith($"\u2068{byline}\u2069", StringComparison.Ordinal))
         {
-            int start = text.Length, length = 0;
-            foreach (string mark in Marks ?? [])
-            {
-                int at = text.IndexOf(mark, StringComparison.Ordinal);
-                if (mark.Length > 0 && at >= 0 && at < start)
-                    (start, length) = (at, mark.Length);
-            }
-            if (start > 0)
-                yield return (text[..start], false);
-            if (length > 0)
-                yield return (text.Substring(start, length), true);
-            text = text[(start + length)..];
+            mark = Marks?.FirstOrDefault(candidate => candidate.Line == byline);
+            offset = 1;
         }
+        int from = 0;
+        if (mark is not null)
+        {
+            var indices = new List<int> { offset };
+            foreach (var rune in mark.Line.EnumerateRunes())
+                indices.Add(indices[^1] + rune.Utf16SequenceLength);
+            foreach (var range in mark.Ranges)
+            {
+                int start = indices[(int)range.Start], end = indices[(int)range.End];
+                if (start > from)
+                    yield return (text[from..start], false);
+                yield return (text[start..end], true);
+                from = end;
+            }
+        }
+        if (from < text.Length)
+            yield return (text[from..], false);
     }
 
     public override string ToString() => Title;

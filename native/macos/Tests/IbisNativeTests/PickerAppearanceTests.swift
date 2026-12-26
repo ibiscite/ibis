@@ -14,12 +14,19 @@ private struct TitleFrame: PreferenceKey {
 
 final class PickerAppearanceTests: XCTestCase {
     func testNearWordIsHeavyAndMarkedInEitherSelection() throws {
-        for selected in [true, false] {
-            let line = PickerSentence.marked("Quiet Hérons", ["Hérons"], selected: selected)
-            let range = try XCTUnwrap(line.range(of: "Hérons"))
-            XCTAssertNotNil(line[range].backgroundColor)
-            XCTAssertEqual(line[range].inlinePresentationIntent, .stronglyEmphasized)
-            XCTAssertNil(line[..<range.lowerBound].backgroundColor)
+        for (text, word, span) in [
+            ("Quiet Hérons", "Hérons", PickerRange(end: 12, start: 6)),
+            ("𠀀研究中国历史", "中国", PickerRange(end: 5, start: 3)),
+        ] {
+            let mark = PickerMark(line: text, ranges: [span])
+            for selected in [true, false] {
+                let line = PickerSentence.marked(text, [mark], selected: selected)
+                let range = try XCTUnwrap(line.range(of: word))
+                XCTAssertNotNil(line[range].backgroundColor)
+                XCTAssertEqual(line[range].inlinePresentationIntent, .stronglyEmphasized)
+                XCTAssertNil(line[..<range.lowerBound].backgroundColor)
+                XCTAssertNil(line[range.upperBound...].backgroundColor)
+            }
         }
     }
 
@@ -145,7 +152,10 @@ final class PickerAppearanceTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(store.anchors[.delivery]).maxY, button.maxY, accuracy: 0.5)
 
         store.type("lantern zzqxv")
-        try await eventually { store.settled && resultsLaidOut(2) && store.screen?.lookupLine != nil && fitted() }
+        try await eventually {
+            store.settled && store.resultSections.first?.word == "lantern"
+                && resultsLaidOut(2) && store.screen?.lookupLine != nil && fitted()
+        }
         XCTAssertEqual(store.resultSections.first?.word, "lantern")
         XCTAssertEqual(store.references.count, 1)
         XCTAssertEqual(store.highlight, store.rows.last?.id)

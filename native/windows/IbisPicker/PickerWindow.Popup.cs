@@ -182,9 +182,9 @@ public sealed partial class PickerWindow
         // NativePaste retains the previous capture when the picker itself is in front.
         if (foreground != Handle)
             targetWindow = foreground;
+        showing++;
         PlacePopup(foreground);
         AppWindow.IsShownInSwitchers = true;
-        showing++;
         AppWindow.Show();
         if (savedSettings is { } saved && welcomeWindow is null)
             UseOpeningShortcut(saved.Shortcut ?? OpeningShortcut.Default);
@@ -331,7 +331,7 @@ public sealed partial class PickerWindow
         NativePaste.Hidden();
     }
 
-    private void PlacePopup(nint foreground, bool reset = false)
+    private async void PlacePopup(nint foreground, bool reset = false)
     {
         if (!DisplayFor(foreground != 0 ? foreground : Handle, out var info))
             return;
@@ -346,23 +346,42 @@ public sealed partial class PickerWindow
             Resize();
         }
         var popup = AppWindow.Size;
-        double header = Math.Max(SearchArea.ActualHeight, SearchArea.MinHeight);
+        double scale = DisplayScale;
+        PointInt32? saved = null;
         if (PositionFile(info) is { } file)
         {
             if (reset)
                 SavePosition(file, null);
-            else if (ReadPosition(file) is { } offset &&
-                RestorePosition(info, offset, DisplayScale, popup.Width, Pixels(header, DisplayScale)) is { } position)
-            {
-                AppWindow.Move(position);
-                return;
-            }
+            else if (ReadPosition(file) is { } offset)
+                saved = RestorePosition(info, offset, scale, popup);
         }
-        // Centred across the target app's display, with the search field's midpoint a quarter of the way down.
-        int search = Pixels(header / 2, DisplayScale) + (popup.Height - AppWindow.ClientSize.Height);
-        AppWindow.Move(new PointInt32(
+        // Keep the whole window accessible even while the engine starts.
+        int search = Pixels(Math.Max(SearchArea.ActualHeight, SearchArea.MinHeight) / 2, scale);
+        var initial = saved ?? new PointInt32(
             work.Left + Math.Max(0, (width - popup.Width) / 2),
-            work.Top + Math.Max(0, Math.Min(height - popup.Height, height / 4 - search))));
+            work.Top + Math.Max(0, Math.Min(height - popup.Height, height / 4 - search)));
+        AppWindow.Move(initial);
+        long opening = showing;
+        if (!EnsureEngine() || engine is not { } client)
+            return;
+        long Points(int pixels) => (long)Math.Round(pixels / scale);
+        var area = new PickerBox(Points(height), Points(width), 0, 0);
+        var box = saved is { } point ? new PickerBox(Points(popup.Height), Points(popup.Width),
+            Points(point.X - work.Left), Points(point.Y - work.Top)) : null;
+        var request = new PickerPlaceRequest(area, OpeningPlacement.Centre, pickerSize,
+            Height: (ulong)Points(popup.Height), Width: (ulong)Points(popup.Width), Saved: box);
+        try
+        {
+            var frame = (await client.PickerPlaceAsync(request, closing.Token)).Frame;
+            if (opening != showing || closing.IsCancellationRequested || moveStart is not null ||
+                !AppWindow.Position.Equals(initial) || !AppWindow.Size.Equals(popup))
+                return;
+            AppWindow.Move(new PointInt32(
+                work.Left + Math.Clamp(Pixels(frame.X, scale), 0, Math.Max(0, width - popup.Width)),
+                work.Top + Math.Clamp(Pixels(frame.Y, scale), 0, Math.Max(0, height - popup.Height))));
+            FollowPeek();
+        }
+        catch (Exception error) when (IsEngineError(error)) { }
     }
 
     private void HideIfInactive()

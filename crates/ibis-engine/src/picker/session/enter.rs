@@ -627,7 +627,7 @@ mod tests {
     use serde_json::json;
 
     fn propose(picker: &mut PickerSession, item: &ItemRef, page: Option<&str>) {
-        let pages = &mut picker.found.as_mut().unwrap().pages;
+        let pages = &mut picker.found.as_mut().unwrap().evidence.pages;
         pages.remove(item);
         if let Some(page) = page {
             let page = Locator {
@@ -653,6 +653,18 @@ mod tests {
             press["clicked"] = json!(row);
         }
         press
+    }
+
+    #[test]
+    fn finishing_indexing_without_new_rows_keeps_the_lookup_press() {
+        let (_dir, engine) = two_books();
+        let mut picker = session(&engine, "apa");
+        let shown = act(&mut picker, &engine, json!({"intent":"type","query":"zzqxv"}));
+        assert!(shown.screen.lookup_line.is_some());
+        picker.early = Some(true);
+        assert!(picker.search_late(&engine).is_none());
+        act(&mut picker, &engine, press(&shown, false, false));
+        assert!(picker.awaiting_lookup_consent());
     }
 
     #[test]

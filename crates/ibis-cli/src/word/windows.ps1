@@ -203,7 +203,7 @@ function Read-Before($doc, $start, $end) {
 function Selection-Snapshot($doc, $range, $outline) {
   if ($range.StoryType -ne 1) { throw 'Place the selection in the main text.' }
   $kind = if ($range.Start -eq $range.End) { 'caret' } else { 'range' }
-  $points = @{ start = $range.Start; end = $range.End; field = $null }
+  $points = @{ start = $range.Start; end = $range.End; enclosing = 0; field = $null }
   $range.Collapse(0)
   $prefixEnd = $range.Start
   $paragraph = $range.Paragraphs.Item(1)
@@ -212,21 +212,21 @@ function Selection-Snapshot($doc, $range, $outline) {
     $headings = @(foreach ($item in $doc.Paragraphs) {
       if ($item.OutlineLevel -lt 10) { Paragraph-Snapshot $item }
     })
-  } else {
-    foreach ($field in $paragraph.Range.Fields) {
-      if ($field.Code.Start -gt $points.end) { break }
-      if ($points.end -le $field.Result.End) {
-        if ([string]$field.Code.Text -cmatch '^\s*(?:ADDIN )?ZOTERO_ITEM ') {
-          $prefixEnd = $field.Code.Start - 1
-          $after = $field.Result.End + 1
-          $points.field = @{
-            before = $prefixEnd
-            first = $field.Result.Start
-            after = $after
-            through = Read-Before $doc $paragraph.Range.Start $after
-          }
+  }
+  foreach ($field in $doc.Fields) {
+    if ($field.Code.Start -gt $points.end) { break }
+    if ($points.end -le $field.Result.End) {
+      $points.enclosing++
+      if (!$outline -and $field.Code.Start -gt $paragraph.Range.Start -and
+          [string]$field.Code.Text -cmatch '^\s*(?:ADDIN )?ZOTERO_ITEM ') {
+        $prefixEnd = $field.Code.Start - 1
+        $after = $field.Result.End + 1
+        $points.field = @{
+          before = $prefixEnd
+          first = $field.Result.Start
+          after = $after
+          through = Read-Before $doc $paragraph.Range.Start $after
         }
-        break
       }
     }
   }

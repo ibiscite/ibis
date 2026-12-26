@@ -509,7 +509,7 @@ fn return_saves_and_cites_the_reviewed_addition_and_offers_undo() {
     let opening = PickerOpening::default();
     session.open(&engine, opening, scope, Vec::new(), Language::English, None);
     let mut act = |intent| session.act(&engine, intent).unwrap();
-    let shown = act(PickerIntent::LookupText {
+    let shown = act(PickerIntent::AddReference {
         text: "10.5555/lanterns".into(),
     });
     assert!(shown.screen.empty.is_none());
@@ -607,7 +607,7 @@ fn a_new_paper_is_saved_and_cited_by_one_return_as_the_card_showed_it() {
             clicked,
             page: None,
         };
-        let look_up = || PickerIntent::LookupText {
+        let look_up = || PickerIntent::AddReference {
             text: "10.5555/lanterns".into(),
         };
         let shown = session.act(&engine, look_up()).unwrap();
@@ -672,7 +672,7 @@ fn a_new_paper_is_saved_and_cited_by_one_return_as_the_card_showed_it() {
 
 /// Text from another app, or Add Reference: what leaves shows first, and one press sends it.
 #[test]
-fn text_from_elsewhere_shows_what_it_sends_and_only_an_identifier_goes_at_once() {
+fn text_from_elsewhere_waits_for_a_picker_press_even_for_identifiers() {
     use ibis_core::contract::picker::*;
 
     let server = Server::new();
@@ -684,23 +684,23 @@ fn text_from_elsewhere_shows_what_it_sends_and_only_an_identifier_goes_at_once()
     let open = || over_a_file(&path, |_| {}, &engine);
     let asked = || std::mem::take(&mut *server.requests.lock().unwrap());
     let look_up = |text: &str| PickerIntent::LookupText { text: text.into() };
-    let press = || PickerIntent::Online {
-        command: PickerActionId::LookupOnline,
-        sends: Some("Invented mirrors".into()),
+    let press = |state: &PickerState| {
+        let lookup = state.screen.actions.iter().find(|action| action.id == PickerActionId::LookupOnline);
+        *lookup.unwrap().intent.clone().unwrap()
     };
 
     // A paper here matches too: it shows, and the message holds the line and the button.
     let mut session = open();
     let shown = session.act(&engine, look_up("Invented mirrors")).unwrap();
     assert!(shown.highlight.is_some() && shown.screen.empty.is_none());
-    let notice = shown.screen.notice.unwrap();
+    let notice = shown.screen.notice.as_ref().unwrap();
     assert_eq!(
         crate::catalogue::unmarked(&notice.text),
         "Looking it up online sends “Invented mirrors” to OpenAlex."
     );
     assert_eq!(notice.command, Some(PickerActionId::LookupOnline));
     assert!(asked().is_empty());
-    let found = session.act(&engine, press()).unwrap();
+    let found = session.act(&engine, press(&shown)).unwrap();
     assert_eq!(found.screen.sections[0].rows[0].title, "Invented mirrors");
     assert!(!asked().is_empty());
 
@@ -712,21 +712,30 @@ fn text_from_elsewhere_shows_what_it_sends_and_only_an_identifier_goes_at_once()
     let detail = crate::catalogue::unmarked(&shown.screen.lookup_line.unwrap());
     assert_eq!(detail, "Sends only “zzqxv herons” to OpenAlex.");
     assert!(asked().is_empty());
-    // Add Reference again, with the line on screen, sends it.
-    session.act(&engine, look_up(private)).unwrap();
+    // Another request from outside cannot press the button.
+    let repeated = session.act(&engine, look_up(private)).unwrap();
+    assert!(asked().is_empty());
+    session.act(&engine, press(&repeated)).unwrap();
     let sent = asked();
     assert!(!sent.is_empty() && !format!("{sent:?}").contains("Secret"), "{sent:?}");
 
-    // A page's address waits as well; a DOI goes at once, and an entry is read here.
+    // Addresses and identifiers wait too. An entry is read here.
     let page = "https://example.org/a?token=quiet#my-note";
     let shown = session.act(&engine, look_up(page)).unwrap();
-    let detail = crate::catalogue::unmarked(&shown.screen.lookup_line.unwrap());
+    let detail = crate::catalogue::unmarked(shown.screen.lookup_line.as_ref().unwrap());
     assert!(
         detail == "Sends only “https://example.org/a?token=quiet” to example.org.",
         "{detail}"
     );
     assert!(asked().is_empty());
-    let doi = session.act(&engine, look_up("10.5555/lanterns")).unwrap();
+    let identifier = "10.5555/lanterns";
+    session.act(&engine, look_up(identifier)).unwrap();
+    assert!(asked().is_empty());
+    let repeated = session.act(&engine, look_up(identifier)).unwrap();
+    assert!(asked().is_empty());
+    session.act(&engine, press(&shown)).unwrap();
+    assert!(asked().is_empty(), "a press on the old address cannot send the DOI");
+    let doi = session.act(&engine, press(&repeated)).unwrap();
     assert!(doi.screen.addition.is_some() && !asked().is_empty());
     let entry = session
         .act(&engine, look_up("@book{atlas, title={Invented Atlas}}"))
@@ -809,7 +818,7 @@ fn a_lookup_goes_only_after_its_own_line_was_on_screen() {
     std::fs::write(&path, "@book{mirrors, title={Invented mirrors of the quay}}\n").unwrap();
     engine.open_file(&path, &Cancellation::default()).unwrap();
     let asked = || !std::mem::take(&mut *server.requests.lock().unwrap()).is_empty();
-    let look_up = |text: &str| PickerIntent::LookupText { text: text.into() };
+    let look_up = |text: &str| PickerIntent::AddReference { text: text.into() };
     let says = |state: &PickerState, text: &str| {
         let notice = state.screen.notice.as_ref();
         notice.is_some_and(|notice| {
@@ -983,7 +992,7 @@ fn a_card_that_is_out_of_date_is_shown_again_before_anything_is_saved() {
     let shown = session
         .act(
             &engine,
-            PickerIntent::LookupText {
+            PickerIntent::AddReference {
                 text: "10.5555/lanterns".into(),
             },
         )
@@ -1104,7 +1113,7 @@ fn a_lookup_result_uses_the_regular_citation_ticket_and_can_supply_word_fields()
     let again = session
         .act(
             &engine,
-            PickerIntent::LookupText {
+            PickerIntent::AddReference {
                 text: "10.5555/lanterns".into(),
             },
         )
@@ -1185,13 +1194,13 @@ fn add_reference_imports_structured_text_without_enabling_online_actions() {
         "TY  - JOUR\r\nTI  - Invented Atlas\r\nAU  - Vale, Ada\r\nER  -",
     ] {
         let state = picker
-            .act(&engine, PickerIntent::LookupText { text: text.into() })
+            .act(&engine, PickerIntent::AddReference { text: text.into() })
             .unwrap();
         assert!(state.screen.addition.unwrap().citation.contains("Invented Atlas"));
         assert!(state.screen.lookup_line.is_none());
         assert!(!engine.online_actions_enabled());
     }
-    let words = PickerIntent::LookupText {
+    let words = PickerIntent::AddReference {
         text: "Invented Atlas".into(),
     };
     let asked = picker.act(&engine, words).unwrap();
@@ -2024,7 +2033,7 @@ fn the_picker_palette_keeps_the_online_input_and_result_until_search_resumes() {
             Some(ibis_core::contract::picker::PickerEffect::Run { action: command })
         );
         state = picker
-            .act(&engine, PickerIntent::LookupText { text: state.query })
+            .act(&engine, PickerIntent::AddReference { text: state.query })
             .unwrap();
     } else {
         assert!(state.effect.is_none());

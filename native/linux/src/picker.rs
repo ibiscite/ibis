@@ -973,8 +973,19 @@ mod tests {
             picker.pending.borrow().back(),
             Some(Input::Command(PickerActionId::QuickLookPdf))
         ));
+        picker.section_heads.replace(vec![SectionHead {
+            index: 0,
+            kind: PickerSectionKind::Closest,
+            title: Some("Only lantern".into()),
+            word: Some(("lantern zzqxv".into(), "lantern".into())),
+            more: None,
+        }]);
+        let row = gtk::ListBoxRow::new();
+        picker.results.append(&row);
         picker.search.set_text("lantern gardens");
         window.present();
+        row.header().and_downcast::<gtk::Button>().unwrap().emit_clicked();
+        assert_eq!(picker.search.text(), "lantern gardens");
         let surface = window.surface().unwrap();
         picker.run_command(PickerActionId::ResetPosition);
         assert_ne!(window.surface().unwrap(), surface);

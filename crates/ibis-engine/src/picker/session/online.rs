@@ -610,6 +610,11 @@ impl PickerSession {
         offered
     }
 
+    fn ask_for_lookup(&mut self, engine: &Engine) -> Result<(), EngineError> {
+        self.online.confirmation = Some(self.online_inputs(engine).lookup.ok_or_else(crate::online::input)?);
+        Ok(())
+    }
+
     /// `pressed` is what the pressed screen said a lookup sends.
     pub(super) fn run_online(
         &mut self,
@@ -638,13 +643,12 @@ impl PickerSession {
                 || !engine.online_actions_enabled()
                     && crate::online::legal::parse(self.reference_query().trim()).is_none())
         {
-            self.online.confirmation = Some(self.online_inputs(engine).lookup.ok_or_else(crate::online::input)?);
-            return Ok(());
+            return self.ask_for_lookup(engine);
         }
         if command == PickerActionId::LookupOnline
             && !confirmed
             && let Some(text) = self.online_inputs(engine).lookup
-            && crate::online::shows_first(&text)
+            && (self.online.waits() || crate::online::shows_first(&text))
         {
             // The text can change right before a press, so the press sends only what stood on its screen.
             let sends = crate::online::sent(&text);
@@ -840,24 +844,33 @@ impl PickerSession {
         self.search(engine)
     }
 
-    pub(super) fn lookup_text(&mut self, engine: &Engine, text: String) -> Result<(), EngineError> {
+    pub(super) fn lookup_text(&mut self, engine: &Engine, text: String, pressed: bool) -> Result<(), EngineError> {
         if self.practice || !accepts_query(&text) || !crate::online::accepts_text(&text) {
             return Err(crate::online::input());
         }
         // Only the very text that went out may go again unseen.
-        let asked = self.online.asked.take().filter(|_| self.query == text);
+        let asked = self.online.asked.take().filter(|_| pressed && self.query == text);
         self.online.reset();
         self.online.asked = asked;
         self.leave_palette();
         self.query = text;
         self.search(engine)?;
-        // Add Reference reads a structured entry here, even with online actions off.
-        // The same format check routes the lookup to the local importer.
-        if crate::online::lookup_input::pasted_format(self.query.trim_start_matches('\u{feff}').trim()).is_some() {
+        // Structured entries and legal citations are read here, even with online actions off.
+        let sends = crate::online::sent(&self.query);
+        if sends.is_none()
+            && (crate::online::lookup_input::pasted_format(self.query.trim_start_matches('\u{feff}').trim()).is_some()
+                || crate::online::legal::parse(self.query.trim()).is_some())
+        {
             return self.execute_online(engine, PickerActionId::LookupOnline);
         }
-        // Asked again with the line for this very text on screen, it goes.
-        let sends = crate::online::sent(&self.query);
+        // An outside request is never a press, even for the same identifier twice.
+        if !pressed {
+            if !engine.online_actions_enabled() {
+                return self.ask_for_lookup(engine);
+            }
+            self.online.waiting = sends;
+            return Ok(());
+        }
         self.run_online(engine, PickerActionId::LookupOnline, sends.as_deref())
     }
 

@@ -12,11 +12,12 @@ public sealed partial class PickerWindow
             Bounds = new MonitorRect { Left = -1920, Top = 100 },
             Work = new MonitorRect { Left = -1920, Top = 140, Right = 0, Bottom = 1140 },
         };
-        if (RestorePosition(display, [100, 600], 1.5, 900, 84) is not { X: -1770, Y: 1000 } ||
-            RestorePosition(display, [100, 20], 1.5, 900, 84) is not null ||
-            RestorePosition(display, [700, 100], 1.5, 900, 84) is not null ||
-            RestorePosition(display, [100, 650], 1.5, 900, 84) is not null)
-            throw new InvalidOperationException("Keep the display-relative corner only if the search row fits.");
+        var popup = new Windows.Graphics.SizeInt32(900, 540);
+        if (RestorePosition(display, [100, 300], 1.5, popup) is not { X: -1770, Y: 550 } ||
+            RestorePosition(display, [100, 20], 1.5, popup) is not null ||
+            RestorePosition(display, [700, 100], 1.5, popup) is not null ||
+            RestorePosition(display, [100, 600], 1.5, popup) is not null)
+            throw new InvalidOperationException("The footer must fit on the display too.");
         double needed = PeekWidth + PeekGap;
         if (ChoosePeekSide(needed, needed, PeekWidth) != PeekSide.Right ||
             ChoosePeekSide(needed, needed - 1, PeekWidth) != PeekSide.Left ||
@@ -34,6 +35,9 @@ public sealed partial class PickerWindow
                 throw new InvalidOperationException("Reserve the tools and show only the commands key before the first reply.");
             picker.Search.IsEnabled = true;
             picker.SetSearchText("Invented lanterns", select: true);
+            picker.WordClicked(new Microsoft.UI.Xaml.Controls.Button { Tag = "Invented" }, null!);
+            if (picker.Search.Text != "Invented lanterns")
+                throw new InvalidOperationException("An old heading must keep newly typed words.");
             if (picker.Search.SelectionLength != picker.Search.Text.Length)
                 throw new InvalidOperationException("A restored search must be replaceable.");
             picker.SetSearchText("");

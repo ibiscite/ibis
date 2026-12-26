@@ -1158,6 +1158,9 @@ impl PickerSession {
             self.held_return = None;
         }
         if !intent.is_passive() {
+            if let Some(found) = &mut self.found {
+                found.sample = None;
+            }
             self.entered = matches!(intent, PickerIntent::Enter { .. }).then(Instant::now);
             if !matches!(intent, PickerIntent::Dismiss) {
                 self.not_taken = None;
@@ -1261,7 +1264,8 @@ impl PickerSession {
             Online { .. } => return Err(ErrorCode::BadInput.into()),
             SaveCitationKeys { offer } => self.save_offered_keys(engine, &offer)?,
             LookupPdf { path } => self.lookup_pdf(engine, path.into())?,
-            LookupText { text } => self.lookup_text(engine, text)?,
+            LookupText { text } => self.lookup_text(engine, text, false)?,
+            AddReference { text } => self.lookup_text(engine, text, true)?,
             LookupBibtex { path } => self.preview_bibtex(engine, path.into())?,
             ConfirmLookup { confirm } => self.confirm_lookup(engine, confirm)?,
             CancelLookupPreview => self.cancel_lookup_preview(engine)?,
@@ -1677,21 +1681,28 @@ impl PickerSession {
     /// The search again, if it came before the words inside PDFs and they are there now.
     /// Rows somebody already uses stay, and so does a screen they do not change.
     pub(super) fn search_late(&mut self, engine: &Engine) -> Option<PickerState> {
+        // Check for newly indexed words after receiving the sample. It may have read them first.
+        let sample = self.found.as_ref().and_then(|found| found.sample.as_ref()?.take());
         let due = self.early.is_some()
             && !self.practice
             && self.palette_input().is_none()
             && !self.online.has_lookup()
             && self.early != engine.words_unread(self.wake.clone());
         if !due {
-            return None;
+            let sample = sample?;
+            let found = self.found.as_mut()?;
+            found.sample = None;
+            return sample.apply(found).then(|| self.state(engine));
         }
         let before: Vec<_> = self.rows().cloned().collect();
         self.search(engine).ok()?;
-        if self.rows().eq(&before) {
-            return None;
+        let changed = !self.rows().eq(&before);
+        if changed {
+            self.suggestion_card = None;
         }
-        self.suggestion_card = None;
-        Some(self.state(engine))
+        // Even unchanged rows need the commands that search cleared.
+        let state = self.state(engine);
+        changed.then_some(state)
     }
 
     fn search(&mut self, engine: &Engine) -> Result<(), EngineError> {
@@ -1730,6 +1741,7 @@ impl PickerSession {
                 &self.recent,
                 self.language,
                 super::SearchPresentation {
+                    wake: self.wake.clone(),
                     details: self.choices.details,
                     sort: self.sort,
                     context,
@@ -1754,10 +1766,9 @@ impl PickerSession {
             &snapshot,
             library,
         );
-        // New words select their first match. A row stays only when the person moved to
-        // it, or when the same words were searched again behind their back.
+        // Keep an explicit choice. An automatic selection always follows the first match.
         let same = self.searched.as_ref().is_none_or(|words| *words == found.words);
-        if !same && self.chosen != self.highlight {
+        if self.chosen != self.highlight {
             self.highlight = None;
         }
         self.searched = Some(found.words.clone());
@@ -2187,7 +2198,7 @@ impl PickerSession {
     fn wants_page(&self, entries: &[PickerEntry]) -> bool {
         let quoted = || {
             let found = self.found.as_ref()?;
-            Some(found.quoted.contains(&entries.last()?.row.id))
+            Some(found.evidence.quoted.contains(&entries.last()?.row.id))
         };
         let works = || self.opening.cited.iter().flat_map(|cited| &cited.items);
         let paged = works().filter(|kept| kept.details.locator.is_some()).count();
@@ -2205,6 +2216,7 @@ impl PickerSession {
             return segment.proposed.as_ref().filter(|_| segment.locator.is_none());
         }
         found
+            .evidence
             .pages
             .get(item)
             .filter(|_| self.typed_details(item).locator.is_none())
@@ -3389,7 +3401,10 @@ impl PickerSession {
             .filter(|_| screen.preview.is_some())
             .and_then(|cached| {
                 let mut add_page = cached.add_page.clone()?;
-                add_page.target.revision = self.revision;
+                let entry = entries
+                    .iter()
+                    .find(|entry| entry.edit_target.index == add_page.target.index)?;
+                add_page.target = entry.edit_target.clone();
                 Some(add_page)
             });
         if let Some(shown) = &screen.preview {
