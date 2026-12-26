@@ -134,7 +134,7 @@
                     </ListView.ItemContainerStyle>
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="local:PickerResult">
-                            <Grid Margin="7,0,0,0" ColumnSpacing="{StaticResource GapRelated}" ToolTipService.ToolTip="{x:Bind Refusal}">
+                            <Grid Margin="2,0,0,0" ColumnSpacing="{StaticResource GapRelated}" ToolTipService.ToolTip="{x:Bind Refusal}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />

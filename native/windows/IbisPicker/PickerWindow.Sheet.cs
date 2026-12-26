@@ -238,6 +238,8 @@ public sealed partial class PickerWindow
         {
             if (await reading.Act(opened.Doc, "cite", opened.OpenAt.Page, null, null, closing.Token) is PreviewWireEffectAdded)
                 RefreshPreviewCitation(origin);
+            // The next Return cites, as before the click.
+            Search.Focus(FocusState.Programmatic);
         }
         catch (OperationCanceledException) { }
         catch (Exception error) when (IsEngineError(error)) { SetStatus(SettingsDeclaration.Text("requestFailed")); }
