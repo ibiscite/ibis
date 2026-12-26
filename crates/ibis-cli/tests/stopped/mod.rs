@@ -337,6 +337,34 @@ fn a_file_imported_into_the_chosen_file() {
     .holds();
 }
 
+#[test]
+fn a_new_reference_with_its_pdf() {
+    Save {
+        arrange: |home| {
+            std::fs::write(bib(home), BIB).unwrap();
+            std::fs::write(home.0.path().join("beacon.pdf"), b"%PDF-1.7\ninvented\n").unwrap();
+            let work = home.0.path().join("beacon.json");
+            std::fs::write(work, r#"{"type":"book","title":"Invented Beacon"}"#).unwrap();
+            String::new()
+        },
+        save: |home, _, mut command| {
+            let work = std::fs::File::open(home.0.path().join("beacon.json")).unwrap();
+            command.stdin(work).args(["add", "--yes", "--bib"]).arg(bib(home));
+            command.arg("--pdf").arg(home.0.path().join("beacon.pdf"));
+            run(command)
+        },
+        // The PDFs the file names, and its text. A copy nothing names may stay.
+        look: |home| {
+            let pdfs = std::fs::read_dir(home.0.path().join("PDFs"));
+            let pdfs: Vec<_> = pdfs.into_iter().flatten().map(|pdf| pdf.unwrap().file_name()).collect();
+            let text = text(home);
+            let named = pdfs.into_iter().filter(|pdf| text.contains(pdf.to_str().unwrap()));
+            (named.collect::<Vec<_>>(), text)
+        },
+    }
+    .holds();
+}
+
 fn set_appearance(home: &Home, value: &str) {
     let mut set = alone(home);
     set.args(["settings", "set", "appearance", value]);

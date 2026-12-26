@@ -290,6 +290,7 @@ public sealed partial class IbisWindow : Window
             if (!ReferenceEquals(receipt, undo))
                 return;
             ClearPreview();
+            string? left = null;
             switch (undo)
             {
                 case ManuscriptUndo manuscript:
@@ -298,16 +299,20 @@ public sealed partial class IbisWindow : Window
                     DrawReport(report);
                     break;
                 case BibliographyUndo bib:
-                    if (await client.BibRunAsync(bib.Request, closing.Token) is HomeChangeResultRefused refused)
+                    var result = await client.BibRunAsync(bib.Request, closing.Token);
+                    if (result is HomeChangeResultRefused refused)
                     {
                         ShowProblem(refused.Message);
                         return;
                     }
+                    left = (result as HomeChangeResultUndone)?.Message;
                     ClearLibraryReport();
                     break;
             }
             receipt = null;
             ChangeReceipt.IsOpen = false;
+            if (left is not null)
+                ShowReceipt(left);
             if (undo is BibliographyUndo { Recheck: { } path })
                 await RecheckAsync(client, path);
             else if (undo is BibliographyUndo)

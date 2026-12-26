@@ -135,25 +135,17 @@ impl Engine {
             entries.push(bib::entry(&bibliography, key, &work.fields)?);
         }
         let named: Vec<_> = keys.iter().map(String::as_str).collect();
-        let mut after = bib::appended(&bibliography, &entries.join("\n\n"), &named)?;
-        let mut pdfs = saved::Copies::new(&file.path, &bibliography)?;
+        let after = bib::appended(&bibliography, &entries.join("\n\n"), &named)?;
+        let mut pdfs = saved::Copies::new(&file.path, &before, &bibliography)?;
         for (work, key) in works.into_iter().zip(&keys) {
             for pdf in work.pdfs {
                 cancelled(cancel)?;
-                pdfs.add(key, &work.fields, &pdf)?;
+                pdfs.add(key, &work.fields, pdf)?;
             }
         }
-        if !pdfs.is_empty() {
-            after = saved::attach(&BibFile::for_adding(&after).map_err(bib::problem)?, &pdfs.places());
-        }
+        let after = pdfs.attached(after)?;
         bib::check_write(file, &before, cancel)?;
-        let done = saved::save(&file.path, pdfs.staged())?;
-        let token = bib::replace(&store, file, &before, &after, cancel).inspect_err(|_| saved::remove(&done))?;
-        let token = if done.is_empty() {
-            token
-        } else {
-            saved::token(&token, &done)
-        };
+        let token = pdfs.save(&file.path, || bib::replace(&store, file, &before, &after, cancel))?;
         let _ = self.reload_libraries(Some(&file.library), &Cancellation::default());
         let item = (self.snapshot().ok())
             .zip(keys.last())
@@ -260,14 +252,14 @@ impl Engine {
         })
     }
 
-    /// Take a batch back. What someone changed since stays, and is what the
+    /// Take a batch back, and return the PDFs it leaves. What someone changed since stays, and is what the
     /// next try is for.
     pub(crate) fn undo_works(
         &self,
         settings: &Path,
         undo: BatchUndo,
         cancel: &Cancellation,
-    ) -> Result<(), (WriteError, BatchUndo)> {
+    ) -> Result<Vec<String>, (WriteError, BatchUndo)> {
         let store = Proposals::beside(settings);
         let ids = match undo {
             BatchUndo::File { path, token } => {
@@ -291,7 +283,7 @@ impl Engine {
         }
         let _ = self.reload_libraries(None, &Cancellation::default());
         left.reverse();
-        why.map_or(Ok(()), |error| Err((error, BatchUndo::Each(left))))
+        why.map_or(Ok(Vec::new()), |error| Err((error, BatchUndo::Each(left))))
     }
 }
 

@@ -410,6 +410,7 @@ impl Work {
                 )
             })
             .map_err(|error| self.words.error(error.into()))?;
+        super::library::changed_file(&self.last, self.words, Path::new(&document.path), &token, true);
         let text = self
             .words
             .with("home-fix-renamed", &[("document", &document.name), ("key", &rename.to)]);
@@ -438,6 +439,7 @@ impl Work {
             .project_store()
             .and_then(|store| crate::write::manuscript::undo(&store, Path::new(&document.path), token, &self.cancel))
             .map_err(|error| self.words.error(error.into()))?;
+        super::library::taken_back(&self.last, token);
         // The undo is written, whatever stops the new check.
         Ok(self
             .check(document, false)
@@ -905,9 +907,8 @@ fn finding_kind(problem: DocumentProblem) -> HomeFindingKind {
         | CitesEverything
         | BibliographyCaseDuplicate
         | BibliographyNotClosed => HomeFindingKind::Document,
-        QuoteNotFound | QuoteOnOtherPage | QuotePageUnknown | QuoteUnchecked | QuoteWithoutLocator => {
-            HomeFindingKind::Quote
-        }
+        QuoteNotFound | QuoteOnOtherPage | QuotePageDiffers | QuotePageUnknown | QuoteUnchecked
+        | QuoteWithoutLocator => HomeFindingKind::Quote,
         _ => HomeFindingKind::Citation,
     }
 }

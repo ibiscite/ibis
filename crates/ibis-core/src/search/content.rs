@@ -42,8 +42,21 @@ pub(super) struct Mark {
 pub struct HighlightPages {
     /// Each page once, in reading order; unnumbered ones are left out.
     pub known: Vec<String>,
-    /// The page of every match, when no other is possible.
+    /// The page of every match, when no other is possible. None when the paper
+    /// was found by its own fields: its highlight's page is shown, not cited.
     pub certain: Option<String>,
+}
+
+impl HighlightPages {
+    pub(super) fn of<'m>(marks: impl IntoIterator<Item = &'m Mark>) -> Self {
+        let mut pages = Self::default();
+        for page in marks.into_iter().filter_map(|mark| mark.page.as_ref()) {
+            if !pages.known.contains(page) {
+                pages.known.push(page.clone());
+            }
+        }
+        pages
+    }
 }
 
 #[derive(Clone, Default)]
@@ -117,6 +130,10 @@ impl SearchContent {
 
     pub(super) fn marks(&self) -> impl Iterator<Item = (&ItemRef, &Marks)> {
         self.marks.iter()
+    }
+
+    pub(super) fn marks_of(&self, id: &ItemRef) -> Option<&Marks> {
+        self.marks.get(id)
     }
 
     pub fn has_room(&self) -> bool {

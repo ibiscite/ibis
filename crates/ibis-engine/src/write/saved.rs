@@ -1,11 +1,12 @@
-//! Free PDFs saved beside a `.bib` library and attached to their entries in
-//! the same change, removed again by its undo while they are as saved.
+//! PDFs saved beside a `.bib` library and attached to their entries in the same
+//! change. Undo takes the entries' words back and leaves the PDFs, saying where
+//! they are: another entry or file may name them by then, and Ibis can't know.
 //!
-//! Only an entry with a DOI and no attached file on this computer gets one.
-//! The PDF goes in the folder the library's attachments already use, or a
+//! Only an entry with a DOI and no attached file on this computer gets a free one.
+//! A PDF goes in the folder the library's attachments already use, or a
 //! `PDFs` folder beside the `.bib`, under its reference's name.
 
-use super::files::{folder, free_name, inside, joined, once_each, records, split};
+use super::files::{folder, free_name, inside, joined, records, split};
 use super::{WriteError, WriteProblem};
 use crate::online::OpenAccess;
 use ibis_core::contract::Fingerprint;
@@ -86,6 +87,7 @@ pub(super) fn plan(bib: &Path, text: &str, found: &BTreeMap<String, OpenAccess>)
         return unchanged();
     };
     let records = records(bib, text);
+    let names = names(text);
     let mut claimed = BTreeSet::new();
     let mut pdfs = Vec::new();
     for (key, access) in found {
@@ -93,7 +95,7 @@ pub(super) fn plan(bib: &Path, text: &str, found: &BTreeMap<String, OpenAccess>)
             continue;
         };
         let name = crate::service::reference_file_name(record, Path::new("free.pdf"));
-        let Some(name) = free_name(&directory, &folder, None, &name, &mut claimed) else {
+        let Some(name) = free_name(&directory, &folder, None, &names, &name, &mut claimed) else {
             continue;
         };
         pdfs.push(FreePdf {
@@ -105,6 +107,11 @@ pub(super) fn plan(bib: &Path, text: &str, found: &BTreeMap<String, OpenAccess>)
         });
     }
     (attach(&file, &places(&pdfs)), pdfs)
+}
+
+/// `text` to look for file names in: an entry may name one that is missing now.
+fn names(text: &str) -> String {
+    text.replace('\\', "").to_lowercase()
 }
 
 /// Each PDF's entry and its path from the library's folder, as a field writes it.
@@ -216,18 +223,19 @@ impl crate::Engine {
     }
 }
 
-/// The PDFs of new entries, copied beside the library and not yet in place.
+/// The PDFs of new entries, each with its place beside the library and not yet there.
 pub(super) struct Copies {
     base: PathBuf,
     folder: String,
     directory: PathBuf,
+    names: String,
     claimed: BTreeSet<String>,
-    /// By key, as the undo token names them.
-    files: BTreeMap<String, Vec<(String, tempfile::NamedTempFile)>>,
+    /// By key: its place, what it holds, and the PDF unless it is there already.
+    files: BTreeMap<String, Vec<(String, Fingerprint, Option<super::Pdf>)>>,
 }
 
 impl Copies {
-    pub(super) fn new(bib: &Path, file: &BibFile<'_>) -> Result<Self, WriteError> {
+    pub(super) fn new(bib: &Path, text: &str, file: &BibFile<'_>) -> Result<Self, WriteError> {
         let base = folder(bib).ok_or(WriteProblem::Changed)?;
         let folder = attachments_folder(&base, file);
         let directory = joined(&base, &folder)
@@ -237,121 +245,139 @@ impl Copies {
             base,
             folder,
             directory,
+            names: names(text),
             claimed: BTreeSet::new(),
             files: BTreeMap::new(),
         })
     }
 
+    /// Give `key` its PDF. When an undo or a try that broke off left the same one
+    /// here, the entry names that.
     pub(super) fn add(
         &mut self,
         key: &str,
         fields: &serde_json::Map<String, serde_json::Value>,
-        pdf: &super::Pdf,
+        pdf: super::Pdf,
     ) -> Result<(), WriteError> {
         let name = crate::service::fields_file_name(fields, Path::new("new.pdf"));
-        let name = free_name(&self.directory, &self.folder, None, &name, &mut self.claimed);
-        let name = name.ok_or(WriteProblem::NotWritten)?;
-        // Beside the library, which is there: its folder for PDFs may not be.
-        let file = super::batch::staged(&self.base, &pdf.bytes)?;
-        let to = format!("{}{name}", self.folder);
-        self.files.entry(key.to_owned()).or_default().push((to, file));
+        let bytes = named_bytes(Sha256::digest(&pdf.bytes));
+        let there = inside(&self.base, &format!("{}{name}", self.folder)).and_then(|path| fingerprint(&path));
+        let there = there.as_ref() == Some(&bytes);
+        let (name, pdf) = if there {
+            (Some(name), None)
+        } else {
+            let claimed = &mut self.claimed;
+            let name = free_name(&self.directory, &self.folder, None, &self.names, &name, claimed);
+            (name, Some(pdf))
+        };
+        let to = format!("{}{}", self.folder, name.ok_or(WriteProblem::NotWritten)?);
+        self.files.entry(key.to_owned()).or_default().push((to, bytes, pdf));
         Ok(())
     }
 
-    pub(super) fn is_empty(&self) -> bool {
-        self.files.is_empty()
+    /// `text` with each PDF attached to its entry.
+    pub(super) fn attached(&self, text: String) -> Result<String, WriteError> {
+        if self.files.is_empty() {
+            return Ok(text);
+        }
+        let places: Vec<_> = (self.files.iter())
+            .flat_map(|(key, files)| files.iter().map(|(to, ..)| (key.clone(), written_path(to))))
+            .collect();
+        let file = BibFile::for_adding(&text).map_err(super::bib::problem)?;
+        Ok(attach(&file, &places))
     }
 
-    pub(super) fn places(&self) -> Vec<(String, String)> {
-        let each = self.files.iter();
-        each.flat_map(|(key, files)| files.iter().map(|(to, _)| (key.clone(), written_path(to))))
-            .collect()
+    /// Where the first PDF goes, from the library's folder.
+    pub(super) fn first(&self) -> Option<String> {
+        self.files.values().flatten().next().map(|(to, ..)| to.clone())
     }
 
-    pub(super) fn staged(self) -> impl Iterator<Item = (String, tempfile::NamedTempFile)> {
-        self.files.into_values().flatten()
+    /// What a person says yes to with `change`: these PDFs in these places too.
+    pub(super) fn confirm(&self, change: Fingerprint) -> Fingerprint {
+        let files: Vec<_> = self
+            .files
+            .values()
+            .flatten()
+            .map(|(to, bytes, _)| (to, bytes))
+            .collect();
+        if files.is_empty() {
+            return change;
+        }
+        Fingerprint::of_bytes(&serde_json::to_vec(&(change, files)).unwrap_or_default())
+    }
+
+    /// Put them in place, then `write` the `.bib` that names them.
+    pub(super) fn save<T>(self, bib: &Path, write: impl FnOnce() -> Result<T, WriteError>) -> Result<T, WriteError> {
+        // Beside the library, which is there: its folder for PDFs may not be.
+        let staged = |(to, pdf): (String, super::Pdf)| Ok((to, super::batch::staged(&self.base, &pdf.bytes)?));
+        let new = self
+            .files
+            .into_values()
+            .flatten()
+            .filter_map(|(to, _, pdf)| Some((to, pdf?)));
+        let staged: Result<Vec<_>, WriteError> = new.map(staged).collect();
+        save(bib, staged?, write)
     }
 }
 
-/// Put each new PDF at its path from the library's folder, never over a file;
-/// all or none. Each comes back with its fingerprint, for the undo token.
-pub(super) fn save(
+/// Put each new PDF at its path from the library's folder, never over a file,
+/// then `write` the `.bib` that names them. When that fails, the PDFs in place
+/// stay and the error says where: another save may name them by now.
+pub(super) fn save<T>(
     bib: &Path,
     staged: impl IntoIterator<Item = (String, tempfile::NamedTempFile)>,
-) -> Result<Vec<(PathBuf, Fingerprint)>, WriteError> {
+    write: impl FnOnce() -> Result<T, WriteError>,
+) -> Result<T, WriteError> {
     let base = folder(bib).ok_or(WriteProblem::Changed)?;
-    let mut saved = Vec::new();
-    for (to, file) in staged {
-        let placed = place(&base, &to, file);
-        match placed {
-            Ok(done) => saved.push(done),
-            Err(error) => {
-                remove(&saved);
-                return Err(error);
-            }
+    let mut placed = Vec::new();
+    let all = staged.into_iter().try_for_each(|(to, file)| {
+        place(&base, &to, file)?;
+        placed.push(to);
+        Ok(())
+    });
+    all.and_then(|()| write()).map_err(|error| {
+        if placed.is_empty() {
+            error
+        } else {
+            WriteError::naming(WriteProblem::PdfsStay, placed.iter().map(String::as_str))
         }
-    }
-    Ok(saved)
+    })
 }
 
-fn place(base: &Path, relative: &str, file: tempfile::NamedTempFile) -> Result<(PathBuf, Fingerprint), WriteError> {
+fn place(base: &Path, relative: &str, file: tempfile::NamedTempFile) -> Result<(), WriteError> {
     let to = joined(base, relative).ok_or(WriteProblem::Invalid)?;
     let parent = to.parent().ok_or(WriteProblem::Invalid)?;
     std::fs::create_dir_all(parent).map_err(|_| WriteProblem::NotWritten)?;
     if std::fs::canonicalize(parent).ok().as_deref() != Some(parent) {
         return Err(WriteProblem::Changed.into());
     }
-    let fingerprint = fingerprint(file.path()).ok_or(WriteProblem::NotWritten)?;
     file.persist_noclobber(&to).map_err(|_| WriteProblem::Changed)?;
-    Ok((to, fingerprint))
+    Ok(())
 }
 
-/// Remove files this change saved.
-pub(super) fn remove(saved: &[(PathBuf, Fingerprint)]) {
-    for (path, _) in saved {
-        let _ = std::fs::remove_file(path);
-    }
-}
-
-/// The undo token of a change that saved files: it names each file's bytes,
-/// so the undo removes them only while they are as saved.
-pub(super) fn token(text_token: &Fingerprint, saved: &[(PathBuf, Fingerprint)]) -> Fingerprint {
-    let mut bytes = text_token.as_str().as_bytes().to_vec();
-    bytes.extend_from_slice(b"\0saved files");
-    for (_, fingerprint) in saved {
-        bytes.extend_from_slice(fingerprint.as_str().as_bytes());
-    }
-    Fingerprint::of_bytes(&bytes)
-}
-
-/// The files `after` attaches that `before` did not, in the folder of
-/// `bib`, with their fingerprints now.
-pub(super) fn added(bib: &Path, before: &str, after: &str) -> Option<Vec<(PathBuf, Fingerprint)>> {
-    let base = folder(bib)?;
+/// The PDFs `after` attaches that `before` did not and that are there, from the
+/// folder of `bib`: what an undo leaves.
+pub(super) fn left(bib: &Path, before: &str, after: &str) -> Vec<String> {
     let (Ok(old), Ok(new)) = (BibFile::for_adding(before), BibFile::for_adding(after)) else {
-        return None;
+        return Vec::new();
     };
-    let old = once_each(tools::field_values(&old, "file"));
-    let mut added = Vec::new();
-    for (key, value) in once_each(tools::field_values(&new, "file")) {
-        let earlier: BTreeSet<String> = old
-            .get(key)
-            .map(|value| {
-                file_tokens(value)
-                    .into_iter()
-                    .filter_map(|token| token.relative)
-                    .collect()
-            })
-            .unwrap_or_default();
-        for relative in file_tokens(value).into_iter().filter_map(|token| token.relative) {
-            if !earlier.contains(&relative) {
-                let path = inside(&base, &relative)?;
-                let fingerprint = fingerprint(&path)?;
-                added.push((path, fingerprint));
-            }
-        }
-    }
-    Some(added)
+    let named = |file| -> BTreeSet<String> {
+        let values = tools::field_values(file, "file").into_iter();
+        values
+            .flat_map(|(_, value)| file_tokens(value))
+            .filter_map(|token| token.relative)
+            .collect()
+    };
+    let old = named(&old);
+    named(&new)
+        .into_iter()
+        .filter(|file| !old.contains(file) && file.to_lowercase().ends_with(".pdf") && beside(bib, file))
+        .collect()
+}
+
+/// Whether the file at `relative` from the folder of `bib` is there.
+pub(super) fn beside(bib: &Path, relative: &str) -> bool {
+    folder(bib).and_then(|base| inside(&base, relative)).is_some()
 }
 
 /// The folder most of the library's attachments are in, from its folder,
@@ -381,6 +407,10 @@ fn fingerprint(path: &Path) -> Option<Fingerprint> {
             read => digest.update(&buffer[..read]),
         }
     }
-    let hex: String = digest.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
-    Some(Fingerprint::of_bytes(hex.as_bytes()))
+    Some(named_bytes(digest.finalize()))
+}
+
+fn named_bytes(digest: impl AsRef<[u8]>) -> Fingerprint {
+    let hex: String = digest.as_ref().iter().map(|byte| format!("{byte:02x}")).collect();
+    Fingerprint::of_bytes(hex.as_bytes())
 }

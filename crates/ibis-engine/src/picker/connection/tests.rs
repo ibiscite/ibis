@@ -35,6 +35,49 @@ fn the_settings_window_asks_zotero_without_a_library_of_its_own() {
     assert!(crate::write::allow_in_zotero(true), "Zotero was asked");
 }
 
+/// A save makes the read that is going on out of date. What was added in Zotero
+/// meanwhile must not wait for the next visit.
+#[test]
+fn a_read_that_a_save_made_out_of_date_is_done_again() {
+    let server = crate::service::sources::zotero_fixture::Server::new();
+    let home = crate::test_support::TestHome::new().unwrap();
+    let settings = home.path().join("settings.json");
+    std::fs::write(&settings, r#"{"library":{"zotero":"user"}}"#).unwrap();
+    let owner = Arc::new(Owner::open(settings.clone()));
+    let (send, loaded) = std::sync::mpsc::channel();
+    let services = Services {
+        engine: &|| Ok(Engine::with_zotero_port(server.port)?.without_file_watches()),
+        settings: &|_| owner.clone(),
+        histories: &Histories::default(),
+        problems: &Problems::default(),
+        checks: &Checks::default(),
+        wake_changes: Arc::new(|| {}),
+        library_changed: Arc::new(move |completion| send.send(completion).unwrap()),
+    };
+    let mut picker = Connection::new(services, Access::Private { paste: false }, settings).unwrap();
+    let call = |picker: &mut Connection, method, args| match picker
+        .answer(method, &args, Instant::now(), |_| unreachable!())
+        .unwrap()
+    {
+        Turned::Reply(result) => result.unwrap(),
+        _ => unreachable!(),
+    };
+    call(&mut picker, ShellMethod::Open, json!({"language":"en-US"}));
+    let read = loaded.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+    picker.complete_library(read).unwrap();
+    let mut search = |query: &str| {
+        let intent = PickerIntent::Type { query: query.into() };
+        call(&mut picker, ShellMethod::Act, json!(intent));
+        picker.finish_check();
+        let found = picker.found.lock().unwrap().take();
+        picker.check = None;
+        *picker.found.lock().unwrap() = Some((SystemTime::now(), Found::Retired));
+        found.is_some()
+    };
+    search("a");
+    assert!(search("at"), "Zotero was not read again");
+}
+
 #[test]
 fn open_pdf_uses_the_explicit_picker_publication_without_a_reader_file_argument() {
     let home = crate::test_support::TestHome::new().unwrap();

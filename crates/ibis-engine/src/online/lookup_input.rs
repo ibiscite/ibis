@@ -329,6 +329,8 @@ pub(crate) fn pdf_draft(
 pub(crate) struct LocalPdfReference {
     pub record: Value,
     pub existing: Option<Record>,
+    /// The existing reference has this very PDF already.
+    pub attached: bool,
     pub lookup: Option<Identifier>,
 }
 
@@ -359,14 +361,14 @@ pub(crate) fn local_pdf_reference(
         (Some(settings), Some(bytes)) => crate::preview::told(engine, settings, &path, &bytes)?,
         _ => None,
     };
-    let item = match told {
-        Some(Ok(row)) => Some(row.object.id().clone()),
-        Some(Err(_)) => None,
+    let (item, attached) = match told {
+        Some(Ok(row)) => (Some(row.object.id().clone()), true),
+        Some(Err(_)) => (None, false),
         None => {
             let owners = engine.pdf_owners(&path, bytes, Some(&said), cancel)?;
             // Adding refuses a likely one by the same rule, so it is offered as the one to cite.
             let likely = || (owners.all.len() == 1).then(|| &owners.all[0].item);
-            owners.certain().or_else(likely).cloned()
+            (owners.certain().or_else(likely).cloned(), owners.certain().is_some())
         }
     };
     let snapshot = engine.snapshot()?;
@@ -387,6 +389,7 @@ pub(crate) fn local_pdf_reference(
     Ok(LocalPdfReference {
         record,
         existing,
+        attached,
         lookup,
     })
 }

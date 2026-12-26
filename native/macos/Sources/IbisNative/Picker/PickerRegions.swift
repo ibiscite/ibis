@@ -21,7 +21,6 @@ struct PickerSearchOptions: View {
                             .focused(focus, equals: .completeScope(suggestion.query))
                     }
                     ForEach(store.screen?.filters ?? [], id: \.start) { filter in
-                        let label = PickerWords.text(.removeFilter, filter.label)
                         let remove: () -> Void = {
                             guard let query = store.state?.query else { return }
                             store.send(.removeFilter(query: query, start: filter.start))
@@ -33,8 +32,8 @@ struct PickerSearchOptions: View {
                         .buttonStyle(.bordered)
                         .pickerKeyboardFocus(activate: remove)
                         .focused(focus, equals: .filter(filter.start))
-                        .accessibilityLabel(label)
-                        .help(label)
+                        .accessibilityLabel(filter.remove)
+                        .help(filter.remove)
                     }
                 }
             }

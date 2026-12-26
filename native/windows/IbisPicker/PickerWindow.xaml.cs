@@ -1058,6 +1058,7 @@ public sealed partial class PickerWindow : Window
                 ShowCitation(state);
                 UpdatePeek();
                 ShowScopes(state.Screen.ScopeSuggestions, state.Revision);
+                ShowFilters(state.Screen.Filters, state.Query);
                 ReadsAs.Text = state.ReadsAs ?? "";
                 ReadsAs.Visibility = ReadsAs.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
                 var deliver = state.Screen.Action(PickerActionId.Deliver);
@@ -1400,6 +1401,7 @@ public sealed partial class PickerWindow : Window
         ClearResults();
         ShowCitation(null);
         ShowScopes(null, 0);
+        ShowFilters([], "");
         ReadsAs.Text = "";
         ReadsAs.Visibility = Visibility.Collapsed;
     }

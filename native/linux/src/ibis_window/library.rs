@@ -100,11 +100,15 @@ impl Browser {
     }
 
     fn take_select_all(&self) -> bool {
-        self.select_after_read.take().is_some_and(|query| query == *self.query.borrow())
+        self.select_after_read
+            .take()
+            .is_some_and(|query| query == *self.query.borrow())
     }
 
     fn still_at_bottom(&self) -> bool {
-        self.page_after_read.take().is_some_and(|a| a.value() + a.page_size() >= a.upper())
+        self.page_after_read
+            .take()
+            .is_some_and(|a| a.value() + a.page_size() >= a.upper())
     }
 
     pub(super) fn share_ids(&self) -> Vec<ItemRef> {
@@ -288,7 +292,9 @@ impl Home {
         // The window's first answer asks for the library itself.
         if self.model.borrow().is_none() || self.busy.replace(true) {
             if all {
-                self.library.select_after_read.replace(Some(self.library.query.borrow().clone()));
+                self.library
+                    .select_after_read
+                    .replace(Some(self.library.query.borrow().clone()));
             } else if !more {
                 self.library.stale.set(true);
             }

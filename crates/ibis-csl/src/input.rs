@@ -454,7 +454,7 @@ pub(crate) fn prepare_with(
         {
             outcomes.push(ItemOutcome::Refused {
                 item: index,
-                error: CitationError::UnsupportedForm,
+                error: CitationError::IncompleteNames,
             });
             continue;
         }

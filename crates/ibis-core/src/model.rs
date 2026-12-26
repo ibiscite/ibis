@@ -147,6 +147,35 @@ pub fn is_media_type(text: &str) -> bool {
     token(kind) && token(subtype)
 }
 
+/// Whether a name ends as an organisation's does, so it is never split.
+pub fn names_a_group(name: &str) -> bool {
+    const ENDINGS: &[&str] = &[
+        "organization",
+        "organisation",
+        "collaboration",
+        "consortium",
+        "institute",
+        "university",
+        "foundation",
+        "association",
+        "group",
+        "team",
+        "society",
+        "council",
+        "committee",
+        "commission",
+        "agency",
+        "ministry",
+        "department",
+        "company",
+        "corporation",
+        "inc",
+        "ltd",
+    ];
+    let last = name.split_whitespace().next_back().unwrap_or_default();
+    ENDINGS.contains(&last.trim_end_matches(['.', ',']).to_ascii_lowercase().as_str())
+}
+
 /// Remove CSL rich-text tags and decode the entities used to escape text.
 /// Markup is the tag set the formatter recognises (`crates/ibis-csl/src/bridge.js`);
 /// any other `<`, as in `p<0.05`, is text. Citeproc also prints an unbalanced tag

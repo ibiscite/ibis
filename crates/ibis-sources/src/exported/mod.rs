@@ -15,7 +15,35 @@ pub(crate) mod ris;
 /// A skipped row or record, with a fixed format field when one can be named.
 type RecordProblem = (WarningCause, Option<&'static str>);
 
-/// One person as written: `Family, Given` (or `Family, Given, Suffix`) only when
+/// `A. B. Vale` or `J.-P. van der Vale`, as IEEE writes its authors: initials,
+/// then one family name. `U. S. Example Survey` has two words and stays whole.
+fn initials_first(text: &str) -> Option<(&str, &str)> {
+    if ibis_core::model::names_a_group(text) {
+        return None;
+    }
+    let initial = |word: &str| {
+        word.ends_with('.')
+            && word.split_terminator('.').all(|part| {
+                let mut letters = part.trim_start_matches('-').chars();
+                letters.next().is_some_and(char::is_uppercase) && letters.next().is_none()
+            })
+    };
+    let mut at = 0;
+    for word in text.split_inclusive(' ') {
+        if !initial(word.trim_end()) {
+            break;
+        }
+        at += word.len();
+    }
+    let (initials, family) = (text[..at].trim_end(), text[at..].trim_start());
+    let words: Vec<_> = family.split_whitespace().collect();
+    let (last, before) = words.split_last()?;
+    let small = |word: &&str| word.starts_with(char::is_lowercase);
+    (!initials.is_empty() && last.starts_with(char::is_uppercase) && before.iter().all(small) && !text.contains(','))
+        .then_some((initials, family))
+}
+
+/// One person as written: `Family, Given` (or `Family, Given, Suffix`) when
 /// that is clear, otherwise the whole name as a literal. An explicit separator
 /// from a structured name export also gives the parts of a CJK name.
 pub(crate) fn person(text: &str, explicit_separator: bool) -> Option<Value> {
@@ -32,6 +60,8 @@ pub(crate) fn person(text: &str, explicit_separator: bool) -> Option<Value> {
         [family, given, suffix] if !unsplit_cjk && !family.is_empty() && !given.is_empty() && !suffix.is_empty() => {
             format!("{given}, {suffix}")
         }
+        // RIS ends an organisation's name with a comma.
+        [name, ""] => return Some(json!({"literal": name})),
         _ => return Some(json!({"literal": text})),
     };
     // Particles split as Zotero splits them: `van Example, Ada` is Ada van Example.

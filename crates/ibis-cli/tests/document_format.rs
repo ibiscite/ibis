@@ -393,7 +393,7 @@ fn incomplete_bibliography_editors_refuse_the_document_even_with_complete_author
     assert_eq!(issues.len(), 1);
     assert!(matches!(
         &issues[0].issue,
-        ibis_engine::FormatIssueKind::Citation { key, problem: ibis_core::contract::CitationError::UnsupportedForm }
+        ibis_engine::FormatIssueKind::Citation { key, problem: ibis_core::contract::CitationError::IncompleteNames }
             if key == "chapter"
     ));
     assert!(!folder.path("final.docx").exists());

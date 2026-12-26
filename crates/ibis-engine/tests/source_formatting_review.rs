@@ -51,7 +51,7 @@ fn a_truncated_editor_list_refuses_entries_but_not_author_citations() {
             entry.outcomes,
             vec![ItemOutcome::Refused {
                 item: 0,
-                error: CitationError::UnsupportedForm
+                error: CitationError::IncompleteNames
             }],
             "{style}"
         );

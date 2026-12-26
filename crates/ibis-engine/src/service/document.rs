@@ -13,7 +13,7 @@
 //! in part says so, and never passes.
 
 use super::error;
-use super::reading::QuoteFound;
+use super::reading::{QuoteFound, QuotedIn};
 use super::verification::ConfirmedWork;
 use super::{Cancellation, Engine, State, health, select};
 use crate::request::{ItemSelector, RecordsRequest};
@@ -225,6 +225,10 @@ pub struct Finding {
     /// For a quotation found on other pages, the printed pages it is on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pages: Vec<String>,
+    /// The same pages by attached file, when files of one reference have the
+    /// quotation on different pages.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<QuotedFile>,
     /// For a key no library holds: the likely typo, and the references its
     /// words point to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -240,9 +244,18 @@ impl Finding {
             line: None,
             problem,
             pages: Vec::new(),
+            files: Vec::new(),
             help: None,
         }
     }
+}
+
+/// The printed pages a quotation is on in one attached file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct QuotedFile {
+    /// The attachment's title.
+    pub title: String,
+    pub pages: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -290,6 +303,9 @@ pub enum Problem {
     QuoteNotFound,
     /// The quotation is in the reference, but not on the cited page.
     QuoteOnOtherPage,
+    /// The quotation is on the cited page in one attached file, and on another
+    /// page in another, such as an earlier edition.
+    QuotePageDiffers,
     /// The quotation is in the reference, whose printed pages are not known,
     /// so the cited page could not be checked.
     QuotePageUnknown,
@@ -560,6 +576,7 @@ fn resolve(
                     line: warning.line,
                     problem: Problem::BibliographyCaseDuplicate,
                     pages: Vec::new(),
+                    files: Vec::new(),
                     help: None,
                 });
             }
@@ -577,6 +594,7 @@ fn resolve(
                     line: Some(line),
                     problem: Problem::BibliographyNotClosed,
                     pages: Vec::new(),
+                    files: Vec::new(),
                     help: None,
                 });
             }
@@ -1223,12 +1241,13 @@ impl Engine {
         for cited in &scanned.manuscript.citations {
             let Some(quote) = &cited.quote else { continue };
             // The closest answer of the cited references: none is a pass.
-            let mut closest: Option<(&str, Problem, Vec<String>)> = None;
+            let mut closest: Option<(&str, Problem, Vec<QuotedFile>)> = None;
             let rank = |problem: &Problem| match problem {
                 Problem::QuoteUnchecked => 0,
                 Problem::QuoteNotFound => 1,
                 Problem::QuotePageUnknown => 2,
-                _ => 3,
+                Problem::QuoteOnOtherPage => 3,
+                _ => 4,
             };
             for cite in &cited.cites {
                 let Some(&parent) = parents.get(cite.key.as_str()) else {
@@ -1238,29 +1257,34 @@ impl Engine {
                     .locator
                     .as_ref()
                     .filter(|locator| locator.term == LocatorTerm::Page);
-                let (problem, pages) = match self.find_quote(parent, quote, cancel)? {
+                let (problem, files) = match self.find_quote(parent, quote, cancel)? {
                     QuoteFound::Unread => (Problem::QuoteUnchecked, Vec::new()),
                     QuoteFound::NotFound => (Problem::QuoteNotFound, Vec::new()),
-                    QuoteFound::Found(pages) => match page {
-                        None => {
+                    QuoteFound::Found(files) => match page.map(|page| quoted_page(&page.value, files)) {
+                        None | Some(None) => {
                             closest = None;
                             break;
                         }
-                        Some(locator) if pages.iter().flatten().any(|found| on_page(&locator.value, found)) => {
-                            closest = None;
-                            break;
-                        }
-                        Some(_) if pages.iter().all(Option::is_none) => (Problem::QuotePageUnknown, Vec::new()),
-                        Some(_) => (Problem::QuoteOnOtherPage, pages.into_iter().flatten().collect()),
+                        Some(Some(found)) => found,
                     },
                 };
                 if closest.as_ref().is_none_or(|(_, best, _)| rank(&problem) > rank(best)) {
-                    closest = Some((&cite.key, problem, pages));
+                    closest = Some((&cite.key, problem, files));
                 }
             }
-            if let Some((key, problem, pages)) = closest {
+            if let Some((key, problem, mut files)) = closest {
+                let mut pages: Vec<String> = Vec::new();
+                for page in files.iter().flat_map(|file| &file.pages) {
+                    if !pages.contains(page) {
+                        pages.push(page.clone());
+                    }
+                }
+                if files.iter().all(|file| file.pages == pages) {
+                    files.clear();
+                }
                 findings.push(Finding {
                     pages,
+                    files,
                     ..Finding::new(Some(cited.place), Some(key.to_owned()), problem)
                 });
             }
@@ -1464,6 +1488,29 @@ impl Engine {
             }
         }
         Ok(Ok(findings))
+    }
+}
+
+/// What is wrong with citing `page` for a quotation these files hold. A page
+/// passes when every file whose printed pages are known has it there.
+fn quoted_page(page: &str, files: Vec<QuotedIn>) -> Option<(Problem, Vec<QuotedFile>)> {
+    let known: Vec<_> = files
+        .into_iter()
+        .map(|found| QuotedFile {
+            title: found.file,
+            pages: found.pages.into_iter().flatten().collect(),
+        })
+        .filter(|file| !file.pages.is_empty())
+        .collect();
+    let there = known
+        .iter()
+        .filter(|file| file.pages.iter().any(|found| on_page(page, found)))
+        .count();
+    match (known.len(), there) {
+        (0, _) => Some((Problem::QuotePageUnknown, known)),
+        (_, 0) => Some((Problem::QuoteOnOtherPage, known)),
+        (files, there) if files == there => None,
+        _ => Some((Problem::QuotePageDiffers, known)),
     }
 }
 

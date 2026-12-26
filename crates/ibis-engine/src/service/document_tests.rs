@@ -735,6 +735,59 @@ fn a_quotation_is_checked_against_the_cited_page_of_the_source() {
     );
 }
 
+/// Two editions number the same words differently: neither's page passes for
+/// the other's.
+#[cfg(unix)]
+#[test]
+fn a_page_of_another_attached_edition_never_passes_unsaid() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = Fixture::new(
+        "@book{vale2024, title = {Lanterns}, year = {2024}, file = {Book:vale.pdf:PDF;First edition:first.pdf:PDF}}\n",
+    );
+    let program = fixture.folder.path().join("invented-ibis");
+    std::fs::write(
+        &program,
+        "#!/bin/sh\nif grep -aq first; then label=302; else label=12; fi\nprintf '{\"read\":{\"pages\":1,\"labels\":[\"%s\"],\"text\":[\"The lanterns guide every ship.\"]}}\\n' $label\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let folder = fixture.folder.path().canonicalize().unwrap();
+    std::fs::write(folder.join("vale.pdf"), "%PDF-1.7\n").unwrap();
+    std::fs::write(folder.join("first.pdf"), "%PDF-1.7\nfirst\n").unwrap();
+    fixture.engine.reload_libraries(None, &Cancellation::default()).unwrap();
+    let engine = fixture
+        .engine
+        .clone()
+        .with_pdf_reader(ibis_sources::pdf::PdfReader::new(program));
+    let quote = "\"The lanterns guide\"";
+    let draft = fixture.file(
+        "draft.md",
+        &format!("{quote} [@vale2024, p. 302].\n\n{quote} [@vale2024, p. 7].\n\n{quote} [@vale2024, pp. 12, 302].\n"),
+    );
+    let request = CheckRequest {
+        document: Some(draft),
+        quotes: true,
+        ..CheckRequest::default()
+    };
+    let read = read(engine.check_document(&request, &Cancellation::default()).unwrap().value);
+    let found: Vec<_> = read.findings.iter().map(|finding| finding.problem).collect();
+    assert_eq!(found, [Problem::QuotePageDiffers, Problem::QuoteOnOtherPage]);
+    for finding in &read.findings {
+        let files: Vec<_> = finding
+            .files
+            .iter()
+            .map(|file| (file.title.as_str(), file.pages.as_slice()))
+            .collect();
+        assert_eq!(
+            files,
+            [
+                ("Book", &["12".to_owned()][..]),
+                ("First edition", &["302".to_owned()][..])
+            ]
+        );
+    }
+}
+
 #[test]
 fn a_cited_page_holds_its_following_pages_lettered_parts_and_roman_ranges() {
     for (locator, page) in [

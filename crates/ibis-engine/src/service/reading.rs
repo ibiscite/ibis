@@ -474,7 +474,7 @@ impl Engine {
         let owner = self.owner(&state, parent)?;
         let mut read = false;
         let mut skipped = false;
-        let mut pages = Vec::new();
+        let mut files = Vec::new();
         for listed in self.listed(&state, &owner, parent)? {
             cancel.check()?;
             let text = match self.text(&owner, parent, &listed, cancel) {
@@ -489,13 +489,19 @@ impl Engine {
             };
             if let TextState::Text(text) = text {
                 read = true;
-                pages.extend(quote_pages(&text, quote, cancel)?);
+                let pages = quote_pages(&text, quote, cancel)?;
+                if !pages.is_empty() {
+                    files.push(QuotedIn {
+                        file: listed.title,
+                        pages,
+                    });
+                }
             }
         }
-        Ok(match (read && !skipped, pages.is_empty()) {
+        Ok(match (read && !skipped, files.is_empty()) {
             (false, true) => QuoteFound::Unread,
             (true, true) => QuoteFound::NotFound,
-            (_, false) => QuoteFound::Found(pages),
+            (_, false) => QuoteFound::Found(files),
         })
     }
 
@@ -1223,9 +1229,19 @@ pub(super) enum QuoteFound {
     /// At least one necessary attachment could not be checked.
     Unread,
     NotFound,
+    /// The files that hold it. Their pages are never put together: two
+    /// editions of one work number the same words differently.
+    Found(Vec<QuotedIn>),
+}
+
+/// Where a quotation is in one attached file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct QuotedIn {
+    /// The attachment's title, never its path.
+    pub file: String,
     /// Each place it starts: its printed page, or `None` where the file's
     /// printed pages are not known.
-    Found(Vec<Option<String>>),
+    pub pages: Vec<Option<String>>,
 }
 
 /// Printed pages where a quote starts. An ellipsis can omit words even across pages.

@@ -9,7 +9,7 @@ use ibis_sources::LoadedLibrary;
 use ibis_sources::bibtex_edit::{BibFile, EditProblem};
 use serde_json::{Map, Value};
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Read regular UTF-8 text within the library size bound, I/O pool and deadline.
 /// Refuse links: replacement would put a file where the link was.
@@ -199,13 +199,14 @@ pub(super) fn put_back(
 
 /// The one undo of a written `.bib` change: put back what the change `token`
 /// names replaced, or remove the file it created, only while the file is
-/// exactly as that change left it.
+/// exactly as that change left it. Returns the PDFs the change attached, which
+/// stay, from the file's folder.
 pub(crate) fn undo(
     store: &Proposals,
     path: &Path,
     expected: &Fingerprint,
     cancel: &Cancellation,
-) -> Result<(), WriteError> {
+) -> Result<Vec<String>, WriteError> {
     let _lock = store.lock()?;
     let current = read(path)?;
     if created(path, path, &current).as_ref() == Ok(expected) {
@@ -215,39 +216,29 @@ pub(crate) fn undo(
         }
         std::fs::remove_file(path).map_err(|_| WriteProblem::NotWritten)?;
         ibis_os::atomic_file::sync_directory(path);
-        return Ok(());
+        return Ok(Vec::new());
     }
     let target = target(Chosen::saved(path))?;
-    let (backup, before, change) = store.replaced_by(&target, |backup, before| {
+    let (backup, before, files_too) = store.replaced_by(&target, |backup, before| {
         let text = token(backup, before, &current);
         if text == *expected {
-            return Some(Undone::Text);
+            return Some(false);
         }
-        if super::files::token(&text) == *expected {
-            return Some(Undone::Renamed);
-        }
-        // Saved files are removed only while each is as saved.
-        let added = super::saved::added(path, before, &current)?;
-        (!added.is_empty() && super::saved::token(&text, &added) == *expected).then_some(Undone::Saved(added))
+        (super::files::token(&text) == *expected).then_some(true)
     })?;
-    let renamed = match &change {
-        Undone::Renamed => super::files::differences(&current, &before),
-        _ => Vec::new(),
+    let renamed = if files_too {
+        super::files::differences(&current, &before)
+    } else {
+        Vec::new()
     };
     super::files::rename_and(store, path, renamed, || {
         put_back(store, &target, &current, &backup, &before, cancel)
     })?;
-    if let Undone::Saved(added) = change {
-        super::saved::remove(&added);
-    }
-    Ok(())
-}
-
-/// What a change being undone did beside replacing the text.
-enum Undone {
-    Text,
-    Renamed,
-    Saved(Vec<(PathBuf, Fingerprint)>),
+    Ok(if files_too {
+        Vec::new()
+    } else {
+        super::saved::left(path, &before, &current)
+    })
 }
 
 /// Remove one appended entry its receipt names, while that entry is as it
@@ -265,6 +256,7 @@ pub(crate) fn remove_appended(
         offset,
         length,
         appended,
+        ..
     } = receipt
     else {
         return Err(WriteProblem::Invalid.into());

@@ -100,8 +100,12 @@ fn real(path: &Path) -> Option<PathBuf> {
         if let Ok(known_real) = fs::canonicalize(known) {
             return Some(known_real.join(path.strip_prefix(known).ok()?));
         }
-        if fs::symlink_metadata(known).is_ok() {
-            return None;
+        if let Ok(there) = fs::symlink_metadata(known) {
+            if there.is_symlink() {
+                return None;
+            }
+            // Another Ibis made it since the line above.
+            return Some(fs::canonicalize(known).ok()?.join(path.strip_prefix(known).ok()?));
         }
     }
     None

@@ -23,8 +23,8 @@ mod pasted;
 pub mod query;
 mod readings;
 mod snapshot;
-use content::Mark;
 pub use content::{HighlightPages, SearchContent, TextAccess};
+use content::{Mark, Marks};
 pub use passage::{Passage, PassageFit, PassagePlace, PassageSearch};
 use query::{ParsedQuery, Sort, TextTerm, Years};
 use snapshot::Entry;
@@ -489,6 +489,9 @@ struct Term {
     typo: Typo,
     /// A kana or Hangul reading, matched in author names in both directions.
     reading: Option<Box<Term>>,
+    /// The numbers it was typed in, such as `3 4` for `3.4`. In the words of a
+    /// PDF they count only whole, not as a 3 and a 4 apart.
+    numbers: Vec<String>,
 }
 
 impl Term {
@@ -510,6 +513,7 @@ impl Term {
             fields,
             typo,
             reading,
+            numbers: Vec::new(),
         }
     }
 }
@@ -532,6 +536,7 @@ impl Query {
         };
         let mut words = Vec::new();
         let mut excluded = Vec::new();
+        let mut numbers = Vec::new();
         for (
             n,
             TextTerm {
@@ -547,6 +552,7 @@ impl Query {
                 return None;
             }
             let fields = field.map_or(ANY_FIELD, MatchField::bit);
+            numbers.extend(numbers_in(text));
             let text = normalize(text);
             let mut push = |word: &str, typing| {
                 if word.is_empty() {
@@ -634,6 +640,10 @@ impl Query {
                 }
             }
             terms.push(Term::new(text, fields & notes, tag, whole_only, typo));
+        }
+        for term in &mut terms {
+            let part = |number: &&String| number.split(' ').any(|part| part == term.text);
+            term.numbers = numbers.iter().filter(part).cloned().collect();
         }
         // Longer terms are rarer, so records fail sooner on them.
         terms.sort_by_key(|term| std::cmp::Reverse(term.text.len()));
@@ -1195,6 +1205,19 @@ fn rank<'r>(
         candidates.truncate(limit);
     }
     candidates.sort_unstable_by(order);
+    if ranking.options.access.notes()
+        && !query.terms.is_empty()
+        && let Some(content) = ranking.options.content
+    {
+        for candidate in &mut candidates {
+            if candidate.highlight.is_none()
+                && !matches!(candidate.pass, Pass::Typo | Pass::Typos | Pass::Closest)
+                && let Some(marks) = content.marks_of(candidate.reference.identity())
+            {
+                candidate.highlight = also_marked(&query, texts, candidate.number, marks, stop)?;
+            }
+        }
+    }
     if stop() {
         return None;
     }
@@ -1401,6 +1424,41 @@ fn matching(
     Some(records)
 }
 
+/// Whether the words of a note, a highlight or a PDF hold `term`: at the start
+/// of a word, or for one letter or digit as a whole word, so a sentence copied
+/// from a PDF is found with its "a" and its "3.4". Chinese, Japanese and Korean
+/// have no spaces between words.
+fn in_text(term: &Term, text: &str) -> bool {
+    let bytes = text.as_bytes();
+    if !term.numbers.is_empty() {
+        return term.numbers.iter().all(|number| {
+            text.match_indices(number.as_str()).any(|(at, _)| {
+                (at == 0 || bytes[at - 1] == b' ') && bytes.get(at + number.len()).is_none_or(|&next| next == b' ')
+            })
+        });
+    }
+    let cjk = term.chars.first().copied().is_some_and(is_cjk_char);
+    occurrences(&term.finder, bytes).any(|at| {
+        let starts = at == 0 || bytes[at - 1] == b' ';
+        let ends = || bytes.get(at + term.text.len()).is_none_or(|&next| next == b' ');
+        cjk || starts && (term.chars.len() > 1 || ends())
+    })
+}
+
+/// The numbers with a point or a comma in `text`, as [`normalize`] writes them.
+fn numbers_in(text: &str) -> impl Iterator<Item = String> {
+    text.split(|c: char| !c.is_ascii_digit() && !matches!(c, '.' | ','))
+        .map(|run| run.trim_matches(['.', ',']))
+        .filter(|run| run.contains(['.', ',']))
+        .map(normalize)
+}
+
+/// One letter alone is in nearly every PDF.
+fn tells_texts_apart(query: &Query) -> bool {
+    let tells = |term: &Term| term.chars.len() > 1 || term.chars.first().copied().is_some_and(is_cjk_char);
+    query.terms.iter().any(tells)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn matching_content(
     query: &Query,
@@ -1415,6 +1473,9 @@ fn matching_content(
     stop: &dyn Fn() -> bool,
 ) -> Option<Vec<Partial>> {
     let mut matches = Vec::new();
+    if !tells_texts_apart(query) {
+        return Some(matches);
+    }
     for (id, document) in content.documents() {
         if stop() {
             return None;
@@ -1441,10 +1502,7 @@ fn matching_content(
             let best = best_in(term, texts, n, true, stop)?;
             let (weight, bit) = if best != 0 {
                 unpack(best)
-            } else if term.fields & field.bit() != 0
-                && term.chars.len() > 1
-                && occurrences(&term.finder, text.as_bytes()).any(|at| at == 0 || text.as_bytes()[at - 1] == b' ')
-            {
+            } else if term.fields & field.bit() != 0 && in_text(term, text) {
                 (field.weight() * WORD_START, field as usize)
             } else {
                 fields = 0;
@@ -1465,6 +1523,59 @@ fn matching_content(
     Some(matches)
 }
 
+/// Whether the marked words or the comment have `term` at the start of a word.
+fn mark_has(mark: &Mark, term: &Term) -> bool {
+    term.fields & MatchField::Highlight.bit() != 0 && in_text(term, &mark.text)
+}
+
+fn mark_excluded(query: &Query, mark: &Mark) -> bool {
+    query
+        .excluded
+        .iter()
+        .any(|term| term.fields & MatchField::Highlight.bit() != 0 && term.finder.find(mark.text.as_bytes()).is_some())
+}
+
+/// The pages of highlights that have the words record `n` was found by, though
+/// its own fields have them too. Names, years and keys may stand outside the
+/// highlight; a single word says too little.
+fn also_marked(
+    query: &Query,
+    texts: &Texts,
+    n: usize,
+    marks: &Marks,
+    stop: &dyn Fn() -> bool,
+) -> Option<Option<HighlightPages>> {
+    const OUTSIDE: Fields = MatchField::Author.bit() | MatchField::Year.bit() | MatchField::Citekey.bit();
+    let mut near: Vec<&Mark> = marks
+        .list
+        .iter()
+        .filter(|mark| mark.page.is_some() && !mark_excluded(query, mark))
+        .collect();
+    let mut words = BTreeSet::new();
+    let mut letters = 0;
+    for term in &query.terms {
+        if near.is_empty() {
+            return Some(None);
+        }
+        if near.iter().any(|mark| mark_has(mark, term)) {
+            near.retain(|mark| mark_has(mark, term));
+            if term.chars.len() > 3 && words.insert(&term.text) {
+                letters += if term.chars.iter().copied().any(is_cjk_char) {
+                    2
+                } else {
+                    1
+                };
+            }
+            continue;
+        }
+        let own = best_in(term, texts, n, true, stop)?;
+        if own == 0 || 1 << unpack(own).1 & OUTSIDE == 0 {
+            return Some(None);
+        }
+    }
+    Some((letters > 1 && !near.is_empty()).then(|| HighlightPages::of(near)))
+}
+
 /// Papers one of whose highlights, alone or with the paper's own fields, has
 /// every term. The pages are those of all such highlights.
 #[allow(clippy::too_many_arguments)]
@@ -1479,14 +1590,10 @@ fn matching_highlights(
     stop: &dyn Fn() -> bool,
 ) -> Option<Vec<(Partial, HighlightPages)>> {
     const FIELD: MatchField = MatchField::Highlight;
-    let has = |mark: &Mark, term: &Term| {
-        let text = mark.text.as_bytes();
-        let cjk = term.chars.first().copied().is_some_and(is_cjk_char);
-        term.fields & FIELD.bit() != 0
-            && (term.chars.len() > 1 || cjk)
-            && occurrences(&term.finder, text).any(|at| cjk || at == 0 || text[at - 1] == b' ')
-    };
     let mut matches = Vec::new();
+    if !tells_texts_apart(query) {
+        return Some(matches);
+    }
     for (id, marks) in content.marks() {
         if stop() {
             return None;
@@ -1495,14 +1602,8 @@ fn matching_highlights(
         let mut near: Vec<&Mark> = marks
             .list
             .iter()
-            .filter(|mark| query.terms.iter().any(|term| has(mark, term)))
-            .filter(|mark| {
-                let excluded = |term: &Term| term.finder.find(mark.text.as_bytes()).is_some();
-                !query
-                    .excluded
-                    .iter()
-                    .any(|term| term.fields & FIELD.bit() != 0 && excluded(term))
-            })
+            .filter(|mark| query.terms.iter().any(|term| mark_has(mark, term)))
+            .filter(|mark| !mark_excluded(query, mark))
             .collect();
         if near.is_empty() {
             continue;
@@ -1521,7 +1622,7 @@ fn matching_highlights(
             let (weight, bit) = if own != 0 {
                 unpack(own)
             } else {
-                near.retain(|mark| has(mark, term));
+                near.retain(|mark| mark_has(mark, term));
                 (FIELD.weight() * WORD_START, FIELD as usize)
             };
             fields |= 1 << bit;
@@ -1530,12 +1631,7 @@ fn matching_highlights(
         if near.is_empty() || fields & FIELD.bit() == 0 {
             continue;
         }
-        let mut pages = HighlightPages::default();
-        for page in near.iter().filter_map(|mark| mark.page.as_ref()) {
-            if !pages.known.contains(page) {
-                pages.known.push(page.clone());
-            }
-        }
+        let mut pages = HighlightPages::of(near.iter().copied());
         let certain = !marks.incomplete && pages.known.len() == 1 && near.iter().all(|mark| mark.page.is_some());
         pages.certain = certain.then(|| pages.known[0].clone());
         matches.push(((n, score, fields), pages));
@@ -1914,10 +2010,48 @@ mod tests {
     }
 
     #[test]
+    fn a_sentence_copied_from_a_pdf_is_found_with_its_shortest_words() {
+        let index = build_index(vec![reference("vale", "Invented atlas", "Vale", 2024)]);
+        let id = || ItemRef {
+            library: library_id("t"),
+            key: "vale".into(),
+        };
+        let mut pdf = SearchContent::default();
+        pdf.add_attachment(
+            id(),
+            "The archive repeats a difference of 3.4 cm at low water.\n研究用の青い灯台",
+        );
+        let mut mark = SearchContent::default();
+        mark.add_highlight(id(), "The archive repeats a difference of 3.4 cm", "", Some("5"), true);
+        mark.add_highlight(id(), "研究用の青い灯台", "", Some("5"), true);
+        for content in [&pdf, &mark] {
+            let found = |query: &str| {
+                let options = SearchOptions {
+                    content: Some(content),
+                    ..SearchOptions::default()
+                };
+                let query = ParsedQuery::parse(query, &|| false).unwrap();
+                let (hits, _) = index
+                    .search_parsed(&query, 10, SearchScope::default(), options, &|| false)
+                    .unwrap();
+                hits.iter().any(|hit| !hit.partial)
+            };
+            for query in ["The archive repeats a difference of 3.4 cm", "a difference", "青い灯台"] {
+                assert!(found(query), "{query}");
+            }
+            // A short word counts only whole, and says nothing alone.
+            for query in ["difference 5", "difference t", "3", "a difference of 4.3 cm"] {
+                assert!(!found(query), "{query}");
+            }
+        }
+    }
+
+    #[test]
     fn a_highlight_gives_a_page_only_when_no_other_is_possible() {
         let index = build_index(vec![
             reference("vale", "Invented atlas", "Vale", 2024),
             reference("fen", "Invented bridges", "Fen", 2025),
+            reference("moor", "A catalogue of the silver compass", "Moor", 2023),
         ]);
         let of = |key: &str| ItemRef {
             library: library_id("t"),
@@ -1934,6 +2068,7 @@ mod tests {
             content.add_highlight(of("vale"), text, comment, page, true);
         }
         content.add_highlight(of("fen"), "Copper kettle", "", Some("9"), true);
+        content.add_highlight(of("moor"), "The silver compass points south", "", Some("44"), true);
         let search = |content: &SearchContent, query: &str, access| {
             let options = SearchOptions {
                 content: Some(content),
@@ -1975,6 +2110,12 @@ mod tests {
             ("青い灯台", vec![hit("vale", &["5"], Some("5"))]),
             // Found by its title, whatever is marked in it.
             ("invented atlas", vec![hit("vale", &[], None)]),
+            // The title has the words too: the page is named, never certain.
+            ("silver compass", vec![hit("moor", &["44"], None)]),
+            ("compass moor silver", vec![hit("moor", &["44"], None)]),
+            // One word, or words that only the title has, name no page.
+            ("compass", vec![hit("moor", &[], None)]),
+            ("silver compass catalogue", vec![hit("moor", &[], None)]),
         ] {
             assert_eq!(search(&content, query, TextAccess::Local), expected, "{query}");
         }
@@ -1982,6 +2123,10 @@ mod tests {
         for query in ["brass lantern", "copper vale"] {
             assert!(search(&content, query, TextAccess::Agent(&all)).is_empty(), "{query}");
         }
+        assert_eq!(
+            search(&content, "silver compass", TextAccess::Agent(&all)),
+            [hit("moor", &[], None)]
+        );
         // A highlight that could not be read whole could match on another page.
         content.add_highlight(of("vale"), "", "", Some("80"), false);
         assert_eq!(

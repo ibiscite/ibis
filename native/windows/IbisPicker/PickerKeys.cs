@@ -86,6 +86,10 @@ internal static class PickerKeys
         or VirtualKey.LeftMenu or VirtualKey.RightMenu or VirtualKey.LeftWindows or VirtualKey.RightWindows
         or VirtualKey.CapitalLock;
 
+    /// <summary>A Return still held from before a question opened never answers it: only a new press does.</summary>
+    internal static void AnswerOnlyNewReturn(Microsoft.UI.Xaml.UIElement question) => question.PreviewKeyDown += (_, args) =>
+        args.Handled |= args.Key == VirtualKey.Enter && args.KeyStatus.WasKeyDown;
+
     internal static bool IsDown(VirtualKey key) =>
         Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
 

@@ -5,14 +5,47 @@ use ibis_core::contract::Fingerprint;
 use ibis_os::sync::MutexExt;
 use std::sync::Mutex;
 
-/// The last addition of this window, while it can be taken back.
-pub(in crate::home) type Last = Arc<Mutex<Option<Added>>>;
+/// The last change made here, while it can be taken back. The profile keeps it
+/// (`picker/connection/history.rs`), so it outlives the window that made it.
+pub(crate) type Last = Arc<Mutex<Option<Added>>>;
 
-pub(in crate::home) struct Added {
+pub(crate) struct Added {
     offer: HomeLibraryUndo,
-    undo: write::BatchUndo,
+    undo: TakeBack,
     /// The reference that stays when this is undone, and what to say then.
     kept: Option<(ItemRef, String)>,
+}
+
+enum TakeBack {
+    Works(write::BatchUndo),
+    /// A key corrected in a document.
+    Manuscript(PathBuf),
+}
+
+/// Keep the change `token` names to the file at `path`: a document's keys, or a
+/// bibliography.
+pub(in crate::home) fn changed_file(last: &Last, words: Words, path: &Path, token: &Fingerprint, document: bool) {
+    let file = path.file_name().unwrap_or_default().to_string_lossy();
+    *last.recover_lock() = Some(Added {
+        offer: HomeLibraryUndo {
+            change: token.clone(),
+            label: words.with("home-local-undo-file", &[("file", &file)]),
+        },
+        undo: if document {
+            TakeBack::Manuscript(path.into())
+        } else {
+            TakeBack::Works(write::BatchUndo::File {
+                path: path.into(),
+                token: token.clone(),
+            })
+        },
+        kept: None,
+    });
+}
+
+/// The change `token` names was taken back where it was made.
+pub(in crate::home) fn taken_back(last: &Last, token: &Fingerprint) {
+    last.recover_lock().take_if(|added| added.offer.change == *token);
 }
 
 pub(super) fn offered(last: &Last) -> Option<HomeLibraryUndo> {
@@ -154,7 +187,7 @@ impl Work {
         })
     }
 
-    /// Keep `undo` as this window's last change, named after `action`.
+    /// Keep `undo` as the last change, named after `action`.
     fn undoable(&self, undo: write::BatchUndo, action: &str, kept: Option<(ItemRef, String)>) -> HomeLibraryUndo {
         let offer = HomeLibraryUndo {
             change: Fingerprint::of_bytes(format!("{undo:?}").as_bytes()),
@@ -165,7 +198,7 @@ impl Work {
         };
         *self.last.recover_lock() = Some(Added {
             offer: offer.clone(),
-            undo,
+            undo: TakeBack::Works(undo),
             kept,
         });
         offer
@@ -177,11 +210,28 @@ impl Work {
             last.take_if(|added| added.offer.change == *change)
         };
         let added = added.ok_or_else(|| self.words.error(stale()))?;
-        match self.engine.undo_works(&self.settings, added.undo, &self.cancel) {
-            Ok(()) => {
+        let undone = match added.undo {
+            TakeBack::Works(undo) => self
+                .engine
+                .undo_works(&self.settings, undo, &self.cancel)
+                .map_err(|(error, left)| (error, TakeBack::Works(left))),
+            TakeBack::Manuscript(path) => {
+                let store = write::Proposals::beside(&self.settings);
+                write::manuscript::undo(&store, &path, change, &self.cancel)
+                    .map(|()| Vec::new())
+                    .map_err(|error| (error, TakeBack::Manuscript(path)))
+            }
+        };
+        match undone {
+            Ok(pdfs) => {
                 let (item, message) = added.kept.unzip();
+                let undone = || {
+                    let stay = self.words.pdfs_stay(&pdfs);
+                    let said = [Some(self.words.get("picker-online-undone")), stay];
+                    said.into_iter().flatten().collect::<Vec<_>>().join(" ")
+                };
                 Ok(HomeResult::LibraryChanged {
-                    message: message.unwrap_or_else(|| self.words.get("picker-online-undone")),
+                    message: message.unwrap_or_else(undone),
                     item,
                     undo: None,
                 })

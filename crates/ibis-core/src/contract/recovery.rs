@@ -410,6 +410,7 @@ citation_diagnostics! {
     ChangedItem => "changed-item", Recovery::SelectReferences;
     MissingKey => "missing-key", Recovery::ChooseStyle;
     MissingDetails => "missing-details", Recovery::ReviewLibrary;
+    IncompleteNames => "incomplete-names", Recovery::ReviewLibrary;
     MissingDoi => "missing-doi", Recovery::ChooseOutput;
     AmbiguousKey => "ambiguous-key", Recovery::ChooseStyle;
     ConflictingKey => "conflicting-key", Recovery::ChooseStyle;

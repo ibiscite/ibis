@@ -79,6 +79,10 @@
                 </Grid.RowDefinitions>
                 <StackPanel x:Name="SuggestionArea">
                     <StackPanel x:Name="Scopes" Spacing="{StaticResource GapTight}" Visibility="Collapsed" />
+                    <ScrollViewer x:Name="FilterRow" Visibility="Collapsed" HorizontalScrollMode="Auto"
+                                  HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="Filters" Orientation="Horizontal" Spacing="{StaticResource GapTight}" />
+                    </ScrollViewer>
                     <TextBlock x:Name="ReadsAs" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Visibility="Collapsed"
                                TextWrapping="Wrap"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"

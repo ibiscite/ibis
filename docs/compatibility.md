@@ -195,9 +195,10 @@ Choose Zotero directly or a bibliography manager's `.bib` where available.
 For other managers, export RIS and replace that file after library changes.
 Ibis reads reference metadata and keeps access dates from `Y2` for every
 reference type it reads. Ibis flags conflicting or unreadable access dates
-and keeps the reference. RIS notes, attachments, abstracts and keywords are left
-out. Unknown types and conflicting titles, years or page ranges skip that
-record. Scopus `CONF` records are skipped. PubMed `.nbib` is not RIS.
+and keeps the reference. RIS notes and attachments are left out. Unknown types
+and conflicting titles, years or page ranges skip that record. A `CONF` record
+is read as a paper when it names authors, proceedings and a first page, as
+IEEE's do; other `CONF` records are skipped. PubMed `.nbib` is not RIS.
 
 ### CSV template
 

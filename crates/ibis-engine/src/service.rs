@@ -48,6 +48,7 @@ mod document;
 pub(crate) mod preflight;
 mod project;
 mod query;
+pub(crate) use query::FilterName;
 pub(crate) mod reading;
 pub(crate) mod verification;
 pub(crate) mod zotero_web;
@@ -63,9 +64,9 @@ pub use document::{
     Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest,
     FieldsResult, Finding, FormatIssue, FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult,
     KeptField, KeptReason, ManuscriptKind, MissingHelp, MoveStep, PlacementRequest, PlacementResult,
-    Problem as DocumentProblem, Read as DocumentRead, ReferenceSetEdit, ReferenceSetRequest, ReferenceSetResult,
-    ReviewRequest, SetOffer, SpacedCitation, Which, WordInsertion, WordParagraph, WordPlacement, WordSelection,
-    WordStep, citation_spaces, missing_work, own_bibliography, plan_placement, plan_word_placement,
+    Problem as DocumentProblem, QuotedFile, Read as DocumentRead, ReferenceSetEdit, ReferenceSetRequest,
+    ReferenceSetResult, ReviewRequest, SetOffer, SpacedCitation, Which, WordInsertion, WordParagraph, WordPlacement,
+    WordSelection, WordStep, citation_spaces, missing_work, own_bibliography, plan_placement, plan_word_placement,
 };
 pub(crate) use document::{CitedInField, bibliography_heading};
 pub(crate) use document::{DocumentCheck, OnlineDocument};

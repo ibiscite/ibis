@@ -82,8 +82,7 @@ pub(super) fn declare_add_lookup(subcommand: Command) -> Command {
                 .long("pdf")
                 .value_name("FILE")
                 .value_parser(clap::value_parser!(PathBuf))
-                .requires("to-zotero")
-                .help("Attach this local PDF to the Zotero record"),
+                .help("Attach this local PDF to the new reference; a BibTeX file gets a copy beside it"),
         )
         .arg(
             Arg::new("confirm")
