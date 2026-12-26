@@ -51,6 +51,7 @@ let publicDeadlines: [String: Int] = [
     "styles": 10000,
     "suggest-names": 900000,
     "trials": 10000,
+    "typed-citations": 10000,
     "undo": 20000,
     "verify": 60000,
     "zotero-link": 10000,
@@ -95,6 +96,7 @@ enum ActionId: String, Codable, Hashable, Sendable {
     case fields = "fields"
     case placement = "placement"
     case clues = "clues"
+    case typedCitations = "typed-citations"
     case styles = "styles"
     case outputs = "outputs"
     case libraryOpen = "library/open"

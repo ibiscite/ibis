@@ -60,19 +60,30 @@ pub fn read_media(query: &str) -> Option<Shorthand> {
     read_query(query, true, trailing_time).filter(|read| read.locator.is_some())
 }
 
+/// The signal that opens `text`, exactly as typed, and what follows it.
+pub fn split_signal(text: &str) -> (Option<&str>, &str) {
+    let text = text.trim_start();
+    let signal = SIGNALS.iter().find_map(|signal| {
+        let (start, rest) = text.split_at_checked(signal.len())?;
+        // A signal is whole words, then a space and more to search for.
+        (start.eq_ignore_ascii_case(signal) && rest.starts_with(char::is_whitespace) && !rest.trim().is_empty())
+            .then(|| (start, rest.trim_start()))
+    });
+    signal.map_or((None, text), |(signal, rest)| (Some(signal), rest))
+}
+
 fn read_query(
     query: &str,
     signals: bool,
     read_locator: impl FnOnce(&str) -> Option<TrailingLocator>,
 ) -> Option<Shorthand> {
     let trimmed = query.trim_start();
-    let signal = SIGNALS.iter().filter(|_| signals).find_map(|signal| {
-        let (start, rest) = trimmed.split_at_checked(signal.len())?;
-        // A signal is whole words, then a space and more to search for.
-        (start.eq_ignore_ascii_case(signal) && rest.starts_with(char::is_whitespace) && !rest.trim().is_empty())
-            .then(|| (start.to_owned(), rest.trim_start()))
-    });
-    let (prefix, rest) = signal.map_or((None, trimmed), |(prefix, rest)| (Some(prefix), rest));
+    let (signal, rest) = if signals {
+        split_signal(trimmed)
+    } else {
+        (None, trimmed)
+    };
+    let prefix = signal.map(str::to_owned);
     let locator = read_locator(rest);
     if prefix.is_none() && locator.is_none() {
         return None;
