@@ -1755,6 +1755,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case onlineOffline = "online-offline"
     case onlineLimited = "online-limited"
     case onlinePath = "online-path"
+    case onlineUnknownPrefix = "online-unknown-prefix"
     case referenceGone = "reference-gone"
     case uploadSignIn = "upload-sign-in"
     case noLibraryChosen = "no-library-chosen"
