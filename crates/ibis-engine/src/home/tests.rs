@@ -530,6 +530,235 @@ fn pack_review_names_the_files_left_out_without_their_folders() {
 }
 
 #[test]
+fn a_review_of_an_older_document_cannot_release_its_pack() {
+    for checked in [true, false] {
+        let mut f = Fixture::new();
+        let path = f.path("chapter.md");
+        let original = "Read [@lantern2026] and [@missing].";
+        fs::write(&path, original).unwrap();
+        let source = if checked {
+            f.report(HomeWork::OpenDocument { path: path.clone() });
+            HomePackSource::CheckedDocument { path: path.clone() }
+        } else {
+            HomePackSource::Document { path: path.clone() }
+        };
+        let prepare = HomeWork::Share {
+            source,
+            options: HomePackOptions::default(),
+        };
+        for edit in ["Read [@missing].", "Revised [@lantern2026] and [@missing].", ""] {
+            let review = f.run(prepare.clone());
+            let Some(HomeResult::Pack { pack }) = review.result else {
+                panic!("{}", review.status)
+            };
+            assert!(pack.handoff.is_none());
+            let accept = HomeWork::AcknowledgePack {
+                revision: pack.acknowledge.unwrap(),
+            };
+            if edit.is_empty() {
+                fs::remove_file(&path).unwrap();
+            } else {
+                fs::write(&path, edit).unwrap();
+            }
+            let refused = f.run(accept.clone());
+            assert!(
+                refused.result.is_none() && refused.status.contains("Check it again"),
+                "{}",
+                refused.status
+            );
+            fs::write(&path, original).unwrap();
+            assert!(f.run(accept).result.is_none(), "a refusal spends the review");
+        }
+    }
+}
+
+#[test]
+fn a_document_review_covers_the_cited_work_and_its_attachment() {
+    let mut f = Fixture::new();
+    let path = f.path("notes.md");
+    let pdf = f.path("local.pdf");
+    let bib = f.path("paper.bib");
+    let book = "@book{night, title={A winter night}, file={:local.pdf:PDF}}\n";
+    fs::write(&path, "---\nbibliography: paper.bib\n---\nRead [@night; @missing].").unwrap();
+    fs::write(&bib, book).unwrap();
+    fs::write(&pdf, b"%PDF-1.7\noriginal").unwrap();
+    for (file, bytes) in [
+        (&bib, "@book{night, title={An entirely different book}}\n"),
+        (&pdf, "%PDF-1.7\nreplacement"),
+    ] {
+        f.report(HomeWork::OpenDocument { path: path.clone() });
+        let review = f.run(HomeWork::Share {
+            source: HomePackSource::CheckedDocument { path: path.clone() },
+            options: HomePackOptions {
+                folder: true,
+                pdfs: true,
+                ..Default::default()
+            },
+        });
+        let Some(HomeResult::Pack { pack }) = review.result else {
+            panic!("{}", review.status)
+        };
+        assert!(pack.handoff.is_none() && pack.files.iter().any(|name| name.ends_with(".pdf")));
+        fs::write(file, bytes).unwrap();
+        let refused = f.run(HomeWork::AcknowledgePack {
+            revision: pack.acknowledge.unwrap(),
+        });
+        assert!(
+            refused.result.is_none() && refused.status.contains("Check it again"),
+            "{}",
+            refused.status
+        );
+        fs::write(&bib, book).unwrap();
+    }
+}
+
+#[test]
+fn a_document_review_checks_the_bytes_even_if_the_pdf_stamp_is_unchanged() {
+    let mut f = Fixture::new();
+    let path = f.path("notes.md");
+    let pdf = f.path("night.pdf");
+    fs::write(&path, "Read [@night; @missing].").unwrap();
+    fs::write(
+        &f.library,
+        "@book{night, title={A winter night}, file={:night.pdf:PDF}}\n",
+    )
+    .unwrap();
+    fs::write(&pdf, b"%PDF-1.7\nfirst").unwrap();
+    let modified = fs::metadata(&pdf).unwrap().modified().unwrap();
+    f.report(HomeWork::OpenDocument { path: path.clone() });
+    let share = HomeWork::Share {
+        source: HomePackSource::CheckedDocument { path },
+        options: HomePackOptions {
+            pdfs: true,
+            ..Default::default()
+        },
+    };
+    let review = f.run(share.clone());
+    let Some(HomeResult::Pack { pack }) = review.result else {
+        panic!("{}", review.status)
+    };
+    assert!(pack.files.iter().any(|name| name.ends_with(".pdf")));
+    let mut file = fs::File::create(&pdf).unwrap();
+    std::io::Write::write_all(&mut file, b"%PDF-1.7\nother").unwrap();
+    file.set_modified(modified).unwrap();
+    drop(file);
+    assert_eq!(fs::metadata(&pdf).unwrap().modified().unwrap(), modified);
+    let refused = f.run(HomeWork::AcknowledgePack {
+        revision: pack.acknowledge.unwrap(),
+    });
+    assert!(refused.result.is_none(), "{}", refused.status);
+    assert!(f.run(share).result.is_none());
+}
+
+#[test]
+fn an_unchanged_bom_document_can_be_shared() {
+    let mut f = Fixture::new();
+    let path = f.path("chapter.md");
+    fs::write(&path, "\u{feff}Read [@lantern2026].").unwrap();
+    f.report(HomeWork::OpenDocument { path: path.clone() });
+    let shared = f.run(HomeWork::Share {
+        source: HomePackSource::CheckedDocument { path },
+        options: HomePackOptions::default(),
+    });
+    let Some(HomeResult::Pack { pack }) = shared.result else {
+        panic!("{}", shared.status)
+    };
+    assert!(pack.handoff.is_some());
+}
+
+#[test]
+fn a_repeated_pack_includes_a_replacement_pdf_only_after_a_new_check() {
+    let mut f = Fixture::new();
+    let path = f.path("notes.md");
+    let pdf = f.path("night.pdf");
+    fs::write(&path, "Read [@night].").unwrap();
+    fs::write(
+        &f.library,
+        "@book{night, title={A winter night}, file={:night.pdf:PDF}}\n",
+    )
+    .unwrap();
+    fs::write(&pdf, b"%PDF-1.7\noriginal").unwrap();
+    let check = HomeWork::OpenDocument { path: path.clone() };
+    let share = HomeWork::Share {
+        source: HomePackSource::CheckedDocument { path },
+        options: HomePackOptions {
+            pdfs: true,
+            folder: true,
+            ..Default::default()
+        },
+    };
+    let file = |job: HomeJobState| {
+        let Some(HomeResult::Pack { pack }) = job.result else {
+            panic!("{}", job.status)
+        };
+        let pdf = pack.files.iter().find(|name| name.ends_with(".pdf")).unwrap();
+        PathBuf::from(pack.handoff.unwrap().path).join(pdf)
+    };
+    f.report(check.clone());
+    let first = file(f.run(share.clone()));
+    fs::write(&pdf, b"%PDF-1.7\nreplacement").unwrap();
+    for _ in 0..2 {
+        let refused = f.run(share.clone());
+        assert!(
+            refused.result.is_none() && refused.status.contains("Check it again"),
+            "{}",
+            refused.status
+        );
+    }
+    f.report(check);
+    let next = file(f.run(share));
+    assert_eq!(fs::read(&first).unwrap(), b"%PDF-1.7\noriginal");
+    assert_eq!(fs::read(&next).unwrap(), b"%PDF-1.7\nreplacement");
+}
+
+#[test]
+fn browsing_a_replacement_does_not_update_a_document_pack() {
+    let mut f = Fixture::new();
+    let path = f.path("draft.md");
+    fs::write(&path, "[@lantern2026]").unwrap();
+    f.report(HomeWork::OpenDocument { path: path.clone() });
+    let prepare = HomeWork::Share {
+        source: HomePackSource::CheckedDocument { path },
+        options: Default::default(),
+    };
+    assert!(matches!(f.run(prepare.clone()).result, Some(HomeResult::Pack { .. })));
+    fs::write(
+        &f.library,
+        LIBRARY
+            .replace("An Invented Lantern", "A different work")
+            .replace("Vale, Ada", "North, Ian"),
+    )
+    .unwrap();
+    f.rows();
+    assert!(f.run(prepare).result.is_none());
+}
+
+#[test]
+fn a_document_review_names_the_same_omissions_until_approval() {
+    let mut f = Fixture::new();
+    let path = f.path("notes.md");
+    fs::write(&path, "[@night]").unwrap();
+    let book = "@book{night, title={A winter night}, file={:missing-a.pdf:PDF}}\n";
+    fs::write(&f.library, book).unwrap();
+    let review = f.run(HomeWork::Share {
+        source: HomePackSource::Document { path },
+        options: HomePackOptions {
+            pdfs: true,
+            ..Default::default()
+        },
+    });
+    let Some(HomeResult::Pack { pack }) = review.result else {
+        panic!("{}", review.status)
+    };
+    assert!(pack.exclusions.iter().any(|line| line.contains("missing-a.pdf")));
+    fs::write(&f.library, book.replace("missing-a", "missing-b")).unwrap();
+    let refused = f.run(HomeWork::AcknowledgePack {
+        revision: pack.acknowledge.unwrap(),
+    });
+    assert!(refused.result.is_none(), "{}", refused.status);
+}
+
+#[test]
 fn excluded_files_hold_the_staged_pack_until_this_review_is_acknowledged() {
     let mut fixture = Fixture::new();
     fs::write(&fixture.library, LIBRARY.replace("Vale, Ada", "/home/ada/secret.pdf")).unwrap();
