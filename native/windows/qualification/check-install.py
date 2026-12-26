@@ -30,6 +30,8 @@ def check(setup, package, root, screenshots=None):
         for name in ("IBIS_CONFIG_DIR", "IBIS_TEST_ROOT", "IBIS_TEST_FEED"):
             env.pop(name, None)
     else:
+        (root / "settings").mkdir()
+        (root / "settings/.ibis-test-profile").touch(exist_ok=False)
         env = dict(os.environ, USERPROFILE=str(root), HOME=str(root), LOCALAPPDATA=str(root / "AppData/Local"),
                    APPDATA=str(root / "AppData/Roaming"), IBIS_CONFIG_DIR=str(root / "settings"),
                    IBIS_TEST_PROFILE="1", IBIS_LIBREOFFICE_PROFILE=str(root / "Writer"))

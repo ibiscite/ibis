@@ -48,6 +48,7 @@ foreach (string variable in new[] { "IBIS_CONFIG_DIR", "USERPROFILE", "HOME", "A
     Environment.SetEnvironmentVariable(variable, home.FullName);
 try
 {
+    File.Create(Path.Combine(home.FullName, ".ibis-test-profile")).Dispose();
     string file = Path.Combine(home.FullName, "invented.bib");
     File.WriteAllText(file, "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2026},url={https://example.net/invented}}");
     using var engine = new PickerEngine(binary, useDaemon: false);

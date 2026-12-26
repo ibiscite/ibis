@@ -41,6 +41,7 @@ UNANSWERED = {"online-service", "online-offline", "timed-out"}
 
 def look_up(ibis, asked):
     with tempfile.TemporaryDirectory(prefix="ibis-lookups-", ignore_cleanup_errors=True) as home:
+        open(os.path.join(home, ".ibis-test-profile"), "x").close()
         library = os.path.join(home, "empty.bib")
         open(library, "w").close()
         ran = subprocess.run(

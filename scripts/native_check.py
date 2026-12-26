@@ -67,6 +67,7 @@ def profile_environment(root, *, shots=False):
         path = root / directory
         path.mkdir(mode=0o700, parents=True)
         env.update(dict.fromkeys(names.split(), str(path)))
+    (root / "config/.ibis-test-profile").touch(exist_ok=False)
     if os.name == "nt":
         env.update(HOMEDRIVE=root.drive, HOMEPATH=env["HOME"][len(root.drive):])
         for name in ("Desktop", "Documents"):  # Where Windows' own file dialogs open; without them they only complain.
@@ -680,4 +681,10 @@ def run(system, backend, artifacts, journey, *, output=None, build=None, lacks=(
 
 
 if __name__ == "__main__":
-    tried(*sys.argv[1:])
+    if sys.argv[1:] == ["profile"]:
+        # A manual check can span several launches. Only mark a folder we created.
+        folder = Path(tempfile.mkdtemp(prefix="ibis-test-")).resolve()
+        (folder / ".ibis-test-profile").touch(exist_ok=False)
+        print(folder)
+    else:
+        tried(*sys.argv[1:])

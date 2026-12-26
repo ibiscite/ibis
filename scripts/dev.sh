@@ -46,7 +46,15 @@ if [[ $command == check || $command == verify ]]; then unset IBIS_OWN_LIBRARY; f
 # A profile of this checkout's own, which `run` keeps between builds. A test
 # build refuses the person's own library unless IBIS_OWN_LIBRARY=1 asks for it.
 if [[ ! ${IBIS_CONFIG_DIR:-} && ${IBIS_OWN_LIBRARY:-} != 1 ]]; then
-  case "$command" in run) IBIS_CONFIG_DIR=$PWD/.local/profile ;; *) IBIS_CONFIG_DIR=$PWD/target/test-profile ;; esac
+  IBIS_CONFIG_DIR=$PWD/.test-profile
+  if [[ $command == run ]]; then
+    IBIS_CONFIG_DIR=$PWD/.local/test-profile
+    mkdir -p "$PWD/.local"
+    # Never adopt an existing profile, even at our usual path.
+    if (umask 077 && mkdir "$IBIS_CONFIG_DIR") 2>/dev/null; then
+      touch "$IBIS_CONFIG_DIR/.ibis-test-profile"
+    fi
+  fi
   # Ibis passes over a path that Windows does not call absolute.
   if [[ $system == windows ]]; then IBIS_CONFIG_DIR=$(cygpath -m "$IBIS_CONFIG_DIR"); fi
   export IBIS_CONFIG_DIR
@@ -190,6 +198,7 @@ case "$system:$command" in
     if [[ $command == check ]]; then
       cargo test --locked -p ibis --test daemon shell_replies_are_captured_for_the_shells -- --exact
       profile=$(mktemp -d)
+      touch "$profile/.ibis-test-profile"
       trap 'rm -rf "$profile"' EXIT
       GDK_BACKEND=x11 IBIS_CONFIG_DIR="$profile" \
         off_desktop dbus-run-session -- cargo test --locked --manifest-path native/linux/Cargo.toml \

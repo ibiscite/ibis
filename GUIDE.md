@@ -81,10 +81,17 @@ every step by a crash, a full disk and a lost drive.
 After a large change, `node scripts/leftovers.mjs` lists core code only
 tests reach.
 
-A build that no release run or package manager made refuses the real Ibis folder of
-the person at the computer. Tests, `cargo run` and `scripts/dev.sh` use a profile inside the
-checkout. For anything else, name one with `IBIS_CONFIG_DIR=/full/path`.
-`IBIS_OWN_LIBRARY=1` opens the real one; only the person it belongs to sets that.
+Test builds refuse personal profiles, including custom ones. Cargo and CI use the
+checkout's marked `.test-profile`. Git ignores everything there except the mark.
+Use invented data even for manual runs. `scripts/dev.sh run` keeps a separate profile in
+`.local/test-profile`. For a manual check, run `python3 scripts/native_check.py profile`
+and set `IBIS_CONFIG_DIR` to the path it prints. Remove the temporary folder when done.
+
+Only test tools create the empty `.ibis-test-profile` file. Never add one to an existing
+profile. Even an empty folder needs the mark. Each process checks the folders Ibis
+manages for links and files with multiple names when it first uses a profile or
+switches profiles. Use a local folder outside cloud sync. Only the owner sets
+`IBIS_OWN_LIBRARY=1` to open their own library.
 
 CI, the scripts and test fixtures set `IBIS_TEST_PROFILE=1` for offline tests.
 Set `0` to try real lookups. `scripts/dev.sh shots` uses the real defaults offline.

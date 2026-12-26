@@ -12,6 +12,7 @@ clear() {
   rm -rf "$root"
 }
 trap clear EXIT
+touch "$root/.ibis-test-profile"
 profile="$root/com.ibiscite.ibis.nightly"
 mkdir -m700 "$profile" "$root/runtime"
 cat >"$root/invented.bib" <<'BIB'

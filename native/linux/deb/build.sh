@@ -20,7 +20,7 @@ package=ibis-gtk-dev
 launcher=ibis-gtk
 description='Ibis GTK development citation picker'
 id=$("$binaries/ibis-gtk" --application-id)
-version=$("$binaries/ibis" --version)
+version=$(IBIS_CONFIG_DIR="$root/.test-profile" "$binaries/ibis" --version)
 version=${version#ibis }
 test "$("$binaries/ibis-gtk" --version)" = "$version"
 python3 "$root/scripts/build_mode.py" "$binaries/ibis-gtk" "$binaries/ibis"

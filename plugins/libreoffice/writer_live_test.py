@@ -49,6 +49,8 @@ class WriterLiveTest(unittest.TestCase):
     def setUpClass(cls):
         folder = cls.enterClassContext(TemporaryDirectory(prefix="ibis-writer-live-"))
         cls.folder = Path(folder)
+        (cls.folder / "ibis").mkdir()
+        (cls.folder / "ibis/.ibis-test-profile").touch(exist_ok=False)
         os.environ.update(IBIS_CONFIG_DIR=str(cls.folder / "ibis"), IBIS_TEST_PROFILE="1")
         # `setup` writes the add-on, words and all, and hands it to a program that ignores it.
         subprocess.run([IBIS, "libreoffice", "setup"], check=True, stdout=subprocess.DEVNULL,
