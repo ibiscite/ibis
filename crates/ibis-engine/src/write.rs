@@ -10,6 +10,7 @@ mod files;
 mod folder;
 mod key;
 pub(crate) mod manuscript;
+mod merge_text;
 pub(crate) mod project;
 mod review;
 mod saved;

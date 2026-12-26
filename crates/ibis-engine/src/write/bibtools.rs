@@ -6,7 +6,9 @@
 //! block, so BibDesk and JabRef groups survive, and refuses to write a file
 //! the reader could not read back.
 
+mod merge;
 pub use super::files::RenamedFile;
+use super::merge_text;
 pub use super::saved::FreePdf;
 use super::{KeyStyle, Proposals, Target, WriteError, WriteProblem, bib, files, saved};
 use crate::chosen::Chosen;
@@ -17,6 +19,7 @@ use ibis_core::contract::change::{ChangePresentation, ChangeSet, EntryChange, En
 use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, LibraryObject};
 use ibis_sources::bibtex_edit::{BibFile, EditProblem};
 use ibis_sources::bibtex_tools::{self as tools, Finding, FindingCode};
+pub use merge::{LineKind, MergeLine, MergeReview, OnlyYours, TextChange, TextLine};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -46,13 +49,18 @@ pub enum BibResult {
     /// Nothing was written, and why.
     Refused {
         refusal: WriteProblem,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        message: Option<String>,
+        /// A fresh preview with the defaults when a merge input changed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        refreshed: Option<Box<BibChange>>,
         /// The choice that could not be made.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         take: Option<String>,
         /// A key with more than one owner.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         key: Option<String>,
-        /// A further choice needed to make a valid date.
+        /// A further choice needed for a date or a link.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         also_take: Option<String>,
         /// For a damaged file, the line where the first entry that cannot be read starts.
@@ -93,10 +101,21 @@ impl BibResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FileUndo {
+    pub file: PathBuf,
+    pub token: Fingerprint,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct BibChange {
     pub changes: ChangeSet,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub undo: Option<Fingerprint>,
+    /// Ordinary writes in Undo order when changing their text.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub undos: Vec<FileUndo>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_written: Vec<PathBuf>,
     /// Each key renamed, and the named manuscripts that cite it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub renamed: Vec<RenamedKey>,
@@ -109,8 +128,8 @@ pub struct BibChange {
     /// Groups kept apart because a partial description fits incompatible works.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub separate: Vec<Vec<String>>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub differences: Vec<tools::Difference>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<MergeReview>,
     /// Keys the manuscript cites that the file has no entry for.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub missing: Vec<String>,
@@ -126,6 +145,19 @@ pub struct BibChange {
     /// Keys whose free PDF could not be downloaded, so were left as they were.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub not_saved: Vec<String>,
+}
+
+impl BibChange {
+    pub fn changes_text(&self) -> bool {
+        self.review
+            .as_ref()
+            .and_then(|review| review.text.as_ref())
+            .is_some_and(|text| text.taken)
+    }
+
+    pub fn has_changes(&self) -> bool {
+        !self.changes.diff.is_empty() || self.changes_text()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -148,13 +180,16 @@ pub struct RenamedKey {
     pub referenced_by: Option<String>,
     /// Texts that cite the old key, with line numbers for a merge.
     pub cited_in: Vec<String>,
+    #[serde(default)]
+    pub citations: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Clash {
     pub ours: String,
     pub theirs: String,
-    pub checked_documents: bool,
+    pub ours_at: String,
+    pub theirs_at: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -194,7 +229,8 @@ struct Plan {
     kept: Vec<String>,
     duplicates: Vec<Duplicate>,
     separate: Vec<Vec<String>>,
-    differences: Vec<tools::Difference>,
+    review: Option<MergeReview>,
+    texts: Vec<merge_text::Edit>,
     missing: Vec<String>,
     skipped: Vec<Skipped>,
     files: Vec<RenamedFile>,
@@ -613,129 +649,6 @@ fn with_fields(file: &BibFile<'_>, replaced: FieldEdits<'_>) -> String {
     file.with_entries(&replaced)
 }
 
-struct BadChoice {
-    choice: String,
-    key: Option<String>,
-    also_take: Option<String>,
-}
-
-impl From<String> for BadChoice {
-    fn from(choice: String) -> Self {
-        Self {
-            choice,
-            key: None,
-            also_take: None,
-        }
-    }
-}
-
-/// Resolve every choice before making one edit. Two offers for one field
-/// must agree, since KEY:FIELD cannot say which of them the person meant.
-fn take_fields(
-    file: &BibFile<'_>,
-    differences: &mut [tools::Difference],
-    take: &[String],
-) -> Result<String, BadChoice> {
-    let mut edits = FieldEdits::new();
-    let mut dates = BTreeMap::new();
-    for choice in take {
-        let (key, field) = choice.rsplit_once(':').ok_or_else(|| choice.clone())?;
-        let entry = file.entry(key).map_err(|problem| BadChoice {
-            choice: choice.clone(),
-            key: (problem == EditProblem::Repeated).then(|| key.into()),
-            also_take: None,
-        })?;
-        let index = file
-            .entries()
-            .iter()
-            .position(|e| std::ptr::eq(e, entry))
-            .ok_or_else(|| choice.clone())?;
-        let mut offers = differences
-            .iter()
-            .filter(|d| d.key == key && d.field.eq_ignore_ascii_case(field));
-        let offer = offers.next().ok_or_else(|| choice.clone())?;
-        if !offer.resolved || offers.any(|d| !d.resolved || d.theirs != offer.theirs) {
-            return Err(choice.clone().into());
-        }
-        if offer.field == "ids" {
-            for alias in offer.theirs.split(',').map(str::trim).filter(|a| !a.is_empty()) {
-                let own = offer
-                    .ours
-                    .iter()
-                    .flat_map(|ids| ids.split(','))
-                    .any(|old| old.trim().eq_ignore_ascii_case(alias));
-                if !own && !file.key_unused(alias) {
-                    return Err(BadChoice {
-                        choice: choice.clone(),
-                        key: Some(alias.into()),
-                        also_take: None,
-                    });
-                }
-            }
-        }
-        if matches!(offer.field.as_str(), "year" | "month" | "day") {
-            let previous = if entry.has("date") { offer.ours.as_deref() } else { None };
-            dates.insert(index, (previous, choice));
-        }
-        let fields = edits.entry(index).or_default();
-        if !fields.iter().any(|(name, _)| *name == offer.field) {
-            let mut value = offer.theirs.replace("\r\n", "\n");
-            if file.text().contains("\r\n") {
-                value = value.replace('\n', "\r\n");
-            }
-            let value = if offer.field == "month" {
-                entry.month_value(&value)
-            } else {
-                format!("{{{value}}}")
-            };
-            fields.push((&offer.field, Some(value)));
-        }
-    }
-    let mut replaced = Vec::new();
-    for (index, changes) in edits {
-        let entry = &file.entries()[index];
-        let date = dates.get(&index);
-        if let Some((_, choice)) = date
-            && changes.iter().any(|(field, _)| *field == "date")
-        {
-            return Err((*choice).clone().into());
-        }
-        let text = entry
-            .merged_text(&changes, date.and_then(|(value, _)| *value))
-            .map_err(|_| date.map_or_else(|| entry.key.clone(), |(_, choice)| (*choice).clone()))?;
-        replaced.push((index, text));
-    }
-    let text = file.with_entries(&replaced);
-    if let Some((_, choice)) = dates.values().next() {
-        let after = BibFile::read(&text).map_err(|_| (*choice).clone())?;
-        if let Some(index) = tools::invalid_day(&after, dates.keys().copied()).map_err(|_| (*choice).clone())? {
-            let key = &file.entries()[index].key;
-            let needed = ["day", "month", "year"]
-                .into_iter()
-                .find(|&field| {
-                    differences
-                        .iter()
-                        .any(|d| d.key == *key && d.field == field && d.resolved)
-                        && !take.iter().any(|c| c.eq_ignore_ascii_case(&format!("{key}:{field}")))
-                })
-                .map(|field| format!("{key}:{field}"));
-            return Err(BadChoice {
-                choice: dates[&index].1.clone(),
-                key: None,
-                also_take: needed,
-            });
-        }
-    }
-    for d in differences {
-        d.taken = take.iter().any(|choice| {
-            choice
-                .rsplit_once(':')
-                .is_some_and(|(key, field)| d.key == key && d.field.eq_ignore_ascii_case(field))
-        });
-    }
-    Ok(text)
-}
-
 /// A value in braces, refused when its own braces do not pair.
 fn braced(text: &str) -> Result<String, EngineError> {
     let mut depth = 0usize;
@@ -776,6 +689,8 @@ fn bib_name(name: &PersonName) -> Result<String, EngineError> {
 fn refused(error: WriteError) -> BibResult {
     BibResult::Refused {
         refusal: error.kind(),
+        message: None,
+        refreshed: None,
         take: None,
         key: None,
         also_take: None,
@@ -787,6 +702,8 @@ fn refused(error: WriteError) -> BibResult {
 fn refused_in(text: &str, error: WriteError) -> BibResult {
     BibResult::Refused {
         refusal: error.kind(),
+        message: None,
+        refreshed: None,
         take: None,
         key: None,
         also_take: None,
@@ -832,6 +749,35 @@ impl Engine {
 
     /// Answer one [`BibRequest`].
     pub fn bib(&self, request: &BibRequest, cancel: &Cancellation) -> Result<BibResult, EngineError> {
+        let mut result = self.bib_request(request, cancel)?;
+        if let BibRequest::Merge {
+            path, other, documents, ..
+        } = request
+            && let BibResult::Refused {
+                refusal: WriteProblem::Changed,
+                refreshed,
+                ..
+            } = &mut result
+            && let Ok(BibResult::Preview(change)) = self.bib_request(
+                &BibRequest::Merge {
+                    path: path.clone(),
+                    other: other.clone(),
+                    documents: documents.clone(),
+                    take: vec![],
+                    leave: vec![],
+                    change_text: false,
+                    revision: None,
+                    apply: None,
+                },
+                cancel,
+            )
+        {
+            *refreshed = Some(Box::new(change));
+        }
+        Ok(result)
+    }
+
+    fn bib_request(&self, request: &BibRequest, cancel: &Cancellation) -> Result<BibResult, EngineError> {
         cancel.check()?;
         if let Ok(store) = self.project_store() {
             files::settle_all(&store);
@@ -844,16 +790,22 @@ impl Engine {
                 })
             }
             BibRequest::Undo { path, token } => {
-                let path = bib_path(path)?;
-                Ok(
-                    match self
-                        .project_store()
-                        .and_then(|store| bib::undo(&store, &path, token, cancel))
-                    {
-                        Ok(pdfs) => BibResult::Undone { pdfs },
-                        Err(error) => refused(error),
-                    },
-                )
+                let path = std::path::absolute(path).map_err(|_| bad_input())?;
+                let text = ibis_core::contract::TextKind::of(&path).is_some();
+                if !text {
+                    bib_path(&path)?;
+                }
+                let undone = self.project_store().and_then(|store| {
+                    if text {
+                        super::manuscript::undo(&store, &path, token, cancel).map(|()| Vec::new())
+                    } else {
+                        bib::undo(&store, &path, token, cancel)
+                    }
+                });
+                Ok(match undone {
+                    Ok(pdfs) => BibResult::Undone { pdfs },
+                    Err(error) => refused(error),
+                })
             }
             BibRequest::Extract {
                 path,
@@ -902,40 +854,10 @@ impl Engine {
                     Ok(text) => text,
                     Err(error) => return Ok(refused(error)),
                 };
-                let mut plan = match self.plan(&path, &before, request, cancel)? {
+                let plan = match self.plan(&path, &before, request, cancel)? {
                     Ok(plan) => plan,
                     Err(result) => return Ok(result),
                 };
-                if let BibRequest::Merge { take, .. } = request
-                    && !take.is_empty()
-                {
-                    let Ok(file) = BibFile::read(&plan.after) else {
-                        return Ok(refused(WriteProblem::Damaged.into()));
-                    };
-                    plan.after = match take_fields(&file, &mut plan.differences, take) {
-                        Ok(text) => text,
-                        Err(error) => {
-                            return Ok(BibResult::Refused {
-                                refusal: WriteProblem::Invalid,
-                                line: None,
-                                key: error.key,
-                                also_take: error.also_take,
-                                take: Some(error.choice),
-                            });
-                        }
-                    };
-                    // A chosen alias still points to its work in the merged file.
-                    plan.renamed.retain(|rename| {
-                        !plan.differences.iter().any(|d| {
-                            d.taken
-                                && d.field == "ids"
-                                && d.key == rename.new_key
-                                && d.theirs
-                                    .split(',')
-                                    .any(|alias| alias.trim().eq_ignore_ascii_case(&rename.key))
-                        })
-                    });
-                }
                 if plan.after != before
                     && (BibFile::read(&plan.after).is_err() || !tools::keeps_directives(&before, &plan.after))
                 {
@@ -1003,6 +925,7 @@ impl Engine {
                         .into_iter()
                         .filter(|(old, _)| !plan.kept.contains(old))
                         .map(|(key, new_key)| RenamedKey {
+                            citations: 0,
                             clash: None,
                             referenced_by: None,
                             cited_in: cited
@@ -1082,92 +1005,7 @@ impl Engine {
                     return refuse(WriteError::about("replace"));
                 }
             }
-            BibRequest::Merge {
-                other, documents, take, ..
-            } => {
-                let other = bib_path(other)?;
-                let text = match bib::read(&other) {
-                    Ok(text) => text,
-                    Err(error) => return refuse(error),
-                };
-                let other_text = readable(&other, &text, &mut plan.skipped);
-                plan.inputs.push((other, Fingerprint::of_bytes(text.as_bytes())));
-                let (Ok(into), Ok(other)) = (BibFile::read(before), BibFile::read(&other_text)) else {
-                    return refuse(WriteProblem::Damaged.into());
-                };
-                let merged = match tools::merge(&into, &other) {
-                    Ok(merged) => merged,
-                    Err(tools::MergeProblem::Repeated(key)) => {
-                        let choice = take
-                            .iter()
-                            .find(|c| c.rsplit_once(':').is_some_and(|(k, _)| k.eq_ignore_ascii_case(&key)));
-                        return Ok(Err(BibResult::Refused {
-                            refusal: WriteProblem::Repeated,
-                            key: Some(key),
-                            take: choice.cloned(),
-                            line: None,
-                            also_take: None,
-                        }));
-                    }
-                    Err(tools::MergeProblem::Unreadable) => return refuse(WriteProblem::Damaged.into()),
-                    Err(tools::MergeProblem::StringConflict(_)) => return refuse(WriteProblem::StringConflict.into()),
-                };
-                plan.after = merged.text;
-                plan.separate = merged.separate;
-                plan.differences = merged.differences;
-                let mut cited = BTreeMap::<String, Vec<String>>::new();
-                for document in documents {
-                    let document = std::path::absolute(document).map_err(|_| bad_input())?;
-                    let file = name(&document);
-                    let citations = self.manuscript_citations(&document, cancel)?;
-                    plan.inputs.push((document, citations.fingerprint));
-                    for (key, line) in citations.places {
-                        let places = cited.entry(key.to_lowercase()).or_default();
-                        let place = format!("{file}:{line}");
-                        if places.last() != Some(&place) {
-                            places.push(place);
-                        }
-                    }
-                }
-                for rename in merged.renamed {
-                    let mut renamed = RenamedKey {
-                        cited_in: cited.get(&rename.key.to_lowercase()).cloned().unwrap_or_default(),
-                        key: rename.key,
-                        new_key: rename.new_key,
-                        clash: None,
-                        referenced_by: None,
-                    };
-                    match rename.reason {
-                        tools::RenameReason::Clash(ours, theirs) => {
-                            renamed.clash = Some(Clash {
-                                ours: clash_label(ours),
-                                theirs: clash_label(theirs),
-                                checked_documents: !documents.is_empty(),
-                            });
-                        }
-                        tools::RenameReason::MissingTarget(key) => renamed.referenced_by = Some(key),
-                        tools::RenameReason::Reserved => (),
-                    }
-                    plan.renamed.push(renamed);
-                }
-                // A clash already lists the places to change, including on
-                // the next merge when both works are in the destination.
-                for rename in &plan.renamed {
-                    cited.remove(&rename.key.to_lowercase());
-                }
-                for (key, existing) in merged.duplicates {
-                    let cited_in = if key == existing || merged.retained_aliases.contains(&key) {
-                        Vec::new()
-                    } else {
-                        cited.remove(&key.to_lowercase()).unwrap_or_default()
-                    };
-                    plan.duplicates.push(Duplicate {
-                        key,
-                        existing,
-                        cited_in,
-                    });
-                }
-            }
+            BibRequest::Merge { .. } => return merge::plan(self, path, before, request, cancel),
             BibRequest::Add { entries, .. } => {
                 let Ok(file) = BibFile::read(before) else {
                     return refuse(WriteProblem::Damaged.into());
@@ -1220,8 +1058,9 @@ impl Engine {
         } else {
             confirm(path, before, &plan.after)
         };
-        let confirm = plan.inputs.iter().fold(confirm, |token, (input, revision)| {
-            bib::token(input, token.as_str(), revision.as_str())
+        let confirm = merge::with_inputs(confirm, &plan.inputs);
+        let confirm = plan.texts.iter().fold(confirm, |token, edit| {
+            bib::token(&edit.path, token.as_str(), &edit.after)
         });
         // A merge's renamed keys are new entries, not renames of old ones.
         let renamed: &[RenamedKey] = if plan.in_place { &plan.renamed } else { &[] };
@@ -1230,17 +1069,29 @@ impl Engine {
             file: super::place(path),
             ..change_set(&name(path), before, &plan.after, renamed, confirm.clone())
         };
-        if changes.diff.is_empty() && !plan.differences.is_empty() {
+        if plan
+            .review
+            .as_ref()
+            .is_some_and(|review| !review.lines.is_empty() || review.text.is_some())
+        {
+            changes.presentation = ChangePresentation::Batch;
+        }
+        if changes.diff.is_empty() && !plan.texts.is_empty() {
+            changes.summary = crate::catalogue::text("bib-merge-text-only", None, &[]).unwrap_or_default();
+            changes.apply = crate::catalogue::text("bib-merge-change-text", None, &[]).unwrap_or_default();
+        } else if changes.diff.is_empty() && plan.review.as_ref().is_some_and(|r| !r.lines.is_empty()) {
             changes.summary = crate::catalogue::text("bib-change-differences", None, &[]).unwrap_or_default();
         }
         let mut change = BibChange {
             changes,
             undo: None,
+            undos: Vec::new(),
+            not_written: Vec::new(),
             renamed: plan.renamed,
             kept: plan.kept,
             duplicates: plan.duplicates,
             separate: plan.separate,
-            differences: plan.differences,
+            review: plan.review,
             missing: plan.missing,
             skipped: plan.skipped,
             files: plan.files,
@@ -1253,8 +1104,19 @@ impl Engine {
         if *apply != confirm {
             return Ok(refused(WriteProblem::Changed.into()));
         }
-        if before == plan.after && !create {
+        if before == plan.after && !create && plan.texts.is_empty() {
             return Ok(BibResult::Preview(change));
+        }
+        if !plan.inputs.is_empty() {
+            let library = merge_text::Edit {
+                path: path.to_owned(),
+                before: before.to_owned(),
+                after: plan.after,
+            };
+            let result = self
+                .project_store()
+                .and_then(|store| merge_text::write(&store, library, &plan.inputs, &plan.texts, &mut change, cancel));
+            return Ok(result.map_or_else(refused, |()| BibResult::Applied(change)));
         }
         let mut after = plan.after;
         let alongside = if !change.free_pdfs.is_empty() {
@@ -1275,8 +1137,6 @@ impl Engine {
                 change.free_pdfs = saved;
             }
             Alongside::Saved(downloaded)
-        } else if !plan.inputs.is_empty() {
-            Alongside::Merge(&plan.inputs)
         } else {
             Alongside::Renamed(&change.files)
         };
@@ -1323,7 +1183,6 @@ impl Engine {
 
 /// Files a change moves or adds with the `.bib` it writes.
 enum Alongside<'a> {
-    Merge(&'a [(PathBuf, Fingerprint)]),
     Renamed(&'a [RenamedFile]),
     Saved(Vec<(FreePdf, tempfile::NamedTempFile)>),
 }
@@ -1365,30 +1224,6 @@ fn write(
     }
     let target = bib::target(Chosen::saved(path))?;
     match alongside {
-        Alongside::Merge(inputs) => {
-            let check = || {
-                for (i, (input, expected)) in inputs.iter().enumerate() {
-                    cancel.check().map_err(|_| WriteProblem::Cancelled)?;
-                    let current = if i == 0 {
-                        bib::read(input).ok().map(|text| Fingerprint::of_bytes(text.as_bytes()))
-                    } else {
-                        let stop = cancel.clone();
-                        ibis_sources::document::read(
-                            input,
-                            ibis_sources::document::MAX_OFFICE_BYTES,
-                            std::sync::Arc::new(move || stop.is_cancelled()),
-                        )
-                        .ok()
-                        .map(|bytes| Fingerprint::of_bytes(&bytes))
-                    };
-                    if current.as_ref() != Some(expected) {
-                        return Err(WriteProblem::Changed);
-                    }
-                }
-                Ok(())
-            };
-            bib::replace_while(store, &target, before, after, &check, cancel)
-        }
         Alongside::Renamed([]) => bib::replace(store, &target, before, after, cancel),
         Alongside::Renamed(renamed) => {
             bib::check_write(&target, before, cancel)?;
@@ -1453,6 +1288,7 @@ mod tests {
         let renamed = RenamedKey {
             key: "old".into(),
             new_key: "new".into(),
+            citations: 0,
             clash: None,
             referenced_by: None,
             cited_in: vec![],
@@ -1858,6 +1694,37 @@ mod tests {
     }
 
     #[test]
+    fn line_ids_select_a_field_and_a_colon_key_independently() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = real(&dir).join("ours.bib");
+        let other = real(&dir).join("theirs.bib");
+        std::fs::write(&path, "@article{x,doi={10.5555/x}}").unwrap();
+        std::fs::write(
+            &other,
+            "@article{x,doi={10.5555/x},note={Suggested}}\n@book{x:note,title={Mist}}",
+        )
+        .unwrap();
+        let engine = engine(dir.path());
+        let ask = |leave: Vec<usize>, revision: Option<Fingerprint>| {
+            let request = serde_json::from_value::<BibRequest>(serde_json::json!({
+                "action":"merge","path":path,"other":other,"leave":leave,"revision":revision
+            }))
+            .unwrap();
+            change(engine.bib(&request, &Cancellation::default()).unwrap())
+        };
+        let review = ask(vec![], None).review.unwrap();
+        let [field, book] = review.lines.as_slice() else {
+            panic!("two choices")
+        };
+        assert_eq!(field.choice, book.choice);
+        assert_ne!(field.id, book.id);
+        let just_book = ask(vec![field.id], Some(review.revision.clone())).changes.diff;
+        assert!(just_book.contains("Mist") && !just_book.contains("Suggested"));
+        let just_note = ask(vec![book.id], Some(review.revision)).changes.diff;
+        assert!(just_note.contains("Suggested") && !just_note.contains("Mist"));
+    }
+
+    #[test]
     fn merge_confirmation_tracks_unselected_fields_and_every_document() {
         let dir = tempfile::tempdir().unwrap();
         let path = real(&dir).join("refs.bib");
@@ -1875,6 +1742,9 @@ mod tests {
         let request = |apply| BibRequest::Merge {
             path: path.clone(),
             other: other.clone(),
+            leave: vec![],
+            revision: None,
+            change_text: false,
             documents: documents.to_vec(),
             take: vec![],
             apply,
@@ -1929,8 +1799,11 @@ mod tests {
                     &BibRequest::Merge {
                         path: path.clone(),
                         other: other.clone(),
+                        leave: vec![],
+                        revision: None,
+                        change_text: false,
                         documents: Vec::new(),
-                        take: vec![format!("a:{field}")],
+                        take: vec![crate::request::MergeChoice::Name(format!("a:{field}"))],
                         apply,
                     },
                     &cancel,
@@ -2124,6 +1997,8 @@ mod tests {
                 line: Some(2),
                 take: None,
                 key: None,
+                message: None,
+                refreshed: None,
                 also_take: None,
             })
         );
@@ -2131,6 +2006,9 @@ mod tests {
         let merge = BibRequest::Merge {
             path: path.clone(),
             other: other.clone(),
+            leave: vec![],
+            revision: None,
+            change_text: false,
             take: Vec::new(),
             documents: Vec::new(),
             apply: None,
@@ -2206,6 +2084,8 @@ mod tests {
                 refusal: WriteProblem::KeyTaken,
                 take: None,
                 key: None,
+                message: None,
+                refreshed: None,
                 also_take: None,
                 line: None,
             })
