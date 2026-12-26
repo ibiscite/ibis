@@ -2,8 +2,8 @@ const RELEASES = "https://github.com/ibiscite/ibis/releases";
 const INVENTORY = "https://api.github.com/repos/ibiscite/ibis/releases?per_page=30";
 const PACKAGES = new Map([
   ["/download/mac", "Ibis-macOS-Apple-silicon.dmg"],
-  ["/download/windows", "Ibis-Windows-x64.zip"],
-  ["/download/linux", "Ibis-Linux-x64.deb"],
+  ["/download/windows", "Ibis-Windows-x64.exe"],
+  ["/download/linux", "Ibis-Linux-x64.run"],
 ]);
 
 function releaseAsset(releases, filename) {
@@ -31,7 +31,7 @@ async function download(filename) {
   try {
     const response = await fetch(INVENTORY, {
       headers: { Accept: "application/vnd.github+json", "User-Agent": "ibis-website" },
-      redirect: "error",
+      redirect: "manual", // Cloudflare throws for "error"; a redirect is not `ok`.
       signal: AbortSignal.timeout(4000),
       cf: { cacheEverything: true, cacheTtlByStatus: { "200": 300, "201-599": -1 } },
     });

@@ -5,8 +5,8 @@ import worker from "../worker.mjs";
 
 const github = "https://github.com/ibiscite/ibis/releases";
 const mac = "Ibis-macOS-Apple-silicon.dmg";
-const windows = "Ibis-Windows-x64.zip";
-const linux = "Ibis-Linux-x64.deb";
+const windows = "Ibis-Windows-x64.exe";
+const linux = "Ibis-Linux-x64.run";
 const numbered = "v1.2.3";
 const nightly = "nightly-20270102000000";
 const url = (tag, name) => `${github}/download/${tag}/${name}`;
@@ -37,7 +37,7 @@ test("each public route selects the newest uploaded package for its platform", a
   }
   const [endpoint, options] = load.mock.calls[0].arguments;
   assert.equal(endpoint, "https://api.github.com/repos/ibiscite/ibis/releases?per_page=30");
-  assert.equal(options.redirect, "error");
+  assert.ok(["follow", "manual"].includes(options.redirect), "Cloudflare throws for any other value");
   assert.ok(options.signal instanceof AbortSignal);
 });
 

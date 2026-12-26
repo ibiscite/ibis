@@ -43,8 +43,8 @@ root, build command `node website/build.mjs`, deploy command
 A small Worker, `worker.mjs`, handles `/download/mac`, `/download/windows`
 and `/download/linux`. It reads GitHub's 30 recent releases and picks the
 newest published numbered or Nightly release with the requested asset.
-Each redirect requires an uploaded, nonempty disk image, ZIP or Debian
-package at the expected URL in the official repository. If discovery fails
+Each redirect requires an uploaded, nonempty disk image or installer
+at the expected URL in the official repository. If discovery fails
 or the package is missing, the link opens GitHub Releases. The site build
 runs offline. Use Node 22.13 or newer in the build environment.
 Cloudflare manages deployment credentials; no GitHub workflow or secrets are
