@@ -17,6 +17,10 @@ enum MacLayout {
     /// Sheets in the Ibis window: Review Changes, Share, Add Reference.
     static let sheetSize = CGSize(width: CGFloat(LayoutTokens.settingsWidth) - 2 * DesignTokens.gapPage,
                                   height: CGFloat(LayoutTokens.sheetHeight))
+    /// Share is narrower: two menus and a few lines of a bibliography.
+    static let shareSize = CGSize(width: 520, height: sheetSize.height)
+    /// Four lines of what stays behind; more of them scroll.
+    static let shareNotes: CGFloat = 72
     /// Behind a badge or a diff line: the system colour, faint enough for primary text.
     static let tintOpacity = 0.18
     /// A hovered row's fill, and a Settings row's brief flash when search reveals it.
