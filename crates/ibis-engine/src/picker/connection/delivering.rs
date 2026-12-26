@@ -148,6 +148,8 @@ impl<'a> Connection<'a> {
                     .then(|| session.draft().fingerprint())
                     .flatten(),
                 until,
+                #[cfg(test)]
+                now: &Instant::now,
                 system: crate::SYSTEM,
                 destination: target.map(|app| (app, self.target_identity.as_deref())),
                 target_label: target_label.as_deref(),

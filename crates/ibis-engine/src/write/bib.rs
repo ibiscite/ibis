@@ -153,8 +153,8 @@ pub(super) fn backup_of(store: &Proposals, target: &Target, after: &str, named: 
 /// Names the creation of `path` holding `after`: it may be removed while unchanged.
 pub(super) fn created(path: &Path, object: &Path, after: &str) -> Result<Fingerprint, WriteError> {
     use super::folder::FileIdentity;
-    let FileIdentity(volume, index, birth) = FileIdentity::of(object, false).ok_or(WriteProblem::Changed)?;
-    Ok(token(path, &format!("\0created:{volume}:{index}:{birth}"), after))
+    let FileIdentity(volume, index, detail) = FileIdentity::of(object, false).ok_or(WriteProblem::Changed)?;
+    Ok(token(path, &format!("\0created:{volume}:{index}:{detail}"), after))
 }
 
 /// Replace `before` with `after` in `target`, keeping a backup, while the

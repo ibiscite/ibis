@@ -811,6 +811,7 @@ enum PickerWord {
     case previewErrorPassword
     case previewErrorPrint
     case previewErrorScan
+    case previewErrorShareSpace
     case previewErrorSlow
     case previewErrorUnavailable
     case previewFind
@@ -1749,6 +1750,7 @@ enum PickerWords {
             .previewErrorPassword: "ملف PDF هذا محمي بكلمة سر",
             .previewErrorPrint: "تعذّرت طباعة ملف PDF هذا",
             .previewErrorScan: "تعذّر التعرّف على النص في هذه الصفحة",
+            .previewErrorShareSpace: "There isn’t enough disk space to share this file. Free some space and try again.",
             .previewErrorSlow: "استغرق فتح ملف PDF هذا وقتًا طويلًا جدًا",
             .previewErrorUnavailable: "تعذّر على Ibis فتح ملف PDF هذا",
             .previewFind: "بحث",
@@ -2623,6 +2625,7 @@ enum PickerWords {
             .previewErrorPassword: "This PDF is password-protected",
             .previewErrorPrint: "Couldn’t print this PDF",
             .previewErrorScan: "Couldn’t recognize text on this page",
+            .previewErrorShareSpace: "There isn’t enough disk space to share this file. Free some space and try again.",
             .previewErrorSlow: "This PDF took too long to open",
             .previewErrorUnavailable: "Ibis couldn’t open this PDF",
             .previewFind: "Find",
@@ -3497,6 +3500,7 @@ enum PickerWords {
             .previewErrorPassword: "Este PDF está protegido con contraseña",
             .previewErrorPrint: "No se pudo imprimir este PDF",
             .previewErrorScan: "No se pudo reconocer el texto de esta página",
+            .previewErrorShareSpace: "There isn’t enough disk space to share this file. Free some space and try again.",
             .previewErrorSlow: "Este PDF tardó demasiado en abrirse",
             .previewErrorUnavailable: "Ibis no pudo abrir este PDF",
             .previewFind: "Buscar",
@@ -4371,6 +4375,7 @@ enum PickerWords {
             .previewErrorPassword: "このPDFはパスワードで保護されています",
             .previewErrorPrint: "このPDFをプリントできませんでした",
             .previewErrorScan: "このページのテキストを認識できませんでした",
+            .previewErrorShareSpace: "There isn’t enough disk space to share this file. Free some space and try again.",
             .previewErrorSlow: "このPDFを開くのに時間がかかりすぎました",
             .previewErrorUnavailable: "IbisでこのPDFを開けませんでした",
             .previewFind: "検索",
@@ -5245,6 +5250,7 @@ enum PickerWords {
             .previewErrorPassword: "此 PDF 受密码保护",
             .previewErrorPrint: "无法打印此 PDF",
             .previewErrorScan: "无法识别此页的文本",
+            .previewErrorShareSpace: "There isn’t enough disk space to share this file. Free some space and try again.",
             .previewErrorSlow: "打开此 PDF 超时",
             .previewErrorUnavailable: "Ibis 无法打开此 PDF",
             .previewFind: "查找",
