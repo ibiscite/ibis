@@ -39,6 +39,18 @@ pub(crate) fn outgoing(text: &str) -> String {
     }
 }
 
+/// The whole text a lookup sends, to show before anyone presses. `None` when Ibis
+/// reads it here and asks no one.
+pub(crate) fn sent(text: &str) -> Option<String> {
+    let text = outgoing(text);
+    if text.is_empty() || pasted_format(&text).is_some() || legal::parse(&text).is_some() {
+        return None;
+    }
+    let whole = parse_lookup(&text).is_some() || web_address(&text).is_some();
+    let reference = || crate::service::verification::sent_for_reference(&text);
+    Some((!whole).then(reference).flatten().unwrap_or(text))
+}
+
 pub(crate) fn identifier_title(title: &str) -> bool {
     let title = title.trim();
     parse_lookup(title).is_some() || http::link(title).is_ok()

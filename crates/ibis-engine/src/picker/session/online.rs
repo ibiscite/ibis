@@ -146,10 +146,15 @@ impl Online {
     }
 
     pub(super) fn notice(&self, language: Language, offered: &[PickerActionId]) -> Option<PickerNotice> {
-        let (text, command) = if self.confirmation.is_some() {
+        let (text, command) = if let Some(text) = &self.confirmation {
             (
                 self.pdf_lookup.as_ref().map_or_else(
-                    || crate::catalogue::say(language, "picker-online-confirm-lookup", &[]),
+                    || match crate::online::sent(text) {
+                        Some(query) => {
+                            crate::catalogue::say(language, "picker-online-confirm-sends", &[("query", &query)])
+                        }
+                        None => crate::catalogue::say(language, "picker-online-confirm-lookup", &[]),
+                    },
                     |identifier| {
                         crate::catalogue::say(language, "picker-online-confirm-pdf", &[("id", &identifier.value)])
                     },

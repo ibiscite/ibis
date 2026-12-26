@@ -13,7 +13,8 @@ struct PickerNoticeLine: View {
         HStack(spacing: scale.spacing) {
             PickerIconLine(symbol: symbol, name: "notice") {
                 Text(message)
-                    .lineLimit(2)
+                    // Room for the whole text a lookup asks to send.
+                    .lineLimit(8)
                     .help(notice.text)
             }
             .foregroundStyle(.secondary)
