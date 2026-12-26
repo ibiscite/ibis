@@ -1231,9 +1231,8 @@ impl PickerSession {
             Selected { text } => self.search_selected(engine, &text)?,
             Suggest { source, text } => self.suggest(engine, source, &text),
             DismissSuggestion => self.clear_suggestion(),
+            WordStyle { .. } if self.can_undo() || self.redo.is_some() => {}
             WordStyle { text, token } => {
-                self.undo = None;
-                self.redo = None;
                 self.notices.set_undo_notice(text, Instant::now());
                 self.notices.word_style = Some(token);
             }

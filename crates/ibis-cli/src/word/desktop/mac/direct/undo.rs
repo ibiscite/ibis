@@ -1,9 +1,9 @@
 //! The helper stays alive until the picker uses or drops its receipt.
 use super::*;
-use crate::word::document::{Edit, PREF};
-use ibis_engine::word_undo::{self, Checkpoint, History, Outcome};
+use crate::word::document::PREF;
+use ibis_engine::word_undo::{self, Checkpoint, History, Mark, Outcome};
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 struct Paper {
     facts: Survey,
     // Include non-Zotero fields and fields hidden by tracked deletions too.
@@ -13,7 +13,7 @@ struct Paper {
 
 impl Paper {
     fn read(s: &Sender, b: &Bound) -> Result<Self> {
-        b.check(s)?;
+        b.check_path(s, &b.doc()?)?;
         let mut facts = survey(s, b)?;
         if facts.fields < 0 || facts.notes.iter().flatten().any(|(_, count)| *count < 0) {
             return Err(Problem::Changed);
@@ -31,191 +31,226 @@ impl Paper {
         if survey(s, b)? != facts {
             return Err(Problem::Changed);
         }
-        b.check(s)?;
+        b.check_path(s, &b.doc()?)?;
         let mut prefs: Vec<_> = facts
             .properties
             .extract_if(.., |(key, _)| key.starts_with(PREF))
             .collect();
-        prefs.sort();
+        prefs.sort_by_key(|(name, _)| name[PREF.len()..].parse::<u32>().unwrap_or(u32::MAX));
         Ok(Self { facts, fields, prefs })
     }
 
-    fn value(&self, index: usize, key: Key) -> Option<&str> {
-        let (_, code, text) = self.fields.get(index)?;
-        Some(if key == b"2469" { code } else { text })
+    fn joined(&self) -> String {
+        self.prefs.iter().map(|(_, value)| value.as_str()).collect()
     }
 
     fn same_body(&self, other: &Self) -> bool {
         self.facts == other.facts && self.fields == other.fields
     }
+
+    fn boundary(&self, s: &Sender, b: &Bound) -> Result<Option<Boundary>> {
+        let rows = fields(s, b, &self.facts)?;
+        let snapshot = Snapshot::new(b.name.clone(), vec![], rows);
+        let Some(row) = snapshot.fields.iter().find(|f| !f.held) else {
+            return Ok(None);
+        };
+        let field = jobs(&self.facts)
+            .into_iter()
+            .find(|f| f.id() == row.id)
+            .ok_or(Problem::Changed)?;
+        Ok(Some(Boundary {
+            field,
+            code: row.code.clone(),
+        }))
+    }
 }
 
-enum First {
-    Preferences,
-    Field(Field, usize, Key),
-    Move,
+#[derive(Clone)]
+struct Boundary {
+    field: Field,
+    code: String,
 }
 
+impl Boundary {
+    fn probe(&self, s: &Sender, b: &Bound) -> Result<Mark> {
+        let d = b.doc()?;
+        let code = prop(b"2469", &self.field.object(&d)?)?;
+        match s.shown(CONTENT, &code) {
+            Ok(now) if now == self.code => Ok(Mark::Removed),
+            Ok(now) if now.strip_suffix(' ') == Some(&self.code) => Ok(Mark::Present),
+            Ok(_) => Ok(Mark::Other),
+            // A move can leave the original story without this field.
+            Err(Problem::Word(Some(-1728))) => {
+                let f = self.field;
+                let holder = if f.story == 0 {
+                    d
+                } else {
+                    let key = NOTES[f.story - 1];
+                    if s.count(key, &d)? < f.note {
+                        return Ok(Mark::Other);
+                    }
+                    prop(TEXT, &item(key, f.note, &d)?)?
+                };
+                if s.count(FIELD, &holder)? < f.index {
+                    Ok(Mark::Other)
+                } else {
+                    Err(Problem::Changed)
+                }
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn mark(&self, s: &Sender, b: &Bound) -> Result<()> {
+        b.check(s)?;
+        b.check_editable(s)?;
+        if self.probe(s, b)? != Mark::Removed {
+            return Err(Problem::Changed);
+        }
+        let code = prop(b"2469", &self.field.object(&b.doc()?)?)?;
+        s.set(CONTENT, &code, &string(&format!("{} ", self.code)))?;
+        if self.probe(s, b)? != Mark::Present {
+            return Err(Problem::ChangeUnconfirmed);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone)]
 pub(in crate::word::desktop::mac) struct Recording {
     bound: Bound,
     pid: i32,
-    input: [u32; 3],
     before: Paper,
-    first: Option<First>,
-    limit: usize,
-    after: Option<Paper>,
-}
-
-impl Recording {
-    pub(in crate::word::desktop::mac) fn moving(&mut self, steps: &[ibis_engine::MoveStep]) {
-        self.first = Some(First::Move);
-        self.limit = steps
-            .iter()
-            .map(|step| match step {
-                ibis_engine::MoveStep::ToNote { .. } => 16,
-                ibis_engine::MoveStep::ToText { citations } => 4 + 16 * citations.len(),
-            })
-            .sum();
-    }
-
-    pub(in crate::word::desktop::mac) fn writing(&mut self, edits: &mut [&Edit]) {
-        self.limit += edits.iter().map(|e| 12 + 6 * e.spans.len()).sum::<usize>();
-        if self.first.is_some() {
-            return;
-        }
-        // A field whose text and code stay the same can't mark the start.
-        if let Some(i) = edits
-            .iter()
-            .position(|e| e.expect != e.code || (!e.code_only && e.old_text != e.text))
-        {
-            edits.swap(0, i);
-        }
-        let Some(e) = edits.first() else {
-            self.first = Some(First::Preferences);
-            return;
-        };
-        let key = if e.code_only || e.text == e.old_text {
-            b"2469"
-        } else {
-            b"2475"
-        };
-        if let Some((i, f)) = jobs(&self.before.facts)
-            .into_iter()
-            .enumerate()
-            .find(|(_, f)| f.id() == e.id)
-        {
-            self.first = Some(First::Field(f, i, key));
-        }
-    }
+    first: Boundary,
+    started: bool,
+    after: Option<(Paper, Boundary)>,
 }
 
 impl Word {
     pub(crate) fn watch_style(&mut self) -> Result<()> {
-        let input = presses();
-        let recording = run(ScriptKind::Read, 16, move |s| {
-            if s.count(b"docu", &app())? == 0 {
-                return Err(Problem::NoDocument);
-            }
+        let (path, title) = (self.expected_path.clone(), self.expected_title.clone());
+        let (bound, recording) = run(ScriptKind::Read, 16, move |s| {
             let bound = Bound {
                 name: s.shown(b"pnam", &prop(b"1003", &app())?)?,
                 file: s.front()?,
-                path: String::new(),
-                title: String::new(),
+                path,
+                title,
             };
+            bound.check(s)?;
             let before = Paper::read(s, &bound)?;
-            Ok(Recording {
-                bound,
+            let recording = before.boundary(s, &bound)?.map(|first| Recording {
+                bound: bound.clone(),
                 pid: s.pid(),
-                input,
                 before,
-                first: None,
-                limit: 0,
+                first,
+                started: false,
                 after: None,
-            })
+            });
+            Ok((bound, recording))
         })?;
-        self.name = Some(recording.bound.name.clone());
-        self.file = Some(recording.bound.file.clone());
-        self.recording = Some(recording);
+        self.name = Some(bound.name);
+        self.file = Some(bound.file);
+        self.recording = recording;
         Ok(())
     }
 
+    pub(in crate::word::desktop::mac) fn start_style(&mut self) -> Result<Option<String>> {
+        let Some(r) = self.recording.as_mut().filter(|r| !r.started) else {
+            return Ok(None);
+        };
+        let (pid, b, before, first) = (r.pid, r.bound.clone(), r.before.clone(), r.first.clone());
+        run(ScriptKind::Change, 16, move |s| {
+            if s.pid() != pid || Paper::read(s, &b)? != before {
+                return Err(Problem::Changed);
+            }
+            first.mark(s, &b)
+        })?;
+        r.started = true;
+        let id = r.first.field.id();
+        // A move checks the code, or the whole note followed by its codes.
+        for (place, said) in &mut self.moving {
+            if place.ids.contains(&id) {
+                *said = said.replacen(&r.first.code, &format!("{} ", r.first.code), 1);
+            }
+        }
+        Ok(Some(id))
+    }
+
     pub(crate) fn finish_style(&mut self) -> bool {
-        let Some(r) = &mut self.recording else { return false };
-        let b = r.bound.clone();
-        let pid = r.pid;
-        let Ok(after) = run(ScriptKind::Read, 16, move |s| {
+        let Some(r) = self.recording.as_mut().filter(|r| r.started) else {
+            return false;
+        };
+        let (b, pid) = (r.bound.clone(), r.pid);
+        r.after = run(ScriptKind::Change, 16, move |s| {
             if s.pid() != pid {
                 return Err(Problem::Switched);
             }
-            Paper::read(s, &b)
-        }) else {
-            return false;
-        };
-        if r.input != presses() || after == r.before || after.facts.tracked != r.before.facts.tracked {
-            return false;
-        }
-        let ready = match &r.first {
-            Some(First::Preferences) => after.same_body(&r.before),
-            Some(First::Move) => after.facts.notes != r.before.facts.notes,
-            Some(First::Field(_, i, key)) => {
-                after.fields.len() == r.before.fields.len() && after.value(*i, key) != r.before.value(*i, key)
+            let paper = Paper::read(s, &b)?;
+            let last = paper.boundary(s, &b)?.ok_or(Problem::Changed)?;
+            last.mark(s, &b)?;
+            let after = Paper::read(s, &b)?;
+            if last.probe(s, &b)? != Mark::Present {
+                return Err(Problem::ChangeUnconfirmed);
             }
-            None => false,
-        };
-        if ready {
-            r.after = Some(after);
-        }
-        ready
+            Ok((after, last))
+        })
+        .ok()
+        .filter(|(after, _)| after.facts.tracked == r.before.facts.tracked);
+        r.after.is_some()
     }
 
     pub(crate) fn undo_style(&mut self) -> Outcome {
-        let Some(r) = self.recording.take() else {
+        let Some(r) = self.recording.clone() else {
             return Outcome::Refused;
         };
-        let (Some(after), Some(first)) = (r.after, r.first) else {
+        let Some((after, last)) = r.after else {
             return Outcome::Refused;
         };
-        let input = presses();
-        let time = super::super::time_for(r.limit / 12);
-        run_for(ScriptKind::Change, 16, time, move |s| {
-            if s.pid() != r.pid {
-                return Ok(Outcome::Refused);
+        let (b, pid, before, first) = (r.bound, r.pid, r.before, r.first);
+        let time = super::super::time_for(before.fields.len());
+        let outcome = run_for(ScriptKind::Change, 16, time * 2, move |recovery| {
+            let walk = recovery.within(time)?;
+            if walk.pid() != pid || b.check(&walk).is_err() {
+                return Ok(Outcome::Elsewhere);
             }
             let mut history = WordHistory {
-                s,
-                b: r.bound,
+                s: &walk,
+                recovery,
+                b,
                 first,
-                before: r.before,
+                last,
+                before,
                 after,
-                input,
             };
-            Ok(word_undo::undo(&mut history, r.limit))
+            let outcome = word_undo::undo(&mut history);
+            if outcome == Outcome::Refused && history.b.check(history.s).is_err() {
+                return Ok(Outcome::Elsewhere);
+            }
+            Ok(outcome)
         })
-        .unwrap_or(Outcome::Unconfirmed)
+        .unwrap_or(Outcome::Unconfirmed);
+        if outcome != Outcome::Elsewhere {
+            self.recording = None;
+        }
+        outcome
     }
 }
 
 struct WordHistory<'a> {
     s: &'a Sender,
+    recovery: &'a Sender,
     b: Bound,
-    first: First,
+    first: Boundary,
+    last: Boundary,
     before: Paper,
     after: Paper,
-    input: [u32; 3],
 }
 
 impl WordHistory<'_> {
-    fn check(&self) -> Result<()> {
-        if self.s.front()? != self.b.file || self.input != presses() {
-            return Err(Problem::Changed);
-        }
-        Ok(())
-    }
-
     fn step(&self, event: Key, times: usize) -> Result<bool> {
         let d = self.b.doc()?;
         let count = number(times.try_into().map_err(|_| Problem::Changed)?);
-        self.check()?;
+        self.b.check_path(self.s, &d)?;
         let reply = self
             .s
             .event(b"sWRD", event, &[(b"----", &d), (b"5021", &count)])?
@@ -224,48 +259,18 @@ impl WordHistory<'_> {
             || reply.descriptorType() == code(b"bool") && reply.booleanValue() != 0)
     }
 
-    fn probe(&self) -> Result<bool> {
-        let d = self.b.doc()?;
-        match &self.first {
-            First::Preferences => Ok(true),
-            First::Field(f, i, key) => {
-                let now = self.s.shown(CONTENT, &prop(key, &f.object(&d)?)?)?;
-                if Some(now.as_str()) == self.before.value(*i, key) {
-                    Ok(true)
-                } else if Some(now.as_str()) == self.after.value(*i, key) {
-                    Ok(false)
-                } else {
-                    Err(Problem::Changed)
-                }
-            }
-            First::Move => {
-                let before = &self.before.facts;
-                Ok(self.s.count(FIELD, &d)? == before.fields
-                    && self.s.count(NOTES[0], &d)? == before.notes[0].len() as i32
-                    && self.s.count(NOTES[1], &d)? == before.notes[1].len() as i32
-                    && self.s.shown(CONTENT, &prop(TEXT, &d)?)? == before.stories[0])
-            }
-        }
-    }
-
-    fn preferences(&self) -> Result<()> {
-        // Word won't delete properties. Empty the extra pieces as the writer does.
-        let d = self.b.doc()?;
-        for (name, value) in &self.after.prefs {
-            let old = self
-                .before
-                .prefs
-                .iter()
-                .find(|(key, _)| key == name)
-                .map_or("", |(_, v)| v.as_str());
-            if value != old {
-                let p = spec(PROPERTIES, b"name", &string(name), &d)?;
-                if self.s.shown(b"DPVu", &p)? != *value {
-                    return Err(Problem::Changed);
-                }
-                self.check()?;
-                self.s.set(b"DPVu", &p, &string(old))?;
-            }
+    fn set_piece(&self, index: usize, before: bool) -> Result<()> {
+        let (name, new) = &self.after.prefs[index];
+        // Word won't delete surplus properties.
+        let old = self
+            .before
+            .prefs
+            .iter()
+            .find(|(key, _)| key == name)
+            .map_or("", |(_, v)| v.as_str());
+        if old != new {
+            let p = spec(PROPERTIES, b"name", &string(name), &self.b.doc()?)?;
+            self.s.set(b"DPVu", &p, &string(if before { old } else { new }))?;
         }
         Ok(())
     }
@@ -277,29 +282,32 @@ impl History for WordHistory<'_> {
             return false;
         };
         match point {
-            Checkpoint::After => now == self.after,
+            Checkpoint::After => now == self.after && self.b.check(self.s).is_ok(),
             Checkpoint::BeforeWithNewPreferences => now.same_body(&self.before) && now.prefs == self.after.prefs,
-            Checkpoint::Before => {
-                now.same_body(&self.before)
-                    && now.prefs.iter().filter(|(_, v)| !v.is_empty()).eq(self
-                        .before
-                        .prefs
-                        .iter()
-                        .filter(|(_, v)| !v.is_empty()))
-            }
+            Checkpoint::Before => now.same_body(&self.before) && now.joined() == self.before.joined(),
         }
     }
-    fn at_start(&self) -> Option<bool> {
-        self.probe().ok()
+    fn first(&self) -> Option<Mark> {
+        self.first.probe(self.s, &self.b).ok()
+    }
+    fn last(&self) -> Option<Mark> {
+        self.last.probe(self.s, &self.b).ok()
     }
     fn undo_one(&mut self) -> bool {
         self.step(b"1435", 1).unwrap_or(false)
     }
+    fn recover(&mut self) -> bool {
+        self.s = self.recovery;
+        self.b.doc().and_then(|d| self.b.check_path(self.s, &d)).is_ok()
+    }
     fn redo(&mut self, steps: usize) -> bool {
         self.step(b"1436", steps).unwrap_or(false)
     }
-    fn restore_preferences(&mut self) -> bool {
-        self.preferences().is_ok()
+    fn pieces(&self) -> usize {
+        self.after.prefs.len()
+    }
+    fn put(&mut self, index: usize, before: bool) -> bool {
+        self.set_piece(index, before).is_ok()
     }
 }
 
@@ -324,12 +332,35 @@ fn undo_front_word_style() {
     })
     .unwrap();
     assert!(word.finish_style());
+    // Cover the last mark with a formatting edit, then remove only that edit.
+    let receipt = word.recording.clone();
+    let target = b.clone();
+    let bold = run(ScriptKind::Change, 1, move |s| {
+        target.check(s)?;
+        let font = prop(b"wFnO", &s.range(&target.doc()?, 0, 1)?)?;
+        let bold = !s.flag(b"bold", &font)?;
+        s.set(b"bold", &font, &boolean(bold))?;
+        Ok(bold)
+    })
+    .unwrap();
+    assert_eq!(word.undo_style(), Outcome::Refused);
+    let target = b.clone();
+    run(ScriptKind::Change, 1, move |s| {
+        target.check(s)?;
+        let d = target.doc()?;
+        let font = prop(b"wFnO", &s.range(&d, 0, 1)?)?;
+        assert_eq!(s.flag(b"bold", &font)?, bold);
+        s.event(b"sWRD", b"1435", &[(b"----", &d), (b"5021", &number(1))])?;
+        assert_ne!(s.flag(b"bold", &font)?, bold);
+        Ok(())
+    })
+    .unwrap();
+    word.recording = receipt;
     let start = std::time::Instant::now();
     let outcome = word.undo_style();
     eprintln!("Undo steps and time: {outcome:?} in {:?}", start.elapsed());
     assert!(matches!(outcome, Outcome::Restored(_)));
     let after = read();
     assert!(before.same_body(&after));
-    let joined = |p: &Paper| p.prefs.iter().map(|(_, value)| value.as_str()).collect::<String>();
-    assert!(joined(&before) == joined(&after));
+    assert!(before.joined() == after.joined());
 }

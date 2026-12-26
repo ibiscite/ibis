@@ -29,17 +29,6 @@ pub(super) fn hfs(path: &str) -> Option<String> {
     unsafe { Retained::from_raw(CFURLCopyFileSystemPath(&*url, 1)) }.map(|s| s.to_string())
 }
 
-#[link(name = "CoreGraphics", kind = "framework")]
-unsafe extern "C" {
-    fn CGEventSourceCounterForEventType(state: i32, event: u32) -> u32;
-}
-
-/// Only counts. A key or mouse press during an edit can add its own Undo step.
-pub(super) fn presses() -> [u32; 3] {
-    // SAFETY: the combined session, key down, left and right mouse down.
-    [10, 1, 3].map(|event| unsafe { CGEventSourceCounterForEventType(0, event) })
-}
-
 struct Port(u32);
 impl Port {
     fn new() -> Result<Self> {
@@ -177,6 +166,16 @@ pub(super) fn run_for<T: Send + 'static>(
 }
 
 impl Sender {
+    pub(super) fn within(&self, time: std::time::Duration) -> Result<Self> {
+        Ok(Self {
+            target: Target {
+                deadline: Instant::now() + time,
+                ..self.target
+            },
+            port: Port::new()?,
+        })
+    }
+
     pub(super) fn pid(&self) -> i32 {
         self.target.pid
     }

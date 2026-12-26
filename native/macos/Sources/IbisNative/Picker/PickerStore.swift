@@ -243,7 +243,7 @@ final class PickerStore: ObservableObject {
     private var delivery: UUID?
     private var targetName: String?
     private var targetPID: Int32?
-    private var wordDestination: AccessibilityWindow.WordDestination?
+    private(set) var wordDestination: AccessibilityWindow.WordDestination?
     private var pasteTargetChanged = false
     private var selectionSearch: String?
     private var openingClue: PickerIntent?
@@ -727,7 +727,7 @@ final class PickerStore: ObservableObject {
                 var presented = try await engine.act(.presentation(presentation: context))
                 try Task.checkCancellation()
                 if request.summoned == true,
-                   let offer = WordPane.shared.styleOffer(for: request.app, canUndo: presented.canUndo) {
+                   let offer = WordPane.shared.styleOffer(for: wordDestination, canUndo: presented.canUndo) {
                     presented = try await engine.act(offer)
                 }
                 try Task.checkCancellation()

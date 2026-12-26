@@ -203,16 +203,24 @@ final class WordPane {
         let incomplete: String
     }
 
+    private struct UndoReply: Decodable {
+        let text: String
+        let retry: Bool
+    }
+
+    // Only the helper knows the time allowed for a long paper.
+    private static let replyWait = Duration.seconds(86400)
     private var token: UInt64 = 0
-    private var style: (helper: EngineProcess, receipt: Receipt, offered: Bool)?
+    private var style: (helper: EngineProcess, receipt: Receipt, destination: AccessibilityWindow.WordDestination, offered: Bool)?
 
     private weak var styleNotice: NSViewController?
 
     /// Transfer the HUD's Undo once. A later picker change owns the key.
-    func styleOffer(for app: String?, canUndo: Bool) -> PickerIntent? {
+    func styleOffer(for destination: AccessibilityWindow.WordDestination?, canUndo: Bool) -> PickerIntent? {
         guard let style, !style.offered else { return nil }
         styleNotice?.view.window?.orderOut(nil)
-        guard app?.lowercased() == "com.microsoft.word", !canUndo else {
+        guard let destination, style.destination.matches(destination) else { return nil }
+        guard !canUndo else {
             self.style = nil
             return nil
         }
@@ -224,17 +232,22 @@ final class WordPane {
         if style?.offered == true { style = nil }
     }
 
-    private func restyle(_ arguments: [String]) async {
+    private func restyle(_ arguments: [String], over destination: AccessibilityWindow.WordDestination) async {
         defer { Self.endWriting() }
+        var failure = SettingsDeclaration.text("picker-word-not-done")
         do {
             guard let binary else { throw LinkError.noEngine }
-            let helper = try EngineProcess(binary: binary, configuration: nil, arguments: arguments + ["--with-app"])
-            // Only the helper knows the time allowed for a long paper.
-            let data = try await helper.receiveInBackground(until: .now + .seconds(86400))
+            let helper = try EngineProcess(binary: binary, configuration: nil,
+                arguments: arguments + ["--with-app"] + destination.binding.arguments)
+            let warning = try await helper.receiveInBackground(until: .now + Self.replyWait)
+            failure = try JSONDecoder().decode(String.self, from: warning)
+            try helper.send(JSONEncoder().encode("start"), until: .now + .seconds(2))
+            let data = try await helper.receiveInBackground(until: .now + Self.replyWait)
             let receipt = try JSONDecoder().decode(Receipt.self, from: data)
             if receipt.undo {
                 token &+= 1
-                style = (helper, receipt, false)
+                style = (helper, receipt, destination, false)
+                guard destination.active != nil else { return }
                 styleNotice = NoticeHUD.shared.show(receipt.text, undo: { [weak self, token] in
                     self?.undoStyle(token)
                 }).contentViewController
@@ -242,7 +255,7 @@ final class WordPane {
                 NoticeHUD.shared.show(receipt.text)
             }
         } catch {
-            NoticeHUD.shared.show(SettingsDeclaration.text("picker-word-not-done"))
+            NoticeHUD.shared.show(failure)
         }
     }
 
@@ -253,8 +266,10 @@ final class WordPane {
             defer { Self.endWriting() }
             do {
                 try style.helper.send(JSONEncoder().encode("undo"), until: .now + .seconds(2))
-                let data = try await style.helper.receiveInBackground(until: .now + .seconds(86400))
-                NoticeHUD.shared.show(try JSONDecoder().decode(String.self, from: data))
+                let data = try await style.helper.receiveInBackground(until: .now + Self.replyWait)
+                let reply = try JSONDecoder().decode(UndoReply.self, from: data)
+                if reply.retry { self.style = (style.helper, style.receipt, style.destination, false) }
+                NoticeHUD.shared.show(reply.text)
             } catch {
                 NoticeHUD.shared.show(style.receipt.incomplete)
             }
@@ -264,7 +279,8 @@ final class WordPane {
     /// A picker command on the front Word document, as on Windows. A bibliography in a
     /// document with no style yet, and a restyle, use the picker's format. Answers with
     /// the command's own report, or its sentence when it fails.
-    func document(_ command: PickerActionId, format: String?, report: @escaping @MainActor (String) -> Void) {
+    func document(_ command: PickerActionId, format: String?, destination: AccessibilityWindow.WordDestination?,
+                  report: @escaping @MainActor (String) -> Void) {
         guard binary != nil, Self.beginWriting() else {
             report(SettingsDeclaration.text("picker-word-not-done"))
             return
@@ -273,7 +289,12 @@ final class WordPane {
         var arguments = ["word", command == .wordBibliography ? "bibliography" : "refresh"]
         if command != .wordRefresh, let format { arguments += ["--style", format] }
         if command == .wordRestyle, format != nil {
-            Task { await restyle(arguments) }
+            guard let destination else {
+                Self.endWriting()
+                report(SettingsDeclaration.text("picker-word-not-done"))
+                return
+            }
+            Task { await restyle(arguments, over: destination) }
             return
         }
         run(arguments) { outcome in
@@ -363,8 +384,7 @@ final class WordReader: @unchecked Sendable {
         let running = Running(process: Process())
         running.process.executableURL = binary
         running.process.arguments = ["word", "insert", "--with-app"]
-            + (destination.path.map { ["--document", $0] } ?? [])
-            + (destination.title.map { ["--window-title", $0] } ?? [])
+            + destination.arguments
         if let configuration {
             var environment = ProcessInfo.processInfo.environment
             environment["IBIS_CONFIG_DIR"] = configuration.path

@@ -592,120 +592,178 @@ const MOST_STOPS: usize = 50;
 
 #[test]
 fn word_style_undo_checks_the_paper_before_and_after_every_stop() {
-    use ibis_engine::word_undo::{Checkpoint, History, Outcome as Undo, undo};
+    use ibis_engine::word_undo::{Checkpoint, History, Mark, Outcome as Undo, undo};
+
+    // Code, result, story, prose and formatting. Word doesn't report bold in the snapshot.
+    type Body = [&'static str; 5];
+    type Step = (usize, &'static str);
+    const BEFORE: Body = ["ADDIN A ", "Vale, by hand", "note", "earlier", ""];
+    const AFTER: Body = ["ADDIN B  ", "[1]", "body", "earlier", ""];
+    const OLD: [&str; 3] = ["<data>APA", "</data>", ""];
+    const NEW: [&str; 3] = ["<data>", "IEEE", "</data>"];
 
     #[derive(Clone)]
     struct Word {
-        before: Snapshot,
-        after: Snapshot,
-        now: Snapshot,
-        steps: usize,
+        body: Body,
+        prefs: [&'static str; 3],
+        past: Vec<Step>,
+        future: Vec<Step>,
         stop: usize,
-        interrupted: bool,
-        prefs_fail: bool,
+        fail_piece: Option<usize>,
+        typing: bool,
+        coauthor: bool,
+        recovering: bool,
+        lost: bool,
+    }
+    impl Word {
+        fn swap(&mut self, (key, value): Step) -> Step {
+            (key, std::mem::replace(&mut self.body[key], value))
+        }
+        fn edit(&mut self, step: Step) {
+            let inverse = self.swap(step);
+            self.past.push(inverse);
+            self.future.clear();
+        }
     }
     impl History for Word {
         fn matches(&self, point: Checkpoint) -> bool {
-            match point {
-                Checkpoint::After => self.now == self.after,
-                Checkpoint::BeforeWithNewPreferences => {
-                    self.now
-                        == Snapshot {
-                            prefs: self.after.prefs.clone(),
-                            ..self.before.clone()
-                        }
-                }
-                Checkpoint::Before => self.now == self.before,
-            }
+            let (body, prefs) = match point {
+                Checkpoint::After => (AFTER, NEW),
+                Checkpoint::BeforeWithNewPreferences => (BEFORE, NEW),
+                Checkpoint::Before => (BEFORE, OLD),
+            };
+            self.body[..4] == body[..4] && self.prefs.concat() == prefs.concat()
         }
-        fn at_start(&self) -> Option<bool> {
-            Some(self.steps == 259)
+        fn first(&self) -> Option<Mark> {
+            Some(match self.body[0] {
+                "ADDIN A  " => Mark::Present,
+                "ADDIN A " => Mark::Removed,
+                _ => Mark::Other,
+            })
+        }
+        fn last(&self) -> Option<Mark> {
+            Some(if self.body[0] == "ADDIN B " {
+                Mark::Removed
+            } else {
+                Mark::Present
+            })
         }
         fn undo_one(&mut self) -> bool {
-            assert!(self.steps < 259, "earlier edit");
-            if self.steps == self.stop {
+            if self.stop == 0 {
                 return false;
             }
-            self.steps += 1;
-            self.now.fields[0].text.clear();
-            if self.steps == 259 {
-                self.now = Snapshot {
-                    prefs: self.after.prefs.clone(),
-                    ..self.before.clone()
-                };
-                if self.interrupted {
-                    self.now.notes += 1;
+            self.stop -= 1;
+            let Some(step) = self.past.pop() else { return false };
+            assert_ne!(step, (3, ""), "crossed the person's earlier edit");
+            let inverse = self.swap(step);
+            self.future.push(inverse);
+            if step.0 == 2 {
+                if self.typing {
+                    self.edit((3, "typed"));
+                }
+                if self.coauthor {
+                    self.body[3] = "remote";
                 }
             }
+            true
+        }
+        fn recover(&mut self) -> bool {
+            self.recovering = true;
             true
         }
         fn redo(&mut self, steps: usize) -> bool {
-            assert_eq!(steps, self.steps);
-            if self.interrupted {
-                return false;
+            assert!(self.recovering);
+            for _ in 0..steps {
+                let Some(step) = self.future.pop() else { return false };
+                if self.lost {
+                    return false;
+                }
+                let inverse = self.swap(step);
+                self.past.push(inverse);
             }
-            self.now = self.after.clone();
             true
         }
-        fn restore_preferences(&mut self) -> bool {
-            assert_eq!(self.steps, 259);
-            if self.prefs_fail {
-                return false;
-            }
-            self.now.prefs.clone_from(&self.before.prefs);
-            true
+        fn pieces(&self) -> usize {
+            NEW.len()
+        }
+        fn put(&mut self, i: usize, before: bool) -> bool {
+            self.prefs[i] = if before { OLD[i] } else { NEW[i] };
+            !before || self.fail_piece != Some(i)
         }
     }
-
-    let engine = engine();
-    let mut paper = cited(&engine);
-    paper.fields[1].1 = "Vale, by hand".into();
-    let before = paper.read().unwrap();
-    run(&mut paper, Command::Refresh, Some("ieee"), true, &mut ask(&engine)).unwrap();
-    let after = paper.read().unwrap();
-    assert_ne!(before.prefs, after.prefs);
-    let word = Word {
-        now: after.clone(),
-        before,
-        after,
-        steps: 0,
-        stop: 260,
-        interrupted: false,
-        prefs_fail: false,
+    let mut word = Word {
+        body: BEFORE,
+        prefs: NEW,
+        past: vec![(3, "")],
+        future: vec![],
+        stop: usize::MAX,
+        fail_piece: None,
+        typing: false,
+        coauthor: false,
+        recovering: false,
+        lost: false,
     };
-    for change in 0..5 {
+    for step in [
+        (0, "ADDIN A  "),
+        (2, "body"),
+        (1, "[1]"),
+        (0, "ADDIN B "),
+        (0, "ADDIN B  "),
+    ] {
+        word.edit(step);
+    }
+    let steps = word.past.len() - 1;
+    for index in 0..4 {
         let mut w = word.clone();
-        match change {
-            0 => w.now.name.push('2'),
-            1 => w.now.fields[0].code.push(' '),
-            2 => w.now.fields[1].text.push('!'),
-            3 => w.now.notes += 1,
-            _ => w.now.prefs = None,
-        }
-        assert_eq!(undo(&mut w, 500), Undo::Refused);
-        assert_eq!(w.steps, 0);
+        w.edit((index, "mine"));
+        assert_eq!(undo(&mut w), Undo::Refused);
+        assert_eq!(w.body[index], "mine");
     }
-    for stop in [0, 1, 148, 258] {
+    assert_eq!(
+        Undo::Elsewhere.message(Some("choose another style")),
+        Undo::Elsewhere.message(None)
+    );
+    let mut w = word.clone();
+    w.prefs[1] = "changed";
+    assert_eq!(undo(&mut w), Undo::Refused);
+    let mut w = word.clone();
+    w.edit((4, "bold"));
+    assert_eq!(undo(&mut w), Undo::Refused);
+    assert_eq!(w.body[4], "bold");
+    assert_eq!(w.past.len(), steps + 2);
+    for stop in 0..steps {
         let mut w = Word { stop, ..word.clone() };
-        assert_eq!(undo(&mut w, 500), Undo::StillChanged);
-        assert_eq!(w.steps, stop);
-        assert_eq!(w.now, w.after);
+        assert_eq!(undo(&mut w), Undo::StillChanged);
+        assert_eq!(w.body, AFTER);
+        assert_eq!(w.past, word.past);
     }
-    let mut stopped = Word {
-        interrupted: true,
+    for i in 0..NEW.len() {
+        let mut w = Word {
+            fail_piece: Some(i),
+            ..word.clone()
+        };
+        assert_eq!(undo(&mut w), Undo::StillChanged);
+        assert_eq!((w.body, w.prefs), (AFTER, NEW));
+    }
+    let mut w = Word {
+        coauthor: true,
         ..word.clone()
     };
-    assert_eq!(undo(&mut stopped, 500), Undo::Unconfirmed);
-    assert_eq!(stopped.now.prefs, stopped.after.prefs);
-    let mut failed = Word {
-        prefs_fail: true,
+    assert_eq!(undo(&mut w), Undo::Unconfirmed);
+    assert_eq!(w.body[3], "remote");
+    assert_eq!(w.body[..3], AFTER[..3]);
+    let mut w = Word {
+        stop: 2,
+        lost: true,
         ..word.clone()
     };
-    assert_eq!(undo(&mut failed, 500), Undo::Unconfirmed);
-    let mut w = word;
-    assert_eq!(undo(&mut w, 500), Undo::Restored(259));
-    assert_eq!(w.now, w.before);
-    assert_eq!(undo(&mut w, 500), Undo::Refused);
+    assert_eq!(undo(&mut w), Undo::Unconfirmed);
+    for typing in [false, true] {
+        let mut w = Word { typing, ..word.clone() };
+        assert_eq!(undo(&mut w), Undo::Restored(steps + usize::from(typing)));
+        assert_eq!((w.body, w.prefs), (BEFORE, OLD));
+        assert_eq!(undo(&mut w), Undo::Refused);
+    }
 }
 
 #[test]

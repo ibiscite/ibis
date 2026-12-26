@@ -89,7 +89,7 @@ impl Bound {
     }
 }
 
-#[derive(Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 struct Survey {
     fields: i32,
     notes: [Vec<(i32, i32)>; 2],
@@ -407,12 +407,17 @@ impl Word {
 }
 
 impl Bound {
-    fn coordinates(&self, s: &Sender) -> Result<(i32, i32)> {
-        self.check(s)?;
+    fn check_editable(&self, s: &Sender) -> Result<()> {
         let d = self.doc()?;
         if s.flag(b"1556", &d)? || s.value(b"1328", &d)?.enumCodeValue() != 0x0279ffff {
             return Err(Problem::Protected);
         }
+        Ok(())
+    }
+
+    fn coordinates(&self, s: &Sender) -> Result<(i32, i32)> {
+        self.check(s)?;
+        self.check_editable(s)?;
         let sel = self.selection()?;
         if s.value(b"1545", &sel)?.enumCodeValue() != MAIN {
             return Err(Problem::Selection);

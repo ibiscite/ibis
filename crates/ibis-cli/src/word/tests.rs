@@ -5,6 +5,17 @@ use rustls::{ClientConfig, ClientConnection, RootCertStore, pki_types::Certifica
 use std::fmt::Write as _;
 
 #[test]
+fn word_style_receipts_require_a_mac_destination() {
+    let mut args = vec!["ibis", "word", "refresh", "--style", "ieee", "--with-app"];
+    assert!(crate::command().try_get_matches_from(&args).is_err());
+    args.extend(["--window-title", "Draft"]);
+    assert_eq!(
+        crate::command().try_get_matches_from(&args).is_ok(),
+        cfg!(target_os = "macos")
+    );
+}
+
+#[test]
 fn refresh_uses_only_an_explicitly_selected_library() {
     let refresh = |args: &[&str]| {
         let matches = crate::command().try_get_matches_from(args).unwrap();

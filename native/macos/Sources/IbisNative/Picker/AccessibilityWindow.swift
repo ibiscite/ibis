@@ -34,11 +34,20 @@ enum AccessibilityWindow {
             let path: String?
             let title: String?
             var reader: WordReader?
+
+            var arguments: [String] {
+                (path.map { ["--document", $0] } ?? []) + (title.map { ["--window-title", $0] } ?? [])
+            }
         }
 
         private let app: NSRunningApplication
         private let window: AXUIElement
-        private let binding: Binding
+        let binding: Binding
+
+        func matches(_ other: WordDestination) -> Bool {
+            app.processIdentifier == other.app.processIdentifier && CFEqual(window, other.window)
+                && binding.path == other.binding.path && binding.title == other.binding.title
+        }
 
         init?(_ app: NSRunningApplication) {
             guard app.bundleIdentifier?.lowercased() == "com.microsoft.word",

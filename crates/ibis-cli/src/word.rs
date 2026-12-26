@@ -41,6 +41,38 @@ const IDLE: Duration = Duration::from_secs(120);
 const BIND_WAIT: Duration = Duration::from_secs(15);
 
 pub(super) fn command(libraries: [&Arg; 4]) -> Command {
+    let destination = || {
+        [
+            Arg::new("document")
+                .long("document")
+                .hide(true)
+                .requires("with-app")
+                .value_parser(clap::value_parser!(PathBuf)),
+            Arg::new("window-title")
+                .long("window-title")
+                .hide(true)
+                .requires("with-app"),
+        ]
+    };
+    let refresh = Command::new("refresh")
+        .about("Update every citation and the bibliography in the front Word document")
+        .args(libraries.map(Arg::clone))
+        .arg(style("Change the document's style to this CSL style ID or Ibis format"));
+    #[cfg(target_os = "macos")]
+    let refresh = refresh
+        .args(destination())
+        .group(
+            clap::ArgGroup::new("destination")
+                .args(["document", "window-title"])
+                .multiple(true),
+        )
+        .arg(
+            Arg::new("with-app")
+                .long("with-app")
+                .hide(true)
+                .requires_all(["style", "destination"])
+                .action(ArgAction::SetTrue),
+        );
     let insert = Command::new("insert")
         .about("Insert a live citation at the cursor in the front Word document")
         .args(libraries.map(Arg::clone))
@@ -69,19 +101,7 @@ pub(super) fn command(libraries: [&Arg; 4]) -> Command {
                 .conflicts_with("key")
                 .help("Started by the picker: read its citation from standard input"),
         )
-        .arg(
-            Arg::new("document")
-                .long("document")
-                .hide(true)
-                .requires("with-app")
-                .value_parser(clap::value_parser!(PathBuf)),
-        )
-        .arg(
-            Arg::new("window-title")
-                .long("window-title")
-                .hide(true)
-                .requires("with-app"),
-        )
+        .args(destination())
         .arg(
             Arg::new("window-handle")
                 .long("window-handle")
@@ -108,20 +128,7 @@ pub(super) fn command(libraries: [&Arg; 4]) -> Command {
                     "CSL style ID or Ibis format for a document that has none yet, default APA",
                 )),
         )
-        .subcommand(
-            Command::new("refresh")
-                .about("Update every citation and the bibliography in the front Word document")
-                .args(libraries.map(Arg::clone))
-                .arg(style("Change the document's style to this CSL style ID or Ibis format"))
-                .arg(
-                    Arg::new("with-app")
-                        .long("with-app")
-                        .hide(true)
-                        .requires("style")
-                        .action(ArgAction::SetTrue)
-                        .help("Hold the Mac picker's style receipt until it asks for Undo or closes the pipe"),
-                ),
-        )
+        .subcommand(refresh)
         .subcommand(
             Command::new("serve")
                 .about("Serve the Ibis pane on 127.0.0.1:37477; the Ibis app runs this for you")
@@ -325,7 +332,7 @@ fn edit(
     use ibis_core::contract::{Locator, LocatorTerm};
     use ibis_engine::{FieldCite, request::ItemSelector};
     let mut style = action.get_one::<String>("style").cloned();
-    let with_app = name == "insert" && action.get_flag("with-app");
+    let with_app = action.try_get_one::<bool>("with-app").ok().flatten() == Some(&true);
     let target = with_app.then(|| action.get_one::<PathBuf>("document")).flatten();
     #[cfg(target_os = "macos")]
     let mut word = desktop::Word::front(
@@ -426,7 +433,13 @@ fn edit(
         Err(document::Problem::NoDocument)
     };
     #[cfg(target_os = "macos")]
-    if restyle && action.get_flag("with-app") {
+    if restyle && with_app {
+        // Only start writing once the app has the warning for a lost reply.
+        protocol::write_frame(output, &json!(document::Problem::ChangeUnconfirmed.sentence()))
+            .map_err(|_| EngineError::new(ErrorCode::Internal))?;
+        if !matches!(protocol::read_frame(&mut *input), Ok(Some(value)) if value == "start") {
+            return Ok(ExitCode::Ok);
+        }
         let mut word = word.map_err(|problem| unavailable(&problem.sentence()))?;
         let result = word
             .watch_style()
@@ -451,9 +464,15 @@ fn edit(
         let incomplete = ibis_engine::word_undo::Outcome::Unconfirmed.message(None);
         protocol::write_frame(output, &json!({"text": text, "undo": undo, "incomplete": incomplete}))
             .map_err(|_| EngineError::new(ErrorCode::Internal))?;
-        if undo && matches!(protocol::read_frame(input), Ok(Some(value)) if value == "undo") {
-            let message = word.undo_style().message(back.as_deref());
-            protocol::write_frame(output, &json!(message)).map_err(|_| EngineError::new(ErrorCode::Internal))?;
+        while undo && matches!(protocol::read_frame(&mut *input), Ok(Some(value)) if value == "undo") {
+            let result = word.undo_style();
+            let retry = result == ibis_engine::word_undo::Outcome::Elsewhere;
+            let text = result.message(back.as_deref());
+            protocol::write_frame(output, &json!({"text": text, "retry": retry}))
+                .map_err(|_| EngineError::new(ErrorCode::Internal))?;
+            if !retry {
+                break;
+            }
         }
         return Ok(ExitCode::Ok);
     }

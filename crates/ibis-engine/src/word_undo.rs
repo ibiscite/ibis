@@ -3,24 +3,33 @@
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Checkpoint {
     After,
-    /// Word leaves custom document properties out of Undo.
+    // Word leaves custom document properties out of Undo.
     BeforeWithNewPreferences,
     Before,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    Present,
+    Removed,
+    Other,
+}
+
 pub trait History {
     fn matches(&self, point: Checkpoint) -> bool;
-    /// Each write checks the same document is still in front and nobody has typed.
+    fn last(&self) -> Option<Mark>;
+    fn first(&self) -> Option<Mark>;
     fn undo_one(&mut self) -> bool;
+    fn recover(&mut self) -> bool;
     fn redo(&mut self, steps: usize) -> bool;
-    /// The first change has disappeared. An unreadable answer stops the search.
-    fn at_start(&self) -> Option<bool>;
-    fn restore_preferences(&mut self) -> bool;
+    fn pieces(&self) -> usize;
+    fn put(&mut self, index: usize, before: bool) -> bool;
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
     Restored(usize),
+    Elsewhere,
     Refused,
     StillChanged,
     Unconfirmed,
@@ -30,7 +39,7 @@ impl Outcome {
     pub fn message(&self, back: Option<&str>) -> String {
         let id = match self {
             Self::Restored(_) => "document-style-restored",
-            Self::Refused => "document-style-refused",
+            Self::Elsewhere | Self::Refused => "document-style-refused",
             Self::StillChanged => "document-style-kept",
             Self::Unconfirmed => "document-style-incomplete",
         };
@@ -42,31 +51,59 @@ impl Outcome {
     }
 }
 
-/// The limit only stops a search. No estimate of Word's formatting steps authorizes a write.
-pub fn undo(history: &mut impl History, limit: usize) -> Outcome {
+pub fn undo(history: &mut impl History) -> Outcome {
     use Checkpoint::*;
     if !history.matches(After) {
         return Outcome::Refused;
     }
     let mut steps = 0;
-    loop {
-        match history.at_start() {
-            Some(true) if history.matches(BeforeWithNewPreferences) => {
-                return if history.restore_preferences() && history.matches(Before) {
-                    Outcome::Restored(steps)
-                } else {
-                    Outcome::Unconfirmed
-                };
+    let mut seen = false;
+    let mut covered = false;
+    let mut restoring = false;
+    // Typing in this paper during the walk comes off with the next Undo.
+    // It can clear Redo, so finish the walk even when the person types.
+    while history.undo_one() {
+        steps += 1;
+        if steps == 1 {
+            match history.last() {
+                Some(Mark::Removed) => {}
+                Some(Mark::Present) => {
+                    covered = true;
+                    break;
+                }
+                _ => break,
             }
-            Some(false) if steps < limit && history.undo_one() => steps += 1,
+        }
+        match history.first() {
+            Some(Mark::Present) => seen = true,
+            Some(Mark::Removed) if seen => {
+                if history.matches(BeforeWithNewPreferences) {
+                    restoring = true;
+                    if (0..history.pieces()).all(|i| history.put(i, true)) && history.matches(Before) {
+                        return Outcome::Restored(steps);
+                    }
+                }
+                break;
+            }
+            Some(_) if !seen => {}
             _ => break,
         }
     }
-    // Never search past the first edit, even if something else doesn't match.
+    if !history.recover() {
+        return Outcome::Unconfirmed;
+    }
+    if restoring {
+        // A failed write may have landed. Replace every piece, even after a failure.
+        for i in 0..history.pieces() {
+            history.put(i, false);
+        }
+    }
     let answered = steps == 0 || history.redo(steps);
-    if history.matches(After) && answered {
-        Outcome::StillChanged
-    } else {
+    if !history.matches(After) || !answered {
         Outcome::Unconfirmed
+    } else if covered {
+        Outcome::Refused
+    } else {
+        Outcome::StillChanged
     }
 }
