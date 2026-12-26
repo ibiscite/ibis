@@ -18,17 +18,49 @@ pub(super) fn read(input: &mut impl BufRead) -> Result<Vec<ibis_engine::request:
     let text =
         std::str::from_utf8(&bytes).map_err(|_| Failure::new(ErrorCode::BadInput, cli("cli-keys-not-utf8", &[])))?;
     let mut keys = Vec::new();
-    for key in text
+    for line in text
         .lines()
         .map(str::trim)
-        .filter(|key| !key.is_empty() && !key.starts_with('#'))
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
     {
-        keys.push(ibis_engine::request::KeyItem::from(key));
+        keys.push(item(line)?);
     }
     if keys.is_empty() {
         return Err(Failure::new(ErrorCode::BadInput, cli("cli-keys-empty", &[])));
     }
     Ok(keys)
+}
+
+/// One reference as commands hand it on: its key, then after tabs the place to cite and the words
+/// before it, each only when there is one.
+pub(super) fn line(key: &str, place: Option<&str>, before: Option<&str>) -> String {
+    let words = |text: Option<&str>| {
+        text.unwrap_or_default()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    format!("{key}\t{}\t{}", words(place), words(before))
+        .trim_end()
+        .to_owned()
+}
+
+/// What [`line`] wrote. A place Ibis can't read is refused, never left out of the citation.
+fn item(line: &str) -> Result<ibis_engine::request::KeyItem, Failure> {
+    let mut parts = line.split('\t').map(str::trim);
+    let mut item = ibis_engine::request::KeyItem::from(parts.next().unwrap_or_default());
+    let place = parts.next().filter(|place| !place.is_empty());
+    let before = parts.next().filter(|before| !before.is_empty());
+    let read = place.map(super::commands::cite::locator).transpose();
+    let (Ok(locator), None) = (read, parts.next()) else {
+        return Err(Failure::new(
+            ErrorCode::BadInput,
+            cli("cli-keys-line", &[("line", &super::human::field(line))]),
+        ));
+    };
+    item.locator = locator;
+    item.prefix = before.map(super::commands::cite::plain).unwrap_or_default();
+    Ok(item)
 }
 
 pub(super) fn file(path: &Path) -> Result<Vec<ibis_engine::request::KeyItem>, Failure> {
