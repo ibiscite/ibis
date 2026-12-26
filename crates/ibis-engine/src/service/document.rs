@@ -13,7 +13,7 @@
 //! in part says so, and never passes.
 
 use super::error;
-use super::reading::{QuoteFound, QuotedIn};
+use super::reading::{QuoteFound, QuoteSpan, QuotedIn};
 use super::verification::ConfirmedWork;
 use super::{Cancellation, Engine, State, health, select};
 use crate::request::{ItemSelector, RecordsRequest};
@@ -199,7 +199,12 @@ pub struct Read {
 impl Read {
     /// Nothing stops the manuscript building from these libraries.
     pub fn settled(&self) -> bool {
-        self.complete && self.findings.is_empty() && self.unread_bibliography.is_empty()
+        self.complete
+            && self
+                .findings
+                .iter()
+                .all(|finding| finding.problem == Problem::QuotePageRange)
+            && self.unread_bibliography.is_empty()
     }
 }
 
@@ -236,7 +241,8 @@ pub struct Finding {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<usize>,
     pub problem: Problem,
-    /// For a quotation found on other pages, the printed pages it is on.
+    /// Printed pages or ranges found for a quotation. For a beginning, only the page it starts on.
+    /// For an unchecked quotation, unread PDF pages, counted from one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pages: Vec<String>,
     /// The same pages by attached file, when files of one reference have the
@@ -250,6 +256,54 @@ pub struct Finding {
 }
 
 impl Finding {
+    /// Show the attachment alongside its pages only when the copies differ.
+    fn quote_pages(&self, display: impl Fn(&str) -> String) -> String {
+        let listed = |pages: &[String]| pages.iter().map(|page| display(page)).collect::<Vec<_>>().join(", ");
+        if self.files.is_empty() {
+            listed(&self.pages)
+        } else {
+            self.files
+                .iter()
+                .map(|file| format!("{} ({})", listed(&file.pages), display(&file.title)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        }
+    }
+
+    /// Describe the pages in a quotation finding. The caller supplies its
+    /// own treatment of file names and the catalogue for its audience.
+    pub fn quote_message(
+        &self,
+        display: impl Fn(&str) -> String,
+        say: impl Fn(&str, &[(&str, &str)]) -> String,
+    ) -> Option<String> {
+        use Problem::*;
+        let last = self.quote_end();
+        let id = match self.problem {
+            QuoteOnOtherPage => "cli-check-quote-on-other-page",
+            QuotePageDiffers => "cli-check-quote-page-differs",
+            QuotePageRange if last.is_some() => "check-quote-continues",
+            QuotePageRange => "check-quote-page-range",
+            QuotePageUnknown if !self.pages.is_empty() => "check-quote-one-label",
+            QuotePageUnknown => "cli-check-quote-page-unknown",
+            QuoteBeginning if self.pages.is_empty() => "check-quote-beginning",
+            QuoteBeginning => "check-quote-beginning-page",
+            QuoteUnchecked if !self.pages.is_empty() => "check-quote-unread-pages",
+            QuoteNotFound => "cli-check-quote-not-found",
+            _ => return None,
+        };
+        let last = last.map(&display).unwrap_or_default();
+        let pages = self.quote_pages(display);
+        Some(say(id, &[("pages", &pages), ("last", &last)]))
+    }
+
+    /// The printed labels accepted from PDFs cannot contain an en dash.
+    /// Give a specific end only when there is just one suggested range.
+    fn quote_end(&self) -> Option<&str> {
+        let [range] = self.pages.as_slice() else { return None };
+        range.split_once('–').map(|(_, end)| end)
+    }
+
     fn new(place: Option<Place>, key: Option<String>, problem: Problem) -> Self {
         Self {
             place,
@@ -317,13 +371,16 @@ pub enum Problem {
     QuoteNotFound,
     /// The quotation is in the reference, but not on the cited page.
     QuoteOnOtherPage,
-    /// The quotation is on the cited page in one attached file, and on another
-    /// page in another, such as an earlier edition.
+    /// Attached editions disagree about the cited page or the range to cite.
     QuotePageDiffers,
+    /// The single page cited is one end of the quotation. Suggest the full range.
+    QuotePageRange,
+    /// The opening words were found near a page break, but the whole passage was not verified.
+    QuoteBeginning,
     /// The quotation is in the reference, whose printed pages are not known,
     /// so the cited page could not be checked.
     QuotePageUnknown,
-    /// The cited reference has no attachment whose text could be read.
+    /// No full match and at least one page or attachment could not be checked, or none was available.
     QuoteUnchecked,
     /// A quotation is cited without a page or other locator, which every
     /// common style asks for.
@@ -399,6 +456,11 @@ fn zotero_item<'a>(
         return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::AmbiguousKey));
     }
     Ok(selected)
+}
+
+pub(crate) struct ManuscriptCitations {
+    pub fingerprint: Fingerprint,
+    pub places: Vec<(String, usize)>,
 }
 
 /// A manuscript's kind, its citations as its markers write them, its links
@@ -847,7 +909,7 @@ impl Engine {
         let whole = failed.is_empty();
         let help_from = (own.is_some() && whole).then(|| self.state()).transpose()?;
         let mut result = checker
-            .checked_with_help(scanned, None, false, false, None, help_from.as_deref(), cancel)?
+            .checked_with_help(scanned, None, true, false, None, help_from.as_deref(), cancel)?
             .value;
         result.note_unread_bibliography(&failed);
         if !whole && let CheckResult::Checked(checked) = &mut result {
@@ -898,8 +960,23 @@ impl Engine {
     /// Every key a manuscript cites, in first-citation order, as it writes
     /// them. Refused when its citations cannot all be read.
     pub(crate) fn manuscript_keys(&self, document: &Path, cancel: &Cancellation) -> Result<Vec<String>, EngineError> {
+        let mut seen = BTreeSet::new();
+        Ok(self
+            .manuscript_citations(document, cancel)?
+            .places
+            .into_iter()
+            .filter_map(|(key, _)| seen.insert(key.clone()).then_some(key))
+            .collect())
+    }
+
+    /// All cited keys with the line where each citation starts.
+    pub(crate) fn manuscript_citations(
+        &self,
+        document: &Path,
+        cancel: &Cancellation,
+    ) -> Result<ManuscriptCitations, EngineError> {
         let unresolved = || EngineError::because(ErrorCode::BadInput, ErrorReason::DocumentCitations);
-        let (_, _, mut manuscript, _, live, _) = self
+        let (fingerprint, _, mut manuscript, _, live, _) = self
             .read_manuscript(document, false, cancel)?
             .map_err(|_| unresolved())?;
         // Word and Writer keep no key, so a library must know the reference.
@@ -913,17 +990,12 @@ impl Engine {
         if !manuscript.complete() || manuscript.cites_everything || !manuscript.problems.is_empty() {
             return Err(unresolved());
         }
-        let mut keys: Vec<String> = Vec::new();
-        for key in manuscript
+        let places = manuscript
             .citations
-            .iter()
-            .flat_map(|cited| cited.cites.iter().map(|cite| &cite.key))
-        {
-            if !keys.contains(key) {
-                keys.push(key.clone());
-            }
-        }
-        Ok(keys)
+            .into_iter()
+            .flat_map(|cited| cited.cites.into_iter().map(move |cite| (cite.key, cited.place.line)))
+            .collect();
+        Ok(ManuscriptCitations { fingerprint, places })
     }
 
     /// A manuscript's citations as its markers write them, and its links when asked.
@@ -939,31 +1011,35 @@ impl Engine {
         let (document, _) = self.asked(document)?;
         let document = document.as_path();
         if let Some(kind) = TextKind::of(document) {
-            let text = match ibis_sources::document::read_text(document, MAX_TEXT_BYTES as u64, stop(cancel)) {
-                Ok(text) => text,
+            let bytes = match ibis_sources::document::read(document, MAX_TEXT_BYTES as u64, stop(cancel)) {
+                Ok(bytes) => bytes,
                 Err(refusal) => {
                     cancel.check()?;
                     return Ok(Err(refusal));
                 }
             };
-            let read = reader.scan_text(kind, &text, &*stop(cancel));
+            let Ok(text) = std::str::from_utf8(&bytes) else {
+                return Ok(Err(Refusal::NotText));
+            };
+            let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+            let read = reader.scan_text(kind, text, &*stop(cancel));
             cancel.check()?;
             let manuscript = match read {
                 Ok(manuscript) => manuscript,
                 Err(refusal) => return Ok(Err(refusal)),
             };
             let mut links = ibis_sources::document::DirectLinks::default();
-            if online_links && let Err(refusal) = links.text(&text) {
+            if online_links && let Err(refusal) = links.text(text) {
                 return Ok(Err(refusal));
             }
             return Ok(Ok((
-                Fingerprint::of_bytes(text.as_bytes()),
+                Fingerprint::of_bytes(&bytes),
                 kind.into(),
                 manuscript,
                 links,
                 Vec::new(),
                 if self.for_ai_app {
-                    own_bibliography::named(kind, &text, document.parent().unwrap_or(Path::new("")))
+                    own_bibliography::named(kind, text, document.parent().unwrap_or(Path::new("")))
                 } else {
                     Vec::new()
                 },
@@ -1295,59 +1371,92 @@ impl Engine {
             .iter()
             .filter_map(|(key, found)| Some((key.as_str(), snapshot.get(&found.as_ref().ok()?.item)?)))
             .collect();
-        let mut findings = Vec::new();
-        for cited in &scanned.manuscript.citations {
-            let Some(quote) = &cited.quote else { continue };
-            // The closest answer of the cited references: none is a pass.
-            let mut closest: Option<(&str, Problem, Vec<QuotedFile>)> = None;
-            let rank = |problem: &Problem| match problem {
-                Problem::QuoteUnchecked => 0,
-                Problem::QuoteNotFound => 1,
-                Problem::QuotePageUnknown => 2,
-                Problem::QuoteOnOtherPage => 3,
-                _ => 4,
-            };
+        // Work through the snapshot in order of first citation. Keep results
+        // in manuscript order even when the same book turns up much later.
+        let citations = &scanned.manuscript.citations;
+        let mut order = Vec::new();
+        let mut groups = BTreeMap::<&ItemRef, Vec<(usize, &Cite, &str)>>::new();
+        for (index, cited) in citations.iter().enumerate() {
+            cancel.check()?;
+            let Some(quote) = cited.quote.as_deref() else { continue };
             for cite in &cited.cites {
                 let Some(&parent) = parents.get(cite.key.as_str()) else {
                     continue;
                 };
+                let group = groups.entry(parent.object.id()).or_default();
+                if group.is_empty() {
+                    order.push(parent);
+                }
+                group.push((index, cite, quote));
+            }
+        }
+
+        let rank = |problem: Problem, pages: &[String]| match problem {
+            Problem::QuoteNotFound => 0,
+            Problem::QuoteBeginning => 1,
+            Problem::QuoteUnchecked if pages.is_empty() => 2,
+            Problem::QuoteUnchecked => 3,
+            Problem::QuotePageUnknown => 4,
+            Problem::QuoteOnOtherPage => 5,
+            Problem::QuotePageDiffers => 6,
+            Problem::QuotePageRange => 7,
+            _ => -1,
+        };
+        let mut passed = vec![false; citations.len()];
+        let mut closest: Vec<Option<Finding>> = vec![None; citations.len()];
+        for parent in order {
+            let mut group = groups.remove(parent.object.id()).ok_or(ErrorCode::Internal)?;
+            group.retain(|(index, _, _)| !passed[*index]);
+            if group.is_empty() {
+                continue;
+            }
+            let queries: Vec<_> = group.iter().map(|&(_, _, quote)| quote).collect();
+            let results = self.find_quotes(&scanned.state, parent, &queries, cancel)?;
+            for ((index, cite, _), found) in group.into_iter().zip(results) {
+                if passed[index] {
+                    continue;
+                }
                 let page = cite
                     .locator
                     .as_ref()
                     .filter(|locator| locator.term == LocatorTerm::Page);
-                let (problem, files) = match self.find_quote(parent, quote, cancel)? {
-                    QuoteFound::Unread => (Problem::QuoteUnchecked, Vec::new()),
+                let mut files = Vec::new();
+                let (problem, pages) = match found {
+                    QuoteFound::Unread(pages) => (Problem::QuoteUnchecked, pages),
                     QuoteFound::NotFound => (Problem::QuoteNotFound, Vec::new()),
-                    QuoteFound::Found(files) => match page.map(|page| quoted_page(&page.value, files)) {
-                        None | Some(None) => {
-                            closest = None;
-                            break;
+                    QuoteFound::Beginning(pages) => (Problem::QuoteBeginning, pages),
+                    QuoteFound::Found(matches) => {
+                        let Some((problem, by_file)) = page.and_then(|locator| quoted_page(&locator.value, matches))
+                        else {
+                            passed[index] = true;
+                            closest[index] = None;
+                            continue;
+                        };
+                        let mut pages = Vec::new();
+                        for page in by_file.iter().flat_map(|file| &file.pages) {
+                            if !pages.contains(page) {
+                                pages.push(page.clone());
+                            }
                         }
-                        Some(Some(found)) => found,
-                    },
-                };
-                if closest.as_ref().is_none_or(|(_, best, _)| rank(&problem) > rank(best)) {
-                    closest = Some((&cite.key, problem, files));
-                }
-            }
-            if let Some((key, problem, mut files)) = closest {
-                let mut pages: Vec<String> = Vec::new();
-                for page in files.iter().flat_map(|file| &file.pages) {
-                    if !pages.contains(page) {
-                        pages.push(page.clone());
+                        if by_file.iter().any(|file| file.pages != pages) {
+                            files = by_file;
+                        }
+                        (problem, pages)
                     }
+                };
+                if closest[index]
+                    .as_ref()
+                    .is_none_or(|best| rank(problem, &pages) > rank(best.problem, &best.pages))
+                {
+                    closest[index] = Some(Finding {
+                        pages,
+                        files,
+                        ..Finding::new(Some(citations[index].place), Some(cite.key.clone()), problem)
+                    });
                 }
-                if files.iter().all(|file| file.pages == pages) {
-                    files.clear();
-                }
-                findings.push(Finding {
-                    pages,
-                    files,
-                    ..Finding::new(Some(cited.place), Some(key.to_owned()), problem)
-                });
             }
         }
-        Ok(findings)
+        Ok(closest.into_iter().flatten().collect())
     }
 
     /// Export the records `request.document` cites, in first-citation order.
@@ -1549,26 +1658,84 @@ impl Engine {
     }
 }
 
-/// What is wrong with citing `page` for a quotation these files hold. A page
-/// passes when every file whose printed pages are known has it there.
-fn quoted_page(page: &str, files: Vec<QuotedIn>) -> Option<(Problem, Vec<QuotedFile>)> {
-    let known: Vec<_> = files
-        .into_iter()
-        .map(|found| QuotedFile {
+/// Check each edition independently. An occurrence must cover both ends in
+/// one file, and every edition with known pagination must agree.
+fn quoted_page(locator: &str, matches: Vec<QuotedIn>) -> Option<(Problem, Vec<QuotedFile>)> {
+    let mut known = Vec::new();
+    let mut unknown = Vec::new();
+    let mut passed = 0;
+    let mut ranges = 0;
+    for found in matches {
+        let (issue, pages) = quote_locator(locator, &found.spans);
+        let file = QuotedFile {
             title: found.file,
-            pages: found.pages.into_iter().flatten().collect(),
-        })
-        .filter(|file| !file.pages.is_empty())
-        .collect();
-    let there = known
-        .iter()
-        .filter(|file| file.pages.iter().any(|found| on_page(page, found)))
-        .count();
-    match (known.len(), there) {
-        (0, _) => Some((Problem::QuotePageUnknown, known)),
-        (_, 0) => Some((Problem::QuoteOnOtherPage, known)),
-        (files, there) if files == there => None,
-        _ => Some((Problem::QuotePageDiffers, known)),
+            pages,
+        };
+        match issue {
+            Some(Problem::QuotePageUnknown) => {
+                if !file.pages.is_empty() {
+                    unknown.push(file);
+                }
+                continue;
+            }
+            Some(Problem::QuotePageRange) => ranges += 1,
+            None => passed += 1,
+            _ => {}
+        }
+        known.push(file);
+    }
+    if known.is_empty() {
+        Some((Problem::QuotePageUnknown, unknown))
+    } else if passed == known.len() {
+        None
+    } else if passed == 0 && ranges == 0 {
+        Some((Problem::QuoteOnOtherPage, known))
+    } else if ranges == known.len() && known.windows(2).all(|pair| pair[0].pages == pair[1].pages) {
+        Some((Problem::QuotePageRange, known))
+    } else {
+        Some((Problem::QuotePageDiffers, known))
+    }
+}
+
+/// Keep even a passing file's labels so a disagreement can name both editions.
+fn quote_locator(locator: &str, spans: &[QuoteSpan]) -> (Option<Problem>, Vec<String>) {
+    let mut matched = Vec::new();
+    let mut partial = Vec::new();
+    let mut other = Vec::new();
+    let mut known = Vec::new();
+    for span in spans {
+        let (Some(first), Some(last)) = (&span.first, &span.last) else {
+            if let Some(label) = span.first.as_ref().or(span.last.as_ref())
+                && !known.contains(label)
+            {
+                known.push(label.clone());
+            }
+            continue;
+        };
+        let pages = if first == last {
+            first.clone()
+        } else {
+            format!("{first}–{last}")
+        };
+        let list = if locator == pages || (on_page(locator, first) && on_page(locator, last)) {
+            &mut matched
+        } else if locator.trim() == first || locator.trim() == last {
+            &mut partial
+        } else {
+            &mut other
+        };
+        if !list.contains(&pages) {
+            list.push(pages);
+        }
+    }
+    if !matched.is_empty() {
+        (None, matched)
+    } else if !partial.is_empty() {
+        (Some(Problem::QuotePageRange), partial)
+    } else if !other.is_empty() {
+        (Some(Problem::QuoteOnOtherPage), other)
+    } else {
+        (Some(Problem::QuotePageUnknown), known)
     }
 }
 
@@ -1580,6 +1747,12 @@ fn on_page(locator: &str, page: &str) -> bool {
         // A label such as `A-3` is a page, not a range.
         if part == page {
             return true;
+        }
+        if ibis_core::locator::prefixed_page(part) {
+            return false;
+        }
+        if let Some((first, last)) = ibis_core::locator::prefixed_range(part) {
+            return first == page || last == page;
         }
         // `12f` is this page and the next; `12ff` this page on.
         let (part, more) = if let Some(part) = part.strip_suffix("ff.").or_else(|| part.strip_suffix("ff")) {

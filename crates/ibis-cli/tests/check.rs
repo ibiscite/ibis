@@ -256,6 +256,46 @@ fn a_pack_of_a_manuscript_goes_by_the_bib_it_names() {
 }
 
 #[test]
+fn a_quotation_on_two_printed_pages_suggests_the_range_for_either_end() {
+    let project = Project::new();
+    let pdf = ibis_sources::pdf::invented::invented_pdf(
+        &["The tide turns", "at dawn.", "The next day."],
+        Some(&[(0, Some("D"), "", 387)]),
+    );
+    std::fs::write(project.home.path().join("papers/atlas.pdf"), pdf).unwrap();
+    for (locator, status, problem) in [
+        ("pp. 387–388", 0, None),
+        ("p. 387", 0, Some("quote-page-range")),
+        ("p. 388", 0, Some("quote-page-range")),
+        ("p. 389", 1, Some("quote-on-other-page")),
+        ("pp. 386–387", 1, Some("quote-on-other-page")),
+        ("pp. 388–389", 1, Some("quote-on-other-page")),
+        ("pp. 387, 389", 1, Some("quote-on-other-page")),
+        ("pp. 386–389", 0, None),
+    ] {
+        project.write(
+            "draft.md",
+            &format!("\"The tide turns at dawn\" [@atlas2026, {locator}].\n"),
+        );
+        let (code, stdout, stderr) = project.run(&["check", "draft.md", "--quotes", "--json"]);
+        assert_eq!(code, status, "{stdout}{stderr}");
+        let answer: Value = serde_json::from_str(&stdout).unwrap();
+        let findings = answer["data"]["findings"].as_array().unwrap();
+        if let Some(problem) = problem {
+            assert_eq!(findings.len(), 1);
+            assert_eq!(findings[0]["problem"], problem);
+            assert_eq!(findings[0]["pages"], serde_json::json!(["387–388"]));
+        } else {
+            assert!(findings.is_empty(), "{stdout}");
+        }
+        if problem == Some("quote-page-range") {
+            let (_, report, _) = project.run(&["check", "draft.md", "--quotes"]);
+            assert!(report.contains("runs on to page 388. Cite 387–388."), "{report}");
+        }
+    }
+}
+
+#[test]
 fn a_block_is_checked_against_the_cited_pdf() {
     let project = Project::new();
     project.write(
@@ -412,4 +452,46 @@ fn outside_pdf_leaves_other_quotations_checked() {
             && stdout.contains("atlas2026\tThe quotation isn’t on the cited page"),
         "{stdout}"
     );
+}
+
+#[test]
+fn unread_pages_leave_only_the_unconfirmed_quote_unchecked() {
+    let project = Project::new();
+    let pdf = ibis_sources::pdf::invented::invented_pdf(
+        &["The tide turns at dawn.", "", "12", "The ship sailed."],
+        Some(&[(0, Some("D"), "", 10)]),
+    );
+    std::fs::write(project.home.path().join("papers/atlas.pdf"), pdf).unwrap();
+    project.write(
+        "draft.md",
+        "\"The tide turns at dawn\" [@atlas2026, p. 10].\n\n\"The ship came home\" [@atlas2026, p. 11].\n",
+    );
+    let (code, stdout, _) = project.run(&["check", "draft.md", "--quotes", "--json"]);
+    assert_eq!(code, 1, "{stdout}");
+    let answer: Value = serde_json::from_str(&stdout).unwrap();
+    let findings = answer["data"]["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 1, "{stdout}");
+    assert_eq!(findings[0]["problem"], "quote-unchecked");
+    assert_eq!(findings[0]["pages"], serde_json::json!(["2–3"]));
+    let (_, report, _) = project.run(&["check", "draft.md", "--quotes"]);
+    assert!(report.contains("couldn’t read these PDF pages (2–3)"), "{report}");
+}
+
+#[test]
+fn an_appendix_page_range_checks_in_markdown_and_latex() {
+    let project = Project::new();
+    let pdf =
+        ibis_sources::pdf::invented::invented_pdf(&["The tide turns", "at dawn."], Some(&[(0, Some("D"), "A-", 3)]));
+    std::fs::write(project.home.path().join("papers/atlas.pdf"), pdf).unwrap();
+    for (name, text) in [
+        ("draft.md", r#""The tide turns at dawn" [@atlas2026, pp. A-3–A-4]."#),
+        (
+            "draft.tex",
+            r#"``The tide turns at dawn'' \cite[pp.~A-3--A-4]{atlas2026}."#,
+        ),
+    ] {
+        project.write(name, text);
+        let (code, stdout, stderr) = project.run(&["check", name, "--quotes"]);
+        assert_eq!(code, 0, "{stdout}{stderr}");
+    }
 }

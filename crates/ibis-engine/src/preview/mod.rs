@@ -189,6 +189,8 @@ pub enum PreviewWork {
         start: u32,
         end: u32,
         text: bool,
+        /// Only for whole pages inside a text selection. Recognition has no geometry.
+        recognize_inside: bool,
     },
     Page(u32),
     Outline,
@@ -517,7 +519,7 @@ impl Document {
                     inferred: true,
                 });
             }
-            PreviewWork::Inspect { start, end, text } => {
+            PreviewWork::Inspect { start, end, text, .. } => {
                 let mut pages = Vec::new();
                 for n in start..=end {
                     cancel.check()?;

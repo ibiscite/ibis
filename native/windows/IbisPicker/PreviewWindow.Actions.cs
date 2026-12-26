@@ -344,12 +344,14 @@ public sealed partial class PreviewWindow
     private void NextMatchClicked(object sender, RoutedEventArgs args) => MoveMatch(1);
 
     private bool findFailed;
+    private string? findNotice;
 
     private async void FindChanged(object sender, TextChangedEventArgs args)
     {
         search?.Cancel();
         hits.Clear();
         findFailed = false;
+        findNotice = null;
         matchIndex = -1;
         MatchCount.Text = "";
         DrawMarks();
@@ -374,10 +376,11 @@ public sealed partial class PreviewWindow
                 if (token.IsCancellationRequested)
                     return;
                 hits.AddRange(batch.Hits);
+                findNotice = batch.Notice;
                 if (moveToFirstMatch && matchIndex < 0 && hits.Count > 0)
                     MoveMatch(1);
                 else
-                    UpdateMatchCount(batch.Done, batch.Notice);
+                    UpdateMatchCount(batch.Done);
                 if (SidebarMode.SelectedIndex == 2)
                     UpdateSidebar();
                 DrawMarks();
@@ -415,11 +418,13 @@ public sealed partial class PreviewWindow
         UpdateMatchCount(true);
     }
 
-    private void UpdateMatchCount(bool done, string? notice = null)
+    private void UpdateMatchCount(bool done)
     {
         MatchCount.Text = hits.Count == 0
-            ? (done ? notice ?? Word("reader-no-matches") : "")
+            ? (done ? findNotice ?? Word("reader-no-matches") : "")
             : Phrase("preview-match-count", ("index", Number(matchIndex + 1)), ("count", Number(hits.Count)));
+        if (hits.Count > 0 && findNotice is not null)
+            MatchCount.Text += " · " + findNotice;
         if (findFailed)
             MatchCount.Text = (hits.Count == 0 ? "" : MatchCount.Text + " · ") + Word("preview-find-incomplete");
         if (done)
@@ -607,6 +612,8 @@ public sealed partial class PreviewWindow
     }
 
     private int selectionTurn;
+    private bool selectionBlocked;
+    private string? selectionNotice;
     private PreviewWireSelectionMode selectionMode;
     private (int Count, ulong At, Windows.Foundation.Point Where) press;
 
@@ -698,6 +705,9 @@ public sealed partial class PreviewWindow
             selection = null;
             if (clicked || from.Page != to.Page || Math.Abs(from.X - to.X) + Math.Abs(from.Y - to.Y) >= 3000)
             {
+                selectionBlocked = true;
+                FillPages(true);
+                UpdateActions();
                 var selected = await engine.Select(opened.Doc, from, to, mode, lifetime.Token);
                 if (selectedTurn != selectionTurn || lifetime.IsCancellationRequested)
                     return;
@@ -707,7 +717,14 @@ public sealed partial class PreviewWindow
             _ = Remember();
         }
         catch (OperationCanceledException) { }
-        catch (Exception error) when (PickerWindow.IsEngineError(error)) { ShowProblem(Word("requestFailed")); }
+        catch (Exception error) when (error is PreviewFailure || PickerWindow.IsEngineError(error))
+        {
+            if (selectedTurn == selectionTurn && !lifetime.IsCancellationRequested)
+            {
+                selectionNotice = error is PreviewFailure failure ? failure.Message : Word("requestFailed");
+                SetNotice(selectionNotice);
+            }
+        }
     }
 
     private PreviewWireHighlight[] savedMarks = [];
@@ -865,6 +882,8 @@ public sealed partial class PreviewWindow
     private async Task RunAction(string action, bool asShown = false)
     {
         if (document is not { Doc: > 0 } opened || cancelPageField is not null)
+            return;
+        if (selectionBlocked && action is ("copy" or "copy-with-citation" or "cite" or "cite-through" or "share"))
             return;
         using var read = action == "read-page" ? CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token) : null;
         if (read is not null)

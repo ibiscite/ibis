@@ -12,7 +12,7 @@ use ibis_engine::catalogue::{self, Audience};
 use ibis_engine::write::bibtools::{BibChange, BibResult};
 use ibis_engine::{
     CheckResult, DocumentProblem, Doubt, EntryRefusal, EntryResult, Finding, KeyCheck, ProjectKey, ProjectProblem,
-    ProjectResult, QuotedFile, Which,
+    ProjectResult, Which,
 };
 use ibis_engine::{
     LibraryInfo, Reply, SourceWarning,
@@ -444,6 +444,7 @@ fn find_in_summary(data: &ibis_engine::FindInResult) -> String {
             }
         })
         .collect::<Vec<_>>();
+    lines.extend(data.notice.iter().cloned());
     if !data.complete {
         lines.push(cli("cli-find-in-more", &[("count", &passages.len().to_string())]));
     }
@@ -467,8 +468,42 @@ pub(super) fn bib_preview(change: &BibChange, out: Out) -> String {
 
 fn bib_notes(change: &BibChange) -> Vec<String> {
     let mut notes = Vec::new();
+    for keys in &change.separate {
+        notes.push(cli("cli-bib-separate", &[("keys", &field(&keys.join(", ")))]));
+    }
     for renamed in &change.renamed {
         let documents = renamed.cited_in.join(", ");
+        if let Some(clash) = &renamed.clash {
+            notes.push(cli(
+                "cli-bib-clash",
+                &[
+                    ("key", &field(&renamed.key)),
+                    ("new", &field(&renamed.new_key)),
+                    ("ours", &field(&clash.ours)),
+                    ("theirs", &field(&clash.theirs)),
+                ],
+            ));
+        } else if let Some(entry) = &renamed.referenced_by {
+            notes.push(cli(
+                "cli-bib-missing-target",
+                &[
+                    ("entry", &field(entry)),
+                    ("key", &field(&renamed.key)),
+                    ("new", &field(&renamed.new_key)),
+                ],
+            ));
+        }
+        if renamed.clash.is_some() || renamed.referenced_by.is_some() {
+            if !documents.is_empty() {
+                notes.push(cli(
+                    "cli-bib-clash-cited",
+                    &[("documents", &field(&documents)), ("new", &field(&renamed.new_key))],
+                ));
+            } else if renamed.clash.as_ref().is_some_and(|clash| !clash.checked_documents) {
+                notes.push(cli("cli-bib-clash-check", &[]));
+            }
+            continue;
+        }
         let id = if documents.is_empty() {
             "cli-bib-renamed"
         } else {
@@ -512,15 +547,62 @@ fn bib_notes(change: &BibChange) -> Vec<String> {
             .iter()
             .map(|key| cli("cli-bib-kept", &[("key", &field(key))])),
     );
-    notes.extend(change.duplicates.iter().map(|duplicate| {
-        cli(
+    for difference in &change.differences {
+        let value = |text: &str| out::truncate(&field(text), 160);
+        let ours = difference.ours.as_deref().map_or_else(
+            || cli("cli-bib-empty", &[]),
+            |text| cli("cli-bib-ours", &[("value", &value(text))]),
+        );
+        let other = if difference.key == difference.other_key {
+            String::new()
+        } else {
+            cli("cli-bib-their-key", &[("key", &field(&difference.other_key))])
+        };
+        let id = if difference.taken {
+            "cli-bib-taken"
+        } else {
+            "cli-bib-difference"
+        };
+        notes.push(cli(
+            id,
+            &[
+                ("key", &field(&difference.key)),
+                ("field", &field(&difference.field)),
+                ("ours", &ours),
+                ("theirs", &value(&difference.theirs)),
+                ("other", &other),
+            ],
+        ));
+    }
+    if change.differences.iter().any(|d| !d.taken) {
+        notes.push(cli("cli-bib-take", &[]));
+    }
+    for duplicate in &change.duplicates {
+        if duplicate.key == duplicate.existing
+            && change
+                .differences
+                .iter()
+                .any(|d| d.key == duplicate.existing && d.other_key == duplicate.key)
+        {
+            continue;
+        }
+        notes.push(cli(
             "cli-bib-duplicate",
             &[
                 ("key", &field(&duplicate.key)),
                 ("existing", &field(&duplicate.existing)),
             ],
-        )
-    }));
+        ));
+        if !duplicate.cited_in.is_empty() {
+            notes.push(cli(
+                "cli-bib-clash-cited",
+                &[
+                    ("documents", &field(&duplicate.cited_in.join(", "))),
+                    ("new", &field(&duplicate.existing)),
+                ],
+            ));
+        }
+    }
     notes.extend(
         change
             .missing
@@ -585,8 +667,28 @@ pub(super) fn bib_report(result: &BibResult, out: Out) -> String {
             said.into_iter().flatten().collect::<Vec<_>>().join(" ")
         }
         BibResult::Refused {
+            key: Some(key), take, ..
+        } => {
+            let mut text = cli("cli-bib-key-conflict", &[("key", &field(key))]);
+            if let Some(choice) = take {
+                text.push(' ');
+                text.push_str(&cli("cli-bib-choice-conflict", &[("choice", &field(choice))]));
+            }
+            text
+        }
+        BibResult::Refused {
+            take: Some(choice),
+            also_take: Some(part),
+            ..
+        } => cli(
+            "cli-bib-date-conflict",
+            &[("choice", &field(choice)), ("part", &field(part))],
+        ),
+        BibResult::Refused { take: Some(choice), .. } => cli("cli-bib-bad-take", &[("choice", &field(choice))]),
+        BibResult::Refused {
             refusal: ibis_engine::write::WriteProblem::Damaged,
             line: Some(line),
+            ..
         } => cli("cli-bib-damaged-at", &[("line", &line.to_string())]),
         BibResult::Refused { refusal, .. } => catalogue::problem(&refusal.problem(), Audience::Cli),
     }
@@ -867,13 +969,6 @@ fn trials_report(read: &ibis_engine::trials::Trials) -> String {
 fn check_finding(finding: &Finding) -> String {
     let key = finding.key.as_deref().map(field).unwrap_or_default();
     let current = finding.current.as_deref().map(field).unwrap_or_default();
-    let listed = |pages: &[String]| pages.iter().map(|page| field(page)).collect::<Vec<_>>().join(", ");
-    let pages = if finding.files.is_empty() {
-        listed(&finding.pages)
-    } else {
-        let file = |file: &QuotedFile| format!("{} ({})", listed(&file.pages), field(&file.title));
-        finding.files.iter().map(file).collect::<Vec<_>>().join(", ")
-    };
     let problem = match finding.problem {
         DocumentProblem::Unclosed => cli("cli-check-unclosed", &[]),
         DocumentProblem::WithoutKey => cli("cli-check-without-key", &[]),
@@ -895,11 +990,15 @@ fn check_finding(finding: &Finding) -> String {
         DocumentProblem::Renamed => cli("cli-check-renamed", &[("current", &current)]),
         DocumentProblem::ProjectKeyChanged => cli("cli-set-key-changed", &[("key", &key)]),
         DocumentProblem::CitesEverything => cli("cli-check-cites-everything", &[]),
-        DocumentProblem::QuoteNotFound => cli("cli-check-quote-not-found", &[]),
-        DocumentProblem::QuoteOnOtherPage => cli("cli-check-quote-on-other-page", &[("pages", &pages)]),
-        DocumentProblem::QuotePageDiffers => cli("cli-check-quote-page-differs", &[("pages", &pages)]),
-        DocumentProblem::QuotePageUnknown => cli("cli-check-quote-page-unknown", &[]),
-        DocumentProblem::QuoteUnchecked => cli("cli-check-quote-unchecked", &[]),
+        DocumentProblem::QuoteNotFound
+        | DocumentProblem::QuoteOnOtherPage
+        | DocumentProblem::QuotePageDiffers
+        | DocumentProblem::QuotePageRange
+        | DocumentProblem::QuotePageUnknown
+        | DocumentProblem::QuoteBeginning
+        | DocumentProblem::QuoteUnchecked => finding
+            .quote_message(field, cli)
+            .unwrap_or_else(|| cli("cli-check-quote-unchecked", &[])),
         DocumentProblem::QuoteWithoutLocator => cli("cli-check-quote-without-locator", &[]),
         DocumentProblem::BibliographyCaseDuplicate => {
             cli("cli-check-bib-case-duplicate", &[("key", &key), ("current", &current)])
@@ -1192,7 +1291,12 @@ pub(super) fn collection_match(found: &ibis_engine::CollectionMatch) -> String {
     let mut path = vec![field(&found.library_name)];
     path.extend(found.parent.as_deref().map(field));
     path.push(field(&found.name));
-    format!("{} ({})", path.join(" / "), field(&found.key))
+    format!(
+        "{} ({}/{})",
+        path.join(" / "),
+        found.library.as_str(),
+        field(&found.key)
+    )
 }
 
 pub(super) fn quoted(text: &str) -> String {

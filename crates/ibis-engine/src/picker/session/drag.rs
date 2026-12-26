@@ -36,13 +36,13 @@ impl PickerSession {
     pub(super) fn copy_row(&self, engine: &Engine, row: &PickerRow) -> Result<PickerDragResult, EngineError> {
         let (entries, _) = self.pending_decided();
         let mut matches = entries.iter().filter(|entry| entry.row.id == row.id);
-        let defaults = PickerDetails::default();
-        let details = matches
-            .next()
-            .filter(|_| matches.next().is_none())
-            .map_or(&defaults, |entry| &entry.details);
+        let details = match (matches.next(), matches.next()) {
+            (None, _) => self.cited_details(&row.id),
+            (Some(entry), None) => entry.details.clone(),
+            (Some(_), Some(_)) => PickerDetails::default(),
+        };
         let format = self.format().ok_or(ErrorCode::BadInput)?;
-        let mut draft = citation_draft([(row, details)], &format, false);
+        let mut draft = citation_draft([(row, &details)], &format, false);
         draft.output_locale.clone_from(&self.choices.citation_locale);
         let request = crate::citations::draft_request(draft).map_err(|_| ErrorCode::BadInput)?;
         let prepared = engine.prepare_picker_citation(&request, self.outside().as_ref(), &Cancellation::default())?;

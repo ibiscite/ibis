@@ -197,7 +197,7 @@ fn cite_pages_come_only_from_the_pdfs_labels() {
         pages.iter().map(|page| page.cite_page.as_deref()).collect::<Vec<_>>(),
         [Some("xii"), Some("1"), None]
     );
-    let (passages, _) = find_passages(&text, "lantern", &Cancellation::default()).unwrap();
+    let (passages, _, _) = find_passages(&text, "lantern", &Cancellation::default()).unwrap();
     assert_eq!(
         (passages[0].pdf_page, passages[0].cite_page.as_deref()),
         (Some(2), Some("1"))
@@ -273,7 +273,7 @@ fn find_in_ignores_case_and_line_breaks_and_gives_short_one_line_passages() {
     let page = format!("{filler}a Brass\n  LANTERN glows {filler}");
     let text = paged(&["Nothing here.", &page]);
     let query = PageWords::query("brass lantern");
-    let (passages, complete) = find_passages(&text, &query, &Cancellation::default()).unwrap();
+    let (passages, complete, _) = find_passages(&text, &query, &Cancellation::default()).unwrap();
     assert!(complete);
     assert_eq!(passages.len(), 1);
     assert_eq!(passages[0].pdf_page, Some(2));
@@ -289,7 +289,7 @@ fn find_in_ignores_case_and_line_breaks_and_gives_short_one_line_passages() {
 fn a_find_match_preserves_punctuation_and_case_and_rejoins_wrapped_words() {
     let text = paged(&["The “surprisingly eﬃ‐ \n  cient” lantern warms the room."]);
     let query = passage_query("“surprisingly efficient”").unwrap();
-    let (passages, _) = find_passages(&text, &query, &Cancellation::default()).unwrap();
+    let (passages, _, _) = find_passages(&text, &query, &Cancellation::default()).unwrap();
     assert_eq!(passages[0].quote, "“surprisingly efficient”");
 }
 
@@ -394,19 +394,64 @@ fn rereading_an_unchanged_library_keeps_attachment_ids_and_a_failed_read_says_so
     assert_eq!(read(&id).err().map(reason), Some(Some(ErrorReason::NoAttachmentText)));
 }
 
+fn quote_pages(text: &DocumentText, quote: &str, cancel: &Cancellation) -> Result<Vec<QuoteSpan>, EngineError> {
+    quote_matches(&PreparedText::new(text, cancel)?, quote, cancel)
+}
+
 #[test]
 fn a_quotation_matches_across_typography_hyphenation_and_page_breaks() {
     let mut text = paged(&["The ships\u{2019} lan-\nterns guide", "them home \u{2014} always."]);
     text.cite_pages = Some(vec![Some("xi".into()), Some("xii".into())]);
     let pages = |quote: &str| quote_pages(&text, quote, &Cancellation::default()).unwrap();
-    assert_eq!(pages("ships' lanterns guide"), [Some("xi".to_owned())]);
-    assert_eq!(pages("lanterns guide them home - always"), [Some("xi".to_owned())]);
-    assert_eq!(pages("The ships\u{2019} [\u{2026}] always"), [Some("xi".to_owned())]);
-    assert_eq!(pages("always \u{2026} ships"), Vec::<Option<String>>::new());
+    let span = |last: &str| QuoteSpan {
+        first: Some("xi".into()),
+        last: Some(last.into()),
+    };
+    assert_eq!(pages("ships' lanterns guide"), [span("xi")]);
+    assert_eq!(pages("lanterns guide them home - always"), [span("xii")]);
+    assert_eq!(pages("The ships\u{2019} [\u{2026}] always"), [span("xii")]);
+    assert!(pages("always \u{2026} ships").is_empty());
     assert_eq!(
         quote_pages(&whole("Lanterns guide."), "lanterns guide", &Cancellation::default()).unwrap(),
-        [None]
+        [QuoteSpan {
+            first: None,
+            last: None
+        }]
     );
+}
+
+#[test]
+fn the_last_word_sets_the_end_even_when_it_is_split_at_the_break() {
+    let cancel = Cancellation::default();
+    for (first, last) in [("Été at the har-\n", "bour"), ("Été at the\n387", "388\nharbour")] {
+        let mut text = paged(&[first, last, "The next page"]);
+        text.cite_pages = Some(vec![Some("387".into()), Some("388".into()), Some("389".into())]);
+        assert_eq!(
+            quote_pages(&text, "Été at the harbour", &cancel).unwrap(),
+            [QuoteSpan {
+                first: Some("387".into()),
+                last: Some("388".into())
+            }]
+        );
+    }
+    for (first, last) in [
+        ("Été at the", "A book of tides\nharbour"),
+        ("Été at the\n1. See the map.", "harbour"),
+    ] {
+        let text = paged(&[first, last]);
+        assert!(quote_pages(&text, "Été at the harbour", &cancel).unwrap().is_empty());
+        assert_eq!(
+            beginning(
+                &PreparedText::new(&text, &cancel).unwrap(),
+                "Été at the harbour",
+                &cancel
+            )
+            .unwrap(),
+            Some(1)
+        );
+    }
+    let gap = paged(&["Été at the", "", "harbour"]);
+    assert!(quote_pages(&gap, "Été at the harbour", &cancel).unwrap().is_empty());
 }
 
 /// A one-reference library whose PDF the stand-in extractor reads as `pages`, with `labels`.
@@ -627,9 +672,16 @@ fn a_file_outside_the_library_folder_is_listed_beside_the_others() {
     let engine = engine.with_pdf_reader(ibis_sources::pdf::PdfReader::new(program));
     let found = outline(&engine, "atlas").unwrap();
     let (parent, _) = parse_id(&engine.state().unwrap(), &found.attachments[0].id).unwrap();
-    let check = |q| engine.find_quote(&parent, q, &Cancellation::default()).unwrap();
-    assert!(matches!(check("Invented lantern"), QuoteFound::Found(_)));
-    assert_eq!(check("other"), QuoteFound::Unread);
+    let results = engine
+        .find_quotes(
+            &engine.state().unwrap(),
+            &parent,
+            &["Invented lantern", "other"],
+            &Cancellation::default(),
+        )
+        .unwrap();
+    assert!(matches!(results[0], QuoteFound::Found(_)));
+    assert_eq!(results[1], QuoteFound::Unread(Vec::new()));
     let texts: Vec<_> = found.attachments.iter().map(|attachment| attachment.text).collect();
     assert_eq!(texts, [TextAvailability::Available, TextAvailability::OutsideLibrary]);
 }
@@ -770,7 +822,7 @@ fn page_words_return_the_matching_spelling() {
         ("wellknown", "wellknown"),
         ("representative", "representative"),
     ] {
-        let (hits, _) = find_passages(&text, &passage_query(query).unwrap(), &cancel).unwrap();
+        let (hits, _, _) = find_passages(&text, &passage_query(query).unwrap(), &cancel).unwrap();
         assert_eq!(hits[0].quote, expected);
         assert!(!quote_pages(&text, query, &cancel).unwrap().is_empty());
     }
@@ -852,4 +904,45 @@ fn editorial_brackets_keep_the_surrounding_words() {
             .unwrap()
             .is_empty()
     );
+}
+
+#[test]
+fn find_names_five_runs_even_when_six_pages_in_a_row_were_skipped() {
+    for matched in [true, false] {
+        let mut coverage = SearchCoverage {
+            matched,
+            ..Default::default()
+        };
+        coverage.record(true, true);
+        for _ in 2..=7 {
+            coverage.record(false, false);
+        }
+        assert!(coverage.notice().unwrap().ends_with("6 PDF pages (2–7)"));
+        for _ in 0..4 {
+            coverage.record(true, true);
+            coverage.record(false, true);
+        }
+        assert!(coverage.notice().unwrap().ends_with("(2–7, 9, 11, 13, 15)"));
+        coverage.record(true, true);
+        coverage.record(false, false);
+        assert!(coverage.notice().unwrap().ends_with("11 PDF pages"));
+    }
+}
+
+#[test]
+fn a_bare_number_on_a_middle_page_is_neither_a_hit_nor_a_bridge() {
+    for label in [None, Some("12".into())] {
+        let mut text = paged(&["The tide", "12", "turned late.", "In 1204", "At dusk."]);
+        text.cite_pages = Some(vec![None, label, None, None, None]);
+        let cancel = Cancellation::default();
+        let (hits, _, coverage) = find_passages(&text, "12", &cancel).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].pdf_page, Some(4));
+        assert_eq!(coverage.ranges(), ["2"]);
+        let book = PreparedText::new(&text, &cancel).unwrap();
+        assert_eq!(book.coverage.ranges(), ["2"]);
+        for quote in ["The tide 12 turned", "The tide ... turned"] {
+            assert!(quote_matches(&book, quote, &cancel).unwrap().is_empty());
+        }
+    }
 }

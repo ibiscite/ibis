@@ -303,6 +303,7 @@ impl Online {
         found.segments = vec![super::super::PickerSegment {
             row: Some(row),
             complete: false,
+            proposed: None,
             locator: None,
             prefix: None,
             list: None,

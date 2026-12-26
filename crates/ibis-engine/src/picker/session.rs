@@ -72,6 +72,11 @@ enum PickerUndo {
     RemoveAgain(u64),
 }
 
+struct ShownPreview {
+    preview: PickerShownPreview,
+    pages: Vec<(ItemRef, Locator)>,
+}
+
 struct CachedPreview {
     entries: Vec<PickerEntry>,
     format: String,
@@ -180,7 +185,7 @@ pub struct PickerSession {
     /// The last reply did so, and its citation is still to be formatted.
     pub(super) owes_preview: bool,
     /// The citation last shown, kept on screen while the next is pending.
-    last_shown: Option<PickerShownPreview>,
+    last_shown: Option<ShownPreview>,
     shown_order: Vec<(ItemRef, Option<u64>)>,
     format_previews: HashMap<String, PickerFormatPreviewResult>,
     peeks: peek::Peeks,
@@ -2083,8 +2088,13 @@ impl PickerSession {
 
     /// The page the row's highlight gives, unless a page was typed for it.
     fn proposed_page(&self, item: &ItemRef) -> Option<&Locator> {
-        self.found
-            .as_ref()?
+        let found = self.found.as_ref()?;
+        if let Some(segment) = found.segments.iter().find(|segment| {
+            segment.complete && segment.list.is_none() && segment.row.as_ref().is_some_and(|row| &row.id == item)
+        }) {
+            return segment.proposed.as_ref().filter(|_| segment.locator.is_none());
+        }
+        found
             .pages
             .get(item)
             .filter(|_| self.typed_details(item).locator.is_none())
@@ -2180,7 +2190,7 @@ impl PickerSession {
         // A pasted list cites every reference it names, in order, wherever it was typed.
         for segment in segments.filter(|segment| segment.complete || segment.list.is_some()) {
             let details = PickerDetails {
-                locator: segment.locator.clone(),
+                locator: segment.locator.clone().or_else(|| segment.proposed.clone()),
                 prefix: segment.prefix.clone(),
                 ..PickerDetails::default()
             };
@@ -3187,15 +3197,21 @@ impl PickerSession {
         screen.preview = (can_deliver && screen.show_action_row).then_some(preview).flatten();
         screen.preview_pending = pending && screen.show_action_row;
         if let Some(shown) = &screen.preview {
-            self.last_shown = Some(PickerShownPreview {
-                text: shown.text.clone(),
-                display: shown.display.clone(),
+            self.last_shown = Some(ShownPreview {
+                preview: PickerShownPreview {
+                    text: shown.text.clone(),
+                    display: shown.display.clone(),
+                },
+                pages: entries
+                    .iter()
+                    .filter_map(|entry| Some((entry.row.id.clone(), entry.details.locator.clone()?)))
+                    .collect(),
             });
         } else if !screen.preview_pending {
             self.last_shown = None;
         }
         screen.shown_preview = if screen.preview_pending {
-            self.last_shown.clone()
+            self.last_shown.as_ref().map(|shown| shown.preview.clone())
         } else {
             keyed
         };

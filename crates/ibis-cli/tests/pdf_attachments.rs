@@ -406,19 +406,50 @@ fn quote_uses_a_verified_printed_label_or_a_page_supplied_by_the_reader() {
 }
 
 #[test]
-fn pdf_scan_find_explains_only_empty_results() {
+fn pdf_find_lists_skipped_pages_with_and_without_matches() {
     let library = Library::new();
     std::fs::write(
         library.root.join("papers/atlas.pdf"),
-        ibis_sources::pdf::invented::invented_pdf(&["", "Lantern", ""], None),
+        ibis_sources::pdf::invented::invented_pdf(&["", "Lantern", "", "Tide"], None),
     )
     .unwrap();
     let (status, stdout, stderr) = library.run(&["find", "atlas2026", "harbour"]);
     assert_eq!(status, 0, "{stderr}");
-    assert_eq!(stdout.trim(), "No matches. Couldn’t search 2 pages");
+    let notice = "Couldn’t search 2 PDF pages (1, 3)";
+    assert_eq!(stdout.trim(), format!("No matches. {notice}"));
+    let (status, stdout, stderr) = library.run(&["find", "atlas2026", "lantern"]);
+    assert_eq!(status, 0, "{stderr}");
+    assert!(stdout.contains("Lantern") && stdout.contains(notice), "{stdout}");
     let found = library.json(&["find", "atlas2026", "lantern"]);
     assert_eq!(found["data"]["passages"][0]["pdf_page"], 2);
-    assert!(found["data"]["notice"].is_null());
+    assert_eq!(found["data"]["notice"], notice);
+    // Warnings stay off the key list, including when no passage was found.
+    for (query, key) in [("lantern", "atlas2026"), ("harbour", "")] {
+        let (code, keys, notes) = library.run(&["find", "atlas2026", query, "--keys"]);
+        assert_eq!(code, 0, "{notes}");
+        assert_eq!(keys.trim(), key);
+        assert_eq!(notes.matches(notice).count(), 1, "{notes}");
+        assert!(!notes.contains("No passage holds those words"), "{notes}");
+    }
+}
+
+#[test]
+fn find_names_a_run_of_six_unread_pages_even_with_a_hit() {
+    let library = Library::new();
+    std::fs::write(
+        library.root.join("papers/atlas.pdf"),
+        ibis_sources::pdf::invented::invented_pdf(&["Lantern", "", "", "", "", "", "", "Tide"], None),
+    )
+    .unwrap();
+    for query in ["lantern", "harbour"] {
+        let found = library.json(&["find", "atlas2026", query]);
+        let notice = found["data"]["notice"].as_str().unwrap();
+        assert!(notice.ends_with("Couldn’t search 6 PDF pages (2–7)"), "{notice}");
+        assert_eq!(
+            found["data"]["passages"].as_array().unwrap().is_empty(),
+            query == "harbour"
+        );
+    }
 }
 
 #[test]

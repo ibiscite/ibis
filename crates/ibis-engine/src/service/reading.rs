@@ -177,7 +177,7 @@ pub struct FindInResult {
     /// The parent reference's unique citation key, when the library provides one.
     pub citekey: Option<String>,
     pub passages: Vec<Passage>,
-    /// Why an empty search couldn't rule out a match.
+    /// Which pages could not be searched, even when other pages matched.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notice: Option<String>,
     /// False when more passages hold the words than one answer gives.
@@ -451,16 +451,7 @@ impl Engine {
     ) -> Result<health::Checked<FindInResult>, EngineError> {
         let query = passage_query(&request.query)?;
         let (state, parent, text) = self.attachment_text(&request.attachment, false, cancel)?;
-        let (passages, complete) = find_passages(&text, &query, cancel)?;
-        let mut coverage = SearchCoverage::default();
-        if passages.is_empty()
-            && let Body::Pages(pages) = &text.body
-        {
-            for page in pages {
-                cancel.check()?;
-                coverage.page(Some(page));
-            }
-        }
+        let (passages, complete, coverage) = find_passages(&text, &query, cancel)?;
         let result = FindInResult {
             notice: coverage.notice(),
             attachment: request.attachment.clone(),
@@ -476,46 +467,86 @@ impl Engine {
         })
     }
 
-    /// Where a manuscript's quotation of `parent` is in its attachments' text.
-    pub(super) fn find_quote(
+    /// One reference from this check's snapshot. Read each of its files once
+    /// and drop its index before reading the next, even for a long manuscript.
+    pub(super) fn find_quotes(
         &self,
+        state: &State,
         parent: &SnapshotObject,
-        quote: &str,
+        quotes: &[&str],
         cancel: &Cancellation,
-    ) -> Result<QuoteFound, EngineError> {
-        let state = self.state()?;
-        let owner = self.owner(&state, parent)?;
-        let mut read = false;
-        let mut skipped = false;
-        let mut files = Vec::new();
-        for listed in self.listed(&state, &owner, parent)? {
+    ) -> Result<Vec<QuoteFound>, EngineError> {
+        cancel.check()?;
+        let owner = self.owner(state, parent)?;
+        let files = self.listed(state, &owner, parent)?;
+        let mut incomplete = files.is_empty();
+        let mut unread = Vec::new();
+        let mut results = vec![(Vec::new(), Vec::new()); quotes.len()];
+        for listed in files {
             cancel.check()?;
             let text = match self.text(&owner, parent, &listed, cancel) {
                 Err(failure)
                     if failure.code == ErrorCode::ResourceLimit
                         || failure.reason == Some(ErrorReason::AttachmentOutsideLibrary) =>
                 {
-                    skipped = true;
+                    incomplete = true;
                     continue;
                 }
                 text => text?,
             };
-            if let TextState::Text(text) = text {
-                read = true;
-                let pages = quote_pages(&text, quote, cancel)?;
-                if !pages.is_empty() {
-                    files.push(QuotedIn {
-                        file: listed.title,
-                        pages,
+            cancel.check()?;
+            let TextState::Text(text) = text else {
+                incomplete = true;
+                continue;
+            };
+            let book = PreparedText::new(&text, cancel)?;
+            if book.coverage.skipped > 0 {
+                incomplete = true;
+                if matches!(text.body, Body::Pages(_)) {
+                    unread.extend(book.coverage.ranges());
+                }
+            }
+            if let Some(total) = text.total_pages {
+                let read = match &text.body {
+                    Body::Pages(pages) => pages.len() as u32,
+                    Body::Whole(_) => text.indexed_pages.unwrap_or(0),
+                };
+                incomplete |= read < total;
+            } else if text.indexed_pages.is_some() {
+                // The index does not say whether it reached the end of the file.
+                incomplete = true;
+            }
+            for (&quote, (matches, beginnings)) in quotes.iter().zip(&mut results) {
+                cancel.check()?;
+                let spans = quote_matches(&book, quote, cancel)?;
+                if !spans.is_empty() {
+                    matches.push(QuotedIn {
+                        file: listed.title.clone(),
+                        spans,
                     });
+                } else if matches.is_empty()
+                    && !incomplete
+                    && let Some(page) = beginning(&book, quote, cancel)?
+                {
+                    beginnings.push(text.cite_page(page));
                 }
             }
         }
-        Ok(match (read && !skipped, files.is_empty()) {
-            (false, true) => QuoteFound::Unread,
-            (true, true) => QuoteFound::NotFound,
-            (_, false) => QuoteFound::Found(files),
-        })
+        cancel.check()?;
+        Ok(results
+            .into_iter()
+            .map(|(matches, beginnings)| {
+                if !matches.is_empty() {
+                    QuoteFound::Found(matches)
+                } else if incomplete {
+                    QuoteFound::Unread(unread.clone())
+                } else if !beginnings.is_empty() {
+                    QuoteFound::Beginning(beginnings.into_iter().flatten().collect())
+                } else {
+                    QuoteFound::NotFound
+                }
+            })
+            .collect())
     }
 
     /// The library of the reference an attachment id belongs to.
@@ -1207,47 +1238,113 @@ fn bodies(text: &DocumentText) -> Vec<(Option<u32>, &str)> {
 }
 
 /// Across the whole search, including all batches in the PDF window.
-/// Blank pages are common, so mention them only when nothing matched.
 #[derive(Default)]
 pub(crate) struct SearchCoverage {
     pub(crate) pages: u32,
     pub(crate) matched: bool,
+    skipped: u32,
     blank: u32,
-    failed: u32,
+    missing: Vec<(u32, u32)>,
 }
 
 impl SearchCoverage {
-    pub(crate) fn page(&mut self, text: Option<&str>) {
+    pub(crate) fn searchable(&mut self, text: Option<&str>, page: u32, count: u32, label: Option<&str>) -> bool {
+        let usable = text.is_some_and(|body| {
+            if page > 1 && page < count {
+                page_body(body, label)
+            } else {
+                ibis_sources::reading::has_searchable_text(body)
+            }
+        });
+        self.record(usable, text.is_some());
+        usable
+    }
+
+    fn record(&mut self, usable: bool, read: bool) {
         self.pages += 1;
-        match text {
-            None => self.failed += 1,
-            Some(words) if !ibis_sources::reading::has_searchable_text(words) => self.blank += 1,
-            Some(_) => {}
+        if usable {
+            return;
+        }
+        self.skipped += 1;
+        if read {
+            self.blank += 1;
+        }
+        if let Some((_, end)) = self.missing.last_mut()
+            && *end + 1 == self.pages
+        {
+            *end = self.pages;
+        } else if self.missing.len() <= 5 {
+            // Keep a sixth run only to know the list is too long.
+            self.missing.push((self.pages, self.pages));
         }
     }
 
+    fn ranges(&self) -> Vec<String> {
+        if self.missing.len() > 5 {
+            return Vec::new();
+        }
+        self.missing
+            .iter()
+            .map(|(first, last)| {
+                if first == last {
+                    first.to_string()
+                } else {
+                    format!("{first}–{last}")
+                }
+            })
+            .collect()
+    }
+
     pub(crate) fn notice(&self) -> Option<String> {
-        let skipped = self.blank + self.failed;
-        if self.matched || skipped == 0 {
+        if self.skipped == 0 {
             return None;
         }
-        let key = if self.blank == self.pages {
-            "preview-find-no-text"
-        } else if skipped == 1 {
-            "preview-find-one-skipped"
-        } else {
-            "preview-find-skipped"
+        let pages = self.ranges().join(", ");
+        let key = match (self.skipped, !pages.is_empty()) {
+            (1, true) => "preview-find-one-skipped",
+            (1, false) => "preview-find-one-unknown",
+            (_, true) => "preview-find-few-skipped",
+            (_, false) => "preview-find-skipped",
         };
-        crate::catalogue::text(key, None, &[("count", &skipped.to_string())])
+        let notice = crate::catalogue::text(key, None, &[("count", &self.skipped.to_string()), ("pages", &pages)])?;
+        if self.matched {
+            return Some(notice);
+        }
+        let key = if self.pages > 0 && self.blank == self.pages {
+            "preview-find-no-text"
+        } else {
+            "preview-find-none-skipped"
+        };
+        crate::catalogue::text(key, None, &[("notice", &notice)])
     }
 }
 
 /// The first passages of `text` that hold `query`, already folded, and
 /// whether they are all there are.
-fn find_passages(text: &DocumentText, query: &str, cancel: &Cancellation) -> Result<(Vec<Passage>, bool), EngineError> {
+fn find_passages(
+    text: &DocumentText,
+    query: &str,
+    cancel: &Cancellation,
+) -> Result<(Vec<Passage>, bool, SearchCoverage), EngineError> {
     let mut passages = Vec::new();
-    for (page, body) in bodies(text) {
+    let mut complete = true;
+    let mut coverage = SearchCoverage::default();
+    let pages = bodies(text);
+    let count = pages.len() as u32;
+    for (page, body) in pages {
         cancel.check()?;
+        if let Some(page) = page {
+            if !coverage.searchable(Some(body), page, count, text.cite_page(page).as_deref()) {
+                continue;
+            }
+        } else if let (Some(indexed), Some(total)) = (text.indexed_pages, text.total_pages) {
+            // A partial index gives a count, but no verified page breaks.
+            coverage.skipped = total.saturating_sub(indexed);
+        }
+        // Even when the reply is full, count any unread pages left in the PDF.
+        if !complete {
+            continue;
+        }
         let words = PageWords::new(body);
         let mut covered = 0;
         for hit in words.matches(query) {
@@ -1258,7 +1355,8 @@ fn find_passages(text: &DocumentText, query: &str, cancel: &Cancellation) -> Res
             let (from, to) = passage_bounds(&words.text, start, end);
             covered = to;
             if passages.len() == MAX_PASSAGES {
-                return Ok((passages, false));
+                complete = false;
+                break;
             }
             passages.push(Passage {
                 pdf_page: page,
@@ -1269,15 +1367,18 @@ fn find_passages(text: &DocumentText, query: &str, cancel: &Cancellation) -> Res
             });
         }
     }
-    Ok((passages, true))
+    coverage.matched = !passages.is_empty();
+    Ok((passages, complete, coverage))
 }
 
 /// Where a quotation is in a reference's attachments.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum QuoteFound {
     /// At least one necessary attachment could not be checked.
-    Unread,
+    Unread(Vec<String>),
     NotFound,
+    /// Only the opening words could be checked near a page break.
+    Beginning(Vec<String>),
     /// The files that hold it. Their pages are never put together: two
     /// editions of one work number the same words differently.
     Found(Vec<QuotedIn>),
@@ -1288,13 +1389,151 @@ pub(super) enum QuoteFound {
 pub(super) struct QuotedIn {
     /// The attachment's title, never its path.
     pub file: String,
-    /// Each place it starts: its printed page, or `None` where the file's
-    /// printed pages are not known.
-    pub pages: Vec<Option<String>>,
+    pub spans: Vec<QuoteSpan>,
 }
 
-/// Printed pages where a quote starts. An ellipsis can omit words even across pages.
-fn quote_pages(text: &DocumentText, quote: &str, cancel: &Cancellation) -> Result<Vec<Option<String>>, EngineError> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct QuoteSpan {
+    pub first: Option<String>,
+    pub last: Option<String>,
+}
+
+/// An isolated page number is not a body of text. A sign, equation,
+/// caption or more than one number can be part of the author's work.
+pub(crate) fn page_body(text: &str, label: Option<&str>) -> bool {
+    let trimmed = text.trim();
+    let dash = ['-', '–', '—'];
+    let inside = trimmed
+        .strip_prefix(dash)
+        .and_then(|t| t.strip_suffix(dash))
+        .unwrap_or(trimmed)
+        .trim();
+    if inside.chars().all(char::is_numeric) {
+        return false;
+    }
+    let (from, to) = printed_number(text, label);
+    text.chars()
+        .skip(from)
+        .take(to.saturating_sub(from))
+        .any(char::is_alphanumeric)
+}
+
+/// Where a page's words begin and end without its printed number, `label`, alone
+/// on the first or the last line. A dash on both sides is decoration; one sign
+/// before a number, or brackets as around an equation's, may be the text's own.
+pub(crate) fn printed_number(text: &str, label: Option<&str>) -> (usize, usize) {
+    let count = text.chars().count();
+    let Some(label) = label else {
+        return (0, count);
+    };
+    let dash = ['-', '–', '—'];
+    let alone = |line: &str| {
+        let line = line.trim();
+        let inside = line.strip_prefix(dash).and_then(|line| line.strip_suffix(dash));
+        !label.is_empty() && inside.unwrap_or(line).trim() == label
+    };
+    let trimmed = text.trim_start();
+    let first = trimmed.split(['\r', '\n']).next().unwrap_or_default();
+    let above = if alone(first) {
+        count - trimmed[first.len()..].trim_start().chars().count()
+    } else {
+        0
+    };
+    let trimmed = text.trim_end();
+    let last = trimmed.rsplit(['\r', '\n']).next().unwrap_or_default();
+    let below = if alone(last) {
+        trimmed[..trimmed.len() - last.len()].trim_end().chars().count()
+    } else {
+        count
+    };
+    (above, below)
+}
+
+struct PreparedText {
+    words: PageWords,
+    // Source character offset, printed label and gaps through this page.
+    starts: Vec<(usize, Option<String>, u32)>,
+    edges: Vec<(String, String)>,
+    coverage: SearchCoverage,
+}
+
+impl PreparedText {
+    fn new(text: &DocumentText, cancel: &Cancellation) -> Result<Self, EngineError> {
+        let mut whole = String::new();
+        let mut starts = Vec::new();
+        let mut edges = Vec::new();
+        let mut at = 0;
+        let mut coverage = SearchCoverage::default();
+        let pages = bodies(text);
+        let count = pages.len();
+        for (index, (page, body)) in pages.into_iter().enumerate() {
+            cancel.check()?;
+            let label = page.and_then(|page| text.cite_page(page));
+            let (from, to) = printed_number(body, label.as_deref());
+            let start = whole.len();
+            if index == 0 || index + 1 == count || page_body(body, label.as_deref()) {
+                whole.extend(body.chars().skip(from).take(to.saturating_sub(from)));
+            }
+            // One physical break, including when the source already ended a line.
+            whole.truncate(start + whole[start..].trim_end().len());
+            let part = &whole[start..];
+            coverage.record(ibis_sources::reading::has_searchable_text(part), true);
+            starts.push((at, label, coverage.skipped));
+            at += part.chars().count() + 1;
+            if count > 1 {
+                let head = part.char_indices().nth(512).map_or(part.len(), |(byte, _)| byte);
+                let tail = part.char_indices().rev().nth(512).map_or(0, |(byte, _)| byte);
+                edges.push((PageWords::query(&part[..head]), PageWords::query(&part[tail..])));
+            }
+            whole.push('\n');
+        }
+        let words = PageWords::try_new(&whole, || cancel.check())?;
+        Ok(Self {
+            words,
+            starts,
+            edges,
+            coverage,
+        })
+    }
+}
+
+/// A head or footnote can interrupt the words. Report only a beginning,
+/// never a range inferred by deleting the intervening text.
+fn beginning(book: &PreparedText, quote: &str, cancel: &Cancellation) -> Result<Option<u32>, EngineError> {
+    let query = PageWords::query(quote);
+    let query = query.trim_end_matches(['.', ',', ';', ':']);
+    let Some((first, _)) = query.split_once(' ') else {
+        return Ok(None);
+    };
+    // Look for a break between whole words, with the rest of the quotation
+    // on the next page. Never treat two stray words as the whole passage.
+    let holds = |text: &str, part: &str| {
+        text.match_indices(part).any(|(at, _)| {
+            !text[..at].ends_with(char::is_alphanumeric) && !text[at + part.len()..].starts_with(char::is_alphanumeric)
+        })
+    };
+    for (index, pair) in book.edges.windows(2).enumerate() {
+        cancel.check()?;
+        let before = &pair[0].1;
+        let after = &pair[1].0;
+        if !holds(before, first) {
+            continue;
+        }
+        for (at, _) in query.match_indices(' ').take_while(|(at, _)| *at <= before.len()) {
+            let opening = &query[..at];
+            if !holds(before, opening) {
+                break;
+            }
+            if holds(after, &query[at + 1..]) || (opening.contains(' ') && before.ends_with(opening)) {
+                return Ok(u32::try_from(index + 1).ok());
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// Both ends of each complete match, including the final phrase after an ellipsis.
+fn quote_matches(book: &PreparedText, quote: &str, cancel: &Cancellation) -> Result<Vec<QuoteSpan>, EngineError> {
     const MAX_INSERTION_GAP: usize = 120;
     let mut query = PageWords::query(quote).replace("[...]", "...");
     // “…the coefficients.” closes the writer's sentence, not always the source's.
@@ -1304,17 +1543,9 @@ fn quote_pages(text: &DocumentText, quote: &str, cancel: &Cancellation) -> Resul
     {
         query.pop();
     }
-    let mut whole = String::new();
-    let mut starts = Vec::new();
-    let mut at = 0;
-    for (page, body) in bodies(text) {
-        cancel.check()?;
-        starts.push((at, page));
-        whole.push_str(body);
-        whole.push('\n');
-        at += body.chars().count() + 1;
-    }
-    let words = PageWords::new(&whole);
+    let words = &book.words;
+    let starts = &book.starts;
+    let stop = || cancel.is_cancelled();
     let mut found = Vec::new();
     // A bracket printed in the source is evidence too. Try it literally first.
     let edited = quote::without_insertions(&query);
@@ -1355,7 +1586,10 @@ fn quote_pages(text: &DocumentText, quote: &str, cancel: &Cancellation) -> Resul
                         .strip_prefix(['.', ','])
                         .is_some_and(|rest| rest.starts_with(char::is_numeric)))
         };
-        for hit in words.matches(first).filter(|hit| fits(&hit.bytes, rest.is_empty())) {
+        for hit in words
+            .matches_until(first, 0..usize::MAX, &stop)
+            .filter(|hit| fits(&hit.bytes, rest.is_empty()))
+        {
             cancel.check()?;
             let mut after = hit.chars.end;
             if rest.iter().enumerate().all(|(i, &(bounded, part))| {
@@ -1366,18 +1600,27 @@ fn quote_pages(text: &DocumentText, quote: &str, cancel: &Cancellation) -> Resul
                     usize::MAX
                 };
                 words
-                    .matches_starting_in(part, after..limit)
+                    .matches_until(part, after..limit, &stop)
                     .find(|m| fits(&m.bytes, i + 1 == rest.len()))
                     .inspect(|m| after = m.chars.end)
                     .is_some()
             }) {
-                let index = starts.partition_point(|&(start, _)| start <= hit.chars.start) - 1;
-                let label = starts[index].1.and_then(|page| text.cite_page(page));
-                if !found.contains(&label) {
-                    found.push(label);
+                let page_at = |at| &starts[starts.partition_point(|(start, _, _)| *start <= at) - 1];
+                let first = page_at(hit.chars.start);
+                let last = page_at(after - 1);
+                if first.2 != last.2 {
+                    continue;
+                }
+                let span = QuoteSpan {
+                    first: first.1.clone(),
+                    last: last.1.clone(),
+                };
+                if !found.contains(&span) {
+                    found.push(span);
                 }
             }
         }
+        cancel.check()?;
         if !found.is_empty() {
             break;
         }

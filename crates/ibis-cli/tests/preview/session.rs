@@ -268,6 +268,65 @@ fn a_pdf_opens_at_the_words_a_search_found_in_it() {
 
 #[cfg(unix)]
 #[test]
+fn a_drag_waits_for_recognition_on_the_whole_page_between_its_ends() {
+    use std::os::unix::fs::PermissionsExt;
+    if !ibis_engine::test_support::has_pdfium() {
+        return;
+    }
+    for (middle, labelled) in [("", true), ("12", true), ("12", false)] {
+        let root = ibis_engine::test_support::scratch().unwrap();
+        let file = root.path().join("scan.pdf");
+        std::fs::write(
+            &file,
+            ibis_sources::pdf::invented::invented_pdf(
+                &["The tide", middle, "at dawn."],
+                labelled.then_some(&[(0, Some("D"), "", 11)]),
+            ),
+        )
+        .unwrap();
+        let helper = root.path().join("read");
+        std::fs::write(
+            &helper,
+            r#"#!/bin/sh
+cat >/dev/null
+test "$1" = 2 || exit 1
+printf '%s' '{"read":{"pages":1,"labels":null,"text":["will turn"]}}'
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let program = PathBuf::from(env!("CARGO_BIN_EXE_ibis"));
+        let reader =
+            ibis_sources::pdf::PdfReader::new(program.clone()).with_index(root.path().join("index"), Some(helper));
+        let engine = Engine::new().unwrap().with_pdf_reader(reader);
+        let pool = PreviewPool::new(program).unwrap();
+        let mut session = pool.session(&engine);
+        let view = session.view().unwrap();
+        let open = session
+            .start(view, 1, PreviewWork::Open(PreviewTarget::File(file)))
+            .unwrap();
+        finish(&mut session, open).unwrap();
+        let inspect = session
+            .start(
+                view,
+                1,
+                PreviewWork::Inspect {
+                    start: 1,
+                    end: 3,
+                    text: true,
+                    recognize_inside: true,
+                },
+            )
+            .unwrap();
+        let PreviewResult::Inspected(pages) = finish(&mut session, inspect).unwrap() else {
+            panic!()
+        };
+        assert_eq!(pages[1].1.as_ref().unwrap().text, "will turn");
+    }
+}
+
+#[cfg(unix)]
+#[test]
 #[allow(
     clippy::disallowed_methods,
     reason = "Poll only the invented recognizer's pid and exit."
@@ -334,6 +393,7 @@ fn pdf_scan_reading_leaves_drawing_free_and_close_stops_the_child() {
                 start: 2,
                 end: 2,
                 text: true,
+                recognize_inside: false,
             },
         )
         .unwrap();
