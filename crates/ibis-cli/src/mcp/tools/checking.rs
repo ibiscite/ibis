@@ -138,7 +138,8 @@ pub(super) fn check(
         CheckResult::Refused { file, reason } => {
             json!({"outcome": "refused", "settled": false, "file": file, "reason": reason})
         }
-        CheckResult::Checked(DocumentChecked { read, set_offers, .. }) => {
+        CheckResult::Checked(checked) => {
+            let DocumentChecked { read, set_offers, .. } = *checked;
             let more = read.findings.len().saturating_sub(MAX_FINDINGS);
             let mut answer = json!({
                 "outcome": "checked",
