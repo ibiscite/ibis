@@ -495,7 +495,16 @@ public sealed partial class PickerWindow
         SetAppearance(state.Preferences.Appearance);
         SetAccent(state.Preferences.Accent);
         ApplyLook(state.Preferences.TextSize, state.Preferences.Density);
-        showItemType = state.Preferences.ShowItemType;
+        if (showItemType != state.Preferences.ShowItemType)
+        {
+            showItemType = state.Preferences.ShowItemType;
+            foreach (var row in resultGroups.SelectMany(group => group))
+            {
+                row.ShowItemType = showItemType;
+                // The new line replaced the one whose found words were marked.
+                MarkFound(((Results.ContainerFromItem(row) as ListViewItem)?.ContentTemplateRoot as FrameworkElement)?.FindName("RowByline"));
+            }
+        }
         if (previewPanel != state.Preferences.PreviewPanel)
         {
             previewPanel = state.Preferences.PreviewPanel;

@@ -46,7 +46,6 @@ public sealed partial class PickerWindow
             presenter.SetBorderAndTitleBar(false, false);
         }
 
-        SystemBackdrop = new ThinAcrylic(appearance, accessibility);
         if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
         {
             uint preference = RoundedCorners;

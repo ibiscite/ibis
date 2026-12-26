@@ -4,14 +4,17 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:IbisPicker">
     <Grid x:Name="Layout" PreviewKeyDown="PickerKeyDown" PreviewKeyUp="PickerKeyUp" BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}"
-          AllowDrop="True" Background="Transparent">
+          AllowDrop="True" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
         <Grid.Resources>
-            <!-- Search is the headline, not a box: its text stands on the glass, as in the Command Palette. -->
+            <!-- The native search field shares the opaque window surface in every state. -->
             <SolidColorBrush x:Key="TextControlBackground" Color="Transparent" />
             <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent" />
             <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent" />
             <SolidColorBrush x:Key="TextControlBackgroundDisabled" Color="Transparent" />
             <Thickness x:Key="TextControlBorderThemeThicknessFocused">0</Thickness>
+            <DataTemplate x:Key="FooterLabel">
+                <TextBlock Text="{Binding}" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" TextWrapping="Wrap" />
+            </DataTemplate>
             <Style x:Key="PeekSurface" TargetType="Border">
                 <Setter Property="BorderThickness" Value="1" />
                 <Setter Property="BorderBrush" Value="{ThemeResource SurfaceStrokeColorFlyoutBrush}" />
@@ -24,9 +27,8 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
-        <!-- The query is the picker's headline, as in the Windows 11 Command Palette: a native field with a leading mark. -->
-        <Grid x:Name="SearchArea" Padding="{StaticResource PickerSearchAreaInset}" BorderThickness="0,0,0,1"
-              BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+        <!-- Text starts at 48: 16 + 24 mark + 8 gap, 28 + 20 for rows, 28 + 4 + 16 for headings. -->
+        <Grid x:Name="SearchArea" Padding="{StaticResource PickerSearchAreaInset}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
@@ -45,15 +47,15 @@
                      TextCompositionEnded="CompositionEnded" />
             <BitmapIcon x:Name="IbisSearchMark" UriSource="ms-appx:///Assets/PickerMark.png"
                         ShowAsMonochrome="True"
-                        Foreground="{ThemeResource PickerMarkBrush}"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Width="24" Height="24"
-                        Margin="{StaticResource GapRelatedHorizontalInset}"
+                        Margin="{StaticResource GapRelatedRightInset}"
                         HorizontalAlignment="Left"
                         VerticalAlignment="Center"
                         IsHitTestVisible="False"
                         AutomationProperties.AccessibilityView="Raw" />
-            <TextBlock x:Name="FormatMark" Visibility="Collapsed" Width="30" FontSize="20" TextAlignment="Center"
-                       Margin="{StaticResource GapTightHorizontalInset}" HorizontalAlignment="Left" VerticalAlignment="Center"
+            <TextBlock x:Name="FormatMark" Visibility="Collapsed" Width="24" FontSize="{StaticResource RowTitleText}" TextAlignment="Center"
+                       Margin="{StaticResource GapRelatedRightInset}" HorizontalAlignment="Left" VerticalAlignment="Center"
                        IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
             <!-- The tools give their space back to the field as soon as typing starts. -->
             <StackPanel x:Name="SearchTools" Grid.Column="2" Orientation="Horizontal" Spacing="{StaticResource GapTight}" Margin="{StaticResource GapTightRightInset}"
@@ -90,22 +92,18 @@
                                   HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
                         <StackPanel x:Name="Filters" Orientation="Horizontal" Spacing="{StaticResource GapTight}" />
                     </ScrollViewer>
-                    <Grid>
-                        <TextBlock x:Name="ReadsAs" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Visibility="Collapsed"
-                                   TextWrapping="Wrap"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   Style="{StaticResource CaptionTextBlockStyle}" />
-                        <TextBlock x:Name="EmptySearchHint" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Visibility="Collapsed"
-                                   IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"
-                                   TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   Style="{StaticResource CaptionTextBlockStyle}" />
-                    </Grid>
+                    <TextBlock x:Name="ReadsAs" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Visibility="Collapsed"
+                               TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Style="{StaticResource CaptionTextBlockStyle}" />
                 </StackPanel>
                 <local:PickerResultList x:Name="Results"
                           Padding="{StaticResource PickerResultsInset}"
                           SelectionMode="Single"
                           IsItemClickEnabled="True"
                           SingleSelectionFollowsFocus="False">
+                    <ListView.ItemContainerTransitions>
+                        <TransitionCollection />
+                    </ListView.ItemContainerTransitions>
                     <ListView.Resources>
                         <SolidColorBrush x:Key="ListViewHeaderItemDividerStroke" Color="Transparent" />
                     </ListView.Resources>
@@ -113,34 +111,53 @@
                         <GroupStyle>
                             <GroupStyle.HeaderContainerStyle>
                                 <Style TargetType="ListViewHeaderItem">
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                                     <Setter Property="MinHeight" Value="0" />
                                     <Setter Property="Padding" Value="0" />
                                     <Setter Property="Margin" Value="{StaticResource GapTightHorizontalInset}" />
+                                    <!-- The system's template keeps room for a line under the heading, which parts it from its own rows. -->
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ListViewHeaderItem">
+                                                <ContentPresenter HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" />
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
                                 </Style>
                             </GroupStyle.HeaderContainerStyle>
                             <GroupStyle.HeaderTemplate>
                                 <DataTemplate x:DataType="local:PickerResultGroup">
-                                  <Grid>
-                                    <Button Visibility="{x:Bind WordVisibility}" Tag="{x:Bind Word}" Click="WordClicked"
-                                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-                                            Style="{StaticResource SubtleButtonStyle}" Padding="{StaticResource PickerGroupHeadingInset}">
-                                        <Grid ColumnSpacing="{StaticResource GapGroup}">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="{x:Bind Label}" TextTrimming="CharacterEllipsis"
-                                                       Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" />
-                                            <TextBlock Text="{x:Bind More}" Grid.Column="1"
-                                                       Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" />
-                                        </Grid>
-                                    </Button>
-                                    <TextBlock Text="{x:Bind Label}" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Margin="{StaticResource PickerGroupHeadingInset}"
-                                               Visibility="{x:Bind HeadingVisibility}"
-                                               AutomationProperties.HeadingLevel="Level2"
-                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                               Style="{StaticResource CaptionTextBlockStyle}" />
-                                  </Grid>
+                                    <Grid Margin="{StaticResource PickerGroupHeadingInset}" ColumnSpacing="{StaticResource GapGroup}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="GroupCaption" Text="{x:Bind Label}" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   Visibility="{x:Bind HeadingVisibility}" AutomationProperties.HeadingLevel="Level2"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                   Style="{StaticResource CaptionTextBlockStyle}" />
+                                        <TextBlock x:Name="GroupHint" Grid.Column="1" Text="{x:Bind SearchHint, Mode=OneWay}"
+                                                   Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Visibility="{x:Bind HintVisibility}"
+                                                   TextAlignment="Right"
+                                                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AccessibilityView="Raw"
+                                                   Style="{StaticResource CaptionTextBlockStyle}" />
+                                        <Button Visibility="{x:Bind WordVisibility}" Tag="{x:Bind Word}" Click="WordClicked"
+                                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                                Style="{StaticResource SubtleButtonStyle}" Grid.ColumnSpan="2" Padding="{StaticResource GapTightVerticalInset}">
+                                            <Grid ColumnSpacing="{StaticResource GapGroup}">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{x:Bind Label}" TextTrimming="CharacterEllipsis" Style="{StaticResource CaptionTextBlockStyle}"
+                                                           Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" />
+                                                <TextBlock Text="{x:Bind More}" Grid.Column="1" Style="{StaticResource CaptionTextBlockStyle}"
+                                                           Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" />
+                                            </Grid>
+                                        </Button>
+                                    </Grid>
                                 </DataTemplate>
                             </GroupStyle.HeaderTemplate>
                         </GroupStyle>
@@ -150,76 +167,66 @@
                             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                             <Setter Property="VerticalContentAlignment" Value="Stretch" />
                             <Setter Property="Padding" Value="{StaticResource PickerRowInset}" />
-                            <Setter Property="CornerRadius" Value="{StaticResource RadiusControl}" />
                         </Style>
                     </ListView.ItemContainerStyle>
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="local:PickerResult">
-                            <Grid Margin="{StaticResource GapTightVerticalInset}" ColumnSpacing="{StaticResource GapRelated}" ToolTipService.ToolTip="{x:Bind Refusal}">
+                            <Grid ColumnSpacing="{StaticResource GapRelated}" ToolTipService.ToolTip="{x:Bind Refusal}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <Grid VerticalAlignment="Center">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <FontIcon Glyph="{x:Bind Glyph}" FontSize="{StaticResource IconControl}" Margin="{StaticResource GapGroupRightInset}" VerticalAlignment="Center"
-                                              Visibility="{x:Bind GlyphVisibility}"
-                                              Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                              AutomationProperties.AccessibilityView="Raw" />
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                        <!-- The sentence a paper was found by leads its row. -->
-                                        <TextBlock x:Name="RowSentence" Visibility="Collapsed" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
-                                                   MaxLines="1" TextTrimming="CharacterEllipsis" FontSize="{StaticResource RowTitleText}" />
-                                        <TextBlock Text="{x:Bind Row.Title}" Tag="{x:Bind Row}" Loaded="ResultTextLoaded" Unloaded="PickerTextUnloaded"
-                                                   TextWrapping="Wrap" FontSize="{StaticResource RowTitleText}" FontWeight="{x:Bind TitleWeight}"
-                                                   Style="{StaticResource BodyTextBlockStyle}" />
-                                        <TextBlock Text="{x:Bind FlagTitle}" Visibility="{x:Bind FlagVisibility}"
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock x:Name="RowSentence" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
+                                               Visibility="Collapsed" TextWrapping="Wrap" MaxLines="1" TextTrimming="CharacterEllipsis"
+                                               Style="{StaticResource CaptionTextBlockStyle}" />
+                                    <TextBlock x:Name="RowTitle" Text="{x:Bind Row.Title}" Tag="{x:Bind Row}" Loaded="ResultTextLoaded" Unloaded="PickerTextUnloaded"
+                                               TextWrapping="Wrap" MaxLines="1" TextTrimming="CharacterEllipsis"
+                                               FontWeight="{x:Bind TitleWeight}" Style="{StaticResource BodyTextBlockStyle}" />
+                                    <Grid Visibility="{x:Bind BylineVisibility}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Margin="{StaticResource GapTightRightInset}" Text="{x:Bind FlagTitle}" Visibility="{x:Bind FlagVisibility}"
                                                    ToolTipService.ToolTip="{x:Bind FlagLine}" AutomationProperties.HelpText="{x:Bind FlagLine}"
-                                                   Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" TextWrapping="Wrap"
-                                                   FontSize="{StaticResource BylineText}" Foreground="{ThemeResource SystemFillColorCautionBrush}" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                        <TextBlock Text="{x:Bind Byline}" Visibility="{x:Bind BylineVisibility}"
-                                                   Tag="{x:Bind Row}" Loaded="ResultTextLoaded" Unloaded="PickerTextUnloaded" TextWrapping="Wrap"
-                                                   FontSize="{StaticResource BylineText}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                        <!-- Large rows only: what the paper is about, when no found sentence says it. -->
-                                        <TextBlock x:Name="RowAbout" Visibility="Collapsed" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
-                                                   TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
-                                                   FontSize="{StaticResource BylineText}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    </StackPanel>
-                                </Grid>
-                                <TextBlock Grid.Column="1" Text="{x:Bind Shortcut}" VerticalAlignment="Center" FontSize="12" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                                   Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" TextTrimming="CharacterEllipsis"
+                                                   Foreground="{ThemeResource SystemFillColorCautionBrush}" FontWeight="SemiBold"
+                                                   Style="{StaticResource CaptionTextBlockStyle}" />
+                                        <TextBlock x:Name="RowByline" Grid.Column="1" Text="{x:Bind Byline, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Byline, Mode=OneWay}"
+                                                   Tag="{x:Bind Row}" Loaded="ResultTextLoaded" Unloaded="PickerTextUnloaded"
+                                                   TextWrapping="Wrap" MaxLines="1" TextTrimming="CharacterEllipsis"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" />
+                                    </Grid>
+                                    <TextBlock x:Name="RowAbout" Visibility="Collapsed" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
+                                               TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
+                                               Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                                <!-- Command symbols and shortcuts trail the label. -->
+                                <StackPanel x:Name="CommandTools" Grid.Column="1" Orientation="Horizontal" Spacing="{StaticResource GapRelated}"
+                                            VerticalAlignment="Center" Visibility="Collapsed">
+                                    <FontIcon Glyph="{x:Bind Glyph}" FontSize="{StaticResource IconControl}" Visibility="{x:Bind GlyphVisibility}"
+                                              Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AccessibilityView="Raw" />
+                                    <TextBlock Text="{x:Bind Shortcut}" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
+                                               Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
                                 <Grid Grid.Column="1" ColumnSpacing="{StaticResource GapRelated}" Visibility="{x:Bind ReferenceVisibility}">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="20" />
                                         <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="36" />
                                     </Grid.ColumnDefinitions>
-                                    <FontIcon Grid.Column="0" Glyph="&#xE73E;" FontSize="{StaticResource IconControl}" VerticalAlignment="Center"
-                                              Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
-                                              Visibility="{x:Bind AddedVisibility, Mode=OneWay}"
-                                              AutomationProperties.Name="{x:Bind AddedLabel}" />
-                                    <Button Grid.Column="1" MinWidth="36" MinHeight="36" Padding="0"
-                                            VerticalAlignment="Center" IsTabStop="False"
+                                    <FontIcon Glyph="&#xE73E;" FontSize="{StaticResource IconControl}" VerticalAlignment="Center"
+                                              Visibility="{x:Bind AddedVisibility, Mode=OneWay}" AutomationProperties.Name="{x:Bind AddedLabel}" />
+                                    <Button x:Name="RowToggle" Grid.Column="1" MinWidth="36" MinHeight="36" Padding="0"
+                                            VerticalAlignment="Center" IsTabStop="False" Visibility="Collapsed"
                                             Style="{StaticResource SubtleButtonStyle}"
                                             AutomationProperties.Name="{x:Bind ToggleLabel, Mode=OneWay}"
                                             ToolTipService.ToolTip="{x:Bind ToggleLabel, Mode=OneWay}"
                                             Click="RowToggleClicked">
                                         <FontIcon Glyph="{x:Bind ToggleGlyph, Mode=OneWay}" FontSize="{StaticResource IconControl}" />
                                     </Button>
-                                    <!-- Peek, beside Add, as the Mac's eye: details and the PDF beside the picker. -->
-                                    <Button Grid.Column="2" MinWidth="36" MinHeight="36" Padding="0"
-                                            VerticalAlignment="Center" IsTabStop="False"
-                                            Style="{StaticResource SubtleButtonStyle}"
-                                            AutomationProperties.Name="{x:Bind PeekLabel}"
-                                            ToolTipService.ToolTip="{x:Bind PeekLabel}"
-                                            Click="RowPeekClicked">
-                                        <FontIcon Glyph="&#xE7B3;" FontSize="{StaticResource IconControl}" />
-                                    </Button>
                                 </Grid>
-                                <!-- Alt+number replaces the buttons without moving the byline. -->
+                                <!-- Alt+number replaces the button without moving the byline. -->
                                 <Border Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
                                         Padding="{StaticResource GapTightHorizontalInset}" CornerRadius="{StaticResource RadiusSmall}" BorderThickness="1"
                                         Background="{ThemeResource ControlSolidFillColorDefaultBrush}"
@@ -227,7 +234,7 @@
                                         Visibility="{x:Bind NumberVisibility, Mode=OneWay}"
                                         AutomationProperties.AccessibilityView="Raw">
                                     <!-- A solid keycap reads apart from the selected row's fill in light and dark. -->
-                                    <TextBlock Text="{x:Bind NumberKey, Mode=OneWay}" FontSize="12"
+                                    <TextBlock Text="{x:Bind NumberKey, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}"
                                                Typography.NumeralAlignment="Tabular"
                                                Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
                                 </Border>
@@ -238,38 +245,18 @@
                 <Border x:Name="InlinePeek" Grid.Row="1" />
                 <ScrollViewer x:Name="EmptyLibrary" Visibility="Collapsed"
                               HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
-                    <Grid Margin="{StaticResource PickerFormatsInset}" Padding="{StaticResource PickerEmptyCardInset}" ColumnSpacing="{StaticResource GapGroup}"
-                          VerticalAlignment="Top" CornerRadius="{StaticResource RadiusCard}"
-                          Background="Transparent">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <FontIcon x:Name="EmptySymbol" FontSize="{StaticResource IconControl}" VerticalAlignment="Top" Margin="{StaticResource GapTightTopInset}"
-                                  Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AccessibilityView="Raw" />
-                        <StackPanel Grid.Column="1" Spacing="{StaticResource GapTight}">
-                            <TextBlock x:Name="EmptyTitle" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Style="{StaticResource BodyStrongTextBlockStyle}"
-                                       AutomationProperties.LiveSetting="Polite" AutomationProperties.HeadingLevel="Level1"
-                                       TextWrapping="Wrap" />
-                            <TextBlock x:Name="EmptyDetail" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                       TextWrapping="Wrap" />
-                            <local:PickerFooter>
-                                <local:PickerFooter.Resources>
-                                    <DataTemplate x:Key="EmptyActionLabel">
-                                        <TextBlock Text="{Binding}" TextWrapping="Wrap"
-                                                   Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" />
-                                    </DataTemplate>
-                                </local:PickerFooter.Resources>
-                                <Button x:Name="EmptyPrimary" Click="EmptyActionClicked" ContentTemplate="{StaticResource EmptyActionLabel}" />
-                                <Button x:Name="EmptySecondary" Click="EmptyActionClicked" ContentTemplate="{StaticResource EmptyActionLabel}" />
-                            </local:PickerFooter>
-                        </StackPanel>
-                    </Grid>
+                    <StackPanel Margin="{StaticResource PickerEmptyCardInset}" Spacing="{StaticResource GapTight}">
+                        <TextBlock x:Name="EmptyTitle" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Style="{StaticResource BodyStrongTextBlockStyle}"
+                                   AutomationProperties.LiveSetting="Polite" AutomationProperties.HeadingLevel="Level1"
+                                   TextWrapping="Wrap" />
+                        <TextBlock x:Name="EmptyDetail" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   TextWrapping="Wrap" />
+                        <local:PickerFooter>
+                            <Button x:Name="EmptyPrimary" Click="EmptyActionClicked" ContentTemplate="{StaticResource FooterLabel}" />
+                            <Button x:Name="EmptySecondary" Click="EmptyActionClicked" ContentTemplate="{StaticResource FooterLabel}" />
+                        </local:PickerFooter>
+                    </StackPanel>
                 </ScrollViewer>
-                <!-- The citation shelf: exactly what Enter delivers, as a Fluent card with the Ibis quote marks, the count
-                     and a chevron, the shape Windows uses for a card that opens (Expander, SettingsCard). A status such as a
-                     refusal takes the card's place as a quiet line. With nothing to deliver and nothing to say, and in
-                     palette mode, it hides. -->
                 <!-- The opened citation: the shelf moves up under the search and its references or editor open below
                      it, where the results were, as on the Mac and GNOME. -->
                 <ScrollViewer x:Name="CitationDetailsArea" Padding="{StaticResource PickerDetailsInset}" Visibility="Collapsed"
@@ -279,172 +266,120 @@
                 <!-- The format list and its preview replace the results above the notice. -->
                 <InfoBar x:Name="FormatError" Margin="{StaticResource GapSectionHorizontalInset}" Severity="Warning" />
                 <Grid x:Name="FormatArea" Padding="{StaticResource PickerFormatsInset}" Visibility="Collapsed" />
-                <!-- The sheet: one solid paper under the results, always the same height. Above, why this work was found, in its own words;
-                     below, the citation as it will be written. The footer goes on in the same paper. -->
-                <Border x:Name="PreviewStrip" Padding="{StaticResource PreviewFindInset}" Visibility="Collapsed"
-                        CornerRadius="{StaticResource RadiusCardTop}" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource SurfaceStrokeColorFlyoutBrush}"
+                <!-- The match is available in Peek. Leave the space above the citation to results. -->
+                <Border x:Name="PreviewStrip" Padding="{StaticResource PickerPreviewInset}" Visibility="Collapsed"
+                        BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
                         Background="{ThemeResource SolidBackgroundFillColorQuarternaryBrush}">
                     <StackPanel>
-                        <!-- A notice takes the place of the passage: nothing else moves, and no result is covered. -->
-                        <Grid x:Name="SheetHost">
-                            <Grid x:Name="SheetBody" Padding="{StaticResource PickerSheetInset}" ColumnSpacing="{StaticResource GapSection}" Visibility="Collapsed">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel x:Name="SheetText" Spacing="{StaticResource GapTight}">
-                                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource GapGroup}" Height="24">
-                                        <TextBlock x:Name="SheetPlace" VerticalAlignment="Center" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" MaxLines="1" TextTrimming="CharacterEllipsis"
-                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" />
-                                        <HyperlinkButton x:Name="SheetCite" Padding="{StaticResource GapTightHorizontalInset}" MinHeight="24" Visibility="Collapsed" FontSize="12" Click="SheetCiteClicked" />
-                                    </StackPanel>
-                                    <TextBlock x:Name="SheetWords" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" FontSize="16" LineHeight="22"
-                                               MaxLines="3" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" IsTextSelectionEnabled="False" />
-                                </StackPanel>
-                                <Button x:Name="SheetPage" Grid.Column="1" Padding="0" MinWidth="0" Visibility="Collapsed" VerticalAlignment="Top"
-                                        CornerRadius="{StaticResource RadiusControl}" Click="SheetPageClicked" />
-                            </Grid>
-                        </Grid>
-                    <Grid VerticalAlignment="Center">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <Button x:Name="CitationPreviewButton" Visibility="Collapsed" MinHeight="56" Padding="{StaticResource PickerShelfButtonInset}"
-                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-                                CornerRadius="{StaticResource RadiusCard}"
-                                Background="Transparent" BorderThickness="0"
-                                Click="CitationPreviewClicked">
-                            <Grid ColumnSpacing="{StaticResource GapRelated}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="32" />
-                                </Grid.ColumnDefinitions>
-                                <!-- The Ibis quote beak, the brand's own quote marks, as on the Mac shelf. -->
-                                <Image Width="20" Height="18" VerticalAlignment="Center"
-                                       AutomationProperties.AccessibilityView="Raw">
-                                    <Image.Source>
-                                        <SvgImageSource UriSource="ms-appx:///Assets/QuoteBeak.svg" />
-                                    </Image.Source>
-                                </Image>
-                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                    <TextBlock x:Name="Preview" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" FontSize="15"
-                                               MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock x:Name="LeftOut" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
-                                               TextWrapping="Wrap" Visibility="Collapsed" />
-                                </StackPanel>
-                                <!-- How many references the citation holds, a round badge for one digit. -->
-                                <Border x:Name="ReferencesBadge" Grid.Column="2" Visibility="Collapsed" VerticalAlignment="Center"
-                                        MinWidth="24" MinHeight="24" Padding="{StaticResource GapRelatedHorizontalInset}"
-                                        Background="{ThemeResource ControlFillColorSecondaryBrush}"
-                                        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1"
-                                        AutomationProperties.AccessibilityView="Raw">
-                                    <TextBlock x:Name="ReferencesLabel" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" FontSize="12" FontWeight="SemiBold"
-                                               HorizontalAlignment="Center" VerticalAlignment="Center"
-                                               Typography.NumeralAlignment="Tabular" />
-                                </Border>
-                                <FontIcon x:Name="ShelfChevron" Grid.Column="3" Glyph="&#xE70D;" FontSize="12"
-                                          HorizontalAlignment="Center" VerticalAlignment="Center"
-                                          Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                          AutomationProperties.AccessibilityView="Raw" />
-                            </Grid>
-                        </Button>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal">
-                            <StackPanel x:Name="OrderControls" Orientation="Horizontal" Visibility="Collapsed">
-                                <TextBlock x:Name="OrderStatus" VerticalAlignment="Center" />
-                                <Button x:Name="OrderButton" Style="{StaticResource SubtleButtonStyle}" />
-                            </StackPanel>
-                            <Button x:Name="CitationOptions" Visibility="Collapsed"
-                                    Style="{StaticResource SubtleButtonStyle}" VerticalAlignment="Center">
-                                <FontIcon Glyph="&#xE712;" FontSize="{StaticResource IconControl}" />
-                            </Button>
-                        </StackPanel>
-                        <TextBlock x:Name="LookupLine" Grid.ColumnSpan="2" TextWrapping="Wrap" Visibility="Collapsed"
-                                   Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" />
-                        <TextBlock x:Name="Status" Grid.Row="1" Grid.ColumnSpan="2" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
-                                   Margin="{StaticResource GapTightLeftInset}" VerticalAlignment="Center"
-                                   Visibility="Collapsed"
-                                   AutomationProperties.LiveSetting="Polite"
+                        <TextBlock x:Name="LookupLine" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
+                                   Visibility="Collapsed" TextWrapping="Wrap" />
+                        <TextBlock x:Name="Status" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
+                                   Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"
                                    TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    </Grid>
+                        <Grid x:Name="CitationLine" ColumnSpacing="{StaticResource GapRelated}">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="CitationPreviewButton" Visibility="Collapsed" Padding="{StaticResource GapTightVerticalInset}" BorderThickness="0"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalAlignment="Center"
+                                    Style="{StaticResource SubtleButtonStyle}" Click="CitationPreviewClicked">
+                                <Grid HorizontalAlignment="Left" ColumnSpacing="{StaticResource GapRelated}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock x:Name="Preview" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
+                                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                                   MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="LeftOut" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}"
+                                                   TextWrapping="Wrap" Visibility="Collapsed" />
+                                    </StackPanel>
+                                    <Border x:Name="ReferencesBadge" Grid.Column="2" Visibility="Collapsed" VerticalAlignment="Center"
+                                            MinWidth="24" MinHeight="24" Padding="{StaticResource GapRelatedHorizontalInset}"
+                                            Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                                            BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1"
+                                            AutomationProperties.AccessibilityView="Raw">
+                                        <TextBlock x:Name="ReferencesLabel" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
+                                                   Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" />
+                                    </Border>
+                                    <FontIcon x:Name="ShelfChevron" Grid.Column="1" Glyph="&#xE70D;" FontSize="12"
+                                              VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                              AutomationProperties.AccessibilityView="Raw" />
+                                </Grid>
+                            </Button>
+                            <local:PickerFooter x:Name="CitationTools" Grid.Column="1" VerticalAlignment="Center">
+                                <Button x:Name="SheetCite" Grid.Column="1" Style="{StaticResource SubtleButtonStyle}"
+                                        Visibility="Collapsed" Click="SheetCiteClicked">
+                                    <TextBlock x:Name="SheetCiteLabel" AutomationProperties.AccessibilityView="Raw" TextWrapping="Wrap" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" />
+                                </Button>
+                                <StackPanel x:Name="OrderControls" Grid.Column="1" Visibility="Collapsed">
+                                    <TextBlock x:Name="OrderStatus" TextWrapping="Wrap" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" />
+                                    <Button x:Name="OrderButton" Style="{StaticResource SubtleButtonStyle}">
+                                        <TextBlock x:Name="OrderLabel" TextWrapping="Wrap" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" />
+                                    </Button>
+                                </StackPanel>
+                                <Button x:Name="CitationOptions" Grid.Column="1" Visibility="Collapsed"
+                                        Style="{StaticResource SubtleButtonStyle}" VerticalAlignment="Center">
+                                    <FontIcon Glyph="&#xE712;" FontSize="{StaticResource IconControl}" />
+                                </Button>
+                            </local:PickerFooter>
+                        </Grid>
                     </StackPanel>
                 </Border>
-                <StackPanel x:Name="NoticeBand">
-                    <StackPanel x:Name="HighlightArea">
-                        <!-- One dismissible local suggestion. -->
-                        <Border x:Name="HighlightCard" Visibility="Collapsed"
-                                Margin="{StaticResource PickerHighlightMargin}" Padding="{StaticResource PickerCardInset}" CornerRadius="{StaticResource RadiusCard}"
-                                Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                                AutomationProperties.AutomationId="ZoteroHighlight">
-                            <Grid ColumnSpacing="{StaticResource GapGroup}" RowSpacing="{StaticResource GapTight}">
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock x:Name="HighlightExcerpt" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Grid.ColumnSpan="2" MaxLines="2"
-                                           TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                           Style="{StaticResource CaptionTextBlockStyle}" />
-                                <TextBlock x:Name="HighlightSource" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Grid.Row="1" MaxLines="1" VerticalAlignment="Center"
-                                           TextTrimming="CharacterEllipsis" Style="{StaticResource CaptionTextBlockStyle}" />
-                                <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="{StaticResource GapTight}">
-                                    <Button x:Name="HighlightCite" Click="HighlightCiteClicked" />
-                                    <Button x:Name="DismissSuggestion" Click="DismissSuggestionClicked" Style="{StaticResource SubtleButtonStyle}" />
-                                </StackPanel>
-                            </Grid>
-                        </Border>
-                    </StackPanel>
-                    <Grid x:Name="NoticePlace">
-                    <InfoBar x:Name="NoticeBar" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Margin="{StaticResource PickerNoticeInset}" Visibility="Collapsed"
-                             AutomationProperties.AutomationId="PickerNotice"
-                             IsClosable="False" IsTabStop="False" />
-                    </Grid>
+                <StackPanel x:Name="HighlightArea">
+                    <!-- One dismissible local suggestion. -->
+                    <Border x:Name="HighlightCard" Visibility="Collapsed"
+                            Margin="{StaticResource PickerHighlightMargin}" Padding="{StaticResource PickerCardInset}" CornerRadius="{StaticResource RadiusCard}"
+                            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                            AutomationProperties.AutomationId="ZoteroHighlight">
+                        <StackPanel Spacing="{StaticResource GapTight}">
+                            <TextBlock x:Name="HighlightExcerpt" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" MaxLines="2"
+                                       TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Style="{StaticResource CaptionTextBlockStyle}" />
+                            <TextBlock x:Name="HighlightSource" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" MaxLines="1" VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" Style="{StaticResource CaptionTextBlockStyle}" />
+                            <local:PickerFooter>
+                                <Button x:Name="HighlightCite" Click="HighlightCiteClicked" ContentTemplate="{StaticResource FooterLabel}" />
+                                <Button x:Name="DismissSuggestion" Grid.Column="1" Click="DismissSuggestionClicked"
+                                        ContentTemplate="{StaticResource FooterLabel}" Style="{StaticResource SubtleButtonStyle}" />
+                            </local:PickerFooter>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
+                <!-- Overlay the bottom of the results without resizing the list or covering the citation. -->
+                <InfoBar x:Name="NoticeBar" Grid.Row="1" VerticalAlignment="Bottom" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
+                         Margin="{StaticResource PickerNoticeInset}" Visibility="Collapsed" AutomationProperties.AutomationId="PickerNotice"
+                         IsClosable="False" IsTabStop="False" />
                 <!-- One footer. The open card and the format chooser replace the reference controls. -->
-                <Border x:Name="CitationFooter" Padding="{StaticResource PreviewFindInset}"
+                <Border x:Name="CitationFooter" Padding="{StaticResource PickerFooterInset}"
                         Background="{ThemeResource SolidBackgroundFillColorQuarternaryBrush}">
                     <local:PickerFooter>
-                        <local:PickerFooter.Resources>
-                            <DataTemplate x:Key="FooterLabel">
-                                <TextBlock Text="{Binding}" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" TextWrapping="Wrap" />
-                            </DataTemplate>
-                        </local:PickerFooter.Resources>
-                        <StackPanel Orientation="Horizontal" Spacing="{StaticResource GapGroup}">
-                        <DropDownButton x:Name="FormatChooser" VerticalAlignment="Center" HorizontalAlignment="Left"
-                                        IsEnabled="False">
-                            <TextBlock x:Name="FormatLabel" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" TextWrapping="Wrap" />
-                        </DropDownButton>
-                            <!-- A short standing notice: a mark in the bar instead of a band across the window. -->
-                            <StackPanel x:Name="NoticeMark" Orientation="Horizontal" Spacing="{StaticResource GapTight}" VerticalAlignment="Center" Visibility="Collapsed"
-                                        AutomationProperties.AccessibilityView="Raw">
-                                <FontIcon Glyph="&#xE7BA;" FontSize="14" Foreground="{ThemeResource SystemFillColorCautionBrush}" />
-                                <TextBlock x:Name="NoticeMarkText" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" MaxLines="1"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" />
-                            </StackPanel>
-                        </StackPanel>
-                        <Button x:Name="ActionsButton" Grid.Column="1" VerticalAlignment="Center"
-                                Click="ActionsClicked">
+                        <Button x:Name="ActionsButton" VerticalAlignment="Center" Click="ActionsClicked"
+                                Style="{StaticResource SubtleButtonStyle}" Padding="{StaticResource PickerActionsInset}" BorderThickness="0">
                             <local:PickerButtonLabel>
                                 <TextBlock x:Name="ActionsLabel" VerticalAlignment="Center" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" TextWrapping="Wrap" />
                                 <Border VerticalAlignment="Center" CornerRadius="{StaticResource RadiusSmall}" Padding="{StaticResource GapTightHorizontalInset}"
                                         BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
-                                <TextBlock x:Name="ActionsKey" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" FlowDirection="LeftToRight"
-                                           AutomationProperties.AccessibilityView="Raw" />
+                                    <TextBlock x:Name="ActionsKey" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" FlowDirection="LeftToRight"
+                                               AutomationProperties.AccessibilityView="Raw" />
                                 </Border>
                             </local:PickerButtonLabel>
                         </Button>
+                        <DropDownButton x:Name="FormatChooser" VerticalAlignment="Center" IsEnabled="False">
+                            <TextBlock x:Name="FormatLabel" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" TextWrapping="Wrap" />
+                        </DropDownButton>
                         <Button x:Name="DetailsAdd" Visibility="Collapsed" VerticalAlignment="Center"
                                 ContentTemplate="{StaticResource FooterLabel}" />
                         <Button x:Name="DetailsCopy" Grid.Column="1" Visibility="Collapsed" VerticalAlignment="Center"
@@ -455,9 +390,9 @@
                                 <TextBlock x:Name="DeliveryLabel" VerticalAlignment="Center" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" TextWrapping="Wrap" />
                                 <Border x:Name="DeliveryCap" VerticalAlignment="Center" CornerRadius="{StaticResource RadiusSmall}" Padding="{StaticResource GapTightHorizontalInset}"
                                         BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorOnAccentDefaultBrush}" Background="Transparent">
-                                <TextBlock x:Name="DeliveryKey" Text="&#xE751;" FontFamily="{ThemeResource SymbolThemeFontFamily}" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" VerticalAlignment="Center"
-                                           Foreground="{ThemeResource TextOnAccentFillColorSecondaryBrush}" FlowDirection="LeftToRight"
-                                           AutomationProperties.AccessibilityView="Raw" />
+                                    <TextBlock x:Name="DeliveryKey" Text="&#xE751;" FontFamily="{ThemeResource SymbolThemeFontFamily}" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" VerticalAlignment="Center"
+                                               Foreground="{ThemeResource TextOnAccentFillColorSecondaryBrush}" FlowDirection="LeftToRight"
+                                               AutomationProperties.AccessibilityView="Raw" />
                                 </Border>
                             </local:PickerButtonLabel>
                         </Button>

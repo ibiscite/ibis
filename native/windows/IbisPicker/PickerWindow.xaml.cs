@@ -167,10 +167,6 @@ public sealed partial class PickerWindow : Window
             if (closing.IsCancellationRequested)
                 return;
             SetAccent(savedSettings?.Preferences.Accent ?? catalog?.Accent ?? Accent.System);
-            (SystemBackdrop as ThinAcrylic)?.Tint();
-            foreach (var text in pickerText.Keys.OfType<TextBlock>())
-                foreach (var marker in text.TextHighlighters)
-                    ColorMarker(text, marker);
         });
 
     private void RefreshSizeLimits()
@@ -187,6 +183,7 @@ public sealed partial class PickerWindow : Window
         limitsScale = (scale, text, TextFactor);
         if (AppWindow.Presenter is OverlappedPresenter presenter)
             presenter.IsResizable = false;
+        ReflowRows();
         ShowSearchTools();
         ReflowFormatSample();
         Resize();
@@ -522,7 +519,7 @@ public sealed partial class PickerWindow : Window
         ShowScopes(null, 0);
         CloseDetails();
         inputQuery = Search.Text;
-        EmptySearchHint.Opacity = 0;
+        ShowEmptySearchHint(null);
         ShowSearchTools();
         CancelResultAnnouncement();
         if (!highlightCardHidden)
@@ -624,13 +621,6 @@ public sealed partial class PickerWindow : Window
         if (empty is null)
             return;
         EmptyTitle.Text = empty.Title;
-        EmptySymbol.Glyph = empty.Kind switch
-        {
-            PickerEmptyKind.NoMatches => "\uE721",
-            PickerEmptyKind.Missing or PickerEmptyKind.Unreadable => "\uE7BA",
-            PickerEmptyKind.NewLibrary or PickerEmptyKind.Loading => "\uE8F1",
-            PickerEmptyKind.PracticeOffer or PickerEmptyKind.PracticeSearch => "\uE7BE",
-        };
         ToolTipService.SetToolTip(EmptyTitle, empty.Title);
         ToolTipService.SetToolTip(EmptyDetail, empty.Detail);
         EmptyDetail.Text = empty.Detail ?? "";
@@ -731,7 +721,7 @@ public sealed partial class PickerWindow : Window
             if (IsCurrent(source, input) && AppWindow.IsVisible)
             {
                 PickerEngine.Timing("input-to-rows", searchStarted,
-                    openedFor?.Target?.App.Equals("winword.exe", StringComparison.OrdinalIgnoreCase) == true);
+                    openedFor?.Target?.App.Equals("winword.exe", StringComparison.OrdinalIgnoreCase) is true);
                 if (state.Effect is { } effect and not PickerEffectRun)
                     await PerformEffect(effect);
             }
@@ -902,7 +892,7 @@ public sealed partial class PickerWindow : Window
                 if (receipt == 0 && grant.DestinationSend is null)
                     return receipt;
 
-                reopen = grant.Reopen == true;
+                reopen = grant.Reopen is true;
                 if (pasting || grant.DestinationSend is not null)
                     HandBack();
                 return receipt;
@@ -1010,7 +1000,7 @@ public sealed partial class PickerWindow : Window
                     RaiseWithoutKeyboard();
                 return;
             }
-            if (notificationArea?.Notify(delivered.Text) != true && delivered.Effect is DeliveryEffectWriteFailed &&
+            if (notificationArea?.Notify(delivered.Text) is not true && delivered.Effect is DeliveryEffectWriteFailed &&
                 IsCurrent(source, input))
                 ReopenPinnedPicker(); // No Explorer icon. Show the notice without taking focus.
         }
@@ -1061,7 +1051,7 @@ public sealed partial class PickerWindow : Window
     }
 
     /// <summary>The engine sent the rows and left the highlighted citation to format next.</summary>
-    private bool PreviewPending => !Practicing && shownState?.Screen.PreviewPending == true;
+    private bool PreviewPending => !Practicing && shownState?.Screen.PreviewPending is true;
 
     private async void Enqueue(Func<PickerEngine, Task> turn, PickerIntent? intent = null, bool next = false)
     {
@@ -1070,7 +1060,7 @@ public sealed partial class PickerWindow : Window
 
         if (next)
             turns.AddFirst((turn, intent));
-        else if (turns.Last is { } tail && tail.Value.Intent is { } previous && intent?.ReplacesAdjacent(previous) == true)
+        else if (turns.Last is { } tail && tail.Value.Intent is { } previous && intent?.ReplacesAdjacent(previous) is true)
             tail.Value = (turn, intent);
         else
             turns.AddLast((turn, intent));
@@ -1203,16 +1193,14 @@ public sealed partial class PickerWindow : Window
 
     private void ShowEmptySearchHint(string? hint)
     {
-        // Keep the measured caption, including any wrapped lines, until the next opening.
-        if (string.IsNullOrEmpty(hint) || inputQuery.Length != 0 || ReadsAs.Text.Length != 0 || NoticeBar.IsOpen)
-        {
-            EmptySearchHint.Opacity = 0;
+        if (mode != PickerMode.Results || palette is not null ||
+            inputQuery.Length != 0 || ReadsAs.Text.Length != 0 || NoticeBar.IsOpen)
+            hint = null;
+        resultGroups.FirstOrDefault()?.ShowHint(hint);
+        ToolTipService.SetToolTip(Search, hint);
+        if (string.IsNullOrEmpty(hint))
             return;
-        }
-        EmptySearchHint.Text = hint;
-        EmptySearchHint.Visibility = Visibility.Visible;
-        EmptySearchHint.Opacity = 1;
-        if (announcedSearchHint != showing && active && AppWindow.IsVisible && mode == PickerMode.Results)
+        if (announcedSearchHint != showing && active && AppWindow.IsVisible)
         {
             announcedSearchHint = showing;
             Speak([hint], "PickerSearchHint");
@@ -1233,7 +1221,7 @@ public sealed partial class PickerWindow : Window
         if (closing.IsCancellationRequested)
             return;
         string message = SettingsDeclaration.Text("requestFailed");
-        if (!AppWindow.IsVisible && notificationArea?.Notify(message) == true)
+        if (!AppWindow.IsVisible && notificationArea?.Notify(message) is true)
             return;
         ReopenPinnedPicker();
         SetStatus(message);
@@ -1306,6 +1294,7 @@ public sealed partial class PickerWindow : Window
         if (formatOpen)
             Search.Text = "";
         ShowSearchPrompt();
+        ShowEmptySearchHint(screen?.EmptySearchHint);
         FormatArea.Visibility = formatOpen ? Visibility.Visible : Visibility.Collapsed;
         CitationDetailsArea.Visibility = detailsOpen ? Visibility.Visible : Visibility.Collapsed;
         HighlightArea.Visibility = SuggestionArea.Visibility = mode == PickerMode.Results ? Visibility.Visible : Visibility.Collapsed;
@@ -1325,8 +1314,10 @@ public sealed partial class PickerWindow : Window
     {
         static Visibility Show(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
         bool references = mode == PickerMode.Results;
-        CitationFooter.Visibility = Show(!references || Practicing || screen?.ShowActionRow == true);
-        FormatChooser.Visibility = Show(references && !Practicing);
+        bool actions = screen is { ShowActionRow: true };
+        CitationFooter.Visibility = Show(!references || Practicing || actions);
+        FormatChooser.Visibility = SheetCite.Visibility =
+            Show(references && !Practicing && palette is null && actions);
         ActionsButton.Visibility = Show(references);
         DetailsAdd.Visibility = Show(detailsOpen);
         DetailsCopy.Visibility = Show(detailsOpen && screen?.DeliveryPlan.Action != DeliveryAction.Copy);
@@ -1340,12 +1331,13 @@ public sealed partial class PickerWindow : Window
                 screen?.EnterAction == PickerEnterAction.Deliver && (preview is not null || PreviewPending)));
     }
 
-    /// <summary>The strip shows while it has a citation or a status, never over a library screen or the palette.</summary>
     private void ShowPreviewStrip()
     {
-        PreviewStrip.Visibility = !LibraryScreen && palette is null && !formatOpen &&
-            (LookupLine.Visibility == Visibility.Visible || CitationPreviewButton.Visibility == Visibility.Visible || Status.Visibility == Visibility.Visible)
-            ? Visibility.Visible : Visibility.Collapsed;
+        bool citation = CitationPreviewButton.Visibility == Visibility.Visible;
+        bool visible = !LibraryScreen && palette is null && !formatOpen &&
+            (citation || LookupLine.Visibility == Visibility.Visible || Status.Visibility == Visibility.Visible);
+        CitationLine.Visibility = citation ? Visibility.Visible : Visibility.Collapsed;
+        PreviewStrip.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>The results, or the engine's empty state in their place; the open citation covers both.</summary>
@@ -1355,6 +1347,7 @@ public sealed partial class PickerWindow : Window
         bool covered = mode != PickerMode.Results;
         EmptyLibrary.Visibility = empty && !covered ? Visibility.Visible : Visibility.Collapsed;
         Results.Visibility = !empty && !covered ? Visibility.Visible : Visibility.Collapsed;
+        Grid.SetRow(NoticeBar, Results.Visibility == Visibility.Visible ? Grid.GetRow(Results) : FooterRow(PickerFooterBand.Notice));
     }
 
     private void InvalidatePreview()
@@ -1390,14 +1383,14 @@ public sealed partial class PickerWindow : Window
             PickerNoticeKind.Copy => notice?.Status?.Fix is null ? InfoBarSeverity.Success : InfoBarSeverity.Warning,
             _ => InfoBarSeverity.Informational,
         };
-        string? title = subject is not null && message?.Contains(subject, StringComparison.CurrentCulture) == false ? subject : null;
+        string? title = subject is not null && message?.Contains(subject, StringComparison.CurrentCulture) is false ? subject : null;
         // A library screen's body owns its message; the bar would only repeat it. Undo is still offered there.
         var visibleMessage = LibraryScreen && notice?.Kind != PickerNoticeKind.Undo ? null : message;
         SetNoticeBar(visibleMessage, severity, action, title, announceReplacement: false);
         // A tip is a "Did you know?", not news: a neutral bulb instead of the accent-filled info badge.
         if (notice?.Kind == PickerNoticeKind.Tip)
             NoticeBar.IconSource = TipIcon;
-        NoticeBar.IsClosable = notice?.Dismissible == true;
+        NoticeBar.IsClosable = notice is { Dismissible: true };
         if (!NoticeBar.IsOpen)
             pointerOnNotice = false;
         NoticeInteractionChanged();
@@ -1487,11 +1480,10 @@ public sealed partial class PickerWindow : Window
             NoticeBar.IsOpen = false;
             NoticeBar.ActionButton = null;
             NoticeBar.Visibility = Visibility.Collapsed;
-            PlaceNotice();
             return;
         }
 
-        EmptySearchHint.Opacity = 0;
+        ShowEmptySearchHint(null);
         NoticeBar.ActionButton = action;
         NoticeBar.IconSource = null;
         NoticeBar.IsClosable = false;
@@ -1500,7 +1492,6 @@ public sealed partial class PickerWindow : Window
         NoticeBar.Title = title ?? "";
         NoticeBar.Severity = severity;
         NoticeBar.Visibility = Visibility.Visible;
-        PlaceNotice();
         var peer = FrameworkElementAutomationPeer.CreatePeerForElement(NoticeBar);
         // The InfoBar announces its opening. Send replacements through the same activity.
         if (!NoticeBar.IsOpen)
@@ -1532,7 +1523,7 @@ public sealed partial class PickerWindow : Window
         ShowFilters([], "");
         ReadsAs.Text = "";
         ReadsAs.Visibility = Visibility.Collapsed;
-        EmptySearchHint.Visibility = Visibility.Collapsed;
+        ShowEmptySearchHint(null);
     }
 
     private void ShowFailure()

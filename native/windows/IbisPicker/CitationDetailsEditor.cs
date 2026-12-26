@@ -20,7 +20,7 @@ internal sealed class CitationDetailsEditor
     internal PickerEditTarget Target { get; }
     internal StackPanel Content { get; } = new() { Width = 300, Spacing = DesignTokens.GapRelated };
 
-    internal CitationDetailsEditor(PickerEntry entry, PickerLocator[] locators, Action<PickerDetails> changed)
+    internal CitationDetailsEditor(PickerEntry entry, PickerLocator[] locators, bool showItemType, Action<PickerDetails> changed)
     {
         Target = entry.EditTarget;
         details = entry.Details;
@@ -29,6 +29,17 @@ internal sealed class CitationDetailsEditor
         var title = new TextBlock { Text = entry.Row.Title, TextWrapping = TextWrapping.Wrap, MaxLines = 2 };
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2);
         Content.Children.Add(title);
+        var kind = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapTight };
+        if (showItemType)
+        {
+            var icon = new FontIcon { Glyph = CommandGlyphs.ForType(entry.Row.Kind, entry.Row.ItemType), FontSize = DesignTokens.IconControl };
+            AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
+            kind.Children.Add(icon);
+        }
+        var type = Themed.SecondaryText("CaptionTextBlockStyle");
+        type.Text = entry.Row.KindLabel;
+        kind.Children.Add(type);
+        Content.Children.Add(kind);
 
         locatorKind.ItemsSource = locators;
         locatorKind.SelectedItem = locators.FirstOrDefault(option => option.Term == entry.LocatorKind);

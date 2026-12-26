@@ -2408,7 +2408,7 @@ enum PickerWords {
             .settingsInstallCliButton: "Install…",
             .settingsInstallCliLine: "Choose a folder on your PATH for the ibis command.",
             .settingsItemType: "Show item type",
-            .settingsItemTypeLine: "Show an icon for each reference’s type beside its title.",
+            .settingsItemTypeLine: "Show in each row whether a reference is an article, a book or something else.",
             .settingsItemTypeWords: "icon book article kind type row fields",
             .settingsKeptBib: "Keep a .bib of Your Libraries",
             .settingsKeptBibLine: "One .bib that Zettlr, Typst and LaTeX editors read, rewritten as your libraries change.",
