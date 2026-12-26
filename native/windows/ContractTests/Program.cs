@@ -309,9 +309,11 @@ static async Task CheckReaderSelection()
         var read = new TaskCompletionSource<WinPreviewSelection?>();
         passage.Start(point, to, mode, () => read.Task);
         var share = passage.ForAction();
+        if (!passage.Allows(text: true) || !passage.Allows(text: false))
+            throw new Exception($"Commands unavailable while reading {mode}.");
         if (share.IsCompleted) throw new Exception($"Share did not wait for {mode}.");
         read.SetResult(null);
-        if ((await share).Ready || (await passage.ForAction()).Ready)
+        if ((await share).Ready || (await passage.ForAction()).Ready || passage.Allows(text: false))
             throw new Exception($"An empty {mode} became the PDF.");
         passage.Start(point, to, mode, () => Task.FromResult<WinPreviewSelection?>(words with { Text = " " }));
         if ((await passage.ForAction()).Ready) throw new Exception($"Shared blank {mode}.");
@@ -332,9 +334,27 @@ static async Task CheckReaderSelection()
         if ((await share).Ready || await passage.ForAction() != (true, clear ? (ulong?)null : 8UL))
             throw new Exception("A late selection displaced the current one.");
     }
+    var pending = new TaskCompletionSource<WinPreviewSelection?>();
+    passage.Start(point with { Page = 3 }, end with { Page = 3 }, PreviewWireSelectionMode.Text, () => pending.Task);
+    var waiting = passage.ForAction();
+    if (!passage.OnPage(3) || passage.OnPage(9)) throw new Exception("Wrong page for Cite.");
+    pending.SetResult(words);
+    if (await waiting != (true, words.Id) || await passage.ForAction() != (true, words.Id))
+        throw new Exception("A page turn lost the passage.");
+    var review = passage.ReviewToken;
+    var confirm = new TaskCompletionSource<bool>();
+    var sharing = ReaderShare.Review(_ => confirm.Task, () => throw new Exception("Shared a stale passage."), review);
     passage.Start(point, end, PreviewWireSelectionMode.Region,
         () => Task.FromResult<WinPreviewSelection?>(words with { Text = "" }));
+    confirm.SetResult(true);
+    try { await sharing; }
+    catch (OperationCanceledException) when (review.IsCancellationRequested) { }
+    if (!review.IsCancellationRequested || passage.Allows(text: true) || !passage.Allows(text: false))
+        throw new Exception("A replacement region kept the previous review or text commands.");
     if (await passage.ForAction() != (true, words.Id)) throw new Exception("Lost an image region.");
+    review = passage.ReviewToken;
+    passage.Clear();
+    if (!review.IsCancellationRequested || passage.Allows(text: false)) throw new Exception("Review survived clear.");
 }
 
 static async Task CheckReaderSave()

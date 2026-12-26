@@ -55,7 +55,7 @@ enum ReplyTo {
     Act(Act),
     Link(Act),
     Change,
-    Cite(Option<u64>),
+    Cite(Action, Option<u64>),
     ShareRegion(u64),
     Print,
     ReadPage(u32),
@@ -87,6 +87,8 @@ struct View {
     unplaced: Option<Unplaced>,
     leases: BTreeMap<u64, TileLease>,
     selection: Option<Selection>,
+    /// An unfinished, empty or refused read is not a clear.
+    selection_unresolved: bool,
     /// Where the last citation began. Citing through a page starts here.
     cited_from: Option<u32>,
     /// A citation that waits for the reference chosen in the link dialog.
@@ -450,14 +452,8 @@ impl Shell {
             }
             ShellMethod::PreviewSelect => {
                 view.selection = None;
-                // A slow scan from an earlier drag must not replace this selection.
-                if let Some((&id, _)) = self
-                    .pending
-                    .iter()
-                    .find(|(_, pending)| pending.doc == doc && matches!(pending.reply, ReplyTo::Select(_)))
-                {
-                    self.cancel(id);
-                }
+                view.selection_unresolved = true;
+                self.cancel_selection(doc);
                 let mut select: Select = decode(params)?;
                 if (select.to.page, select.to.y, select.to.x) < (select.from.page, select.from.y, select.from.x) {
                     std::mem::swap(&mut select.from, &mut select.to);
@@ -499,6 +495,17 @@ impl Shell {
                 }
                 if let Some(id) = act.selection {
                     view.require_selection(id)?;
+                } else if view.missing_selection(act.action) {
+                    return Ok(failed_action("pdf-selection-required"));
+                }
+                if matches!(act.action, Action::ClearSelection) {
+                    view.selection = None;
+                    view.selection_unresolved = false;
+                    self.cancel_selection(doc);
+                    return Ok(Reply::Empty {});
+                }
+                if matches!(act.action, Action::CitePage) && act.page.is_none() {
+                    return Err(ErrorCode::BadInput.into());
                 }
                 let citing = act.action.cites();
                 if act.page.is_some_and(|page| !(1..=count).contains(&page)) {
@@ -574,9 +581,9 @@ impl Shell {
                 } else if citing && view.labels.is_none() {
                     (PreviewWork::Labels(count), ReplyTo::Act(act))
                 } else {
-                    let selection = act.selection;
+                    let reply = ReplyTo::Cite(act.action, act.selection);
                     let turn = view.action(act, &mut cx)?;
-                    return self.dispatch(doc, turn, ReplyTo::Cite(selection), None);
+                    return self.dispatch(doc, turn, reply, None);
                 }
             }
             _ => return Err(ErrorCode::Usage.into()),
@@ -738,7 +745,7 @@ impl Shell {
         let selected = match &reply {
             ReplyTo::ShareRegion(id) => Some(*id),
             ReplyTo::Act(act) | ReplyTo::Link(act) => act.selection,
-            ReplyTo::Cite(id) => *id,
+            ReplyTo::Cite(_, id) => *id,
             _ => None,
         };
         let selection = if let Some(id) = selected {
@@ -785,6 +792,16 @@ impl Shell {
             },
         );
         Ok(Reply::Started { job: id, wait_seconds })
+    }
+
+    fn cancel_selection(&mut self, doc: u64) {
+        if let Some((&id, _)) = self
+            .pending
+            .iter()
+            .find(|(_, pending)| pending.doc == doc && matches!(pending.reply, ReplyTo::Select(_)))
+        {
+            self.cancel(id);
+        }
     }
 
     fn cancel_reading(&mut self, doc: u64, keep_page: Option<u32>) {
@@ -889,6 +906,11 @@ impl Shell {
             if view.authorize(cx.engine)?.revision != revision {
                 return Err(crate::service::reading::pdf_changed());
             }
+        } else if let ReplyTo::Act(Act { action, .. }) | ReplyTo::Link(Act { action, .. }) | ReplyTo::Cite(action, _) =
+            &pending.reply
+            && view.missing_selection(*action)
+        {
+            return Ok(failed_action("pdf-selection-required"));
         }
         if let Err(error) = result {
             let word = match (&pending.reply, error) {
@@ -1096,11 +1118,11 @@ impl Shell {
                 view.print = Some((id, file));
                 Ok(effect(Effect::Print { path, lease: id }))
             }
-            (ReplyTo::Cite(_), PreviewResult::Cited(reply, made)) => {
+            (ReplyTo::Cite(..), PreviewResult::Cited(reply, made)) => {
                 view.cited(made, cx);
                 Ok(view.relabel(*reply))
             }
-            (ReplyTo::Cite(_), PreviewResult::NoLink) => Err(view.unlink()),
+            (ReplyTo::Cite(..), PreviewResult::NoLink) => Err(view.unlink()),
             (ReplyTo::Change, result) => view.finish_link(pending.doc, cx, result),
             (ReplyTo::Link(act), result) => {
                 let reply = view.finish_link(pending.doc, cx, result)?;
@@ -1126,9 +1148,9 @@ impl Shell {
                         let pages = view.info.as_ref().ok_or(ErrorCode::NotFound)?.pages;
                         return self.resume(pending.doc, PreviewWork::Labels(pages), ReplyTo::Act(act), Some(id));
                     }
-                    let selection = act.selection;
+                    let reply = ReplyTo::Cite(act.action, act.selection);
                     let turn = view.action(act, cx)?;
-                    return self.dispatch(pending.doc, turn, ReplyTo::Cite(selection), Some(id));
+                    return self.dispatch(pending.doc, turn, reply, Some(id));
                 }
                 Ok(reply)
             }
@@ -1142,9 +1164,9 @@ impl Shell {
             (ReplyTo::Act(act), PreviewResult::Labels(labels)) => {
                 view.labels = Some(labels);
                 view.renumbered = true;
-                let selection = act.selection;
+                let reply = ReplyTo::Cite(act.action, act.selection);
                 let turn = view.action(act, cx)?;
-                self.dispatch(pending.doc, turn, ReplyTo::Cite(selection), Some(id))
+                self.dispatch(pending.doc, turn, reply, Some(id))
             }
             _ => Err(ErrorCode::Internal.into()),
         }
@@ -1184,6 +1206,14 @@ impl PreviewSource {
 }
 
 impl View {
+    fn missing_selection(&self, action: Action) -> bool {
+        (self.selection.is_some() || self.selection_unresolved)
+            && matches!(
+                action,
+                Action::Copy | Action::CopyWithCitation | Action::Cite | Action::CitePage | Action::Share
+            )
+    }
+
     fn require_selection(&self, id: u64) -> Result<&Selection, EngineError> {
         self.selection
             .as_ref()
@@ -1293,6 +1323,7 @@ impl View {
 
     fn selected(&mut self, id: u64, select: &Select, pages: Vec<(PageInfo, Option<PageText>)>) -> Reply {
         self.selection = None;
+        self.selection_unresolved = true;
         let result = select_pages(id, select, &pages);
         for (page, _) in pages {
             self.keep(page);
@@ -1315,7 +1346,7 @@ impl View {
             }
         };
         if selection.rects.is_empty() && selection.text.is_empty() {
-            return Reply::Empty {};
+            return failed_action("pdf-selection-required");
         }
         selection.pages = self.range(selection.first, selection.last).unwrap_or_default();
         let value = PreviewSelection {
@@ -1325,6 +1356,7 @@ impl View {
             pages: selection.pages.clone(),
         };
         self.selection = Some(selection);
+        self.selection_unresolved = false;
         Reply::Selection { value }
     }
 
@@ -1582,15 +1614,27 @@ impl View {
     fn action(&mut self, act: Act, cx: &mut Context<'_>) -> Result<link::Turn, EngineError> {
         self.catch_up(cx);
         let ready = |reply| Ok(link::Turn::Ready(reply));
+        if act.selection.is_none() && self.missing_selection(act.action) {
+            return ready(failed_action("pdf-selection-required"));
+        }
         let page = act.page.or_else(|| self.place.map(|p| p.page)).unwrap_or(1);
         let info = self.info.as_ref().ok_or(ErrorCode::NotFound)?;
         let engine = self.explicit.as_ref().unwrap_or(cx.engine);
-        let selection = act.selection.map(|id| self.require_selection(id)).transpose()?;
+        let selection = act
+            .selection
+            .map(|id| self.require_selection(id))
+            .transpose()?
+            .filter(|_| act.action != Action::CitePage);
         if selection.is_some() && matches!(act.action, Action::Copy | Action::Share) {
             self.authorize(cx.engine)?;
         }
         match act.action {
-            Action::RestoreLink | Action::LinkReference | Action::Resume | Action::Print | Action::ReadPage => {
+            Action::ClearSelection
+            | Action::RestoreLink
+            | Action::LinkReference
+            | Action::Resume
+            | Action::Print
+            | Action::ReadPage => {
                 return Err(ErrorCode::BadInput.into());
             }
             Action::Copy => {
@@ -1639,7 +1683,7 @@ impl View {
                 };
                 return ready(effect(uri.map_or(Effect::None {}, |uri| Effect::Uri { uri })));
             }
-            Action::Cite | Action::CiteThrough | Action::CopyWithCitation => {}
+            Action::Cite | Action::CitePage | Action::CiteThrough | Action::CopyWithCitation => {}
         }
         let item = info.source.reference.clone().ok_or(ErrorCode::BadInput)?;
         let (first, last) = selection.map_or((page, page), |selection| (selection.first, selection.last));
@@ -1679,7 +1723,7 @@ impl View {
             (first, typed.clone().unwrap_or_else(known))
         };
         // Only a person can say that a citation has no page, and a quotation needs one.
-        let alone = matches!(act.action, Action::Cite) && matches!(typed, Some(None));
+        let alone = matches!(act.action, Action::Cite | Action::CitePage) && matches!(typed, Some(None));
         if locator.is_none() && !alone {
             return ready(refused("reader-printed-tip"));
         }
@@ -2590,22 +2634,26 @@ mod tests {
             output_locale: None,
             loaded: true,
         };
-        let act = |name, page| decode(serde_json::json!({"doc":1,"action":name,"page":page})).unwrap();
+        // On page 2 the field cites that page, but Cite Selection still cites the passage on page 3.
+        let act = |name| decode(serde_json::json!({"doc":1,"action":name,"page":2,"selection":4})).unwrap();
         assert!(matches!(
-            view.act(act("cite", 2), &mut cx).unwrap(),
+            view.act(act("cite-page"), &mut cx).unwrap(),
             Reply::Effect {
                 value: Effect::Page { .. },
                 ..
             }
         ));
-        let Reply::Effect {
-            value: Effect::Copy { text, .. },
-            ..
-        } = view.act(act("cite", 3), &mut cx).unwrap()
-        else {
-            panic!()
-        };
-        assert!(text.contains("xiv"), "{text}");
+        view.confirmed.insert(2, "xiii".into());
+        for (action, expected) in [("cite-page", "xiii"), ("cite", "xiv")] {
+            let Reply::Effect {
+                value: Effect::Copy { text, .. },
+                ..
+            } = view.act(act(action), &mut cx).unwrap()
+            else {
+                panic!()
+            };
+            assert!(text.contains(expected), "{text}");
+        }
 
         // The previous selection and the refused drag must both be unusable.
         let drag = Select {
@@ -2617,12 +2665,29 @@ mod tests {
         let gap = vec![sheet(1, "North"), sheet(2, ""), sheet(3, "wind")];
         assert!(matches!(view.selected(5, &drag, gap), Reply::Failure { .. }));
         for action in [Action::Copy, Action::CopyWithCitation, Action::Cite, Action::Share] {
+            assert!(matches!(
+                view.act(Act::new(1, action), &mut cx),
+                Ok(Reply::Failure { .. })
+            ));
             for id in [4, 5] {
                 let mut request = Act::new(1, action);
                 request.selection = Some(id);
                 assert!(matches!(view.act(request, &mut cx), Err(error) if error.code == ErrorCode::NotFound));
             }
         }
+        let word = Select {
+            to: drag.from,
+            mode: Mode::Word,
+            ..drag
+        };
+        assert!(matches!(
+            view.selected(6, &word, vec![sheet(1, "")]),
+            Reply::Failure { .. }
+        ));
+        assert!(matches!(
+            view.act(Act::new(1, Action::Share), &mut cx),
+            Ok(Reply::Failure { .. })
+        ));
     }
 
     #[test]

@@ -40,13 +40,16 @@ internal static class ReaderShare
         }
     }
 
-    internal static async Task Review(Func<bool, Task<bool>> chooseShare, Func<bool> launch)
+    internal static async Task Review(Func<bool, Task<bool>> chooseShare, Func<bool> launch,
+        CancellationToken review = default)
     {
         bool failed = false;
-        while (await chooseShare(failed))
+        while (true)
         {
-            if (launch())
-                return;
+            review.ThrowIfCancellationRequested();
+            bool share = await chooseShare(failed);
+            review.ThrowIfCancellationRequested();
+            if (!share || launch()) return;
             failed = true;
         }
     }

@@ -4047,6 +4047,7 @@ preview-cite-through-page = Cite Through This Page
 preview-since-cited = From your last citation through this page
 preview-selection-no-text = Page { $page } has no text to read. Select text on one side of that page.
 preview-selection-gap = Ibis can’t read text on page { $page }. Select text on one side of that page.
+pdf-selection-required = Ibis needs the selected passage. Select it again or clear the selection.
 preview-cite-selection = Cite Selection
 preview-copy-selection = Copy
 preview-copy = Copy

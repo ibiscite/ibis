@@ -10,11 +10,23 @@ internal sealed class ReaderSelection
     // Only a cleared selection lets Share send the document. Each read belongs to one gesture.
     internal int Turn { get; private set; }
     internal Task<WinPreviewSelection?>? Reading { get; private set; }
+    private CancellationTokenSource? review;
+    internal CancellationToken ReviewToken => (review ??= new()).Token;
+    private uint first, last;
+    private bool region;
+
+    internal bool OnPage(uint page) => Reading is not null && first <= page && page <= last;
+
+    internal bool Allows(bool text) => Reading is { } read && (!text || !region)
+        && (!read.IsCompleted || read.IsCompletedSuccessfully && read.Result is not null);
 
     internal void Clear()
     {
         Turn++;
         Reading = null;
+        review?.Cancel();
+        review?.Dispose();
+        review = null;
     }
 
     internal void Start(WinPreviewPoint from, WinPreviewPoint to, PreviewWireSelectionMode mode,
@@ -23,7 +35,12 @@ internal sealed class ReaderSelection
         Clear();
         if (mode is PreviewWireSelectionMode.Word or PreviewWireSelectionMode.Line ||
             from.Page != to.Page || Math.Abs(from.X - to.X) + Math.Abs(from.Y - to.Y) >= 3000)
+        {
+            first = Math.Min(from.Page, to.Page);
+            last = Math.Max(from.Page, to.Page);
+            region = mode == PreviewWireSelectionMode.Region;
             Reading = Read();
+        }
 
         async Task<WinPreviewSelection?> Read()
         {

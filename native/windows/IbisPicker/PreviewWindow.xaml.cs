@@ -67,7 +67,7 @@ public sealed partial class PreviewWindow : Window
             selectionBlocked = selectionRefused = false;
             bool changed = marked?.Id != value?.Id;
             marked = value;
-            FillPages(changed || blocked);
+            FillPages((changed || blocked) && (value is null || passage.OnPage(place.Page)));
             if (blocked)
             {
                 if (selectionNotice is not null && Notice.Message == selectionNotice) Notice.IsOpen = false;
@@ -201,6 +201,8 @@ public sealed partial class PreviewWindow : Window
         try
         {
             var previous = document;
+            ForgetSelection();
+            CancelDrag();
             document = null;
             if (FindBar.Visibility == Visibility.Visible)
                 HideFind();
@@ -222,8 +224,6 @@ public sealed partial class PreviewWindow : Window
             if (transferred is null && registerDocument?.Invoke(this, opened) == false)
                 return;
             EmptyState.Visibility = Visibility.Collapsed;
-            ForgetSelection();
-            CancelDrag();
             back.Clear();
             forward.Clear();
             SetDocumentPages(opened);
@@ -499,7 +499,6 @@ public sealed partial class PreviewWindow : Window
         {
             back.Add(place);
             forward.Clear();
-            ForgetSelection();
             CancelDrag();
         }
         if (move)
@@ -674,6 +673,7 @@ public sealed partial class PreviewWindow : Window
     private async void CloseDocument()
     {
         lifetime.Cancel();
+        passage.Clear();
         DiscardPendingOpen();
         cancelPageField?.Invoke();
         sharePresenter.Dispose();

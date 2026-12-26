@@ -5610,6 +5610,8 @@ enum PreviewWireAction: String, Codable, Hashable, Sendable {
     case cite = "cite"
     case citeThrough = "cite-through"
     case resume = "resume"
+    case clearSelection = "clear-selection"
+    case citePage = "cite-page"
 }
 
 struct PreviewWireAnchor: Codable, Hashable, Sendable {

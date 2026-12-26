@@ -461,13 +461,23 @@ final class PreviewReader: ObservableObject {
     }
 
     func setSelection(_ drag: PreviewCanvasDrag?) {
+        let hadPassage = selectionBlocked || selection != nil
         selectTask?.cancel()
         selectTask = nil
         if selectionBlocked { status = nil }
         selectionBlocked = drag != nil
         selection = nil
         selectionTurn += 1
-        guard let drag, let document else { return }
+        guard let document else { return }
+        guard let drag else {
+            if hadPassage {
+                Task { [weak self, client, selectionTurn, current] in
+                    guard self?.selectionTurn == selectionTurn else { return }
+                    _ = try? await client.act(.clearSelection, page: current.page, selection: nil, in: document.doc)
+                }
+            }
+            return
+        }
         selectTask = Task { [weak self, client] in
             do {
                 let reply = try await client.select(drag, in: document.doc)

@@ -30,8 +30,11 @@ mod link;
 
 fn action_selection(action: Action, selection: Option<&Selection>) -> Option<u64> {
     match action {
-        Action::Share | Action::Copy | Action::CopyWithCitation | Action::Cite => selection.map(|s| s.id),
+        Action::Share | Action::Copy | Action::CopyWithCitation | Action::Cite | Action::CitePage => {
+            selection.map(|s| s.id)
+        }
         Action::RestoreLink
+        | Action::ClearSelection
         | Action::LinkReference
         | Action::CiteThrough
         | Action::Resume
@@ -2280,18 +2283,24 @@ impl Reader {
         if self.selection.blocked() {
             self.say("");
         }
+        let had_passage = self.selection.anchor.get().is_some();
         let points = self.selection.begin(self.place.get().page, range, clicked, extend);
         self.fill_pages();
         self.change_selection.set_visible(false);
         self.draw_marks();
-        let (Some(doc), Some((from, to))) = (self.doc.get(), points) else {
-            return;
-        };
+        let Some(doc) = self.doc.get() else { return };
         let generation = self.selection.generation.get();
         let reader = self.clone();
         glib::spawn_future_local(async move {
             let current = || {
                 reader.open.get() && reader.doc.get() == Some(doc) && reader.selection.generation.get() == generation
+            };
+            let Some((from, to)) = points else {
+                if had_passage {
+                    let clear = PreviewActRequest::new(doc, Action::ClearSelection);
+                    let _ = reader.client.request_preview_act(&clear, current).await;
+                }
+                return;
             };
             let result = reader
                 .client

@@ -5466,7 +5466,7 @@ public sealed partial record PreviewWireActRequest(
     [property: JsonPropertyName("selection")] ulong? Selection = null);
 
 [JsonConverter(typeof(PreviewWireActionConverter))]
-public enum PreviewWireAction { RestoreLink, LinkReference, Copy, CopyWithCitation, Share, Print, ReadPage, Open, Zotero, Cite, CiteThrough, Resume }
+public enum PreviewWireAction { RestoreLink, LinkReference, Copy, CopyWithCitation, Share, Print, ReadPage, Open, Zotero, Cite, CiteThrough, Resume, ClearSelection, CitePage }
 
 internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireAction>
 {
@@ -5484,6 +5484,8 @@ internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireActi
         "cite" => PreviewWireAction.Cite,
         "cite-through" => PreviewWireAction.CiteThrough,
         "resume" => PreviewWireAction.Resume,
+        "clear-selection" => PreviewWireAction.ClearSelection,
+        "cite-page" => PreviewWireAction.CitePage,
         _ => null,
     };
 
@@ -5501,6 +5503,8 @@ internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireActi
         PreviewWireAction.Cite => "cite",
         PreviewWireAction.CiteThrough => "cite-through",
         PreviewWireAction.Resume => "resume",
+        PreviewWireAction.ClearSelection => "clear-selection",
+        PreviewWireAction.CitePage => "cite-page",
         _ => throw new JsonException($"Unknown PreviewWireAction {value}"),
     };
 
