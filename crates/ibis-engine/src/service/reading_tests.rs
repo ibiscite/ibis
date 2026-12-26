@@ -787,6 +787,8 @@ fn editorial_brackets_keep_the_surrounding_words() {
         "the tide [sic] shows",
         "at water [sic].",
         "A mark [red] stays",
+        "shows a difference.",
+        "3.4 cm at [low] water,",
         "[red]",
         "the tide [at noon] a difference",
     ] {

@@ -395,7 +395,7 @@ fn pdf_scan_find_explains_only_empty_results() {
     .unwrap();
     let (status, stdout, stderr) = library.run(&["find", "atlas2026", "harbour"]);
     assert_eq!(status, 0, "{stderr}");
-    assert_eq!(stdout.trim(), "Couldn’t search 2 pages");
+    assert_eq!(stdout.trim(), "No matches. Couldn’t search 2 pages");
     let found = library.json(&["find", "atlas2026", "lantern"]);
     assert_eq!(found["data"]["passages"][0]["pdf_page"], 2);
     assert!(found["data"]["notice"].is_null());

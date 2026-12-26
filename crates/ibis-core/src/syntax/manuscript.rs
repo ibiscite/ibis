@@ -1183,6 +1183,10 @@ fn citation_quote(text: &str, start: usize, end: usize, kind: TextKind) -> Optio
             {
                 return None;
             }
+            // `> -- Vale [@vale2024]` under a quotation names its source.
+            if lines.len() > 1 && lines[0].starts_with(['-', '–', '—']) {
+                lines.remove(0);
+            }
             lines.reverse();
             lines.join(" ")
         }
@@ -1226,7 +1230,10 @@ fn citation_quote(text: &str, start: usize, end: usize, kind: TextKind) -> Optio
         }
     };
     let body = body.trim();
-    if body.contains('@')
+    // `**Note:** …` is the author's own remark.
+    let remark = (body.split_whitespace().take(2)).any(|word| word.trim_end_matches(['*', '_']).ends_with(':'));
+    if remark
+        || body.contains('@')
         || body.contains("cite{")
         || body.contains("cite[")
         || quote_before(body, body.len(), kind).is_some()

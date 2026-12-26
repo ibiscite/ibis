@@ -184,6 +184,7 @@ fn a_pdf_opens_at_the_words_a_search_found_in_it() {
             let filler = "The ridges of sand move with every tide and\nthe wind that follows it.\n".repeat(20);
             let found = match n {
                 12 => "shallow water. Then the ridges",
+                200 => "Sand rose by 3.4 cm in a week, 8 percent more",
                 310 => "Here the shal-\nlow ridges form in winter",
                 _ => "",
             };
@@ -212,7 +213,10 @@ fn a_pdf_opens_at_the_words_a_search_found_in_it() {
         .find_map(|found| record(&found.object))
         .unwrap();
     let mut content = SearchContent::default();
-    content.add_attachment(item.clone(), "shallow water ridges harbor");
+    content.add_attachment(
+        item.clone(),
+        "shallow water ridges harbor sand rose by 3 4 cm in a week 8 percent more",
+    );
     let index = SnapshotIndex::new(snapshot);
     let pool = PreviewPool::new(PathBuf::from(env!("CARGO_BIN_EXE_ibis"))).unwrap();
     let mut session = pool.session(&engine);
@@ -242,6 +246,9 @@ fn a_pdf_opens_at_the_words_a_search_found_in_it() {
     assert_eq!(opened.sought, Some(Sought { pages: 1, whole: true }));
     assert_eq!(hit.place.page, 310);
     assert_eq!((hit.rects.len(), hit.place.y), (2, hit.rects[0].top - 72_000));
+    // One letter and a number, as in a copied sentence.
+    let opened = open("rose by 3.4 cm in a week, 8 percent", None);
+    assert_eq!(opened.hit.as_ref().unwrap().place.page, 200);
     // Words the index knows, but no page has.
     let opened = open("harbor", None);
     assert_eq!((opened.sought.unwrap().pages, opened.hit.is_none()), (0, true));

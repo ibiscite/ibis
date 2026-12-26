@@ -1296,6 +1296,11 @@ pub(super) struct QuotedIn {
 /// Printed pages where a quote starts. An ellipsis can omit words even across pages.
 fn quote_pages(text: &DocumentText, quote: &str, cancel: &Cancellation) -> Result<Vec<Option<String>>, EngineError> {
     let query = PageWords::query(quote).replace("[...]", "...");
+    // “…the coefficients.” closes the writer's sentence, not always the source's.
+    let query = match query.strip_suffix(['.', ',', ';', ':']) {
+        Some(said) if !said.ends_with('.') => said.to_owned(),
+        _ => query,
+    };
     let mut whole = String::new();
     let mut starts = Vec::new();
     let mut at = 0;

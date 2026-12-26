@@ -519,6 +519,7 @@ fn cited_blocks_need_clear_boundaries() {
     for (kind, text) in [
         (Markdown, "> The tide\n> turns [@ebb]"),
         (Quarto, "> The tide turns\n[@ebb]"),
+        (Markdown, "> The tide turns\n> -- Vale [@ebb]"),
         (Latex, r"\begin{quote}The tide turns \cite{ebb}\end{quote}"),
         (
             Latex,
@@ -542,6 +543,7 @@ fn cited_blocks_need_clear_boundaries() {
     for (kind, text) in [
         (Markdown, "> The tide turns\n\n[@ebb]"),
         (Markdown, "> “The tide turns” [@ebb]"),
+        (Markdown, "> **Note:** The tide turns [@ebb]"),
         (Markdown, "> [!NOTE]\n> The tide turns [@ebb]"),
         (Quarto, "> The tide [@ebb] turns"),
         (Quarto, "::: {.callout-note}\n> The tide turns [@ebb]\n:::"),

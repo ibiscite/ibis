@@ -682,7 +682,7 @@ mod tests {
     }
     #[test]
     fn pdf_scan_find_does_not_rule_out_a_match() {
-        let notice = "Couldn’t search 2 pages";
+        let notice = "No matches. Couldn’t search 2 pages";
         let mut result = json!({"passages": [], "notice": notice});
         assert_eq!(text("find", &mut result), notice);
         assert_eq!(result["guidance"], notice);

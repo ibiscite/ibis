@@ -6906,7 +6906,7 @@ fn pdf_scan_find_reports_missing_text_only_after_the_last_batch() {
     };
     for (name, first, expected) in [
         ("scan.pdf", "", "This PDF has no text to search"),
-        ("mixed.pdf", "Lantern", "Couldn’t search 2 pages"),
+        ("mixed.pdf", "Lantern", "No matches. Couldn’t search 2 pages"),
     ] {
         let file = home.0.path().join(name);
         std::fs::write(&file, ibis_sources::pdf::invented::invented_pdf(&[first, "", ""], None)).unwrap();
