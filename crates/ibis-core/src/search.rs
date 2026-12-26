@@ -489,6 +489,9 @@ struct Term {
     typo: Typo,
     /// A kana or Hangul reading, matched in author names in both directions.
     reading: Option<Box<Term>>,
+    /// The numbers it was typed in, such as `3 4` for `3.4`. In the words of a
+    /// PDF they count only whole, not as a 3 and a 4 apart.
+    numbers: Vec<String>,
 }
 
 impl Term {
@@ -510,6 +513,7 @@ impl Term {
             fields,
             typo,
             reading,
+            numbers: Vec::new(),
         }
     }
 }
@@ -532,6 +536,7 @@ impl Query {
         };
         let mut words = Vec::new();
         let mut excluded = Vec::new();
+        let mut numbers = Vec::new();
         for (
             n,
             TextTerm {
@@ -547,6 +552,7 @@ impl Query {
                 return None;
             }
             let fields = field.map_or(ANY_FIELD, MatchField::bit);
+            numbers.extend(numbers_in(text));
             let text = normalize(text);
             let mut push = |word: &str, typing| {
                 if word.is_empty() {
@@ -634,6 +640,10 @@ impl Query {
                 }
             }
             terms.push(Term::new(text, fields & notes, tag, whole_only, typo));
+        }
+        for term in &mut terms {
+            let part = |number: &&String| number.split(' ').any(|part| part == term.text);
+            term.numbers = numbers.iter().filter(part).cloned().collect();
         }
         // Longer terms are rarer, so records fail sooner on them.
         terms.sort_by_key(|term| std::cmp::Reverse(term.text.len()));
@@ -1407,12 +1417,27 @@ fn matching(
 /// have no spaces between words.
 fn in_text(term: &Term, text: &str) -> bool {
     let bytes = text.as_bytes();
+    if !term.numbers.is_empty() {
+        return term.numbers.iter().all(|number| {
+            text.match_indices(number.as_str()).any(|(at, _)| {
+                (at == 0 || bytes[at - 1] == b' ') && bytes.get(at + number.len()).is_none_or(|&next| next == b' ')
+            })
+        });
+    }
     let cjk = term.chars.first().copied().is_some_and(is_cjk_char);
     occurrences(&term.finder, bytes).any(|at| {
         let starts = at == 0 || bytes[at - 1] == b' ';
         let ends = || bytes.get(at + term.text.len()).is_none_or(|&next| next == b' ');
         cjk || starts && (term.chars.len() > 1 || ends())
     })
+}
+
+/// The numbers with a point or a comma in `text`, as [`normalize`] writes them.
+fn numbers_in(text: &str) -> impl Iterator<Item = String> {
+    text.split(|c: char| !c.is_ascii_digit() && !matches!(c, '.' | ','))
+        .map(|run| run.trim_matches(['.', ',']))
+        .filter(|run| run.contains(['.', ',']))
+        .map(normalize)
 }
 
 /// One letter alone is in nearly every PDF.
@@ -1961,7 +1986,7 @@ mod tests {
                 assert!(found(query), "{query}");
             }
             // A short word counts only whole, and says nothing alone.
-            for query in ["difference 5", "difference t", "3"] {
+            for query in ["difference 5", "difference t", "3", "a difference of 4.3 cm"] {
                 assert!(!found(query), "{query}");
             }
         }
