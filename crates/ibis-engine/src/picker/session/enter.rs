@@ -840,6 +840,28 @@ mod tests {
     }
 
     #[test]
+    fn return_accepts_a_typed_page_equal_to_an_added_suggestion_before_redraw() {
+        let (_dir, engine) = two_books();
+        let mut picker = add_suggested_page(&engine);
+        act(&mut picker, &engine, json!({"intent":"type","query":"lanterns, p. 42"}));
+        let sent = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
+        assert_eq!(delivered(&engine, &sent).result().text, "(Vale, 2024, p. 42)");
+    }
+
+    #[test]
+    fn add_keeps_the_first_typed_page_after_a_trailing_semicolon() {
+        let (_dir, engine) = two_books();
+        let mut picker = add_suggested_page(&engine);
+        let query = "lanterns, p. 17; lanterns, p. 63;";
+        act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        let added = act(&mut picker, &engine, json!({"intent":"add"}));
+        assert!(added.query.is_empty());
+        assert_eq!(page(&added), Some("17"));
+        let sent = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
+        assert_eq!(delivered(&engine, &sent).result().text, "(Vale, 2024, p. 17)");
+    }
+
+    #[test]
     fn typing_the_suggested_page_keeps_it_through_undo_and_draft_restore() {
         let (_dir, engine) = two_books();
         let mut picker = add_suggested_page(&engine);
