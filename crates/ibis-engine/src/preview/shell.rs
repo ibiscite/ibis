@@ -1938,11 +1938,17 @@ fn select_pages(id: u64, select: &Select, pages: &[(PageInfo, Option<PageText>)]
             });
         }
     }
+    // A page that gave no words isn't cited.
+    let (first, last) = match &rects[..] {
+        [first, .., last] => (first.page, last.page),
+        [only] => (only.page, only.page),
+        [] => (select.from.page, select.to.page),
+    };
     Selection {
         id,
         text: text.join("\n"),
-        first: select.from.page,
-        last: select.to.page,
+        first,
+        last,
         pages: String::new(),
         rects,
         region,
@@ -2661,14 +2667,16 @@ mod tests {
             to: point(2, 14),
             mode: Mode::Text,
         };
-        let read =
-            |first: &str, second: &str| select_pages(1, &select, &[page(1, "387", first), page(2, "388", second)]).text;
+        let selection =
+            |first: &str, second: &str| select_pages(1, &select, &[page(1, "387", first), page(2, "388", second)]);
+        let read = |first: &str, second: &str| selection(first, second).text;
         assert_eq!(
             read("The tide\r\n– 387 –\r\n", "388\r\nturned late."),
             "The tide\nturned lat"
         );
         // Nothing of a page that holds only its number.
-        assert_eq!(read("387", "388 nights\r\nmore"), "388 nights mor");
+        let only = selection("387", "388 nights\r\nmore");
+        assert_eq!((only.text.as_str(), only.first, only.last), ("388 nights mor", 2, 2));
         // One sign or brackets may be the text's own.
         assert_eq!(
             read("The change was\r\n−387", "388\r\nper cent late."),
