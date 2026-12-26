@@ -55,10 +55,11 @@ impl Sender {
 }
 
 #[derive(Clone)]
-struct Bound {
-    name: String,
-    file: String,
-    path: String,
+pub(super) struct Bound {
+    pid: i32,
+    pub(super) name: String,
+    pub(super) file: String,
+    pub(super) path: String,
     title: String,
 }
 impl Bound {
@@ -306,25 +307,25 @@ pub(super) struct Reading {
     fields: Vec<DocField>,
 }
 impl Word {
-    fn binding(&self) -> Result<Bound> {
-        Ok(Bound {
-            name: self.name.clone().ok_or(Problem::NoDocument)?,
-            file: self.file.clone().ok_or(Problem::NoDocument)?,
-            path: self.expected_path.clone(),
-            title: self.expected_title.clone(),
-        })
+    pub(super) fn binding(&self) -> Result<Bound> {
+        self.bound.clone().ok_or(Problem::NoDocument)
     }
 
-    fn reading(&self, width: usize, retry: bool) -> Result<Reading> {
+    fn read_bound<T: Send + 'static>(
+        &self,
+        width: usize,
+        read: impl FnOnce(&Sender, Bound) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
         let (path, title) = (self.expected_path.clone(), self.expected_title.clone());
-        let previous = self.binding().ok();
-        run(ScriptKind::Read, width, move |s| {
+        let previous = self.bound.clone();
+        run(previous.as_ref().map(|b| b.pid), ScriptKind::Read, width, move |s| {
             if s.count(b"docu", &app())? == 0 {
                 return Err(Problem::NoDocument);
             }
             let bound = match previous {
                 Some(bound) => bound,
                 None => Bound {
+                    pid: s.pid(),
                     file: s.front()?,
                     name: s.shown(b"pnam", &prop(b"1003", &app())?)?,
                     path,
@@ -332,6 +333,12 @@ impl Word {
                 },
             };
             bound.check(s)?;
+            read(s, bound)
+        })
+    }
+
+    fn reading(&self, width: usize, retry: bool) -> Result<Reading> {
+        self.read_bound(width, move |s, bound| {
             let mut before = survey(s, &bound)?;
             let mut rows = fields(s, &bound, &before);
             if let Err(error) = &rows
@@ -371,8 +378,7 @@ impl Word {
             Some(r) => r,
             None => self.reading(16, true)?,
         };
-        self.name = Some(reading.bound.name.clone());
-        self.file = Some(reading.bound.file.clone());
+        self.bound = Some(reading.bound.clone());
         if prefetch && self.capture(false, true)?.as_ref() != Some(&reading.facts) {
             self.selection = None;
             reading = self.reading(16, true)?;
@@ -383,6 +389,7 @@ impl Word {
     pub(super) fn track(&self, on: Option<bool>) -> Result<bool> {
         let b = self.binding()?;
         run(
+            Some(b.pid),
             if on.is_some() {
                 ScriptKind::Change
             } else {
@@ -478,7 +485,7 @@ impl Word {
     fn capture(&mut self, bibliography: bool, with_text: bool) -> Result<Option<Survey>> {
         self.check_foreground()?;
         let b = self.binding()?;
-        let (selection, facts) = run(ScriptKind::Read, 16, move |s| {
+        let (selection, facts) = run(Some(b.pid), ScriptKind::Read, 16, move |s| {
             let (start, end) = b.coordinates(s)?;
             let d = b.doc()?;
             let p = s.paragraph(&d, end)?;
@@ -715,7 +722,7 @@ impl Bound {
 impl Word {
     pub(super) fn apply(&self, start: i32, end: i32, steps: Vec<WordStep>) -> Result<String> {
         let b = self.binding()?;
-        run(ScriptKind::Change, 1, move |s| {
+        run(Some(b.pid), ScriptKind::Change, 1, move |s| {
             if s.count(b"docu", &app())? == 0 {
                 return Err(Problem::NoDocument);
             }
@@ -740,6 +747,7 @@ mod tests {
     #[test]
     fn restoration_checks_the_full_name_even_without_a_picker_path() {
         let b = Bound {
+            pid: 42,
             name: "Draft.docx".into(),
             file: "Disk:Papers:Draft.docx".into(),
             path: String::new(),

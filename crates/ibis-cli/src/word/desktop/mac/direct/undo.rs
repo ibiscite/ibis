@@ -132,7 +132,6 @@ impl Boundary {
 #[derive(Clone)]
 pub(in crate::word::desktop::mac) struct Recording {
     bound: Bound,
-    pid: i32,
     before: Paper,
     first: Boundary,
     started: bool,
@@ -142,19 +141,10 @@ pub(in crate::word::desktop::mac) struct Recording {
 
 impl Word {
     pub(crate) fn watch_style(&mut self) -> Result<()> {
-        let (path, title) = (self.expected_path.clone(), self.expected_title.clone());
-        let (bound, recording) = run(ScriptKind::Read, 16, move |s| {
-            let bound = Bound {
-                name: s.shown(b"pnam", &prop(b"1003", &app())?)?,
-                file: s.front()?,
-                path,
-                title,
-            };
-            bound.check(s)?;
+        let (bound, recording) = self.read_bound(16, |s, bound| {
             let before = Paper::read(s, &bound)?;
             let recording = before.boundary(s, &bound)?.map(|first| Recording {
                 bound: bound.clone(),
-                pid: s.pid(),
                 before,
                 first,
                 started: false,
@@ -163,8 +153,7 @@ impl Word {
             });
             Ok((bound, recording))
         })?;
-        self.name = Some(bound.name);
-        self.file = Some(bound.file);
+        self.bound = Some(bound);
         self.recording = recording;
         Ok(())
     }
@@ -173,9 +162,9 @@ impl Word {
         let Some(r) = self.recording.as_mut().filter(|r| !r.started) else {
             return Ok(None);
         };
-        let (pid, b, before, first) = (r.pid, r.bound.clone(), r.before.clone(), r.first.clone());
-        run(ScriptKind::Change, 16, move |s| {
-            if s.pid() != pid || Paper::read(s, &b)? != before {
+        let (b, before, first) = (r.bound.clone(), r.before.clone(), r.first.clone());
+        run(Some(b.pid), ScriptKind::Change, 16, move |s| {
+            if Paper::read(s, &b)? != before {
                 return Err(Problem::Changed);
             }
             first.mark(s, &b)
@@ -197,11 +186,8 @@ impl Word {
         };
         let pending = std::mem::take(&mut r.pending);
         let must_confirm = !pending.is_empty();
-        let (b, pid) = (r.bound.clone(), r.pid);
-        let receipt = run(ScriptKind::Change, 16, move |s| {
-            if s.pid() != pid {
-                return Err(Problem::Switched);
-            }
+        let b = r.bound.clone();
+        let receipt = run(Some(b.pid), ScriptKind::Change, 16, move |s| {
             let paper = Paper::read(s, &b)?;
             paper.check_fills(pending)?;
             let last = paper.boundary(s, &b)?.ok_or(Problem::Changed)?;
@@ -228,11 +214,11 @@ impl Word {
         let Some((after, last)) = r.after else {
             return Outcome::Refused;
         };
-        let (b, pid, before, first) = (r.bound, r.pid, r.before, r.first);
+        let (b, before, first) = (r.bound, r.before, r.first);
         let time = super::super::time_for(before.fields.len());
-        let outcome = run_for(ScriptKind::Change, 16, time * 2, move |recovery| {
+        let outcome = run_for(Some(b.pid), ScriptKind::Change, 16, time * 2, move |recovery| {
             let walk = recovery.within(time)?;
-            if walk.pid() != pid || b.check(&walk).is_err() {
+            if b.check(&walk).is_err() {
                 return Ok(Outcome::Elsewhere);
             }
             let mut history = WordHistory {
@@ -404,14 +390,14 @@ fn undo_front_word_style() {
     let b = word.binding().unwrap();
     let read = || {
         let b = b.clone();
-        run(ScriptKind::Read, 16, move |s| Paper::read(s, &b)).unwrap()
+        run(Some(b.pid), ScriptKind::Read, 16, move |s| Paper::read(s, &b)).unwrap()
     };
     let before = read();
     restyle(&mut word, "ieee");
     // Cover the last mark with a formatting edit, then remove only that edit.
     let receipt = word.recording.clone();
     let target = b.clone();
-    let bold = run(ScriptKind::Change, 1, move |s| {
+    let bold = run(Some(b.pid), ScriptKind::Change, 1, move |s| {
         target.check(s)?;
         let font = prop(b"wFnO", &s.range(&target.doc()?, 0, 1)?)?;
         let bold = !s.flag(b"bold", &font)?;
@@ -421,7 +407,7 @@ fn undo_front_word_style() {
     .unwrap();
     assert_eq!(word.undo_style(), Outcome::Refused);
     let target = b.clone();
-    run(ScriptKind::Change, 1, move |s| {
+    run(Some(b.pid), ScriptKind::Change, 1, move |s| {
         target.check(s)?;
         let d = target.doc()?;
         let font = prop(b"wFnO", &s.range(&d, 0, 1)?)?;

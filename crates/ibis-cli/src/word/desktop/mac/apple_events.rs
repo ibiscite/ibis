@@ -118,16 +118,32 @@ pub(super) struct Sender {
     port: Port,
 }
 
+fn first_live(mut apps: impl Iterator<Item = (i32, bool)>) -> Result<i32> {
+    apps.find_map(|(pid, terminated)| (pid > 0 && !terminated).then_some(pid))
+        .ok_or(Problem::NoDocument)
+}
+
+fn word_pid() -> Result<i32> {
+    // After a restart the old Word can still be first in the list.
+    let apps = NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str("com.microsoft.Word"));
+    first_live((0..apps.count()).map(|i| {
+        let app = apps.objectAtIndex(i);
+        (app.processIdentifier(), app.isTerminated())
+    }))
+}
+
 // Even an Apple Event whose receiver keeps resetting its timer must not block exit.
 pub(super) fn run<T: Send + 'static>(
+    pid: Option<i32>,
     kind: ScriptKind,
     width: usize,
     work: impl FnOnce(&Sender) -> Result<T> + Send + 'static,
 ) -> Result<T> {
-    run_for(kind, width, SCRIPT_TIMEOUT, work)
+    run_for(pid, kind, width, SCRIPT_TIMEOUT, work)
 }
 
 pub(super) fn run_for<T: Send + 'static>(
+    pid: Option<i32>,
     kind: ScriptKind,
     width: usize,
     time: std::time::Duration,
@@ -138,16 +154,9 @@ pub(super) fn run_for<T: Send + 'static>(
     thread::Builder::new()
         .spawn(move || {
             let result = autoreleasepool(|_| {
-                let apps = NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(
-                    "com.microsoft.Word",
-                ));
-                let pid = apps.firstObject().ok_or(Problem::NoDocument)?.processIdentifier();
-                if pid <= 0 {
-                    return Err(Problem::NoDocument);
-                }
                 work(&Sender {
                     target: Target {
-                        pid,
+                        pid: pid.map_or_else(word_pid, Ok)?,
                         deadline,
                         kind,
                         width,
@@ -280,4 +289,13 @@ impl Sender {
             Ok(answers.into_iter().map(|(_, v)| v).collect())
         })
     }
+}
+
+#[test]
+fn word_restart_skips_dead_processes_and_keeps_the_binding() {
+    let stale = [(-1, false), (0, false), (41, true)];
+    assert_eq!(first_live(stale.into_iter()), Err(Problem::NoDocument));
+    let pid = first_live(stale.into_iter().chain([(42, false), (43, false)])).unwrap();
+    assert_eq!(pid, 42);
+    assert_eq!(run(Some(pid), ScriptKind::Read, 1, |s| Ok(s.pid())), Ok(42));
 }

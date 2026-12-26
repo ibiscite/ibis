@@ -233,11 +233,9 @@ mod mac {
 
     /// Word for Mac.
     pub(crate) struct Word {
-        name: Option<String>,
+        bound: Option<direct::Bound>,
         expected_path: String,
         expected_title: String,
-        /// The document's full name. Word for Mac gives its windows no number.
-        file: Option<String>,
         /// A reading made while the person still chooses.
         ahead: Option<direct::Reading>,
         recording: Option<direct::Recording>,
@@ -256,10 +254,9 @@ mod mac {
                 None => String::new(),
             };
             Ok(Self {
-                name: None,
+                bound: None,
                 expected_path,
                 expected_title: title.unwrap_or_default().into(),
-                file: None,
                 ahead: None,
                 recording: None,
                 selection: None,
@@ -299,9 +296,8 @@ mod mac {
             args: &[String],
             kind: ScriptKind,
         ) -> Result<String, Problem> {
-            let name = self.name.as_deref().ok_or(Problem::NoDocument)?;
-            let file = self.file.as_deref().ok_or(Problem::NoDocument)?;
-            let mut all = vec![name, &self.expected_path, file];
+            let b = self.binding()?;
+            let mut all = vec![b.name.as_str(), &b.path, &b.file];
             all.extend(args.iter().map(String::as_str));
             osascript_within(time, source, &all, kind)
         }
@@ -1011,15 +1007,9 @@ end writeField{index}"#
 
             let marked = self.start_style()?;
             // The place is taken: the person may go to another app meanwhile.
-            let name = self.name.as_deref().ok_or(Problem::NoDocument)?;
-            let file = self.file.as_deref().ok_or(Problem::NoDocument)?;
+            let b = self.binding()?;
             let pieces = prefs.unwrap_or_default();
-            let mut args = vec![
-                name.to_owned(),
-                self.expected_path.clone(),
-                file.to_owned(),
-                (pieces.len() * 2).to_string(),
-            ];
+            let mut args = vec![b.name, b.path, b.file, (pieces.len() * 2).to_string()];
             for (key, value) in pieces {
                 args.extend([key.clone(), value.clone()]);
             }
