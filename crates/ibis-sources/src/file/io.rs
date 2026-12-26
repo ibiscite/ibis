@@ -150,6 +150,12 @@ impl<'a> Scope<'a> {
     }
 }
 
+/// Check a named file under the same deadline as opening it.
+pub fn is_file(path: &Path, cancelled: &impl Fn() -> bool) -> Result<bool, SourceError> {
+    let path = path.to_owned();
+    Scope::new(cancelled).run(move || Ok(path.is_file()))
+}
+
 pub(super) fn bounded<T: Send + 'static>(
     operation: impl FnOnce() -> Result<T, SourceError> + Send + 'static,
 ) -> Result<T, SourceError> {
