@@ -7,9 +7,31 @@ public sealed partial class PickerWindow
 {
     internal static void CheckCommandHandlers()
     {
+        var display = new MonitorInfo
+        {
+            Bounds = new MonitorRect { Left = -1920, Top = 100 },
+            Work = new MonitorRect { Left = -1920, Top = 140, Right = 0, Bottom = 1140 },
+        };
+        if (RestorePosition(display, [100, 600], 1.5, 900, 84) is not { X: -1770, Y: 1000 } ||
+            RestorePosition(display, [100, 20], 1.5, 900, 84) is not null ||
+            RestorePosition(display, [700, 100], 1.5, 900, 84) is not null ||
+            RestorePosition(display, [100, 650], 1.5, 900, 84) is not null)
+            throw new InvalidOperationException("Keep the display-relative corner only if the search row fits.");
+        double needed = PeekWidth + PeekGap;
+        if (ChoosePeekSide(needed, needed, PeekWidth) != PeekSide.Right ||
+            ChoosePeekSide(needed, needed - 1, PeekWidth) != PeekSide.Left ||
+            ChoosePeekSide(needed - 1, needed - 1, PeekWidth) != PeekSide.Inline)
+            throw new InvalidOperationException("Peek needs the full paper width and gap beside the picker.");
+
         var picker = new PickerWindow(connectServices: false);
         try
         {
+            picker.ShowScreen(null);
+            if (picker.LibraryTool.Visibility != Microsoft.UI.Xaml.Visibility.Visible ||
+                picker.ScreenSearchTool.Visibility != Microsoft.UI.Xaml.Visibility.Visible ||
+                picker.LibraryTool.IsHitTestVisible || picker.ScreenSearchTool.IsHitTestVisible ||
+                picker.DeliveryKey.Opacity != 0 || picker.ActionsKey.Text != PickerKeys.Shown(DefaultCommandsKey))
+                throw new InvalidOperationException("Reserve the tools and show only the commands key before the first reply.");
             picker.Search.IsEnabled = true;
             picker.SetSearchText("Invented lanterns", select: true);
             if (picker.Search.SelectionLength != picker.Search.Text.Length)
