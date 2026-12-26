@@ -1286,9 +1286,11 @@ class WriterLiveTest(unittest.TestCase):
         """What the jobs of Jobs.xcu do at Ctrl+S."""
         self.files.saving(self.context, self.document)
         try:
+            held = self.files.lent.get(self.document.RuntimeUID)
             self.document.store()
         finally:
             self.files.saved(self.context, self.document)
+        return held and held.failed
 
     def live(self, path):
         if path.suffix == ".rtf":
@@ -1298,9 +1300,10 @@ class WriterLiveTest(unittest.TestCase):
     def test_a_save_that_ibis_cannot_finish_leaves_the_last_live_file(self):
         self.type("Claim.")
         self.cite(VALE)
+        self.assertEqual(self.answer, "Arrived", self.said)
         path = self.save_as("good.docx")
-        self.save()
-        self.assertEqual(self.live(path), 1)
+        failed = self.save()
+        self.assertEqual(self.live(path), 1, (failed, self.said))
         self.type(" More.")
         found, self.session.ibis_command = self.session.ibis_command, lambda: "/bin/false"
         self.addCleanup(setattr, self.session, "ibis_command", found)
@@ -1316,8 +1319,9 @@ class WriterLiveTest(unittest.TestCase):
         self.assertEqual([self.live(file) for file in self.folder.glob("good*.docx") if file != path], [1])
         self.session.ibis_command = found
         self.type(" At last.")
-        self.save()
-        self.assertEqual(self.live(path), 1)
+        self.said.clear()
+        failed = self.save()
+        self.assertEqual(self.live(path), 1, (failed, self.said))
 
     def test_a_note_in_a_citation_keeps_the_last_file_that_had_it_live(self):
         self.type("Claim.")

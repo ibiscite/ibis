@@ -201,6 +201,31 @@ class HelperTest(unittest.TestCase):
         self.assertFalse(self.session["idle"])
         self.helper.wait.assert_called_once()
 
+    def test_save_retries_once_when_the_insert_helper_ends_before_its_first_frame(self):
+        fresh = self.start.return_value = Mock()
+        self.session["frames"] = Mock(side_effect=[iter([]), iter([{"done": {"written": 1}}])])
+        done, failed = self.session["run"](self.writer, "to-word")
+        self.assertIsNone(failed)
+        self.assertEqual(done["written"], 1)
+        self.assertEqual(self.start.call_count, 2)
+        self.helper.wait.assert_called_once()
+        self.assertEqual(fresh.stdin.write.call_args, self.helper.stdin.write.call_args)
+
+    def test_a_retry_that_cannot_claim_the_same_insert_token_is_not_silent(self):
+        fresh = self.start.return_value = Mock()
+        self.session["frames"] = Mock(side_effect=[iter([]), iter([{"failed": "no-citation"}])])
+        self.assertEqual(self.session["run"](self.writer, "insert", "b" * 32), (None, "unfinished"))
+        self.assertEqual(fresh.stdin.write.call_args, self.helper.stdin.write.call_args)
+        self.writer.placeholder.assert_not_called()
+
+    def test_no_retry_when_the_helper_ends_after_one_frame(self):
+        self.session["frames"] = lambda stream: iter([{"action": "read"}])
+        self.writer.read.return_value = {}
+        self.assertEqual(self.session["run"](self.writer, "to-word"), (None, "failed"))
+        self.writer.read.assert_called_once()
+        self.start.assert_called_once()
+        self.assertFalse(self.session["idle"])
+
     def test_no_replay_after_a_writer_action(self):
         self.session["frames"] = lambda stream: iter([{"action": "placeholder"}])
         self.helper.stdin.write.side_effect = [None, BrokenPipeError()]

@@ -6,6 +6,7 @@ to read the document, place an empty field, write fields or take one out.
 Everything one command changes is one step in Edit › Undo."""
 
 from contextlib import nullcontext, suppress
+from itertools import chain
 import json
 import os
 import secrets
@@ -265,20 +266,27 @@ def run(writer, command, token=None, *, title="", moved=None, **asked):
         timer.start()
         return timer
 
+    def begin():
+        send(process, request)
+        replies = frames(process.stdout)
+        return chain([next(replies)], replies)
+
+    retried = False
     watchdog = wait()
     try:
         try:
-            send(process, request)
-        except OSError:  # Windows says EINVAL for a closed pipe.
+            messages = begin()
+        except (OSError, StopIteration):
             if not borrowed:
                 raise
-            # Only the opening request can be retried, before any Writer action.
+            # The pipe can accept the request just before the helper dies.
             watchdog.cancel()
             finish(process)
             process = start()
             watchdog = wait()
-            send(process, request)
-        for message in frames(process.stdout):
+            retried = True
+            messages = begin()
+        for message in messages:
             watchdog.cancel()  # The person may take their time with a question.
             if "moved" in message:
                 if moved is not None:
@@ -302,6 +310,9 @@ def run(writer, command, token=None, *, title="", moved=None, **asked):
                 send(process, reply)
             elif "failed" in message:
                 failed = message["failed"]
+                # The first helper may have claimed the token before it died.
+                if retried and failed == "no-citation":
+                    failed = "unfinished"
                 break
             elif "done" in message:
                 done = {**message["done"], "corrected": message.get("corrected")}
