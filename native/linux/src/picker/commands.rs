@@ -169,6 +169,7 @@ impl Picker {
                 self.run_effect_command(action);
                 true
             }
+            PickerEffect::UndoWordStyle { .. } => false,
             PickerEffect::ReopenLibrary {} => {
                 // What was typed since Undo is a search in the library that comes back.
                 if !self.search_queued() {

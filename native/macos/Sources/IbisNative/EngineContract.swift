@@ -3913,6 +3913,7 @@ enum PickerEffect: Codable, Hashable, Sendable {
     case reveal(uri: String)
     case saveCopy(item: ItemRef, name: String)
     case reopenLibrary
+    case undoWordStyle(token: UInt64)
 
     private enum CodingKeys: String, CodingKey {
         case effect = "effect"
@@ -3926,6 +3927,7 @@ enum PickerEffect: Codable, Hashable, Sendable {
         case words = "words"
         case uris = "uris"
         case name = "name"
+        case token = "token"
     }
 
     init(from decoder: Decoder) throws {
@@ -3940,6 +3942,7 @@ enum PickerEffect: Codable, Hashable, Sendable {
         case "reveal": self = .reveal(uri: try container.decode(String.self, forKey: .uri))
         case "save-copy": self = .saveCopy(item: try container.decode(ItemRef.self, forKey: .item), name: try container.decode(String.self, forKey: .name))
         case "reopen-library": self = .reopenLibrary
+        case "undo-word-style": self = .undoWordStyle(token: try container.decode(UInt64.self, forKey: .token))
         default: throw DecodingError.dataCorruptedError(forKey: .effect, in: container, debugDescription: "Unknown PickerEffect")
         }
     }
@@ -3977,6 +3980,9 @@ enum PickerEffect: Codable, Hashable, Sendable {
             try container.encode(name, forKey: .name)
         case .reopenLibrary:
             try container.encode("reopen-library", forKey: .effect)
+        case let .undoWordStyle(token):
+            try container.encode("undo-word-style", forKey: .effect)
+            try container.encode(token, forKey: .token)
         }
     }
 }
@@ -4226,6 +4232,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case dismissSuggestion
     case screenText(lines: [String])
     case zoteroRows(titles: [String])
+    case wordStyle(text: String, token: UInt64)
     case highlight(item: ItemRef)
     case move(shown: UInt64?, step: Int64)
     case preview
@@ -4281,6 +4288,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case source = "source"
         case lines = "lines"
         case titles = "titles"
+        case token = "token"
         case item = "item"
         case step = "step"
         case clicked = "clicked"
@@ -4328,6 +4336,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "dismiss-suggestion": self = .dismissSuggestion
         case "screen-text": self = .screenText(lines: try container.decode([String].self, forKey: .lines))
         case "zotero-rows": self = .zoteroRows(titles: try container.decode([String].self, forKey: .titles))
+        case "word-style": self = .wordStyle(text: try container.decode(String.self, forKey: .text), token: try container.decode(UInt64.self, forKey: .token))
         case "highlight": self = .highlight(item: try container.decode(ItemRef.self, forKey: .item))
         case "move": self = .move(shown: try container.decodeIfPresent(UInt64.self, forKey: .shown), step: try container.decode(Int64.self, forKey: .step))
         case "preview": self = .preview
@@ -4411,6 +4420,10 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case let .zoteroRows(titles):
             try container.encode("zotero-rows", forKey: .intent)
             try container.encode(titles, forKey: .titles)
+        case let .wordStyle(text, token):
+            try container.encode("word-style", forKey: .intent)
+            try container.encode(text, forKey: .text)
+            try container.encode(token, forKey: .token)
         case let .highlight(item):
             try container.encode("highlight", forKey: .intent)
             try container.encode(item, forKey: .item)

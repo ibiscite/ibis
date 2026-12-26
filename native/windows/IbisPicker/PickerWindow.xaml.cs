@@ -678,6 +678,10 @@ public sealed partial class PickerWindow : Window
     {
         switch (effect)
         {
+            case PickerEffectUndoWordStyle:
+                // Only the Mac offers this receipt. Word groups the change here.
+                SetStatus(SettingsDeclaration.Text("requestFailed"));
+                break;
             case PickerEffectCopyCitation { Content: var citation }:
                 Copy(citation.Text, citation.Html, citation.Rtf, savedSettings?.CopyConfirmation);
                 break;

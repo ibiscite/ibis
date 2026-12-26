@@ -1221,6 +1221,10 @@ pub enum PickerEffect {
     /// Undo switched the library back: open it again with this citation and
     /// search. It happens whatever the person typed since.
     ReopenLibrary {},
+    /// Return the receipt to the Mac helper that still holds the change.
+    UndoWordStyle {
+        token: u64,
+    },
 }
 
 /// One copy command. Only the engine retains and revalidates the rich content.
@@ -1464,6 +1468,11 @@ pub enum PickerIntent {
     /// reference Ibis reads from Zotero has it.
     ZoteroRows {
         titles: Vec<String>,
+    },
+    /// The Mac picker has a live receipt for the last change in Word.
+    WordStyle {
+        text: String,
+        token: u64,
     },
     Highlight {
         item: ItemRef,

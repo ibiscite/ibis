@@ -591,6 +591,124 @@ const NOTES: Option<&str> = Some("chicago-notes-bibliography");
 const MOST_STOPS: usize = 50;
 
 #[test]
+fn word_style_undo_checks_the_paper_before_and_after_every_stop() {
+    use ibis_engine::word_undo::{Checkpoint, History, Outcome as Undo, undo};
+
+    #[derive(Clone)]
+    struct Word {
+        before: Snapshot,
+        after: Snapshot,
+        now: Snapshot,
+        steps: usize,
+        stop: usize,
+        interrupted: bool,
+        prefs_fail: bool,
+    }
+    impl History for Word {
+        fn matches(&self, point: Checkpoint) -> bool {
+            match point {
+                Checkpoint::After => self.now == self.after,
+                Checkpoint::BeforeWithNewPreferences => {
+                    self.now
+                        == Snapshot {
+                            prefs: self.after.prefs.clone(),
+                            ..self.before.clone()
+                        }
+                }
+                Checkpoint::Before => self.now == self.before,
+            }
+        }
+        fn at_start(&self) -> Option<bool> {
+            Some(self.steps == 259)
+        }
+        fn undo_one(&mut self) -> bool {
+            assert!(self.steps < 259, "earlier edit");
+            if self.steps == self.stop {
+                return false;
+            }
+            self.steps += 1;
+            self.now.fields[0].text.clear();
+            if self.steps == 259 {
+                self.now = Snapshot {
+                    prefs: self.after.prefs.clone(),
+                    ..self.before.clone()
+                };
+                if self.interrupted {
+                    self.now.notes += 1;
+                }
+            }
+            true
+        }
+        fn redo(&mut self, steps: usize) -> bool {
+            assert_eq!(steps, self.steps);
+            if self.interrupted {
+                return false;
+            }
+            self.now = self.after.clone();
+            true
+        }
+        fn restore_preferences(&mut self) -> bool {
+            assert_eq!(self.steps, 259);
+            if self.prefs_fail {
+                return false;
+            }
+            self.now.prefs.clone_from(&self.before.prefs);
+            true
+        }
+    }
+
+    let engine = engine();
+    let mut paper = cited(&engine);
+    paper.fields[1].1 = "Vale, by hand".into();
+    let before = paper.read().unwrap();
+    run(&mut paper, Command::Refresh, Some("ieee"), true, &mut ask(&engine)).unwrap();
+    let after = paper.read().unwrap();
+    assert_ne!(before.prefs, after.prefs);
+    let word = Word {
+        now: after.clone(),
+        before,
+        after,
+        steps: 0,
+        stop: 260,
+        interrupted: false,
+        prefs_fail: false,
+    };
+    for change in 0..5 {
+        let mut w = word.clone();
+        match change {
+            0 => w.now.name.push('2'),
+            1 => w.now.fields[0].code.push(' '),
+            2 => w.now.fields[1].text.push('!'),
+            3 => w.now.notes += 1,
+            _ => w.now.prefs = None,
+        }
+        assert_eq!(undo(&mut w, 500), Undo::Refused);
+        assert_eq!(w.steps, 0);
+    }
+    for stop in [0, 1, 148, 258] {
+        let mut w = Word { stop, ..word.clone() };
+        assert_eq!(undo(&mut w, 500), Undo::StillChanged);
+        assert_eq!(w.steps, stop);
+        assert_eq!(w.now, w.after);
+    }
+    let mut stopped = Word {
+        interrupted: true,
+        ..word.clone()
+    };
+    assert_eq!(undo(&mut stopped, 500), Undo::Unconfirmed);
+    assert_eq!(stopped.now.prefs, stopped.after.prefs);
+    let mut failed = Word {
+        prefs_fail: true,
+        ..word.clone()
+    };
+    assert_eq!(undo(&mut failed, 500), Undo::Unconfirmed);
+    let mut w = word;
+    assert_eq!(undo(&mut w, 500), Undo::Restored(259));
+    assert_eq!(w.now, w.before);
+    assert_eq!(undo(&mut w, 500), Undo::Refused);
+}
+
+#[test]
 fn a_restyle_that_loses_the_engine_leaves_the_document_as_it_was() {
     let engine = engine();
     let mut answered = 0;

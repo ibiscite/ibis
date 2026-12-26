@@ -57,6 +57,7 @@ impl PickerSession {
             Intent::Toggle { .. } => "palette-added",
             Intent::ToggleKeepOrder {} if self.keep_order => "palette-style-order",
             Intent::ToggleKeepOrder {} => "palette-your-order",
+            Intent::Undo if self.notices.word_style.is_some() => return self.act(engine, intent),
             Intent::Undo => "palette-undone",
             Intent::Redo => "palette-redone",
             Intent::ClearSearch => "palette-cleared",

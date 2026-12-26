@@ -4205,6 +4205,10 @@ search-no-matches-partial = No matches in what was searched. { $coverage }
 
 
 document-style-back = To go back, choose { $style } again.
+document-style-restored = Restored the previous style.
+document-style-refused = Ibis couldn’t verify that this document is unchanged. Nothing was undone.
+document-style-kept = Word couldn’t undo the style change. The new style is still in place.
+document-style-incomplete = Undo may be incomplete. Check the citations, notes and document style in Word.
 
 home-pack-ris-date-shortened = References.ris shortened or omitted the publication date for { $title }.
 

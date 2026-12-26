@@ -1,9 +1,11 @@
 //! Word's four-byte names come from its scripting dictionary.
+mod undo;
 use super::apple_events::*;
 use super::{
     DocField, Problem, ScriptKind, Snapshot, Word, WordParagraph, WordPlacement, WordSelection, WordStep,
     revision_state,
 };
+pub(super) use undo::Recording;
 type Key = &'static [u8; 4];
 const FIELD: Key = b"w170";
 const NOTES: [Key; 2] = [b"w156", b"w157"];
@@ -213,15 +215,7 @@ fn range_state(s: &Sender, code: &Desc, result: &Desc) -> Result<(bool, bool)> {
     let changes = revisions(s, result)?;
     Ok((false, revision_state(&changes, begin, lo, hi).1))
 }
-fn fields(s: &Sender, b: &Bound, facts: &Survey) -> Result<Vec<DocField>> {
-    // None asks for the slower per-field check in this story only.
-    let mut plans = [None, None, None];
-    for (i, n) in facts.revisions.into_iter().enumerate() {
-        if n >= 0 {
-            let changes = s.many(n as usize, |s, j| revision(s, &s.story(&b.doc()?, i)?, j as i32 + 1));
-            plans[i] = optional(changes.map(Some), None)?;
-        }
-    }
+fn jobs(facts: &Survey) -> Vec<Field> {
     let mut jobs = Vec::new();
     for index in 1..=facts.fields {
         jobs.push(Field {
@@ -243,6 +237,18 @@ fn fields(s: &Sender, b: &Bound, facts: &Survey) -> Result<Vec<DocField>> {
             }
         }
     }
+    jobs
+}
+fn fields(s: &Sender, b: &Bound, facts: &Survey) -> Result<Vec<DocField>> {
+    // None asks for the slower per-field check in this story only.
+    let mut plans = [None, None, None];
+    for (i, n) in facts.revisions.into_iter().enumerate() {
+        if n >= 0 {
+            let changes = s.many(n as usize, |s, j| revision(s, &s.story(&b.doc()?, i)?, j as i32 + 1));
+            plans[i] = optional(changes.map(Some), None)?;
+        }
+    }
+    let jobs = jobs(facts);
     let rows = s.many(jobs.len(), |s, i| {
         let job = jobs[i];
         let f = job.object(&b.doc()?)?;

@@ -624,6 +624,26 @@ fn undoing_reorder_respects_current_format() {
 }
 
 #[test]
+fn word_style_undo_belongs_only_to_the_newest_change() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    let receipt = || json!({"intent":"word-style","text":"Updated.","token":7});
+    let offered = act(&mut picker, &engine, receipt());
+    assert!(offered.can_undo);
+    assert_eq!(offered.screen.notice.unwrap().command, Some(PickerActionId::Undo));
+    let back = picker.act(&engine, PickerIntent::Undo).unwrap();
+    assert_eq!(back.effect, Some(PickerEffect::UndoWordStyle { token: 7 }));
+    assert!(!back.can_undo);
+    assert!(picker.act(&engine, PickerIntent::Undo).unwrap().effect.is_none());
+
+    act(&mut picker, &engine, receipt());
+    act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    act(&mut picker, &engine, json!({"intent":"add"}));
+    let back = picker.act(&engine, PickerIntent::Undo).unwrap();
+    assert!(back.effect.is_none() && back.citation.is_empty() && !back.can_undo);
+}
+
+#[test]
 fn undoing_removed_reference_retires_its_notice_when_replaced() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "apa");

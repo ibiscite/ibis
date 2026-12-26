@@ -593,7 +593,7 @@ impl PickerSession {
     }
 
     fn can_undo(&self) -> bool {
-        self.undo.is_some() || self.undoes_library()
+        self.undo.is_some() || self.undoes_library() || self.notices.word_style.is_some()
     }
 
     pub(super) fn delivery_closed(&mut self) {
@@ -1231,6 +1231,12 @@ impl PickerSession {
             Selected { text } => self.search_selected(engine, &text)?,
             Suggest { source, text } => self.suggest(engine, source, &text),
             DismissSuggestion => self.clear_suggestion(),
+            WordStyle { text, token } => {
+                self.undo = None;
+                self.redo = None;
+                self.notices.set_undo_notice(text, Instant::now());
+                self.notices.word_style = Some(token);
+            }
             ZoteroRows { titles } => self.zotero_selected_rows(engine, titles),
             Type { query } => {
                 if !accepts_query(&query) {
@@ -1506,6 +1512,12 @@ impl PickerSession {
                 }
             }
             Undo => {
+                if let Some(token) = self.notices.word_style.take() {
+                    self.notices.clear_undo();
+                    let mut state = self.state(engine);
+                    state.effect = Some(PickerEffect::UndoWordStyle { token });
+                    return Ok(state);
+                }
                 self.undone_library = self.notices.library_undo(Instant::now());
                 self.notices.clear_undo();
                 if self.undone_library.is_none()
@@ -1554,7 +1566,7 @@ impl PickerSession {
                 }
                 if discarded.is_some() {
                     let text = crate::catalogue::say(self.language, "palette-started-over", &[]);
-                    self.notices.set_removal(text, Instant::now());
+                    self.notices.set_undo_notice(text, Instant::now());
                 }
                 self.undo = discarded;
                 self.last_search.clear();
@@ -2392,7 +2404,7 @@ impl PickerSession {
         let row = &entry.row;
         let name = row.first_author.clone().unwrap_or_else(|| row.title.clone());
         let text = crate::catalogue::say(self.language, "undo-removed", &[("reference", &name)]);
-        self.notices.set_removal(text, Instant::now());
+        self.notices.set_undo_notice(text, Instant::now());
         PickerUndo::Removal {
             index,
             entry: Box::new(entry),

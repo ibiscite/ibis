@@ -724,7 +724,12 @@ final class PickerStore: ObservableObject {
                 let resumed = opened.state.resumed != nil
                 refreshPasteDecision(updateNotice: false, pasteEnabled: opened.pasteEnabled)
                 let context = presentation()
-                let presented = try await engine.act(.presentation(presentation: context))
+                var presented = try await engine.act(.presentation(presentation: context))
+                try Task.checkCancellation()
+                if request.summoned == true,
+                   let offer = WordPane.shared.styleOffer(for: request.app, canUndo: presented.canUndo) {
+                    presented = try await engine.act(offer)
+                }
                 try Task.checkCancellation()
                 let typed = editedDuringOpen ? query : nil
                 catalog = opened
@@ -798,6 +803,7 @@ final class PickerStore: ObservableObject {
         cancelScreenSearch(dismissing: panel)
         copiedScreenshot = false
         openingGeneration &+= 1
+        WordPane.shared.endOffer()
         let wasOpen = opening != nil && !openedOnlyForPractice
         let wasEditor = editorRequest != nil
         endPractice()

@@ -24,6 +24,7 @@ final class WordPane {
     }
 
     func stop() {
+        style = nil
         serverTask?.cancel()
         serverTask = nil
         serverReady = false
@@ -73,7 +74,8 @@ final class WordPane {
                                    until deadline: ContinuousClock.Instant) -> WordInsertion {
         guard ContinuousClock.now < deadline, let input = try? JSONEncoder().encode(citation) else { return .refused(reason: .failed) }
         // Two helpers must never write in Word at once.
-        guard !writing else { return .refused(reason: .changed) }
+        guard beginWriting() else { return .refused(reason: .changed) }
+        defer { endWriting() }
         guard let running = destination.reader?.take() ?? WordReader.launch(binary, configuration, destination)
         else { return .refused(reason: .failed) }
         guard ContinuousClock.now < deadline else {
@@ -103,7 +105,18 @@ final class WordPane {
 
     /// The helper Ibis stopped waiting for, which can still be writing.
     private nonisolated static let unfinished = Mutex<Process?>(nil)
-    nonisolated static var writing: Bool { unfinished.withLock { $0?.isRunning == true } }
+    private nonisolated static let busy = Mutex(false)
+    nonisolated static var writing: Bool { busy.withLock { $0 } || unfinished.withLock { $0?.isRunning == true } }
+
+    private nonisolated static func beginWriting() -> Bool {
+        busy.withLock {
+            guard !$0, unfinished.withLock({ $0?.isRunning != true }) else { return false }
+            $0 = true
+            return true
+        }
+    }
+
+    private nonisolated static func endWriting() { busy.withLock { $0 = false } }
 
     /// Written before the semaphore says so, and read after.
     private final class Said: @unchecked Sendable {
@@ -184,13 +197,87 @@ final class WordPane {
         let errors: Data
     }
 
+    private struct Receipt: Decodable {
+        let text: String
+        let undo: Bool
+        let incomplete: String
+    }
+
+    private var token: UInt64 = 0
+    private var style: (helper: EngineProcess, receipt: Receipt, offered: Bool)?
+
+    private weak var styleNotice: NSViewController?
+
+    /// Transfer the HUD's Undo once. A later picker change owns the key.
+    func styleOffer(for app: String?, canUndo: Bool) -> PickerIntent? {
+        guard let style, !style.offered else { return nil }
+        styleNotice?.view.window?.orderOut(nil)
+        guard app?.lowercased() == "com.microsoft.word", !canUndo else {
+            self.style = nil
+            return nil
+        }
+        self.style?.offered = true
+        return .wordStyle(text: style.receipt.text, token: token)
+    }
+
+    func endOffer() {
+        if style?.offered == true { style = nil }
+    }
+
+    private func restyle(_ arguments: [String]) async {
+        defer { Self.endWriting() }
+        do {
+            guard let binary else { throw LinkError.noEngine }
+            let helper = try EngineProcess(binary: binary, configuration: nil, arguments: arguments + ["--with-app"])
+            // Only the helper knows the time allowed for a long paper.
+            let data = try await helper.receiveInBackground(until: .now + .seconds(86400))
+            let receipt = try JSONDecoder().decode(Receipt.self, from: data)
+            if receipt.undo {
+                token &+= 1
+                style = (helper, receipt, false)
+                styleNotice = NoticeHUD.shared.show(receipt.text, undo: { [weak self, token] in
+                    self?.undoStyle(token)
+                }).contentViewController
+            } else {
+                NoticeHUD.shared.show(receipt.text)
+            }
+        } catch {
+            NoticeHUD.shared.show(SettingsDeclaration.text("picker-word-not-done"))
+        }
+    }
+
+    func undoStyle(_ requested: UInt64) {
+        guard requested == token, let style, Self.beginWriting() else { return }
+        self.style = nil
+        Task {
+            defer { Self.endWriting() }
+            do {
+                try style.helper.send(JSONEncoder().encode("undo"), until: .now + .seconds(2))
+                let data = try await style.helper.receiveInBackground(until: .now + .seconds(86400))
+                NoticeHUD.shared.show(try JSONDecoder().decode(String.self, from: data))
+            } catch {
+                NoticeHUD.shared.show(style.receipt.incomplete)
+            }
+        }
+    }
+
     /// A picker command on the front Word document, as on Windows. A bibliography in a
     /// document with no style yet, and a restyle, use the picker's format. Answers with
     /// the command's own report, or its sentence when it fails.
     func document(_ command: PickerActionId, format: String?, report: @escaping @MainActor (String) -> Void) {
+        guard binary != nil, Self.beginWriting() else {
+            report(SettingsDeclaration.text("picker-word-not-done"))
+            return
+        }
+        style = nil
         var arguments = ["word", command == .wordBibliography ? "bibliography" : "refresh"]
         if command != .wordRefresh, let format { arguments += ["--style", format] }
+        if command == .wordRestyle, format != nil {
+            Task { await restyle(arguments) }
+            return
+        }
         run(arguments) { outcome in
+            Self.endWriting()
             if outcome.status != 0 {
                 report(Self.message(outcome.errors) ?? SettingsDeclaration.text("picker-word-not-done"))
                 return

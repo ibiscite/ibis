@@ -240,6 +240,7 @@ mod mac {
         file: Option<String>,
         /// A reading made while the person still chooses.
         ahead: Option<direct::Reading>,
+        recording: Option<direct::Recording>,
         selection: Option<(i32, i32, WordPlacement)>,
         /// The citations a restyle would move, and what their notes said.
         moving: Vec<(CitationPlace, String)>,
@@ -260,6 +261,7 @@ mod mac {
                 expected_title: title.unwrap_or_default().into(),
                 file: None,
                 ahead: None,
+                recording: None,
                 selection: None,
                 moving: Vec::new(),
                 space: String::new(),
@@ -825,7 +827,7 @@ on writeField{index}(d, args)
       set content of field code of {field} to code
       return
     end if
-    if expect ends with " {{}}" or expect ends with " {{}} " then
+    if codeOnly is "2" or expect ends with " {{}}" or expect ends with " {{}} " then
       -- A new citation is never seen without its reference.
       set content of field code of {field} to code
       set content of result range of {field} to txt
@@ -932,6 +934,10 @@ end writeField{index}"#
         fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<(), Problem> {
             use std::fmt::Write as _;
 
+            let mut edits: Vec<_> = edits.iter().collect();
+            if let Some(recording) = &mut self.recording {
+                recording.writing(&mut edits);
+            }
             // The place is taken: the person may go to another app meanwhile.
             let name = self.name.as_deref().ok_or(Problem::NoDocument)?;
             let file = self.file.as_deref().ok_or(Problem::NoDocument)?;
@@ -950,7 +956,12 @@ end writeField{index}"#
             let mut calls = String::new();
             for (index, edit) in edits.iter().enumerate() {
                 let first = args.len() + 1;
-                args.extend(edit_arguments(edit));
+                let mut arguments = edit_arguments(edit);
+                if index == 0 && self.recording.is_some() && !edit.code_only && edit.text == edit.old_text {
+                    // Undo must reach a changed value on the first write.
+                    arguments[7] = "2".into();
+                }
+                args.extend(arguments);
                 source.push_str(&edit_handler(index, &edit.id)?);
                 // Argument offsets and the edit number are generated here; the
                 // document's text and field code travel only as arguments.
@@ -1030,6 +1041,9 @@ end run"#,
         }
 
         fn convert(&mut self, steps: &[MoveStep]) -> Result<(), Problem> {
+            if let Some(recording) = &mut self.recording {
+                recording.moving(steps);
+            }
             // Apple Events are slow, so a long document goes in parts. The last
             // places move first, so the rest keep their numbers.
             self.untracked(|word| {

@@ -157,6 +157,7 @@ extension PickerStore {
         }
         let succeeded = switch effect {
         case .run, .preview, .reopenLibrary: true
+        case .undoWordStyle(let token): undoWordStyle(token)
         case .copy(let text): copyText(text)
         case .copyCitation(let content): copyCitation(content)
         case let .open(page, uri): openPickerLink(uri, at: page)
@@ -170,6 +171,12 @@ extension PickerStore {
         case .saveCopy(let item, let name): saveCopy(of: item, suggesting: name)
         }
         if !succeeded { reportFailedAction() }
+    }
+
+    private func undoWordStyle(_ token: UInt64) -> Bool {
+        WordPane.shared.undoStyle(token)
+        panel?.dismiss()
+        return true
     }
 
     private func copyCitation(_ content: PickerDragResult) -> Bool {

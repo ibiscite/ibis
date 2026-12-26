@@ -38,10 +38,10 @@ impl Timed {
 pub(super) struct Notices {
     next: u64,
     standing: VecDeque<PickerNotice>,
-    /// The newest change Undo takes back: a removed reference, or the library
-    /// switch in `library`. One place, so the notice shown and Undo agree.
+    /// One place, so the notice shown and Undo agree.
     undo: Option<Timed>,
     library: Option<LibraryUndo>,
+    pub word_style: Option<u64>,
     receipt: Option<Timed>,
     remark: Option<Timed>,
     resumed: Option<Timed>,
@@ -81,6 +81,7 @@ impl Notices {
     /// A later change to the citation is what Undo takes back from here.
     pub fn clear_undo(&mut self) {
         self.undo = None;
+        self.word_style = None;
         self.library = None;
     }
 
@@ -89,12 +90,13 @@ impl Notices {
         self.resumed = None;
     }
 
-    pub fn set_removal(&mut self, text: String, now: Instant) {
-        self.library = None;
+    pub fn set_undo_notice(&mut self, text: String, now: Instant) {
+        self.clear_undo();
         self.undo = Some(self.timed(undoable(text), now, REMOVAL_LIFETIME));
     }
 
     pub fn set_library_undo(&mut self, text: String, undo: LibraryUndo, now: Instant) {
+        self.clear_undo();
         let left = undo.shown_until.saturating_duration_since(now);
         self.undo = Some(self.timed(undoable(text), now, left));
         self.library = Some(undo);
@@ -807,7 +809,7 @@ mod tests {
     fn removal_has_six_seconds_of_unpaused_time_and_one_identity() {
         let mut notices = Notices::default();
         let started = Instant::now();
-        notices.set_removal("Removed Invented bridges".into(), started);
+        notices.set_undo_notice("Removed Invented bridges".into(), started);
         let mut notice = notices.undo(started).unwrap();
         let id = notice.id;
         assert_eq!(notice.remaining_ms, Some(6_000));

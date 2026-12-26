@@ -3933,6 +3933,7 @@ public sealed partial record PickerEditorDelivery(
 [JsonDerivedType(typeof(PickerEffectReveal), "reveal")]
 [JsonDerivedType(typeof(PickerEffectSaveCopy), "save-copy")]
 [JsonDerivedType(typeof(PickerEffectReopenLibrary), "reopen-library")]
+[JsonDerivedType(typeof(PickerEffectUndoWordStyle), "undo-word-style")]
 public abstract partial record PickerEffect;
 public sealed partial record PickerEffectRun(
     [property: JsonPropertyName("action"), JsonRequired] PickerActionId Action) : PickerEffect;
@@ -3955,6 +3956,8 @@ public sealed partial record PickerEffectSaveCopy(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
     [property: JsonPropertyName("name"), JsonRequired] string Name) : PickerEffect;
 public sealed partial record PickerEffectReopenLibrary : PickerEffect;
+public sealed partial record PickerEffectUndoWordStyle(
+    [property: JsonPropertyName("token"), JsonRequired] ulong Token) : PickerEffect;
 
 public sealed partial record PickerEmpty(
     [property: JsonPropertyName("kind"), JsonRequired] PickerEmptyKind Kind,
@@ -4228,6 +4231,7 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentDismissSuggestion), "dismiss-suggestion")]
 [JsonDerivedType(typeof(PickerIntentScreenText), "screen-text")]
 [JsonDerivedType(typeof(PickerIntentZoteroRows), "zotero-rows")]
+[JsonDerivedType(typeof(PickerIntentWordStyle), "word-style")]
 [JsonDerivedType(typeof(PickerIntentHighlight), "highlight")]
 [JsonDerivedType(typeof(PickerIntentMove), "move")]
 [JsonDerivedType(typeof(PickerIntentPreview), "preview")]
@@ -4294,6 +4298,9 @@ public sealed partial record PickerIntentScreenText(
     [property: JsonPropertyName("lines"), JsonRequired] string[] Lines) : PickerIntent;
 public sealed partial record PickerIntentZoteroRows(
     [property: JsonPropertyName("titles"), JsonRequired] string[] Titles) : PickerIntent;
+public sealed partial record PickerIntentWordStyle(
+    [property: JsonPropertyName("text"), JsonRequired] string Text,
+    [property: JsonPropertyName("token"), JsonRequired] ulong Token) : PickerIntent;
 public sealed partial record PickerIntentHighlight(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : PickerIntent;
 public sealed partial record PickerIntentMove(

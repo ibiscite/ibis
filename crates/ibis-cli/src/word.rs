@@ -112,7 +112,15 @@ pub(super) fn command(libraries: [&Arg; 4]) -> Command {
             Command::new("refresh")
                 .about("Update every citation and the bibliography in the front Word document")
                 .args(libraries.map(Arg::clone))
-                .arg(style("Change the document's style to this CSL style ID or Ibis format")),
+                .arg(style("Change the document's style to this CSL style ID or Ibis format"))
+                .arg(
+                    Arg::new("with-app")
+                        .long("with-app")
+                        .hide(true)
+                        .requires("style")
+                        .action(ArgAction::SetTrue)
+                        .help("Hold the Mac picker's style receipt until it asks for Undo or closes the pipe"),
+                ),
         )
         .subcommand(
             Command::new("serve")
@@ -417,6 +425,38 @@ fn edit(
     } else {
         Err(document::Problem::NoDocument)
     };
+    #[cfg(target_os = "macos")]
+    if restyle && action.get_flag("with-app") {
+        let mut word = word.map_err(|problem| unavailable(&problem.sentence()))?;
+        let result = word
+            .watch_style()
+            .and_then(|()| document::run(&mut word, command, style.as_deref(), true, &mut fields));
+        let mut report = Vec::new();
+        let (back, undo) = match result {
+            Ok(outcome) => {
+                let Outcome::Written { ref style_back, .. } = outcome;
+                let back = style_back.clone();
+                report_edit(name, outcome, true, from_library, false, &mut report)?;
+                (back, word.finish_style())
+            }
+            Err(problem) => {
+                report = problem.sentence().into_bytes();
+                (None, false)
+            }
+        };
+        let text = String::from_utf8_lossy(&report)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let incomplete = ibis_engine::word_undo::Outcome::Unconfirmed.message(None);
+        protocol::write_frame(output, &json!({"text": text, "undo": undo, "incomplete": incomplete}))
+            .map_err(|_| EngineError::new(ErrorCode::Internal))?;
+        if undo && matches!(protocol::read_frame(input), Ok(Some(value)) if value == "undo") {
+            let message = word.undo_style().message(back.as_deref());
+            protocol::write_frame(output, &json!(message)).map_err(|_| EngineError::new(ErrorCode::Internal))?;
+        }
+        return Ok(ExitCode::Ok);
+    }
     let outcome =
         match word.and_then(|mut word| document::run(&mut word, command, style.as_deref(), restyle, &mut fields)) {
             // The app puts what happened, unread, in the picker's receipt.
@@ -448,6 +488,19 @@ fn edit(
             }
             outcome => outcome.map_err(|problem| unavailable(&problem.sentence()))?,
         };
+    report_edit(name, outcome, restyle, from_library, json, output)
+}
+
+#[cfg(any(target_os = "macos", windows))]
+fn report_edit(
+    name: &str,
+    outcome: document::Outcome,
+    restyle: bool,
+    from_library: bool,
+    json: bool,
+    output: &mut impl Write,
+) -> Result<ExitCode, Failure> {
+    use document::Outcome;
     let written = if json {
         serde_json::to_string(&outcome)
             .map_err(|_| EngineError::new(ErrorCode::Internal))
