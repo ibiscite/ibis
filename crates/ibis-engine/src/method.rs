@@ -958,6 +958,8 @@ rows! {
         WhyFormat "picker/why-format": PickerWhyFormatRequest => PickerWhyFormat { action: WhyFormat, turn: Read, deadline: Read }
         /// Render one visible reference independently of the citation to deliver.
         Peek "picker/peek": PickerPeekRequest => PickerPeek { action: Peek, turn: Read, deadline: Read }
+        /// Where the picker opens, without covering the sentence being written.
+        Place "picker/place": PickerPlaceRequest => PickerPlace { turn: Read, deadline: Read }
         /// Read the native drag representations for a row or the whole citation on this revision.
         Drag "picker/drag": PickerDragRequest => PickerDragResult { action: Drag, turn: Read, deadline: Read }
         /// Open a PDF preview, optionally at a printed page.

@@ -3620,6 +3620,14 @@ fn shell_replies_are_captured_for_the_shells() {
     assert!(reply(&row)["result"]["text"].is_string());
     transcripts.push(("picker-drag.row", row));
     transcripts.push(("picker-drag.shelf", shelf));
+    let place = json!({
+        "placement":"sentence", "size":"standard",
+        "area":{"x":0,"y":0,"width":1440,"height":900},
+        "sentence":{"x":300,"y":400,"width":2,"height":18}
+    });
+    let placed = shell_turn(engine, "picker/place", place);
+    assert_eq!(reply(&placed)["result"]["placement"], "sentence");
+    transcripts.push(("picker-place", placed));
     transcripts.push(("picker-act.type-more", typed));
 
     // The held turn: the grant, the shell's acknowledgement once its write is

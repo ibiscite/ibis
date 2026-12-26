@@ -989,9 +989,11 @@ general-login-refused = The system didn’t let { $name } change this. You can c
 general-login-unreadable = { $name } couldn’t check whether it starts when you { general-login-when }. Look in { general-login-place }.
 
 general-placement = Where Ibis opens
-general-placement-description = On the display you’re working on, unless you’ve moved Ibis there.
-general-placement-words = position screen display corner centre center opens
-general-placement-centre = Center
+general-placement-description = In the middle where an app doesn’t show Ibis which sentence you’re writing.
+general-placement-words = position screen display corner side sentence cursor centre center middle opens
+general-placement-sentence = Under Your Sentence
+general-placement-centre = Middle
+general-placement-side = Side
 general-placement-top-left = Top Left
 general-placement-top-right = Top Right
 general-placement-bottom-left = Bottom Left

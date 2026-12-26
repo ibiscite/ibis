@@ -721,9 +721,11 @@ general-login-refused = El sistema no permitió que { $name } cambiara esto. Pue
 general-login-unreadable = { $name } no pudo comprobar si se abre cuando { general-login-when }. Consulta { general-login-place }.
 
 general-placement = Dónde se abre Ibis
-general-placement-description = En la pantalla que uses, salvo que hayas movido Ibis a otra.
-general-placement-words = posición pantalla ventana esquina centro abrir
-general-placement-centre = Centro
+general-placement-description = En el centro si la app no muestra a Ibis qué frase estás escribiendo.
+general-placement-words = posición pantalla ventana esquina centro abrir frase lado
+general-placement-sentence = Debajo de tu frase
+general-placement-centre = En el centro
+general-placement-side = Al lado
 general-placement-top-left = Arriba a la izquierda
 general-placement-top-right = Arriba a la derecha
 general-placement-bottom-left = Abajo a la izquierda

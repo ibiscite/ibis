@@ -486,8 +486,10 @@ declared_choice! {
 }
 
 declared_choice! {
-    OpeningPlacement, default Centre,
+    OpeningPlacement, default Sentence,
+    Sentence => ("sentence", "general-placement-sentence"),
     Centre => ("centre", "general-placement-centre"),
+    Side => ("side", "general-placement-side"),
     TopLeft => ("top-left", "general-placement-top-left"),
     TopRight => ("top-right", "general-placement-top-right"),
     BottomLeft => ("bottom-left", "general-placement-bottom-left"),

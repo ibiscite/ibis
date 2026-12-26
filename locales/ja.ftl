@@ -712,9 +712,11 @@ general-login-refused = システムにより、{ $name } はこの設定を変�
 general-login-unreadable = { general-login-when }ときに起動するかどうかを { $name } で確認できませんでした。{ general-login-place }で確認してください。
 
 general-placement = Ibisを開く位置
-general-placement-description = 作業中のディスプレイにIbisが開きます。そのディスプレイでIbisを移動したことがある場合は、前回の位置に開きます。
-general-placement-words = 位置 画面 ディスプレイ 角 中央 起動
+general-placement-description = 書いている文をアプリがIbisに示さない場合は、中央に開きます。
+general-placement-words = 位置 画面 ディスプレイ 角 中央 起動 文 横
+general-placement-sentence = 書いている文の下
 general-placement-centre = 中央
+general-placement-side = 横
 general-placement-top-left = 左上
 general-placement-top-right = 右上
 general-placement-bottom-left = 左下
