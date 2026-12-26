@@ -961,6 +961,58 @@ fn a_publisher_link_and_title_send_only_the_doi_or_submitted_text() {
 }
 
 #[test]
+fn a_lookup_never_sends_the_persons_own_places() {
+    let sent = super::outgoing(r#"a:"Mira Vale" moving in:"Secret Project" #mine lib:work -y:2019 y:2018 has:pdf"#);
+    assert_eq!(sent, "Mira Vale moving 2018");
+    for (typed, sent) in [
+        (r#"moving in:"Secret Pro"#, "moving"),
+        (r#"moving lib:“My wo"#, "moving"),
+        (r#""moving in:Secret k:mine"#, "moving"),
+        ("moving k:vale2018mine", "moving"),
+        ("moving IN:Secret; collection:Secret", "moving"),
+        ("t:moving has:secret type:my/own sort:mine y:20x", "moving"),
+    ] {
+        assert_eq!(super::outgoing(typed), sent, "{typed}");
+    }
+    for whole in [
+        "10.5555/in:x",
+        "https://example.org/a?in:b",
+        "Two  spaces: a title",
+        "Vale, M. (2018). A title. In: Proceedings, 3-4.",
+        "TY  - JOUR\nTI  - moving in:motion\nER  -",
+        "@book{a,\n  title = {moving in:motion},\n}",
+    ] {
+        assert_eq!(super::outgoing(whole), whole);
+    }
+}
+
+#[test]
+fn a_lookup_sends_no_collection_tag_or_key_from_any_door() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    for text in [
+        r#"Invented open lanterns in:"Secret" lib:Secret #Secret k:Secret"#,
+        r#"Invented open lanterns in:"Secret pla"#,
+    ] {
+        dispatch(&engine, Method::Lookup, json!({"identifier":text}));
+    }
+    let list = json!({"identifier":"[1] Invented lanterns\n[2] Open lanterns\nin:Secret"});
+    let refused = engine.dispatch(Method::Lookup, &list, &Cancellation::default());
+    assert!(refused.is_err());
+    let requests = server.requests.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    for request in requests.iter() {
+        assert!(
+            request.line.contains("search=Invented+open+lanterns&"),
+            "{}",
+            request.line
+        );
+        assert!(!request.line.contains("Secret"), "{}", request.line);
+    }
+}
+
+#[test]
 fn an_openalex_work_id_or_link_looks_up_that_work_not_a_search() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
