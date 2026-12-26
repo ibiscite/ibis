@@ -241,6 +241,8 @@ fn a_page_typed_in_a_search_reaches_the_citation() -> Result {
         ("lantern 417", "[@vale2024lanterns, p. 417]\n"),
         ("lantern pp. 12-14", "[@vale2024lanterns, pp. 12-14]\n"),
         ("lantern ch. 3", "[@vale2024lanterns, chap. 3]\n"),
+        ("lantern ch3", "[@vale2024lanterns, chap. 3]\n"),
+        ("see lantern p42", "[see @vale2024lanterns, p. 42]\n"),
         ("see lantern", "[see @vale2024lanterns]\n"),
         ("see lantern 417", "[see @vale2024lanterns, p. 417]\n"),
     ] {
@@ -263,6 +265,55 @@ fn a_page_typed_in_a_search_reaches_the_citation() -> Result {
             ibis::OutputMode::Plain,
         )?;
         assert_eq!((code, output.as_str()), (3, ""), "{line}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_missing_key_never_makes_the_page_a_citation() -> Result {
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("numbers.bib");
+    std::fs::write(&file, "@book{bay, title={Bay}}\n@book{42, title={Another work}}")?;
+    let file = file.to_str().ok_or("path")?;
+    let cite = |line: &str| {
+        run(
+            file,
+            &["cite", "--keys-from", "-", "--format", "pandoc"],
+            line.as_bytes(),
+            ibis::OutputMode::Plain,
+        )
+    };
+    for input in ["\t42\n", "bay\r\n  \t42\t7\r\n", "bay\t42\tsee\t"] {
+        let (code, output, errors) = cite(input)?;
+        assert_eq!((code, output.as_str()), (3, ""), "{input:?}");
+        assert!(!errors.is_empty());
+    }
+    let (code, output, errors) = cite(" # comment\r\n\r\n 42 \r\n bay \t 42 \t see \r\n")?;
+    assert_eq!(
+        (code, output.as_str(), errors.as_str()),
+        (0, "[@42; see @bay, p. 42]\n", "")
+    );
+    Ok(())
+}
+
+#[test]
+fn a_key_list_never_turns_one_work_into_a_different_one_or_a_comment() -> Result {
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("keys.json");
+    let file = file.to_str().ok_or("path")?;
+    for key in ["bay\t42", "bay\nquay", "#bay", "bay\rquay"] {
+        std::fs::write(
+            file,
+            json!([
+                {"id":"a","type":"book","title":"Harbour East","citation-key":"bay"},
+                {"id":"b","type":"book","title":"Harbour West","citation-key":"quay"},
+                {"id":"c","type":"book","title":"Harbour North","citation-key":key}
+            ])
+            .to_string(),
+        )?;
+        let (code, output, errors) = run(file, &["search", "Harbour", "--keys"], b"", ibis::OutputMode::Plain)?;
+        assert_eq!((code, output.as_str()), (3, ""), "{key:?}");
+        assert!(errors.contains("--json"), "{errors}");
     }
     Ok(())
 }
