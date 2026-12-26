@@ -1345,6 +1345,36 @@ fn intake_offline_keeps_what_was_given_and_reads_a_case_here() {
 }
 
 #[test]
+fn a_pasted_reference_is_read_into_its_parts_and_met_in_the_library() {
+    let page = Page::new("");
+    page.settings(json!({"online_actions":false}));
+    let pasted = "Vale, A., & Fen, B. (2024). Lanterns at dusk. Invented Shore, 7(2), 14–24.";
+    let first = page.pasted(pasted);
+    assert_eq!(first.rows[0].title, "Lanterns at dusk");
+    page.change(SaveIntake {
+        revision: first.revision,
+        picks: vec![0],
+    });
+    let text = page.text();
+    for part in [
+        "{Lanterns at dusk}",
+        "Vale, A. and Fen, B.",
+        "Invented Shore",
+        "{7}",
+        "{2}",
+        "14--24",
+        "2024",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    let again = page.pasted(pasted);
+    assert!(again.rows[0].state != IntakeState::Selected, "{}", json!(again.rows));
+    // Words that may be a publisher's stay with the rest of the line.
+    let unclear = "Vale, A., & Fen, B. (2023). Lamps by day. Imaginary Press.";
+    assert_eq!(page.pasted(unclear).rows[0].title, unclear);
+}
+
+#[test]
 fn a_failed_intake_save_can_be_tried_again() {
     let mut page = Page::new("");
     let review = page.pasted("@book{reed,title={Invented reeds}}");
