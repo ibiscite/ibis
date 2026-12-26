@@ -342,7 +342,8 @@ test("citations use the desktop app format or the Flatpak's writing", { skip: !p
 test("a DOI, arXiv ID or ISBN typed whole is offered for looking up", () => {
   const { identifierIn } = IbisPlugin;
   assert.equal(identifierIn("10.5555/lantern.2026"), "10.5555/lantern.2026");
-  assert.equal(identifierIn(" https://doi.org/10.5555/lantern.2026. "), "10.5555/lantern.2026");
+  // A link goes to Ibis whole, with what follows the DOI in it.
+  for (const link of ["https://doi.org/10.5555/lantern.2026", "https://dx.doi.org/10.5555/lantern.2026?from=mail#top"]) assert.equal(identifierIn(` ${link}. `), link);
   assert.equal(identifierIn("doi: 10.5555/lantern.2026"), "10.5555/lantern.2026");
   assert.equal(identifierIn("arXiv:2601.01234v2"), "arXiv:2601.01234v2");
   assert.equal(identifierIn("https://arxiv.org/abs/2601.01234"), "arXiv:2601.01234");
@@ -1076,6 +1077,15 @@ test("the panel lists every reference of a long note, as the status bar counts t
   const { rows, entries, complete } = await IbisPlugin.cited(plugin, text);
   assert.deepEqual([rows.length, rows.at(-1).key, rows.at(-1).status, entries.length, complete], [151, "gone2020", "not-found", 150, true]);
   plugin.note = { editor: { getValue: () => text } };
+  await plugin.count();
+  assert.equal(plugin.statusEl.text, "150 cited · 1 missing");
+  // While the last key is still being written it is not missing yet; once the cursor leaves it, it is.
+  let ch = 9;
+  const lines = text.split("\n");
+  Object.assign(plugin.note.editor, { hasFocus: () => true, getCursor: () => ({ line: lines.length - 1, ch }), getLine: (line) => lines[line] });
+  await plugin.count();
+  assert.equal(plugin.statusEl.text, "150 cited");
+  ch = 0;
   await plugin.count();
   assert.equal(plugin.statusEl.text, "150 cited · 1 missing");
   // More than Ibis reads at once is refused before it is sent, and Ibis goes on.
