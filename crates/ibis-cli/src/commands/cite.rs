@@ -141,7 +141,7 @@ pub(super) fn declare_cite(subcommand: Command) -> Command {
             .help_heading(PER_KEY)
             .value_name("LOCATOR")
             .action(ArgAction::Append)
-            .help("Pinpoint the key before it, such as \"p. 12\", \"ch. 3\" or \"12-14\""),
+            .help("Pinpoint the key before it, such as \"p. 12\", \"12-14\" or \"section 7.1.5\""),
     )
     .arg(
         Arg::new("prefix")
@@ -514,7 +514,7 @@ pub(crate) fn key_items(args: &ArgMatches) -> Result<Vec<KeyItem>, Failure> {
 
 /// The canonical locator reader, applied to the whole value.
 pub(crate) fn locator(text: &str) -> Result<Locator, Failure> {
-    ibis_core::locator::read_given(text)
+    ibis_core::locator::read_alone(text)
         .or_else(|| ibis_core::locator::read_time(text))
         .ok_or_else(|| {
             Failure::new(
