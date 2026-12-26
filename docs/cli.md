@@ -1236,7 +1236,7 @@ ibis undo --yes "$(jq -r '.data.undo.addition' addition.json)"
 DOI when the source has one, its authors, year, URL and registry as publisher:
 
 ```sh
-ibis lookup pypi:requests
+ibis lookup pypi:requests          # or pypi:requests==2.31.0
 ibis lookup cran:ggplot2          # DOI 10.32614/CRAN.package.ggplot2
 ibis lookup npm:react
 ibis lookup github:owner/repo     # the repository's CITATION.cff if it has one

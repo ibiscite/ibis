@@ -104,6 +104,7 @@ reason-online-limited = The online service asked Ibis to slow down. Wait a minut
 reason-online-doi-registry = Ibis doesn’t support this DOI registry. Try searching by title.
 reason-online-not-found = Ibis couldn’t find a reference for that lookup.
 reason-online-input = Enter a public URL, supported identifier or legal citation, title, search phrase, or one BibTeX, RIS, or CSL-JSON reference.
+reason-online-unknown-prefix = Ibis can’t look up this kind of identifier. If it is a title, put a space after the colon.
 reason-online-path = This looks like the path of a file, and Ibis never sends one online. If it is a title, write it without slashes or backslashes.
 reason-online-pdf = Ibis couldn’t read this local PDF. Check that it is downloaded and can be opened.
 reason-online-zotero = Zotero couldn’t save the reference. Open Zotero and try again.

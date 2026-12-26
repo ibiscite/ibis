@@ -75,6 +75,15 @@ fn search_text(text: &str) -> bool {
         })
 }
 
+/// An identifier of a kind nothing here answers for, such as `gem:lamp`. As a
+/// search it would find an unrelated work that has the word somewhere.
+fn unknown_prefix(text: &str) -> bool {
+    text.split_once(':').is_some_and(|(kind, value)| {
+        let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.');
+        !kind.is_empty() && kind.chars().all(plain) && !value.is_empty() && !value.contains(char::is_whitespace)
+    })
+}
+
 /// The record a file, reference text, identifier, case or address names.
 /// `None` when only a search could find it, which sends the text itself.
 pub(crate) fn named(
@@ -150,6 +159,12 @@ pub(crate) fn record(
         return found.map(|record| (record, None));
     }
     place::may_leave(text)?;
+    if unknown_prefix(text) {
+        return Err(EngineError::because(
+            ErrorCode::BadInput,
+            ErrorReason::OnlineUnknownPrefix,
+        ));
+    }
     if !search_text(text) || legal::is_bare(text) {
         return Err(input());
     }

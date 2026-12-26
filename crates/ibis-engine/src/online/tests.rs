@@ -40,7 +40,7 @@ impl<In: Transport> Connector<In> for Fixture {
         assert_eq!(details.uri.host(), Some("127.0.0.1"));
         Ok(Some(Exchange {
             requests: self.0.upgrade().ok_or(ureq::Error::ConnectionFailed)?,
-            buffers: LazyBuffers::new(65536, 8192),
+            buffers: LazyBuffers::new(4 << 20, 8192),
             sent: Vec::new(),
         }))
     }
@@ -245,6 +245,13 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
         ),
         "/10.5555/unsafe" => ("302 Found", "Location: https://api.openalex.org/works/W42\r\n", ""),
         "/10.5555/again" => ("302 Found", "Location: https://api.crossref.org/10.5555/alias\r\n", ""),
+        "/pypi/lantern-tower/json" => ("200 OK", "", &*Box::leak(" ".repeat(3 << 20).into_boxed_str())),
+        "/rss/project/lantern-tower/releases.xml" => (
+            "200 OK",
+            "",
+            "<rss><channel><title>Updates</title><item><title>2.0rc1</title></item><item><title>1.9</title></item></channel></rss>",
+        ),
+        "/pypi/lantern-tower/1.9/json" => ("200 OK", "", r#"{"info":{"name":"lantern-tower","version":"1.9"}}"#),
         "/pypi/lantern-kit/json" => ("200 OK", "", r#"{"info":{"name":"lantern-kit"}}"#),
         "/glowplot" => ("200 OK", "", r#"{"Package":"glowplot"}"#),
         "/@invented%2Flamp/latest" => ("200 OK", "", r#"{"name":"@invented/lamp"}"#),
@@ -2184,6 +2191,33 @@ fn a_title_that_looks_like_a_path_is_not_sent_and_says_why() {
     assert!(server.requests.lock().unwrap().is_empty());
 }
 
+/// A search always has a first hit, and an unrelated one is no answer.
+#[test]
+fn an_unknown_identifier_or_title_is_never_answered_with_another_work() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let look_up = |text: &str| {
+        let answer = engine.dispatch(Method::Lookup, &json!({"identifier": text}), &Cancellation::default());
+        answer
+            .map(|answer| answer.data["record"].clone())
+            .map_err(|error| error.reason)
+    };
+    for text in ["gem:lanterns", "pypi:../lanterns", "Lanterns:open"] {
+        assert_eq!(look_up(text), Err(Some(ErrorReason::OnlineUnknownPrefix)), "{text}");
+    }
+    assert!(server.requests.lock().unwrap().is_empty());
+    assert_eq!(
+        look_up("Lanterns: a study of tides"),
+        Err(Some(ErrorReason::OnlineNotFound))
+    );
+    assert_eq!(look_up("Lanterns: open").unwrap()["title"], "Invented open lanterns");
+
+    // A package whose full answer is too long is asked about by version.
+    assert_eq!(look_up("pypi:lantern-tower").unwrap()["version"], "1.9");
+    assert_eq!(look_up("pypi:lantern-tower==1.9").unwrap()["version"], "1.9");
+}
+
 /// A real paper is never called missing while an identifier it gives was not
 /// asked about, and the version asked for is the one that answers.
 #[test]
@@ -2730,7 +2764,7 @@ fn a_pasted_reference_becomes_the_one_work_it_names_or_nothing() {
     // A plain title is still a search, and so is one that only has a year.
     let found = lookup("Invented open lanterns").unwrap().data;
     assert_eq!(found["record"]["title"], "Invented open lanterns");
-    let found = lookup("Python (2024). Pattern matching").unwrap().data;
+    let found = lookup("Lanterns (2024). Invented open").unwrap().data;
     assert_eq!(found["record"]["title"], "Invented open lanterns");
 
     // Several references are never folded into the first one.
@@ -2846,7 +2880,7 @@ fn legal_terms_in_titles_allow_lookup() {
     let statute = "Fen, R. (2025). Reading 12 U.S.C. § 345. Invented Signals, 3, 1-9. https://doi.org/10.5555/statute";
     assert_eq!(lookup(statute).unwrap().data["record"]["DOI"], "10.5555/statute");
 
-    for title in ["Reading § 230 again", "Invented open lanterns v. mirrors"] {
+    for title in ["Open lanterns under § 230", "Invented open lanterns v. mirrors"] {
         lookup(title).unwrap();
     }
 }

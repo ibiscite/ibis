@@ -1384,6 +1384,11 @@
           "const": "online-path"
         },
         {
+          "description": "An identifier of a kind Ibis can't look up, such as `gem:lamp`.",
+          "type": "string",
+          "const": "online-unknown-prefix"
+        },
+        {
           "description": "The reference was deleted while a window still showed it.",
           "type": "string",
           "const": "reference-gone"
