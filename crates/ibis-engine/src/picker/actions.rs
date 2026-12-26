@@ -28,6 +28,7 @@ pub(super) struct ScreenInput<'a> {
     /// What the search's filters hide, when nothing matches with them.
     pub hidden: Option<&'a super::filters::Hidden>,
     pub palette: bool,
+    pub clipboard_available: bool,
     pub open_reference: bool,
     pub open_at_page: bool,
     pub quick_look: bool,
@@ -428,7 +429,7 @@ impl ScreenInput<'_> {
                     Some(if adds { AddReference } else { OpenSource }),
                     Some(ChooseLibrary),
                 ),
-                Some(_) => (E::NewLibrary, w("picker-native-search-hint"), None, None, None),
+                Some(_) => (E::NewLibrary, w("picker-try-search"), None, None, None),
             };
             let hidden = self.hidden.filter(|_| matches!(kind, E::NoMatches));
             let (title, detail) = match hidden {
@@ -508,7 +509,8 @@ impl ScreenInput<'_> {
             matches!(
                 empty.kind,
                 PickerEmptyKind::PracticeOffer | PickerEmptyKind::Missing | PickerEmptyKind::Unreadable
-            ) || matches!(empty.kind, PickerEmptyKind::NewLibrary) && self.library.is_none()
+            ) || matches!(empty.kind, PickerEmptyKind::NewLibrary)
+                && (self.library.is_none() || self.library_empty && adds)
         }) {
             Some(PickerEnterAction::Recovery)
         } else if (ready || self.practice) && (self.can_deliver || self.practice) {
@@ -571,6 +573,7 @@ impl ScreenInput<'_> {
             )
             .collect();
         PickerScreen {
+            add_page: None,
             actions,
             escape_steps,
             stay_rules,
@@ -578,6 +581,11 @@ impl ScreenInput<'_> {
             size,
             peek_target: self.reference.cloned(),
             shelf: Surface::shelf(self.palette, self.practice, self.entries),
+            disclosure: match self.entries {
+                [] => None,
+                [entry] => Some(entry.note.clone().unwrap_or_else(|| w("picker-native-edit-menu"))),
+                entries => crate::catalogue::count_in(lang, "picker-works", entries.len()),
+            },
             reference_list,
             empty,
             sections: Vec::new(),
@@ -586,12 +594,15 @@ impl ScreenInput<'_> {
             } else {
                 search_prompt
             },
+            empty_search_hint: None,
             chosen_label: None,
             repeat_reference: None,
             filters: Vec::new(),
             scope_suggestions: None,
             sort: PickerSort::default(),
             sort_options: Vec::new(),
+            left_out: None,
+            lookup_line: None,
             preview: None,
             preview_pending: false,
             shown_preview: None,

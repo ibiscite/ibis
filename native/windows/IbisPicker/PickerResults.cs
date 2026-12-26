@@ -6,7 +6,6 @@ using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
 
@@ -70,7 +69,9 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
     private readonly PickerAction? command = row.Command is { } id ? commands?.FirstOrDefault(action => action.Id == id) : null;
     public string Shortcut => PickerKeys.Shown(command) ?? "";
     public string? Refusal => command?.Refusal?.Text;
-    public Visibility ReferenceVisibility => Toggles ? Visibility.Visible : Visibility.Collapsed;
+    /// <summary>A paper's title leads its row; a command is one plain line.</summary>
+    public Windows.UI.Text.FontWeight TitleWeight => Toggles ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+    public Visibility ReferenceVisibility => Row.IsReference ? Visibility.Visible : Visibility.Collapsed;
     public string Glyph => command switch
     {
         { Checked: true } => "\uE73E",
@@ -79,10 +80,10 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
     };
     public Visibility GlyphVisibility => Glyph.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-    public string Byline { get; } = row.Command is null ? ReferenceByline(row, note) : "";
-    public string Reasons => string.Join(" · ", Row.MatchReasons.Select(reason => $"\u2068{reason}\u2069"));
+    /// <summary>Who, where, when, and why it matched. The place of a found sentence says that better.</summary>
+    public string Byline { get; } = row.Command is not null ? "" : string.Join(" · ",
+        new[] { ReferenceByline(row, note) }.Concat(row.Sentence is { Place: var place } ? [place] : row.MatchReasons).Where(part => part.Length > 0));
     public Visibility BylineVisibility => Byline.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-    public Visibility ReasonsVisibility => Row.MatchReasons.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     internal string? Note { get; } = note;
 
     internal static string ReferenceByline(PickerRow row, string? note)
@@ -99,8 +100,7 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
 
     public string AddedLabel => SettingsDeclaration.Text("cited");
     public Visibility AddedVisibility { get; private set; } = Visibility.Collapsed;
-    /// <summary>A reference row can be added or removed with the mouse; a command row cannot.</summary>
-    internal bool Toggles { get; } = row.Command is null;
+    internal bool IsCommand => Row.Command is not null;
     public string ToggleLabel => SettingsDeclaration.Text(AddedVisibility == Visibility.Visible ? "removeNamed" : "addNamed", Row.Title);
     public string PeekLabel => SettingsDeclaration.Text("peekNamed", Row.Title);
     public string ToggleGlyph => AddedVisibility == Visibility.Visible ? "" : "";
@@ -140,7 +140,7 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
     public override string ToString()
     {
         string? bylineKind = Row.ItemType is "dataset" or "software" ? Row.KindLabel : null;
-        string?[] parts = !Toggles
+        string?[] parts = IsCommand
             ? [Row.Title, Refusal, Shortcut]
             : [Row.Title, FlagTitle, .. Row.Authors, Row.Journal, bylineKind, Row.DateText, Note, .. Row.MatchReasons,
                 AddedVisibility == Visibility.Visible ? AddedLabel : null, bylineKind is null ? Row.KindLabel : null, Row.CitationKey];
@@ -152,7 +152,10 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
             (commands?.FirstOrDefault(action => action.Id == id) is { } current &&
              Shortcut == (PickerKeys.Shown(current) ?? "") && Refusal == current.Refusal?.Text)) &&
         Row.Id == next.Id && Row.Title == next.Title && Row.Flag == next.Flag &&
-        Row.Bylines.SequenceEqual(next.Bylines) && Row.MatchReasons.SequenceEqual(next.MatchReasons) &&
+        (Row.Marks ?? []).SequenceEqual(next.Marks ?? []) &&
+        Row.Bylines.SequenceEqual(next.Bylines) && Row.MatchReasons.SequenceEqual(next.MatchReasons) && Row.About == next.About &&
+        Row.Sentence?.Place == next.Sentence?.Place &&
+        (Row.Sentence?.Words ?? []).SequenceEqual(next.Sentence?.Words ?? []) &&
         Row.DateText == next.DateText && Row.ItemType == next.ItemType && Row.KindLabel == next.KindLabel && Note == nextNote;
 }
 
@@ -166,7 +169,10 @@ public sealed class PickerResultGroup(PickerSection section, PickerAction[]? com
 
     /// <summary>The engine says which groups stand under a heading: never a lone list of matches.</summary>
     public Microsoft.UI.Xaml.Visibility HeadingVisibility =>
-        Heading ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+        Heading && Word is null ? Visibility.Visible : Visibility.Collapsed;
+    public string? Word => section.Word;
+    public string? More => section.More;
+    public Visibility WordVisibility => Word is null ? Visibility.Collapsed : Visibility.Visible;
 
     /// <summary>The engine names a command group; otherwise the palette takes the Actions heading rather than a match kind.</summary>
     public string Label => Title ?? ((section.Rows.FirstOrDefault()?.Command is null ? null : commands)?.FirstOrDefault(action => action.Id == PickerActionId.Actions)?.Label is { } actions
@@ -186,7 +192,7 @@ public sealed class PickerResultGroup(PickerSection section, PickerAction[]? com
     public override string ToString() => Label;
 
     internal bool Matches(PickerSection next, IReadOnlyDictionary<ItemRef, string> notes, PickerAction[]? commands) => Kind == next.Kind && Title == next.Title &&
-        Heading == (next.Heading == true) &&
+        Heading == (next.Heading == true) && Word == next.Word && More == next.More &&
         Count == next.Rows.Length &&
         this.Zip(next.Rows, (result, row) => result.Matches(row, notes.GetValueOrDefault(row.Id), commands)).All(matches => matches);
 }
@@ -202,6 +208,35 @@ public sealed partial class PickerWindow
     // The Zotero highlight card shows until the person types, as on the Mac.
     private bool highlightCardHidden;
     private (ulong Revision, ulong Sequence, PickerSuggestion? Value)? completedSuggestion;
+
+    private void WordClicked(object sender, RoutedEventArgs args)
+    {
+        if (sender is Button { Tag: string word })
+        {
+            Search.Text = word;
+            Search.Select(word.Length, 0);
+            Search.Focus(FocusState.Programmatic);
+        }
+    }
+
+    private void ResultTextLoaded(object sender, RoutedEventArgs args)
+    {
+        PickerTextLoaded(sender, args);
+        if (sender is not TextBlock { Tag: PickerRow { Marks.Length: > 0 } row } block)
+            return;
+        string text = block.Text;
+        block.Inlines.Clear();
+        foreach (var (part, found) in row.Marked(text))
+        {
+            var run = new Microsoft.UI.Xaml.Documents.Run { Text = part };
+            if (found)
+            {
+                run.FontWeight = Microsoft.UI.Text.FontWeights.Bold;
+                run.TextDecorations = Windows.UI.Text.TextDecorations.Underline;
+            }
+            block.Inlines.Add(run);
+        }
+    }
 
     private void ShowResults(PickerState state)
     {
@@ -350,7 +385,7 @@ public sealed partial class PickerWindow
         return panel.Children.OfType<ListViewItem>()
             .Select(item => (Item: item, Top: item.TransformToVisual(Results).TransformPoint(default).Y))
             .Where(row => row.Top >= -1 && row.Top + row.Item.ActualHeight <= Results.ActualHeight + 1 &&
-                row.Item.Content is PickerResult { Toggles: true })
+                row.Item.Content is PickerResult { IsCommand: false })
             .OrderBy(row => row.Top).Select(row => (PickerResult)row.Item.Content).ToList();
     }
 
@@ -368,7 +403,7 @@ public sealed partial class PickerWindow
     /// <summary>A row's Peek button: the row becomes the highlight and Peek opens beside the picker, as the Mac's eye does.</summary>
     private void RowPeekClicked(object sender, RoutedEventArgs args)
     {
-        if ((sender as FrameworkElement)?.DataContext is not PickerResult { Toggles: true } result || !Search.IsEnabled)
+        if ((sender as FrameworkElement)?.DataContext is not PickerResult { Row.IsReference: true } result || !Search.IsEnabled)
             return;
         if (shownState?.Screen.PeekTarget?.Id == result.Row.Id)
             TogglePeek();
@@ -383,7 +418,7 @@ public sealed partial class PickerWindow
     /// <summary>A row's Add or Remove target, at the trailing edge, for the mouse; search keeps the keyboard.</summary>
     private void RowToggleClicked(object sender, RoutedEventArgs args)
     {
-        if ((sender as FrameworkElement)?.DataContext is not PickerResult { Toggles: true } result || !Search.IsEnabled)
+        if ((sender as FrameworkElement)?.DataContext is not PickerResult { Row.IsReference: true } result || !Search.IsEnabled)
             return;
         SubmitAct(new PickerIntentToggle(result.Row.Id));
         Search.Focus(FocusState.Programmatic);

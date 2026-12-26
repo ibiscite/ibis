@@ -9,11 +9,13 @@ internal static class LayoutTokens
 {
     internal const int PickerCompactDesktopWidth = 600;
     internal const int PickerHeader = 56;
-    internal const int PickerRow = 52;
-    internal const int PickerCompactRow = 44;
+    internal const int PickerRowSmall = 36;
+    internal const int PickerRowMedium = 56;
+    internal const int PickerRowLarge = 80;
     internal const int PickerActionRow = 48;
     internal const int PickerPaletteRow = 38;
     internal const int PickerInset = 16;
+    internal const int PickerSideWidth = 340;
     internal const int PickerFormatRow = 34;
     internal const int SettingsWindowsWidth = 840;
     internal const int SettingsHeight = 540;
@@ -28,8 +30,8 @@ internal static class LayoutTokens
 
     internal static (int Width, int Height) PickerFrame(PickerSize size) => size switch
     {
-        PickerSize.Compact => (600, 432),
-        PickerSize.Standard => (680, 432),
+        PickerSize.Compact => (640, 556),
+        PickerSize.Standard => (720, 556),
         PickerSize.Large => (760, 600),
         _ => throw new System.ArgumentOutOfRangeException(nameof(size)),
     };

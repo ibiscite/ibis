@@ -43,6 +43,9 @@ impl Stream {
     pub fn request_picker_peek(&mut self, params: &<Peek as ShellRow>::Params) -> io::Result<<Peek as ShellRow>::Result> {
         self.call::<Peek>(params)
     }
+    pub fn request_picker_place(&mut self, params: &<Place as ShellRow>::Params) -> io::Result<<Place as ShellRow>::Result> {
+        self.call::<Place>(params)
+    }
     pub fn request_picker_drag(&mut self, params: &<Drag as ShellRow>::Params) -> io::Result<<Drag as ShellRow>::Result> {
         self.call::<Drag>(params)
     }

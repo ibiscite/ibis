@@ -1,6 +1,8 @@
 //! What the native picker and the engine say to each other.
 //! Shells decode these replies and send these requests; the engine answers
 //! them. Each type reads back what it writes.
+use super::citation::DisplayRun;
+use super::preview::PreviewWords;
 use super::settings::{Appearance, Density, OpeningPlacement, PickerSize, SearchIcon, TextSize, ZoteroPresence};
 use super::{CitationForm, DisplayTree, Fingerprint, ItemRef, Language, LibraryKind, Locator, LocatorTerm};
 use crate::destination::{AppPaste, CopyReason, FormatFrom, FormatKind};
@@ -259,7 +261,24 @@ pub struct PickerPeekRequest {
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum PickerPeekSection {
+    Key,
+    Citation,
+    Bibliography,
+    Note,
+    History,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerPeek {
+    /// A match in a note, abstract or highlight. PDF matches come from the opened page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sentence: Option<PickerSentence>,
+    /// Menu order. Omit absent values, including history attached by the connection.
+    pub menu: Vec<PickerPeekSection>,
+    /// Abstract, publication details and identifiers when there is no paper to preview.
+    pub publication: Vec<String>,
     /// The citation is rendering. The scoped Peek change carries the result.
     pub pending: bool,
     pub heading: String,
@@ -355,13 +374,18 @@ pub enum PickerSectionKind {
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerSection {
+    /// A heading that searches for one word, with its count at the other end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub word: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub more: Option<String>,
     pub kind: PickerSectionKind,
     /// A heading the engine words itself, such as a command group's name.
     /// Without one, shells name the section by its kind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    /// Whether a heading stands over the section: never over a lone list of
-    /// matches, nor over Commands while the person types.
+    /// Whether a heading stands over the section: over every list of references,
+    /// so typing never moves the first row, but not over Commands while the person types.
     #[serde(default)]
     pub heading: bool,
     pub rows: Vec<PickerRow>,
@@ -482,12 +506,27 @@ impl PickerFix {
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PickerLinePart {
+    pub text: String,
+    /// Higher priorities keep their width first. The date has the highest.
+    pub priority: u32,
+}
+
+#[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PickerRow {
+    /// The matching words as printed, including their accents and capitals.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub marks: Vec<String>,
+    pub line_parts: Vec<PickerLinePart>,
     pub id: ItemRef,
     #[schemars(with = "String")]
     pub cite: Fingerprint,
     /// The record's title, else its citation key, else the word for untitled.
     pub title: String,
+    /// The row is a whole citation made here before, written out in `title`; pressing
+    /// it cites that again. This is the same text with its italics.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub citation: Option<DisplayTree>,
     pub authors: Vec<String>,
     pub first_author: Option<String>,
     pub author_count: usize,
@@ -504,12 +543,35 @@ pub struct PickerRow {
     pub bylines: Vec<String>,
     /// Localized explanations of the current query match, most important first.
     pub match_reasons: Vec<String>,
-    /// The screen action represented by this row when searching commands.
+    /// Given when the reference was found by what it says: it leads the row, and its place stands
+    /// where the match reasons would.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sentence: Option<PickerSentence>,
+    /// The first sentence of the abstract, which large rows show below the byline when the row has
+    /// no `sentence`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
+    /// An action in Commands or alongside search results.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub command: Option<PickerActionId>,
     /// What the last recent online check found that needs a look before citing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flag: Option<PickerRowFlag>,
+}
+
+impl PickerRow {
+    /// A single work, excluding commands and whole citations offered to repeat.
+    pub fn is_reference(&self) -> bool {
+        self.command.is_none() && self.citation.is_none()
+    }
+}
+
+/// The sentence that has the typed words.
+#[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PickerSentence {
+    pub words: Vec<PreviewWords>,
+    /// Where it stands, such as "Highlight, p. 12".
+    pub place: String,
 }
 
 /// One reason to check a reference: the card shown while its row is selected.
@@ -984,12 +1046,14 @@ pub struct PickerScreen {
     /// Where the citation shelf opens.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shelf: Option<PickerShelf>,
+    pub disclosure: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reference_list: Option<PickerReferenceList>,
     /// The body is an empty state or these ordered sections.
     pub empty: Option<PickerEmpty>,
     pub sections: Vec<PickerSection>,
     pub search_prompt: Option<String>,
+    pub empty_search_hint: Option<String>,
     pub chosen_label: Option<String>,
     /// Label for the Repeat action on an added citation occurrence, when offered.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -999,6 +1063,12 @@ pub struct PickerScreen {
     pub scope_suggestions: Option<Vec<PickerScopeSuggestion>>,
     pub sort: PickerSort,
     pub sort_options: Vec<PickerSortOption>,
+    /// What the finished citation leaves out, beside the preview.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left_out: Option<String>,
+    /// The full disclosure beside Look Online while its row is marked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lookup_line: Option<String>,
     pub preview: Option<PickerPreviewResult>,
     /// The highlighted citation is not formatted yet, so `preview` is empty.
     /// Return waits for it.
@@ -1009,6 +1079,9 @@ pub struct PickerScreen {
     /// reviewed addition is saved.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shown_preview: Option<PickerShownPreview>,
+    /// The previewed reference has no page yet: draw these parts in place of the preview's display.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub add_page: Option<PickerAddPage>,
     pub addition: Option<PickerAddition>,
     pub tokens: Vec<PickerCitationToken>,
     pub row_menus: Vec<PickerRowMenu>,
@@ -1019,7 +1092,8 @@ pub struct PickerScreen {
     /// Return's action determines the picker's only accented button. Show the
     /// footer's Paste or Copy button only for `Deliver`. Accent `empty.primary`
     /// for `Recovery` and the review's own button for `ConfirmAddition`. `RunPalette`
-    /// runs the highlighted row. It and `None` have no accented button.
+    /// runs the highlighted row. Only the row with `lookup_line` has an
+    /// accented button, using the lookup action's short label.
     pub enter_action: Option<PickerEnterAction>,
     /// The key that adds what was found and clears the search. It never
     /// removes. Queue Add after Type, never by row id: the reply decides what
@@ -1037,6 +1111,73 @@ pub struct PickerScreen {
     pub format_name: String,
     pub format_accessibility_label: String,
     pub delivery_plan: DeliveryPlan,
+}
+
+impl PickerScreen {
+    pub fn references(&self) -> impl Iterator<Item = &PickerRow> {
+        self.sections
+            .iter()
+            .flat_map(|section| &section.rows)
+            .filter(|row| row.is_reference())
+    }
+}
+
+/// A place on screen in the shell's own units, from its top left corner down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerBox {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+/// Asked as the picker opens, before its window shows.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerPlaceRequest {
+    pub placement: OpeningPlacement,
+    pub size: PickerSize,
+    /// What windows may use of the display the person works on.
+    pub area: PickerBox,
+    /// The lines of the sentence being written, or the line of the cursor. Absent when the app or
+    /// the system does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sentence: Option<PickerBox>,
+    /// The window containing the line, for a steady horizontal position.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document: Option<PickerBox>,
+    /// The size chosen by dragging the window edges.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
+    /// A remembered search bar in display coordinates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved: Option<PickerBox>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct PickerPlace {
+    /// The picker's window. It keeps this size while it is open.
+    pub frame: PickerBox,
+    /// The free strip for the whole window, including a paper beside the list.
+    pub room: PickerBox,
+    /// Where it was put: a sentence nobody told Ibis about gives the centre.
+    pub placement: OpeningPlacement,
+}
+
+/// The previewed citation with a word to press where its page will stand. The word is never
+/// delivered: Return sends the preview as it is.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct PickerAddPage {
+    pub before: Vec<DisplayRun>,
+    /// Pressing it opens the page field of `target`, as the Page command does.
+    pub label: String,
+    pub after: Vec<DisplayRun>,
+    /// What a screen reader says for the word.
+    pub description: String,
+    pub target: PickerEditTarget,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

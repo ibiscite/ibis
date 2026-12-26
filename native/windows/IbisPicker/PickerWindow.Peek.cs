@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI.Text;
 
@@ -34,7 +35,7 @@ public sealed partial class PickerWindow
 
     private void TogglePeek()
     {
-        if (shownState?.Screen.PeekTarget is null)
+        if (shownState?.Screen.PeekTarget is not { IsReference: true })
             return;
         peekOverride = !(peekOverride ?? previewPanel);
         UpdatePeek();
@@ -67,7 +68,7 @@ public sealed partial class PickerWindow
             HidePeek();
             return;
         }
-        if (state.Screen.PeekTarget is not { } row)
+        if (state.Screen.PeekTarget is not { IsReference: true } row)
         {
             HidePeek();
             return;
@@ -302,6 +303,13 @@ public sealed partial class PickerWindow
         if (rendered is not null)
         {
             AddText(rendered.Heading, "CaptionTextBlockStyle");
+            if (rendered.Sentence is { } match)
+            {
+                AddText(match.Place, "SecondaryCaptionTextBlockStyle");
+                AddSentence(match.Words);
+            }
+            else if (peekDocument?.Anchor.Hit?.Sentence is { } words)
+                AddSentence(words);
             foreach (var part in new[] { rendered.Citation, rendered.Entry })
             {
                 if (part is not null)
@@ -423,6 +431,19 @@ public sealed partial class PickerWindow
         AutomationProperties.SetName(panel, row.Title);
         AutomationProperties.SetLiveSetting(panel, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         return panel;
+
+        void AddSentence(PreviewWireWords[] words)
+        {
+            var line = AddText("", "BodyTextBlockStyle");
+            line.IsTextSelectionEnabled = true;
+            foreach (var word in words)
+            {
+                var run = new Run { Text = word.Text };
+                if (word.Found)
+                    run.FontWeight = Microsoft.UI.Text.FontWeights.Bold;
+                line.Inlines.Add(run);
+            }
+        }
 
         TextBlock AddText(string text, string style)
         {

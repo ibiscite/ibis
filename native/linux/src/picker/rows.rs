@@ -2,7 +2,14 @@
 
 use super::*;
 
-pub(super) type SectionHead = (usize, PickerSectionKind, Option<String>);
+#[derive(PartialEq)]
+pub(super) struct SectionHead {
+    pub index: usize,
+    pub kind: PickerSectionKind,
+    pub title: Option<String>,
+    pub word: Option<String>,
+    pub more: Option<String>,
+}
 
 pub(super) fn section_rows(sections: Vec<PickerSection>) -> (Vec<Row>, Vec<SectionHead>) {
     let mut rows = Vec::new();
@@ -10,7 +17,13 @@ pub(super) fn section_rows(sections: Vec<PickerSection>) -> (Vec<Row>, Vec<Secti
     for section in sections.into_iter().filter(|section| !section.rows.is_empty()) {
         // The engine says which sections stand under a heading.
         if section.heading {
-            heads.push((rows.len(), section.kind, section.title));
+            heads.push(SectionHead {
+                index: rows.len(),
+                kind: section.kind,
+                title: section.title,
+                word: section.word,
+                more: section.more,
+            });
         }
         rows.extend(section.rows);
     }
@@ -65,6 +78,8 @@ pub(super) fn command_row(row: &Row, actions: &[PickerAction]) -> gtk::ListBoxRo
             .hexpand(true)
             .wrap(true)
             .wrap_mode(pango::WrapMode::WordChar)
+            .lines(2)
+            .ellipsize(pango::EllipsizeMode::End)
             .build(),
     );
     // Refusals come back as both row metadata and the palette's reads_as.
@@ -102,10 +117,12 @@ pub(crate) fn apply_result_style(
     density: Density,
     size: TextSize,
 ) {
-    if density == Density::Comfortable {
-        results.add_css_class("ibis-comfortable");
-    } else {
-        results.remove_css_class("ibis-comfortable");
+    for (class, shown) in [("ibis-medium", Density::Medium), ("ibis-large", Density::Large)] {
+        if density == shown {
+            results.add_css_class(class);
+        } else {
+            results.remove_css_class(class);
+        }
     }
     let class = match size {
         TextSize::Smaller => Some("ibis-text-smaller"),
@@ -124,6 +141,31 @@ pub(crate) fn apply_result_style(
     }
 }
 
+fn marked(text: &str, marks: &[String]) -> String {
+    let mut line = String::new();
+    let mut rest = text;
+    while let Some((start, word)) = marks
+        .iter()
+        .filter(|word| !word.is_empty())
+        .filter_map(|word| rest.find(word.as_str()).map(|start| (start, word)))
+        .min_by_key(|(start, _)| *start)
+    {
+        line.push_str(&glib::markup_escape_text(&rest[..start]));
+        line.push_str(&format!("<b><u>{}</u></b>", glib::markup_escape_text(word)));
+        rest = &rest[start + word.len()..];
+    }
+    line.push_str(&glib::markup_escape_text(rest));
+    line
+}
+
+#[test]
+fn marks_keep_a_title_literal_and_make_the_match_heavier() {
+    assert_eq!(
+        marked("Vale & <Hérons>", &["Hérons".into()]),
+        "Vale &amp; &lt;<b><u>Hérons</u></b>&gt;"
+    );
+}
+
 pub(crate) fn reference_row(
     row: &Row,
     note: Option<&str>,
@@ -139,7 +181,7 @@ pub(crate) fn reference_row(
     );
     let reasons = row.match_reasons.join(" · ");
     let label = |value: &str, lines, classes: &[&str]| {
-        gtk::Label::builder()
+        let label = gtk::Label::builder()
             .label(value)
             .wrap(lines > 1)
             .lines(lines)
@@ -148,7 +190,11 @@ pub(crate) fn reference_row(
             .visible(!value.is_empty())
             .xalign(0.0)
             .css_classes(classes.to_vec())
-            .build()
+            .build();
+        if !row.marks.is_empty() {
+            label.set_markup(&marked(value, &row.marks));
+        }
+        label
     };
     let text = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)

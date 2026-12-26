@@ -1,6 +1,7 @@
 use super::*;
 use crate::{preview::PreviewTarget, request::ItemSelector};
 use ibis_core::contract::preview::PreviewReply;
+use ibis_core::contract::settings::{Preference, PreferenceValue, SettingsChangeRequest};
 use serde_json::json;
 
 #[test]
@@ -199,12 +200,21 @@ struct Switcher<'a> {
 
 impl Switcher<'_> {
     fn call(&mut self, method: ShellMethod, args: Value) -> Value {
+        self.reply(method, args).unwrap()
+    }
+
+    fn reply(&mut self, method: ShellMethod, args: Value) -> Result<Value, ShellError> {
         match self
             .picker
-            .answer(method, &args, Instant::now(), |_| unreachable!())
+            .answer(
+                method,
+                &args,
+                Instant::now() + Duration::from_secs(5),
+                |_| unreachable!(),
+            )
             .unwrap()
         {
-            Turned::Reply(result) => result.unwrap(),
+            Turned::Reply(result) => result,
             _ => unreachable!(),
         }
     }
@@ -234,6 +244,36 @@ impl Switcher<'_> {
         let request = ibis_core::contract::settings::SettingsChangeRequest::ChooseFile { file: file.to_owned() };
         self.call(ShellMethod::SettingsChange, json!(request));
     }
+}
+
+#[test]
+fn the_entry_count_precedes_the_tip_and_leaves_on_typing() {
+    for tips in [true, false] {
+        let rig = Switching::new();
+        let file = rig.file(
+            "invented.csv",
+            "type,title,author,issued\nbook,Island Atlas,Vale,2026\nbook,Delta,Vale,2026,extra\n",
+        );
+        let saved = json!({"show_tips":tips});
+        std::fs::write(&rig.settings, saved.to_string()).unwrap();
+        let mut picker = rig.picker();
+        let opened = picker.open_with(json!({"language":"en-US","file":file})).1.state;
+        let notice = opened.screen.notice.unwrap();
+        assert_eq!(notice.status.unwrap().cause, PickerProblemKind::LibraryWarnings);
+        assert_eq!(notice.text, crate::health::entries_to_check(Language::English, 1));
+        let typed = picker.act(PickerIntent::Type { query: "Atlas".into() });
+        assert!(typed.screen.notice.is_none());
+    }
+}
+
+#[test]
+fn turning_tips_off_keeps_the_empty_picker_quiet() {
+    let rig = Switching::new();
+    coast(&rig, json!({"show_tips":false}));
+    let mut picker = rig.picker();
+    let opened = picker.open(false).1.state;
+    assert!(opened.screen.notice.is_none());
+    assert!(opened.screen.empty_search_hint.is_none());
 }
 
 #[test]
@@ -288,6 +328,8 @@ fn waiting_additions_reach_a_separate_picker_before_the_daily_tip() {
     assert!(cleared.screen.actions.iter().all(|a| a.id != review));
     let reopened = picker.open(false).1.state;
     assert!(reopened.screen.notice.unwrap().kind == PickerNoticeKind::Tip);
+    let typed = picker.act(PickerIntent::Type { query: "Atlas".into() });
+    assert!(typed.screen.notice.is_none());
 }
 
 fn cited(state: &PickerState) -> Vec<(String, Option<String>)> {
@@ -905,8 +947,11 @@ fn an_open_picker_finds_what_its_file_says_now() {
             json!(PickerIntent::Type { query: query.into() }),
         ))
         .unwrap();
-        let rows = state.screen.sections.into_iter().flat_map(|section| section.rows);
-        rows.map(|row| (row.id, row.title)).collect::<Vec<_>>()
+        state
+            .screen
+            .references()
+            .map(|row| (row.id.clone(), row.title.clone()))
+            .collect::<Vec<_>>()
     };
     call(&mut picker, ShellMethod::Open, json!({"language":"en-US"}));
     picker
@@ -1078,8 +1123,11 @@ fn a_citation_being_built_never_takes_the_same_key_from_another_library() {
     };
     let found = |picker: &mut Connection| {
         let state = act(picker, PickerIntent::Type { query: "tides".into() });
-        let rows = state.screen.sections.into_iter().flat_map(|section| section.rows);
-        rows.map(|row| row.title).collect::<Vec<_>>()
+        state
+            .screen
+            .references()
+            .map(|row| row.title.clone())
+            .collect::<Vec<_>>()
     };
     open(&mut picker);
     assert_eq!(found(&mut picker), ["Invented Tides"]);
@@ -1175,4 +1223,566 @@ fn home_jobs_know_rows_from_browse_and_another_picker_connection() {
             }
         }
     }
+}
+
+/// Opens the picker over a document of an invented app, or over none.
+fn over(picker: &mut Switcher<'_>, document: Option<char>) -> PickerState {
+    let document = document.map(|id| json!({"name":"Invented Draft.md","identity":id.to_string().repeat(64)}));
+    let request = json!({"language":"en-US","app":"com.apple.TextEdit","summoned":true,"history_document":document});
+    picker.open_with(request).1.state
+}
+
+/// The app of [`over`] writes APA from here on.
+fn in_apa(picker: &mut Switcher<'_>) {
+    over(picker, None);
+    let scope = picker.call(ShellMethod::Format, json!({}))["format_scope"].clone();
+    let apa = json!({"action":"remember","format":"apa","expected":scope});
+    picker.call(ShellMethod::ChangeFormat, apa);
+}
+
+fn press(state: &PickerState, clicked: Option<ItemRef>) -> PickerIntent {
+    PickerIntent::Enter {
+        press: None,
+        shown: Some(state.revision),
+        variant: DeliveryVariant::Primary,
+        copy: false,
+        seen: state.highlight.clone(),
+        run_action: clicked.is_none(),
+        clicked,
+        page: None,
+    }
+}
+
+fn delivery_request(state: &PickerState) -> Value {
+    let preview = state.screen.preview.as_ref().unwrap();
+    let mut request = match &state.deliver {
+        Some(order) => json!({"ticket":order.ticket,"content_hash":order.content_hash,"intent":order.intent}),
+        None => json!({"ticket":preview.ticket,"content_hash":preview.content_hash,"intent":{"action":"copy"}}),
+    };
+    static DELIVERY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    request["delivery"] = json!(format!("{:032x}", DELIVERY.fetch_add(1, Ordering::Relaxed)));
+    request
+}
+
+/// Copies what the picker shows, as Return does.
+fn deliver(picker: &mut Switcher<'_>, state: &PickerState) -> String {
+    deliver_request(picker, state, &delivery_request(state))
+}
+
+fn deliver_request(picker: &mut Switcher<'_>, state: &PickerState, request: &Value) -> String {
+    let preview = state.screen.preview.as_ref().unwrap();
+    let mut written = None;
+    let outcome = picker
+        .picker
+        .answer(
+            ShellMethod::Deliver,
+            request,
+            Instant::now() + Duration::from_secs(5),
+            |grant| {
+                assert_eq!(grant.text, preview.text);
+                written = Some(grant.text.clone());
+                Ok(DeliveryAck::Written)
+            },
+        )
+        .unwrap();
+    if let Turned::Reply(reply) = &outcome {
+        panic!("{reply:?}");
+    }
+    assert!(matches!(outcome, Turned::Delivered));
+    written.unwrap()
+}
+
+fn listed(state: &PickerState) -> Vec<&str> {
+    let rows = state.screen.sections.iter().flat_map(|section| &section.rows);
+    rows.map(|row| row.title.as_str()).collect()
+}
+
+fn type_in(picker: &mut Switcher<'_>, query: &str) -> PickerState {
+    picker.act(PickerIntent::Type { query: query.into() })
+}
+
+fn add() -> PickerIntent {
+    PickerIntent::Add {
+        shown: None,
+        details: None,
+    }
+}
+
+const COAST: &str = "@book{atlas,title={Island Atlas},author={Vale, Ann},year={2022}}
+@book{tide,title={Tide Tables},author={Moss, Cy},year={2020}}
+@book{delta,title={River Delta},author={Fen, Bo},year={2021}}";
+
+fn coast(rig: &Switching, more: Value) {
+    let file = rig.file("coast.bib", COAST);
+    let mut saved = json!({"library":{"bibtex":file},"online_actions":false});
+    saved.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    std::fs::write(&rig.settings, saved.to_string()).unwrap();
+}
+
+#[test]
+fn a_fast_return_delivers_once_and_the_receipt_explains_the_missing_page() {
+    let mut explanation = String::new();
+    for fast in [false, true] {
+        let rig = Switching::new();
+        coast(&rig, json!({}));
+        let mut picker = rig.picker();
+        picker.open_with(json!({"language":"en-US","rows_first":fast}));
+        picker.act(PickerIntent::UseFormat {
+            id: Some("ieee".into()),
+        });
+        let typed = type_in(&mut picker, "vale p. 42");
+        assert_eq!(typed.screen.preview_pending, fast);
+        if !fast {
+            explanation = typed.screen.left_out.unwrap();
+            assert!(explanation.contains("page"));
+        }
+        let entered = picker.act(PickerIntent::Enter {
+            press: Some(1),
+            shown: Some(typed.revision),
+            seen: typed.highlight,
+            variant: DeliveryVariant::Primary,
+            copy: false,
+            run_action: true,
+            clicked: None,
+            page: None,
+        });
+        let press = entered.deliver.as_ref().unwrap();
+        assert_eq!(press.press, 1);
+        assert_eq!(press.ticket, entered.screen.preview.as_ref().unwrap().ticket);
+        assert_eq!(entered.screen.left_out.is_none(), fast);
+        let request = delivery_request(&entered);
+        deliver_request(&mut picker, &entered, &request);
+        let receipt = picker.call(
+            ShellMethod::DeliveryReceipt,
+            json!({"delivery":request["delivery"],"effect":{"outcome":"copied","reason":null}}),
+        );
+        let text = receipt["text"].as_str().unwrap();
+        assert_eq!(text.matches(explanation.as_str()).count(), usize::from(fast));
+        if fast {
+            assert_eq!(receipt["show"], true);
+            let until = Instant::now() + Duration::from_secs(5);
+            let retry = picker
+                .picker
+                .answer(ShellMethod::Deliver, &request, until, |_| panic!("second write"))
+                .unwrap();
+            assert!(matches!(retry, Turned::Reply(Err(_))));
+        }
+        assert!(picker.act(PickerIntent::Preview).deliver.is_none());
+    }
+}
+
+#[test]
+fn before_typing_the_citations_of_this_document_are_there_to_make_again() {
+    let rig = Switching::new();
+    coast(&rig, json!({}));
+    let mut picker = rig.picker();
+    in_apa(&mut picker);
+
+    // A document without citations starts as before, with papers.
+    let first = over(&mut picker, Some('a'));
+    assert!(first.screen.sections.iter().all(|section| section.title.is_none()));
+    assert!(listed(&first).iter().all(|title| !title.contains('(')));
+
+    let typed = type_in(&mut picker, "vale 71");
+    let one = deliver(&mut picker, &typed);
+    over(&mut picker, Some('a'));
+    type_in(&mut picker, "moss 12");
+    picker.act(add());
+    type_in(&mut picker, "fen");
+    let both = picker.act(add());
+    let two = deliver(&mut picker, &both);
+    assert_eq!(
+        (one.as_str(), two.as_str()),
+        ("(Vale, 2022, p. 71)", "(Fen, 2021; Moss, 2020, p. 12)")
+    );
+
+    // An Ibis that starts anew knows them too, the last one first.
+    drop(picker);
+    let mut picker = rig.picker();
+    let state = over(&mut picker, Some('a'));
+    assert_eq!(listed(&state), [two.as_str(), one.as_str()]);
+    let section = &state.screen.sections[0];
+    assert_eq!(section.title.as_deref(), Some("Cited in this document"));
+    assert!(section.heading);
+    assert_eq!(
+        section.rows[0].full_byline,
+        "\u{2068}Tide Tables\u{2069}, and 1 more · just now"
+    );
+    assert_eq!(section.rows[1].full_byline, "Island Atlas · just now");
+    let shown = section.rows[0].citation.as_ref().unwrap();
+    let text: String = shown
+        .nodes
+        .iter()
+        .flat_map(|n| &n.content)
+        .map(|r| r.text.as_str())
+        .collect();
+    assert_eq!(text, two);
+
+    // The first is ready: the screen shows it, and Return makes it whole, pages and all.
+    assert_eq!(state.highlight.as_ref(), Some(&section.rows[0].id));
+    assert_eq!(state.screen.preview.as_ref().unwrap().text, two);
+    let entered = picker.act(press(&state, None));
+    assert!(entered.deliver.is_some());
+    assert_eq!(entered.screen.preview.as_ref().unwrap().text, two);
+    assert_eq!(deliver(&mut picker, &entered), text);
+    // So does a press on another.
+    let reopened = over(&mut picker, Some('a'));
+    let clicked = picker.act(press(&reopened, Some(section.rows[1].id.clone())));
+    assert!(clicked.deliver.is_some());
+    assert_eq!(deliver(&mut picker, &clicked), one);
+    assert_eq!(listed(&over(&mut picker, Some('a'))), [one.as_str(), two.as_str()]);
+
+    // Another document has nothing to repeat, and neither has an app that names none.
+    for document in [Some('b'), None] {
+        let other = over(&mut picker, document);
+        assert!(!listed(&other).is_empty());
+        assert!(listed(&other).iter().all(|title| !title.contains('(')));
+    }
+    // Without a document only the reference is remembered.
+    type_in(&mut picker, "fen 13");
+    let nowhere = picker.act(add());
+    deliver(&mut picker, &nowhere);
+    let app = over(&mut picker, None);
+    assert!(listed(&app).contains(&"River Delta"));
+    assert!(listed(&app).iter().all(|title| !title.contains('(')));
+    let saved = std::fs::read_to_string(rig.settings.with_file_name("recents.json")).unwrap();
+    assert!(!saved.contains(r#""value":"13""#));
+    assert_eq!(listed(&over(&mut picker, Some('a'))), [one.as_str(), two.as_str()]);
+}
+
+#[test]
+fn a_citation_to_repeat_can_be_changed_first_and_is_gone_while_searching() {
+    let rig = Switching::new();
+    coast(&rig, json!({}));
+    let mut picker = rig.picker();
+    in_apa(&mut picker);
+    over(&mut picker, Some('a'));
+    type_in(&mut picker, "moss 12");
+    picker.act(add());
+    type_in(&mut picker, "fen");
+    let both = picker.act(add());
+    let two = deliver(&mut picker, &both);
+
+    let state = over(&mut picker, Some('a'));
+    assert_eq!(listed(&state), [two.as_str()]);
+    // Nothing on it acts on a single paper: it stands for two.
+    assert!(state.screen.row_menus.is_empty());
+    let target = &state
+        .citation
+        .iter()
+        .find(|entry| entry.row.title == "River Delta")
+        .unwrap()
+        .edit_target;
+    let edited = picker.act(PickerIntent::Details {
+        target: target.clone(),
+        details: PickerDetails {
+            locator: Some(ibis_core::contract::Locator {
+                term: ibis_core::contract::LocatorTerm::Page,
+                value: "9".into(),
+            }),
+            ..PickerDetails::default()
+        },
+        keep_search: None,
+    });
+    assert_eq!(
+        edited.screen.preview.as_ref().unwrap().text,
+        "(Fen, 2021, p. 9; Moss, 2020, p. 12)"
+    );
+    assert_eq!(cited(&edited).len(), 2);
+    // With a citation begun, the list has papers for it, and Undo brings the citations back.
+    assert!(listed(&edited).iter().all(|title| !title.contains('(')));
+    let undone = picker.act(PickerIntent::Undo);
+    assert_eq!(cited(&undone), []);
+    assert_eq!(listed(&undone), [two.as_str()]);
+
+    assert_eq!(listed(&type_in(&mut picker, "atlas")), ["Island Atlas"]);
+    assert_eq!(listed(&type_in(&mut picker, "")), [two.as_str()]);
+    // Another format writes it another way.
+    let latex = picker.act(PickerIntent::UseFormat {
+        id: Some("cite".into()),
+    });
+    assert_eq!(listed(&latex), [r"\cite[p.~12]{tide}, \cite{delta}"]);
+}
+
+#[test]
+fn a_citation_is_offered_again_only_whole_and_only_with_history_on() {
+    let rig = Switching::new();
+    coast(&rig, json!({}));
+    let mut picker = rig.picker();
+    in_apa(&mut picker);
+    over(&mut picker, Some('a'));
+    type_in(&mut picker, "moss 12");
+    picker.act(add());
+    type_in(&mut picker, "fen");
+    let both = picker.act(add());
+    deliver(&mut picker, &both);
+    drop(picker);
+
+    // One of its papers is another work now.
+    rig.file(
+        "coast.bib",
+        &COAST
+            .replace("River Delta", "Glacier Songs")
+            .replace("Fen, Bo", "Holt, Di"),
+    );
+    let mut picker = rig.picker();
+    let changed = over(&mut picker, Some('a'));
+    assert!(listed(&changed).iter().all(|title| !title.contains('(')));
+    drop(picker);
+
+    coast(&rig, json!({"recent_citations":false}));
+    let mut off = rig.picker();
+    assert!(
+        listed(&over(&mut off, Some('a')))
+            .iter()
+            .all(|title| !title.contains('('))
+    );
+    let saved = std::fs::read_to_string(rig.settings.with_file_name("recents.json")).unwrap_or_default();
+    assert!(!saved.contains("cited"), "{saved}");
+}
+
+#[test]
+fn a_page_is_offered_only_where_the_citations_made_here_have_pages() {
+    let rig = Switching::new();
+    coast(&rig, json!({}));
+    let mut picker = rig.picker();
+    in_apa(&mut picker);
+    let offers = |state: &PickerState| state.screen.add_page.is_some();
+    let mut cite = |query: &str| {
+        over(&mut picker, Some('a'));
+        let state = type_in(&mut picker, query);
+        let offered = offers(&state);
+        deliver(&mut picker, &state);
+        offered
+    };
+    assert!(!cite("vale"), "a citation without a page is complete");
+    assert!(!cite("moss"));
+    assert!(!cite("fen 13"), "it has one");
+    assert!(!cite("vale"), "one citation of three has a page");
+    assert!(!cite("moss 12"));
+    // The older two without a page still count, and they are two of four.
+    assert!(cite("fen"), "half of them have one");
+    // To make one again is not to be asked about it.
+    let state = over(&mut picker, Some('a'));
+    assert_eq!(listed(&state)[0], "(Fen, 2021)");
+    assert!(!offers(&state));
+    // Another document is another habit.
+    over(&mut picker, Some('b'));
+    assert!(!offers(&type_in(&mut picker, "vale")));
+
+    coast(&rig, json!({"always_add_page":true}));
+    over(&mut picker, Some('b'));
+    assert!(offers(&type_in(&mut picker, "vale")));
+}
+
+fn in_document(picker: &mut Switcher<'_>) -> PickerState {
+    over(picker, Some('a'))
+}
+
+#[test]
+fn only_a_bare_citation_can_be_repeated_from_a_screen_or_selection() {
+    let rig = Switching::new();
+    coast(&rig, json!({}));
+    let mut picker = rig.picker();
+    in_apa(&mut picker);
+    let selected = |text: &str| PickerIntent::Selected { text: text.into() };
+    in_document(&mut picker);
+    let screen = picker.act(PickerIntent::ScreenText {
+        lines: vec!["vale 71".into()],
+    });
+    assert_eq!(deliver(&mut picker, &screen), "(Vale, 2022, p. 71)");
+    in_document(&mut picker);
+    picker.act(selected("vale"));
+    type_in(&mut picker, "vale 92");
+    picker.act(add());
+    assert!(!rig.settings.with_file_name("picker-draft.json").exists());
+    type_in(&mut picker, "moss");
+    let both = picker.act(add());
+    assert!(deliver(&mut picker, &both).contains("92"));
+    let saved = std::fs::read_to_string(rig.settings.with_file_name("recents.json")).unwrap();
+    assert!(!saved.contains("cited"), "{saved}");
+    in_document(&mut picker);
+    let bare = picker.act(selected("vale"));
+    let expected = deliver(&mut picker, &bare);
+    assert_eq!(listed(&in_document(&mut picker)), [expected.as_str()]);
+    picker.act(selected("vale 71"));
+    picker.act(PickerIntent::ClearSearch);
+    let fresh = type_in(&mut picker, "moss 12");
+    let typed = deliver(&mut picker, &fresh);
+    assert_eq!(listed(&in_document(&mut picker))[0], typed);
+}
+
+fn history_off() -> SettingsChangeRequest {
+    SettingsChangeRequest::Set {
+        key: Preference::RecentCitations,
+        value: PreferenceValue::Switch(false),
+    }
+}
+
+fn remembered(rig: &Switching) -> (Switcher<'_>, PickerState) {
+    let mut picker = rig.picker();
+    in_apa(&mut picker);
+    in_document(&mut picker);
+    let typed = type_in(&mut picker, "vale 71");
+    let text = deliver(&mut picker, &typed);
+    let first = in_document(&mut picker);
+    assert_eq!(listed(&first), [text.as_str()]);
+    (picker, first)
+}
+
+fn coast_library() -> Switching {
+    let rig = Switching::new();
+    coast(&rig, json!({}));
+    rig
+}
+
+#[test]
+fn a_clear_retires_the_marked_row_and_prepared_delivery() {
+    for change in [Some(SettingsChangeRequest::ClearHistory {}), Some(history_off()), None] {
+        let rig = coast_library();
+        let (mut picker, row) = remembered(&rig);
+        let entered = picker.act(press(&row, None));
+        assert!(entered.deliver.is_some());
+        if let Some(change) = change {
+            rig.picker().call(ShellMethod::SettingsChange, json!(change));
+        } else {
+            history::History::open(&rig.settings).forget().unwrap();
+        }
+        assert!(picker.reply(ShellMethod::Deliver, delivery_request(&entered)).is_err());
+        // Simulate a watcher that reported the change after delivery.
+        picker.picker.history().dirty.store(true, Ordering::Release);
+        let after = picker.act(press(&row, None));
+        assert!(after.deliver.is_none());
+        assert_ne!(after.highlight, row.highlight);
+        assert!(!listed(&after).iter().any(|text| text.contains("71")));
+    }
+}
+
+#[test]
+fn a_repeat_checks_the_work_and_its_pages_after_reopening() {
+    for (before, after, doi, offered) in [
+        ("Vale, Ann", "Vale, Ada", true, false),
+        ("2022", "2023", true, false),
+        ("10.1234/one", "10.1234/two", true, false),
+        ("Island Atlas", "Island Atlas revised", true, true),
+        ("Island Atlas", "Island Atlas revised", false, false),
+        ("pages={10--80}", "pages={10--20}", true, false),
+    ] {
+        let rig = coast_library();
+        let doi = if doi { ",doi={10.1234/one}" } else { "" };
+        let old = COAST.replace("year={2022}", &format!("year={{2022}},pages={{10--80}}{doi}"));
+        rig.file("coast.bib", &old);
+        drop(remembered(&rig));
+        rig.file("coast.bib", &old.replace(before, after));
+        let state = in_document(&mut rig.picker());
+        let has_page = listed(&state).iter().any(|row| row.contains("71"));
+        assert_eq!(has_page, offered, "{after}");
+    }
+}
+
+#[test]
+fn changing_language_retires_the_old_return() {
+    let rig = coast_library();
+    let (mut picker, before) = remembered(&rig);
+    let change = SettingsChangeRequest::SetCitationLocale {
+        locale: Some("de-DE".into()),
+    };
+    picker.call(ShellMethod::SettingsChange, json!(change));
+    let state = picker.act(press(&before, None));
+    assert!(state.deliver.is_none());
+    assert_ne!(listed(&before), listed(&state));
+    let entered = picker.act(press(&state, None));
+    assert!(entered.deliver.is_some());
+    assert_eq!(deliver(&mut picker, &entered), listed(&state)[0]);
+}
+
+#[test]
+fn a_clear_between_a_grant_and_its_receipt_wins() {
+    let rig = coast_library();
+    let (mut picker, _) = remembered(&rig);
+    let request = json!({
+        "language":"en-US", "app":"com.apple.TextEdit", "summoned":true,
+        "presentation":{"word_pane":true},
+        "history_document":{"name":"Invented Draft.md","identity":"a".repeat(64)}
+    });
+    let state = picker.open_with(request).1.state;
+    assert!(listed(&state)[0].contains("71"));
+    let request = delivery_request(&state);
+    let until = Instant::now() + Duration::from_secs(5);
+    let held = picker
+        .picker
+        .answer(ShellMethod::Deliver, &request, until, |_| Ok(DeliveryAck::Held));
+    assert!(matches!(held, Ok(Turned::Delivered)));
+    history::History::open(&rig.settings).forget().unwrap();
+    let (_, held) = picker.picker.pending.take().unwrap();
+    picker.picker.record_delivery(held);
+    assert!(!List::beside(&rig.settings, true).has_history());
+    assert!(picker.picker.history().last(&rig.settings).is_none());
+}
+
+#[test]
+fn failed_history_cleanup_is_named_and_retried_by_the_open_picker() {
+    let rig = coast_library();
+    let (mut picker, _) = remembered(&rig);
+    let file = rig.settings.with_file_name("recents.json");
+    let original = std::fs::read(&file).unwrap();
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    let error = picker
+        .reply(ShellMethod::SettingsChange, json!(history_off()))
+        .unwrap_err();
+    assert!(error.text.contains("Clear citation history"), "{}", error.text);
+    assert!(!settings::load(&rig.settings).settings.portable.recent_citations());
+    std::fs::remove_dir(&file).unwrap();
+    std::fs::write(&file, original).unwrap();
+    over(&mut picker, Some('a'));
+    assert!(!List::beside(&rig.settings, true).has_history());
+}
+
+#[test]
+fn clearing_removes_only_repeats_and_drops_positional_undo() {
+    for remove in [false, true] {
+        let rig = coast_library();
+        let (mut picker, _) = remembered(&rig);
+        picker.act(add());
+        // Keep the repeat first even though APA sorts Moss before Vale.
+        picker.act(PickerIntent::KeepOrder { on: true });
+        type_in(&mut picker, "moss");
+        let both = picker.act(add());
+        assert_eq!(titles(&both), ["Island Atlas", "Tide Tables"]);
+        if remove {
+            picker.act(PickerIntent::Remove {
+                item: both.citation[1].row.id.clone(),
+                occurrence: None,
+            });
+        } else {
+            picker.act(PickerIntent::Dismiss);
+            assert_eq!(cited(&picker.open(false).1.state), cited(&both));
+            drop(picker);
+            picker = rig.picker();
+            assert_eq!(cited(&picker.open(false).1.state), cited(&both));
+        }
+        rig.picker().picker.history().forget().unwrap();
+        let file = rig.settings.with_file_name("picker-draft.json");
+        let saved = std::fs::read_to_string(file).unwrap_or_default();
+        assert!(!saved.contains("Island Atlas"));
+        let after = picker.act(PickerIntent::Undo);
+        let expected = if remove { vec![] } else { vec!["Tide Tables"] };
+        assert_eq!(titles(&after), expected);
+    }
+}
+
+#[test]
+fn reopen_last_delivers_without_a_history_file() {
+    let rig = Switching::new();
+    coast(&rig, json!({"learn_search":false}));
+    let mut picker = rig.picker();
+    picker.open(false);
+    let state = type_in(&mut picker, "vale");
+    let text = deliver(&mut picker, &state);
+    assert!(!rig.settings.with_file_name("recents.json").exists());
+    picker.open(false);
+    let state = picker.act(PickerIntent::ReopenLast);
+    let entered = picker.act(press(&state, None));
+    assert_eq!(deliver(&mut picker, &entered), text);
 }

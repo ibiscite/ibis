@@ -571,7 +571,7 @@ settings-reset-all-confirm = ¿Restablecer todos los ajustes?
 settings-reset-all-confirm-line = Se restaurarán los valores por omisión. Puedes deshacer el cambio durante ocho segundos.
 settings-reset-all-confirm-button = Restablecer
 settings-reset-all-done = Se han restablecido todos los ajustes.
-settings-density-words = espacio entre filas tamaño de lista compacto y cómodo
+settings-density-words = filas pequeño mediano grande tamaño espacio compacto lista
 settings-about = Acerca de Ibis
 
 settings-citing = Citas
@@ -618,6 +618,9 @@ settings-double-click-words = ratón clic pegar copiar cita
 settings-commands-in-search = Mostrar comandos al buscar
 settings-commands-in-search-line = Escribe el nombre de un comando, como «Ajustes», y aparece debajo de tus referencias.
 settings-commands-in-search-words = comandos paleta acciones
+settings-always-add-page = Ofrecer siempre «añadir página»
+settings-always-add-page-line = Si está desactivado, aparece solo cuando probablemente haga falta, como en una cita textual.
+settings-always-add-page-words = número de página localizador cita textual falta
 settings-item-type = Mostrar tipo de elemento
 settings-item-type-line = Muestra un icono junto al título para identificar el tipo de referencia.
 settings-item-type-words = icono libro artículo tipo fila campos
@@ -721,9 +724,11 @@ general-login-refused = El sistema no permitió que { $name } cambiara esto. Pue
 general-login-unreadable = { $name } no pudo comprobar si se abre cuando { general-login-when }. Consulta { general-login-place }.
 
 general-placement = Dónde se abre Ibis
-general-placement-description = En la pantalla que uses, salvo que hayas movido Ibis a otra.
-general-placement-words = posición pantalla ventana esquina centro abrir
-general-placement-centre = Centro
+general-placement-description = En el centro si la app no muestra a Ibis qué frase estás escribiendo.
+general-placement-words = posición pantalla ventana esquina centro abrir frase lado
+general-placement-sentence = Debajo de tu frase
+general-placement-centre = En el centro
+general-placement-side = Al lado
 general-placement-top-left = Arriba a la izquierda
 general-placement-top-right = Arriba a la derecha
 general-placement-bottom-left = Abajo a la izquierda
@@ -744,9 +749,10 @@ general-paste-guide-why =
     }
 general-paste-open = Abrir Ajustes del Sistema
 
-general-rows-description = La vista cómoda muestra dos líneas por referencia. La vista compacta muestra una sola línea para que quepan más referencias.
-general-density-compact = Compacto
-general-density-comfortable = Cómodo
+general-rows-description = Las filas pequeñas muestran una línea, las medianas dos y las grandes añaden una frase.
+general-density-small = Pequeño
+general-density-medium = Mediano
+general-density-large = Grande
 
 shortcuts-description = Haz clic en el atajo y pulsa la nueva combinación. Pulsa Esc para cancelar.
 shortcuts-record = Pulsa las teclas del atajo…
@@ -1022,6 +1028,32 @@ picker-results = Resultados
 picker-native-read-date = leído el { $date }
 picker-add-named = Añadir { $name } a la cita
 picker-remove-named = Eliminar { $name } de la cita
+picker-cited-heading = Citado en este documento
+picker-cited-now = ahora mismo
+picker-cited-works =
+    { $count ->
+        [one] { $title } y 1 más
+        [many] { $title } y { $count } más
+       *[other] { $title } y { $count } más
+    }
+picker-cited-minutes =
+    { $count ->
+        [one] hace 1 minuto
+        [many] hace { $count } minutos
+       *[other] hace { $count } minutos
+    }
+picker-cited-hours =
+    { $count ->
+        [one] hace 1 hora
+        [many] hace { $count } horas
+       *[other] hace { $count } horas
+    }
+picker-cited-days =
+    { $count ->
+        [one] hace 1 día
+        [many] hace { $count } días
+       *[other] hace { $count } días
+    }
 picker-best-matches = Mejores coincidencias
 picker-pasted-list = lista pegada
 # The delivery bar's one action: what Enter does, naming where the citation goes and never its format.
@@ -1120,6 +1152,16 @@ picker-matched-highlight =
         [one-page] Subrayado, p. { $pages }
        *[pages] Subrayado, pp. { $pages }
     }
+picker-sentence-place =
+    { $field ->
+        [abstract] En el resumen
+        [note] En una nota
+        [highlight] Subrayado
+        [page] Subrayado, p. { $page }
+       *[attachment] En el PDF
+    }
+picker-add-page = añadir página
+picker-add-page-description = Añadir una página a esta cita
 # The list's heading when it shows recent references; $state is cited or added.
 picker-recent-heading =
     { $state ->
@@ -1245,7 +1287,6 @@ picker-delivery-ctrl-and-v-held = Ibis ha enviado el comando Pegar. Pulsa y suel
 picker-delivery-write-failed = El portapapeles no aceptó la cita. Inténtalo de nuevo.
 picker-delivery-not-taken = No se insertó. { $app } no respondió. La cita sigue en el selector.
 picker-delivery-waiting = Esperando a { $app }…
-picker-word-insert-editable = Insertar cita editable
 picker-word-inserted = Se insertó una cita editable en Word.
 picker-word-insert-failed = No se insertó. Word no pudo añadir la cita. Sigue en el selector.
 picker-damaged-kept = No se pudo leer la cita { $position } «{ $text }» y quedó intacta — revísala antes de actualizar.
@@ -2000,7 +2041,7 @@ picker-native-open-source = Abrir la fuente
 picker-native-text-larger = Texto más grande
 picker-native-text-smaller = Texto más pequeño
 picker-native-text-reset = Tamaño de texto por omisión
-picker-native-density = Densidad de las filas
+picker-native-density = Tamaño de las filas
 # macOS and Windows: search the library for text recognized on screen.
 picker-native-search-from-screen = Buscar texto de la pantalla
 picker-native-snip-no-text = No se encontró texto en esa área.
@@ -2160,7 +2201,7 @@ settings-custom-style-load = Cargar estilo…
 settings-custom-style-folder = Archivos de estilo instalados
 settings-open-folder = Abrir carpeta
 settings-recent-citations = Historial de citas
-settings-recent-citations-line = Guarda un historial de las referencias citadas recientemente en este equipo.
+settings-recent-citations-line = Recuerda en este equipo lo que citaste hace poco, con sus páginas.
 settings-clear-history = Borrar historial de citas
 settings-clear-history-line = Elimina las referencias recientes que Ibis ha guardado.
 settings-learn-search = Aprender de mis citas

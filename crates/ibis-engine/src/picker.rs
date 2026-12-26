@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 mod actions;
+mod add_page;
 mod announcements;
 pub mod assistant;
 pub(crate) mod commands;
@@ -27,6 +28,7 @@ pub mod editors;
 mod filters;
 mod format_scope;
 pub mod layout;
+mod near;
 pub(crate) mod pdf_places;
 mod practice;
 mod reference_list;
@@ -297,6 +299,8 @@ fn open_result(
             target_app: app.cloned(),
             reference_list: None,
             history_document: None,
+            cited: Vec::new(),
+            history_epoch: Default::default(),
             paste_refusal: None,
             writer_ready: false,
             corrects: false,
@@ -409,6 +413,8 @@ fn native_message(language: Language, message: &Message) -> Option<String> {
 
 #[derive(Clone)]
 pub(crate) struct PickerSearchResult {
+    /// No complete match. The person must choose before citing a suggestion.
+    pub near: bool,
     pub sections: Vec<PickerSection>,
     /// The count of all matches. Absent for an empty search.
     pub count_label: Option<String>,
@@ -420,6 +426,10 @@ pub(crate) struct PickerSearchResult {
     pub words: String,
     /// The page a row's matching highlights agree on.
     pub pages: HashMap<ItemRef, Locator>,
+    /// The rows whose text has the searched words as a quotation.
+    pub quoted: Vec<ItemRef>,
+    /// Peek reads these sentences from the page it opens.
+    pub pdf_sentences: HashSet<ItemRef>,
     /// With no match for the search as typed: what its filters hide.
     pub hidden: Option<filters::Hidden>,
 }
@@ -433,6 +443,9 @@ pub struct PickerOpening {
     pub target_app: Option<AppId>,
     pub(crate) reference_list: Option<reference_list::AppReferenceList>,
     pub(crate) history_document: Option<PickerHistoryDocument>,
+    /// What was cited before in that document, newest first.
+    pub(crate) cited: Vec<crate::recents::Cited>,
+    pub(crate) history_epoch: std::sync::Arc<u64>,
     pub(crate) paste_refusal: Option<CopyReason>,
     /// Writer is in front and its Ibis add-on can insert without a paste.
     pub(crate) writer_ready: bool,
@@ -452,6 +465,8 @@ pub struct PickerChoices {
     pub picker_size: settings_contract::PickerSize,
     pub details: RowDetails,
     pub commands_in_search: bool,
+    /// Offer "add page" in every citation without a page, not only where one is likely wanted.
+    pub always_add_page: bool,
     pub remember_search: bool,
     pub citation_locale: Option<String>,
     /// A copied reference leaves its italics behind.
@@ -468,6 +483,7 @@ impl Default for PickerChoices {
             picker_size: Default::default(),
             details: RowDetails::default(),
             commands_in_search: settings::DEFAULTS.commands_in_search,
+            always_add_page: settings::DEFAULTS.always_add_page,
             remember_search: settings::DEFAULTS.remember_search,
             citation_locale: None,
             plain_references: false,
@@ -487,6 +503,8 @@ pub struct RowDetails {
     pub citekey: bool,
     pub doi: bool,
     pub tags: bool,
+    /// Small rows leave the venue out. Large ones say what the paper is about.
+    pub size: settings_contract::Density,
 }
 
 impl Default for RowDetails {
@@ -498,6 +516,7 @@ impl Default for RowDetails {
             citekey: settings::DEFAULTS.row_citekey,
             doi: settings::DEFAULTS.row_doi,
             tags: settings::DEFAULTS.row_tags,
+            size: settings::DEFAULTS.density,
         }
     }
 }
@@ -618,7 +637,7 @@ fn bylines(
     venue: Option<&str>,
     site: Option<&str>,
     language: Language,
-) -> (String, Vec<String>) {
+) -> (String, Vec<String>, Option<String>) {
     let join = |authors: &str, date, venue| {
         [(!authors.is_empty()).then_some(authors), date, venue]
             .into_iter()
@@ -634,7 +653,7 @@ fn bylines(
         } else {
             vec![best, site.to_owned()]
         };
-        return (full, choices);
+        return (full, choices, Some(site.to_owned()));
     }
     let names = authors
         .iter()
@@ -682,7 +701,7 @@ fn bylines(
     }
     let mut seen = HashSet::new();
     choices.retain(|choice| !choice.is_empty() && seen.insert(choice.clone()));
-    (full, choices)
+    (full, choices, (!main.is_empty()).then(|| main.clone()))
 }
 
 fn csl_text(csl: &Csl, field: &str) -> Option<String> {
@@ -752,13 +771,17 @@ pub(crate) fn row(item: &SnapshotObject, language: Language, details: RowDetails
     }
     .filter(|_| details.year);
     // A web page's site stands where a venue would, so the venue switch hides both.
-    let (venue, site) = if details.venue { (venue, site) } else { (None, None) };
+    let (venue, site) = if details.venue && details.size != settings_contract::Density::Small {
+        (venue, site)
+    } else {
+        (None, None)
+    };
     let authors = if details.authors {
         summary.authors.as_slice()
     } else {
         &[]
     };
-    let (mut full_byline, mut bylines) = bylines(authors, date_text.as_deref(), venue, site, language);
+    let (mut full_byline, mut bylines, people) = bylines(authors, date_text.as_deref(), venue, site, language);
     let kind_label = if item_type == "article-journal" {
         crate::catalogue::say(language, "picker-native-journal-article", &[])
     } else {
@@ -790,10 +813,30 @@ pub(crate) fn row(item: &SnapshotObject, language: Language, details: RowDetails
         };
         full_byline = with_metadata(&full_byline);
         let mut choices = bylines.iter().map(|line| with_metadata(line)).collect::<Vec<_>>();
-        choices.push(metadata);
+        choices.push(metadata.clone());
         choices.extend(bylines);
         bylines = choices;
     }
+    // Keep people and date ahead of expendable detail. A search hit can
+    // replace that last part with evidence without parsing a display string.
+    let tail = [
+        venue,
+        matches!(item_type, "dataset" | "software").then_some(kind_label.as_str()),
+        (!metadata.is_empty()).then_some(metadata.as_str()),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" · ");
+    let line_parts = [(people, 1), (date_text.clone(), 2), (Some(tail), 0)]
+        .into_iter()
+        .filter_map(|(text, priority)| {
+            Some(PickerLinePart {
+                text: text.filter(|s| !s.is_empty())?,
+                priority,
+            })
+        })
+        .collect();
     let title = summary
         .title
         .filter(|title| !title.trim().is_empty())
@@ -803,12 +846,19 @@ pub(crate) fn row(item: &SnapshotObject, language: Language, details: RowDetails
             (!key.is_empty()).then(|| key.to_owned())
         })
         .unwrap_or_else(|| crate::catalogue::say(language, "picker-native-untitled", &[]));
+    let about = (details.size == settings_contract::Density::Large)
+        .then(|| crate::preview::opening(csl.get("abstract")?.as_str()?))
+        .flatten();
     Some(PickerRow {
+        marks: Vec::new(),
+        about,
+        line_parts,
         id: record.id.clone(),
         cite: item.fingerprints.cite.clone(),
         title,
         first_author: summary.authors.first().map(|author| author.short.clone()),
         author_count: summary.authors.len(),
+        citation: None,
         authors: summary.authors.into_iter().map(|author| author.name).collect(),
         year: summary.year,
         date_text,
@@ -820,6 +870,7 @@ pub(crate) fn row(item: &SnapshotObject, language: Language, details: RowDetails
         full_byline,
         bylines,
         match_reasons: Vec::new(),
+        sentence: None,
         command: None,
         flag: None,
     })
@@ -843,11 +894,53 @@ fn search_row(
         hidden,
         language,
     );
+    row.sentence = hit.said.as_ref().map(|said| sentence(said, language));
+    let tail = match &row.sentence {
+        Some(sentence) => sentence.place.clone(),
+        None => row.match_reasons.join(" · "),
+    };
+    if !tail.is_empty() {
+        row.line_parts.retain(|part| part.priority != 0);
+        row.line_parts.push(PickerLinePart {
+            text: tail,
+            priority: 0,
+        });
+    }
     if let LibraryObject::Record(record) = &hit.item.object {
         let retracted = zotero.is_some_and(|zotero| zotero.retracted(&record.id));
         row.flag = flag(status, record, retracted, language).map(|(flag, _)| flag);
     }
     Some(row)
+}
+
+/// Several words that stand together on a page as they were typed or selected: fewer are a subject.
+fn is_quotation(said: &ibis_core::search::Said) -> bool {
+    use ibis_core::search::{MatchField, PassageFit};
+    const WORDS: usize = 4;
+    let found = said.place.found.iter();
+    let words = found.map(|at| {
+        let words: String = said.text.chars().skip(at.start).take(at.len()).collect();
+        words.split_whitespace().count()
+    });
+    matches!(said.field, MatchField::Highlight | MatchField::Attachment)
+        && said.place.fit != PassageFit::Apart
+        && words.sum::<usize>() >= WORDS
+}
+
+fn sentence(said: &ibis_core::search::Said, language: Language) -> PickerSentence {
+    use ibis_core::search::MatchField;
+    let field = match (said.field, &said.page) {
+        (MatchField::Highlight, Some(_)) => "page",
+        (MatchField::Highlight, None) => "highlight",
+        (MatchField::Note, _) => "note",
+        (MatchField::Abstract, _) => "abstract",
+        _ => "attachment",
+    };
+    let args = [("field", field), ("page", said.page.as_deref().unwrap_or(""))];
+    PickerSentence {
+        words: crate::preview::said(said),
+        place: crate::catalogue::say(language, "picker-sentence-place", &args),
+    }
 }
 
 /// The flag the last recent online check puts on `record`, and the page its
@@ -1072,6 +1165,7 @@ fn match_reasons(
 fn source_status(health: health::SourceHealth, language: Language) -> Vec<PickerStatus> {
     // One Zotero installation serves the personal library and every group.
     let mut update_shown = false;
+    let mut warnings = Some(health.entries_to_check());
     health
         .findings
         .into_iter()
@@ -1087,9 +1181,9 @@ fn source_status(health: health::SourceHealth, language: Language) -> Vec<Picker
                     let status = refresh_failed(language, reason);
                     (status.cause, status.text, status.fix)
                 }
-                health::SourceFinding::SourceWarnings { count, .. } => (
+                health::SourceFinding::SourceWarnings { .. } => (
                     PickerProblemKind::LibraryWarnings,
-                    health::entries_to_check(language, count),
+                    health::entries_to_check(language, warnings.take().filter(|count| *count > 0)?),
                     None,
                 ),
             };
@@ -1207,6 +1301,7 @@ pub(crate) fn search(
                 sort,
                 context,
                 only,
+                sentences: true,
                 ..Default::default()
             },
         )
@@ -1327,7 +1422,10 @@ pub(crate) fn search(
     let mut hint = None;
     let mut words = query.to_owned();
     let mut pages: HashMap<ItemRef, Locator> = HashMap::new();
+    let mut quoted = Vec::new();
+    let mut pdf_sentences = HashSet::new();
     let mut hidden = None;
+    let mut near = false;
     let (sections, total, health) = if query.trim().is_empty() {
         let (snapshot, libraries) = engine.health()?;
         let (cited, added): (Vec<_>, Vec<_>) = recents::resolve_with_added(&snapshot, recent, 12)
@@ -1340,6 +1438,8 @@ pub(crate) fn search(
         .into_iter()
         .filter(|(_, items)| !items.is_empty())
         .map(|(kind, items)| PickerSection {
+            word: None,
+            more: None,
             heading: false,
             kind,
             title: None,
@@ -1410,47 +1510,77 @@ pub(crate) fn search(
                     .filter_map(|hit| Some((hit.item.object.id().clone(), highlight_page(hit)?))),
             );
         }
-        let flags = engine.online_status();
-        let zotero = engine.zotero_reading_now();
-        let rows = result
+        let from_pdf = result.hits.iter().filter(|hit| {
+            (hit.said.as_ref()).is_some_and(|said| matches!(said.field, ibis_core::search::MatchField::Attachment))
+        });
+        pdf_sentences.extend(from_pdf.map(|hit| hit.item.object.id().clone()));
+        let quotes = result
             .hits
             .iter()
-            .filter_map(|hit| {
-                search_row(
-                    &result.parsed_query,
-                    hit,
-                    flags.as_deref(),
-                    zotero.as_ref(),
-                    language,
-                    details,
-                )
-            })
-            .collect();
-        (
-            vec![PickerSection {
-                heading: false,
-                kind,
-                // A sorted list says how it is sorted, rather than "Best matches".
-                title: (kind != PickerSectionKind::Pasted && sort != PickerSort::Relevance).then(|| {
-                    let order = catalogue::say(
-                        language,
-                        match sort {
-                            PickerSort::Relevance => "picker-sort-relevance",
-                            PickerSort::Year => "picker-sort-year",
-                            PickerSort::DateAdded => "picker-sort-date-added",
-                        },
-                        &[],
-                    );
-                    catalogue::say(language, "picker-sorted-by", &[("order", &order)])
-                }),
-                rows,
-            }],
-            Some(total),
-            result.source_health,
-        )
+            .filter(|hit| hit.said.as_ref().is_some_and(is_quotation));
+        quoted.extend(quotes.map(|hit| hit.item.object.id().clone()));
+        let flags = engine.online_status();
+        let zotero = engine.zotero_reading_now();
+        let draw = |result: &crate::service::SearchResult, hit: &crate::service::SearchHit| {
+            search_row(
+                &result.parsed_query,
+                hit,
+                flags.as_deref(),
+                zotero.as_ref(),
+                language,
+                details,
+            )
+        };
+        // An unfinished filter still offers local completions. A single missing
+        // identifier gets the lookup row, while a list keeps its own review.
+        near = hidden.is_none()
+            && !result
+                .ignored
+                .iter()
+                .any(|issue| matches!(issue.reason, ibis_core::search::query::QueryIssueKind::MissingValue))
+            && result
+                .list
+                .as_ref()
+                .is_none_or(|list| list.alone && result.hits.is_empty())
+            && result.hits.iter().all(|hit| hit.partial || hit.typo);
+        let groups = if near && result.hits.first().is_none_or(|hit| hit.partial) {
+            near::groups(&words, &result, language, |word| search_one(word, sort), draw)?
+        } else {
+            Vec::new()
+        };
+        if groups.is_empty() {
+            let rows = result.hits.iter().filter_map(|hit| draw(&result, hit)).collect();
+            (
+                vec![PickerSection {
+                    word: None,
+                    more: None,
+                    heading: false,
+                    kind,
+                    // A sorted list says how it is sorted, rather than "Best matches".
+                    title: (kind != PickerSectionKind::Pasted && sort != PickerSort::Relevance).then(|| {
+                        let order = catalogue::say(
+                            language,
+                            match sort {
+                                PickerSort::Relevance => "picker-sort-relevance",
+                                PickerSort::Year => "picker-sort-year",
+                                PickerSort::DateAdded => "picker-sort-date-added",
+                            },
+                            &[],
+                        );
+                        catalogue::say(language, "picker-sorted-by", &[("order", &order)])
+                    }),
+                    rows,
+                }],
+                Some(total),
+                result.source_health,
+            )
+        } else {
+            (groups, None, result.source_health)
+        }
     };
     status.extend(source_status(health, language));
     Ok(PickerSearchResult {
+        near,
         sections,
         empty_search,
         hint,
@@ -1459,6 +1589,8 @@ pub(crate) fn search(
         segments,
         words,
         pages,
+        quoted,
+        pdf_sentences,
         hidden,
     })
 }

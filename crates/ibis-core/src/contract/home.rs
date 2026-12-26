@@ -21,6 +21,7 @@ pub struct HomeReadRequest {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct HomeModel {
+    pub share: HomeShareModel,
     pub sections: Vec<HomeSectionRow>,
     pub pack_defaults: HomePackOptions,
     /// How chosen references can be saved. A manuscript supplies its own filenames after checking.
@@ -193,12 +194,21 @@ pub enum HomeWork {
         destination: String,
         style: Option<String>,
     },
-    /// Prepare a new, self-contained copy for review and native handoff.
+    /// Fill the Share sheet: the preview, and the same rendering ready to copy or save. A later
+    /// choice replaces one that is still being prepared.
+    PrepareShare {
+        source: HomePackSource,
+        choice: HomeShareChoice,
+    },
+    /// Hand over what `HomeShare::acknowledge` withheld, without the references its exclusions name.
+    AcknowledgeShare {
+        revision: u64,
+    },
+    // Share and AcknowledgePack go when every window draws PrepareShare.
     Share {
         source: HomePackSource,
         options: HomePackOptions,
     },
-    /// Release this exact staged copy, without reading its sources again.
     AcknowledgePack {
         revision: u64,
     },
@@ -223,7 +233,111 @@ pub enum HomeWork {
     },
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum HomeShareAs {
+    Bibliography,
+    Citation,
+    Links,
+    ReferenceFile,
+    Pack,
+}
+
+/// What the person chose in the sheet. The answer gives it back with the gaps filled in.
+#[derive(Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct HomeShareChoice {
+    /// None starts with the bibliography.
+    pub way: Option<HomeShareAs>,
+    pub style: Option<String>,
+    /// None is the last file format shared.
+    pub format: Option<HomeExportFormat>,
+    pub folder: bool,
+    pub numbered: bool,
+    pub pdfs: bool,
+    pub reference_files: bool,
+}
+
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum HomeShareMain {
+    Copy,
+    Save,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeShareWay {
+    pub way: HomeShareAs,
+    pub label: String,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeShareFile {
+    pub label: String,
+    pub filename: String,
+    pub path: String,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct HomeShareHandoff {
+    pub text: Option<String>,
+    pub html: Option<String>,
+    /// `text`, `html` and `rtf` go on the clipboard together.
+    pub rtf: Option<String>,
+    /// For Save As, already written: copy the chosen one to where the person says. The first is the default.
+    pub files: Vec<HomeShareFile>,
+    pub uploads: Vec<HomeUploadOffer>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeShare {
+    /// Such as “3 selected references”.
+    pub scope: String,
+    pub choice: HomeShareChoice,
+    pub ways: Vec<HomeShareWay>,
+    /// Only for a reference file.
+    pub formats: Vec<HomeExport>,
+    pub has_style: bool,
+    /// The first entries, as the output has them.
+    pub preview: Vec<String>,
+    /// Such as “and 9 more”.
+    pub more: Option<String>,
+    /// The file’s kind and size.
+    pub detail: Option<String>,
+    /// What is left out. `handoff` waits until the person agrees with `acknowledge`.
+    pub exclusions: Vec<String>,
+    pub acknowledge: Option<u64>,
+    /// The sheet's one main button.
+    pub main: HomeShareMain,
+    pub can_copy: bool,
+    pub handoff: Option<HomeShareHandoff>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct HomeShareModel {
+    pub words: HomeShareWords,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeShareWords {
+    pub title: String,
+    pub as_label: String,
+    pub style: String,
+    pub file_format: String,
+    pub copy: String,
+    pub save_as: String,
+    pub open_with: String,
+    pub share: String,
+    pub cancel: String,
+    pub copied: String,
+    pub pdfs: String,
+    pub reference_files: String,
+    pub numbered: String,
+    pub folder: String,
+    pub continue_without: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum HomeExportFormat {
     Bibtex,
@@ -253,8 +367,13 @@ pub enum HomePackSource {
     CheckedDocument {
         path: String,
     },
+    /// What the picker holds. Empty is the saved draft.
     Draft {
         items: Vec<ItemRef>,
+    },
+    /// The whole list the last `home/browse` with this query showed, rows not loaded included.
+    Shown {
+        query: HomeLibraryQuery,
     },
     /// A document no one was shown a list for: it is read as it stands.
     Document {
@@ -317,6 +436,9 @@ pub struct HomeJobState {
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "kebab-case")]
 pub enum HomeResult {
+    Share {
+        share: HomeShare,
+    },
     Pack {
         pack: HomePack,
     },

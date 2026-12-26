@@ -109,6 +109,9 @@ impl PickerSession {
             }
         };
         self.correction = Some(correction);
+        let shown = shown
+            .into_iter()
+            .map(|(row, details, proposed)| (row, details, proposed, Default::default()));
         self.restored(shown, Vec::new(), keep_order, Some(format));
         let places = self.occurrences().zip(places);
         let places = places.filter_map(|(id, place)| Some((id, place?))).collect();

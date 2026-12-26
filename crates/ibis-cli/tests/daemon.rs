@@ -1325,7 +1325,7 @@ fn a_picker_opening_a_fresh_profile_enables_history_cleanup_on_external_edits() 
         READINESS_TIMEOUT,
         || {
             let history = std::fs::read_to_string(&history).unwrap();
-            if history == r#"{"groups":[],"search":[]}"# {
+            if history == r#"{"generation":1,"groups":[],"search":[]}"# {
                 Ok(())
             } else {
                 Err(history)
@@ -1358,7 +1358,7 @@ fn restoring_settings_honors_the_apps_writer_lock_and_clears_disabled_history() 
         READINESS_TIMEOUT,
         || {
             let history = std::fs::read_to_string(&history).unwrap();
-            if history == r#"{"groups":[],"search":[]}"# {
+            if history == r#"{"generation":1,"groups":[],"search":[]}"# {
                 Ok(())
             } else {
                 Err(history)
@@ -1415,7 +1415,7 @@ fn restoring_settings_honors_the_apps_writer_lock_and_clears_disabled_history() 
     );
     assert_eq!(
         std::fs::read_to_string(&history).unwrap(),
-        r#"{"groups":[],"search":[]}"#
+        r#"{"generation":1,"groups":[],"search":[]}"#
     );
     assert_eq!(daemon.status().pid, home.connect(Path::new(IBIS)).status().pid);
 }
@@ -3636,6 +3636,14 @@ fn shell_replies_are_captured_for_the_shells() {
     assert!(reply(&row)["result"]["text"].is_string());
     transcripts.push(("picker-drag.row", row));
     transcripts.push(("picker-drag.shelf", shelf));
+    let place = json!({
+        "placement":"sentence", "size":"standard",
+        "area":{"x":0,"y":0,"width":1440,"height":900},
+        "sentence":{"x":300,"y":400,"width":2,"height":18}
+    });
+    let placed = shell_turn(engine, "picker/place", place);
+    assert_eq!(reply(&placed)["result"]["placement"], "sentence");
+    transcripts.push(("picker-place", placed));
     transcripts.push(("picker-act.type-more", typed));
 
     // The held turn: the grant, the shell's acknowledgement once its write is
@@ -3966,7 +3974,7 @@ fn shell_replies_are_captured_for_the_shells() {
         assert!(opened["state"]["screen"]["notice"]["prompt"].is_null());
         assert_eq!(
             opened["state"]["screen"]["empty"]["title"],
-            "Search by anything in your library."
+            "Try an author, title or DOI"
         );
         let mouse = json!({"intent":"input-used","mouse":true,"action":"actions"});
         let turn = shell_turn(&mut tips, "picker/act", mouse);
@@ -4105,6 +4113,15 @@ fn shell_wire_examples_hold_on_a_private_engine() {
     }
 }
 
+fn picker_references(state: &Value) -> impl Iterator<Item = &Value> {
+    state["screen"]["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|section| section["rows"].as_array().unwrap())
+        .filter(|row| row["command"].is_null() && row["citation"].is_null())
+}
+
 #[test]
 fn picker_announcements_follow_the_visible_reply_and_cancel_stale_results() {
     let home = Home::new();
@@ -4135,6 +4152,9 @@ fn picker_announcements_follow_the_visible_reply_and_cancel_stale_results() {
     let replacement = &empty["announcement"]["results"];
     assert_eq!(replacement["keep_count"], false);
     assert!(replacement["selection"].is_null());
+    assert_eq!(replacement["count"], "0 results");
+    let disclosure = empty["screen"]["lookup_line"].as_str().unwrap();
+    assert!(empty["announcement"]["hint"].as_str().unwrap().contains(disclosure));
     // Return starts the offered lookup, and the question it asks first is said.
     let asked = act(json!({"intent":"enter","shown":empty["revision"],"run_action":true}));
     assert!(asked["announcement"]["notice"].is_string(), "{asked}");
@@ -6371,7 +6391,9 @@ fn a_private_picker_refuses_a_citation_from_an_edited_file() {
             let degraded = engine.call("library/open", open(true));
             assert_eq!(degraded["libraries"][0]["condition"], "ready");
             let no_matches = engine.call("picker/act", json!({"intent":"type","query":"zzqxv"}));
-            assert_eq!(no_matches["screen"]["empty"]["kind"], "no-matches");
+            assert_eq!(picker_references(&no_matches).count(), 0);
+            assert!(no_matches["screen"]["lookup_line"].is_string());
+            assert!(no_matches["screen"]["preview"].is_null());
             assert_eq!(no_matches["screen"]["notice"]["kind"], "problem");
             assert_eq!(
                 no_matches["screen"]["notice"]["status"]["cause"],
@@ -7545,7 +7567,7 @@ fn writer_takes_a_citation_without_permission_to_paste() {
         let screen = &state["screen"];
         assert_eq!(screen["delivery_plan"]["action"], shown, "{settings}");
         assert_eq!(
-            screen["delivery_plan"]["title"] == "Insert Editable Citation",
+            screen["delivery_plan"]["title"] == "Paste into \u{2068}LibreOffice\u{2069}",
             shown == "paste",
             "{settings}"
         );

@@ -19,11 +19,32 @@ public sealed partial record PickerScreen
 public sealed partial record PickerState
 {
     public PickerRow[] Rows => Screen.Sections.SelectMany(section => section.Rows).ToArray();
+    internal IEnumerable<PickerRow> References => Rows.Where(row => row.IsReference);
 }
 
 public sealed partial record PickerRow
 {
+    internal bool IsReference => Command is null && Citation is null;
     public string? Byline => Bylines.FirstOrDefault();
+
+    internal IEnumerable<(string Text, bool Found)> Marked(string text)
+    {
+        while (text.Length > 0)
+        {
+            int start = text.Length, length = 0;
+            foreach (string mark in Marks ?? [])
+            {
+                int at = text.IndexOf(mark, StringComparison.Ordinal);
+                if (mark.Length > 0 && at >= 0 && at < start)
+                    (start, length) = (at, mark.Length);
+            }
+            if (start > 0)
+                yield return (text[..start], false);
+            if (length > 0)
+                yield return (text.Substring(start, length), true);
+            text = text[(start + length)..];
+        }
+    }
 
     public override string ToString() => Title;
 }

@@ -408,6 +408,37 @@ fn a_citation_joins_a_document_that_keeps_them_in_its_own_style() {
 }
 
 #[test]
+fn a_second_word_citation_keeps_the_first_one_with_its_page_and_words() {
+    let engine = engine();
+    let mut original = Paper::new();
+    let mut first = cite("vale2024");
+    first[0].prefix = "see ".into();
+    first[0].locator = Some(Locator {
+        term: LocatorTerm::Page,
+        value: "41".into(),
+    });
+    first[0].suffix = ", for contrast".into();
+    let insert = |paper: &mut Paper, command| run(paper, command, Some("apa"), false, &mut ask(&engine));
+    insert(&mut original, Command::Insert(first)).unwrap();
+    let item = serde_json::json!({
+        "id": "urn:ibis:marsh", "type": "book", "title": "Invented Patterns",
+        "author": [{"family": "Marsh"}], "issued": {"date-parts": [[2017]]}
+    });
+    for at in [0, 1] {
+        let mut paper = original.clone();
+        paper.insert_at = Some(at);
+        let reference = serde_json::from_value(serde_json::json!({
+            "identity": item["id"], "item_data": item.to_string()
+        }))
+        .unwrap();
+        insert(&mut paper, Command::InsertResolved(vec![reference])).unwrap();
+        assert_eq!(paper.fields.len(), 2);
+        assert_eq!(paper.fields[1 - at], original.fields[0]);
+        assert_eq!(paper.fields[at].1, "(Marsh, 2017)");
+    }
+}
+
+#[test]
 fn a_document_that_changes_meanwhile_keeps_no_empty_field() {
     let engine = engine();
     let mut paper = Paper::new();

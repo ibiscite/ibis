@@ -243,7 +243,7 @@ public sealed partial class SettingsWindow : Window
                             sample.HeaderIcon = new FontIcon { Glyph = result.Glyph };
                         else
                             sample.ClearValue(CommunityToolkit.WinUI.Controls.SettingsCard.HeaderIconProperty);
-                        sample.MinHeight = look.Density == Density.Compact ? LayoutTokens.PickerCompactRow : LayoutTokens.PickerRow;
+                        sample.MinHeight = PickerWindow.RowHeight(look.Density);
                         AutomationProperties.SetName(sample, $"{result.Row.Title} {result.Byline}");
                     };
                 }

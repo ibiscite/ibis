@@ -288,6 +288,7 @@ impl PickerSession {
         let rows = sections
             .iter()
             .flat_map(|section| &section.rows)
+            .filter(|row| row.is_reference())
             .chain(selected_on_shelf)
             .filter_map(|row| {
                 let lookup = self.online.lookup().and_then(|snapshot| snapshot.get(&row.id));

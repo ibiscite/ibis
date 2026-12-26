@@ -114,7 +114,9 @@ public sealed partial class PickerWindow
         AutomationProperties.SetAcceleratorKey(ActionsButton, ActionsKey.Text);
         if (commands is { } actions)
             ActionsLabel.Text = actions.Label.TrimEnd('…', '.');
-        if (Action(PickerActionId.Deliver) is { } deliver)
+        if (screen?.LookupLine is { } lookup)
+            ToolTipService.SetToolTip(CopyCitation, lookup);
+        else if (Action(PickerActionId.Deliver) is { } deliver)
         {
             // The primary names what Enter does; the Copy key copies instead.
             string? key = PickerKeys.Shown(deliver);
@@ -134,8 +136,10 @@ public sealed partial class PickerWindow
     private void ShowReturnKey()
     {
         var focused = Layout.XamlRoot is { } root ? FocusManager.GetFocusedElement(root) : null;
-        DeliveryKey.Opacity = !composing && mode == PickerMode.Results && screen?.EnterAction == PickerEnterAction.Deliver
+        DeliveryKey.Opacity = !composing && mode == PickerMode.Results &&
+            (screen?.LookupLine is not null || screen?.EnterAction == PickerEnterAction.Deliver)
             && (focused is not ButtonBase || ReferenceEquals(focused, CopyCitation)) ? 1 : 0;
+        DeliveryCap.Opacity = DeliveryKey.Opacity;
     }
 
     private void RunEarlyKey()
@@ -286,6 +290,9 @@ public sealed partial class PickerWindow
                 break;
             case PickerActionId.Reload:
                 ReloadLibrary();
+                break;
+            case PickerActionId.SuggestClipboard:
+                SuggestClipboard(this, new RoutedEventArgs());
                 break;
             case PickerActionId.SearchFromScreen:
                 SearchFromScreen(Handle);

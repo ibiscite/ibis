@@ -4,6 +4,10 @@ import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 
+extension PickerRow {
+    var isReference: Bool { command == nil && citation == nil }
+}
+
 /// The picker's one store. The engine's session owns the citation: the
 /// results, the highlighted row, the references added and what Return
 /// delivers arrive in `state`. The store keeps only what is
@@ -36,7 +40,7 @@ final class PickerStore: ObservableObject {
     }
     @Published private(set) var practicing = false
     @Published private(set) var practiceResult: PickerPracticeResult?
-    /// A practice citation finished: Welcome's Try it page shows it where it would land.
+    var practiceProgress: ((PracticeProgress) -> Void)?
     var practiceCompleted: ((String) -> Void)?
     @Published private(set) var isOpening = false
     var isReloading: Bool { isOpening && opening?.reload == true }
@@ -88,6 +92,8 @@ final class PickerStore: ObservableObject {
     /// The reference whose page and details are open in the popover.
     @Published private(set) var editingTarget: CitationTarget?
     var focusedReference: CitationTarget?
+    /// Only its page is being typed, in a small popover on the citation, with the results still there.
+    var addingPage: Bool { editingTarget != nil && !citationDetailsOpen }
 
     var focusedEdit: PickerEditTarget? {
         guard citationDetailsOpen, let focus = editingTarget ?? focusedReference else { return nil }
@@ -113,13 +119,13 @@ final class PickerStore: ObservableObject {
     /// Requests a scroll when keyboard navigation or a resumed draft needs to reveal a row.
     @Published private(set) var revealRequest: CGFloat?
     @Published var appearance: Appearance = .system
-    @Published var density: Density = .compact
+    @Published var density: Density = .medium
     @Published var doubleClickSends = true
     @Published var showItemType = true
     @Published var searchIcon: SearchIcon = .bird
     @Published var pickerSize: PickerSize = .standard
     /// Where the next opening sits on a display without a remembered move.
-    var pickerPlacement: OpeningPlacement = .centre
+    var pickerPlacement: OpeningPlacement = .sentence
     @Published var accent: Accent = .system
     @Published var textSize: TextSize = .default
     var smallSurprises = false
@@ -313,14 +319,19 @@ final class PickerStore: ObservableObject {
     var sections: [PickerSection] { state?.screen.sections ?? [] }
     var inPalette: Bool { state?.palette != nil }
     var rows: [PickerRow] { sections.flatMap(\.rows) }
+    var references: [PickerRow] { rows.filter(\.isReference) }
     var highlight: ItemRef? { state?.highlight }
     private var queuedHighlight: ItemRef? {
         for case let (.highlight(item), _, _) in outbox.reversed() { return item }
         if case let .highlight(item)? = inFlight { return item }
         return nil
     }
+    private var peekTarget: PickerRow? {
+        guard let target = screen?.peekTarget, target.isReference else { return nil }
+        return target
+    }
     var peekRow: PickerRow? {
-        guard let target = screen?.peekTarget, target.id == peek else { return nil }
+        guard let target = peekTarget, target.id == peek else { return nil }
         return target
     }
     @Published private var suggestionChange: Change?
@@ -432,6 +443,8 @@ final class PickerStore: ObservableObject {
         if readingScreen { return PickerWords.text(.readingScreenText) }
         return copiedScreenshot ? PickerWords.text(.copiedScreenshot) : state?.readsAs
     }
+    /// The first heading's other end: how the search was read, or the keys on the first openings.
+    var listNote: String? { readsAs ?? (query.isEmpty ? screen?.emptySearchHint : nil) }
     var isSearchingScreen: Bool { screenSearch != nil }
     var isCapturingScreen: Bool { screenSnip != nil }
 
@@ -574,7 +587,7 @@ final class PickerStore: ObservableObject {
     /// The highlighted search result, when the last online check flagged it.
     var flaggedRow: PickerRow? {
         guard !query.isEmpty, !inPalette, !practicing, let highlight else { return nil }
-        return rows.first { $0.id == highlight && $0.flag != nil }
+        return references.first { $0.id == highlight && $0.flag != nil }
     }
     var showsCitationShelf: Bool {
         showsFooter && !inPalette && !practicing
@@ -603,6 +616,10 @@ final class PickerStore: ObservableObject {
     }
 
     // MARK: Opening and closing
+
+    func place(_ request: PickerPlaceRequest) async -> PickerPlace? {
+        try? await engine.requestPickerPlace(request)
+    }
 
     func capturePolicy(_ request: PickerCapturePolicyRequest) async -> PasteChoice? {
         await dismissal?.value
@@ -941,6 +958,7 @@ final class PickerStore: ObservableObject {
                                     presentation: nil, reload: nil, resume: false, rowsFirst: true, site: nil, summoned: nil)
         openedOnlyForPractice = true
         beginPractice()
+        practiceProgress?(.opened)
     }
 
     func startReviewPractice() {
@@ -1027,6 +1045,7 @@ final class PickerStore: ObservableObject {
 
     private func completePractice() {
         guard practiceResult?.preview != nil, practiceResult?.completed == nil else { return }
+        if openedOnlyForPractice { practiceProgress?(.submitted) }
         let submitted = query
         pump = Task {
             do {
@@ -1075,6 +1094,7 @@ final class PickerStore: ObservableObject {
 
     func type(_ text: String) {
         guard text != query else { return }
+        if practicing && openedOnlyForPractice && !text.isEmpty { practiceProgress?(.typed) }
         inputs &+= 1
         if readingScreen { cancelScreenSearch() }
         if isOpening || libraryComing { editedDuringOpen = true }
@@ -1536,7 +1556,7 @@ final class PickerStore: ObservableObject {
             case .popover:
                 if keyboardHelpOpen { keyboardHelpOpen = false; focusSearch(); return true }
                 if formatMenuOpen { closeFormatMenu(); return true }
-                if editing != nil { closeEditing(); return true }
+                if editing != nil { closeCitationDetails(); return true }
                 if explainingFormat != nil { closeWhyFormat(); return true }
             case .details:
                 if citationDetailsOpen { closeCitationDetails(); return true }
@@ -1908,7 +1928,7 @@ final class PickerStore: ObservableObject {
     }
 
     func updateResultsOffset(_ offset: CGFloat, byUser: Bool = false) {
-        guard showsList else { return }
+        guard showsList, !citationDetailsOpen else { return }
         if resultsOffset != offset { resultsOffset = offset }
         if revealRequest != nil, byUser || abs(navigationLayout.offset - offset) <= 0.5 { revealRequest = nil }
     }
@@ -1948,6 +1968,9 @@ final class PickerStore: ObservableObject {
     func closeCitationDetails() {
         guard citationDetailsOpen else { return }
         citationDetailsOpen = false
+        // The editor replaced the scroll view. Restore the same viewport,
+        // including a clicked result that was only partly visible.
+        if showsList { revealRequest = resultsOffset }
         closeEditing(refocus: false)
         refreshPeek()
         focusSearch()
@@ -1957,7 +1980,7 @@ final class PickerStore: ObservableObject {
     func citationDrag(item: ItemRef? = nil, revision: UInt64?) -> NSItemProvider {
         guard settled, !isDelivering, !practicing, !inPalette, let state, revision == state.revision,
               state.screen.deliveryPlan.action != .sendToEditor,
-              item.map({ id in rows.contains { $0.id == id } }) ?? (state.screen.preview != nil) else {
+              item.map({ id in rows.contains { $0.id == id && $0.command == nil } }) ?? (state.screen.preview != nil) else {
             return NSItemProvider()
         }
         let request = PickerDragRequest(item: item, revision: state.revision)
@@ -2035,6 +2058,16 @@ final class PickerStore: ObservableObject {
         DispatchQueue.main.async { [weak self] in self?.locatorField?.focus(caretAtEnd: true) }
     }
 
+    func addPage(_ target: PickerEditTarget?) {
+        guard let target, target.revision == state?.revision, !citationDetailsOpen,
+              let entry = citation.first(where: { $0.editTarget == target }) else { return }
+        closeWhyFormat(refocus: false)
+        closeFormatMenu(refocus: false)
+        promotedEditingOccurrence = nil
+        editingTarget = entry.target
+        DispatchQueue.main.async { [weak self] in self?.locatorField?.focus(caretAtEnd: true) }
+    }
+
     func closeEditing(refocus: Bool = true) {
         guard editingTarget != nil else { return }
         editingTarget = nil
@@ -2050,7 +2083,8 @@ final class PickerStore: ObservableObject {
     }
 
     func togglePeek(_ item: ItemRef? = nil) {
-        let reference = queuedHighlight ?? screen?.peekTarget?.id
+        if let id = item ?? queuedHighlight, !references.contains(where: { $0.id == id }) { return }
+        let reference = queuedHighlight ?? peekTarget?.id
         guard !practicing, let item = item ?? reference else { return }
         if state?.palette == nil, item != reference {
             peekOverride = true
@@ -2076,7 +2110,7 @@ final class PickerStore: ObservableObject {
             setPeek(nil)
             return
         }
-        let target = screen?.peekTarget?.id
+        let target = peekTarget?.id
         setPeek(target)
         if peekRequest?.revision != state?.revision {
             renderedPeek = nil
@@ -2091,7 +2125,7 @@ final class PickerStore: ObservableObject {
         peekTask = Task { [weak self, engine] in
             let preview = try? await engine.renderedPeek(request)
             guard !Task.isCancelled, let self, peekRequest == request else { return }
-            guard settled, state?.revision == request.revision, screen?.peekTarget?.id == request.item else {
+            guard settled, state?.revision == request.revision, peekTarget?.id == request.item else {
                 peekRequest = nil
                 return
             }

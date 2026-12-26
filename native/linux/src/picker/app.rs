@@ -696,7 +696,7 @@ impl PickerApplication {
         };
         preview_window::open(app, client, target, library, location, move || {
             if let Some(picker) = picker.as_ref().and_then(std::rc::Weak::upgrade) {
-                picker.enqueue(Input::Edit(PickerIntent::Preview));
+                picker.preview_added();
             }
         });
     }

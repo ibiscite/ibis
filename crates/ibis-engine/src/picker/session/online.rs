@@ -360,7 +360,10 @@ impl Online {
         } else {
             Some(catalogue::say(language, "picker-online-not-held", &[]))
         };
+        found.near = false;
         found.sections = vec![PickerSection {
+            word: None,
+            more: None,
             heading: false,
             kind: PickerSectionKind::Best,
             title,
@@ -411,7 +414,10 @@ impl Online {
             proposed: None,
             unresolved: false,
         }];
+        found.near = false;
         found.sections = vec![PickerSection {
+            word: None,
+            more: None,
             heading: true,
             kind: PickerSectionKind::Best,
             title: Some(catalogue::say(language, "picker-online-choose", &[])),
@@ -650,6 +656,10 @@ impl PickerSession {
             }
             self.online.asked = sends;
         }
+        self.execute_online(engine, command)
+    }
+
+    fn execute_online(&mut self, engine: &Engine, command: PickerActionId) -> Result<(), EngineError> {
         self.online.confirmation = None;
         self.online.waiting = None;
         self.online.follow_up = None;
@@ -841,6 +851,11 @@ impl PickerSession {
         self.leave_palette();
         self.query = text;
         self.search(engine)?;
+        // Add Reference reads a structured entry here, even with online actions off.
+        // The same format check routes the lookup to the local importer.
+        if crate::online::lookup_input::pasted_format(self.query.trim_start_matches('\u{feff}').trim()).is_some() {
+            return self.execute_online(engine, PickerActionId::LookupOnline);
+        }
         // Asked again with the line for this very text on screen, it goes.
         let sends = crate::online::sent(&self.query);
         self.run_online(engine, PickerActionId::LookupOnline, sends.as_deref())
@@ -971,6 +986,7 @@ impl PickerSession {
                 };
                 let result = engine.call::<methods::Lookup>(request, cancel)?;
                 self.online.pdf_lookup = None;
+                self.palette_highlight = None;
                 let result = result.data;
                 if let Some(found) = result.found {
                     self.take_lookup(engine, identifier, found, cancel)?;

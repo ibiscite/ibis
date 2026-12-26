@@ -106,8 +106,14 @@ try
         (await engine.PickerActAsync(new PickerIntentDismissSuggestion(), token)).Suggestion is not null)
         throw new Exception("Clipboard suggestion did not round-trip.");
     await engine.PickerActAsync(new PickerIntentUseFormat("apa"), token);
+    var near = await engine.PickerActAsync(new PickerIntentType("lantern zzqxv"), token);
+    var paper = near.References.Single();
+    if (near.Screen.Sections.First().Word != "lantern" || near.Screen.LookupLine is null ||
+        near.Highlight != near.Rows.Last().Id || near.Screen.PeekTarget is not null ||
+        !paper.Marked(paper.Title).SequenceEqual([("Invented ", false), ("Lantern", true)]))
+        throw new Exception("The word heading, marked title and online selection must agree.");
     var found = await engine.PickerActAsync(new PickerIntentType(resolved.Text), token);
-    if (found.Rows.Single().Title != "Invented Lantern")
+    if (found.References.Single().Title != "Invented Lantern")
         throw new Exception("The desktop result did not open its reference.");
     var page = await engine.HomeBrowseAsync(new(engine.InterfaceLanguage, new HomeLibraryQuery(0, "lantern"), true), token);
     if (page.Rows is not [var row] || page.Selection.Single() != row.Item)

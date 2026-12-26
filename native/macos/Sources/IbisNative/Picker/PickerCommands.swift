@@ -60,13 +60,14 @@ extension PickerStore {
         if [.page, .toggle, .actions].contains(command), NSApp?.currentEvent?.type == .keyDown {
             reportInput(command, mouse: false)
         }
-        if command != .reviewAiAdditions, let notice = engineNotice, notice.command == command {
+        if command != .reviewAiAdditions, let notice = engineNotice, notice.kind != .tip, notice.command == command {
             actOnNotice(notice)
             return true
         }
         switch command {
         case .focusFooter: moveKeyboardFocus(to: canHoldFocus(.delivery, focused: nil) ? .delivery : .actions)
         case .clearSearch: clearSearch()
+        case .suggestClipboard: suggestClipboard()
         case .searchFromScreen: searchFromScreen()
         case .respondToNotice: return false
         case .dismissNotice: if let notice = engineNotice { dismissNotice(notice) }
@@ -75,7 +76,6 @@ extension PickerStore {
         case .citationDetails: openCitationDetails()
         case .peek:
             togglePeek()
-            panel?.focusPeekWhenReady()
         case .format: openFormatMenu()
         case .whyFormat: openWhyFormat()
         case .startOver: startOver()
@@ -88,7 +88,9 @@ extension PickerStore {
         case .reviewAiAdditions: panel?.openList?(.addedByAi)
         case .resetPosition: panel?.resetPosition()
         case .openIbisWindow: panel?.openHome?([])
-        case .verifyCitations: panel?.checkClipboardCitations?()
+        case .verifyCitations:
+            reportInput(command, mouse: NSApp?.currentEvent?.type != .keyDown)
+            panel?.checkClipboardCitations?()
         case .shareReferences:
             guard settled else { return false }
             panel?.openHomeDraft?(citation.map(\.row.id))

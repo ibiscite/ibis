@@ -170,6 +170,8 @@ pub(crate) struct Picker {
     suggestion: suggestion::SuggestionRow,
     results: gtk::ListBox,
     preview: gtk::Label,
+    left_out: gtk::Label,
+    lookup_line: gtk::Label,
     /// "N References" under the citation once it holds more than one.
     reference_count: gtk::Label,
     details_button: gtk::Button,
@@ -255,6 +257,7 @@ pub(crate) struct Picker {
     deleting: Cell<bool>,
     status: gtk::Label,
     /// The notice's one fix and its Dismiss, as on the Mac.
+    notice_icon: gtk::Image,
     notice_fix: gtk::Button,
     /// Where a reference found online can be saved, while no review is up.
     places: adw::WrapBox,
@@ -681,6 +684,7 @@ mod tests {
             "citation_key": "lanterns",
             "full_byline": format!("Imani Vale · {date}"),
             "bylines": ["Imani Vale"],
+            "line_parts": [],
             "match_reasons": [],
         }))
         .unwrap()

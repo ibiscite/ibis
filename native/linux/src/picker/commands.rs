@@ -47,6 +47,9 @@ impl Picker {
         let Some(item) = self.row_id(row) else {
             return;
         };
+        if !self.row_menus.borrow().iter().any(|menu| menu.items.contains(&item)) {
+            return;
+        }
         if self.row_menu_target.borrow().as_ref() != Some(&item) {
             self.enqueue(Input::Edit(PickerIntent::Highlight { item: item.clone() }));
         }
@@ -359,6 +362,7 @@ impl Picker {
             // Choosing the file again grants access through the document portal.
             AllowFileAccess => self.open_file_chooser(self.library_file.borrow().as_deref()),
             LocateLibrary => self.open_chooser(true),
+            SuggestClipboard => self.clipboard_tool.emit_clicked(),
             SearchFromScreen => self.search_from_screen(),
             OpenSource => self.open_source(self.library_file.borrow().as_deref()),
             Reload => self.enqueue(Input::Reload),

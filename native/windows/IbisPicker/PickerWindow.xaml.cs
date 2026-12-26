@@ -9,7 +9,6 @@ using Microsoft.UI.Xaml.Media;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text.Json;
-using Windows.Graphics;
 using Windows.UI.ViewManagement;
 
 namespace IbisPicker;
@@ -166,8 +165,13 @@ public sealed partial class PickerWindow : Window
     private void ContrastChanged(UISettings sender, object args) =>
         dispatcher.TryEnqueue(() =>
         {
-            if (!closing.IsCancellationRequested)
-                SetAccent(savedSettings?.Preferences.Accent ?? catalog?.Accent ?? Accent.System);
+            if (closing.IsCancellationRequested)
+                return;
+            SetAccent(savedSettings?.Preferences.Accent ?? catalog?.Accent ?? Accent.System);
+            (SystemBackdrop as ThinAcrylic)?.Tint();
+            foreach (var text in pickerText.Keys.OfType<TextBlock>())
+                foreach (var marker in text.TextHighlighters)
+                    ColorMarker(text, marker);
         });
 
     private void RefreshSizeLimits()
@@ -652,7 +656,7 @@ public sealed partial class PickerWindow : Window
         Hint(button, action);
     }
 
-    private void CopyClicked(object sender, RoutedEventArgs args) => Press();
+    private void CopyClicked(object sender, RoutedEventArgs args) => Press(runAction: screen?.LookupLine is not null);
 
     private long BeginInput()
     {
@@ -1143,14 +1147,16 @@ public sealed partial class PickerWindow : Window
                 ShowFormat(state);
                 ShowCitation(state);
                 UpdatePeek();
+                UpdateSheet();
                 ShowScopes(state.Screen.ScopeSuggestions, state.Revision);
                 ShowFilters(state.Screen.Filters, state.Query);
                 ReadsAs.Text = state.ReadsAs ?? "";
                 ReadsAs.Visibility = ReadsAs.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
                 var deliver = state.Screen.Action(PickerActionId.Deliver);
-                DeliveryLabel.Text = deliver.Label;
-                AutomationProperties.SetName(CopyCitation, deliver.Label);
-                AutomationProperties.SetHelpText(CopyCitation, deliver.Refusal?.Text ?? "");
+                bool lookup = state.Screen.LookupLine is not null;
+                DeliveryLabel.Text = lookup ? state.Screen.Action(PickerActionId.LookupOnline).ShortLabel : deliver.Label;
+                AutomationProperties.SetName(CopyCitation, DeliveryLabel.Text);
+                AutomationProperties.SetHelpText(CopyCitation, state.Screen.LookupLine ?? deliver.Refusal?.Text ?? "");
                 SetLibraryEmpty(state.Screen.Empty);
                 ShowHighlightCard(state);
                 bool wasOpen = NoticeBar.IsOpen;
@@ -1278,6 +1284,7 @@ public sealed partial class PickerWindow : Window
         ShowFooter();
         ShowPreviewStrip();
         UpdatePeek();
+        UpdateSheet();
         if (!detailsOpen && active && Search.IsEnabled)
             Search.Focus(FocusState.Programmatic);
         return true;
@@ -1298,15 +1305,15 @@ public sealed partial class PickerWindow : Window
             FormatRemember.Visibility = Visibility.Collapsed;
         ShowReturnKey();
         if (!Practicing)
-            CopyCitation.Visibility = Show(!formatOpen && screen?.EnterAction == PickerEnterAction.Deliver &&
-                (preview is not null || PreviewPending));
+            CopyCitation.Visibility = Show(!formatOpen && (screen?.LookupLine is not null ||
+                screen?.EnterAction == PickerEnterAction.Deliver && (preview is not null || PreviewPending)));
     }
 
     /// <summary>The strip shows while it has a citation or a status, never over a library screen or the palette.</summary>
     private void ShowPreviewStrip()
     {
         PreviewStrip.Visibility = !LibraryScreen && palette is null && !formatOpen &&
-            (CitationPreviewButton.Visibility == Visibility.Visible || Status.Visibility == Visibility.Visible)
+            (LookupLine.Visibility == Visibility.Visible || CitationPreviewButton.Visibility == Visibility.Visible || Status.Visibility == Visibility.Visible)
             ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -1347,6 +1354,7 @@ public sealed partial class PickerWindow : Window
             AutomationProperties.SetHelpText(action, subject ?? "");
         var severity = notice?.Kind switch
         {
+            PickerNoticeKind.Problem when notice?.Status?.Cause == PickerProblemKind.LibraryWarnings => InfoBarSeverity.Informational,
             PickerNoticeKind.Problem => InfoBarSeverity.Warning,
             PickerNoticeKind.Copy => notice?.Status?.Fix is null ? InfoBarSeverity.Success : InfoBarSeverity.Warning,
             _ => InfoBarSeverity.Informational,
@@ -1448,6 +1456,7 @@ public sealed partial class PickerWindow : Window
             NoticeBar.IsOpen = false;
             NoticeBar.ActionButton = null;
             NoticeBar.Visibility = Visibility.Collapsed;
+            PlaceNotice();
             return;
         }
 
@@ -1459,6 +1468,7 @@ public sealed partial class PickerWindow : Window
         NoticeBar.Title = title ?? "";
         NoticeBar.Severity = severity;
         NoticeBar.Visibility = Visibility.Visible;
+        PlaceNotice();
         var peer = FrameworkElementAutomationPeer.CreatePeerForElement(NoticeBar);
         // The InfoBar announces its opening. Send replacements through the same activity.
         if (!NoticeBar.IsOpen)

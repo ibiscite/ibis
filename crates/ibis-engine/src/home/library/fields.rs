@@ -207,7 +207,11 @@ pub(super) fn details<'a>(
     };
     push(words.get("peek-type"), type_label(words, field(record, "type")), None);
     for &(id, label, _, _) in FIELDS {
-        let text = strip_markup(&value(record, id));
+        let text = if id == "title" {
+            record.summary().title.unwrap_or_default()
+        } else {
+            strip_markup(&value(record, id))
+        };
         let link = match id {
             "DOI" => identifier::parse_query(&text)
                 .filter(|id| id.kind == "doi")

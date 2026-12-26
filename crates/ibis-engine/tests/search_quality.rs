@@ -369,10 +369,10 @@ fn check_learning(fixture: &Fixture) {
             .screen
             .sections
             .into_iter()
-            .find(|section| section.kind == PickerSectionKind::Best)
+            .filter(|section| section.kind == PickerSectionKind::Best)
+            .flat_map(|section| section.rows)
+            .find(|row| row.is_reference())
             .unwrap()
-            .rows
-            .remove(0)
             .id
     };
     assert_eq!(type_query(&mut picker, query), id("old"));

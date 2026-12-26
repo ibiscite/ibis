@@ -13,6 +13,16 @@ private struct TitleFrame: PreferenceKey {
 }
 
 final class PickerAppearanceTests: XCTestCase {
+    func testNearWordIsHeavyAndMarkedInEitherSelection() throws {
+        for selected in [true, false] {
+            let line = PickerSentence.marked("Quiet Hérons", ["Hérons"], selected: selected)
+            let range = try XCTUnwrap(line.range(of: "Hérons"))
+            XCTAssertNotNil(line[range].backgroundColor)
+            XCTAssertEqual(line[range].inlinePresentationIntent, .stronglyEmphasized)
+            XCTAssertNil(line[..<range.lowerBound].backgroundColor)
+        }
+    }
+
     @MainActor
     func testNativeTextSizeKeepsTheDefaultHierarchy() async {
         let sizes: [(TextSize, TextSize)] = [(.smaller, .default), (.default, .larger)]
@@ -31,10 +41,10 @@ final class PickerAppearanceTests: XCTestCase {
     func testRowActionsKeepTheTitleFrameWhenShown() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
-        let row = PickerRow(authorCount: 0, authors: [], bylines: [], citationKey: nil,
+        let row = PickerRow(about: nil, authorCount: 0, authors: [], bylines: [], citation: nil, citationKey: nil,
                             cite: "fixture", command: nil, dateText: nil, firstAuthor: nil, flag: nil, fullByline: "",
                             id: ItemRef(key: "fixture", library: "fixture"), itemType: nil,
-                            journal: nil, kind: .other, kindLabel: "Reference", matchReasons: [],
+                            journal: nil, kind: .other, kindLabel: "Reference", lineParts: [], marks: nil, matchReasons: [], sentence: nil,
                             title: "Shorelines in motion: sediment, memory and the invented coast during summer",
                             year: nil)
 
@@ -43,7 +53,7 @@ final class PickerAppearanceTests: XCTestCase {
         func titleFrame(textSize: TextSize, selected: Bool,
                         earlyHeight: CGFloat? = nil) async throws -> CGRect {
             let result = ResultRow(row: row, highlighted: selected, emphasized: selected, added: false,
-                                   note: nil, number: nil, density: .compact,
+                                   note: nil, number: nil, size: .small,
                                    marksColumns: true, actions: RowActions(toggle: {}, peek: {}))
             var frame: CGRect?
             let scale = PickerScale(textSize)
@@ -96,6 +106,7 @@ final class PickerAppearanceTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
+        store.pinnedDestination = ("Invented Writer", IbisCopyOnly)
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
@@ -110,27 +121,41 @@ final class PickerAppearanceTests: XCTestCase {
                 && abs(store.measurements.chromeHeight + store.measurements.list.height - store.heightLimit) < 1
         }
 
-        try await eventually { store.settled && store.libraryReady && fitted() && store.anchors[.query] != nil }
+        try await eventually { panel.isVisible && store.settled && store.libraryReady && fitted() && store.anchors[.query] != nil }
         let fresh = panel.frame
         let query = try XCTUnwrap(store.anchors[.query])
+        let first = try XCTUnwrap(store.rows.first?.id)
+        try await eventually { store.anchors[.referenceRow(first)] != nil && store.anchors[.status] != nil }
+        XCTAssertEqual(store.engineNotice?.kind, .tip)
+        let rowTop = try XCTUnwrap(store.anchors[.referenceRow(first)]).minY
+        XCTAssertGreaterThan(try XCTUnwrap(store.anchors[.status]).minY, rowTop)
         store.type("lantern")
         try await eventually(details: "Fit the single result",
                              observed: "\(store.rows.count) results, measured \(store.heightLimit), frame \(panel.frame)") {
             store.settled && resultsLaidOut(1) && fitted() && store.anchors[.delivery] != nil
         }
         let button = try XCTUnwrap(store.anchors[.delivery])
+        XCTAssertNil(store.engineNotice)
+        let match = try XCTUnwrap(store.rows.first?.id)
+        XCTAssertEqual(try XCTUnwrap(store.anchors[.referenceRow(match)]).minY, rowTop, accuracy: 0.5)
         XCTAssertEqual(panel.frame, fresh)
         store.type("invented")
         try await eventually { store.settled && resultsLaidOut(2) && fitted() }
         XCTAssertEqual(panel.frame, fresh)
         XCTAssertEqual(try XCTUnwrap(store.anchors[.delivery]).maxY, button.maxY, accuracy: 0.5)
 
+        store.type("lantern zzqxv")
+        try await eventually { store.settled && resultsLaidOut(2) && store.screen?.lookupLine != nil && fitted() }
+        XCTAssertEqual(store.resultSections.first?.word, "lantern")
+        XCTAssertEqual(store.references.count, 1)
+        XCTAssertEqual(store.highlight, store.rows.last?.id)
+        XCTAssertEqual(panel.frame, fresh)
         store.type("zzqxv")
         try await eventually {
-            store.settled && store.screen?.empty?.kind == .noMatches && store.anchors[.emptyBody] != nil
-                && fitted()
+            store.settled && store.screen?.lookupLine != nil && store.anchors[.delivery] != nil && fitted()
         }
         XCTAssertTrue(store.showsFooter)
+        XCTAssertTrue(store.references.isEmpty)
         XCTAssertFalse(store.canRun(.deliver))
         XCTAssertEqual(panel.frame, fresh)
         XCTAssertEqual(try XCTUnwrap(store.anchors[.query]).minY, query.minY, accuracy: 0.5)
@@ -203,7 +228,7 @@ final class PickerAppearanceTests: XCTestCase {
             let text = try XCTUnwrap(store.anchors[.citationText])
             let quote = try XCTUnwrap(store.anchors[.citationQuote])
             XCTAssertEqual(text.minX, textStart, accuracy: 0.5, interaction)
-            XCTAssertEqual(text.midY, quote.midY, accuracy: 0.5, interaction)
+            XCTAssertTrue((text.minY...text.maxY).contains(quote.midY), interaction)
         }
 
         let other = try XCTUnwrap(ids.first { $0 != store.highlight })
@@ -220,15 +245,16 @@ final class PickerAppearanceTests: XCTestCase {
         try await eventually {
             store.citationDetailsOpen && store.anchors[.emptyBody] != nil
         }
-        // The references take the results' place, so only the top edge holds.
+        let citation = try XCTUnwrap(store.anchors[.citation])
+        XCTAssertEqual(citation.minY, sampled[.citation]!.minY, accuracy: 0.5)
         XCTAssertEqual(panel.frame.maxY, top, accuracy: 0.5, "Opening the citation's references")
         FocusTrail.note("before shelf Escape: \(panel.keyboardState)", for: panel)
         try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
         FocusTrail.note("after shelf Escape: \(panel.keyboardState)", for: panel)
         try await eventually(details: "Escape closes the citation shelf and restores search",
                              observed: shelfState()) {
-            !store.citationDetailsOpen && panel.searchField?.hasFocus == true && store.anchors[.format] != nil
-                && abs(panel.frame.height - height) <= 0.5
+            !store.citationDetailsOpen && panel.searchField?.hasFocus == true
+                && store.anchors[.referenceRow(other)] != nil && abs(panel.frame.height - height) <= 0.5
         }
         try check("Closing the citation shelf")
 
@@ -244,7 +270,7 @@ final class PickerAppearanceTests: XCTestCase {
         FocusTrail.note("after locator Escape: \(panel.keyboardState)", for: panel)
         try await eventually(details: "Closing locator details restores search and the picker frame", observed: shelfState()) {
             store.editing == nil && !store.citationDetailsOpen && panel.searchField?.hasFocus == true
-                && store.anchors[.format] != nil && abs(panel.frame.height - height) <= 0.5
+                && store.anchors[.referenceRow(other)] != nil && abs(panel.frame.height - height) <= 0.5
         }
         try check("Closing locator details")
 

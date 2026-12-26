@@ -34,7 +34,8 @@ struct Pages {
 /// What Return does on a screen.
 #[derive(Clone, PartialEq)]
 enum Offer {
-    Deliver,
+    /// The explanation already visible beside the citation, if any.
+    Deliver(Option<String>),
     /// Save the reviewed addition, and cite it as this where it can follow at once.
     Confirm(Fingerprint, Option<Cited>),
     Recover(PickerActionId),
@@ -56,7 +57,7 @@ impl Offer {
     fn of(state: &PickerState) -> Option<Self> {
         let screen = &state.screen;
         match screen.enter_action? {
-            PickerEnterAction::Deliver => Some(Self::Deliver),
+            PickerEnterAction::Deliver => Some(Self::Deliver(screen.left_out.clone())),
             PickerEnterAction::ConfirmAddition => {
                 let review = screen.addition.as_ref()?.review.as_ref()?;
                 let text = review.cite_label.is_some().then(|| shown_citation(screen)).flatten();
@@ -81,7 +82,15 @@ impl Offer {
                     _ => Self::Recover(primary.id),
                 })
             }
-            PickerEnterAction::RunPalette => None,
+            PickerEnterAction::RunPalette => {
+                // Only the marked row with its line on screen may send anything.
+                screen.lookup_line.as_ref()?;
+                let lookup = |action: &&PickerAction| action.id == PickerActionId::LookupOnline;
+                match screen.actions.iter().find(lookup)?.intent.as_deref()? {
+                    PickerIntent::Online { sends, .. } => Some(Self::LookUp(sends.clone())),
+                    _ => None,
+                }
+            }
         }
     }
 }
@@ -328,7 +337,7 @@ impl PickerSession {
     pub(super) fn enter(
         &mut self,
         engine: &Engine,
-        mut press: Press,
+        press: Press,
         clicked: Option<ItemRef>,
         page: Option<PickerEnterPage>,
         run_action: bool,
@@ -344,6 +353,23 @@ impl PickerSession {
             if unseen || !below && !run_action {
                 return Ok(self.state(engine));
             }
+            if below
+                && let Some(item) = clicked.as_ref().or(self.palette_highlight.as_ref())
+                && self.lookup_row(item)
+            {
+                // Clicking from a paper marks the row first. Only a press on
+                // its full disclosure can send anything.
+                self.mark(item.clone());
+                let shown = self.state(engine);
+                let Some(Offer::LookUp(sends)) = press.offer.clone().filter(|_| press.offer == Offer::of(&shown))
+                else {
+                    return Ok(shown);
+                };
+                self.run_online(engine, PickerActionId::LookupOnline, sends.as_deref())?;
+                let state = self.state(engine);
+                self.retire_presses(&state);
+                return Ok(state);
+            }
             let state = self.run_palette(engine, clicked.as_ref(), press)?;
             self.retire_presses(&state);
             return Ok(state);
@@ -356,7 +382,7 @@ impl PickerSession {
             }
             self.prepare_reference_list(engine)?;
             let mut state = self.state(engine);
-            state.deliver = self.delivery(&state, press);
+            self.delivery(&mut state, press, None);
             return Ok(state);
         }
         // On one of several works found, a press chooses it. Citing it is the next one.
@@ -372,11 +398,18 @@ impl PickerSession {
             return Ok(state);
         }
         let mut state = self.state(engine);
+        // An arrow can be ahead of the screen: then the person left the lookup for this paper.
+        let left_lookup = matches!(press.offer, Some(Offer::LookUp(_)))
+            && self.chosen.is_some()
+            && self.chosen == self.highlight
+            && self.palette_highlight.is_none();
         // Return on a lookup or a review meant that one. It never cites what took its place.
-        if matches!(
-            press.offer,
-            Some(Offer::LookUp(_) | Offer::Confirm(..) | Offer::Lift(_))
-        ) && Offer::of(&state) != press.offer
+        if !left_lookup
+            && matches!(
+                press.offer,
+                Some(Offer::LookUp(_) | Offer::Confirm(..) | Offer::Lift(_))
+            )
+            && Offer::of(&state) != press.offer
         {
             return Ok(state);
         }
@@ -395,10 +428,10 @@ impl PickerSession {
         if run_action && clicked.is_none() {
             // A review or a recovery that arrived since the press is shown first,
             // and the next Return decides.
-            let offer =
-                Offer::of(&state).filter(|offer| *offer == Offer::Deliver || press.offer.as_ref() == Some(offer));
+            let offer = Offer::of(&state)
+                .filter(|offer| matches!(offer, Offer::Deliver(_)) || press.offer.as_ref() == Some(offer));
             match offer {
-                Some(Offer::Deliver) => {}
+                Some(Offer::Deliver(_)) => {}
                 Some(Offer::Confirm(confirm, cited)) => {
                     let editable = self.promises_editable;
                     self.confirm_lookup(engine, confirm)?;
@@ -409,7 +442,7 @@ impl PickerSession {
                         && shown_citation(&state.screen) == Some(cited.text)
                         && self.promises_editable == editable
                     {
-                        state.deliver = self.delivery(&state, press);
+                        self.delivery(&mut state, press, None);
                     }
                     self.retire_presses(&state);
                     return Ok(state);
@@ -433,26 +466,8 @@ impl PickerSession {
                 None => return Ok(state),
             }
         }
-        state.deliver = if let Some(page) = page {
-            press.pages.shown.push((page.item.clone(), page.locator.clone()));
-            state
-                .citation
-                .iter()
-                .any(|entry| entry.row.id == page.item && entry.details.locator.as_ref() == Some(&page.locator))
-                .then_some(())
-                .filter(|()| self.pages_seen(&state, &press))
-                .and_then(|()| self.grant(&state, press))
-        } else {
-            self.delivery(&state, press)
-        };
+        self.delivery(&mut state, press, page);
         Ok(state)
-    }
-
-    pub(super) fn delivery(&self, state: &PickerState, press: Press) -> Option<PickerDelivery> {
-        (self.pages_seen(state, &press)
-            && (state.citation_decided || (press.seen.is_some() && press.seen == state.highlight)))
-            .then(|| self.grant(state, press))
-            .flatten()
     }
 
     /// Whether the screen of this press showed each page Ibis proposes, and none that is
@@ -517,14 +532,34 @@ impl PickerSession {
         })
     }
 
-    fn grant(&self, state: &PickerState, press: Press) -> Option<PickerDelivery> {
-        let preview = state.screen.preview.as_ref()?;
+    pub(super) fn delivery(&mut self, state: &mut PickerState, mut press: Press, page: Option<PickerEnterPage>) {
+        let Some(preview) = &state.screen.preview else { return };
+        let chosen = if let Some(page) = page {
+            press.pages.shown.push((page.item.clone(), page.locator.clone()));
+            state
+                .citation
+                .iter()
+                .any(|entry| entry.row.id == page.item && entry.details.locator.as_ref() == Some(&page.locator))
+        } else {
+            state.citation_decided || (press.seen.is_some() && press.seen == state.highlight)
+        };
+        if !chosen || !self.pages_seen(state, &press) {
+            return;
+        }
+        // When Return beats the preview, say it once on this ticket’s receipt.
+        self.receipt_loss = if press.variant == DeliveryVariant::Primary
+            && !matches!(&press.offer, Some(Offer::Deliver(line)) if *line == state.screen.left_out)
+        {
+            state.screen.left_out.take().map(|line| (preview.ticket.clone(), line))
+        } else {
+            None
+        };
         let (shown, shown_reason) = press.said();
         let waits = !press.copy
             && press.variant == DeliveryVariant::Primary
             && shown == DeliveryAction::Paste
             && self.app_takes_it();
-        Some(PickerDelivery {
+        state.deliver = Some(PickerDelivery {
             waiting: waits.then(|| {
                 let app = self.delivery_target().unwrap_or_default();
                 crate::catalogue::say(self.language, "picker-delivery-waiting", &[("app", &app)])
@@ -540,7 +575,7 @@ impl PickerSession {
                     DeliveryIntent::Return { shown, shown_reason }
                 }
             },
-        })
+        });
     }
 
     /// Everything cited in this app since Ibis opened, as the citation.

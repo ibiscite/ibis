@@ -30,7 +30,7 @@ fn stalled_storage_does_not_hold_enter_and_forget_wins_after_restart() -> Result
     let old = Arc::clone(&epoch);
     let copy = std::thread::spawn(move || {
         // This is called only after the clipboard has accepted the citation.
-        worker.record(&old, Some("invented.writer"), None, &[item("a")]);
+        worker.record(&old, Some("invented.writer"), None, &[item("a")], None);
         returned
             .send("copied; ready for delivery")
             .unwrap_or_else(|e| panic!("{e:?}"));
@@ -39,7 +39,7 @@ fn stalled_storage_does_not_hold_enter_and_forget_wins_after_restart() -> Result
     let delivered = copied.recv_timeout(Duration::from_secs(3));
     let forgetting = delivered.as_ref().ok().map(|_| {
         assert_eq!(history.lock().ids(Some("invented.writer")), [item("a")]);
-        history.record(&epoch, Some("invented.writer"), None, &[item("newer")]);
+        history.record(&epoch, Some("invented.writer"), None, &[item("newer")], None);
         assert_eq!(history.lock().ids(Some("invented.writer")), [item("newer"), item("a")]);
         let history = Arc::clone(&history);
         std::thread::spawn(move || history.forget())
@@ -51,7 +51,7 @@ fn stalled_storage_does_not_hold_enter_and_forget_wins_after_restart() -> Result
     }
     let cleared_while_stalled = delivered.is_ok() && !history.lock().has_history();
     if delivered.is_ok() {
-        history.record(&epoch, Some("invented.writer"), None, &[item("delayed")]);
+        history.record(&epoch, Some("invented.writer"), None, &[item("delayed")], None);
     }
     // Always release the worker, including on the old blocking implementation.
     release.send(())?;
@@ -103,17 +103,19 @@ fn app_isolation_after_restart() {
         Some("invented.writer"),
         Some(&document),
         &[item("a"), item("b")],
+        None,
     );
     history.flush().unwrap_or_else(|error| panic!("{error}"));
-    history.record(&epoch, Some("invented.editor"), None, &[item("b")]);
+    history.record(&epoch, Some("invented.editor"), None, &[item("b")], None);
     history.flush().unwrap_or_else(|error| panic!("{error}"));
-    history.record(&epoch, None, None, &[item("unknown")]);
+    history.record(&epoch, None, None, &[item("unknown")], None);
     history.flush().unwrap_or_else(|error| panic!("{error}"));
     history.record(
         &epoch,
         Some("invented.writer"),
         Some(&document),
         &[item("b"), item("b")],
+        None,
     );
     history.flush().unwrap_or_else(|error| panic!("{error}"));
     let reopened = List::open(saved(&history), true);
@@ -127,24 +129,24 @@ fn app_isolation_after_restart() {
 fn forget_and_disable_retire_delayed_writes_without_replaying_on_enable() {
     let (_dir, history) = history();
     let old = history.lock().epoch();
-    history.record(&old, Some("invented.writer"), None, &[item("a")]);
+    history.record(&old, Some("invented.writer"), None, &[item("a")], None);
     history.flush().unwrap_or_else(|error| panic!("{error}"));
     history.forget().unwrap_or_else(|error| panic!("{error}"));
-    history.record(&old, Some("invented.writer"), None, &[item("delayed")]);
+    history.record(&old, Some("invented.writer"), None, &[item("delayed")], None);
     history.flush().unwrap_or_else(|error| panic!("{error}"));
     assert!(!history.lock().has_history());
     let old = history.lock().epoch();
     history.set_enabled(false).unwrap_or_else(|error| panic!("{error}"));
     let current = history.lock().epoch();
-    history.record(&current, Some("invented.writer"), None, &[item("while-off")]);
+    history.record(&current, Some("invented.writer"), None, &[item("while-off")], None);
     history.flush().unwrap_or_else(|error| panic!("{error}"));
     assert!(!history.lock().has_history());
     history.set_enabled(true).unwrap_or_else(|error| panic!("{error}"));
-    history.record(&old, Some("invented.writer"), None, &[item("delayed")]);
+    history.record(&old, Some("invented.writer"), None, &[item("delayed")], None);
     history.flush().unwrap_or_else(|error| panic!("{error}"));
     assert!(!history.lock().has_history());
     let current = history.lock().epoch();
-    history.record(&current, Some("invented.writer"), None, &[item("fresh")]);
+    history.record(&current, Some("invented.writer"), None, &[item("fresh")], None);
     history.flush().unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(history.lock().ids(Some("invented.writer")), [item("fresh")]);
     history.set_enabled(false).unwrap_or_else(|e| panic!("{e:?}"));
@@ -208,21 +210,34 @@ fn two_engines_keep_each_others_history() -> Result<(), Box<dyn std::error::Erro
     let second = SessionReferences::default();
     *second.lock() = List::open(dir.path().join("recents.json"), true);
     let (one, two) = (first.lock().epoch(), second.lock().epoch());
-    first.record(&one, Some("invented.writer"), None, &[item("a")]);
+    first.record(&one, Some("invented.writer"), None, &[item("a")], None);
     first.flush()?;
     // The second engine read the file before the first wrote to it.
-    second.record(&two, Some("invented.editor"), None, &[item("b")]);
+    second.record(&two, Some("invented.editor"), None, &[item("b")], None);
     second.flush()?;
-    second.record(&two, Some("invented.writer"), None, &[item("d")]);
+    second.record(&two, Some("invented.writer"), None, &[item("d")], None);
     second.flush()?;
-    first.record(&one, Some("invented.writer"), None, &[item("c")]);
+    first.record(&one, Some("invented.writer"), None, &[item("c")], None);
     first.flush()?;
     let reopened = List::open(dir.path().join("recents.json"), true);
     assert_eq!(reopened.ids(Some("invented.writer")), [item("c"), item("d"), item("a")]);
     assert_eq!(reopened.ids(Some("invented.editor")), [item("b")]);
-    // Forgetting in either engine clears the history both share.
+    // A failed clear or a late receipt from the first engine cannot erase or add to the new history.
+    let path = saved(&first);
+    fs::remove_file(&path)?;
+    fs::create_dir(&path)?;
+    assert!(first.forget().is_err());
+    fs::remove_dir(&path)?;
     second.forget()?;
-    assert!(!List::open(dir.path().join("recents.json"), true).has_history());
+    assert!(!List::open(path.clone(), true).has_history());
+    let fresh = second.lock().epoch();
+    second.record(&fresh, Some("invented.writer"), None, &[item("new")], None);
+    second.flush()?;
+    first.flush()?;
+    first.record(&one, Some("invented.writer"), None, &[item("late")], None);
+    first.flush()?;
+    assert_eq!(first.lock().ids(Some("invented.writer")), [item("new")]);
+    assert_eq!(List::open(path, true).ids(Some("invented.writer")), [item("new")]);
     Ok(())
 }
 
@@ -256,4 +271,50 @@ fn reading_in_zotero_orders_equal_results_and_fades_within_a_month() {
     let mut none = None;
     super::learning::add_reading(&mut none, std::iter::empty(), now);
     assert!(none.is_none());
+}
+
+#[test]
+fn a_write_or_clear_removes_only_interrupted_history_writes() -> io::Result<()> {
+    let (dir, history) = history();
+    let interrupted = dir.path().join("recents.json.tmp-32");
+    let unrelated = dir.path().join("recents.json.tmp-notes");
+    std::fs::write(&unrelated, "notes")?;
+    let epoch = history.lock().epoch();
+    std::fs::write(&interrupted, "draft")?;
+    history.record(&epoch, Some("writer"), None, &[item("one")], None);
+    history.flush()?;
+    assert!(!interrupted.exists());
+    std::fs::write(&interrupted, "draft")?;
+    history.forget()?;
+    assert!(!interrupted.exists());
+    assert!(unrelated.exists());
+    let local = saved(&history);
+    let roaming = dir.path().join("roaming.json");
+    fs::write(&roaming, "old")?;
+    remove_roaming(&local, &local)?;
+    remove_roaming(&local, &roaming)?;
+    assert!(local.exists() && !roaming.exists());
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn history_closes_old_permissions_and_refuses_links() -> io::Result<()> {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let (dir, history) = history();
+    let path = saved(&history);
+    std::fs::write(&path, "{}")?;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644))?;
+    let epoch = history.lock().epoch();
+    history.record(&epoch, Some("writer"), None, &[item("one")], None);
+    history.flush()?;
+    assert_eq!(path.metadata()?.permissions().mode() & 0o777, 0o600);
+    let other = dir.path().join("other");
+    std::fs::rename(&path, &other)?;
+    symlink(&other, &path)?;
+    assert!(!List::open(path.clone(), true).has_history());
+    assert!(history.forget().is_err());
+    assert!(path.is_symlink());
+    assert!(List::open(other, true).has_history());
+    Ok(())
 }

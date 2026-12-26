@@ -243,6 +243,44 @@ picker-bar-paste = الصق في { $app }
 picker-copied = نُسخ
 picker-clear-search = امسح البحث
 picker-commands = الأوامر
+picker-cited-heading = الاستشهادات في هذا المستند
+picker-cited-now = الآن
+picker-cited-works =
+    { $count ->
+        [zero] { $title }
+        [one] { $title }، ومرجع آخر
+        [two] { $title }، ومرجعان آخران
+        [few] { $title }، و{ $count } مراجع أخرى
+        [many] { $title }، و{ $count } مرجعًا آخر
+       *[other] { $title }، و{ $count } مرجعًا آخر
+    }
+picker-cited-minutes =
+    { $count ->
+        [zero] الآن
+        [one] قبل دقيقة
+        [two] قبل دقيقتين
+        [few] قبل { $count } دقائق
+        [many] قبل { $count } دقيقة
+       *[other] قبل { $count } دقيقة
+    }
+picker-cited-hours =
+    { $count ->
+        [zero] قبل أقل من ساعة
+        [one] قبل ساعة
+        [two] قبل ساعتين
+        [few] قبل { $count } ساعات
+        [many] قبل { $count } ساعة
+       *[other] قبل { $count } ساعة
+    }
+picker-cited-days =
+    { $count ->
+        [zero] اليوم
+        [one] قبل يوم
+        [two] قبل يومين
+        [few] قبل { $count } أيام
+        [many] قبل { $count } يومًا
+       *[other] قبل { $count } يومًا
+    }
 picker-best-matches = أفضل التطابقات
 picker-closest-matches = أقرب التطابقات
 picker-references = المراجع
@@ -407,6 +445,16 @@ picker-matched-highlight =
         [one-page] تمييز، ص. { $pages }
        *[pages] تمييز، ص. { $pages }
     }
+picker-sentence-place =
+    { $field ->
+        [abstract] في الملخص
+        [note] في ملاحظة
+        [highlight] تمييز
+        [page] تمييز، ص. { $page }
+       *[attachment] في ملف PDF
+    }
+picker-add-page = إضافة صفحة
+picker-add-page-description = إضافة صفحة إلى هذا الاستشهاد
 picker-recent-heading =
     { $state ->
         [cited] استُشهد به هنا مؤخرًا
@@ -486,7 +534,6 @@ picker-delivery-ctrl-and-v-held = أرسل Ibis اللصق. اضغط Ctrl وحر
 picker-delivery-write-failed = لم تقبل الحافظة الاستشهاد. حاول مجددًا.
 picker-delivery-not-taken = لم يُدرج. لم يستجب { $app }. ما زال الاستشهاد في المنتقي.
 picker-delivery-waiting = بانتظار { $app }…
-picker-word-insert-editable = أدرج استشهادًا قابلًا للتعديل
 picker-word-inserted = أُدرج استشهاد قابل للتعديل في Word.
 picker-word-insert-failed = لم يُدرج. تعذّر على Word إضافة الاستشهاد. ما زال في المنتقي.
 picker-damaged-kept = تعذّرت قراءة الاقتباس { $position } «{ $text }» فبقي كما هو — راجعه قبل التحديث.
@@ -736,7 +783,7 @@ picker-native-open-source = افتح المصدر
 picker-native-text-larger = نص أكبر
 picker-native-text-smaller = نص أصغر
 picker-native-text-reset = حجم النص الافتراضي
-picker-native-density = كثافة الصفوف
+picker-native-density = حجم الصفوف
 # macOS and Windows: search the library for text recognized on screen.
 picker-native-search-from-screen = ابحث من الشاشة
 picker-native-snip-no-text = لم يُعثر على نص في تلك المنطقة.
@@ -1075,7 +1122,7 @@ settings-reset-all-confirm = أتعيد ضبط كل الإعدادات؟
 settings-reset-all-confirm-line = ستعود تفضيلاتك إلى قيمها الافتراضية. يمكنك التراجع عن إعادة الضبط خلال ثماني ثوانٍ.
 settings-reset-all-confirm-button = أعد الضبط
 settings-reset-all-done = أُعيد ضبط كل الإعدادات.
-settings-density-words = الصفوف التباعد مضغوط مريح القائمة الحجم rows spacing compact density
+settings-density-words = الصفوف صغيرة متوسطة كبيرة الحجم التباعد القائمة rows size spacing compact
 settings-citing = الاستشهاد
 settings-more = خيارات أخرى
 settings-library-source = المصدر
@@ -1120,6 +1167,9 @@ settings-double-click-words = الفأرة نقر لصق نسخ استشهاد m
 settings-commands-in-search = إظهار الأوامر أثناء البحث
 settings-commands-in-search-line = اكتب اسم أمر، مثل «الإعدادات»، فيظهر أسفل مراجعك.
 settings-commands-in-search-words = لوحة الأوامر إجراءات command palette actions
+settings-always-add-page = عرض «إضافة صفحة» دائمًا
+settings-always-add-page-line = عند إيقافه، يظهر فقط حين يُرجَّح أن تلزم الصفحة، كما في النص المقتبس.
+settings-always-add-page-words = رقم الصفحة موضع اقتباس page number
 settings-item-type = اعرض نوع العنصر
 settings-item-type-line = اعرض أيقونة لنوع كل مرجع بجانب عنوانه.
 settings-item-type-words = أيقونة كتاب مقال نوع حقول الصف icon book article type
@@ -1340,7 +1390,7 @@ settings-custom-style-load = حمّل نمطًا…
 settings-custom-style-folder = ملفات الأنماط المثبّتة
 settings-open-folder = افتح المجلد
 settings-recent-citations = سجل الاستشهادات
-settings-recent-citations-line = تذكّر المراجع المستشهد بها مؤخرًا على هذا الحاسوب.
+settings-recent-citations-line = تذكّر ما استشهدت به مؤخرًا، مع أرقام صفحاته، على هذا الحاسوب.
 settings-clear-history = امسح سجل الاستشهادات
 settings-clear-history-line = أزل المراجع الأخيرة التي حفظها Ibis.
 settings-learn-search = تعلّم مما أستشهد به
@@ -1416,9 +1466,11 @@ general-login-needs-approval = ينتظر macOS موافقتك. فعّل { $name
 general-login-refused = لم يسمح النظام لـ { $name } بتغيير هذا. يمكنك تغييره في { general-login-place }.
 general-login-unreadable = تعذّر على { $name } التحقق مما إذا كان يبدأ عند { general-login-when }. انظر في { general-login-place }.
 general-placement = أين يُفتح Ibis
-general-placement-description = على الشاشة التي تعمل عليها، ما لم تنقل Ibis إلى هناك.
-general-placement-words = موضع شاشة عرض زاوية وسط يُفتح position screen display corner center
+general-placement-description = في الوسط عندما لا يُظهر التطبيق لـ Ibis الجملة التي تكتبها.
+general-placement-words = موضع شاشة عرض زاوية وسط يُفتح position screen display corner center جملة جانب
+general-placement-sentence = تحت جملتك
 general-placement-centre = الوسط
+general-placement-side = الجانب
 general-placement-top-left = أعلى اليسار
 general-placement-top-right = أعلى اليمين
 general-placement-bottom-left = أسفل اليسار
@@ -1437,9 +1489,10 @@ general-paste-guide-why =
         [macos] للصق بأمان، يحتاج Ibis إلى إذن تسهيلات الاستخدام ليعرف أي نافذة تستقبل لوحة المفاتيح، وإلى إذن بضغط ⌘V. لا يقرأ أبدًا ما تكتبه.
        *[other] للصق مباشرة، يتحقق Ibis من النافذة التي تستقبل لوحة المفاتيح ويضغط Ctrl+V. لا يقرأ أبدًا ما تكتبه.
     }
-general-rows-description = تعرض الصفوف المريحة سطرين لكل مرجع؛ وتعرض الصفوف المضغوطة سطرًا واحدًا، فيتسع المزيد.
-general-density-compact = مضغوطة
-general-density-comfortable = مريحة
+general-rows-description = تعرض الصفوف الصغيرة سطرًا واحدًا، والمتوسطة سطرين، وتضيف الكبيرة جملة من البحث.
+general-density-small = صغيرة
+general-density-medium = متوسطة
+general-density-large = كبيرة
 general-small-surprises-label = مفاجآت صغيرة
 general-small-surprises-description = اعرض ملاحظة قصيرة حين تبلغ إنجازًا.
 general-show-tips-label = اعرض النصائح

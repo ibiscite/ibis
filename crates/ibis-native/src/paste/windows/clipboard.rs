@@ -245,21 +245,13 @@ impl ClipboardMark {
     #[cfg(target_os = "windows")]
     pub fn pressed() -> Self {
         let before = sequence();
-        // An empty clipboard counts zero, which the crate judges by the last error, whoever left it.
-        winsafe::SetLastError(winsafe::co::ERROR::SUCCESS);
         let count = clipboard_win::count_formats();
         Self::sample(before, count, sequence())
     }
 
     fn sample(before: Option<u32>, count: Option<usize>, after: Option<u32>) -> Self {
-        // Windows counts from zero until the first copy after a start. The crate reports that zero as nothing.
-        let unused = count == Some(0) && before.is_none() && after.is_none();
         Self {
-            sequence: if unused {
-                Some(0)
-            } else {
-                before.filter(|_| before == after && count.is_some())
-            },
+            sequence: before.filter(|_| before == after && count.is_some()),
             count: count.unwrap_or_default(),
             formats: Vec::new(),
         }
@@ -277,10 +269,9 @@ impl ClipboardMark {
     pub(super) fn capture() -> Self {
         let mut mark = Self::pressed();
         mark.formats = clipboard_win::EnumFormats::new().collect();
-        if mark.formats.len() != mark.count {
+        if mark.formats.len() != mark.count || sequence() != mark.sequence {
             mark.sequence = None;
         }
-        mark.sequence = mark.sequence.filter(|&before| before == sequence().unwrap_or_default());
         mark
     }
 
@@ -335,7 +326,7 @@ impl ClipboardMark {
         // EmptyClipboard and replacing a format each advance the sequence
         // without extending the prefix. Neither can pay for a new format.
         let now = sequence?;
-        if (now == 0 && !(self.sequence == Some(0) && formats.is_empty()))
+        if now == 0
             || now.wrapping_sub(self.sequence?) as usize != added.len()
             || (!self.formats.is_empty() && original != self.formats)
         {
@@ -392,25 +383,6 @@ mod tests {
         assert!(!ClipboardMark::sample(Some(40), Some(1), Some(41)).same(&now));
         assert!(!ClipboardMark::sample(Some(41), None, Some(41)).same(&now));
         assert!(!ClipboardMark::sample(None, Some(1), None).same(&now));
-    }
-
-    #[cfg(target_os = "windows")]
-    #[test]
-    fn an_empty_clipboard_nothing_was_copied_to_keeps_its_mark() {
-        // clipboard-win reports a zero sequence as None.
-        let empty = ClipboardMark::sample(None, Some(0), None);
-        assert_eq!(empty.ticket(), Some(0));
-        let ticket = ClipboardMark::from_ticket(empty.ticket().unwrap());
-        assert!(ticket.same(&empty));
-        assert_eq!(ticket.completed_sequence(Some(0), &[]), Some(0));
-        assert!(!ticket.same(&ClipboardMark::sample(Some(1), Some(0), Some(1))));
-        assert!(!ticket.same(&ClipboardMark {
-            count: 1,
-            sequence: Some(1),
-            formats: vec![13],
-        }));
-        assert!(!ticket.same(&ClipboardMark::sample(None, None, None)));
-        assert!(!ticket.same(&ClipboardMark::sample(None, Some(0), Some(1))));
     }
 
     #[cfg(target_os = "windows")]

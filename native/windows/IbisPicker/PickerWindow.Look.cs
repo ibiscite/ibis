@@ -8,7 +8,7 @@ namespace IbisPicker;
 public sealed partial class PickerWindow
 {
     private TextSize textSize = TextSize.Default;
-    private Density density = Density.Compact;
+    private Density density = Density.Medium;
     private PickerSize pickerSize = PickerSize.Standard;
     private int sizeStep;
 
@@ -34,7 +34,7 @@ public sealed partial class PickerWindow
     {
         double bands = SuggestionArea.DesiredSize.Height + FormatError.DesiredSize.Height
             + PreviewStrip.DesiredSize.Height + CitationFooter.DesiredSize.Height + NoticeBand.DesiredSize.Height;
-        double minimum = bands + LayoutTokens.PickerRow;
+        double minimum = bands + LayoutTokens.PickerRowMedium;
         double height = Math.Max(BodyViewport.ActualHeight, minimum);
         if (double.IsNaN(PickerBody.Height) || Math.Abs(PickerBody.Height - height) >= 1)
             PickerBody.Height = height;
@@ -76,8 +76,10 @@ public sealed partial class PickerWindow
             if (args.ItemContainer is ListViewItem container)
             {
                 ShowDensity(container, args.Item);
+                ShowRowTools(container);
+                ShowRowWords(container, args.Item as PickerResult);
                 if (trackedRows.Add(container))
-                    TrackRowMenu(container);
+                    TrackRowTools(container);
             }
         };
     }
@@ -92,7 +94,10 @@ public sealed partial class PickerWindow
         {
             density = rows;
             foreach (var container in Results.ItemsPanelRoot?.Children.OfType<ListViewItem>() ?? [])
+            {
                 ShowDensity(container, container.Content);
+                ShowRowWords(container, container.Content as PickerResult);
+            }
         }
         textSize = size;
         if (resize)
@@ -108,9 +113,16 @@ public sealed partial class PickerWindow
     /// <summary>Reference rows use the chosen density. Palette commands use the shared command height.</summary>
     private void ShowDensity(ListViewItem container, object? item)
     {
-        container.MinHeight = item is PickerResult { Toggles: false } ? LayoutTokens.PickerPaletteRow
-            : density == Density.Compact ? LayoutTokens.PickerCompactRow : LayoutTokens.PickerRow;
+        container.MinHeight = item is PickerResult { IsCommand: true } ? LayoutTokens.PickerPaletteRow
+            : RowHeight(density);
     }
+
+    internal static int RowHeight(Density density) => density switch
+    {
+        Density.Small => LayoutTokens.PickerRowSmall,
+        Density.Large => LayoutTokens.PickerRowLarge,
+        _ => LayoutTokens.PickerRowMedium,
+    };
 
     private readonly Dictionary<FrameworkElement, double> pickerText = [];
 

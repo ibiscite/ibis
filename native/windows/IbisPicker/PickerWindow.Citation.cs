@@ -57,6 +57,10 @@ public sealed partial class PickerWindow
 
     private void ShowPreview(PickerState? state)
     {
+        LeftOut.Text = state?.Screen.LeftOut ?? "";
+        LeftOut.Visibility = LeftOut.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        LookupLine.Text = state?.Screen.LookupLine ?? "";
+        LookupLine.Visibility = LookupLine.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         // While the engine formats the highlighted row's citation, the last one stays in place.
         // A reviewed addition shows the key it will have.
         var (text, display, warnings) = state?.Screen switch
@@ -90,11 +94,28 @@ public sealed partial class PickerWindow
         ShowStatusLine();
         // The card says what it holds and, with several references, how many; the badge itself stays silent.
         string name = SettingsDeclaration.Text("token", text);
+        if (state.Screen.LeftOut is { } loss)
+            name += " " + loss;
         AutomationProperties.SetName(CitationPreviewButton, chosenLabel is { } chosen ? $"{name}, {chosen}" : name);
         ToolTipService.SetToolTip(CitationPreviewButton, warnings.Length == 0 ? text : $"{text}\n{warnings}");
         AutomationProperties.SetHelpText(CitationPreviewButton, warnings);
         ShowDisplay(Preview, display, text, singleLine: true,
             quiet: index => index < (ulong)state.Citation.Length && !state.Citation[(int)index].Added, quietBrush: ReadsAs.Foreground);
+        if (state.Screen.AddPage is { } missing)
+            ShowMissingPage(missing);
+    }
+
+    /// <summary>The citation with a word to press where its page will stand. The word is never delivered.</summary>
+    private void ShowMissingPage(PickerAddPage missing)
+    {
+        Preview.Inlines.Clear();
+        AppendDisplayRuns(Preview.Inlines, missing.Before, singleLine: true, ReadsAs.Foreground);
+        var word = new Hyperlink { UnderlineStyle = UnderlineStyle.None };
+        word.Inlines.Add(new Run { Text = missing.Label });
+        AutomationProperties.SetName(word, missing.Description);
+        word.Click += (_, _) => EditDetails(missing.Target);
+        Preview.Inlines.Add(word);
+        AppendDisplayRuns(Preview.Inlines, missing.After, singleLine: true, ReadsAs.Foreground);
     }
 
     /// <summary>

@@ -114,6 +114,8 @@ impl Picker {
         self.palette.take();
         self.online_result.take();
         self.preview.set_text("");
+        self.lookup_line.set_text("");
+        self.lookup_line.set_visible(false);
         self.details_button.set_visible(false);
         self.copy.set_sensitive(false);
         self.enqueue(Input::Edit(intent));
@@ -209,7 +211,8 @@ impl Picker {
     /// The engine knows what each screen showed. It decides whether this
     /// delivers, now or once the library is read.
     pub(super) fn submit(self: &Rc<Self>, clicked: Option<ItemRef>, variant: DeliveryVariant) {
-        let run_action = variant == DeliveryVariant::Primary && clicked.as_ref().is_none_or(|item| self.is_command(item));
+        let run_action =
+            variant == DeliveryVariant::Primary && clicked.as_ref().is_none_or(|item| self.is_command(item));
         self.press(clicked, variant, run_action);
     }
 
