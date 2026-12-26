@@ -1253,7 +1253,10 @@ impl PickerSession {
                 let previous = std::mem::replace(&mut self.query, query);
                 if self.palette_input().is_none() {
                     self.focused_occurrence = None;
-                    self.online.reset();
+                    // A shell that empties its field again as it closes has not typed anything.
+                    if previous != self.query {
+                        self.online.reset();
+                    }
                     if self.choices.remember_search && self.opening.searchable() && !self.asked_from_outside() {
                         self.last_search.clone_from(&self.query);
                     }

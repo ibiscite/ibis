@@ -34,8 +34,16 @@ struct Pages {
 enum Offer {
     Deliver,
     /// Save the reviewed addition, and cite it as this where it can follow at once.
-    Confirm(Fingerprint, Option<String>),
+    Confirm(Fingerprint, Option<Cited>),
     Recover(PickerActionId),
+}
+
+/// What Return would cite: the text, and the references behind it, which can
+/// change under the same numbers.
+#[derive(Clone, PartialEq)]
+struct Cited {
+    text: String,
+    entries: Vec<(ItemRef, PickerDetails)>,
 }
 
 impl Offer {
@@ -45,7 +53,15 @@ impl Offer {
             PickerEnterAction::Deliver => Some(Self::Deliver),
             PickerEnterAction::ConfirmAddition => {
                 let review = screen.addition.as_ref()?.review.as_ref()?;
-                let cited = review.cite_label.is_some().then(|| shown_citation(screen)).flatten();
+                let text = review.cite_label.is_some().then(|| shown_citation(screen)).flatten();
+                let cited = text.map(|text| Cited {
+                    text,
+                    entries: state
+                        .citation
+                        .iter()
+                        .map(|entry| (entry.row.id.clone(), entry.details.clone()))
+                        .collect(),
+                });
                 Some(Self::Confirm(review.confirm.clone(), cited))
             }
             PickerEnterAction::Recovery => {
@@ -311,7 +327,12 @@ impl PickerSession {
             return Ok(state);
         }
         let mut state = self.state(engine);
-        if press.offer == Some(Offer::Recover(PickerActionId::LookupOnline)) && Offer::of(&state) != press.offer {
+        // Return on a lookup or a review meant that one. It never cites what took its place.
+        if matches!(
+            press.offer,
+            Some(Offer::Recover(PickerActionId::LookupOnline) | Offer::Confirm(..))
+        ) && Offer::of(&state) != press.offer
+        {
             return Ok(state);
         }
         // What the button said holds. If the citation can't be editable after all, or a
@@ -338,9 +359,9 @@ impl PickerSession {
                     self.confirm_lookup(engine, confirm)?;
                     let mut state = self.state(engine);
                     // It is cited only as it was shown. Otherwise it is saved, and the next Return cites.
-                    if cited.is_some()
+                    if let Some(cited) = cited
                         && self.online.saved()
-                        && shown_citation(&state.screen) == cited
+                        && shown_citation(&state.screen) == Some(cited.text)
                         && self.promises_editable == editable
                     {
                         state.deliver = self.delivery(&state, press);
