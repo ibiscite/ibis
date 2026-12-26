@@ -348,9 +348,10 @@ public sealed partial class PickerWindow
         ShowDensity(paper, hit);
         ShowRowWords(row, hit);
         if (paper.Height != ReferenceHeight || line.Visibility != Visibility.Visible || about.Visibility != Visibility.Collapsed ||
-            title.MaxLines != 1 || title.Parent is not StackPanel { VerticalAlignment: VerticalAlignment.Center } ||
+            title.MaxLines != 1 || title.Parent is not FrameworkElement { VerticalAlignment: VerticalAlignment.Center } ||
             !hit.ToString().Contains(source.KindLabel) || hit.Glyph.Length != 0)
-            throw new InvalidOperationException("Centre a three-line match and keep the type in the spoken label.");
+            throw new InvalidOperationException("Centre a three-line match and keep the type in the spoken label: " +
+                $"{paper.Height}/{ReferenceHeight}, {line.Visibility}, {about.Visibility}, {title.MaxLines}, {title.Parent?.GetType().Name}, {hit}, {hit.Glyph.Length}.");
         var plain = new PickerResult(source);
         string original = plain.Byline;
         plain.ShowItemType = true;

@@ -320,7 +320,8 @@ final class EngineClientTests: XCTestCase {
         try await eventually { reader.selection != nil }
         var incoming = reader.request
         let place = PdfRenderPreviewPlace(page: 7, y: 0)
-        let hit = PreviewWireHit(place: place, rects: [.init(bottom: 20, left: 1, right: 20, top: 1)], snippet: "ebb")
+        let hit = PreviewWireHit(place: place, rects: [.init(bottom: 20, left: 1, right: 20, top: 1)],
+                                 sentence: nil, snippet: "ebb")
         incoming.handoff = PreviewWireAnchor(hit: hit, place: place, quote: nil, revision: "spring")
         reader.applyOpen(incoming, find: nil, reopening: true)
         XCTAssertNil(reader.selection)
