@@ -864,3 +864,70 @@ fn stale() -> EngineError {
 mod tests;
 
 pub(super) mod intake;
+
+pub(super) struct List {
+    snapshot: Arc<Snapshot>,
+    order: Vec<usize>,
+    count: usize,
+}
+
+impl Browse {
+    pub(super) fn list(&self, work: &HomeWork) -> Option<List> {
+        let (HomeWork::PrepareShare {
+            source: HomePackSource::Shown { query },
+            ..
+        }
+        | HomeWork::Share {
+            source: HomePackSource::Shown { query },
+            ..
+        }) = work
+        else {
+            return None;
+        };
+        let cache = self.cache.as_ref()?;
+        let (key, _, order) = cache.order.as_ref()?;
+        let mut asked = query.clone();
+        asked.offset = 0;
+        asked.selected = None;
+        (key == &asked).then(|| List {
+            snapshot: cache.snapshot.clone(),
+            count: order.len(),
+            order: if order.len() <= ibis_core::syntax::MAX_CITATION_ITEMS {
+                order.clone()
+            } else {
+                vec![]
+            },
+        })
+    }
+}
+
+impl Work {
+    pub(super) fn listed(&self) -> Result<Vec<ItemRef>, String> {
+        let list = self
+            .list
+            .as_ref()
+            .ok_or_else(|| self.words.get("home-report-changed"))?;
+        let limit = ibis_core::syntax::MAX_CITATION_ITEMS;
+        if list.count > limit {
+            return Err(self.words.counted("home-share-limit", &[("count", limit)]));
+        }
+        let snapshot = self.engine.snapshot().map_err(|e| self.words.error(e))?;
+        let records: Vec<_> = list
+            .snapshot
+            .objects()
+            .iter()
+            .filter_map(|r| r.object.as_record())
+            .collect();
+        list.order
+            .iter()
+            .map(|&i| {
+                let record = records[i];
+                self.locate(
+                    &snapshot,
+                    &record.id,
+                    Some(&crate::service::verification::ConfirmedWork::read(record)),
+                )
+            })
+            .collect()
+    }
+}

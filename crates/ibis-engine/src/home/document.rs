@@ -2,6 +2,7 @@ use super::references::record_title;
 use super::{Rename, Target, Words, Work};
 use crate::chosen::{self, Chosen};
 use crate::request::{CitedAs, ItemSelector};
+use crate::service::verification::ConfirmedWork;
 use crate::write::{WriteError, WriteProblem};
 use crate::{
     CheckResult, DocumentProblem, ExportRequest, ExportResult, Finding, FormatIssueKind, FormatRefusal, FormatRequest,
@@ -16,45 +17,99 @@ use std::path::{Path, PathBuf};
 
 pub(crate) const EXTENSIONS: &[&str] = &["docx", "odt", "md", "tex", "qmd", "typ", "rmd"];
 
+use HomeExportFormat::*;
+
+pub(super) const RICH_TEXT: (&str, &str) = ("home-export-rich-text", "rtf");
+pub(crate) struct Format {
+    pub kind: HomeExportFormat,
+    pub label: &'static str,
+    pub extension: &'static str,
+    pub preset: &'static str,
+    pub copy: Option<&'static str>,
+}
+
+const fn format(
+    kind: HomeExportFormat,
+    label: &'static str,
+    extension: &'static str,
+    preset: &'static str,
+    copy: Option<&'static str>,
+) -> Format {
+    Format {
+        kind,
+        label,
+        extension,
+        preset,
+        copy,
+    }
+}
+
+pub(crate) const FORMATS: &[Format] = &[
+    format(
+        Bibtex,
+        "home-export-bibtex",
+        "bib",
+        "bibtex",
+        Some("picker-row-copy-bibtex"),
+    ),
+    format(Ris, "home-export-ris", "ris", "ris", Some("picker-row-copy-ris")),
+    format(
+        CslJson,
+        "home-export-csl-json",
+        "json",
+        "csl-json",
+        Some("picker-row-copy-csl-json"),
+    ),
+    format(Csv, "home-export-csv", "csv", "csv", None),
+    format(CitationCff, "home-export-cff", "cff", "citation-cff", None),
+    format(ReadingListHtml, "home-export-html", "html", outputs::READING_LIST, None),
+    format(
+        ReadingListMarkdown,
+        "home-export-markdown",
+        "md",
+        outputs::READING_LIST,
+        None,
+    ),
+    format(
+        ReadingListText,
+        "home-export-text",
+        "txt",
+        outputs::READING_LIST,
+        Some("word-pane-reading-list"),
+    ),
+];
+
 pub(super) fn exports(words: Words, document: Option<&Path>) -> Vec<HomeExport> {
-    use HomeExportFormat::*;
     let references = words.get("home-references-filename");
     let stem = document
         .and_then(Path::file_stem)
         .and_then(|s| s.to_str())
         .unwrap_or(&references);
-    [
-        (Bibtex, "home-export-bibtex", "bib"),
-        (Ris, "home-export-ris", "ris"),
-        (CslJson, "home-export-csl-json", "json"),
-        (Csv, "home-export-csv", "csv"),
-        (CitationCff, "home-export-cff", "cff"),
-        (ReadingListHtml, "home-export-html", "html"),
-        (ReadingListMarkdown, "home-export-markdown", "md"),
-        (ReadingListText, "home-export-text", "txt"),
-    ]
-    .into_iter()
-    .map(|(format, id, extension)| {
-        let basename = if matches!(format, CitationCff) {
-            "CITATION".into()
-        } else if document
-            .and_then(Path::extension)
-            .is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
-        {
-            format!("{stem}-{references}")
-        } else {
-            stem.to_owned()
-        };
-        HomeExport {
-            format,
-            label: words.get(id),
-            file: HomeSave {
-                basename,
-                extension: extension.into(),
-            },
-        }
-    })
-    .collect()
+    FORMATS
+        .iter()
+        .map(|entry| {
+            let format = entry.kind;
+            let extension = entry.extension;
+            let basename = if matches!(format, CitationCff) {
+                "CITATION".into()
+            } else if document
+                .and_then(Path::extension)
+                .is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
+            {
+                format!("{stem}-{references}")
+            } else {
+                stem.to_owned()
+            };
+            HomeExport {
+                format,
+                label: words.get(entry.label),
+                file: HomeSave {
+                    basename,
+                    extension: extension.into(),
+                },
+            }
+        })
+        .collect()
 }
 
 impl Work {
@@ -131,8 +186,10 @@ impl Work {
             };
             return Err(self.words.document_refusal(reason));
         };
-        if let Some(hash) = links.as_ref().and_then(|l| l.fingerprint.clone()) {
-            let _ = self.fingerprint.set(hash);
+        if let Some(links) = &links
+            && let Some(hash) = &links.fingerprint
+        {
+            let _ = self.fingerprint.set((hash.clone(), links.unresolved));
         }
         let read = checked.read;
         // Only a complete Office scan whose markers resolve can be formatted.
@@ -306,6 +363,9 @@ impl Work {
         for item in &tools.items {
             if let Some(record) = snapshot.get(item).and_then(|r| r.object.as_record()) {
                 self.shown.record(record);
+                self.works
+                    .borrow_mut()
+                    .push((record.id.clone(), ConfirmedWork::read(record)));
             }
         }
         let citations = cited
@@ -844,20 +904,15 @@ pub(super) fn export_output(
     selected: Option<String>,
     saved: &settings::Settings,
 ) -> OutputSpec {
-    let syntax = match format {
-        HomeExportFormat::Bibtex => "bibtex",
-        HomeExportFormat::Ris => "ris",
-        HomeExportFormat::CslJson => "csl-json",
-        HomeExportFormat::Csv => "csv",
-        HomeExportFormat::CitationCff => "citation-cff",
-        HomeExportFormat::ReadingListHtml
-        | HomeExportFormat::ReadingListMarkdown
-        | HomeExportFormat::ReadingListText => {
-            return OutputSpec::Csl {
-                style: selected.unwrap_or_else(|| style(saved)),
-            };
-        }
+    let Some(entry) = FORMATS.iter().find(|entry| entry.kind == format) else {
+        unreachable!()
     };
+    let syntax = entry.preset;
+    if syntax == outputs::READING_LIST {
+        return OutputSpec::Csl {
+            style: selected.unwrap_or_else(|| style(saved)),
+        };
+    }
     OutputSpec::Key {
         syntax: syntax.into(),
         command: None,

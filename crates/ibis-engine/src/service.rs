@@ -53,7 +53,7 @@ pub(crate) mod verification;
 pub(crate) mod zotero_web;
 pub use ibis_sources::pdf::IndexProgress;
 pub use verification::{MAX_VERIFY_BYTES, Verification, VerifyRequest};
-mod share;
+pub(crate) mod share;
 mod shorthand;
 pub use bibfile::*;
 pub use choices::Choices;
