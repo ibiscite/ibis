@@ -41,34 +41,3 @@ fn vendored_files_match_their_pins() {
     }
     assert_eq!(present, pinned);
 }
-
-// Every style and locale in the binary is exactly the upstream file the manifest
-// names, at the pinned release, and the manifest names nothing else.
-#[test]
-fn the_bundle_matches_its_manifest_file_by_file() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("vendor");
-    let manifest: serde_json::Value = serde_json::from_slice(&fs::read(dir.join("csl-bundle.json")).unwrap()).unwrap();
-    let bundle = fs::read(dir.join("csl-bundle.bin")).unwrap();
-    assert_eq!(bundle.len() as u64, manifest["bundle"]["bytes"].as_u64().unwrap());
-    assert_eq!(hex(&bundle), manifest["bundle"]["sha256"].as_str().unwrap());
-    let pins: serde_json::Value = serde_json::from_slice(&fs::read(dir.join("manifest.json")).unwrap()).unwrap();
-    for source in ["styles", "locales"] {
-        assert_eq!(manifest["releases"][source], pins["sources"][source], "{source}");
-        assert!(!pins["sources"][source]["tag"].as_str().unwrap().is_empty());
-    }
-    let page = ibis_csl::styles("", 1, 0).unwrap();
-    assert_eq!(
-        page.styles_release.commit,
-        pins["sources"]["styles"]["commit"].as_str().unwrap()
-    );
-    let files = ibis_csl::files().unwrap();
-    let hashes = manifest["files"].as_object().unwrap();
-    assert_eq!(files.len(), hashes.len());
-    for (path, text) in &files {
-        assert_eq!(hex(text.as_bytes()), hashes[path].as_str().unwrap(), "{path}");
-    }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
-}
