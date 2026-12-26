@@ -43,15 +43,3 @@ fn golden_cases_parse_and_round_trip() -> Result<(), Box<dyn std::error::Error>>
     assert_eq!(names.len(), 11);
     Ok(())
 }
-
-/// Run by `node scripts/gen.mjs`, which places it in `fixtures/`.
-#[test]
-#[ignore = "writes the generated schema for gen.mjs"]
-fn write_schema_snapshot() -> Result<(), Box<dyn std::error::Error>> {
-    let directory = std::env::var_os("IBIS_GEN_DIR").ok_or("set IBIS_GEN_DIR")?;
-    std::fs::write(
-        Path::new(&directory).join("engine-contract.schema.json"),
-        serde_json::to_string_pretty(&ibis_core::contract::schema())? + "\n",
-    )?;
-    Ok(())
-}
