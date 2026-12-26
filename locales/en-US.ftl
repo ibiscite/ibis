@@ -4047,6 +4047,7 @@ home-library-checked-days = { $count ->
 ## PDF previews
 preview-window = Preview
 preview-open = Open PDF
+preview-similar-passage = Select words in the PDF to cite their page.
 preview-passage-missing = Ibis couldn’t find the page with your words. Check the page before you cite it.
 preview-passage-partly = This PDF is long, so Ibis didn’t check every page. Your words may be on another page too.
 preview-passage-several = Your words are on several pages ({ $count }). Check that this is the one you want.
@@ -4272,6 +4273,18 @@ intake-zotero-limit = Ibis saves up to { $count } references to Zotero at a time
 intake-skipped = Ibis skipped files or folders it couldn’t read locally.
 
 ## Search coverage when some PDFs were not searched.
+search-closest-passages = Closest passages
+search-similar-arrived =
+    { $count ->
+        [one] One similar passage is available.
+       *[other] { $count } similar passages are available.
+    }
+search-passages-note = Similar, not exact. Check the PDF before citing.
+search-near-page = near page { $page }
+search-unread-inventory = { $count ->
+    [one] the attachments in 1 Zotero library (list unavailable)
+   *[other] the attachments in { $count } Zotero libraries (lists unavailable)
+}
 search-unread-still-reading = { $count ->
     [one] 1 PDF (still reading)
    *[other] { $count } PDFs (still reading)

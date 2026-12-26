@@ -44,31 +44,59 @@ pub(super) struct Source {
 /// size while Zotero writes it again from the start, so its bytes count.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Stamp {
-    database: ([u64; 2], u64, SystemTime, Header),
+    files: Files,
     log: u64,
     /// `Err` when the keys cannot be read, which costs the keys alone.
     keys: Result<Option<(u64, SystemTime)>, ()>,
 }
 
-impl Stamp {
-    pub(super) fn of(data: &Path, control: &Control) -> Result<Self, ClosedError> {
-        let folder = platform::directory(data, control)?;
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Files {
+    database: ([u64; 2], u64, SystemTime, Header),
+    log: Option<([u64; 2], u64, SystemTime)>,
+}
+
+impl Files {
+    fn open(folder: &Path) -> Result<(Self, Option<File>), ClosedError> {
         let modified = |seen: &Metadata| seen.modified().map_err(|_| ClosedError::Unreadable);
-        let (mut database, seen) = open(&folder, DATABASE)?.ok_or(ClosedError::NotFound)?;
-        let mut log = DefaultHasher::new();
-        if let Some((file, _)) = open(&folder, LOG)? {
-            chunks(&file, control, |bytes| {
-                log.write(bytes);
-                Ok(())
-            })?;
-        }
-        Ok(Self {
+        let (mut database, seen) = open(folder, DATABASE)?.ok_or(ClosedError::NotFound)?;
+        let log = open(folder, LOG)?;
+        let files = Self {
             database: (
                 identity(&database, &seen)?,
                 seen.len(),
                 modified(&seen)?,
                 header(&mut database)?,
             ),
+            log: match &log {
+                Some((file, seen)) => Some((identity(file, seen)?, seen.len(), modified(seen)?)),
+                None => None,
+            },
+        };
+        Ok((files, log.map(|(file, _)| file)))
+    }
+}
+
+impl Stamp {
+    /// Search checks the database header and file identities without scanning the WAL again.
+    pub(super) fn current(&self, data: &Path, control: &Control) -> Result<bool, ClosedError> {
+        let folder = platform::directory(data, control)?;
+        Ok(Files::open(&folder)?.0 == self.files)
+    }
+
+    pub(super) fn of(data: &Path, control: &Control) -> Result<Self, ClosedError> {
+        let folder = platform::directory(data, control)?;
+        let modified = |seen: &Metadata| seen.modified().map_err(|_| ClosedError::Unreadable);
+        let (files, wal) = Files::open(&folder)?;
+        let mut log = DefaultHasher::new();
+        if let Some(file) = wal {
+            chunks(&file, control, |bytes| {
+                log.write(bytes);
+                Ok(())
+            })?;
+        }
+        Ok(Self {
+            files,
             log: log.finish(),
             keys: open(&folder, KEYS)
                 .and_then(|found| found.map(|(_, seen)| Ok((seen.len(), modified(&seen)?))).transpose())

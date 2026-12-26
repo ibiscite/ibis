@@ -4945,6 +4945,7 @@ struct PickerRow: Codable, Hashable, Sendable {
     let kind: PickerRowKind
     let kindLabel: String
     let matchReasons: [String]
+    let sentence: String?
     let title: String
     let year: String?
 
@@ -4965,6 +4966,7 @@ struct PickerRow: Codable, Hashable, Sendable {
         case kind = "kind"
         case kindLabel = "kind_label"
         case matchReasons = "match_reasons"
+        case sentence = "sentence"
         case title = "title"
         case year = "year"
     }

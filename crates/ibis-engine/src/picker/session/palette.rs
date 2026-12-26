@@ -159,7 +159,12 @@ impl PickerSession {
         }
         sections.retain(|section| !section.rows.is_empty());
         // A lone list of matches needs no heading; any other list has one.
-        let several = sections.len() > 1;
+        // A late passage section must not add a heading above earlier rows.
+        let several = sections
+            .iter()
+            .filter(|s| s.rows.first().is_some_and(|row| row.sentence.is_none()))
+            .count()
+            > 1;
         for section in &mut sections {
             section.heading = section.title.is_some()
                 || several
@@ -471,6 +476,7 @@ pub(super) fn row(action: &PickerAction) -> PickerRow {
         id: command_id(action.id),
         cite: Fingerprint::of_bytes(b"picker actions"),
         title: action.label.clone(),
+        sentence: None,
         authors: Vec::new(),
         first_author: None,
         author_count: 0,

@@ -11,6 +11,7 @@ pub(super) struct Announcements {
 struct SpokenState {
     query: String,
     count: Option<String>,
+    passages: usize,
     highlight: Option<ItemRef>,
     hint: Option<String>,
     citation: Vec<Reference>,
@@ -75,7 +76,20 @@ impl Announcements {
                 .or_else(|| state.screen.notice.as_ref().map(|n| &n.text))
                 .or_else(|| state.screen.empty.as_ref().map(|empty| &empty.title));
         }
-        let results = results(previous, state, change == Change::Add && !citation.is_empty());
+        let passages = state
+            .screen
+            .sections
+            .iter()
+            .flat_map(|s| &s.rows)
+            .filter(|row| row.sentence.is_some())
+            .count();
+        let results = results(
+            previous,
+            state,
+            change == Change::Add && !citation.is_empty(),
+            passages,
+            language,
+        );
         state.announcement =
             (!citation.is_empty() || notice.is_some() || hint.is_some() || results.is_some()).then(|| {
                 PickerAnnouncement {
@@ -88,6 +102,7 @@ impl Announcements {
         self.previous = Some(SpokenState {
             query: state.query.clone(),
             count: state.count_label.clone(),
+            passages,
             highlight: state.highlight.clone(),
             hint: state.reads_as.clone(),
             citation: state
@@ -116,15 +131,32 @@ fn spoken_parts(row: &PickerRow) -> [&str; 3] {
     ]
 }
 
-fn results(previous: Option<&SpokenState>, state: &PickerState, added: bool) -> Option<PickerResultAnnouncement> {
-    let search = previous.is_none_or(|p| p.query != state.query || p.count != state.count_label);
+fn results(
+    previous: Option<&SpokenState>,
+    state: &PickerState,
+    added: bool,
+    passages: usize,
+    language: Language,
+) -> Option<PickerResultAnnouncement> {
+    let search =
+        previous.is_none_or(|p| p.query != state.query || p.count != state.count_label || p.passages != passages);
     let moved = previous.and_then(|p| p.highlight.as_ref()) != state.highlight.as_ref();
     if !added && !moved && !search {
         return None;
     }
     // An add confirms the citation. Drop the pending search and, for Tab,
     // the new list that replaced it in the same turn.
-    let count = state.count_label.clone().filter(|_| search && !added);
+    let mut count = state.count_label.clone().filter(|_| search && !added);
+    if search
+        && !added
+        && passages > 0
+        && let Some(line) = crate::catalogue::count_in(language, "search-similar-arrived", passages)
+    {
+        count = Some(match count {
+            Some(label) => format!("{label}. {line}"),
+            None => line,
+        });
+    }
     let selection = state.highlight.as_ref().filter(|_| !added).and_then(|id| {
         let rows = || state.screen.sections.iter().flat_map(|s| &s.rows);
         let row = rows().find(|r| r.id == *id)?;
@@ -135,6 +167,10 @@ fn results(previous: Option<&SpokenState>, state: &PickerState, added: bool) -> 
             && rows().any(|other| other.id != row.id && spoken_parts(other) == spoken_parts(row))
         {
             spoken.push(key);
+        }
+        if let Some(sentence) = &row.sentence {
+            spoken.extend(row.match_reasons.iter().map(String::as_str));
+            spoken.push(sentence);
         }
         Some(spoken.join(", "))
     });
@@ -206,7 +242,12 @@ fn spoken_editions_use_the_year_then_only_a_needed_key() {
     let find = |query: &str| serde_json::json!({"intent":"type","query":query});
     let bridges = super::tests::act(&mut picker, &engine, find("bridges"));
     let mut state = super::tests::act(&mut picker, &engine, find("lanterns"));
-    let selected = |state: &PickerState| results(None, state, false).unwrap().selection.unwrap();
+    let selected = |state: &PickerState| {
+        results(None, state, false, 0, Language::English)
+            .unwrap()
+            .selection
+            .unwrap()
+    };
     assert_eq!(selected(&state), "Imaginary lanterns, Mira Vale, 2024");
     let mut other = state.screen.sections[0].rows[0].clone();
     other.id = bridges.highlight.unwrap();

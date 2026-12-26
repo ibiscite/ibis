@@ -138,7 +138,7 @@
                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                               AutomationProperties.AccessibilityView="Raw" />
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                        <TextBlock Text="{x:Bind Row.Title}" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
+                                        <TextBlock Text="{x:Bind Headline}" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
                                                    TextWrapping="Wrap" FontSize="{StaticResource RowTitleText}"
                                                    Style="{StaticResource BodyStrongTextBlockStyle}" />
                                         <TextBlock Text="{x:Bind FlagTitle}" Visibility="{x:Bind FlagVisibility}"

@@ -14,6 +14,8 @@ use unicode_normalization::char::is_combining_mark;
 /// The words of a search that only the text of a reference's PDF has.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Passage {
+    /// Stable attachment identity and physical page, independent of printed labels.
+    pub source: Option<(crate::contract::Fingerprint, Option<u32>)>,
     /// Every word as typed, also those the title or another field has.
     typed: Vec<String>,
     /// What the page must have. A quoted phrase is one entry of several words.
@@ -94,7 +96,11 @@ impl SnapshotIndex {
                 ordered.extend(piece.filter(|piece| !ordered.contains(piece)));
             }
         }
-        (!ordered.is_empty()).then_some(Passage { typed, wanted: ordered })
+        (!ordered.is_empty()).then_some(Passage {
+            source: None,
+            typed,
+            wanted: ordered,
+        })
     }
 }
 
@@ -158,6 +164,17 @@ impl<'a> PassageSearch<'a> {
 }
 
 impl Passage {
+    /// A sentence chosen from a PDF stays one phrase even if the abstract
+    /// also contains it or the search index has since been replaced.
+    pub fn sentence(text: &str) -> Option<Self> {
+        let typed: Vec<_> = normalize(text).split_ascii_whitespace().map(String::from).collect();
+        (!typed.is_empty()).then(|| Self {
+            source: None,
+            wanted: vec![typed.clone()],
+            typed,
+        })
+    }
+
     /// The best place for the words on a page with this text.
     pub fn place(&self, text: &str) -> Option<PassagePlace> {
         let words = words(text);
@@ -273,6 +290,7 @@ mod tests {
     fn passage(typed: &str, wanted: &[&str]) -> Passage {
         let split = |text: &str| text.split(' ').map(String::from).collect::<Vec<_>>();
         Passage {
+            source: None,
             typed: split(typed),
             wanted: wanted.iter().map(|text| split(text)).collect(),
         }

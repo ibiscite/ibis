@@ -4793,6 +4793,7 @@ public sealed partial record PickerRow(
     [property: JsonPropertyName("flag")] PickerRowFlag? Flag = null,
     [property: JsonPropertyName("item_type")] string? ItemType = null,
     [property: JsonPropertyName("journal")] string? Journal = null,
+    [property: JsonPropertyName("sentence")] string? Sentence = null,
     [property: JsonPropertyName("year")] string? Year = null);
 
 [JsonConverter(typeof(PickerRowActionConverter))]

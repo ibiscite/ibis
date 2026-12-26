@@ -5,7 +5,54 @@ use crate::preview::{PreviewAttachment, PreviewError, PreviewSource, PreviewTarg
 use ibis_sources::pdf::LocalPdf;
 use std::sync::Mutex;
 
+// A .bib names files by position. Use the actual file for a stable place.
+fn pdf_place(item: &ItemRef, owner: &Owner, listed: &SourceAttachment, path: Option<&std::path::Path>) -> Fingerprint {
+    if let (Owner::File(_), Some(path)) = (owner, path) {
+        let file = Fingerprint::of_bytes(path.as_os_str().as_encoded_bytes());
+        return crate::picker::pdf_places::key(item, file.as_str());
+    }
+    crate::picker::pdf_places::key(item, &listed.key)
+}
+
 impl Engine {
+    /// External viewers take a file and physical page, or Zotero's own link.
+    pub(crate) fn passage_pdf(
+        &self,
+        item: &ItemRef,
+        wanted: &Fingerprint,
+        zotero: bool,
+        page: Option<std::num::NonZeroU32>,
+        cancel: &Cancellation,
+    ) -> Result<String, EngineError> {
+        let state = self.state()?;
+        let parent = state.index.snapshot().get(item).ok_or(ErrorCode::NotFound)?;
+        let owner = self.owner(&state, parent)?;
+        let locate = self.attachment_resolver(&owner, parent, Reach::Open, cancel)?;
+        for listed in self.listed(&state, &owner, parent)? {
+            cancel.check()?;
+            if !listed.is_pdf() || listed.link_only {
+                continue;
+            }
+            let path = if zotero { None } else { locate(&listed).ok().flatten() };
+            if &pdf_place(item, &owner, &listed, path.as_deref()) != wanted {
+                continue;
+            }
+            let uri = if zotero {
+                state
+                    .libraries
+                    .get(&item.library)
+                    .and_then(|info| info.zotero)
+                    .and_then(|library| ibis_sources::zotero_local::open::pdf_uri(library, &listed.key, page))
+            } else {
+                path.and_then(|p| ibis_sources::openable_file(&p))
+                    .and_then(|p| url::Url::from_file_path(p).ok())
+                    .map(String::from)
+            };
+            return uri.ok_or_else(|| error(ErrorCode::NotFound));
+        }
+        Err(error(ErrorCode::NotFound))
+    }
+
     pub(crate) fn preview_snapshot(
         &self,
         target: PreviewTarget,
@@ -191,15 +238,7 @@ impl Engine {
             }
             cancel.check()?;
             let location = locate(&listed);
-            // A .bib names its files by position, so an open window's own
-            // names for them stay right only when they come from the file.
-            let id = match (&owner, &location) {
-                (Owner::File(_), Ok(Some(path))) => {
-                    let file = Fingerprint::of_bytes(path.as_os_str().as_encoded_bytes());
-                    crate::picker::pdf_places::key(item, file.as_str())
-                }
-                _ => crate::picker::pdf_places::key(item, &listed.key),
-            };
+            let id = pdf_place(item, &owner, &listed, location.as_ref().ok().and_then(|p| p.as_deref()));
             let place = location.as_ref().ok().cloned().flatten();
             let file = match location {
                 Ok(Some(path)) => LocalPdf::open(&path, stopped.clone())

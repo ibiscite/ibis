@@ -20,6 +20,7 @@ the list.
 
 - **Rows.** Title first, then one byline: people, venue, date and why it matched. The engine sends the people and venue as ordered alternatives, so a row fits whole parts: up to two names, or the first surname and "et al." from three. The tooltip and screen readers get every name, the kind and the citation key. The type icon stays in place through hover and selection; a reference in the citation shows a check. Settings › Citing › Result Details chooses which parts show. Density changes the rows only.
 - **One record summary.** Rows, `ibis search`, `ibis show` and agents read a record's title, authors, year and container from one engine summary, so a record shows the same year everywhere. The year is the date's year, else the source's own date text ("circa spring 1890s").
+- **Closest passages** follows all reference matches and precedes commands. Suggestions arrive without moving the highlight. “Similar, not exact” and “near page 12” invite the person to check the PDF. Return waits for a choice and never adds that page to the citation.
 - **Why it matched** shows when it helps: "Closest match", "Spelling match" or the field that matched. A match in the title or authors needs no reason.
 - **Marks.** A retraction, correction, expression of concern or dead link shows a mark on the row.
 - **Hover** only tints a row and shows its buttons. A click highlights, so reaching across rows never changes what is copied. Double-click delivers what the citation shows, when that is on in Settings.

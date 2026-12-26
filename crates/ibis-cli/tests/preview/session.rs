@@ -197,10 +197,15 @@ fn a_pdf_opens_at_the_words_a_search_found_in_it() {
         invented_pdf(&pages, Some(&[(0, Some("D"), "", 101)])),
     )
     .unwrap();
+    std::fs::write(
+        root.path().join("extra.pdf"),
+        invented_pdf(&["Repeated gull sentence.", "Repeated gull sentence."], None),
+    )
+    .unwrap();
     let bib = root.path().join("coast.bib");
     std::fs::write(
         &bib,
-        "@book{coast,title={Coast},author={Vale, Ada},file={:coast.pdf:PDF}}",
+        "@book{coast,title={Coast},author={Vale, Ada},file={:coast.pdf:PDF;:extra.pdf:PDF}}",
     )
     .unwrap();
     let engine = Engine::new().unwrap().without_file_watches();
@@ -217,21 +222,29 @@ fn a_pdf_opens_at_the_words_a_search_found_in_it() {
         item.clone(),
         "shallow water ridges harbor sand rose by 3 4 cm in a week 8 percent more",
     );
+    content.add_page(item.clone(), 310, "Here the shallow ridges form in winter");
     let index = SnapshotIndex::new(snapshot);
+    let query =
+        ibis_core::search::PassageQuery::new("Shallow ridges appeared here during the colder winters", false).unwrap();
+    let passages = index
+        .closest_passages(&query, &content, Default::default(), Default::default(), &|| false)
+        .unwrap();
+    let sentence = &passages[0].sentence;
+    assert_eq!(sentence, "Here the shallow ridges form in winter");
     let pool = PreviewPool::new(PathBuf::from(env!("CARGO_BIN_EXE_ibis"))).unwrap();
     let mut session = pool.session(&engine);
     let mut generation = 0;
     let view = session.view().unwrap();
-    let mut open = |words: &str, printed: Option<&str>| {
+    let mut open_passage = |passage: ibis_core::search::Passage, printed: Option<&str>| {
         generation += 1;
         let work = PreviewWork::OpenConfigured {
             target: PreviewTarget::Item {
                 item: ItemSelector::Id(item.clone()),
-                attachment: None,
+                attachment: passage.source.as_ref().map(|(id, _)| id.clone()),
             },
             printed: printed.map(String::from),
             quote: None,
-            passage: Some(index.passage(words, &item, &content, &|| false).unwrap()),
+            passage: Some(passage),
             library: None,
             profile: None,
         };
@@ -240,6 +253,27 @@ fn a_pdf_opens_at_the_words_a_search_found_in_it() {
             panic!()
         };
         opened
+    };
+    let closest = open_passage(ibis_core::search::Passage::sentence(sentence).unwrap(), None);
+    let marked = closest.hit.as_ref().unwrap();
+    assert_eq!(marked.place.page, 310);
+    assert!(!marked.rects.is_empty());
+    let identity = closest
+        .source
+        .attachments
+        .iter()
+        .find(|a| a.id != closest.source.identity)
+        .unwrap()
+        .id
+        .clone();
+    let mut repeated = ibis_core::search::Passage::sentence("Repeated gull sentence.").unwrap();
+    repeated.source = Some((identity.clone(), Some(2)));
+    let chosen = open_passage(repeated.clone(), None);
+    assert_eq!(chosen.hit.as_ref().unwrap().place.page, 2);
+    repeated.source = Some((identity, Some(99)));
+    assert_eq!(open_passage(repeated, None).hit.as_ref().unwrap().place.page, 1);
+    let mut open = |words: &str, printed: Option<&str>| {
+        open_passage(index.passage(words, &item, &content, &|| false).unwrap(), printed)
     };
     let opened = open("vale shallow ridges", None);
     let hit = opened.hit.clone().unwrap();
@@ -411,4 +445,52 @@ fn pdf_scan_reading_leaves_drawing_free_and_close_stops_the_child() {
         assert!(start.elapsed() < Duration::from_secs(5));
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+#[test]
+fn mcp_search_reuses_a_warm_index_and_checks_each_contributing_pdf() {
+    use ibis_sources::pdf::{PdfReader, invented::invented_pdf};
+    if !ibis_engine::test_support::has_pdfium() {
+        return;
+    }
+    let root = ibis_engine::test_support::scratch().unwrap();
+    let bib = root.path().join("birds.bib");
+    std::fs::write(
+        root.path().join("birds.pdf"),
+        invented_pdf(&["Invented eider migration."], None),
+    )
+    .unwrap();
+    let supplement = root.path().join("extra.pdf");
+    std::fs::write(&supplement, invented_pdf(&["Coastal roosts in spring."], None)).unwrap();
+    std::fs::write(
+        &bib,
+        "@book{birds,title={Invented atlas},file={:birds.pdf:PDF;:extra.pdf:PDF}}",
+    )
+    .unwrap();
+    let reader = PdfReader::new(PathBuf::from(env!("CARGO_BIN_EXE_ibis"))).with_index(root.path().join("index"), None);
+    let engine = Engine::new().unwrap().without_file_watches().with_pdf_reader(reader);
+    let cancel = Cancellation::default();
+    engine.open_file_id(&bib, &cancel).unwrap();
+    let allowed = std::collections::BTreeSet::from([engine.libraries().unwrap().libraries[0].id.clone()]);
+    let request = serde_json::from_value(serde_json::json!({"query":"eider migration"})).unwrap();
+    let found = engine.search_for_mcp(&request, &allowed, &cancel).unwrap();
+    assert_eq!(found.hits.len(), 1);
+    assert!(found.unread.is_empty());
+    let warm = |query: &str| {
+        let request = serde_json::from_value(serde_json::json!({"query":query})).unwrap();
+        let reply = engine.search_for_mcp(&request, &allowed, &cancel).unwrap();
+        assert_eq!(reply.text_generation, found.text_generation, "{query}");
+        reply
+    };
+    assert_eq!(warm("eider roosts").hits[0].attachments.len(), 2);
+    assert_eq!(warm("coastal roosts quartz").closest_passages.len(), 1);
+
+    std::fs::remove_file(&supplement).unwrap();
+    assert_eq!(warm("eider migration").hits.len(), 1);
+    assert!(warm("eider roosts").hits.iter().all(|h| h.attachments.len() <= 1));
+    assert!(warm("coastal roosts quartz").closest_passages.is_empty());
+    assert_eq!(warm("Invented atlas").hits.len(), 1);
+    std::fs::write(&bib, "@book{birds,title={Invented atlas}}").unwrap();
+    assert!(warm("eider migration").hits.is_empty());
+    assert_eq!(warm("Invented atlas").hits.len(), 1);
 }

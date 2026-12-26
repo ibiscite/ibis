@@ -16,6 +16,8 @@ use std::{
 
 // A settings save retires the in-memory result even when the library
 // snapshot itself did not change.
+const RECHECK: Duration = Duration::from_secs(3);
+static GENERATION: AtomicU64 = AtomicU64::new(1);
 static SETTINGS: AtomicU64 = AtomicU64::new(0);
 pub(crate) fn pdf_search_changed(clear: bool) {
     SETTINGS.fetch_add(1, Ordering::Release);
@@ -29,6 +31,7 @@ pub(crate) fn pdf_search_changed(clear: bool) {
 #[serde(rename_all = "kebab-case")]
 pub enum UnreadReason {
     StillReading,
+    Inventory,
     OutsideLibrary,
     SwitchedOff,
     TooLarge,
@@ -68,6 +71,7 @@ pub fn unread_summary(unread: &[UnreadPdfs], language: Language) -> Option<Strin
             continue;
         }
         let id = match entry.reason {
+            UnreadReason::Inventory => "search-unread-inventory",
             UnreadReason::StillReading => "search-unread-still-reading",
             UnreadReason::TooLarge => "search-unread-too-large",
             UnreadReason::CouldNotOpen => "search-unread-could-not-open",
@@ -100,6 +104,80 @@ pub fn no_matches_unread(unread: &[UnreadPdfs], language: Language) -> Option<St
     crate::catalogue::text_in(language, id, None, &[("coverage", &coverage)])
 }
 
+#[derive(Clone)]
+enum Admitted {
+    Zotero(ibis_sources::zotero_source::SearchFile),
+    File(FileLocation),
+}
+
+#[derive(Clone)]
+struct FileLocation {
+    library: Arc<(PathBuf, ibis_sources::SourceRevision)>,
+    original: String,
+    read: Option<FileText>,
+    stamp: Option<ibis_sources::pdf::PdfStamp>,
+}
+
+#[derive(Clone)]
+struct FileText {
+    path: PathBuf,
+    digest: Fingerprint,
+}
+impl FileText {
+    fn key(&self, id: &ItemRef, agent: bool) -> String {
+        if agent {
+            id.key.clone()
+        } else {
+            Fingerprint::of_bytes(self.path.as_os_str().as_encoded_bytes())
+                .as_str()
+                .to_owned()
+        }
+    }
+}
+
+impl FileLocation {
+    #[allow(clippy::too_many_arguments)]
+    fn index(
+        &mut self,
+        path: Result<Option<PathBuf>, ibis_sources::SourceError>,
+        id: &ItemRef,
+        parent: &ItemRef,
+        content: &mut SearchContent,
+        reader: &ibis_sources::pdf::PdfReader,
+        cache: Option<&cache::Session>,
+        revision: &Revision,
+        stop: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Option<UnreadReason> {
+        let agent = revision.allowed.is_some();
+        self.stamp = None;
+        if let Some(read) = self.read.take() {
+            content.remove_attachment(parent, &read.key(id, agent));
+        }
+        match path {
+            Ok(Some(path)) => match cache::pages(cache, id, reader, &path, stop, revision, &mut self.stamp) {
+                Ok((read, pages)) => {
+                    let key = read.key(id, agent);
+                    self.read = Some(read);
+                    let pages = pages.iter().map(String::as_str).collect::<Vec<_>>();
+                    let complete = content.add_pdf(parent.clone(), &key, &pages, Some(1), None);
+                    (!complete).then_some(if agent {
+                        UnreadReason::SearchLimit
+                    } else {
+                        UnreadReason::TooLarge
+                    })
+                }
+                Err(reason) if agent => Some(refusal(reason)),
+                Err(Refusal::TooLarge) => Some(UnreadReason::TooLarge),
+                Err(_) => Some(UnreadReason::CouldNotOpen),
+            },
+            Err(ibis_sources::SourceError::AttachmentOutsideLibrary) => Some(UnreadReason::OutsideLibrary),
+            Ok(None) | Err(ibis_sources::SourceError::Missing) if agent => Some(UnreadReason::Missing),
+            Err(ibis_sources::SourceError::OnlineOnly) if agent => Some(UnreadReason::CloudOnly),
+            _ => Some(UnreadReason::CouldNotOpen),
+        }
+    }
+}
+
 type Coverage = BTreeMap<ItemRef, (ItemRef, Option<UnreadReason>)>;
 
 fn counts(pdfs: &Coverage, scope: SearchScope<'_>, access: TextAccess<'_>) -> Vec<UnreadPdfs> {
@@ -124,17 +202,93 @@ fn counts(pdfs: &Coverage, scope: SearchScope<'_>, access: TextAccess<'_>) -> Ve
         .collect()
 }
 
+fn missing_inventory(state: &State, access: TextAccess<'_>, libraries: Option<&[LibraryId]>) -> usize {
+    let Some((reading, _)) = &state.zotero_search else {
+        return 0;
+    };
+    state
+        .libraries
+        .keys()
+        .filter(|id| {
+            libraries.is_none_or(|ids| ids.contains(id))
+                && !matches!(access, TextAccess::Agent(ids) if !ids.contains(*id))
+                && reading.reads(id)
+                && reading.missing_inventory(id)
+        })
+        .count()
+}
+
+pub(super) fn unfinished(state: &State, scope: SearchScope<'_>, access: TextAccess<'_>) -> Vec<UnreadPdfs> {
+    let mut totals = BTreeMap::new();
+    let mut count = |library: &LibraryId, key: &str| {
+        if scope.libraries.is_some_and(|ids| !ids.contains(library))
+            || scope.items.is_some_and(|items| {
+                !items.contains(&ItemRef {
+                    library: library.clone(),
+                    key: key.into(),
+                })
+            })
+        {
+            return;
+        }
+        let reason = if matches!(access, TextAccess::Agent(ids) if !ids.contains(library)) {
+            UnreadReason::SwitchedOff
+        } else {
+            UnreadReason::TimedOut
+        };
+        *totals.entry(reason).or_default() += 1;
+    };
+    for parent in state.index.pdfs().filter_map(|a| a.parent.as_ref()) {
+        count(&parent.library, &parent.key);
+    }
+    if let Some((reading, _)) = &state.zotero_search {
+        reading.visit_pdf_attachments(|id, _, parent| count(id, parent));
+    }
+    let mut unread: Vec<_> = totals
+        .into_iter()
+        .map(|(reason, count)| UnreadPdfs { reason, count })
+        .collect();
+    let count = missing_inventory(state, access, scope.libraries);
+    if count > 0 {
+        unread.push(UnreadPdfs {
+            reason: UnreadReason::Inventory,
+            count,
+        });
+    }
+    unread
+}
+
 #[derive(Clone)]
 struct Revision {
     settings: u64,
     reader: bool,
     allowed: Option<BTreeSet<LibraryId>>,
+    client: Option<(PathBuf, Option<String>)>,
     outside: bool,
+    admitted: Arc<Mutex<BTreeMap<ItemRef, Admitted>>>,
     publication: Weak<()>,
     zotero: Option<Weak<ZoteroReading>>,
 }
 
 impl Revision {
+    // Grants can change in another process. Never poll settings in the
+    // person's worker or inside the extractor's hot cancellation loop.
+    fn permitted(&self) -> bool {
+        use crate::settings::agent_access;
+        use ibis_core::contract::settings::SettingsAttachmentGrant;
+        let (Some((path, app)), Some(ids)) = (&self.client, &self.allowed) else {
+            return true;
+        };
+        let app = app.as_deref();
+        crate::settings::load_at_once(path).cites().is_ok_and(|saved| {
+            saved.device.attachment_text_outside_library == self.outside
+                && agent_access::active(saved, app)
+                && ids
+                    .iter()
+                    .all(|id| agent_access::attachment(saved, app, id).grant == SettingsAttachmentGrant::Remember)
+        })
+    }
+
     fn slot<'a>(&self, shared: &'a Shared) -> &'a Mutex<Option<Indexing>> {
         if self.allowed.is_some() {
             &shared.agent_search_content
@@ -147,6 +301,7 @@ impl Revision {
         self.settings == other.settings
             && self.reader == other.reader
             && self.allowed == other.allowed
+            && self.client == other.client
             && self.outside == other.outside
             && self.publication.ptr_eq(&other.publication)
             && match (&self.zotero, &other.zotero) {
@@ -163,12 +318,62 @@ pub(super) struct Indexing {
     ready: Option<Arc<SearchContent>>,
     /// Nothing more is to be read.
     whole: bool,
+    check_at: Option<Instant>,
     pdfs: Coverage,
     /// Tells a search that came too early that it can run again.
-    wake: Option<Wake>,
+    wake: Vec<Weak<dyn Fn() + Send + Sync>>,
 }
 
 type Wake = Arc<dyn Fn() + Send + Sync>;
+
+impl Indexing {
+    fn listen(&mut self, wake: &Wake) {
+        self.wake.retain(|w| w.strong_count() > 0);
+        let listener = Arc::downgrade(wake);
+        if !self.wake.iter().any(|w| w.ptr_eq(&listener)) {
+            self.wake.push(listener);
+        }
+    }
+}
+
+/// Leave parsing, folding and stemming to the worker after typing rests.
+#[derive(Clone)]
+pub(crate) struct PassageRequest {
+    text: String,
+    pub(crate) generation: u64,
+    listed: BTreeSet<ItemRef>,
+}
+
+impl PassageRequest {
+    pub(crate) fn prepare(&self) -> Option<ibis_core::search::PassageQuery> {
+        Some(ibis_core::search::PassageQuery::new(&self.text, !self.listed.is_empty())?.excluding(self.listed.clone()))
+    }
+}
+
+impl SearchResult {
+    pub(crate) fn passage_query(&self, text: &str) -> Option<PassageRequest> {
+        let guesses = !self.hits.is_empty();
+        if text.split_whitespace().nth(if guesses { 7 } else { 2 }).is_none()
+            || self.list.is_some()
+            || self.shorthand.is_some()
+            || self.kept_words
+            || !self.ignored.is_empty()
+            || self.parsed_query.sort.is_some()
+            || self
+                .parsed_query
+                .terms
+                .iter()
+                .any(|term| term.field.is_some() || term.phrase || term.negated)
+        {
+            return None;
+        }
+        Some(PassageRequest {
+            text: text.into(),
+            generation: self.text_generation,
+            listed: self.hits.iter().map(|hit| hit.item.object.id().clone()).collect(),
+        })
+    }
+}
 
 impl Engine {
     /// The words of `search` that only the PDF of `item` has, to find them in it.
@@ -180,18 +385,398 @@ impl Engine {
         state.index.passage(search, item, &content, &|| false)
     }
 
-    /// What is not read yet of the words inside PDFs: nothing, or whether at least
-    /// the marked ones are there. Reading starts here at the latest, and `wake` is
-    /// called whenever more is there.
-    pub(crate) fn words_unread(&self, wake: Option<Wake>) -> Option<bool> {
+    /// Subscribe to changes and return the generation of an unfinished publication.
+    pub(crate) fn words_unread(&self, wake: Option<Wake>) -> Option<u64> {
         let state = self.state().ok()?;
         self.search_content(&state, SearchScope::default(), TextAccess::Local);
         let mut cache = self.shared.search_content.recover_lock();
         let indexing = cache.as_mut().filter(|indexing| {
-            !indexing.whole && indexing.revision.publication.ptr_eq(&Arc::downgrade(&state.accepted))
+            !indexing.whole
+                && indexing
+                    .revision
+                    .publication
+                    .ptr_eq(&Arc::downgrade(&state.text_revision))
         })?;
-        indexing.wake = wake.or(indexing.wake.take());
-        Some(indexing.ready.is_some())
+        if let Some(wake) = wake {
+            indexing.listen(&wake);
+        }
+        Some(indexing.ready.as_ref().map_or(0, |c| c.generation))
+    }
+
+    /// The caller can stop waiting even when an OS read or a transport is
+    /// blocked. Only the request is cancelled, never the shared text reader.
+    pub(super) fn command_answer(
+        &self,
+        request: &SearchRequest,
+        allowed: Option<&BTreeSet<LibraryId>>,
+        cancel: &Cancellation,
+    ) -> Result<SearchResult, EngineError> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        // Give metadata a chance to survive even a blocked final file read.
+        // Both attempts end on the original clock.
+        for (metadata_only, until) in [(false, deadline - Duration::from_millis(200)), (true, deadline)] {
+            cancel.check()?;
+            let worker = cancel.child();
+            let (send, receive) = mpsc::sync_channel(1);
+            let wake = send.clone();
+            let _registration = cancel.on_cancel(Arc::new(move || {
+                let _ = wake.try_send(None);
+            }))?;
+            let engine = self.clone();
+            let job = worker.clone();
+            let query = request.clone();
+            let grants = allowed.cloned();
+            std::thread::Builder::new()
+                .name("ibis-command-search".into())
+                .spawn(move || {
+                    let result = if metadata_only {
+                        engine
+                            .search_with_sort(
+                                &query,
+                                &[],
+                                &job,
+                                SearchTurn {
+                                    deadline: Some(deadline),
+                                    access: grants.as_ref().map_or(TextAccess::Local, TextAccess::Agent),
+                                    metadata_only: true,
+                                    ..Default::default()
+                                },
+                            )
+                            .map(|(answer, _)| Some(answer))
+                    } else {
+                        engine.checked_answer(&query, grants.as_ref(), &job, deadline)
+                    };
+                    let _ = send.try_send(Some(result));
+                })
+                .map_err(|_| error(ErrorCode::ResourceLimit))?;
+            let answer = receive.recv_timeout(until.saturating_duration_since(Instant::now()));
+            cancel.check()?;
+            if let Ok(Some(result)) = answer
+                && Instant::now() < deadline
+                && let Some(answer) = result?
+            {
+                return Ok(answer);
+            }
+            worker.cancel();
+        }
+
+        // Even the metadata ranking ran out of time. Do no more searching.
+        let state = self.state()?;
+        let libraries = request.libraries.as_deref();
+        let scope = SearchScope { libraries, items: None };
+        Ok(SearchResult {
+            snapshot: state.index.snapshot().fingerprints().clone(),
+            complete: false,
+            unread: unfinished(&state, scope, allowed.map_or(TextAccess::Local, TextAccess::Agent)),
+            source_health: health::SourceHealth::of(
+                state
+                    .libraries
+                    .values()
+                    .filter(|l| libraries.is_none_or(|ids| ids.contains(&l.id))),
+            ),
+            text_generation: 0,
+            closest_passages: vec![],
+            hits: vec![],
+            list: None,
+            collections: vec![],
+            shorthand: None,
+            kept_words: false,
+            parsed_query: Default::default(),
+            ignored: vec![],
+            hint: None,
+        })
+    }
+
+    fn checked_answer(
+        &self,
+        request: &SearchRequest,
+        allowed: Option<&BTreeSet<LibraryId>>,
+        cancel: &Cancellation,
+        deadline: Instant,
+    ) -> Result<Option<SearchResult>, EngineError> {
+        self.accept_web()?;
+        let access = allowed.map_or(TextAccess::Local, TextAccess::Agent);
+        let mut state = self.state()?;
+        let stale = |state: &State| {
+            let stop = cancel.clone();
+            state
+                .zotero_search
+                .as_ref()
+                .is_some_and(|(z, _)| !z.database_current(Arc::new(move || stop.is_cancelled())))
+        };
+        if stale(&state) {
+            if self.read_zotero(false, None, None, cancel).is_err() {
+                return Ok(None);
+            }
+            state = self.state()?;
+            if stale(&state) {
+                return Ok(None);
+            }
+        }
+        if missing_inventory(&state, access, request.libraries.as_deref()) > 0 {
+            let (send, receive) = mpsc::sync_channel(1);
+            let wake = send.clone();
+            let _subscription = self.subscribe(move || {
+                let _ = send.try_send(());
+            })?;
+            let _registration = cancel.on_cancel(Arc::new(move || {
+                let _ = wake.try_send(());
+            }))?;
+            loop {
+                cancel.check()?;
+                state = self.state()?;
+                if missing_inventory(&state, access, request.libraries.as_deref()) == 0 {
+                    break;
+                }
+                if receive
+                    .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                    .is_err()
+                {
+                    return Ok(None);
+                }
+            }
+        }
+        let mut rejected = BTreeSet::new();
+        loop {
+            if Instant::now() >= deadline {
+                return Ok(None);
+            }
+            let (mut answer, _) = self.search_with_sort(
+                request,
+                &[],
+                cancel,
+                SearchTurn {
+                    access,
+                    deadline: Some(deadline),
+                    rejected: allowed.map(|_| &rejected),
+                    ..Default::default()
+                },
+            )?;
+            if allowed.is_some() {
+                if answer
+                    .hits
+                    .iter()
+                    .any(|hit| hit.attachments.is_empty() && hit.matched.contains(&MatchField::Attachment))
+                    || answer.closest_passages.iter().any(|p| p.attachment.is_none())
+                {
+                    return Ok(None);
+                }
+                let failed = self.failed_sources(&answer, cancel, deadline)?;
+                // A new publication can replace the words and their file
+                // fingerprints during validation. Rank and check that version
+                // together, without carrying over rejections from the old one.
+                if answer.text_generation != 0
+                    && self
+                        .shared
+                        .agent_search_content
+                        .recover_lock()
+                        .as_ref()
+                        .and_then(|index| index.ready.as_ref())
+                        .is_some_and(|ready| ready.generation != answer.text_generation)
+                {
+                    rejected.clear();
+                    continue;
+                }
+                if !failed.is_empty() {
+                    let before = rejected.len();
+                    rejected.extend(failed);
+                    if before == rejected.len() {
+                        return Ok(None);
+                    }
+                    continue;
+                }
+                if answer.list.is_none() {
+                    answer.hits.truncate(request.limit);
+                }
+                ensure_budget(&answer)?;
+            }
+            if stale(&state) {
+                let _ = self.read_zotero(false, None, None, cancel);
+                return Ok(None);
+            }
+            return Ok(Some(answer));
+        }
+    }
+
+    /// Wait for the same background reader as the picker. The deadline and
+    /// cancellation belong to this request, not to the shared reader.
+    pub(super) fn wait_for_content(
+        &self,
+        state: &Arc<State>,
+        scope: SearchScope<'_>,
+        access: TextAccess<'_>,
+        cancel: &Cancellation,
+        deadline: Instant,
+    ) -> Result<(Option<Arc<SearchContent>>, Vec<UnreadPdfs>), EngineError> {
+        // Leave time to rank and check the partial publication.
+        let deadline = deadline - Duration::from_millis(500);
+        let first = self.search_content(state, scope, access);
+        cancel.check()?;
+        if !first.1.iter().any(|p| p.reason == UnreadReason::StillReading) {
+            return Ok(first);
+        }
+        let (send, ready) = mpsc::sync_channel(1);
+        let wake: Wake = Arc::new(move || {
+            let _ = send.try_send(());
+        });
+        let _registration = cancel.on_cancel(wake.clone())?;
+        loop {
+            cancel.check()?;
+            let slot = match access {
+                TextAccess::Agent(_) => &self.shared.agent_search_content,
+                TextAccess::Local => &self.shared.search_content,
+            };
+            let mut cache = slot.recover_lock();
+            let Some(current) = cache.as_mut().filter(|c| {
+                c.revision.publication.ptr_eq(&Arc::downgrade(&state.text_revision))
+                    && c.revision.allowed.as_ref()
+                        == match access {
+                            TextAccess::Local => None,
+                            TextAccess::Agent(ids) => Some(ids),
+                        }
+                    && c.revision.settings == SETTINGS.load(Ordering::Acquire)
+            }) else {
+                return Ok(first);
+            };
+            let unread = counts(&current.pdfs, scope, access);
+            if current.whole
+                || Instant::now() >= deadline
+                || !unread.iter().any(|p| p.reason == UnreadReason::StillReading)
+            {
+                return Ok((current.ready.clone(), unread));
+            }
+            current.listen(&wake);
+            drop(cache);
+            // The first wake can be just Zotero's highlights. Each further
+            // publication uses the time left on the same deadline.
+            let _ = ready.recv_timeout(deadline.saturating_duration_since(Instant::now()));
+        }
+    }
+
+    /// Validate every contributor, including the extra hit used to decide
+    /// completeness. A failed source is removed before reranking.
+    fn failed_sources(
+        &self,
+        result: &SearchResult,
+        cancel: &Cancellation,
+        deadline: Instant,
+    ) -> Result<BTreeSet<ItemRef>, EngineError> {
+        let outside = self.outside_library();
+        let state = self.state()?;
+        let revision = self
+            .shared
+            .agent_search_content
+            .recover_lock()
+            .as_ref()
+            .filter(|index| {
+                index.revision.publication.ptr_eq(&Arc::downgrade(&state.text_revision))
+                    && index.revision.settings == SETTINGS.load(Ordering::Acquire)
+                    && index.revision.outside == outside
+                    && index
+                        .ready
+                        .as_ref()
+                        .is_some_and(|c| c.generation == result.text_generation)
+            })
+            .map(|index| index.revision.clone());
+        let stopped = cancel.clone();
+        let stopped: Arc<dyn Fn() -> bool + Send + Sync> =
+            Arc::new(move || stopped.is_cancelled() || Instant::now() >= deadline);
+        let mut checked = BTreeMap::new();
+        let mut zotero = state
+            .zotero_search
+            .as_ref()
+            .map(|(z, port)| z.search_check(*port, outside, &*stopped, deadline));
+        let mut permitted = BTreeMap::new();
+        let mut check = |id: ItemRef| {
+            *permitted.entry(id).or_insert_with_key(|id| {
+                let Some(revision) = &revision else { return false };
+                if revision.allowed.as_ref().is_none_or(|ids| !ids.contains(&id.library))
+                    || stopped()
+                    || !revision.permitted()
+                {
+                    return false;
+                }
+                let admitted = revision.admitted.recover_lock().get(id).cloned();
+                match admitted {
+                    Some(Admitted::File(file)) => {
+                        let Some(read) = file.read else { return false };
+                        let (library, seen) = file.library.as_ref();
+                        if !*checked
+                            .entry(library.clone())
+                            .or_insert_with(|| seen.is_current(library))
+                        {
+                            return false;
+                        }
+                        seen.attachment_resolver(outside)(&file.original, &*stopped)
+                            .ok()
+                            .flatten()
+                            .as_ref()
+                            == Some(&read.path)
+                            && revision.permitted()
+                            && ibis_sources::pdf::PdfReader::attachment_bytes(&read.path, stopped.clone())
+                                .is_ok_and(|bytes| Fingerprint::of_bytes(&bytes) == read.digest)
+                    }
+                    Some(Admitted::Zotero(file)) => zotero.as_mut().is_some_and(|allowed| allowed(id, &file)),
+                    None => false,
+                }
+            })
+        };
+        for hit in &result.hits {
+            for key in &hit.attachments {
+                check(ItemRef {
+                    library: hit.item.object.id().library.clone(),
+                    key: key.to_string(),
+                });
+            }
+        }
+        for id in result.closest_passages.iter().filter_map(|p| p.attachment.clone()) {
+            check(id);
+        }
+        cancel.check()?;
+        let current = Arc::ptr_eq(&state.text_revision, &self.state()?.text_revision)
+            && revision
+                .as_ref()
+                .is_some_and(|r| r.settings == SETTINGS.load(Ordering::Acquire));
+        let failed: BTreeSet<_> = permitted
+            .into_iter()
+            .filter_map(|(id, ok)| (!current || !ok).then_some(id))
+            .collect();
+        // Force byte validation even if the stamp survived a restore.
+        // Keep the schedule independent of which words matched.
+        if let Some(revision) = revision.filter(|_| current && !failed.is_empty()) {
+            let mut admitted = revision.admitted.recover_lock();
+            for id in &failed {
+                if let Some(Admitted::File(file)) = admitted.get_mut(id) {
+                    file.stamp = None;
+                }
+            }
+        }
+        Ok(failed)
+    }
+
+    /// A picker job uses just the publication its normal search saw.
+    pub(crate) fn passage_source(
+        &self,
+        snapshot: &Arc<Snapshot>,
+        generation: u64,
+    ) -> Option<(Arc<SnapshotIndex>, Arc<SearchContent>)> {
+        let state = self.state().ok()?;
+        let cache = self.shared.search_content.recover_lock();
+        let current = cache.as_ref()?;
+        if !Arc::ptr_eq(snapshot, state.index.snapshot())
+            || !current
+                .revision
+                .publication
+                .ptr_eq(&Arc::downgrade(&state.text_revision))
+            || current.revision.allowed.is_some()
+            || current.revision.settings != SETTINGS.load(Ordering::Acquire)
+        {
+            return None;
+        }
+        Some((
+            state.index.clone(),
+            current.ready.clone().filter(|c| c.generation == generation)?,
+        ))
     }
 
     pub(super) fn search_content(
@@ -205,24 +790,50 @@ impl Engine {
             return (None, vec![]);
         }
         let revision = Revision {
+            admitted: Arc::default(),
+            client: match access {
+                TextAccess::Agent(_) => self
+                    .online_settings
+                    .clone()
+                    .map(|path| (path, self.search_client.clone())),
+                TextAccess::Local => None,
+            },
+            outside: matches!(access, TextAccess::Agent(_)) && self.outside_library(),
             settings: SETTINGS.load(Ordering::Acquire),
             reader: self.pdf.is_some(),
             allowed: match access {
                 TextAccess::Local => None,
-                TextAccess::Agent(ids) => Some(ids.clone()),
+                TextAccess::Agent(libraries) => Some(libraries.clone()),
             },
-            outside: matches!(access, TextAccess::Agent(_)) && self.outside_library(),
-            publication: Arc::downgrade(&state.accepted),
+            publication: Arc::downgrade(&state.text_revision),
             zotero: state.zotero_search.as_ref().map(|(reading, _)| Arc::downgrade(reading)),
         };
-        let mut cache = revision.slot(&self.shared).recover_lock();
-        let mut wake = None;
-        if let Some(previous) = cache.as_mut() {
-            if previous.revision.matches(&revision) {
-                return (previous.ready.clone(), counts(&previous.pdfs, scope, access));
+        let slot = revision.slot(&self.shared);
+        let mut cache = slot.recover_lock();
+        if let Some(previous) = cache.as_mut()
+            && previous.revision.matches(&revision)
+        {
+            if previous.check_at.is_some_and(|at| Instant::now() >= at)
+                && let Some(ready) = previous.ready.clone()
+            {
+                previous.check_at = None;
+                let engine = self.clone();
+                let revision = previous.revision.clone();
+                let cancel = previous.cancel.clone();
+                if std::thread::Builder::new()
+                    .name("ibis-check-pdfs".into())
+                    .spawn(move || engine.refresh_files(revision, cancel, ready))
+                    .is_err()
+                {
+                    previous.check_at = Some(Instant::now() + RECHECK);
+                }
             }
+            return (previous.ready.clone(), counts(&previous.pdfs, scope, access));
+        }
+        let mut wake = Vec::new();
+        if let Some(previous) = cache.as_mut() {
             previous.cancel.cancel();
-            wake = previous.wake.take();
+            wake = std::mem::take(&mut previous.wake);
         }
         let item = |library: &LibraryId, key: &str| ItemRef {
             library: library.clone(),
@@ -231,6 +842,9 @@ impl Engine {
         if matches!(access, TextAccess::Agent(ids) if ids.is_empty()) {
             *cache = None;
             drop(cache);
+            for listener in wake.into_iter().filter_map(|w| w.upgrade()) {
+                listener();
+            }
             let in_scope = |library: &LibraryId, key: &str| {
                 scope.libraries.is_none_or(|ids| ids.contains(library))
                     && scope.items.is_none_or(|items| items.contains(&item(library, key)))
@@ -283,11 +897,14 @@ impl Engine {
             cancel: cancel.clone(),
             ready: None,
             whole,
+            check_at: None,
             pdfs: pdfs.clone(),
             wake,
         };
         *cache = Some(pending);
         if whole {
+            drop(cache);
+            self.wake_searches(slot);
             return (None, unread);
         }
         let state = state.clone();
@@ -298,18 +915,33 @@ impl Engine {
         if std::thread::Builder::new()
             .name("ibis-search-text".into())
             .spawn(move || {
-                let publish = |content, whole, pdfs| {
+                let publish = |mut content: SearchContent, whole, pdfs| {
+                    let permitted = revision.permitted();
                     let mut cache = revision.slot(&engine.shared).recover_lock();
-                    if let Some(current) = cache.as_mut().filter(|current| current.cancel.same(&cancel)) {
+                    if let Some(current) = cache
+                        .as_mut()
+                        .filter(|current| current.revision.matches(&revision) && current.cancel.same(&cancel))
+                    {
+                        if !permitted {
+                            let wake = std::mem::take(&mut current.wake);
+                            *cache = None;
+                            drop(cache);
+                            cancel.cancel();
+                            for listener in wake.into_iter().filter_map(|w| w.upgrade()) {
+                                listener();
+                            }
+                            return;
+                        }
+                        content.generation = GENERATION.fetch_add(1, Ordering::Relaxed);
                         current.ready = Some(Arc::new(content));
                         current.whole = whole;
-                        current.pdfs = pdfs;
-                        let wake = current.wake.clone();
-                        drop(cache);
-                        let _ = engine.shared.notify();
-                        if let Some(wake) = wake {
-                            wake();
+                        if whole && enabled {
+                            current.check_at = Some(Instant::now() + RECHECK);
                         }
+                        current.pdfs = pdfs;
+                        drop(cache);
+                        engine.wake_searches(revision.slot(&engine.shared));
+                        let _ = engine.shared.notify();
                     }
                 };
                 let mut content = SearchContent::default();
@@ -344,9 +976,127 @@ impl Engine {
             for (_, why) in current.pdfs.values_mut() {
                 *why = Some(UnreadReason::CouldNotOpen);
             }
-            return (None, counts(&current.pdfs, scope, access));
+            let unread = counts(&current.pdfs, scope, access);
+            drop(cache);
+            self.wake_searches(slot);
+            return (None, unread);
         }
         (None, unread)
+    }
+
+    // Search starts this pass at most once per interval. The picker keeps
+    // its publication until a changed file has been read on this worker.
+    fn refresh_files(&self, revision: Revision, cancel: Cancellation, mut ready: Arc<SearchContent>) {
+        let Some(reader) = &self.pdf else { return };
+        let settings = revision.settings;
+        let stale = cancel.clone();
+        let stop = Arc::new(move || stale.is_cancelled() || SETTINGS.load(Ordering::Acquire) != settings);
+        let slot = revision.slot(&self.shared);
+        let files = revision
+            .admitted
+            .recover_lock()
+            .iter()
+            .filter_map(|(id, file)| {
+                if let Admitted::File(file) = file {
+                    Some((id.clone(), file.clone()))
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>();
+        let mut changes = Vec::new();
+        let mut libraries = BTreeMap::new();
+        let mut cache = None;
+        for (id, mut file) in files {
+            if stop() || !revision.permitted() {
+                break;
+            }
+            let (library, seen) = file.library.as_ref();
+            if revision.allowed.is_some()
+                && !*libraries
+                    .entry(library.clone())
+                    .or_insert_with(|| seen.is_current(library))
+            {
+                continue;
+            }
+            let path = seen.attachment_resolver(revision.outside)(&file.original, &*stop);
+            let current = path.as_ref().ok().and_then(|p| p.as_ref()).and_then(|path| {
+                if !revision.permitted() {
+                    return None;
+                }
+                // Only the identity, size and mtime are needed here. The
+                // snapshot reader checks the PDF header on an actual change.
+                ibis_sources::pdf::LocalPdf::open_any(path, stop.clone())
+                    .ok()
+                    .map(|pdf| (path, pdf.stamp()))
+            });
+            let unchanged = match current {
+                None => file.read.is_none() && file.stamp.is_none(),
+                Some((path, stamp)) => {
+                    file.stamp == Some(stamp) && file.read.as_ref().is_none_or(|read| read.path == *path)
+                }
+            };
+            if unchanged {
+                continue;
+            }
+            let observed = current.map(|(_, stamp)| stamp);
+            let Some(parent) = slot
+                .recover_lock()
+                .as_ref()
+                .filter(|i| i.cancel.same(&cancel))
+                .and_then(|i| i.pdfs.get(&id).map(|(parent, _)| parent.clone()))
+            else {
+                return;
+            };
+            let cache = cache.get_or_insert_with(|| {
+                let folders = self.shared.sources.recover_lock().file_paths();
+                cache::open(&folders)
+            });
+            let reason = file.index(
+                path,
+                &id,
+                &parent,
+                Arc::make_mut(&mut ready),
+                reader,
+                cache.as_ref(),
+                &revision,
+                stop.clone(),
+            );
+            // A malformed replacement may have no PDF snapshot. Avoid
+            // repeatedly opening it until its metadata changes again.
+            if file.stamp.is_none() && reason == Some(UnreadReason::CouldNotOpen) {
+                file.stamp = observed;
+            }
+            changes.push((id, file, reason));
+        }
+        let permitted = revision.permitted();
+        let mut cache = slot.recover_lock();
+        let Some(index) = cache.as_mut().filter(|i| i.cancel.same(&cancel)) else {
+            return;
+        };
+        index.check_at = Some(Instant::now() + RECHECK);
+        if changes.is_empty() || !permitted || stop() {
+            return;
+        }
+        let mut admitted = revision.admitted.recover_lock();
+        for (id, file, reason) in changes {
+            if let Some((_, why)) = index.pdfs.get_mut(&id) {
+                *why = reason;
+            }
+            admitted.insert(id, Admitted::File(file));
+        }
+        drop(admitted);
+        Arc::make_mut(&mut ready).generation = GENERATION.fetch_add(1, Ordering::Relaxed);
+        index.ready = Some(ready);
+        drop(cache);
+        let _ = self.shared.notify();
+    }
+
+    fn wake_searches(&self, slot: &Mutex<Option<Indexing>>) {
+        let listeners = slot.recover_lock().as_ref().map(|current| current.wake.clone());
+        for wake in listeners.into_iter().flatten().filter_map(|w| w.upgrade()) {
+            wake();
+        }
     }
 
     fn index_search_content(
@@ -368,9 +1118,15 @@ impl Engine {
                 LocalZotero::on_port(*port),
                 &mut content,
                 stop.clone(),
-                revision.allowed.as_ref(),
-                revision.outside,
-                |id, read| {
+                revision.allowed.as_ref().map(|ids| (ids, revision.outside)),
+                &|| revision.permitted(),
+                |id, read, file| {
+                    if let Some(file) = file {
+                        revision
+                            .admitted
+                            .recover_lock()
+                            .insert(id.clone(), Admitted::Zotero(file));
+                    }
                     if let Some((_, why)) = pdfs.get_mut(&id) {
                         *why = match read {
                             SearchRead::Complete => None,
@@ -419,6 +1175,7 @@ impl Engine {
         let cache = cache::open(&folders);
         let listed = revision.allowed.as_ref().map(|ids| {
             Self::listed_files(state, None)
+                .take_while(|_| !stop())
                 .filter(|(file, _)| ids.contains(&file.id.library) && file.availability != Availability::Online)
                 .map(|(file, _)| &file.id)
                 .collect::<BTreeSet<_>>()
@@ -426,7 +1183,7 @@ impl Engine {
         if stop() {
             return content;
         }
-        for (path, parents) in parents {
+        for (library, parents) in parents {
             if stop() || !content.has_room() {
                 break;
             }
@@ -434,11 +1191,14 @@ impl Engine {
                 .values()
                 .map(|row| (row.object.id(), &row.fingerprints.full))
                 .collect();
-            let Ok(attachments) = ibis_sources::attachment_files(&path, &source, revision.outside, &*stop) else {
+            let Ok((seen, attachments)) = ibis_sources::attachment_locations(&library, &source, &*stop, |_, _, _| {})
+            else {
                 continue;
             };
+            let library = Arc::new((library, seen.revision()));
+            let resolve = library.1.attachment_resolver(revision.outside);
             for ((parent, _), attachments) in parents.into_iter().zip(attachments) {
-                for (key, path) in attachments {
+                for (key, original) in attachments {
                     if stop() || !content.has_room() {
                         return content;
                     }
@@ -446,35 +1206,37 @@ impl Engine {
                         library: parent.library.clone(),
                         key,
                     };
-                    let Some((_, why)) = pdfs.get_mut(&id) else { continue };
-                    if listed.as_ref().is_some_and(|files| !files.contains(&id)) {
+                    let Some((parent, why)) = pdfs.get_mut(&id) else {
+                        continue;
+                    };
+                    if listed.as_ref().is_some_and(|allowed| !allowed.contains(&id)) {
                         continue;
                     }
-                    *why = match path {
-                        Err(ibis_sources::SourceError::AttachmentOutsideLibrary) => Some(UnreadReason::OutsideLibrary),
-                        Ok(Some(path)) => match cache::pages(cache.as_ref(), &id, reader, &path, stop.clone()) {
-                            Ok(pages) => {
-                                let mut complete = true;
-                                for page in pages {
-                                    complete &= content.add_attachment(parent.clone(), &page);
-                                }
-                                (!complete).then_some(if listed.is_some() {
-                                    UnreadReason::SearchLimit
-                                } else {
-                                    UnreadReason::TooLarge
-                                })
-                            }
-                            Err(reason) if listed.is_some() => Some(refusal(reason)),
-                            Err(Refusal::TooLarge) => Some(UnreadReason::TooLarge),
-                            Err(_) => Some(UnreadReason::CouldNotOpen),
-                        },
-                        Ok(None) | Err(ibis_sources::SourceError::Missing) if listed.is_some() => {
-                            Some(UnreadReason::Missing)
-                        }
-                        Err(ibis_sources::SourceError::OnlineOnly) if listed.is_some() => Some(UnreadReason::CloudOnly),
-                        _ => Some(UnreadReason::CouldNotOpen),
+                    if !revision.permitted() {
+                        return content;
+                    }
+                    let mut file = FileLocation {
+                        library: library.clone(),
+                        original,
+                        read: None,
+                        stamp: None,
                     };
-                    if last.elapsed() >= Duration::from_secs(1) {
+                    let path = resolve(&file.original, &*stop);
+                    *why = file.index(
+                        path,
+                        &id,
+                        parent,
+                        &mut content,
+                        reader,
+                        cache.as_ref(),
+                        revision,
+                        stop.clone(),
+                    );
+                    revision.admitted.recover_lock().insert(id, Admitted::File(file));
+                    // The last file goes straight to the final publication.
+                    if last.elapsed() >= Duration::from_secs(1)
+                        && pdfs.values().any(|(_, why)| *why == Some(UnreadReason::StillReading))
+                    {
                         progress(&content, pdfs);
                         last = Instant::now();
                     }
@@ -482,6 +1244,116 @@ impl Engine {
             }
         }
         content
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod passage_tests {
+    use super::*;
+    use crate::picker::tests::indexed_birds;
+
+    #[cfg(unix)]
+    #[test]
+    fn one_shot_search_returns_partial_text_and_the_reader_continues() {
+        use std::{fs, os::unix::fs::PermissionsExt};
+        let home = crate::test_support::scratch().unwrap();
+        let root = home.path();
+        let bib = root.join("birds.bib");
+        fs::write(
+            &bib,
+            "@book{a,title={First},file={:a.pdf:PDF}}\n@book{b,title={Second},file={:b.pdf:PDF}}",
+        )
+        .unwrap();
+        let program = root.join("invented-ibis");
+        // The first PDF takes long enough to publish progress. Hold the
+        // second until the command has returned, without starting a new job.
+        fs::write(
+            &program,
+            r#"#!/bin/sh
+cat >/dev/null
+if mkdir "$0.first" 2>/dev/null; then
+    sleep 1
+else
+    while [ ! -f "$0.continue" ]; do sleep 0.05; done
+fi
+printf '{"read":{"pages":1,"labels":null,"text":["Brass lantern"]}}'
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+        for name in ["a.pdf", "b.pdf"] {
+            fs::write(root.join(name), b"%PDF-1.7\n").unwrap();
+        }
+        let reader = ibis_sources::pdf::PdfReader::new(program.clone());
+        let engine = Engine::new().unwrap().without_file_watches().with_pdf_reader(reader);
+        let cancel = Cancellation::default();
+        engine.open_file_id(&bib, &cancel).unwrap();
+        let request = serde_json::from_value(json!({"query":"brass lantern"})).unwrap();
+        let first = engine.command_search(&request, &cancel).unwrap();
+        fs::write(program.with_extension("continue"), []).unwrap();
+        assert_eq!(first.hits.len(), 1);
+        assert_eq!(
+            first.unread,
+            [UnreadPdfs {
+                reason: UnreadReason::StillReading,
+                count: 1
+            }]
+        );
+        let next = engine.command_search(&request, &cancel).unwrap();
+        assert_eq!(next.hits.len(), 2);
+        assert!(next.unread.is_empty());
+    }
+
+    #[test]
+    fn two_partial_publications_are_distinct_even_with_one_snapshot() {
+        let (_home, engine) = indexed_birds("Nesting gulls shelter from winter storms.");
+        let request = serde_json::from_value(json!({"query":"nesting gulls shelter"})).unwrap();
+        let exact = engine.command_search(&request, &Cancellation::default()).unwrap();
+        assert_eq!(exact.hits.len(), 1);
+        let snapshot = engine.snapshot().unwrap();
+        let old = exact.text_generation;
+        engine.shared.search_content.recover_lock().as_mut().unwrap().whole = false;
+        assert_eq!(engine.words_unread(None), Some(old));
+        assert!(engine.passage_source(&snapshot, old).is_some());
+        let next = GENERATION.fetch_add(1, Ordering::Relaxed);
+        {
+            let mut cache = engine.shared.search_content.recover_lock();
+            Arc::make_mut(cache.as_mut().unwrap().ready.as_mut().unwrap()).generation = next;
+        }
+        assert_eq!(engine.words_unread(None), Some(next));
+        assert!(engine.passage_source(&snapshot, old).is_none());
+        assert!(engine.passage_source(&snapshot, next).is_some());
+    }
+
+    #[test]
+    fn public_search_does_not_join_a_pending_command_wait() {
+        let (_home, engine) = indexed_birds("Nesting gulls shelter from winter storms.");
+        let cancel = Cancellation::default();
+        let query = json!({"query":"The gull nests were sheltered during the winter gales"});
+        let request = serde_json::from_value(query.clone()).unwrap();
+        // The daemon's one-shot command uses the same wire contract as the CLI.
+        let Reply::Search(answer) = engine.one_shot_search(request, &cancel).unwrap().data else {
+            panic!()
+        };
+        assert_eq!(answer.closest_passages.len(), 1);
+        let suggestion = serde_json::to_value(&answer.closest_passages[0]).unwrap();
+        assert_eq!(suggestion["near_page"], 1);
+        assert_eq!(suggestion["exact"], false);
+        assert!(suggestion.get("page").is_none());
+        {
+            let mut cache = engine.shared.search_content.recover_lock();
+            let current = cache.as_mut().unwrap();
+            current.whole = false;
+            for (_, reason) in current.pdfs.values_mut() {
+                *reason = Some(UnreadReason::StillReading);
+            }
+        }
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let answer = engine.reply(Method::Search, &query, &cancel).unwrap();
+        let Reply::Search(data) = answer.data else { panic!() };
+        assert!(data.closest_passages.is_empty());
+        assert!(Instant::now() < deadline);
     }
 }
 
@@ -516,7 +1388,8 @@ mod tests {
         for outside in [false, true, false] {
             fs::write(
                 &settings,
-                json!({"schema_version":2, "attachment_text_outside_library":outside}).to_string(),
+                json!({"schema_version":2, "attachment_text":granted, "attachment_text_outside_library":outside})
+                    .to_string(),
             )
             .unwrap();
             let deadline = Instant::now() + Duration::from_secs(10);
@@ -542,6 +1415,18 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(10));
             }
         }
+        let previous = engine
+            .shared
+            .agent_search_content
+            .recover_lock()
+            .as_ref()
+            .unwrap()
+            .cancel
+            .clone();
+        let denied = engine.search_for_mcp(&request, &BTreeSet::new(), &cancel).unwrap();
+        assert!(denied.hits.is_empty());
+        assert!(previous.is_cancelled());
+        assert!(engine.shared.agent_search_content.recover_lock().is_none());
         assert_eq!(engine.search(&request, &cancel).unwrap().hits.len(), personal_hits);
     }
 
@@ -669,6 +1554,229 @@ mod tests {
             .dispatch(Method::Libraries, &open, &Cancellation::default())
             .unwrap();
         engine
+    }
+
+    fn granted_search(engine: &Engine, query: &str) -> SearchResult {
+        let cancel = Cancellation::default();
+        let allowed = BTreeSet::from([engine.libraries().unwrap().libraries[0].id.clone()]);
+        let request = serde_json::from_value(json!({"query":query})).unwrap();
+        engine.search_for_mcp(&request, &allowed, &cancel).unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_last_slow_pdf_publishes_once_and_survives_the_agent_check() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = crate::test_support::scratch().unwrap();
+        let root = home.path();
+        let bib = root.join("books.bib");
+        fs::write(&bib, "@book{book,title={Atlas},file={:book.pdf:PDF}}").unwrap();
+        fs::write(root.join("book.pdf"), b"%PDF-1.7\n").unwrap();
+        let program = root.join("extract");
+        // Cross the one-second progress interval on the only attachment.
+        fs::write(
+            &program,
+            r#"#!/bin/sh
+cat >/dev/null
+sleep 1
+printf '{"read":{"pages":1,"labels":null,"text":["Amber lantern."]}}'
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+        let engine = Engine::new()
+            .unwrap()
+            .without_file_watches()
+            .with_pdf_reader(ibis_sources::pdf::PdfReader::new(program));
+        engine.open_file_id(&bib, &Cancellation::default()).unwrap();
+        let (send, notified) = mpsc::sync_channel(1);
+        let events = engine
+            .subscribe(move || {
+                let _ = send.try_send(());
+            })
+            .unwrap();
+        let before = events.snapshot().sequence;
+        let answer = granted_search(&engine, "lantern");
+        notified.recv_timeout(Duration::from_secs(2)).unwrap();
+        let after = events.snapshot().sequence;
+        assert_eq!(answer.hits.len(), 1);
+        assert_eq!(after - before, 1);
+    }
+
+    #[test]
+    fn closed_search_rejects_relinked_cached_words_before_indexing_and_on_return() {
+        for warm in [false, true] {
+            let home = crate::test_support::scratch().unwrap();
+            let engine = open_closed(home.path(), 0, Some("storage:book.pdf"));
+            if warm {
+                assert_eq!(granted_search(&engine, "brass lantern").hits.len(), 1);
+            }
+            let data = home.path().join("library");
+            let db = rusqlite::Connection::open(data.join("zotero.sqlite")).unwrap();
+            db.execute(
+                "UPDATE itemAttachments SET linkMode=2, path=?1 WHERE itemID=14",
+                [home.path().join("outside.pdf").to_str().unwrap()],
+            )
+            .unwrap();
+            drop(db);
+            fs::write(data.join("storage/FILE0001/.zotero-ft-cache"), "Outside telescope").unwrap();
+            let query = if warm { "brass lantern" } else { "outside telescope" };
+            assert!(granted_search(&engine, query).hits.is_empty(), "warm={warm}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn search_ignores_stamp_only_jobs_even_from_a_different_queue_owner() {
+        use ibis_sources::pdf::PdfReader;
+        use std::os::unix::fs::PermissionsExt;
+        for reopen in [false, true] {
+            let home = crate::test_support::scratch().unwrap();
+            let root = home.path();
+            let bib = root.join("books.bib");
+            fs::write(&bib, "@book{book,title={Atlas},file={:book.pdf:PDF}}").unwrap();
+            let file = root.join("book.pdf");
+            fs::write(&file, b"%PDF-1.7\nOld").unwrap();
+            let modified = file.metadata().unwrap().modified().unwrap();
+            let program = root.join("extract");
+            fs::write(
+                &program,
+                r#"#!/bin/sh
+word=$(tail -n 1)
+printf '{"read":{"pages":1,"labels":null,"text":["%s lantern"]}}' "$word"
+"#,
+            )
+            .unwrap();
+            fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+            let reader = || PdfReader::new(program.clone()).with_index(root.join("queue"), None);
+            let first = reader();
+            let index = first.index().unwrap();
+            index.enqueue(&file, Arc::new(|| false)).unwrap();
+            let end = Instant::now() + Duration::from_secs(10);
+            while index.progress().ready == 0 {
+                assert!(Instant::now() < end);
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let reader = if reopen { reader() } else { first };
+            fs::write(&file, b"%PDF-1.7\nNew").unwrap();
+            fs::File::options()
+                .write(true)
+                .open(&file)
+                .unwrap()
+                .set_modified(modified)
+                .unwrap();
+            let engine = Engine::new().unwrap().without_file_watches().with_pdf_reader(reader);
+            let cancel = Cancellation::default();
+            engine.open_file_id(&bib, &cancel).unwrap();
+            let request = serde_json::from_value(json!({"query":"new lantern"})).unwrap();
+            assert_eq!(engine.command_search(&request, &cancel).unwrap().hits.len(), 1);
+            assert!(granted_search(&engine, "old").hits.is_empty());
+        }
+    }
+
+    #[test]
+    fn live_first_command_waits_for_inventory() {
+        let server = sources::zotero_fixture::Server::new();
+        server.pause_children.store(true, Ordering::SeqCst);
+        let engine = open_live(&server);
+        let pause = server.pause_children.clone();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            pause.store(false, Ordering::SeqCst);
+        });
+        let cancel = Cancellation::default();
+        let request = serde_json::from_value(json!({"query":"brass lantern"})).unwrap();
+        let first = engine.command_search(&request, &cancel).unwrap();
+        release.join().unwrap();
+        assert_eq!(first.hits.len(), 1);
+    }
+
+    #[test]
+    fn live_first_command_reports_an_unfinished_inventory() {
+        let server = sources::zotero_fixture::Server::new();
+        server.pause_children.store(true, Ordering::SeqCst);
+        let engine = open_live(&server);
+        let answer = granted_search(&engine, "brass lantern");
+        assert!(!answer.complete);
+        assert_eq!(answer.unread, [one(UnreadReason::Inventory)]);
+    }
+
+    #[test]
+    fn live_second_command_joins_the_unfinished_read() {
+        let server = sources::zotero_fixture::Server::new();
+        server.pause_fulltext.store(true, Ordering::Release);
+        let engine = open_live(&server);
+        let end = Instant::now() + Duration::from_secs(5);
+        while missing_inventory(&engine.state().unwrap(), TextAccess::Local, None) != 0 {
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let cancel = Cancellation::default();
+        let request = serde_json::from_value(json!({"query":"brass lantern"})).unwrap();
+        let first = engine.command_search(&request, &cancel).unwrap();
+        assert_eq!(first.unread, [one(UnreadReason::StillReading)]);
+        engine
+            .dispatch(Method::Libraries, &json!({"action":"open-zotero"}), &cancel)
+            .unwrap();
+        let pause = server.pause_fulltext.clone();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            pause.store(false, Ordering::Release);
+        });
+        let next = engine.command_search(&request, &cancel).unwrap();
+        release.join().unwrap();
+        assert_eq!(next.hits.len(), 1);
+        assert_eq!(
+            server
+                .requests
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|r| r.contains("/fulltext "))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn search_deadline_includes_the_final_file_check() {
+        let home = crate::test_support::scratch().unwrap();
+        let engine = open_closed(home.path(), 0, Some("storage:book.pdf"));
+        assert_eq!(granted_search(&engine, "brass lantern").hits.len(), 1);
+        let admitted = engine
+            .shared
+            .agent_search_content
+            .recover_lock()
+            .as_ref()
+            .unwrap()
+            .revision
+            .admitted
+            .clone();
+        // Stall only the final check, after the index has already been published.
+        let guard = admitted.recover_lock();
+        let other = engine.clone();
+        let (send, receive) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = send.send(granted_search(&other, "brass lantern"));
+        });
+        let answer = receive.recv_timeout(Duration::from_secs(6)).unwrap();
+        drop(guard);
+        assert!(answer.hits.is_empty());
+        assert_eq!(answer.unread, [one(UnreadReason::TimedOut)]);
+    }
+
+    #[test]
+    fn live_search_bounds_the_final_inventory_check() {
+        let server = sources::zotero_fixture::Server::new();
+        let engine = open_live(&server);
+        assert_eq!(agent_search(&engine, 1).hits.len(), 1);
+        server.pause_children.store(true, Ordering::SeqCst);
+        let started = Instant::now();
+        let answer = granted_search(&engine, "brass lantern");
+        server.pause_children.store(false, Ordering::SeqCst);
+        assert!(started.elapsed() < Duration::from_secs(6));
+        assert!(answer.hits.is_empty());
+        assert_eq!(answer.unread, [one(UnreadReason::TimedOut)]);
     }
 
     #[test]

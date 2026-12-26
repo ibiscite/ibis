@@ -155,8 +155,16 @@ pub(crate) fn reference_row(
         .valign(gtk::Align::Center)
         .hexpand(true)
         .build();
-    text.append(&label(&row.title, 2, &["ibis-row-title"]));
+    let headline = row.sentence.as_deref().unwrap_or(&row.title);
+    text.append(&label(
+        headline,
+        if row.sentence.is_some() { 5 } else { 2 },
+        &["ibis-row-title"],
+    ));
     text.append(&label(&spoken, 1, &["dim-label", "ibis-row-byline"]));
+    if row.sentence.is_some() {
+        text.append(&label(&row.title, 2, &["dim-label", "ibis-row-byline"]));
+    }
     text.append(&label(
         &reasons,
         1,
@@ -193,12 +201,19 @@ pub(crate) fn reference_row(
     let view = gtk::ListBoxRow::builder().child(&overlay).build();
     let cited = word("picker-native-cited");
     let name = joined(
-        [row.title.as_str(), &spoken, &reasons, if added { &cited } else { "" }],
+        [
+            row.sentence.as_deref().unwrap_or_default(),
+            row.title.as_str(),
+            &spoken,
+            &reasons,
+            if added { &cited } else { "" },
+        ],
         " ",
     );
     view.update_property(&[gtk::accessible::Property::Label(&name)]);
     let tooltip = joined(
         [
+            row.sentence.as_deref().unwrap_or_default(),
             row.title.as_str(),
             flag,
             &row.full_byline,

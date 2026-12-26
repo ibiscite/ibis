@@ -410,6 +410,7 @@ fn native_message(language: Language, message: &Message) -> Option<String> {
 #[derive(Clone)]
 pub(crate) struct PickerSearchResult {
     pub sections: Vec<PickerSection>,
+    passage_query: Option<crate::service::PassageRequest>,
     /// The count of all matches. Absent for an empty search.
     pub count_label: Option<String>,
     pub status: Vec<PickerStatus>,
@@ -804,6 +805,7 @@ pub(crate) fn row(item: &SnapshotObject, language: Language, details: RowDetails
         })
         .unwrap_or_else(|| crate::catalogue::say(language, "picker-native-untitled", &[]));
     Some(PickerRow {
+        sentence: None,
         id: record.id.clone(),
         cite: item.fingerprints.cite.clone(),
         title,
@@ -1325,6 +1327,7 @@ pub(crate) fn search(
     }
     let mut empty_search = None;
     let mut hint = None;
+    let mut passage_query = None;
     let mut words = query.to_owned();
     let mut pages: HashMap<ItemRef, Locator> = HashMap::new();
     let mut hidden = None;
@@ -1364,6 +1367,10 @@ pub(crate) fn search(
                 result.hits.clear();
                 total = 0;
             }
+        }
+        // What a filter hides is likelier meant than a passage that sounds alike.
+        if segments.is_empty() && hidden.is_none() {
+            passage_query = result.passage_query(query);
         }
         if let Some(read) = &result.shorthand {
             words.clone_from(&read.search);
@@ -1452,6 +1459,7 @@ pub(crate) fn search(
     status.extend(source_status(health, language));
     Ok(PickerSearchResult {
         sections,
+        passage_query,
         empty_search,
         hint,
         count_label: total.and_then(|count| catalogue::count_in(language, "picker-result-count", count)),

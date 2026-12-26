@@ -643,7 +643,7 @@ struct ResultRow: View {
     private var lines: some View {
         VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
             HStack(alignment: .firstTextBaseline, spacing: scale.tightSpacing) {
-                Text(row.title).macTextStyle(.headline)
+                Text(verbatim: row.sentence ?? row.title).macTextStyle(.headline)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: row.flag == nil ? .infinity : nil, alignment: .leading)
                     .anchor(.rowTitle, if: marksColumns)
@@ -661,7 +661,8 @@ struct ResultRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             ZStack(alignment: .leading) {
                 Text(verbatim: " ").hidden().accessibilityHidden(true)
-                RowByline(parts: [row.bylines.first, bylineKind, row.dateText, note].compactMap { $0 }, matchReasons: row.matchReasons)
+                RowByline(parts: [row.bylines.first, bylineKind, row.dateText, note,
+                                  row.sentence == nil ? nil : row.title].compactMap { $0 }, matchReasons: row.matchReasons)
                     .measured("row.byline \(row.id.key)")
             }
             .macTextStyle(.subheadline)
@@ -678,7 +679,7 @@ struct ResultRow: View {
     }
 
     private var tooltip: String {
-        let parts: [String] = [row.title, row.flag?.title ?? "", row.fullByline] + row.matchReasons + [row.citationKey ?? ""]
+        let parts: [String] = [row.sentence ?? "", row.title, row.flag?.title ?? "", row.fullByline] + row.matchReasons + [row.citationKey ?? ""]
         return parts.filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
@@ -690,7 +691,7 @@ struct ResultRow: View {
     }
 
     var spokenLabel: String {
-        var parts = [row.title, row.flag?.title].compactMap { $0 } + row.authors
+        var parts = [row.sentence, row.title, row.flag?.title].compactMap { $0 } + row.authors
         parts += [row.journal, bylineKind, note].compactMap { $0 }
         parts += row.matchReasons
         if let date = row.dateText { parts.append(date) }

@@ -85,6 +85,9 @@ pub(super) enum Intent {
         selection: Selection,
         lifetime: Lifetime,
     },
+    Search {
+        request: ibis_engine::request::SearchRequest,
+    },
     Method {
         method: Method,
         params: Value,
@@ -376,7 +379,8 @@ impl Host {
                 let _open = locked(&self.adapter_open);
                 answer_here(engine, &intent, cancel)
             }
-            Intent::Method { .. }
+            Intent::Search { .. }
+            | Intent::Method { .. }
             | Intent::OpenFile { .. }
             | Intent::CiteKeys { .. }
             | Intent::CiteWriting { .. }
@@ -419,6 +423,7 @@ fn encode(value: impl Serialize) -> Result<Value, EngineError> {
 /// Answer what any engine can, without the daemon's shared settings.
 fn answer_here(engine: &Engine, intent: &Intent, cancel: &Cancellation) -> Result<Value, EngineError> {
     match intent {
+        Intent::Search { request } => encode(MethodReply::new(engine.one_shot_search(request.clone(), cancel)?)),
         Intent::Method { method, params } => encode(MethodReply::new(engine.reply(*method, params, cancel)?)),
         Intent::OpenFile { path } => encode(engine.open_file_id(path, cancel)?),
         Intent::OpenSource { name, library } => encode(engine.open_source(name, library.as_deref(), cancel)?),
@@ -552,6 +557,7 @@ fn request<T: DeserializeOwned>(
 ) -> std::io::Result<Result<T, EngineError>> {
     let budget = match intent {
         Intent::Method { method, params } => method.requested(params).deadline(),
+        Intent::Search { .. } => Method::Search.deadline(),
         Intent::OpenFile { .. } | Intent::OpenSource { .. } | Intent::Select { .. } => Method::Libraries.deadline(),
         Intent::CiteKeys { .. } | Intent::CiteWriting { .. } | Intent::KeyAdvice { .. } => Method::Cite.deadline(),
         Intent::KeepFolder { .. } | Intent::Edit { .. } | Intent::Restore { .. } => ibis_engine::Deadline::Change,
@@ -584,6 +590,19 @@ impl<'a> Backend<'a> {
         match self {
             Self::Local(engine) => selection.open(engine, &Cancellation::default()),
             Self::Remote(remote) => locked(remote).setup(Intent::Select { selection, lifetime }, true),
+        }
+    }
+
+    pub fn search(
+        &self,
+        request: ibis_engine::request::SearchRequest,
+        cancel: &Cancellation,
+    ) -> Result<DispatchResult<Reply>, EngineError> {
+        match self {
+            Self::Local(engine) => engine.one_shot_search(request, cancel),
+            Self::Remote(remote) => locked(remote)
+                .call::<MethodReply>(&Intent::Search { request }, true)?
+                .into_result(Method::Search),
         }
     }
 

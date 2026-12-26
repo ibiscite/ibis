@@ -3702,6 +3702,7 @@ enum SettingsDeclaration {
         "preview-share": .previewShare,
         "preview-shortcuts": .previewShortcuts,
         "preview-sidebar": .previewSidebar,
+        "preview-similar-passage": .previewSimilarPassage,
         "preview-since-cited": .previewSinceCited,
         "preview-try-again": .previewTryAgain,
         "preview-unverified": .previewUnverified,

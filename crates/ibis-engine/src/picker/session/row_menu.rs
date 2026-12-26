@@ -496,6 +496,24 @@ impl PickerSession {
                 uri: flagged.ok_or(ErrorCode::NotFound)?,
                 page: None,
             },
+            OpenPdf | OpenPdfInZotero if row.sentence.is_some() => {
+                let (attachment, physical) = self
+                    .passage_locations
+                    .get(item)
+                    .and_then(|p| p.source.as_ref())
+                    .ok_or(ErrorCode::NotFound)?;
+                let page = physical.and_then(NonZeroU32::new);
+                let in_zotero = action == OpenPdfInZotero;
+                PickerEffect::Open {
+                    uri: engine.passage_pdf(item, attachment, in_zotero, page, &cancel)?,
+                    page: if in_zotero { None } else { page },
+                }
+            }
+            OpenPreview | QuickLookPdf if row.sentence.is_some() => PickerEffect::Preview {
+                item: item.clone(),
+                printed: None,
+                words: self.words_for(item),
+            },
             // Zotero's reader is its own action; this one is the system's PDF app.
             OpenPdf | RevealPdf | CopyPdfPath | SavePdfCopy if zotero || action != OpenPdf => {
                 let Some(path) = engine

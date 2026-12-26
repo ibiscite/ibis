@@ -34,7 +34,7 @@ final class PickerAppearanceTests: XCTestCase {
         let row = PickerRow(authorCount: 0, authors: [], bylines: [], citationKey: nil,
                             cite: "fixture", command: nil, dateText: nil, firstAuthor: nil, flag: nil, fullByline: "",
                             id: ItemRef(key: "fixture", library: "fixture"), itemType: nil,
-                            journal: nil, kind: .other, kindLabel: "Reference", matchReasons: [],
+                            journal: nil, kind: .other, kindLabel: "Reference", matchReasons: [], sentence: nil,
                             title: "Shorelines in motion: sediment, memory and the invented coast during summer",
                             year: nil)
 

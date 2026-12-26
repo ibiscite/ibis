@@ -23,7 +23,7 @@ mod pasted;
 pub mod query;
 mod readings;
 mod snapshot;
-pub use content::{HighlightPages, SearchContent, TextAccess};
+pub use content::{ClosestPassage, HighlightPages, PassageQuery, SearchContent, TextAccess};
 use content::{Mark, Marks};
 pub use passage::{Passage, PassageFit, PassagePlace, PassageSearch};
 pub use query::year_letter;
@@ -136,6 +136,7 @@ struct Hit<'a> {
     pub partial: bool,
     /// Pages of matching highlights, even when the title matched too.
     pub highlight: Option<HighlightPages>,
+    attachments: Vec<Arc<str>>,
 }
 
 fn lower(c: char) -> impl Iterator<Item = char> {
@@ -444,6 +445,7 @@ fn by_identifier<'r, 'i>(
                 typo: false,
                 partial: false,
                 highlight: None,
+                attachments: vec![],
             });
         }
     }
@@ -688,6 +690,7 @@ struct Candidate<'r> {
     number: usize,
     reference: &'r Entry,
     highlight: Option<HighlightPages>,
+    attachments: Vec<Arc<str>>,
 }
 
 /// The passes that look for matches, cheapest and most certain first. A later
@@ -718,6 +721,7 @@ enum Pass {
 
 /// A record's match so far: its number, score and matched field bits.
 type Partial = (usize, u32, Fields);
+type ContentMatch = (Partial, Vec<Arc<str>>);
 
 /// Scores for one term across the snapshot, independent of scope and ranking.
 struct TermMatches {
@@ -924,6 +928,7 @@ fn rank<'r>(
             near,
             number: n,
             highlight: None,
+            attachments: vec![],
             matched: matched | if exact == 3 { MatchField::Citekey.bit() } else { 0 },
             reference,
         }
@@ -1054,7 +1059,7 @@ fn rank<'r>(
         if ranking.options.access.notes()
             && let Some(content) = ranking.options.content
         {
-            for (n, score, matched) in matching_content(
+            for ((n, score, matched), _) in matching_content(
                 &query,
                 docs,
                 texts,
@@ -1088,7 +1093,7 @@ fn rank<'r>(
         && !query.terms.is_empty()
         && let Some(content) = ranking.options.content
     {
-        for (n, score, matched) in matching_content(
+        for ((n, score, matched), attachments) in matching_content(
             &query,
             docs,
             texts,
@@ -1100,7 +1105,9 @@ fn rank<'r>(
             &packed,
             stop,
         )? {
-            candidates.push(build_candidate(n, Pass::Attachment, score, matched));
+            let mut candidate = build_candidate(n, Pass::Attachment, score, matched);
+            candidate.attachments = attachments;
+            candidates.push(candidate);
         }
     }
 
@@ -1264,6 +1271,7 @@ fn rank<'r>(
                 typo: matches!(candidate.pass, Pass::Typo | Pass::Typos),
                 partial: candidate.pass == Pass::Closest,
                 highlight: candidate.highlight,
+                attachments: candidate.attachments,
             })
             .collect(),
         total,
@@ -1451,11 +1459,22 @@ fn needs_whole_word(word: &str) -> bool {
 /// from a PDF is found with its "a" and its "3.4". Chinese, Japanese and Korean
 /// have no spaces between words.
 fn in_text(term: &Term, text: &str) -> bool {
+    in_text_at(term, text, |_| {})
+}
+
+// One witness per required word or decimal is enough. A parent can have
+// several attachments, and different words can be in different files.
+fn in_text_at(term: &Term, text: &str, mut found: impl FnMut(usize)) -> bool {
     let bytes = text.as_bytes();
     if !term.numbers.is_empty() {
         return term.numbers.iter().all(|number| {
             text.match_indices(number.as_str()).any(|(at, _)| {
-                (at == 0 || bytes[at - 1] == b' ') && bytes.get(at + number.len()).is_none_or(|&next| next == b' ')
+                let matched =
+                    (at == 0 || bytes[at - 1] == b' ') && bytes.get(at + number.len()).is_none_or(|&next| next == b' ');
+                if matched {
+                    found(at);
+                }
+                matched
             })
         });
     }
@@ -1464,7 +1483,11 @@ fn in_text(term: &Term, text: &str) -> bool {
     occurrences(&term.finder, bytes).any(|at| {
         let starts = at == 0 || bytes[at - 1] == b' ';
         let ends = || bytes.get(at + term.text.len()).is_none_or(|&next| next == b' ');
-        cjk || starts && (!whole || ends())
+        let matched = cjk || starts && (!whole || ends());
+        if matched {
+            found(at);
+        }
+        matched
     })
 }
 
@@ -1494,7 +1517,7 @@ fn matching_content(
     access: TextAccess<'_>,
     scans: &ScanCache,
     stop: &dyn Fn() -> bool,
-) -> Option<Vec<Partial>> {
+) -> Option<Vec<ContentMatch>> {
     let mut matches = Vec::new();
     if !tells_texts_apart(query) {
         return Some(matches);
@@ -1519,13 +1542,22 @@ fn matching_content(
         {
             continue;
         }
+        let mut attachments = Vec::new();
+        let mut remember = |at| {
+            if matches!(access, TextAccess::Agent(_)) && field == MatchField::Attachment {
+                let key = document.source(at);
+                if !attachments.contains(key) {
+                    attachments.push(key.clone());
+                }
+            }
+        };
         let mut score = 0;
         let mut fields = 0;
         for (t, term) in query.terms.iter().enumerate() {
             let best = best_in(term, texts, n, true, stop)?;
             let (weight, bit) = if best != 0 {
                 unpack(best)
-            } else if term.fields & field.bit() != 0 && in_text(term, text) {
+            } else if term.fields & field.bit() != 0 && in_text_at(term, text, &mut remember) {
                 (field.weight() * WORD_START, field as usize)
             } else {
                 fields = 0;
@@ -1540,7 +1572,7 @@ fn matching_content(
                 .iter()
                 .any(|term| term.fields & field.bit() != 0 && term.finder.find(text.as_bytes()).is_some())
         {
-            matches.push((n, score, fields));
+            matches.push(((n, score, fields), attachments));
         }
     }
     Some(matches)
@@ -2051,6 +2083,226 @@ mod tests {
     }
 
     #[test]
+    fn closest_passages_need_shared_words_in_one_window_and_an_attachment_grant() {
+        let paper = reference("reef", "An invented coast", "Vale", 2026);
+        let id = paper.id.clone();
+        let other = reference("fish", "Fish", "Lee", 2024);
+        let mut pdf = SearchContent::default();
+        pdf.add_pdf(
+            id.clone(),
+            "supplement",
+            &[
+                "A study of tides and the shore at high water.",
+                "On the coast. Nesting gulls shelter from\nwinter storms. A dry day.",
+                "References\nOrchids bloom among forest palms.",
+            ],
+            Some(1),
+            None,
+        );
+        pdf.add_attachment(other.id.clone(), &format!("Gulls. {} Winter.", "Fish. ".repeat(180)));
+        let index = build_index(vec![paper, other]);
+        let find = |words: &str, access: TextAccess<'_>| {
+            let query = PassageQuery::new(words, false).unwrap();
+            index
+                .closest_passages(&query, &pdf, SearchScope::default(), access, &|| false)
+                .unwrap()
+        };
+        let query = "The gull nests were sheltered during the winter gales";
+        let found = find(query, TextAccess::Local);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].item, id);
+        assert_eq!(found[0].near_page, Some(2));
+        assert_eq!(found[0].attachment.as_ref(), "supplement");
+        assert_eq!(found[0].sentence, "Nesting gulls shelter from winter storms.");
+        assert!(find(query, TextAccess::Agent(&BTreeSet::new())).is_empty());
+        assert_eq!(find(query, TextAccess::Agent(&BTreeSet::from([id.library]))).len(), 1);
+        for words in [
+            "Can distant galaxies contain frozen helium clouds",
+            "Winter storms in distant galaxies produce helium clouds",
+            "Orchids bloom among forest palms",
+            "Fish fish fish blue red",
+        ] {
+            assert!(find(words, TextAccess::Local).is_empty(), "{words}");
+        }
+        assert!(
+            index
+                .closest_passages(
+                    &PassageQuery::new(query, false).unwrap(),
+                    &pdf,
+                    Default::default(),
+                    TextAccess::Local,
+                    &|| true
+                )
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn rare_passage_words_outweigh_a_long_paraphrase_but_common_words_do_not() {
+        let mut content = SearchContent::default();
+        let mut papers = Vec::new();
+        for i in 0..10 {
+            let paper = reference(&format!("paper{i}"), "A field report", "Vale", 2026);
+            let line = if i == 0 {
+                "Field notes on measuring glaciers."
+            } else {
+                "Field notes on daily life."
+            };
+            content.add_attachment(paper.id.clone(), line);
+            papers.push(paper);
+        }
+        let index = build_index(papers);
+        let find = |words| {
+            index
+                .closest_passages(
+                    &PassageQuery::new(words, false).unwrap(),
+                    &content,
+                    Default::default(),
+                    TextAccess::Local,
+                    &|| false,
+                )
+                .unwrap()
+        };
+        // Two rare stems still aren't enough evidence for a long query.
+        assert!(find("Researchers measured glacier retreat using photographs taken annually").is_empty());
+        let found = find("Researchers measured glacier retreat");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].sentence, "Field notes on measuring glaciers.");
+        assert!(find("daily field notes").is_empty());
+    }
+
+    #[test]
+    fn passage_queries_are_plain_words_only() {
+        let plain = |text, guesses| PassageQuery::new(text, guesses).is_some();
+        for words in [
+            "@gull-winter-storm",
+            "10.1234/gull.winter.storm",
+            "https://example.org/gull-winter",
+            "gull winter storm, p. 7",
+            "gull winter storm 72",
+            "gull winter storm y:2001",
+            "gull winter \"storm\"",
+            ">gull winter storm",
+            "the gull in the winter",
+            "el invierno en la costa",
+            "東京 の 海 と 冬",
+            "الشتاء في البحر ไทย",
+        ] {
+            assert!(!plain(words, false), "{words}");
+        }
+        assert!(plain("gulls in winter storms", false));
+        assert!(!plain("gulls in winter storms", true));
+        assert!(plain("the gulls flew away during the winter storms", true));
+    }
+
+    #[test]
+    fn passage_words_must_survive_on_the_same_printed_sentence() {
+        let paper = reference("coast", "Invented coast", "Vale", 2026);
+        let id = paper.id.clone();
+        let index = build_index(vec![paper]);
+        let find = |query: &str, pages: &[&str]| {
+            let mut content = SearchContent::default();
+            let text = pages.join("\u{c}");
+            content.add_pdf(id.clone(), "second", pages, Some(1), Some(&text));
+            index
+                .closest_passages(
+                    &PassageQuery::new(query, false).unwrap(),
+                    &content,
+                    Default::default(),
+                    TextAccess::Local,
+                    &|| false,
+                )
+                .unwrap()
+        };
+        assert!(find("art artery cobalt nebula quartz", &["An artery was examined."]).is_empty());
+        assert!(find("studies studio quartz", &["A student in the studio."]).is_empty());
+        assert!(find("winter storm quartz", &["It was winter. A storm came."]).is_empty());
+        let sentence = "J. Vale et al. found running studies in sheltered bays.";
+        assert_eq!(
+            find("study run shelter", &[&sentence.replace("J. ", "J.\n")])[0].sentence,
+            sentence
+        );
+        assert!(
+            find(
+                "winter storms quartz",
+                &["WINTER STORMS\nBlue.", "WINTER STORMS\nGreen."]
+            )
+            .is_empty()
+        );
+        let long = format!("{}shal-\nlow ridges in water.", "Invented words ".repeat(20));
+        let got = find("shallow ridges quartz", &[&long]);
+        assert!(got[0].sentence.contains("shallow ridges"));
+        assert!(got[0].sentence.starts_with('…'));
+        for heading in [
+            "References",
+            "Referencias",
+            "Bibliographie",
+            "Literaturverzeichnis",
+            "Referências",
+            "المراجع",
+        ] {
+            let body = format!("{} {heading} Winter storms.", "A quiet day. ".repeat(18));
+            assert!(find("winter storms quartz", &[&body]).is_empty(), "{heading}");
+        }
+        assert_eq!(
+            find(
+                "winter storm quartz",
+                &["References are discussed. Winter storms happen."]
+            )[0]
+            .sentence,
+            "Winter storms happen."
+        );
+        assert_eq!(
+            find("estudios marinos de invierno", &["Estudios marinos en las islas."]).len(),
+            1
+        );
+        assert_eq!(find("عواصف الشتاء الساحل", &["عَوَاصِف الشتاء."]).len(), 1);
+    }
+
+    #[test]
+    #[ignore = "measure in a release build with output enabled"]
+    fn time_closest_passages() {
+        let query = PassageQuery::new(
+            "Gulls sheltered in the harbour when the winter storms reached shore",
+            false,
+        )
+        .unwrap();
+        for references in [1500, 20000] {
+            let records: Vec<_> = (0..references)
+                .map(|n| reference(&format!("paper{n}"), "Coastal birds", "Vale", 2026))
+                .collect();
+            let mut content = SearchContent::default();
+            let pages: Vec<_> = (0..10)
+                .map(|n| {
+                    format!(
+                        "{n} {}",
+                        "The winter gulls sheltered near the empty fishing boats. ".repeat(99)
+                            + "Winter gulls sheltered near the empty fishing boats."
+                    )
+                })
+                .collect();
+            let pages: Vec<_> = pages.iter().map(String::as_str).collect();
+            let mut admitted = 0;
+            for record in records.iter().take(1000) {
+                if !content.add_pdf(record.id.clone(), "paper", &pages, Some(1), None) {
+                    break;
+                }
+                admitted += 1;
+            }
+            let index = build_index(records);
+            let start = std::time::Instant::now();
+            let found = index
+                .closest_passages(&query, &content, Default::default(), TextAccess::Local, &|| false)
+                .unwrap();
+            eprintln!(
+                "{references} references, {admitted} complete PDFs of 1000 offered (9000 words each): {:?}, {} results",
+                start.elapsed(),
+                found.len()
+            );
+        }
+    }
+
+    #[test]
     fn a_sentence_copied_from_a_pdf_is_found_with_its_shortest_words() {
         let index = build_index(vec![reference("vale", "Invented atlas", "Vale", 2024)]);
         let id = || ItemRef {
@@ -2167,6 +2419,71 @@ mod tests {
                 .is_none()
             );
         }
+    }
+
+    #[test]
+    fn ordinary_pdf_search_joins_line_end_words_before_and_after_a_passage_search() {
+        let paper = reference("vale", "Invented atlas", "Vale", 2024);
+        let mut content = SearchContent::default();
+        content.add_pdf(
+            paper.id.clone(),
+            "body",
+            &["Winter rain-\nfall flooded the marshes."],
+            Some(1),
+            None,
+        );
+        let index = build_index(vec![paper]);
+        let ordinary = || {
+            let options = SearchOptions {
+                content: Some(&content),
+                ..Default::default()
+            };
+            let query = ParsedQuery::parse("rainfall", &|| false).unwrap();
+            let (hits, _) = index
+                .search_parsed(&query, 1, Default::default(), options, &|| false)
+                .unwrap();
+            assert_eq!(hits[0].matched, [MatchField::Attachment]);
+        };
+        ordinary();
+        let query = PassageQuery::new("winter rainfall flooded marshes", false).unwrap();
+        let found = index
+            .closest_passages(&query, &content, Default::default(), TextAccess::Local, &|| false)
+            .unwrap();
+        assert!(found[0].sentence.contains("rainfall"));
+        ordinary();
+    }
+
+    #[test]
+    fn agent_hits_keep_only_the_files_that_supply_the_words() {
+        let paper = reference("vale", "Invented atlas", "Vale", 2024);
+        let item = paper.id.clone();
+        let index = build_index(vec![paper]);
+        let mut content = SearchContent::default();
+        content.add_pdf(item.clone(), "body", &["Estuary", "Gulls in winter"], Some(1), None);
+        content.add_pdf(item.clone(), "extra", &["Dunes near the shore"], Some(1), None);
+        content.add_other_attachment(item.clone(), "data", "Harbour counts");
+        let libraries = BTreeSet::from([item.library]);
+        let files = |words: &str| {
+            let query = ParsedQuery::parse(words, &|| false).unwrap();
+            let options = SearchOptions {
+                content: Some(&content),
+                access: TextAccess::Agent(&libraries),
+                ..Default::default()
+            };
+            let (hits, _) = index
+                .search_parsed(&query, 1, SearchScope::default(), options, &|| false)
+                .unwrap();
+            hits[0]
+                .attachments
+                .iter()
+                .map(|key| key.to_string())
+                .collect::<BTreeSet<_>>()
+        };
+        assert!(files("Invented atlas").is_empty());
+        assert_eq!(files("atlas gulls winter"), BTreeSet::from(["body".into()]));
+        assert_eq!(files("dunes shore"), BTreeSet::from(["extra".into()]));
+        assert_eq!(files("gulls dunes"), BTreeSet::from(["body".into(), "extra".into()]));
+        assert_eq!(files("harbour counts"), BTreeSet::from(["data".into()]));
     }
 
     #[test]

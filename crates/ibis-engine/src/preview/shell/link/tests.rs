@@ -240,6 +240,49 @@ fn dialog(reply: Reply) -> Box<PreviewLinkDialog> {
 }
 
 #[test]
+fn closing_an_unmoved_guess_preserves_the_previous_reader_page() {
+    let f = Fixture::new("");
+    let places = crate::picker::PdfPlaces::beside(&f.settings);
+    let context = || Context {
+        places: Some(places.clone()),
+        ..f.context()
+    };
+    let mut view = f.view();
+    view.selection = None;
+    view.place = Some(PreviewPlace { page: 1, y: 0 });
+    view.remember(1, None, &mut context());
+    view.similar = true;
+    view.place = Some(PreviewPlace { page: 2, y: 317 });
+    let pool = PreviewPool::new(std::env::current_exe().unwrap()).unwrap();
+    let mut session = pool.session(&f.engine);
+    let handle = session.view().unwrap();
+    let mut shell = Shell::default();
+    shell.views.insert(1, (handle, view));
+    shell
+        .call(
+            ShellMethod::PreviewPlace,
+            serde_json::json!({"doc":1,"page":2}),
+            context(),
+        )
+        .unwrap();
+    shell
+        .call(
+            ShellMethod::PreviewPlace,
+            serde_json::json!({"doc":1,"page":2,"y":317}),
+            context(),
+        )
+        .unwrap();
+    shell
+        .call(ShellMethod::PreviewClose, serde_json::json!({"doc":1}), context())
+        .unwrap();
+    let reopened = f.view().info.unwrap();
+    let (place, _) = places
+        .reader_place(&reopened.source.place_key(), &reopened.revision)
+        .unwrap();
+    assert_eq!(place, PreviewPlace { page: 1, y: 0 });
+}
+
+#[test]
 fn identifier_precedes_title_and_search_can_choose_another_row() {
     let f = Fixture::new(
         "@book{a,title={Invented Tides},author={Vale, Ada}}

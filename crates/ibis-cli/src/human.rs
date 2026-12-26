@@ -110,8 +110,33 @@ fn summary_reply(
             let summary = search_summary(&rows, holdings, &data.unread, out)?;
             let mut lines = data.collections.iter().map(collection_match).collect::<Vec<_>>();
             lines.push(format!("{}{summary}", read.unwrap_or_default()));
+            // The empty-result summary already includes the coverage line.
+            if !hits.is_empty()
+                && let Some(line) = ibis_engine::unread_summary(&data.unread, Language::English)
+            {
+                lines.push(line);
+            }
             if let Some(list) = &data.list {
                 lines.extend(list.public_links.iter().map(|link| field(link)));
+            }
+            if !data.closest_passages.is_empty() {
+                lines.push(cli("search-closest-passages", &[]));
+                lines.push(cli("search-passages-note", &[]));
+                for passage in &data.closest_passages {
+                    lines.push(field(&passage.sentence));
+                    let page = passage
+                        .near_page
+                        .map(|n| cli("search-near-page", &[("page", &n.to_string())]))
+                        .unwrap_or_default();
+                    lines.push(
+                        [&passage.byline, &passage.title, &passage.key, &page]
+                            .into_iter()
+                            .filter(|part| !part.is_empty())
+                            .map(|part| field(part))
+                            .collect::<Vec<_>>()
+                            .join(" · "),
+                    );
+                }
             }
             Some(lines.join("\n"))
         }
@@ -1610,6 +1635,8 @@ fn test_search(hits: Vec<ibis_engine::SearchHit>) -> Response {
     Response::Engine(Reply::Search(Box::new(ibis_engine::SearchResult {
         snapshot: Snapshot::new(vec![]).unwrap().fingerprints().clone(),
         hits,
+        text_generation: 0,
+        closest_passages: vec![],
         complete: true,
         unread: Vec::new(),
         list: None,
@@ -1650,6 +1677,8 @@ mod terminal_tests {
             aliases: vec![], warnings: vec![], identifiers: vec![],
         };
         ibis_engine::SearchHit {
+            attachments: vec![],
+            reference: None,
             item: SnapshotObject::new(LibraryObject::Record(record)).unwrap(),
             title: Some(title.into()),
             score: 1,

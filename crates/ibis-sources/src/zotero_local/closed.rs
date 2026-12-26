@@ -187,6 +187,13 @@ pub(crate) fn stamp(data: &Path, cancelled: Arc<dyn Fn() -> bool + Send + Sync>)
     Control::within(cancelled, LOCAL_FILE_BUDGET).local_io(move |control| Stamp::of(&data, control))
 }
 
+pub(crate) fn current(data: &Path, stamp: Stamp, cancelled: Arc<dyn Fn() -> bool + Send + Sync>) -> bool {
+    let data = data.to_owned();
+    Control::within(cancelled, LOCAL_FILE_BUDGET)
+        .local_io(move |control| stamp.current(&data, control))
+        .unwrap_or(false)
+}
+
 pub(crate) fn newest_highlight(
     data: &Path,
     libraries: Vec<Library>,

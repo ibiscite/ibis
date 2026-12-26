@@ -130,12 +130,89 @@ fn quote_returns_the_match_and_cites_a_confirmed_printed_page_with_permission() 
     assert!(!serde_json::to_string(&log).unwrap().contains("brass lantern"));
 }
 
-#[cfg(unix)]
 #[test]
-fn revocation_during_extraction_discards_the_entire_quote_reply() {
+fn search_rejected_file_cannot_change_completeness_or_the_last_visible_row() {
+    if !ibis_engine::test_support::has_pdfium() {
+        return;
+    }
+    let home = ibis_engine::test_support::scratch().unwrap();
+    let library = home.path().join("refs.bib");
+    let file = home.path().join("atlas.pdf");
+    std::fs::write(
+        &file,
+        ibis_sources::pdf::invented::invented_pdf(&["Amber lantern."], None),
+    )
+    .unwrap();
+    std::fs::write(
+        &library,
+        "@book{atlas,title={Atlas},file={atlas.pdf}}\n@book{map,title={Amber map}}",
+    )
+    .unwrap();
+    let engine = Engine::new()
+        .unwrap()
+        .without_file_watches()
+        .with_pdf_reader(ibis_sources::pdf::PdfReader::new(env!("CARGO_BIN_EXE_ibis").into()));
+    let cancel = Cancellation::default();
+    engine.open_file_id(&library, &cancel).unwrap();
+    let id = engine.libraries().unwrap().libraries[0].id.clone();
+    let path = settings(home.path(), json!([id]));
+    let mut session = mcp::Session::default().with_formats(path);
+    let mut search = |query: &str| {
+        call(&engine, &mut session, "search", json!({"query":query,"limit":1}))["result"]["structuredContent"].take()
+    };
+    assert_eq!(search("lantern")["hits"].as_array().unwrap().len(), 1);
+    std::fs::remove_file(file).unwrap();
+    assert_eq!(search("lantern"), search("telescope"));
+    let visible = search("amber");
+    assert_eq!(visible["complete"], true, "{visible}");
+    assert_eq!(visible["hits"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn agent_search_rechecks_bytes_even_if_the_file_stamp_is_restored() {
+    if !ibis_engine::test_support::has_pdfium() {
+        return;
+    }
+    let home = ibis_engine::test_support::scratch().unwrap();
+    let library = home.path().join("refs.bib");
+    let file = home.path().join("atlas.pdf");
+    let bytes = ibis_sources::pdf::invented::invented_pdf(&["Amber lantern."], None);
+    std::fs::write(&file, &bytes).unwrap();
+    let modified = file.metadata().unwrap().modified().unwrap();
+    std::fs::write(&library, "@book{atlas,title={Atlas},file={atlas.pdf}}").unwrap();
+    let engine = Engine::new()
+        .unwrap()
+        .without_file_watches()
+        .with_pdf_reader(ibis_sources::pdf::PdfReader::new(env!("CARGO_BIN_EXE_ibis").into()));
+    let cancel = Cancellation::default();
+    engine.open_file_id(&library, &cancel).unwrap();
+    let granted = std::collections::BTreeSet::from([engine.libraries().unwrap().libraries[0].id.clone()]);
+    let request = serde_json::from_value(json!({"query":"lantern"})).unwrap();
+    assert_eq!(
+        engine.search_for_mcp(&request, &granted, &cancel).unwrap().hits.len(),
+        1
+    );
+    let changed = ibis_sources::pdf::invented::invented_pdf(&["Azure glacier."], None);
+    assert_eq!(changed.len(), bytes.len());
+    std::fs::write(&file, changed).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    assert!(
+        engine
+            .search_for_mcp(&request, &granted, &cancel)
+            .unwrap()
+            .hits
+            .is_empty()
+    );
+}
+
+#[cfg(unix)]
+fn revoking_reader(root: &std::path::Path) -> (Engine, mcp::Session) {
     use std::os::unix::fs::PermissionsExt;
-    let directory = tempfile::tempdir().unwrap();
-    let root = directory.path();
     let library = root.join("refs.bib");
     std::fs::write(root.join("atlas.pdf"), b"%PDF-1.7\n").unwrap();
     std::fs::write(&library, "@book{atlas2026, title={Invented atlas}, file={atlas.pdf}}").unwrap();
@@ -156,7 +233,29 @@ printf '{"read":{"pages":1,"labels":null,"text":["Invented lantern."]}}'
         .with_pdf_reader(ibis_sources::pdf::PdfReader::new(program));
     engine.open_file_id(&library, &Cancellation::default()).unwrap();
     let path = settings(root, json!([engine.libraries().unwrap().libraries[0].id]));
-    let mut session = mcp::Session::default().with_formats(path);
+    (engine, mcp::Session::default().with_formats(path))
+}
+
+#[cfg(unix)]
+#[test]
+fn search_refuses_a_withdrawn_grant_even_for_a_miss() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let (engine, mut session) = revoking_reader(root);
+    std::fs::write(root.join("revoke"), "").unwrap();
+    let reply = call(&engine, &mut session, "search", json!({"query":"absent"}));
+    assert_eq!(
+        reply["result"]["structuredContent"]["error"]["code"], "invalid-attachment-text",
+        "{reply}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn revocation_during_extraction_discards_the_entire_quote_reply() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let (engine, mut session) = revoking_reader(root);
     let outline = call(&engine, &mut session, "attachments", json!({"ref":"atlas2026"}));
     let attachment = &outline["result"]["structuredContent"]["attachments"][0]["id"];
     assert!(attachment.is_string(), "{outline}");
@@ -439,4 +538,294 @@ fn a_missing_pdf_part_is_named_and_no_attachment_counts_as_a_reference() {
         refused.to_string().contains("lacks the part that reads PDFs"),
         "{refused}"
     );
+}
+
+#[test]
+fn linked_zotero_text_needs_the_same_permission_in_hits_and_passages() {
+    let directory = tempfile::tempdir().unwrap();
+    let linked = directory.path().join("outside.pdf");
+    std::fs::write(&linked, b"%PDF-1.7\n").unwrap();
+    let server = crate::zotero_support::Server::new();
+    {
+        let mut file = server.attachment.lock().unwrap();
+        file["data"]["linkMode"] = json!("linked_file");
+        file["data"]["path"] = json!(linked);
+    }
+    let sentence = "Nesting gulls shelter from winter storms.";
+    server.fulltext.lock().unwrap()["content"] = json!(sentence);
+    let cancel = Cancellation::default();
+    let engine = Engine::with_zotero_port(server.port).unwrap();
+    engine
+        .dispatch(Method::Libraries, &json!({"action":"open-zotero"}), &cancel)
+        .unwrap();
+    let id = engine.libraries().unwrap().libraries[0].id.clone();
+    let path = settings(directory.path(), json!([id]));
+    let engine = engine.with_online_settings(path.clone());
+    let exact = "nesting gulls shelter";
+    let memory = "The gull nests were sheltered during the winter gales";
+    for outside in [false, true, false] {
+        std::fs::write(
+            &path,
+            json!({"schema_version":2,"attachment_text":[id],
+            "attachment_text_outside_library":outside})
+            .to_string(),
+        )
+        .unwrap();
+        let mut session = mcp::Session::default().with_formats(path.clone());
+        for (query, list) in [(memory, "closest_passages"), (exact, "hits")] {
+            let reply = call(&engine, &mut session, "search", json!({"query":query}));
+            let result = &reply["result"];
+            assert_eq!(result["isError"], false, "{reply}");
+            let data = &result["structuredContent"];
+            assert_eq!(data[list].as_array().unwrap().len(), usize::from(outside), "{reply}");
+            if !outside {
+                assert_eq!(data["hits"], json!([]));
+                assert_eq!(data["closest_passages"], json!([]));
+                assert!(!reply.to_string().contains(sentence));
+            } else if query == memory {
+                assert_eq!(data[list][0]["sentence"], sentence);
+                assert!(result["content"].to_string().contains(sentence));
+            }
+        }
+        if outside {
+            // The same grant and parent no longer name the file we read.
+            server.attachment.lock().unwrap()["data"]["linkMode"] = json!("linked_url");
+            server.requests.lock().unwrap().clear();
+            for (query, count) in [("Invented atlas", 1), ("zirconium", 0)] {
+                let answer = call(&engine, &mut session, "search", json!({"query":query}));
+                let result = &answer["result"];
+                assert_eq!(result["isError"], false, "{answer}");
+                assert_eq!(result["structuredContent"]["hits"].as_array().unwrap().len(), count);
+            }
+            assert!(
+                !server
+                    .requests
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|line| line.contains("/children") || line.contains("/fulltext"))
+            );
+            for query in [exact, memory] {
+                let stale = call(&engine, &mut session, "search", json!({"query":query}));
+                assert_eq!(stale["result"]["isError"], false, "{stale}");
+                assert_eq!(stale["result"]["structuredContent"]["hits"], json!([]));
+                assert_eq!(stale["result"]["structuredContent"]["closest_passages"], json!([]));
+                assert!(!stale.to_string().contains(sentence));
+            }
+            server.attachment.lock().unwrap()["data"]["linkMode"] = json!("linked_file");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn search_revocation_stops_the_queue_and_cache_but_not_personal_reading() {
+    use std::{
+        fs,
+        os::unix::fs::PermissionsExt,
+        time::{Duration, Instant},
+    };
+    let home = tempfile::tempdir().unwrap();
+    if std::env::var_os("IBIS_REVOKE_TEST").is_none() {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .env("IBIS_REVOKE_TEST", "1")
+            .env("IBIS_CONFIG_DIR", home.path())
+            .args([
+                "--exact",
+                "mcp_reading::search_revocation_stops_the_queue_and_cache_but_not_personal_reading",
+                "--nocapture",
+            ])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    let root = home.path();
+    let library = root.join("books.bib");
+    fs::write(
+        &library,
+        "@book{atlas,title={Atlas},file={:first.pdf:PDF;:second.pdf:PDF}}",
+    )
+    .unwrap();
+    for file in ["first.pdf", "second.pdf"] {
+        fs::write(root.join(file), format!("%PDF-1.7\n{file}")).unwrap();
+    }
+    let reader = |name: &str, script: &str| {
+        let file = root.join(name);
+        fs::write(&file,format!("#!/bin/sh\ncd \"$(dirname \"$0\")\"\n{script}\nprintf '{{\"read\":{{\"pages\":1,\"labels\":null,\"text\":[\"Brass lantern.\"]}}}}'\n")).unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o700)).unwrap();
+        ibis_sources::pdf::PdfReader::new(file)
+    };
+    let engine = Engine::new()
+        .unwrap()
+        .without_file_watches()
+        .with_pdf_reader(reader("agent", "cat >> attempts\nprintf '{}' > settings.json"));
+    let personal = engine.clone().with_pdf_reader(reader(
+        "person",
+        "cat >/dev/null\ntouch started\nwhile [ ! -f resume ]; do sleep 0.02; done\necho read >> personal",
+    ));
+    let cancel = Cancellation::default();
+    engine.open_file_id(&library, &cancel).unwrap();
+    let path = settings(root, json!([engine.libraries().unwrap().libraries[0].id]));
+    let mut session = mcp::Session::default().with_formats(path);
+    let query = serde_json::from_value(json!({"query":"lantern"})).unwrap();
+    personal.search(&query, &cancel).unwrap();
+    let end = Instant::now() + Duration::from_secs(10);
+    while !root.join("started").exists() {
+        assert!(Instant::now() < end);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let reply = call(&engine, &mut session, "search", json!({"query":"lantern"}));
+    let cache = ibis_sources::identity::cache_dir().unwrap().join("pdf-words");
+    let writes = fs::read_dir(cache).unwrap().count();
+    fs::write(root.join("resume"), "").unwrap();
+    assert_eq!(reply["result"]["isError"], true, "{reply}");
+    assert_eq!(
+        fs::read_to_string(root.join("attempts"))
+            .unwrap()
+            .matches("%PDF")
+            .count(),
+        1
+    );
+    assert_eq!(writes, 0);
+    while personal.search(&query, &cancel).unwrap().hits.is_empty() {
+        assert!(Instant::now() < end);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(fs::read_to_string(root.join("personal")).unwrap().lines().count(), 2);
+}
+
+fn changed_pdf_search(agent: bool) {
+    use std::{
+        fs,
+        time::{Duration, Instant},
+    };
+    if !ibis_engine::test_support::has_pdfium() {
+        return;
+    }
+    let home = ibis_engine::test_support::scratch().unwrap();
+    let root = home.path();
+    let library = root.join("birds.bib");
+    fs::write(
+        &library,
+        "@book{atlas,title={Atlas},file={:atlas.pdf:PDF;:later.pdf:PDF}}",
+    )
+    .unwrap();
+    let pdf = |file: &str, text: &str| {
+        fs::write(
+            root.join(file),
+            ibis_sources::pdf::invented::invented_pdf(&[text], None),
+        )
+        .unwrap()
+    };
+    pdf("atlas.pdf", "Amber lantern.");
+    let engine = Engine::new()
+        .unwrap()
+        .without_file_watches()
+        .with_pdf_reader(ibis_sources::pdf::PdfReader::new(env!("CARGO_BIN_EXE_ibis").into()));
+    let cancel = Cancellation::default();
+    engine.open_file_id(&library, &cancel).unwrap();
+    let path = settings(root, json!([engine.libraries().unwrap().libraries[0].id]));
+    let mut session = mcp::Session::default().with_formats(path);
+    let mut found = |word: &str| {
+        let args = json!({"query":word});
+        if agent {
+            let result = call(&engine, &mut session, "search", args);
+            !result["result"]["structuredContent"]["hits"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        } else {
+            !engine
+                .search(&serde_json::from_value(args).unwrap(), &cancel)
+                .unwrap()
+                .hits
+                .is_empty()
+        }
+    };
+    let mut wait = |word: &str| {
+        let end = Instant::now() + Duration::from_secs(12);
+        while !found(word) {
+            assert!(Instant::now() < end, "missing {word}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    wait("lantern");
+    pdf("atlas.pdf", "Winter glacier on the ridge.");
+    wait("glacier");
+    pdf("later.pdf", "Coastal telescope.");
+    wait("telescope");
+    assert!(!found("lantern"));
+    assert!(found("glacier"));
+}
+
+#[test]
+fn search_refreshes_changed_pdfs_for_the_person() {
+    changed_pdf_search(false);
+}
+#[test]
+fn search_refreshes_changed_pdfs_for_an_agent() {
+    changed_pdf_search(true);
+}
+
+#[test]
+fn live_zotero_search_stops_before_the_next_attachment_when_outside_access_is_withdrawn() {
+    use std::{
+        fs,
+        sync::atomic::Ordering,
+        time::{Duration, Instant},
+    };
+    let home = tempfile::tempdir().unwrap();
+    let server = crate::zotero_support::Server::with_pdfs(2);
+    let linked = home.path().join("linked.pdf");
+    fs::write(&linked, b"%PDF-1.7\n").unwrap();
+    {
+        let mut file = server.attachment.lock().unwrap();
+        file["data"]["linkMode"] = json!("linked_file");
+        file["data"]["path"] = json!(linked);
+    }
+    server.pause_fulltext.store(true, Ordering::Release);
+    let engine = Engine::with_zotero_port(server.port).unwrap();
+    engine
+        .dispatch(
+            Method::Libraries,
+            &json!({"action":"open-zotero"}),
+            &Cancellation::default(),
+        )
+        .unwrap();
+    let id = engine.libraries().unwrap().libraries[0].id.clone();
+    let path = home.path().join("settings.json");
+    let grant = |outside: bool| {
+        fs::write(
+            &path,
+            json!({"schema_version":2,"attachment_text":[id],"attachment_text_outside_library":outside}).to_string(),
+        )
+        .unwrap()
+    };
+    grant(true);
+    let engine = engine.with_online_settings(path.clone());
+    let calls = || {
+        server
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|line| line.contains("/fulltext "))
+            .count()
+    };
+    let settings = path.clone();
+    let search = std::thread::spawn(move || {
+        let mut session = mcp::Session::default().with_formats(settings);
+        call(&engine, &mut session, "search", json!({"query":"lantern"}))
+    });
+    let end = Instant::now() + Duration::from_secs(5);
+    while calls() == 0 {
+        assert!(Instant::now() < end);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    grant(false);
+    server.pause_fulltext.store(false, Ordering::Release);
+    let reply = search.join().unwrap();
+    assert_eq!(reply["result"]["isError"], true, "{reply}");
+    assert_eq!(calls(), 1);
 }

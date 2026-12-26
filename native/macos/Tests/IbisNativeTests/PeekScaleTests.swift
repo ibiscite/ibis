@@ -18,7 +18,7 @@ final class PeekScaleTests: XCTestCase {
             let row = PickerRow(authorCount: UInt64(authors.count), authors: authors, bylines: [], citationKey: "vale-quay",
                                 cite: "fixture", command: nil, dateText: year, firstAuthor: "Vale", flag: nil, fullByline: "Mira Vale",
                                 id: ItemRef(key: "vale-quay", library: "fixture"), itemType: nil,
-                                journal: venue, kind: .article, kindLabel: "Journal article", matchReasons: [],
+                                journal: venue, kind: .article, kindLabel: "Journal article", matchReasons: [], sentence: nil,
                                 title: "Invented lanterns of North Quay", year: year)
             peek.show(row, beside: anchor, textSize: .larger, visibleFrame: { _ in area })
             return peek.frame.height

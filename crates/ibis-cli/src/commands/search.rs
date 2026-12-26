@@ -49,13 +49,21 @@ pub(super) fn search<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         return Err(Failure::new(ErrorCode::Usage, cli("cli-search-words-needed", &[])));
     }
     let result = explain(
-        dispatch(
-            engine,
-            Method::Search,
-            &json!({"query":query,"limit":limit,"tag":tag,"collection":collection,
-            "interpret_locator":args.get_flag("shorthand")}),
-            cancel,
-        ),
+        engine
+            .search(
+                ibis_engine::request::SearchRequest {
+                    query: query.into(),
+                    limit,
+                    tag: tag.cloned(),
+                    collection: collection.cloned(),
+                    libraries: None,
+                    display: None,
+                    context: None,
+                    interpret_locator: args.get_flag("shorthand"),
+                },
+                cancel,
+            )
+            .map(|answer| answer.map_data(Response::Engine)),
         |EngineError { code, .. }| match code {
             ErrorCode::BadInput if query.len() > 64 * 1024 => cli("cli-search-words-too-long", &[]),
             code => human::code_sentence(code),

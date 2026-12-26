@@ -10,7 +10,7 @@ use ibis_core::contract::picker::*;
 use ibis_core::contract::*;
 use ibis_core::destination::CopyReason;
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 use std::time::{Instant, SystemTime};
 
 use super::actions::ScreenInput;
@@ -98,6 +98,55 @@ pub(super) struct Picked {
     words: String,
 }
 
+// Dropping the job interrupts the ranking pass.
+// Each search owns its receiver, so even a completed old answer cannot slip in.
+struct PassageJob {
+    generation: u64,
+    cancel: Cancellation,
+    received: mpsc::Receiver<Vec<ibis_core::search::ClosestPassage>>,
+    snapshot: Arc<Snapshot>,
+}
+
+impl Drop for PassageJob {
+    fn drop(&mut self) {
+        self.cancel.cancel();
+    }
+}
+
+impl PassageJob {
+    fn start(
+        engine: &Engine,
+        snapshot: &Arc<Snapshot>,
+        query: crate::service::PassageRequest,
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) -> Option<Self> {
+        let generation = query.generation;
+        let (index, content) = engine.passage_source(snapshot, generation)?;
+        let (send, received) = mpsc::sync_channel(1);
+        let cancel = Cancellation::default();
+        let worker = cancel.clone();
+        std::thread::Builder::new()
+            .name("ibis-picker-passages".into())
+            .spawn(move || {
+                let found = query.prepare().and_then(|query| {
+                    index.closest_passages(&query, &content, Default::default(), Default::default(), &|| {
+                        worker.is_cancelled()
+                    })
+                });
+                if !worker.is_cancelled() && send.send(found.unwrap_or_default()).is_ok() {
+                    wake();
+                }
+            })
+            .ok()?;
+        Some(Self {
+            cancel,
+            generation,
+            received,
+            snapshot: snapshot.clone(),
+        })
+    }
+}
+
 #[derive(Default)]
 pub struct PickerSession {
     pub(crate) shown_works: crate::home::Shown,
@@ -138,7 +187,10 @@ pub struct PickerSession {
     searched: Option<String>,
     /// What the last search still lacked of the words inside PDFs, until something
     /// is done with its rows.
-    early: Option<bool>,
+    early: Option<u64>,
+    passage_locations: HashMap<ItemRef, ibis_core::search::Passage>,
+    passage_due: Option<(Instant, Arc<Snapshot>)>,
+    passages: Option<PassageJob>,
     /// The references in the search. Each keeps the row the person moved to while they
     /// type around its words, or go on to another. The last one is being typed.
     typed: Vec<Typed>,
@@ -1109,6 +1161,10 @@ impl PickerSession {
 
     pub(super) fn observe_input(&mut self, intent: &PickerIntent) -> Option<String> {
         self.early = self.early.filter(|_| intent.is_passive());
+        if !intent.is_passive() {
+            self.passage_due = None;
+            self.passages = None;
+        }
         if !intent.is_passive()
             && !matches!(
                 intent,
@@ -1346,7 +1402,7 @@ impl PickerSession {
                 }
                 if self.palette_input().is_none() && page.is_none() && variant != DeliveryVariant::ReferenceList {
                     if let Some(item) = clicked.as_ref().filter(|item| !self.palette_rows.contains(item)) {
-                        if !self.rows().any(|row| row.id == *item) {
+                        if !self.same_row(shown, item) || !self.rows().any(|row| row.id == *item) {
                             return Ok(self.state(engine));
                         }
                         self.point_on_screens(item);
@@ -1372,7 +1428,18 @@ impl PickerSession {
             }
             Backspace { shown } => self.backspace(shown),
             Add { shown, details } => {
-                if self.palette_input().is_none() && details.as_ref().is_none_or(|item| self.proposed_on(shown, item)) {
+                // A queued Add carries the screen of the press, even when
+                // newer search results reached the engine first.
+                if self.palette_input().is_none()
+                    && self.highlight.as_ref().is_none_or(|id| self.same_row(shown, id))
+                    && details.as_ref().is_none_or(|item| self.proposed_on(shown, item))
+                    && (self.pending_decided().1
+                        || self.highlight.as_ref().is_some_and(|id| {
+                            // A stale arrow blocks Return, but an Add without
+                            // a screen can still stage an unambiguous typed match.
+                            (shown.is_none() && self.typed_best(id)) || self.proposed_on(shown, id)
+                        }))
+                {
                     self.add_pending(engine, false)?;
                 }
             }
@@ -1636,7 +1703,8 @@ impl PickerSession {
             && !self.online.has_lookup()
             && self.early != engine.words_unread(self.wake.clone());
         if !due {
-            return None;
+            self.start_passages(engine, Instant::now());
+            return self.take_passages(engine);
         }
         let before: Vec<_> = self.rows().cloned().collect();
         self.search(engine).ok()?;
@@ -1647,10 +1715,94 @@ impl PickerSession {
         Some(self.state(engine))
     }
 
+    pub(super) fn passage_deadline(&self) -> Option<Instant> {
+        self.passage_due.as_ref().map(|(due, _)| *due)
+    }
+
+    pub(super) fn start_passages(&mut self, engine: &Engine, now: Instant) {
+        if self.passage_deadline().is_some_and(|due| due <= now)
+            && let Some((_, snapshot)) = self.passage_due.take()
+            && let Some(query) = self.found.as_mut().and_then(|found| found.passage_query.take())
+            && let Some(wake) = self.wake.clone()
+        {
+            self.passages = PassageJob::start(engine, &snapshot, query, wake);
+        }
+    }
+
+    fn take_passages(&mut self, engine: &Engine) -> Option<PickerState> {
+        let matches = self.passages.as_ref()?.received.try_recv().ok()?;
+        let job = self.passages.take()?;
+        if matches.is_empty()
+            || self.palette_input().is_some()
+            || self.online.has_lookup()
+            || !Arc::ptr_eq(&engine.snapshot().ok()?, &job.snapshot)
+            || engine.passage_source(&job.snapshot, job.generation).is_none()
+        {
+            return None;
+        }
+        self.append_passages(engine, &job.snapshot, matches)
+    }
+
+    fn append_passages(
+        &mut self,
+        engine: &Engine,
+        snapshot: &Snapshot,
+        matches: Vec<ibis_core::search::ClosestPassage>,
+    ) -> Option<PickerState> {
+        let status = engine.online_status();
+        let zotero = engine.zotero_reading_now();
+        let mut rows = Vec::new();
+        for passage in matches {
+            // A picker identity can occur only once. Leave existing guesses
+            // where they are, with the same reason and selection.
+            if self.rows().any(|row| row.id == passage.item) {
+                continue;
+            }
+            let item = snapshot.get(&passage.item)?;
+            let record = item.object.as_record()?;
+            let mut row = super::row(item, self.language, self.choices.details)?;
+            let retracted = zotero.as_ref().is_some_and(|z| z.retracted(&record.id));
+            row.flag = super::flag(status.as_deref(), record, retracted, self.language).map(|(flag, _)| flag);
+            let mut location = ibis_core::search::Passage::sentence(&passage.sentence)?;
+            location.source = Some((
+                crate::picker::pdf_places::key(&passage.item, &passage.attachment),
+                passage.near_page,
+            ));
+            self.passage_locations.insert(passage.item, location);
+            row.sentence = Some(passage.sentence);
+            row.match_reasons
+                .push(catalogue::say(self.language, "search-passages-note", &[]));
+            if let Some(page) = passage.near_page {
+                row.match_reasons.push(catalogue::say(
+                    self.language,
+                    "search-near-page",
+                    &[("page", &page.to_string())],
+                ));
+            }
+            rows.push(row);
+        }
+        if rows.is_empty() {
+            return None;
+        }
+        // Append after every search result, before commands. A late guess
+        // never changes the selection, even when nothing was selected.
+        let found = self.found.as_mut()?;
+        found.sections.push(PickerSection {
+            kind: PickerSectionKind::Closest,
+            title: Some(catalogue::say(self.language, "search-closest-passages", &[])),
+            heading: true,
+            rows,
+        });
+        Some(self.state(engine))
+    }
+
     fn search(&mut self, engine: &Engine) -> Result<(), EngineError> {
+        self.passage_due = None;
+        self.passages = None;
         if self.palette_input().is_some() {
             return Ok(());
         }
+        self.passage_locations.clear();
         self.problem = None;
         self.screen_problem = None;
         if self.rows().next().is_none() {
@@ -1699,6 +1851,14 @@ impl PickerSession {
             &snapshot,
             library,
         );
+        if found.passage_query.is_some()
+            && self.wake.is_some()
+            && !self.practice
+            && !self.online.has_lookup()
+            && self.settled_query() == self.query
+        {
+            self.passage_due = Some((Instant::now() + std::time::Duration::from_millis(250), snapshot));
+        }
         // New words select their first match. A row stays only when the person moved to
         // it, or when the same words were searched again behind their back.
         let same = self.searched.as_ref().is_none_or(|words| *words == found.words);
@@ -1876,7 +2036,10 @@ impl PickerSession {
         }
     }
 
-    fn stage(&mut self, row: PickerRow, details: PickerDetails) {
+    fn stage(&mut self, mut row: PickerRow, details: PickerDetails) {
+        if row.sentence.take().is_some() {
+            row.match_reasons.clear();
+        }
         self.next_occurrence += 1;
         self.added.push(Added {
             occurrence: self.next_occurrence,
@@ -2098,6 +2261,9 @@ impl PickerSession {
 
     /// The page the row's highlight gives, unless a page was typed for it.
     fn proposed_page(&self, item: &ItemRef) -> Option<&Locator> {
+        if self.passage_locations.contains_key(item) {
+            return None;
+        }
         let found = self.found.as_ref()?;
         if let Some(segment) = found.segments.iter().find(|segment| {
             segment.complete && segment.list.is_none() && segment.row.as_ref().is_some_and(|row| &row.id == item)
@@ -2158,6 +2324,15 @@ impl PickerSession {
     /// the citation would otherwise be empty.
     pub(super) fn pending(&self) -> Vec<PickerEntry> {
         self.pending_decided().0
+    }
+
+    fn typed_best(&self, id: &ItemRef) -> bool {
+        self.found
+            .as_ref()
+            .and_then(|found| found.segments.last())
+            .filter(|segment| !segment.complete)
+            .and_then(|segment| segment.row.as_ref())
+            .is_some_and(|best| &best.id == id)
     }
 
     /// The pending citation, and whether it is decided: a highlighted row it
@@ -2238,14 +2413,7 @@ impl PickerSession {
                 .and_then(|id| self.rows().find(|row| &row.id == id))
             && !has(&entries, &row.id)
         {
-            let best = self
-                .found
-                .as_ref()
-                .and_then(|found| found.segments.last())
-                .filter(|segment| !segment.complete)
-                .and_then(|segment| segment.row.as_ref());
-            decided = !self.unconfirmed(&row.id)
-                && (self.chosen.as_ref() == Some(&row.id) || best.is_some_and(|best| best.id == row.id));
+            decided = !self.unconfirmed(&row.id) && (self.chosen.as_ref() == Some(&row.id) || self.typed_best(&row.id));
             entries.push(proposed(entries.len(), row, self.cited_details(&row.id)));
         }
         (entries, decided)
@@ -3404,4 +3572,37 @@ pub(super) const QUERY_LIMIT: usize = 64 * 1024;
 /// Whether a typed query is short enough to search.
 pub(crate) fn accepts_query(query: &str) -> bool {
     query.len() <= QUERY_LIMIT
+}
+
+#[cfg(test)]
+mod passage_tests {
+    use crate::picker::tests::{act, library, session};
+    use serde_json::json;
+
+    #[test]
+    fn a_late_passage_follows_existing_matches_and_precedes_commands_without_moving_the_mark() {
+        let (_dir, engine) = library(vec![
+            json!({"id":"book","title":"Settings of a Quiet Valley","type":"book"}),
+            json!({"id":"other","title":"Northern Coast","type":"book"}),
+        ]);
+        let mut picker = session(&engine, "apa");
+        let coast = act(&mut picker, &engine, json!({"intent":"type","query":"coast"}))
+            .highlight
+            .unwrap();
+        let first = act(&mut picker, &engine, json!({"intent":"type","query":"settings"}));
+        let snapshot = engine.snapshot().unwrap();
+        let row = ibis_core::search::ClosestPassage {
+            item: coast.clone(),
+            attachment: "file".into(),
+            near_page: Some(12),
+            sentence: "The settings of the harbour.".into(),
+        };
+        let late = picker.append_passages(&engine, &snapshot, vec![row]).unwrap();
+        assert_eq!(late.highlight, first.highlight);
+        let rows: Vec<_> = late.screen.sections.iter().flat_map(|s| &s.rows).collect();
+        assert_eq!(Some(&rows[0].id), first.highlight.as_ref());
+        assert_eq!(rows[1].id, coast);
+        assert!(rows[1].match_reasons.iter().any(|s| s == "near page 12"));
+        assert!(rows[2].command.is_some());
+    }
 }

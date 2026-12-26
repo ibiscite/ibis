@@ -12,7 +12,7 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Find references by typing anything known about them, including creators, titles, dates, journals, collections or identifiers. Every citation needs a ref from here.",
+    "description": "Find references by typing anything known about them, including creators, titles, dates, journals, collections or identifiers. Every citation needs a ref from here. Entries in closest_passages are guesses to read, never sources or pages to cite as fact. Never pass near_page as a locator.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -51,6 +51,44 @@
           "properties": {
             "cited_with": {
               "type": "object"
+            },
+            "closest_passages": {
+              "items": {
+                "properties": {
+                  "exact": {
+                    "const": false,
+                    "type": "boolean"
+                  },
+                  "key": {
+                    "type": "string"
+                  },
+                  "near_page": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "note": {
+                    "type": "string"
+                  },
+                  "ref": {
+                    "type": "string"
+                  },
+                  "sentence": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "ref",
+                  "key",
+                  "near_page",
+                  "exact",
+                  "sentence",
+                  "note"
+                ],
+                "type": "object"
+              },
+              "type": "array"
             },
             "collections": {
               "items": {

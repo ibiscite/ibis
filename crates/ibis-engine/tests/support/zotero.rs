@@ -25,6 +25,8 @@ pub struct Server {
     #[allow(dead_code)]
     pub pause_children: Arc<AtomicBool>,
     #[allow(dead_code)]
+    pub pause_fulltext: Arc<AtomicBool>,
+    #[allow(dead_code)]
     pub paused: Arc<AtomicBool>,
     #[allow(dead_code)] // This fixture is also shared by desktop-only membership tests.
     pub empty_group: Arc<AtomicBool>,
@@ -85,6 +87,8 @@ impl Server {
         let paused = Arc::new(AtomicBool::new(false));
         let pause_children = Arc::new(AtomicBool::new(false));
         let wait_children = pause_children.clone();
+        let pause_fulltext = Arc::new(AtomicBool::new(false));
+        let wait_text = pause_fulltext.clone();
         let stop = Arc::new(AtomicBool::new(false));
         let empty_group = Arc::new(AtomicBool::new(false));
         let empty = empty_group.clone();
@@ -343,7 +347,19 @@ impl Server {
                     "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\nZotero-API-Version: 3\r\nX-Zotero-Version: {major}.0.6\r\nZotero-Server-ID: invented-{id}\r\nLast-Modified-Version: {newest}\r\nTotal-Results: {total}\r\n\r\n",
                     body.len()
                 );
-                let _ = stream.write_all(&body);
+                if fulltext && wait_text.load(Ordering::Acquire) {
+                    // Keep serving library reopens while the PDF response is pending.
+                    let wait = wait_text.clone();
+                    let stop = stopping.clone();
+                    thread::spawn(move || {
+                        while wait.load(Ordering::Acquire) && !stop.load(Ordering::Relaxed) {
+                            thread::sleep(Duration::from_millis(1));
+                        }
+                        let _ = stream.write_all(&body);
+                    });
+                } else {
+                    let _ = stream.write_all(&body);
+                }
             }
         });
         Self {
@@ -352,6 +368,7 @@ impl Server {
             instance,
             pause,
             pause_children,
+            pause_fulltext,
             paused,
             empty_group,
             sharing_off,

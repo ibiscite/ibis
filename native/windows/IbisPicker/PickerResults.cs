@@ -79,6 +79,7 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
     };
     public Visibility GlyphVisibility => Glyph.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
+    public string Headline => Row.Sentence ?? Row.Title;
     public string Byline { get; } = row.Command is null ? ReferenceByline(row, note) : "";
     public string Reasons => string.Join(" · ", Row.MatchReasons.Select(reason => $"\u2068{reason}\u2069"));
     public Visibility BylineVisibility => Byline.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -88,7 +89,7 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
     internal static string ReferenceByline(PickerRow row, string? note)
     {
         string? kind = row.ItemType is "dataset" or "software" ? row.KindLabel : null;
-        return string.Join(" · ", new[] { row.Bylines.FirstOrDefault(), kind, row.DateText, note }
+        return string.Join(" · ", new[] { row.Bylines.FirstOrDefault(), kind, row.DateText, note, row.Sentence is null ? null : row.Title }
             .Where(part => !string.IsNullOrWhiteSpace(part)).Select(part => $"\u2068{part}\u2069"));
     }
 
@@ -142,7 +143,7 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
         string? bylineKind = Row.ItemType is "dataset" or "software" ? Row.KindLabel : null;
         string?[] parts = !Toggles
             ? [Row.Title, Refusal, Shortcut]
-            : [Row.Title, FlagTitle, .. Row.Authors, Row.Journal, bylineKind, Row.DateText, Note, .. Row.MatchReasons,
+            : [Row.Sentence, Row.Title, FlagTitle, .. Row.Authors, Row.Journal, bylineKind, Row.DateText, Note, .. Row.MatchReasons,
                 AddedVisibility == Visibility.Visible ? AddedLabel : null, bylineKind is null ? Row.KindLabel : null, Row.CitationKey];
         return string.Join(", ", parts.Where(part => !string.IsNullOrWhiteSpace(part)).Select(part => $"\u2068{part}\u2069"));
     }
@@ -151,7 +152,7 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
         Row.Command == next.Command && (next.Command is not { } id ||
             (commands?.FirstOrDefault(action => action.Id == id) is { } current &&
              Shortcut == (PickerKeys.Shown(current) ?? "") && Refusal == current.Refusal?.Text)) &&
-        Row.Id == next.Id && Row.Title == next.Title && Row.Flag == next.Flag &&
+        Row.Id == next.Id && Row.Sentence == next.Sentence && Row.Title == next.Title && Row.Flag == next.Flag &&
         Row.Bylines.SequenceEqual(next.Bylines) && Row.MatchReasons.SequenceEqual(next.MatchReasons) &&
         Row.DateText == next.DateText && Row.ItemType == next.ItemType && Row.KindLabel == next.KindLabel && Note == nextNote;
 }

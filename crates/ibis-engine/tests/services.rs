@@ -388,7 +388,7 @@ fn unread_pdfs_do_not_imply_more_results() {
     // The attachment grant also applies to the coverage report.
     let denied = std::collections::BTreeSet::new();
     let agent = switched_off
-        .search_for_agent(&request("unmatchedword"), &denied, &cancel)
+        .search_for_mcp(&request("unmatchedword"), &denied, &cancel)
         .unwrap();
     assert!(agent.complete);
     assert_eq!(agent.unread[0].reason, ibis_engine::UnreadReason::SwitchedOff);
@@ -535,7 +535,7 @@ fn pdf_word_cache_survives_restart_and_reports_failures() {
         reason: ibis_engine::UnreadReason::CouldNotOpen,
         count: 1,
     }));
-    let denied = engine.search_for_agent(&req, &Default::default(), &cancel).unwrap();
+    let denied = engine.search_for_mcp(&req, &Default::default(), &cancel).unwrap();
     assert!(denied.hits.is_empty());
     assert_eq!(
         denied.unread,
@@ -623,7 +623,7 @@ fn pdf_word_cache_survives_restart_and_reports_failures() {
     let valid = std::fs::read_to_string(cached).unwrap();
     std::fs::write(cached, valid.replace(private, "damaged contents")).unwrap();
     assert_eq!(restart().1, 3);
-    std::fs::write(cached, valid.replace("page-words-1", "page-words-0")).unwrap();
+    std::fs::write(cached, valid.replace("page-lines-2", "page-words-1")).unwrap();
     let (restarted, n) = restart();
     assert_eq!(n, 3);
     std::fs::write(dir.path().join("p003.pdf"), b"%PDF-1.7\n%NEXTWORD\n").unwrap();

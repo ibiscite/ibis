@@ -80,7 +80,10 @@ pub(crate) fn libraries(engine: &Engine, request: LibrariesRequest, cancel: &Can
 }
 
 pub(crate) fn search(engine: &Engine, request: SearchRequest, cancel: &Cancellation) -> Answer<SearchResult> {
-    let result = engine.search(&request, cancel)?;
+    search_result(engine.search(&request, cancel)?)
+}
+
+pub(super) fn search_result(result: SearchResult) -> Answer<SearchResult> {
     let stale = result.source_health.is_stale();
     DispatchResult {
         // What nobody finds may be in an entry that could not be read.

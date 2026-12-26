@@ -190,6 +190,19 @@ fn search(data: &Map<String, Value>) -> Vec<String> {
         lines.push(entry);
         lines.extend(record_losses(hit));
     }
+    for passage in array(data, "closest_passages") {
+        if let (Some(sentence), Some(key), Some(note)) = (
+            passage["sentence"].as_str(),
+            passage["ref"].as_str(),
+            passage["note"].as_str(),
+        ) {
+            let page = passage["near_page"]
+                .as_u64()
+                .map(|n| format!(", near page {n}"))
+                .unwrap_or_default();
+            lines.push(format!("{} [{}{}] {}", line(sentence), line(key), page, note));
+        }
+    }
     let missing = strings(data.get("missing"));
     if !missing.is_empty() {
         lines.push(format!("Not in the library: {}.", missing.join(", ")));

@@ -74,7 +74,7 @@ fn get(params: &Value) -> Result<Value, &'static str> {
             (
                 "Cite from my library",
                 format!(
-                    "Search my library with the Ibis search tool for the words I typed, given here as JSON text: {}\nCite only a reference that search returns, with the cite tool and the CSL style {style}; never cite from memory. If several references match, or the one hit is partial or a typo match, show me what you found and ask which one I mean.",
+                    "Search my library with the Ibis search tool for the words I typed, given here as JSON text: {}\nUse the cite tool and the CSL style {style} only for a reference in hits. Never cite from memory or from closest_passages. If several references match, or the one hit is partial or a typo match, show me what you found and ask which one I mean.",
                     serde_json::to_string(reference).unwrap_or_default(),
                 ),
             )

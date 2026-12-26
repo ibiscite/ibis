@@ -8,7 +8,7 @@ use ibis_core::citable::CitableFields;
 use ibis_core::contract::actions::Surface;
 use ibis_core::contract::{
     CitationError, CitationForm, CitationItem, CitationRequest, CitationResult, EngineError, ErrorCode, ItemOutcome,
-    LibraryObject, LossField, OutputSpec, Script, Snapshot, SnapshotObject, TextRun,
+    LibraryObject, LossField, OutputSpec, Script, SnapshotObject, TextRun,
 };
 use ibis_core::destination::destination;
 use ibis_engine::actions::AgentAccess;
@@ -77,7 +77,7 @@ const fn action<M: Row>(title: &'static str, adapt: Option<SessionTool>) -> Tool
 
 const TOOLS: &[Tool] = &[
     Tool {
-        description: "Find references by typing anything known about them, including creators, titles, dates, journals, collections or identifiers. Every citation needs a ref from here.",
+        description: "Find references by typing anything known about them, including creators, titles, dates, journals, collections or identifiers. Every citation needs a ref from here. Entries in closest_passages are guesses to read, never sources or pages to cite as fact. Never pass near_page as a locator.",
         input: search_input,
         output: search_output,
         ..action::<methods::Search>("Search references", Some(search))
@@ -953,6 +953,10 @@ fn search_output() -> Value {
         "type": "object",
         "properties": {
             "hits": {"type": "array", "items": hit},
+            "closest_passages": {"type":"array", "items":{"type":"object","properties":{
+                "ref":{"type":"string"}, "key":{"type":"string"}, "near_page":{"type":["integer","null"]}, "exact":{"type":"boolean","const":false},
+                "sentence":{"type":"string"}, "note":{"type":"string"}
+            }, "required":["ref","key","near_page","exact","sentence","note"]}},
             "complete": {"type": "boolean", "description": "False: more match; use more distinctive words."},
             "empty_message":{"type":"string"},
             "unread":{"type":"array","items":{"type":"object","properties":{"reason":{"type":"string"},"count":{"type":"integer"}},"required":["reason","count"]}},
@@ -1018,9 +1022,25 @@ fn search(
             .as_bool()
             .ok_or_else(|| Refusal::bad(ToolProblem::Shorthand, &[]))?,
     };
-    let attachments = searchable_text(engine, session)?;
+    let saved = session.access_path().map(ibis_engine::settings::load);
+    let before = saved.as_ref().and_then(|s| s.cites().ok());
+    let app = session.settings_client.as_deref();
+    let mut attachments = std::collections::BTreeSet::new();
+    if let Some(settings) = before {
+        for library in engine.libraries()?.libraries {
+            if engine.attachment_text_allowed(settings, app, &library.id)?
+                && ibis_engine::settings::agent_access::attachment(settings, app, &library.id).grant
+                    == ibis_core::contract::settings::SettingsAttachmentGrant::Remember
+            {
+                attachments.insert(library.id);
+            }
+        }
+    }
     // The engine probes one extra candidate and reports completeness.
-    let result = engine.search_for_agent(
+    let client = session
+        .access_path()
+        .map(|path| engine.clone().with_search_client(path, app));
+    let result = client.as_ref().unwrap_or(engine).search_for_mcp(
         &SearchRequest {
             display: None,
             context: None,
@@ -1034,8 +1054,16 @@ fn search(
         &attachments,
         cancel,
     )?;
-    // A reference found by the words of its PDF says what the PDF holds.
-    if !attachments.is_subset(&searchable_text(engine, session)?) {
+    // Recheck every original grant, including on a miss. Losing one
+    // refuses the same way regardless of what the attachment contained.
+    if let (Some(path), Some(settings)) = (session.access_path(), before)
+        && (!session.search_enabled()
+            || !attachments.iter().all(|id| {
+                engine.attachment_text_allowed(settings, app, id).unwrap_or(false)
+                    && ibis_engine::settings::agent_access::finish_attachment(path, settings, app, id, true)
+                        .unwrap_or(false)
+            }))
+    {
         return Err(Refusal::bad(ToolProblem::AttachmentText, &[]));
     }
     let records: Vec<_> = result
@@ -1067,6 +1095,17 @@ fn search(
     }
     let hits_shown = hits.len();
     let mut answer = json!({"hits": hits, "complete": complete, "provenance": PROVENANCE});
+    answer["closest_passages"] = Value::Array(
+        result
+            .closest_passages
+            .iter()
+            .map(|p| {
+                json!({
+                    "ref":p.reference, "key": view::scrub(&p.key), "near_page": p.near_page, "exact":p.exact, "sentence": view::scrub(&p.sentence), "note": p.note
+                })
+            })
+            .collect(),
+    );
     if !result.unread.is_empty() {
         answer["unread"] = json!(result.unread);
         if hits_shown == 0 {
@@ -1128,40 +1167,7 @@ fn search(
     noted(answer, engine, &result.source_health, &about)
 }
 
-/// The libraries whose PDFs a search by this app looks through.
-fn searchable_text(
-    engine: &Engine,
-    session: &Session,
-) -> Result<std::collections::BTreeSet<ibis_core::contract::LibraryId>, Refusal> {
-    let mut allowed = std::collections::BTreeSet::new();
-    if let Some(path) = session.access_path()
-        && let Ok(settings) = ibis_engine::settings::load(path).cites()
-    {
-        for library in engine.libraries()?.libraries {
-            let app = session.settings_client.as_deref();
-            let grant = ibis_engine::settings::agent_access::attachment(settings, app, &library.id).grant;
-            if grant == ibis_core::contract::settings::SettingsAttachmentGrant::Remember {
-                allowed.insert(library.id);
-            }
-        }
-    }
-    Ok(allowed)
-}
-
-/// Use a readable key while it still uniquely names this item. The check comes
-/// from the item the caller read, including when the library has since refreshed.
-fn checked_reference(snapshot: &Snapshot, object: &SnapshotObject) -> String {
-    let id = object.object.id();
-    let key = match &object.object {
-        LibraryObject::Record(record) => record.citation_key().ok().flatten(),
-        _ => None,
-    };
-    let base = key
-        .filter(|key| snapshot.unique_key_owner(key) == Some(id))
-        .filter(|key| !key.starts_with("id:") && *key == view::clean(key))
-        .map_or_else(|| view::reference(id), str::to_owned);
-    view::checked(base, object.fingerprints.cite.as_str())
-}
+use ibis_engine::checked_reference;
 
 fn show_input() -> Value {
     json!({
@@ -1781,6 +1787,65 @@ fn every_ai_app_takes_every_tools_input() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn disabling_one_app_stops_its_search_before_the_next_file() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let settings = root.join("settings.json");
+    let bib = root.join("birds.bib");
+    fs::write(&bib, "@book{birds,title={Atlas},file={:a.pdf:PDF;:b.pdf:PDF}}").unwrap();
+    for name in ["a.pdf", "b.pdf"] {
+        fs::write(root.join(name), format!("%PDF-1.7\n{name}")).unwrap();
+    }
+    let reader = root.join("reader");
+    fs::write(
+        &reader,
+        r#"#!/bin/sh
+cd "$(dirname "$0")"
+cat >/dev/null
+echo read >> attempts
+cp denied settings.json
+printf '{"read":{"pages":1,"labels":null,"text":["Brass lantern."]}}'
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&reader, fs::Permissions::from_mode(0o700)).unwrap();
+    let engine = Engine::new()
+        .unwrap()
+        .without_file_watches()
+        .with_pdf_reader(ibis_sources::pdf::PdfReader::new(reader));
+    let cancel = Cancellation::default();
+    let id = engine.open_file_id(&bib, &cancel).unwrap();
+    let mut saved = json!({"schema_version":2,"attachment_text":[id]});
+    fs::write(&settings, saved.to_string()).unwrap();
+    saved["ai_search_denied"] = json!(["codex"]);
+    fs::write(root.join("denied"), saved.to_string()).unwrap();
+    let session = Session::default()
+        .with_formats(settings)
+        .with_settings_client(Some("codex"));
+    let reply = search(
+        &engine,
+        &session,
+        json!({"query":"lantern"}).as_object().unwrap(),
+        &cancel,
+    );
+    assert!(reply.is_err());
+    assert_eq!(fs::read_to_string(root.join("attempts")).unwrap(), "read\n");
+}
+
+#[test]
+fn search_describes_guesses_as_reading_only() {
+    let search = tools().find(|tool| tool.name == "search").unwrap();
+    let description = search.description;
+    assert!(description.contains("closest_passages") && description.contains("Never pass near_page as a locator"));
+    let schema = search_output();
+    let fields = &schema["properties"]["closest_passages"]["items"]["properties"];
+    assert_eq!(fields["exact"]["const"], false);
+    assert!(fields.get("near_page").is_some() && fields.get("page").is_none());
+}
+
 #[test]
 fn a_key_rebound_after_search_keeps_the_original_checked_identity() {
     let case: ibis_core::contract::GoldenCase =
@@ -1790,7 +1855,7 @@ fn a_key_rebound_after_search_keeps_the_original_checked_identity() {
         panic!("expected an invented record");
     };
     replacement.id.key = "another-record".into();
-    let current = Snapshot::new(vec![LibraryObject::Record(replacement)]).unwrap();
+    let current = ibis_core::contract::Snapshot::new(vec![LibraryObject::Record(replacement)]).unwrap();
 
     assert_eq!(
         checked_reference(&current, original),
@@ -1919,7 +1984,9 @@ fn ambiguous_collection_text_is_clean() {
             items: vec![],
         })
     });
-    let engine = Engine::from_snapshot(std::sync::Arc::new(Snapshot::new(objects.into()).unwrap()));
+    let engine = Engine::from_snapshot(std::sync::Arc::new(
+        ibis_core::contract::Snapshot::new(objects.into()).unwrap(),
+    ));
     let result = search(
         &engine,
         &super::Session::default(),

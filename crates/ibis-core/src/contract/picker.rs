@@ -486,6 +486,9 @@ pub struct PickerRow {
     pub id: ItemRef,
     #[schemars(with = "String")]
     pub cite: Fingerprint,
+    /// A possible passage from the PDF, shown before the reference.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sentence: Option<String>,
     /// The record's title, else its citation key, else the word for untitled.
     pub title: String,
     pub authors: Vec<String>,
