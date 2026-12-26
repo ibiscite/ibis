@@ -557,15 +557,11 @@ impl Stream {
 
     pub fn acknowledge(
         &mut self,
-        wrote: bool,
+        ack: DeliveryAck,
         receipt: Option<PickerDeliveryReceiptRequest>,
     ) -> io::Result<Option<DeliveryReceipt>> {
         let until = self.grant_until.take().ok_or(io::ErrorKind::InvalidData)?;
-        let ack = json!(if wrote {
-            DeliveryAck::Written
-        } else {
-            DeliveryAck::Declined
-        });
+        let ack = json!(ack);
         if let Some(request) = receipt {
             if let Err(error) = self.channel.turn(None, ack, until) {
                 self.channel.close();
