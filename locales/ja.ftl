@@ -1250,7 +1250,7 @@ picker-word-inserted-edited =
     { picker-word-inserted }{ $count ->
        *[other] ほかの{ $count }件の引用は、編集したテキストのままです。
     }
-picker-word-field-unconfirmed = Wordで引用の挿入を確認できませんでした。再試行する前に、書類に引用が入っているか確認してください。
+picker-word-field-unconfirmed = Wordで挿入を確認できませんでした。空のフィールドが残っている可能性があります。再試行する前に、書類を確認してください。
 library-entries-to-check =
     { $count ->
        *[other] 要確認 { $count } 件

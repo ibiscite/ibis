@@ -1277,7 +1277,7 @@ picker-word-inserted-edited =
         [many] Otras { $count } citas conservan el texto que les diste.
        *[other] Otras { $count } citas conservan el texto que les diste.
     }
-picker-word-field-unconfirmed = Word no ha confirmado la inserción. Comprueba si la cita está en el documento antes de volver a intentarlo.
+picker-word-field-unconfirmed = Word no ha confirmado la inserción. Puede haber quedado un campo vacío. Revisa el documento antes de volver a intentarlo.
 library-entries-to-check =
     { $count ->
         [one] 1 entrada para comprobar

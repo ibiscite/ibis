@@ -521,7 +521,7 @@ picker-word-inserted-edited =
         [many] يحتفظ { $count } استشهادًا آخر بالنص الذي كتبته.
        *[other] يحتفظ { $count } استشهاد آخر بالنص الذي كتبته.
     }
-picker-word-field-unconfirmed = لم يؤكد Word الإدراج. تحقّق من وجود الاستشهاد في المستند قبل إعادة المحاولة.
+picker-word-field-unconfirmed = لم يؤكد Word الإدراج. قد يبقى حقل فارغ. راجع المستند قبل إعادة المحاولة.
 picker-format-suggestion = مقترح إلى أن تختار تنسيقًا.
 picker-native-cite = استشهد…
 picker-native-review-additions = راجع…

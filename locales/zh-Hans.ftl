@@ -464,7 +464,7 @@ picker-word-inserted-edited =
     { picker-word-inserted }{ $count ->
        *[other] 另有 { $count } 条引用保留了你修改的文本。
     }
-picker-word-field-unconfirmed = Word 未确认插入。重试前请检查引用是否已在文稿中。
+picker-word-field-unconfirmed = Word 未确认插入。可能留有一个空白域。重试前请检查文稿。
 picker-format-suggestion = 在你选择格式之前使用建议格式。
 picker-native-cite = 引用…
 picker-native-review-additions = 审阅…
