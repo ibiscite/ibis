@@ -313,6 +313,10 @@ impl LocalZotero {
         self
     }
 
+    pub(crate) fn exhausted(&self) -> bool {
+        self.bytes_left == Some(0)
+    }
+
     /// Limit the bytes read across the bodies of all responses.
     pub(crate) fn with_byte_budget(mut self, bytes: u64) -> Self {
         self.bytes_left = Some(bytes);
