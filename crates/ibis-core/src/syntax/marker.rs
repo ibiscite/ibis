@@ -135,16 +135,21 @@ fn wiki(text: &str, start: usize, work: &mut Work<'_>) -> Option<Wiki> {
     if inside[..end].contains('|') {
         return Some(Wiki::Alias(after));
     }
-    match bracket(text, start + 1, work)? {
-        Found::Marker(marker) if matches!(marker.cites.as_slice(), [one] if one.locator.is_none() && one.prefix.is_empty() && one.suffix.is_empty()) => {
-            Some(Wiki::Key(Found::Marker(Marker {
-                start,
-                end: after,
-                ..marker
-            })))
-        }
-        _ => None,
+    let key = inside[..end].strip_prefix('@')?;
+    if key.is_empty() || !super::escape::key_fits(super::Escaping::WikiLink, key) {
+        return Some(Wiki::Alias(after));
     }
+    Some(Wiki::Key(Found::Marker(Marker {
+        start,
+        end: after,
+        narrative: false,
+        scan: false,
+        cites: vec![Cite {
+            key: key.to_owned(),
+            ..Cite::default()
+        }],
+        keys: vec![place(text, key)],
+    })))
 }
 
 /// Whether `text` leaves a bracket open.

@@ -370,6 +370,14 @@ fn typst_refuses_a_bibliography_when_no_file_opens() {
         stderr.contains("gone.bib as its bibliography, but there is no file at that path"),
         "{stderr}"
     );
+    project.write("refs.unknown", "Not a library");
+    project.write("draft.typ", r#"#bibliography("refs.unknown")"#);
+    let (_, _, stderr) = check(&[]);
+    assert!(
+        stderr.contains("refs.unknown") && stderr.contains("format Ibis reads"),
+        "{stderr}"
+    );
+    project.write("draft.typ", "See @atlas2026.\n#bibliography(\"gone.bib\")\n");
     // A library named by hand still checks it.
     let (status, stdout, stderr) = check(&["--file", "refs.bib"]);
     assert_eq!(status, Some(0), "{stdout}{stderr}");

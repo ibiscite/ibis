@@ -25,6 +25,7 @@ use ibis_core::contract::{
 use ibis_core::contract::{
     Cite, Cited, LibraryObject, MAX_TEXT_BYTES, Manuscript, Place, ScanFinding, ScanProblem, SnapshotObject, TextKind,
 };
+use ibis_core::syntax::manuscript::bibliography_label;
 use ibis_sources::document::Refusal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -210,7 +211,7 @@ impl CheckResult {
             checked.read.unread_bibliography = files
                 .iter()
                 .filter_map(|path| path.file_name())
-                .map(|name| name.to_string_lossy().into_owned())
+                .map(|name| bibliography_label(&name.to_string_lossy()))
                 .collect();
         }
     }
@@ -821,6 +822,11 @@ impl Scanned {
     }
 }
 
+/// A file's id already records its canonical path. Never probe a name supplied by an AI app.
+fn names_library(file: &Path, path: &Path, id: &ibis_core::contract::LibraryId) -> bool {
+    path.ends_with(file) || file.is_absolute() && &ibis_sources::library_id(file) == id
+}
+
 impl Engine {
     pub(crate) fn online_manuscript(&self, path: &Path, cancel: &Cancellation) -> Result<OnlineDocument, EngineError> {
         let unreadable = || EngineError::because(ErrorCode::BadInput, ErrorReason::DocumentCitations);
@@ -831,6 +837,25 @@ impl Engine {
             return Err(unreadable());
         }
         Ok(scanned.online())
+    }
+
+    pub(crate) fn rename_still_matches(
+        &self,
+        path: &Path,
+        key: &str,
+        expected: &Fingerprint,
+        cancel: &Cancellation,
+    ) -> Result<bool, EngineError> {
+        let own = self.bibliography_for_check(path, cancel)?;
+        let checker = own.engine.as_ref().unwrap_or(self);
+        let kind = TextKind::of(path).ok_or_else(|| error(ErrorCode::BadInput))?;
+        let state = checker.manuscript_state(kind.into(), &own_bibliography::read_names(path))?;
+        let cite = Cite {
+            key: key.to_owned(),
+            ..Cite::default()
+        };
+        Ok(own.failed.is_empty()
+            && select_cited(&state, &cite, false).is_ok_and(|work| &work.fingerprints.full == expected))
     }
 
     /// The window checks citations, links and DOI metadata against the `.bib`
@@ -874,6 +899,54 @@ impl Engine {
         self.scan_manuscript_with_links(document, false, cancel)
     }
 
+    /// Pandoc cites a declared CSL-JSON file by id, even when the library has a different citation-key.
+    fn manuscript_state(
+        &self,
+        kind: ManuscriptKind,
+        names: &[own_bibliography::Name],
+    ) -> Result<Arc<State>, EngineError> {
+        use ibis_core::contract::{CitationKey, CitationKeySource, Snapshot};
+        let mut state = self.state()?;
+        if kind != ManuscriptKind::Markdown || names.is_empty() {
+            return Ok(state);
+        }
+        let mut json = HashSet::new();
+        for id in state.libraries.keys() {
+            if let Some(path) = self.file_path(id)?
+                && path
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("json") || ext.eq_ignore_ascii_case("csljson"))
+                && names.iter().flatten().any(|file| names_library(file, &path, id))
+            {
+                json.insert(id.clone());
+            }
+        }
+        if json.is_empty() {
+            return Ok(state);
+        }
+        let snapshot = state.index.snapshot();
+        let mut records = Vec::new();
+        let mut reused = Vec::new();
+        for (index, object) in snapshot.objects().iter().enumerate() {
+            if let LibraryObject::Record(record) = &object.object
+                && json.contains(&record.id.library)
+                && let Some(id) = record.csl.get("id").and_then(Value::as_str)
+            {
+                let mut record = record.clone();
+                record.citation_keys = vec![CitationKey {
+                    value: id.to_owned(),
+                    source: CitationKeySource::CslJsonCitationKey,
+                }];
+                records.push(LibraryObject::Record(record));
+            } else {
+                reused.push(index);
+            }
+        }
+        let snapshot = Snapshot::new_reusing(records, snapshot, &reused).map_err(|_| error(ErrorCode::BadInput))?;
+        Arc::make_mut(&mut state).index = Arc::new(super::SnapshotIndex::new(Arc::new(snapshot)));
+        Ok(state)
+    }
+
     fn scan_manuscript_with_links(
         &self,
         document: &Path,
@@ -885,13 +958,15 @@ impl Engine {
                 Ok(read) => read,
                 Err(refusal) => return Ok(Err(refusal)),
             };
-        let state = self.state()?;
+        let state = self.manuscript_state(kind, &named_bibliography)?;
         let works = add_live(&state, &mut manuscript, live);
         resolve(state, kind, manuscript, &works, cancel).map(|result| {
             result.map(|mut scanned| {
                 scanned.fingerprint = Some(fingerprint);
                 scanned.links = links;
-                scanned.named_bibliography = named_bibliography;
+                if self.for_ai_app {
+                    scanned.named_bibliography = named_bibliography;
+                }
                 scanned
             })
         })
@@ -964,11 +1039,7 @@ impl Engine {
                 manuscript,
                 links,
                 Vec::new(),
-                if self.for_ai_app {
-                    own_bibliography::named(kind, &text, document.parent().unwrap_or(Path::new("")))
-                } else {
-                    Vec::new()
-                },
+                own_bibliography::named(kind, &text, document.parent().unwrap_or(Path::new(""))),
             )));
         }
         let Some(kind) = ibis_sources::document::Kind::of(document) else {
@@ -1039,11 +1110,13 @@ impl Engine {
         cancel.check()?;
         match read {
             Ok(manuscript) => {
-                let mut result = resolve(self.state()?, kind.into(), manuscript, &HashMap::new(), cancel)?;
+                let names = own_bibliography::named(kind, text, Path::new(""));
+                let state = self.manuscript_state(kind.into(), &names)?;
+                let mut result = resolve(state, kind.into(), manuscript, &HashMap::new(), cancel)?;
                 if self.for_ai_app
                     && let Ok(scanned) = &mut result
                 {
-                    scanned.named_bibliography = own_bibliography::named(kind, text, Path::new(""));
+                    scanned.named_bibliography = names;
                 }
                 Ok(result)
             }
@@ -1257,22 +1330,10 @@ impl Engine {
         let mut unread = scanned.named_bibliography;
         for library in scanned.state.libraries.keys() {
             if let Some(path) = self.file_path(library)?
-                && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib"))
                 && let Some(name) = path.file_name()
             {
-                if !unread.is_empty() {
-                    // Resolve only an already-open library, never a name from the manuscript.
-                    let real = path.canonicalize().ok();
-                    unread.retain(|name_or_error| {
-                        let Ok(file) = name_or_error else { return true };
-                        if file.is_absolute() {
-                            file != &path && Some(file) != real.as_ref()
-                        } else {
-                            file.file_name() != Some(name)
-                        }
-                    });
-                }
-                read.bibliography.push(name.to_string_lossy().into_owned());
+                unread.retain(|declared| !declared.as_ref().is_ok_and(|file| names_library(file, &path, library)));
+                read.bibliography.push(bibliography_label(&name.to_string_lossy()));
             }
         }
         let mut result = CheckResult::Checked(Box::new(Checked {

@@ -9,7 +9,9 @@ use crate::{
 };
 use ibis_core::contract::change::ChangePresentation;
 use ibis_core::contract::home::*;
-use ibis_core::contract::{CitationResult, ErrorCode, Fingerprint, ItemOutcome, LibraryObject, OutputSpec, Place};
+use ibis_core::contract::{
+    CitationResult, ErrorCode, Fingerprint, ItemOutcome, LibraryObject, OutputSpec, Place, Snapshot,
+};
 use ibis_core::identifier::public_doi;
 use ibis_sources::document::{Kind, Refusal};
 use std::path::{Path, PathBuf};
@@ -178,7 +180,8 @@ impl Work {
             self.words.counted("home-library-references", &[("count", references)])
         };
         let additions = additions(additions_file.as_deref(), &read.findings);
-        let mut findings = self.findings(&document, read.findings, additions.as_ref(), true);
+        let snapshot = links.as_ref().map(|links| links.snapshot.as_ref());
+        let mut findings = self.findings(&document, read.findings, additions.as_ref(), snapshot);
         if let Some(links) = &links {
             for object in links.snapshot.objects() {
                 self.cancel.check().map_err(|error| self.words.error(error))?;
@@ -411,6 +414,13 @@ impl Work {
     /// A finding's rename fix, written with its undo, then the document checked again.
     pub(super) fn rename_key(&self, rename: Rename) -> Result<HomeResult, String> {
         let document = self.known(Chosen::saved(Path::new(&rename.path)))?;
+        if !self
+            .engine
+            .rename_still_matches(Path::new(&document.path), &rename.to, &rename.work, &self.cancel)
+            .map_err(|error| self.words.error(error))?
+        {
+            return Err(self.words.get("home-report-changed"));
+        }
         let token = self
             .engine
             .project_store()
@@ -538,7 +548,7 @@ impl Work {
                 };
                 Ok(report(
                     summary,
-                    self.findings(&document, read.findings, None, false),
+                    self.findings(&document, read.findings, None, None),
                     written.then_some(destination),
                 ))
             }
@@ -677,8 +687,9 @@ impl Work {
         document: &HomeDocument,
         findings: Vec<Finding>,
         additions: Option<&(std::path::PathBuf, Vec<CitedAs>)>,
-        allow_rename: bool,
+        snapshot: Option<&Snapshot>,
     ) -> Vec<HomeFinding> {
+        let mut previews = std::collections::HashMap::new();
         findings
             .into_iter()
             .map(|finding| {
@@ -704,11 +715,16 @@ impl Work {
                     })
                 });
                 let fix = fix.or_else(|| {
-                    if allow_rename {
-                        self.rename_fix(document, &finding).map(Target::Rename)
-                    } else {
-                        None
+                    if !matches!(finding.problem, DocumentProblem::Missing | DocumentProblem::Renamed) {
+                        return None;
                     }
+                    let snapshot = snapshot?;
+                    let at = (finding.place?.line, finding.key.clone()?);
+                    previews
+                        .entry(at)
+                        .or_insert_with(|| self.rename_fix(document, &finding, snapshot))
+                        .clone()
+                        .map(Target::Rename)
                 });
                 let mut shown = self.finding(document, text, finding.place, finding_kind(finding.problem));
                 if let Some(target) = fix {
@@ -724,7 +740,7 @@ impl Work {
     /// A plain-text manuscript's one clear key change: the key the library
     /// renamed it to, or the one library key a missing key is a typo of,
     /// when its words name no other reference.
-    fn rename_fix(&self, document: &HomeDocument, finding: &Finding) -> Option<Rename> {
+    fn rename_fix(&self, document: &HomeDocument, finding: &Finding, snapshot: &Snapshot) -> Option<Rename> {
         let from = finding.key.as_deref()?;
         let to = match finding.problem {
             DocumentProblem::Renamed => finding.current.clone()?,
@@ -754,8 +770,10 @@ impl Work {
                 Some((text, original, keys))
             })
             .as_ref()?;
-        let change = crate::write::manuscript::renamed(text, keys, line, from, &to, &self.cancel)?;
+        let change = crate::write::manuscript::renamed(text, keys, line, from, &to)?;
+        let work = snapshot.get(snapshot.unique_key_owner(&to)?)?.fingerprints.full.clone();
         Some(Rename {
+            work,
             path: document.path.clone(),
             line,
             from: from.to_owned(),

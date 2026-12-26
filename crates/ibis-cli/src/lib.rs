@@ -1479,7 +1479,10 @@ fn open_libraries_using(
         if let Some(missing) = unread_bibliography.first()
             && !(allow_partial && !files.is_empty())
         {
-            let shown = |path: &Path| human::field(&path.display().to_string());
+            let shown = |path: &Path| {
+                let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
+                human::field(&ibis_core::syntax::manuscript::bibliography_label(&name))
+            };
             return Err(Failure::new(
                 ErrorCode::NotFound,
                 cli(

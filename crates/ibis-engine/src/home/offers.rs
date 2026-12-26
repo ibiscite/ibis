@@ -68,6 +68,7 @@ pub(crate) struct Rename {
     pub to: String,
     pub shown: HomeLineChange,
     pub original: Fingerprint,
+    pub work: Fingerprint,
 }
 
 impl Target {

@@ -1221,3 +1221,39 @@ fn manuscript_check_uses_the_same_duplicate_rule_as_a_citation() {
     assert!(!help.decided);
     assert_eq!(help.candidates.len(), 2);
 }
+
+#[test]
+fn reread_ai_names_must_match_every_path_component() {
+    let fixture = Fixture::new(LIBRARY);
+    let engine = fixture.engine.for_ai_app();
+    let check = |name: &str| {
+        let text = format!("---\nbibliography: {name}\n---\n[@vale2024]");
+        read(
+            engine
+                .check_text(TextKind::Markdown, &text, None, &Cancellation::default())
+                .unwrap()
+                .value,
+        )
+    };
+    assert_eq!(check("another/refs.bib").unread_bibliography, ["refs.bib"]);
+    assert!(check("refs.bib").settled());
+    let project = fixture.folder.path().file_name().unwrap().to_str().unwrap();
+    assert!(check(&format!("{project}/refs.bib")).settled());
+}
+
+#[test]
+fn reread_pandoc_names_a_json_library_by_id() {
+    let fixture = Fixture::new(LIBRARY);
+    fixture.file(
+        "papers.json",
+        r#"[{"id":"lamp","type":"book","title":"North","citation-key":"other"}]"#,
+    );
+    let draft = fixture.file("paper.md", "---\nbibliography: papers.json\n---\n[@lamp]");
+    let check = fixture
+        .engine
+        .check_with_links(&draft, &Cancellation::default())
+        .unwrap();
+    let checked = read(check.result);
+    assert!(checked.settled(), "{checked:?}");
+    assert_eq!(checked.bibliography, ["papers.json"]);
+}

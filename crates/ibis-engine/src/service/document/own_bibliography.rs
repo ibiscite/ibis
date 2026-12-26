@@ -1,11 +1,11 @@
-//! The `.bib` a manuscript names as its own: `\addbibresource{refs.bib}` or
+//! The bibliography a manuscript names as its own: `\addbibresource{refs.bib}` or
 //! `\bibliography{refs}` in LaTeX, `bibliography:` in Markdown front
 //! matter, `#bibliography("refs.bib")` in Typst. Paths are relative to the manuscript.
 //! The app also needs the names of files it could not open.
 
 use ibis_core::contract::{MAX_TEXT_BYTES, TextKind};
-use ibis_core::syntax::manuscript::{latex_bibliography, typst_bibliography as typst};
-use std::path::{Path, PathBuf};
+use ibis_core::syntax::manuscript::{bibliography_label, latex_bibliography, typst_bibliography};
+use std::path::{Component, Path, PathBuf};
 
 /// Paths a local manuscript names, including files that do not exist.
 pub fn own_bibliography(document: &Path) -> Vec<PathBuf> {
@@ -60,7 +60,10 @@ impl crate::Engine {
             });
         }
         let engine = self.isolated()?;
-        let first = files.first().cloned();
+        let first = files
+            .first()
+            .filter(|path| path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")))
+            .cloned();
         for file in files {
             cancel.check()?;
             if engine.open_file(&file, cancel).is_err() {
@@ -80,7 +83,7 @@ impl crate::Engine {
 
 pub(super) type Name = Result<PathBuf, PathBuf>;
 
-fn read_names(document: &Path) -> Vec<Name> {
+pub(super) fn read_names(document: &Path) -> Vec<Name> {
     let Some(kind) = TextKind::of(document) else {
         return Vec::new();
     };
@@ -96,28 +99,28 @@ pub(super) fn named(kind: TextKind, text: &str, folder: &Path) -> Vec<Name> {
     let names = match kind {
         TextKind::Latex => latex_bibliography(text),
         TextKind::Markdown | TextKind::Quarto => front_matter(text),
-        TextKind::Typst => typst(text).into_iter().map(Ok).collect(),
+        TextKind::Typst => typst_bibliography(text),
     };
     let mut seen = std::collections::BTreeSet::new();
     names
         .into_iter()
-        .filter_map(|name| {
-            let name = match name {
-                Ok(name) => name,
-                Err(raw) => return Some(Err(folder.join(raw))),
-            };
-            if name.is_empty() || name.contains("://") {
-                return None;
+        .map(|name| {
+            let name = name.map_err(|raw| folder.join(raw))?;
+            if name.is_empty() || name.contains("://") || name.contains(char::is_control) {
+                return Err(folder.join(bibliography_label(&name)));
             }
-            let mut path = folder.join(name);
-            if path.extension().is_none() {
-                path.set_extension("bib");
+            if kind == TextKind::Typst {
+                // Typst's root is the manuscript folder unless a project root is supplied.
+                let relative = Path::new(name.trim_start_matches('/'));
+                if relative
+                    .components()
+                    .any(|part| !matches!(part, Component::Normal(_) | Component::CurDir))
+                {
+                    return Err(folder.join(bibliography_label(&name)));
+                }
+                return Ok(folder.join(relative));
             }
-            Some(if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")) {
-                Ok(path)
-            } else {
-                Err(path)
-            })
+            Ok(folder.join(name))
         })
         .filter(|path| seen.insert(path.clone()))
         .collect()
@@ -125,36 +128,28 @@ pub(super) fn named(kind: TextKind, text: &str, folder: &Path) -> Vec<Name> {
 
 /// Read just the bibliography so unrelated front matter cannot hide it.
 fn front_matter(text: &str) -> Vec<Result<String, String>> {
-    let mut lines = text.lines();
+    let mut lines = text.split_inclusive('\n');
     if lines.next().map(str::trim_end) != Some("---") {
         return Vec::new();
     }
+    let Some(end) = lines.clone().position(|line| matches!(line.trim_end(), "---" | "...")) else {
+        return Vec::new();
+    };
     let mut names = Vec::new();
-    let mut listing = false;
-    for line in lines {
-        if matches!(line.trim_end(), "---" | "...") {
-            break;
-        }
-        let trimmed = line.trim_start();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
-        }
-        let value = if let Some(value) = line.strip_prefix("bibliography:") {
-            let value = value.trim();
-            listing = value.is_empty() || value.starts_with('#');
-            if listing {
-                continue;
-            }
-            value
-        } else if listing && let Some(item) = trimmed.strip_prefix('-').filter(|s| s.starts_with(char::is_whitespace)) {
-            item.trim()
-        } else {
-            listing = false;
+    let mut lines = lines.take(end).peekable();
+    while let Some(line) = lines.next() {
+        let Some(value) = line.strip_prefix("bibliography:") else {
             continue;
         };
-        match yaml_names(value) {
-            Some(files) => names.extend(files.into_iter().map(Ok)),
-            None => names.push(Err(value.to_owned())),
+        let mut value = value.to_owned();
+        while let Some(next) =
+            lines.next_if(|line| line.starts_with([' ', '\t', '#', '\n', '\r', ']']) || line.starts_with("- "))
+        {
+            value.push_str(next);
+        }
+        match yaml_names(&value) {
+            Some(files) if !files.is_empty() => names.extend(files.into_iter().map(Ok)),
+            _ => names.push(Err(bibliography_label(&value))),
         }
     }
     names
@@ -163,6 +158,9 @@ fn front_matter(text: &str) -> Vec<Result<String, String>> {
 /// Accept only literal scalars and flat lists, without expanding YAML aliases.
 fn yaml_names(value: &str) -> Option<Vec<String>> {
     use yaml_rust2::parser::{Event, Parser};
+    if value.len() > 64 * 1024 {
+        return None;
+    }
     let mut parser = Parser::new_from_str(value);
     let mut files = Vec::new();
     let mut list = false;
@@ -170,7 +168,9 @@ fn yaml_names(value: &str) -> Option<Vec<String>> {
         match parser.next_token().ok()?.0 {
             Event::StreamStart | Event::DocumentStart => {}
             Event::SequenceStart(0, None) if !list => list = true,
-            Event::Scalar(name, _, 0, None) if !name.is_empty() => files.push(name),
+            Event::Scalar(name, _, 0, None) if !name.is_empty() => {
+                files.push(name.trim_end_matches(['\r', '\n']).to_owned())
+            }
             Event::SequenceEnd => list = false,
             Event::DocumentEnd => return Some(files),
             _ => return None,
@@ -181,6 +181,10 @@ fn yaml_names(value: &str) -> Option<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn typst(text: &str) -> Vec<String> {
+        typst_bibliography(text).into_iter().map(Result::unwrap).collect()
+    }
 
     fn latex(text: &str) -> Vec<String> {
         latex_bibliography(text).into_iter().map(Result::unwrap).collect()
@@ -196,7 +200,6 @@ mod tests {
         let draft = folder.path().canonicalize().unwrap().join("draft.md");
         for value in [
             "refs.bib # sources",
-            "refs # sources",
             "[refs.bib] # sources",
             "# sources\n- \"refs.bib\"  # x",
         ] {
@@ -253,7 +256,13 @@ mod tests {
    three, https://example.org/no.bib}";
         assert_eq!(
             named(TextKind::Latex, text, Path::new("")),
-            ["lantern.bib", "two.bib", "three.bib"].map(|name| Ok(PathBuf::from(name)))
+            [
+                Err(PathBuf::from("bad.bib")),
+                Ok(PathBuf::from("lantern.bib")),
+                Ok(PathBuf::from("two.bib")),
+                Ok(PathBuf::from("three.bib")),
+                Err(PathBuf::from("https://example.org/no.bib")),
+            ]
         );
     }
 
@@ -303,11 +312,11 @@ bibliography(style: "apa", title: text("skip,).bib"), ("a.bib", "b.bib"))"#
 % \end{document}
 \bibliography{real}\end {document}\bibliography{late}"
             ),
-            ["real"]
+            ["real.bib"]
         );
         assert_eq!(
             latex("\\bibliographystyle{plain}\n% \\bibliography{old}\n\\bibliography{refs, more}\n"),
-            ["refs", "more"]
+            ["refs.bib", "more.bib"]
         );
         assert_eq!(latex("\\addbibresource[datatype=bibtex]{thesis.bib}"), ["thesis.bib"]);
         assert_eq!(
@@ -338,15 +347,16 @@ bibliography(style: "apa", title: text("skip,).bib"), ("a.bib", "b.bib"))"#
     #[test]
     fn a_byte_order_mark_or_a_line_break_hides_no_bibliography() {
         let folder = tempfile::tempdir().unwrap();
+        let folder = folder.path().canonicalize().unwrap();
         for (kind, text) in [
             ("md", "\u{feff}---\nbibliography: refs.bib\n---\n"),
             ("tex", "\u{feff}\\bibliography{refs}"),
             ("tex", "\\bibliography{%\n  refs\n}"),
             ("tex", "\\addbibresource[location=local]\n  {refs.bib}"),
         ] {
-            let draft = folder.path().join(format!("draft.{kind}"));
+            let draft = folder.join(format!("draft.{kind}"));
             std::fs::write(&draft, text).unwrap();
-            assert_eq!(own_bibliography(&draft), [folder.path().join("refs.bib")], "{text}");
+            assert_eq!(own_bibliography(&draft), [folder.join("refs.bib")], "{text}");
         }
     }
 
@@ -361,5 +371,83 @@ bibliography(style: "apa", title: text("skip,).bib"), ("a.bib", "b.bib"))"#
             own_bibliography(&draft),
             ["gone.bib", "refs.bib"].map(|name| folder.join(name))
         );
+    }
+
+    #[test]
+    fn reread_indented_scalar_names_the_library() {
+        assert_eq!(
+            front_matter("---\nbibliography:\n  refs.bib\ntitle: Sun\n---"),
+            ["refs.bib"]
+        );
+    }
+
+    #[test]
+    fn reread_only_legacy_bibliography_supplies_the_extension() {
+        for (kind, text, expected) in [
+            (TextKind::Markdown, "---\nbibliography: refs # local\n---", "refs"),
+            (TextKind::Quarto, "---\nbibliography: refs\n---", "refs"),
+            (TextKind::Latex, r"\addbibresource{refs}", "refs"),
+            (TextKind::Latex, r"\bibliography{refs}", "refs.bib"),
+        ] {
+            assert_eq!(named(kind, text, Path::new("")), [Ok(PathBuf::from(expected))]);
+        }
+    }
+
+    #[test]
+    fn reread_typst_stays_under_the_project_root() {
+        let folder = Path::new("project");
+        assert_eq!(
+            named(TextKind::Typst, r#"#bibliography(title: none, "/refs.bib")"#, folder),
+            [Ok(folder.join("refs.bib"))]
+        );
+    }
+
+    #[test]
+    fn reread_unsupported_declarations_never_select_the_open_library() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().canonicalize().unwrap();
+        let engine = crate::Engine::new().unwrap();
+        for (ext, text) in [
+            ("typ", r#"#bibliography(bytes(read("refs.bib")))"#),
+            ("typ", "#bibliography(sources)"),
+            ("tex", r"\addbibresource[location=remote]{remote.bib}"),
+            ("md", "---\nbibliography: https://example.org/r.bib\n---"),
+            ("md", "---\nbibliography: *sources\n---"),
+        ] {
+            let draft = root.join(format!("paper.{ext}"));
+            std::fs::write(&draft, text).unwrap();
+            let found = engine
+                .bibliography_for_check(&draft, &crate::Cancellation::default())
+                .unwrap();
+            assert_eq!(found.failed.len(), 1, "{text}");
+            assert!(found.engine.unwrap().libraries().unwrap().libraries.is_empty());
+        }
+    }
+
+    #[test]
+    fn reread_yaml_flows_and_block_scalars() {
+        assert_eq!(
+            front_matter("---\nbibliography: [a.bib,\n b.bib]\n---"),
+            ["a.bib", "b.bib"]
+        );
+        for (indicator, body) in [(">-", "my\n  refs.bib"), ("|-", "my refs.bib")] {
+            assert_eq!(
+                front_matter(&format!("---\nbibliography: {indicator}\n  {body}\n...")),
+                ["my refs.bib"]
+            );
+        }
+    }
+
+    #[test]
+    fn reread_unclosed_front_matter_is_prose() {
+        assert!(front_matter("---\nbibliography: old.bib # example\n\n[@x]").is_empty());
+    }
+
+    #[test]
+    fn reread_a_broken_name_never_prints_the_chapter() {
+        let text = format!("\\addbibresource[datatype={}\nChapter", "雪".repeat(1000));
+        let found = named(TextKind::Latex, &text, Path::new(""));
+        let name = found[0].as_ref().unwrap_err().to_string_lossy();
+        assert!(name.chars().count() <= 80 && !name.contains("Chapter"));
     }
 }

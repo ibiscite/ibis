@@ -478,7 +478,11 @@ fn a_key_is_placed_where_it_is_cited_and_nowhere_else() {
     ];
     for (kind, text) in cited {
         let places = super::keys(kind, text, &|| false).unwrap();
-        let found: Vec<&str> = places.into_iter().map(|place| &text[place.range.unwrap()]).collect();
+        let found: Vec<&str> = places
+            .cited
+            .into_iter()
+            .map(|place| &text[place.range.unwrap()])
+            .collect();
         let scanned: Vec<String> = keys(kind, text).into_iter().flat_map(|(_, _, keys)| keys).collect();
         assert_eq!(found, scanned);
         assert_eq!(found.iter().filter(|key| **key == "vale-2024").count(), 3, "{found:?}");
@@ -486,7 +490,7 @@ fn a_key_is_placed_where_it_is_cited_and_nowhere_else() {
     let escaped = "#cite(label(\"vale\\u{31}\"))";
     assert_eq!(keys(TextKind::Typst, escaped), of(&[(1, 1, &["vale1"])]));
     assert!(
-        super::keys(TextKind::Typst, escaped, &|| false).unwrap()[0]
+        super::keys(TextKind::Typst, escaped, &|| false).unwrap().cited[0]
             .range
             .is_none()
     );
