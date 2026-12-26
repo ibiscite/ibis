@@ -25,6 +25,7 @@ use ibis_core::contract::{
 use ibis_core::contract::{
     Cite, Cited, LibraryObject, MAX_TEXT_BYTES, Manuscript, Place, ScanFinding, ScanProblem, SnapshotObject, TextKind,
 };
+use ibis_core::syntax::manuscript::bibliography_label;
 use ibis_sources::document::Refusal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -209,14 +210,24 @@ impl Read {
 }
 
 impl CheckResult {
-    /// Include only filenames in the result, even when the manuscript names absolute paths.
-    pub fn note_unread_bibliography(&mut self, files: &[PathBuf]) {
-        if let Self::Checked(checked) = self {
-            checked.read.unread_bibliography = files
-                .iter()
-                .filter_map(|path| path.file_name())
-                .map(|name| name.to_string_lossy().into_owned())
-                .collect();
+    pub fn note_unread_bibliography(&mut self, files: &[BibliographyName]) {
+        if let Self::Checked(checked) = self
+            && !files.is_empty()
+        {
+            for file in files {
+                let label = match file {
+                    Ok(path) => bibliography_label(&path.file_name().unwrap_or(path.as_os_str()).to_string_lossy()),
+                    Err(line) => line.clone(),
+                };
+                checked.read.unread_bibliography.push(label);
+            }
+            // A missing key may be in the part we could not read.
+            checked.set_offers.clear();
+            let none = checked.read.bibliography.is_empty();
+            checked.read.findings.retain_mut(|finding| {
+                finding.help = None;
+                !(none && finding.problem == Problem::Missing)
+            });
         }
     }
 
@@ -471,7 +482,7 @@ type Manuscripts = (
     Manuscript,
     ibis_sources::document::DirectLinks,
     Vec<ibis_sources::document::LiveCitation>,
-    Vec<PathBuf>,
+    Vec<BibliographyName>,
 );
 
 /// The record a citation names. `keyless`: it names it by other means than a key.
@@ -649,8 +660,10 @@ fn resolve(
     let mut unclosed_lines = BTreeSet::new();
     for info in state.libraries.values() {
         for warning in &info.warnings {
-            if warning.code == ibis_sources::WarningCode::KeyCase
+            if kind == ManuscriptKind::Latex
+                && warning.code == ibis_sources::WarningCode::KeyCase
                 && let (Some(first), Some(second)) = (warning.entry.as_deref(), warning.key.as_deref())
+                && (known.contains_key(&(first, false, false)) || known.contains_key(&(second, false, false)))
                 && case_duplicates.insert((first.to_owned(), second.to_owned()))
             {
                 findings.push(Finding {
@@ -694,6 +707,7 @@ fn resolve(
         findings,
         links: Default::default(),
         named_bibliography: Vec::new(),
+        keyless_library: false,
     }))
 }
 
@@ -708,7 +722,8 @@ pub(super) struct Scanned {
     keys: Vec<(String, Result<ResolvedKey, Problem>)>,
     findings: Vec<Finding>,
     links: ibis_sources::document::DirectLinks,
-    named_bibliography: Vec<PathBuf>,
+    named_bibliography: Vec<BibliographyName>,
+    keyless_library: bool,
 }
 
 /// One citation the window lists, in document order.
@@ -881,6 +896,11 @@ impl Scanned {
     }
 }
 
+/// A file's id already records its canonical path. Never probe a name supplied by an AI app.
+fn names_library(file: &Path, path: &Path, id: &ibis_core::contract::LibraryId) -> bool {
+    path.ends_with(file) || file.is_absolute() && &ibis_sources::library_id(file) == id
+}
+
 impl Engine {
     pub(crate) fn online_manuscript(&self, path: &Path, cancel: &Cancellation) -> Result<OnlineDocument, EngineError> {
         let unreadable = || EngineError::because(ErrorCode::BadInput, ErrorReason::DocumentCitations);
@@ -906,20 +926,11 @@ impl Engine {
         let scanned = checker.scan_manuscript_with_links(path, true, cancel)?;
         let online = scanned.as_ref().ok().map(Scanned::online);
         let citations = scanned.as_ref().map(Scanned::citations).unwrap_or_default();
-        let whole = failed.is_empty();
-        let help_from = (own.is_some() && whole).then(|| self.state()).transpose()?;
+        let help_from = (own.is_some() && failed.is_empty()).then(|| self.state()).transpose()?;
         let mut result = checker
             .checked_with_help(scanned, None, true, false, None, help_from.as_deref(), cancel)?
             .value;
         result.note_unread_bibliography(&failed);
-        if !whole && let CheckResult::Checked(checked) = &mut result {
-            // Every key can be in the file that didn't open: none is a typo of another.
-            let none = checked.read.bibliography.is_empty();
-            checked.read.findings.retain_mut(|finding| {
-                finding.help = None;
-                !(none && finding.problem == Problem::Missing)
-            });
-        }
         Ok(DocumentCheck {
             result,
             online,
@@ -934,24 +945,97 @@ impl Engine {
         self.scan_manuscript_with_links(document, false, cancel)
     }
 
+    /// Pandoc uses CSL-JSON ids, even when a library uses a different citation key.
+    fn manuscript_state(
+        &self,
+        kind: ManuscriptKind,
+        names: &mut Vec<BibliographyName>,
+    ) -> Result<(Arc<State>, bool), EngineError> {
+        use ibis_core::contract::{CitationKey, CitationKeySource, Snapshot};
+        use ibis_sources::SourceCapability::NativeCitationKeys;
+        let mut state = self.state()?;
+        if names.is_empty() {
+            return Ok((state, false));
+        }
+        let snapshot = state.index.snapshot();
+        let mut matched = HashSet::new();
+        let mut by_id = HashSet::new();
+        let mut unsupported = Vec::new();
+        for (id, info) in &state.libraries {
+            let Some(path) = self.file_path(id)? else { continue };
+            if !names.iter().flatten().any(|file| names_library(file, &path, id)) {
+                continue;
+            }
+            if !info.capabilities.contains(&NativeCitationKeys) {
+                unsupported.push(Ok(path));
+                continue;
+            }
+            if kind == ManuscriptKind::Markdown
+                && path
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("json") || ext.eq_ignore_ascii_case("csljson"))
+            {
+                by_id.insert(id.clone());
+            }
+            matched.insert(id.clone());
+        }
+        let keyless = !unsupported.is_empty();
+        if !self.for_ai_app {
+            // The CLI and window report files they failed to open separately.
+            *names = unsupported;
+            if matched.is_empty() && names.is_empty() {
+                return Ok((state, false));
+            }
+        }
+        if by_id.is_empty() && matched.len() == state.libraries.len() {
+            return Ok((state, false));
+        }
+        let mut records = Vec::new();
+        let mut reused = Vec::new();
+        for (index, object) in snapshot.objects().iter().enumerate() {
+            if !matched.contains(&object.object.id().library) {
+                continue;
+            }
+            if let LibraryObject::Record(record) = &object.object
+                && by_id.contains(&record.id.library)
+                && let Some(id) = record.csl.get("id").and_then(Value::as_str)
+            {
+                let mut record = record.clone();
+                record.citation_keys = vec![CitationKey {
+                    value: id.to_owned(),
+                    source: CitationKeySource::CslJsonCitationKey,
+                }];
+                records.push(LibraryObject::Record(record));
+            } else {
+                reused.push(index);
+            }
+        }
+        let snapshot = Snapshot::new_reusing(records, snapshot, &reused).map_err(|_| error(ErrorCode::BadInput))?;
+        let scoped = Arc::make_mut(&mut state);
+        scoped.libraries.retain(|id, _| matched.contains(id));
+        scoped.index = Arc::new(super::SnapshotIndex::updated(Arc::new(snapshot), &scoped.index));
+        Ok((state, keyless))
+    }
+
     fn scan_manuscript_with_links(
         &self,
         document: &Path,
         online_links: bool,
         cancel: &Cancellation,
     ) -> Result<Result<Scanned, Refusal>, EngineError> {
-        let (fingerprint, kind, mut manuscript, links, live, named_bibliography) =
+        let (fingerprint, kind, mut manuscript, links, live, mut named_bibliography) =
             match self.read_manuscript(document, online_links, cancel)? {
                 Ok(read) => read,
                 Err(refusal) => return Ok(Err(refusal)),
             };
-        let state = self.state()?;
+        let (state, keyless) = self.manuscript_state(kind, &mut named_bibliography)?;
         let works = add_live(&state, &mut manuscript, live);
         resolve(state, kind, manuscript, &works, cancel).map(|result| {
             result.map(|mut scanned| {
                 scanned.fingerprint = Some(fingerprint);
                 scanned.links = links;
                 scanned.named_bibliography = named_bibliography;
+                scanned.keyless_library = keyless;
                 scanned
             })
         })
@@ -1038,11 +1122,7 @@ impl Engine {
                 manuscript,
                 links,
                 Vec::new(),
-                if self.for_ai_app {
-                    own_bibliography::named(kind, text, document.parent().unwrap_or(Path::new("")))
-                } else {
-                    Vec::new()
-                },
+                own_bibliography::named(kind, text, document.parent().unwrap_or(Path::new(""))),
             )));
         }
         let Some(kind) = ibis_sources::document::Kind::of(document) else {
@@ -1108,15 +1188,17 @@ impl Engine {
         let Some(reader) = &self.documents else {
             return Ok(Err(Refusal::Unavailable));
         };
+        let text = ibis_sources::document::without_bom(text);
         let read = reader.scan_text(kind, text, &*stop(cancel));
         cancel.check()?;
         match read {
             Ok(manuscript) => {
-                let mut result = resolve(self.state()?, kind.into(), manuscript, &HashMap::new(), cancel)?;
-                if self.for_ai_app
-                    && let Ok(scanned) = &mut result
-                {
-                    scanned.named_bibliography = own_bibliography::named(kind, text, Path::new(""));
+                let mut names = own_bibliography::named(kind, text, Path::new(""));
+                let (state, keyless) = self.manuscript_state(kind.into(), &mut names)?;
+                let mut result = resolve(state, kind.into(), manuscript, &HashMap::new(), cancel)?;
+                if let Ok(scanned) = &mut result {
+                    scanned.named_bibliography = names;
+                    scanned.keyless_library = keyless;
                 }
                 Ok(result)
             }
@@ -1267,6 +1349,7 @@ impl Engine {
                 });
             }
         };
+        let open = self.state()?;
         let mut set_offers = Vec::new();
         if let Some(set) = set {
             let found = match set {
@@ -1297,12 +1380,16 @@ impl Engine {
                                 item: found.item.clone(),
                             }),
                     );
+                    // Mint looks up the key in the ordinary library.
+                    let cited: HashMap<_, _> = scanned
+                        .found()
+                        .into_iter()
+                        .map(|work| (work.current.as_str(), &work.item))
+                        .collect();
                     set_offers.extend(findings.iter().filter_map(|found| {
-                        found
-                            .key
-                            .as_ref()
-                            .filter(|_| found.problem == Problem::NotInSet)
-                            .map(|key| SetOffer::Mint { key: key.clone() })
+                        let key = found.key.as_ref().filter(|_| found.problem == Problem::NotInSet)?;
+                        let ordinary = open.index.snapshot().unique_key_owner(key)?;
+                        (cited.get(key.as_str()) == Some(&ordinary)).then(|| SetOffer::Mint { key: key.clone() })
                     }));
                     scanned.findings.append(&mut findings);
                 }
@@ -1321,7 +1408,6 @@ impl Engine {
                 .findings
                 .sort_by_key(|finding| (finding.place.is_none(), finding.place, finding.line));
         }
-        missing::help(&scanned.state, help_from, &mut scanned.findings, cancel)?;
         let written = match style {
             Some((style, locale)) => Some(self.written(&scanned, style, locale, cancel)?),
             None => None,
@@ -1330,22 +1416,19 @@ impl Engine {
         let mut unread = scanned.named_bibliography;
         for library in scanned.state.libraries.keys() {
             if let Some(path) = self.file_path(library)?
-                && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib"))
                 && let Some(name) = path.file_name()
             {
-                if !unread.is_empty() {
-                    // Resolve only an already-open library, never a name from the manuscript.
-                    let real = path.canonicalize().ok();
-                    unread.retain(|file| {
-                        if file.is_absolute() {
-                            file != &path && Some(file) != real.as_ref()
-                        } else {
-                            file.file_name() != Some(name)
-                        }
-                    });
-                }
-                read.bibliography.push(name.to_string_lossy().into_owned());
+                unread.retain(|declared| !declared.as_ref().is_ok_and(|file| names_library(file, &path, library)));
+                read.bibliography.push(bibliography_label(&name.to_string_lossy()));
             }
+        }
+        if unread.is_empty() {
+            let help_from =
+                help_from.or_else(|| (open.libraries.len() > scanned.state.libraries.len()).then_some(&*open));
+            missing::help(&scanned.state, help_from, &mut read.findings, cancel)?;
+        } else if scanned.keyless_library {
+            // An export without citation keys cannot tell us which references are missing.
+            read.findings.retain(|finding| finding.problem != Problem::Missing);
         }
         let mut result = CheckResult::Checked(Box::new(Checked {
             read,
@@ -1357,6 +1440,11 @@ impl Engine {
                 Vec::new()
             },
         }));
+        if self.for_ai_app {
+            for line in unread.iter_mut().filter_map(|name| name.as_mut().err()) {
+                *line = crate::catalogue::say(None, "bibliography-name-unreadable", &[]);
+            }
+        }
         result.note_unread_bibliography(&unread);
         checked(result)
     }
@@ -1778,31 +1866,36 @@ fn on_page(locator: &str, page: &str) -> bool {
         if first == page || last == Some(page) {
             return true;
         }
-        let (Some(first), Some((roman, page))) = (page_number(first), printed) else {
+        let (Some((roman, start, lower)), Some((printed_roman, page, letter))) = (page_number(first), printed) else {
             return false;
         };
-        let last = match last.map(page_number) {
+        let (end_roman, end, upper) = match last.map(page_number) {
             Some(Some(last)) => last,
             Some(None) => return false,
-            None => (first.0, first.1.saturating_add(more)),
+            None => (roman, start.saturating_add(more), lower),
         };
         // Arabic and Roman pages are two sequences: `ii` is never page 2.
-        first.0 == roman && last.0 == roman && (first.1..=last.1.max(first.1)).contains(&page)
+        roman == printed_roman
+            && end_roman == roman
+            && (start..=end.max(start)).contains(&page)
+            && (page != start || letter.zip(lower).is_none_or(|(p, lo)| p >= lo))
+            && (page != end || letter.zip(upper).is_none_or(|(p, hi)| p <= hi))
     })
 }
 
 /// A printed page as a number, and whether it is a Roman numeral: `12`,
 /// `12a` (a lettered part of page 12) or `xiv`.
-fn page_number(text: &str) -> Option<(bool, u64)> {
+fn page_number(text: &str) -> Option<(bool, u64, Option<u8>)> {
     let text = text.trim();
     let digits = text.trim_end_matches(|c: char| c.is_ascii_lowercase());
     if !digits.is_empty() && digits.len() + 1 >= text.len() && digits.bytes().all(|b| b.is_ascii_digit()) {
-        return digits.parse().ok().map(|page| (false, page));
+        let letter = text.as_bytes().get(digits.len()).copied();
+        return digits.parse().ok().map(|page| (false, page, letter));
     }
     if text.bytes().any(|c| c.is_ascii_lowercase()) && text.bytes().any(|c| c.is_ascii_uppercase()) {
         return None;
     }
-    ibis_core::locator::roman(text).map(|page| (true, page))
+    ibis_core::locator::roman(text).map(|page| (true, page, None))
 }
 
 /// CSL-JSON records by citation key, without the file-local `id`.
@@ -1840,7 +1933,7 @@ pub use fields::{
 pub use format::{FormatIssue, FormatRefusal, FormatReport, FormatRequest, FormatResult, Issue as FormatIssueKind};
 pub use missing::{MissingHelp, missing_work};
 mod own_bibliography;
-pub use own_bibliography::own_bibliography;
+pub use own_bibliography::{BibliographyName, bibliography_files};
 mod reference_set;
 mod written;
 pub use reference_set::{ReferenceSetEdit, ReferenceSetRequest, ReferenceSetResult, SetOffer};

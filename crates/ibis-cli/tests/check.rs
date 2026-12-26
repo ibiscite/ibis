@@ -331,6 +331,13 @@ fn a_partial_bibliography_checks_readable_files_and_names_the_rest() {
         let output = command.stdin(std::process::Stdio::null()).output().unwrap();
         (output.status.code(), String::from_utf8(output.stdout).unwrap())
     };
+    project.write("refs.ris", "TY  - BOOK\nID  - lamp\nTI  - South\nER  - \n");
+    project.write("draft.md", "---\nbibliography: refs.ris\n---\n[@lam]");
+    let (status, report) = check("draft.md", false);
+    assert_eq!(status, Some(1), "{report}");
+    assert!(report.contains("Didn’t check refs.ris"), "{report}");
+    assert!(!report.contains("open library") && !report.contains("lamp"), "{report}");
+
     for (draft, text) in [
         (
             "draft.qmd",
@@ -410,6 +417,14 @@ fn typst_refuses_a_bibliography_when_no_file_opens() {
         stderr.contains("gone.bib as its bibliography, but there is no file at that path"),
         "{stderr}"
     );
+    project.write("refs.unknown", "Not a library");
+    project.write("draft.typ", r#"#bibliography("refs.unknown")"#);
+    let (_, _, stderr) = check(&[]);
+    assert!(
+        stderr.contains("refs.unknown") && stderr.contains("format Ibis reads"),
+        "{stderr}"
+    );
+    project.write("draft.typ", "See @atlas2026.\n#bibliography(\"gone.bib\")\n");
     // A library named by hand still checks it.
     let (status, stdout, stderr) = check(&["--file", "refs.bib"]);
     assert_eq!(status, Some(0), "{stdout}{stderr}");
@@ -452,6 +467,33 @@ fn outside_pdf_leaves_other_quotations_checked() {
             && stdout.contains("atlas2026\tThe quotation isn’t on the cited page"),
         "{stdout}"
     );
+}
+
+#[test]
+fn manuscript_guard_explains_unreadable_names() {
+    let project = Project::new();
+    for draft in [
+        r#"#bibliography("https://example.org/refs.bib")"#,
+        r#"#bibliography(bytes(read(path)))"#,
+        r#"#bibliography("unclosed"#,
+    ] {
+        project.write("draft.typ", draft);
+        let output = project
+            .home
+            .command(env!("CARGO_BIN_EXE_ibis"))
+            .current_dir(project.home.path())
+            .args(["check", "draft.typ"])
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            stderr.contains("Ibis can't read this kind of bibliography name"),
+            "{stderr}"
+        );
+        assert!(stderr.contains(draft), "{stderr}");
+        assert!(stderr.contains("--file or --app-libraries"), "{stderr}");
+    }
 }
 
 #[test]
