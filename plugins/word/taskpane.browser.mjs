@@ -10,6 +10,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+import { deadlineMs } from "./deadlines.generated.mjs";
 
 const playwright = process.env.PLAYWRIGHT;
 const skip = playwright ? false : "set PLAYWRIGHT to playwright-core's folder";
@@ -26,10 +27,11 @@ before(async () => {
     "-keyout", join(folder, "localhost-key.pem"), "-out", join(folder, "localhost.pem"), "-days", "2",
     "-subj", "/CN=Ibis Word localhost", "-addext", "subjectAltName=DNS:localhost"], { stdio: "ignore" });
   // The picker opens the app's own library, in a profile of its own.
-  const profile = join(folder, "config", "com.ibiscite.ibis.nightly");
+  const config = join(folder, "profile");
+  const profile = join(config, "com.ibiscite.ibis.nightly");
   await mkdir(profile, { recursive: true });
   await writeFile(join(profile, "settings.json"), JSON.stringify({ schema_version: 2, library: { bibtex: join(folder, "refs.bib") } }));
-  const { IBIS_CONFIG_DIR: _, ...env } = process.env;
+  const env = { ...process.env, IBIS_CONFIG_DIR: config };
   Object.assign(env, { HOME: folder, XDG_CONFIG_HOME: join(folder, "config"), XDG_CACHE_HOME: join(folder, ".cache"),
     XDG_DATA_HOME: join(folder, "data"), XDG_RUNTIME_DIR: folder, IBIS_TEST_PROFILE: "1",
     USERPROFILE: folder, APPDATA: join(folder, "config"), LOCALAPPDATA: join(folder, "data") });
@@ -164,7 +166,8 @@ test("a citation that takes too long says that nothing went in, and the next try
   await page.clock.install();
   await page.locator("#query input").press("Enter");
   await asked;
-  await page.clock.fastForward(29_000);
+  // Expire the write while there is still time to report the failed delivery.
+  await page.clock.fastForward(deadlineMs["picker/delivery-receipt"] - 1_000);
   await idle(page);
   assert.equal(await status(page), "error: Nothing was added. Ibis ran out of time, which can happen in a long document. Try again.");
   answer();
