@@ -287,6 +287,9 @@ public sealed partial class PickerWindow
             case PickerActionId.Reload:
                 ReloadLibrary();
                 break;
+            case PickerActionId.SuggestClipboard:
+                SuggestClipboard(this, new RoutedEventArgs());
+                break;
             case PickerActionId.SearchFromScreen:
                 SearchFromScreen(Handle);
                 break;

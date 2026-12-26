@@ -47,8 +47,10 @@ Spotlight, Raycast, PowerToys Command Palette and GNOME Search agree on these.
   primary one is first and destructive ones are marked.
 - Give the title, byline and match reason room to wrap. Keep the named row
   actions available through Commands.
-- The selection is the system accent as a tint: blue with each system's
-  default accent, scarlet with Settings > Accent > Ibis only. Respect a grey system accent.
+- The selection looks as each system draws it: solid accent with white text on
+  the Mac, a grey row with a small accent bar on Windows, a light accent tint on
+  GNOME. It follows the system's accent, a grey one too, and is scarlet with
+  Settings > Accent > Ibis only. Beside it only the main button is strong.
 - Hover changes colour only. Nothing changes size, weight or position on hover,
   focus or click; controls that appear on hover fade in a reserved space.
 - Aim for three complete results when space allows. Keep Search and delivery

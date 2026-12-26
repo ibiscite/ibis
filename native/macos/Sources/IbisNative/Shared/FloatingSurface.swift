@@ -1,55 +1,43 @@
 import AppKit
-import SwiftUI
 
-/// Use the system popover material for windows that host reading and editing.
-/// Keeping it active gives a nonactivating Peek the same material as the picker.
-@MainActor
-final class FloatingSurface: NSVisualEffectView {
+/// The picker's one sheet of Liquid Glass over whatever the person works in. A frosted layer inside
+/// the glass keeps small text readable over a picture and lets the document's colours through; a
+/// tint of the glass itself turns grey while another window has the keyboard.
+final class FloatingSurface: NSView {
+    /// The system's own window corner. The rows' cards sit inside it with their smaller one.
+    static let radius: CGFloat = 26
+    private let glass = NSGlassEffectView()
+    private let frost = NSView()
     private let content: NSView
 
     init(content: NSView) {
         self.content = content
         super.init(frame: .zero)
-        material = .popover
-        blendingMode = .behindWindow
-        state = .active
-        // The window server draws the material and the window's shadow from
-        // the mask; a layer's corner radius clips only what the app draws, and
-        // leaves square corners of blur and shadow around a borderless panel.
-        maskImage = Self.mask
-        wantsLayer = true
-        layer?.cornerRadius = DesignTokens.radiusWindow
-        layer?.cornerCurve = .continuous
-        layer?.masksToBounds = true
-        content.autoresizingMask = [.width, .minYMargin]
-        addSubview(content)
+        // The window's shadow follows this clip. Active glass alone casts a square one.
+        for view in [self, frost] {
+            view.wantsLayer = true
+            view.layer?.cornerRadius = Self.radius
+            view.layer?.cornerCurve = .continuous
+            view.clipsToBounds = true
+        }
+        frost.addSubview(content)
+        glass.cornerRadius = Self.radius
+        glass.contentView = frost
+        addSubview(glass)
         refresh()
     }
 
     required init?(coder: NSCoder) { nil }
 
-    /// The surface's continuous rounded rectangle, stretched between its corners.
-    private static let mask: NSImage = {
-        let radius = DesignTokens.radiusWindow
-        // A continuous corner's curve reaches about 1.53 radii along each edge.
-        let cap = (radius * 1.53).rounded(.up)
-        let side = 2 * cap + 1
-        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
-            guard let context = NSGraphicsContext.current?.cgContext else { return false }
-            context.addPath(RoundedRectangle(cornerRadius: radius, style: .continuous).path(in: rect).cgPath)
-            context.setFillColor(NSColor.black.cgColor)
-            context.fillPath()
-            return true
-        }
-        image.capInsets = NSEdgeInsets(top: cap, left: cap, bottom: cap, right: cap)
-        image.resizingMode = .stretch
-        return image
-    }()
-
     func refresh() {
+        let workspace = NSWorkspace.shared
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.borderWidth = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 1 : 0
-            layer?.borderColor = NSColor.separatorColor.cgColor
+            let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            let sheet = workspace.accessibilityDisplayShouldReduceTransparency ? NSColor.windowBackgroundColor
+                : NSColor(white: dark ? 0.12 : 1, alpha: 0.6)
+            frost.layer?.backgroundColor = sheet.cgColor
+            frost.layer?.borderWidth = workspace.accessibilityDisplayShouldIncreaseContrast ? 1 : 0
+            frost.layer?.borderColor = NSColor.separatorColor.cgColor
         }
     }
 
@@ -67,11 +55,11 @@ final class FloatingSurface: NSVisualEffectView {
         super.setFrameSize(newSize)
         // AppKit can display a resized window before its deferred layout pass.
         positionContent()
-        // The shadow follows the mask at the new size, not the last one.
+        // The shadow follows the glass at the new size, not the last one.
         window?.invalidateShadow()
     }
 
     private func positionContent() {
-        if content.frame != bounds { content.frame = bounds }
+        for view in [glass, frost, content] where view.frame != bounds { view.frame = bounds }
     }
 }

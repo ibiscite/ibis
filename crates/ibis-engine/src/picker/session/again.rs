@@ -130,6 +130,10 @@ impl PickerSession {
 fn row(written: CitationResult, about: String, cited: &crate::recents::Cited) -> PickerRow {
     let named = serde_json::to_vec(&(&cited.items, cited.keep_order)).unwrap_or_default();
     PickerRow {
+        line_parts: vec![PickerLinePart {
+            text: about.clone(),
+            priority: 0,
+        }],
         id: ItemRef {
             library: LibraryId::digest(b"picker citations"),
             key: Fingerprint::of_bytes(&named).as_str().to_owned(),

@@ -343,6 +343,7 @@ impl Picker {
             // Choosing the file again grants access through the document portal.
             AllowFileAccess => self.open_file_chooser(self.library_file.borrow().as_deref()),
             LocateLibrary => self.open_chooser(true),
+            SuggestClipboard => self.clipboard_tool.emit_clicked(),
             SearchFromScreen => self.search_from_screen(),
             OpenSource => self.open_source(self.library_file.borrow().as_deref()),
             Reload => self.enqueue(Input::Reload),

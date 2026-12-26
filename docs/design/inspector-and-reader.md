@@ -20,8 +20,8 @@ shows only its own warnings.
 Peek shows the highlighted reference in full: title, authors, venue, year and
 key, the citation and bibliography entry, and a PDF page when there is one. On the
 Mac, with citation history on, it also says where the reference was last cited. It follows the highlight
-and leaves typing with Search. It sits beside the picker on the Mac and Windows
-and inside the frame on GNOME. It hides while the format list or citation details
+and leaves typing with Search. On the Mac it is the right half of the picker's own window, as
+tall as the list; it sits beside the picker on Windows and inside the frame on GNOME. It hides while the format list or citation details
 are open. Settings › Citing can keep it open with the picker on the Mac and
 Windows.
 
@@ -30,10 +30,11 @@ stands. It answers one thing: is this the right passage? The page is one press a
 
 ### PDF in Mac Peek
 
-Peek opened with ⌘Y, or by a click on the page, gives the PDF the keyboard once it
-is ready. The page is as wide as the panel, below the details, with Zotero's
-highlights. Return then cites that page and Escape goes back to Search. **Open Preview** opens the full window
-at the same place.
+Search keeps the keyboard, so typing and the arrows go on while the page changes. The page is as wide
+as the pane, below the details, with Zotero's highlights. When only the PDF explains the match, the
+sentence with the searched words stays above the page, with its page number. A click on it, or **Open PDF**,
+opens the full window at the same place. Tab goes from the picker's last button to **Open PDF** and
+**Cite This Page**; Return or Space presses them and Escape goes back to Search.
 
 ## Preview
 
@@ -44,6 +45,7 @@ the library or Zotero. Highlights and notes are made in Zotero, and Preview only
 Zotero** and **Open in…** stay one click away.
 
 - **The page to cite.** Preview shows printed and PDF pages apart: "p. 417 · PDF page 8 of 312", or "PDF page 8 of 312 · no printed page". A PDF page number is never used as the citation page. Where the number comes from is named: the PDF's own labels, or a page the person confirmed.
+- **A page fits its window, up to 850 points wide.** Wider lines are hard to read, so a larger window gives the page more room at its sides. It fits again when the window or sidebar changes, until the person zooms.
 - **A search inside a PDF opens at its words.** When only the PDF explains why a reference was found, Peek and Preview open at the page with the words and mark them. A page typed in the search comes first, and a page already cited is kept if it has the words. When the words are on several pages, or not every page could be read in time, it says so. When they are not found it says that too, and **Cite** asks for the page once instead of citing the one that happens to show.
 - **One Cite, with a page field.** The field beside **Cite** already holds the page's number, or the pages of the selected text, and Return in it cites. An empty field cites no page; a copied quotation needs one. On a PDF without its own numbers, a number typed for a page is that page's from then on: the pages around it count from it, and typing another corrects it. Ibis remembers it, and the page last read, on this computer. Where there is no field, as in Quick Look, a page without a number opens the reader with the field ready.
 - **Choosing is explicit**, never by scrolling. **Cite** (↩) cites the page in view or the selected text, while the page and not a field or button has the keyboard. The key that opens the reader (⌘↩) does nothing in it, so pressing it twice never cites. **Cite Through This Page** (⌥↩), also offered beside the field as the pages it would cite, begins where the last citation did. Selected text can also be copied, or copied with its citation.

@@ -91,7 +91,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             } else {
                 title = ""
             }
-            self.showPreview(request, title: title, fromPicker: true)
+            self.showPreview(request, title: title, fromPicker: true, beside: self.panel.text)
         }
         panel.checkDocument = { [weak self] file in
             self?.showHome(section: .thisDocument)
@@ -229,6 +229,10 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             engine: engine, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries,
             updates: updates.status ?? ReviewState.requested?.updateStatus,
             useSource: { [weak self] window, source in self?.useLibrarySource(source, in: window) },
+            openSettings: { [weak self] page in
+                self?.activateAppWindow()
+                self?.settings.show(page)
+            },
             tryPractice: { [weak self] in
                 guard let self, !updates.restarting, !panel.pickerIsOpen else { return }
                 panel.summonPractice()
@@ -242,7 +246,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 settingsWindow?.didSave(saved)
             }
         )
-        // The practice citation lands in Welcome's Try it page; the picker steps back once it shows there.
+        store.practiceProgress = { [weak window] progress in window?.practiceProgress(progress) }
         store.practiceCompleted = { [weak self, weak window] citation in
             guard let self, window?.practiceLanded(citation) == true else { return }
             Task { @MainActor [weak self] in
@@ -683,7 +687,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }
 
     private func showPreview(_ requested: PreviewOpenRequest, title: String = "", find: String? = nil,
-                             fromPicker: Bool = false) {
+                             fromPicker: Bool = false, beside text: PickerPlacement.Text? = nil) {
         guard !updates.restarting else { return }
         let key = requested.withLibraryFallback(store.file?.path)
         let request = fromPicker ? requested : key
@@ -691,7 +695,10 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         let client = fromPicker ? store.previewClient : PreviewClient(engine: previewEngine)
         let reader = PreviewReader(client: client, request: request, title: title, find: find,
             connectedPicker: { [weak self] in fromPicker && self?.panel.pickerIsOpen == true },
-            citeAdded: { [weak store] in store?.refreshAfterPreviewCitation() })
+            citeAdded: { [weak self] in
+                self?.store.refreshAfterPreviewCitation()
+                self?.panel.focusSearch()
+            })
         let preview = PreviewWindow(reader: reader) { [weak self] in
             self?.previewWindows.removeValue(forKey: identifier)
             self?.restoreAccessoryWhenPossible()
@@ -705,6 +712,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             }
             self.recordPreview(key, document: document)
         }
+        if let text { preview.open(beside: text) }
         previewWindows[identifier] = preview
         activateTitledWindow()
         preview.showWindow(nil)
@@ -1063,7 +1071,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         toggleCount += 1
         // On Welcome's practice step the shortcut opens the isolated sample picker.
         if let welcomeWindow, welcomeWindow.answersShortcut {
-            welcomeWindow.practiceOpened()
             panel.summonPractice()
             return
         }

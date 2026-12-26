@@ -116,6 +116,57 @@ final class PickerPlacementTests: XCTestCase {
         XCTAssertEqual(PickerPlacement.frame(.topRight, size: CGSize(width: 800, height: 500), in: tight), tight)
     }
 
+    private func writing(_ y: CGFloat, x: CGFloat = 700) -> PickerPlacement.Writing {
+        .init(line: CGRect(x: x, y: y, width: 1, height: 20), window: CGRect(x: 300, y: -200, width: 900, height: 700))
+    }
+
+    func testItOpensUnderTheLineBeingWrittenAndNeverOverIt() throws {
+        let inset = CGFloat(LayoutTokens.pickerInset), results = CGSize(width: 640, height: 432)
+        let area = docked.visible.insetBy(dx: inset, dy: inset)
+        for y in stride(from: docked.visible.minY, through: docked.visible.maxY - 20, by: 7) {
+            let line = writing(y).line
+            let frame = try XCTUnwrap(PickerPlacement.frame(beside: writing(y), size: results, in: docked.visible))
+            XCTAssertFalse(frame.intersects(line), "\(y)")
+            XCTAssertTrue(area.contains(frame), "\(y)")
+            XCTAssertGreaterThanOrEqual(frame.height, 240)
+            // Whole wherever a side holds it, and under the line wherever that side does.
+            let below = line.minY - DesignTokens.gapRelated - area.minY
+            if below >= results.height {
+                XCTAssertEqual(frame.maxY, line.minY - DesignTokens.gapRelated)
+                XCTAssertEqual(frame.height, results.height)
+            } else if frame.minY > line.maxY, area.maxY - frame.minY >= results.height {
+                XCTAssertEqual(frame.height, results.height)
+            }
+        }
+    }
+
+    func testItCentresOnTheDocumentYetStaysNearTheCaret() throws {
+        let results = CGSize(width: 640, height: 432)
+        func minX(_ x: CGFloat) throws -> CGFloat {
+            try XCTUnwrap(PickerPlacement.frame(beside: writing(400, x: x), size: results, in: docked.visible)).minX
+        }
+        XCTAssertEqual(try minX(600), 430)
+        XCTAssertEqual(try minX(900), 430)
+        XCTAssertEqual(try minX(310), 294)
+        XCTAssertLessThanOrEqual(1180, try minX(1180) + 640)
+        // A line on another display says nothing about this one.
+        XCTAssertNil(PickerPlacement.frame(beside: writing(2000), size: results, in: docked.visible))
+    }
+
+    func testAMoveBesideALineHoldsOnlyUntilThePickerCloses() {
+        let inset = CGFloat(LayoutTokens.pickerInset), results = CGSize(width: 640, height: 432)
+        var placement = PickerPlacement(defaults: MemoryPreferences())
+        let home = placement.open(on: docked, size: results, header: header, inset: inset, writing: writing(400))
+        let moved = home.offsetBy(dx: 120, dy: -90)
+        XCTAssertEqual(placement.remember(moved, on: docked, size: results, inset: inset), moved)
+        XCTAssertEqual(placement.fit(moved, size: results, inset: inset), moved)
+        XCTAssertEqual(placement.open(on: docked, size: results, header: header, inset: inset, writing: writing(400)), home)
+        // Without a line it opens where it always did.
+        var fresh = PickerPlacement()
+        XCTAssertEqual(placement.open(on: docked, size: results, header: header, inset: inset),
+                       fresh.open(on: docked, size: results, header: header, inset: inset))
+    }
+
     func testACornerKeepsItsMarginsAtEverySize() {
         let inset = CGFloat(LayoutTokens.pickerInset)
         let standard = CGSize(width: 640, height: 432)

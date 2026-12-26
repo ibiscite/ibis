@@ -236,13 +236,28 @@ pub fn reading_text(html: &str) -> String {
 /// any other `<`, as in `p<0.05`, is text. Citeproc also prints an unbalanced tag
 /// as text, which is not mirrored here, so `a<b>c` reads `ac`.
 pub fn strip_markup(rich: &str) -> String {
+    crate::citable::text::decode_entities(&without_tags(rich, false))
+}
+
+// Some exports escape the formatting tags themselves. Only interpret paired
+// display tags after decoding, and never decode the title twice.
+pub(crate) fn display_title(rich: &str) -> String {
+    let text = strip_markup(rich);
+    if text.contains("</") {
+        without_tags(&text, true)
+    } else {
+        text
+    }
+}
+
+fn without_tags(rich: &str, paired: bool) -> String {
     let mut out = String::with_capacity(rich.len());
     let mut rest = rich;
     let mut closings = None;
     while let Some(start) = rest.find('<') {
         out.push_str(&rest[..start]);
         rest = &rest[start..];
-        match rich_text_tag_len(rest).or_else(|| {
+        match rich_text_tag_len(rest).filter(|_| !paired).or_else(|| {
             let (tag, length) = display_tag(rest)?;
             if !tag.starts_with('/') {
                 // Keep literal comparisons like A<B>C and unmatched <I>.
@@ -271,7 +286,7 @@ pub fn strip_markup(rich: &str) -> String {
         }
     }
     out.push_str(rest);
-    crate::citable::text::decode_entities(&out)
+    out
 }
 
 // Accept spelling variants for display only. Citation markup stays as supplied.

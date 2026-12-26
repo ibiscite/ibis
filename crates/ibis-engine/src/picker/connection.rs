@@ -927,6 +927,7 @@ impl<'a> Connection<'a> {
                 self.home.browse.shown = history.shown.clone();
                 self.home.browse.last = history.last.clone();
                 self.home.picked = history.picked.clone();
+                self.home.owner = Some(self.owner());
                 self.home.checked_documents = history.checked_documents.clone();
                 self.home.cited = history.enabled(&self.settings).then(|| history.refs.clone());
                 self.home
@@ -955,6 +956,18 @@ impl<'a> Connection<'a> {
         request: ibis_core::contract::settings::SettingsReadRequest,
     ) -> Result<ibis_core::contract::settings::SettingsResult, EngineError> {
         let mut saved = settings::native::read_settings(request, &self.owner(), self.opened().as_ref())?;
+        if let Some(sheet) = &mut saved.library_sources
+            && let Ok((_, health)) = self.engine.snapshot_with_health()
+            && health.entries_to_check() > 0
+        {
+            if !sheet.hint.is_empty() {
+                sheet.hint.push('\n');
+            }
+            sheet.hint.push_str(&crate::health::entries_to_check(
+                self.language,
+                health.entries_to_check(),
+            ));
+        }
         saved.recent_copies = self.history().recent_copies(&self.settings);
         saved.editor_endpoint = self.editors.status();
         Ok(saved)
@@ -1186,18 +1199,8 @@ impl<'a> Connection<'a> {
         self.session.additions = Some(owner.additions.clone());
         if fresh {
             if let Ok((_, prior)) = owner.change(|saved| {
-                let show_tips = saved.portable.show_tips();
                 let memory = &mut saved.device.picker_notices;
                 memory.openings = memory.openings.saturating_add(1).min(4);
-                if show_tips {
-                    memory.choose_daily_tip(super::session::today(std::time::SystemTime::now()), |tip| {
-                        cfg!(target_os = "macos")
-                            || !matches!(
-                                tip,
-                                NoticePrompt::DragTip | NoticePrompt::VerifyTip | NoticePrompt::DetailsTip
-                            )
-                    });
-                }
                 let prior = memory.clone();
                 memory.previous_opening_offered = false;
                 Ok::<_, settings::SettingsError>(prior)

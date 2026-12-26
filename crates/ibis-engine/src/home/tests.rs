@@ -594,6 +594,8 @@ fn peek_shows_documents_from_successful_checks_and_replaces_rechecked_citations(
     let note = |documents: &CheckedDocuments| {
         let mut peek = PickerPeek {
             sentence: None,
+            menu: vec![],
+            publication: vec![],
             pending: false,
             heading: String::new(),
             citation: None,
@@ -2097,6 +2099,26 @@ fn picker_and_window_share_the_work_collected() {
 }
 
 #[test]
+fn a_checked_document_never_shares_a_work_that_took_the_key_later() {
+    let mut f = Fixture::new();
+    let path = f.path("paper.md");
+    fs::write(&path, "[@lantern2026]").unwrap();
+    f.report(HomeWork::OpenDocument { path: path.clone() });
+    fs::write(&f.library, LIBRARY.replace("An Invented Lantern", "Coastal tides")).unwrap();
+    // The Library page shows the new entry now. The report was about the one before.
+    f.rows();
+    let job = f.run(HomeWork::PrepareShare {
+        source: HomePackSource::Document { path },
+        choice: Default::default(),
+    });
+    assert!(
+        job.result.is_none() && job.status.contains("Invented Lantern"),
+        "{}",
+        job.status
+    );
+}
+
+#[test]
 fn a_report_stops_when_its_document_changes() {
     let mut f = Fixture::new();
     let path = f.path("paper.md");
@@ -2117,6 +2139,246 @@ fn a_report_stops_when_its_document_changes() {
         matches!(copy.result, Some(HomeResult::Copied { .. })),
         "{}",
         copy.status
+    );
+}
+
+fn prepare(f: &mut Fixture, source: HomePackSource, choice: HomeShareChoice) -> HomeShare {
+    let job = f.run(HomeWork::PrepareShare { source, choice });
+    let Some(HomeResult::Share { share }) = job.result else {
+        panic!("{}", job.status)
+    };
+    share
+}
+
+#[test]
+fn share_previews_the_staged_rendering_and_keeps_only_the_file_format() {
+    use HomeShareAs::*;
+    let mut f = Fixture::new();
+    f.jobs.owner = Some(Arc::new(settings::Owner::open(f.settings.clone())));
+    fs::write(
+        &f.library,
+        LIBRARY.replace(
+            "doi={not-a-doi}",
+            "doi={10.5555/lantern},url={https://example.org/other}",
+        ),
+    )
+    .unwrap();
+    let source = HomePackSource::Selection {
+        items: vec![f.rows().rows[0].item.clone()],
+    };
+    for way in [Bibliography, Citation, Links, ReferenceFile, Pack] {
+        let share = prepare(
+            &mut f,
+            source.clone(),
+            HomeShareChoice {
+                way: Some(way),
+                format: Some(HomeExportFormat::Ris),
+                ..Default::default()
+            },
+        );
+        assert!(share.scope.contains("selected reference"));
+        assert_eq!(share.ways.len(), 5);
+        assert_eq!(share.has_style, matches!(way, Bibliography | Citation | Pack));
+        let named: Vec<_> = share.formats.iter().map(|format| format.label.as_str()).collect();
+        assert_eq!(
+            named,
+            if way == ReferenceFile {
+                vec!["BibTeX", "RIS", "CSL-JSON", "CSV", "CITATION.cff"]
+            } else {
+                vec![]
+            }
+        );
+        let out = share.handoff.unwrap();
+        let text = out.text.unwrap();
+        assert!(text.contains(&share.preview[0]), "{text} vs {:?}", share.preview);
+        if way == Links {
+            assert_eq!(text, "https://doi.org/10.5555/lantern");
+        }
+        assert_eq!(
+            out.files.len(),
+            match way {
+                Bibliography | Citation => 4,
+                Links => 2,
+                _ => 1,
+            }
+        );
+        for file in out.files {
+            assert!(Path::new(&file.path).is_file());
+            if way == Pack {
+                assert!(file.filename.ends_with(".zip"));
+                continue;
+            }
+            let actual = fs::read_to_string(file.path).unwrap();
+            assert!(!actual.is_empty());
+            match file.filename.rsplit('.').next().unwrap() {
+                "html" => assert_eq!(Some(&actual), out.html.as_ref()),
+                "rtf" => assert_eq!(Some(&actual), out.rtf.as_ref()),
+                "md" => assert!(actual.contains("Vale")),
+                "txt" | "ris" => assert_eq!(actual, text),
+                other => panic!("{other}"),
+            }
+        }
+    }
+    let sheet = prepare(
+        &mut f,
+        source.clone(),
+        HomeShareChoice {
+            way: Some(ReferenceFile),
+            ..Default::default()
+        },
+    );
+    assert_eq!(sheet.choice.format, Some(HomeExportFormat::Ris));
+    fs::write(&f.library, LIBRARY.replace("An Invented Lantern", "Distant islands")).unwrap();
+    let job = f.run(HomeWork::PrepareShare {
+        source,
+        choice: Default::default(),
+    });
+    assert!(job.result.is_none() && job.status.contains("changed"));
+}
+
+#[test]
+fn share_withholds_missing_links_and_pdfs_until_this_review_is_accepted() {
+    let mut f = Fixture::new();
+    fs::write(
+        &f.library,
+        format!("{LIBRARY}@book{{light,title={{Invented lights}},url={{https://example.org/light}}}}"),
+    )
+    .unwrap();
+    let source = HomePackSource::Selection {
+        items: f.rows().rows.into_iter().map(|r| r.item).collect(),
+    };
+    for way in [HomeShareAs::Links, HomeShareAs::Pack] {
+        let share = prepare(
+            &mut f,
+            source.clone(),
+            HomeShareChoice {
+                way: Some(way),
+                pdfs: true,
+                ..Default::default()
+            },
+        );
+        assert!(!share.exclusions.is_empty() && share.handoff.is_none());
+        let accept = HomeWork::AcknowledgeShare {
+            revision: share.acknowledge.unwrap(),
+        };
+        let Some(HomeResult::Share { share }) = f.run(accept.clone()).result else {
+            panic!()
+        };
+        assert!(share.handoff.is_some() && share.acknowledge.is_none());
+        assert!(f.run(accept).result.is_none());
+    }
+}
+
+#[test]
+fn share_uses_the_whole_filtered_list_in_its_shown_order() {
+    let mut f = Fixture::new();
+    let mut bib = LIBRARY.to_owned();
+    for n in 0..310 {
+        bib.push_str(&format!(
+            "@book{{t{n},title={{Tides {n:03}}},url={{https://example.org/{n}}}}}\n"
+        ));
+    }
+    fs::write(&f.library, &bib).unwrap();
+    f.overview();
+    let query = HomeLibraryQuery {
+        query: "Tides".into(),
+        sort: Some(HomeLibrarySort::Title),
+        ..Default::default()
+    };
+    let view = f
+        .jobs
+        .browse
+        .read(
+            HomeBrowseRequest {
+                query: query.clone(),
+                language: Language::English,
+                select_all: None,
+            },
+            Beside {
+                settings: &f.settings,
+                opening: vec![],
+            },
+        )
+        .unwrap();
+    assert!(view.rows.len() < 310);
+    fs::write(&f.library, format!("{bib}@book{{more,title={{Tides 000a}}}}")).unwrap();
+    let share = prepare(
+        &mut f,
+        HomePackSource::Shown { query },
+        HomeShareChoice {
+            way: Some(HomeShareAs::Links),
+            ..Default::default()
+        },
+    );
+    let text = share.handoff.unwrap().text.unwrap();
+    assert_eq!(text.lines().count(), 310);
+    assert!(text.ends_with("/309"));
+    assert_eq!(share.preview, text.lines().take(3).collect::<Vec<_>>());
+    assert!(share.more.unwrap().contains("307"));
+}
+
+#[test]
+fn changing_the_share_choice_supersedes_the_first_and_keeps_the_report() {
+    let mut f = Fixture::new();
+    let path = f.path("Test.md");
+    fs::write(&path, "[@lantern2026]").unwrap();
+    f.report(HomeWork::OpenDocument { path: path.clone() });
+    let source = HomePackSource::Document { path: path.clone() };
+    let request = HomeWork::PrepareShare {
+        source: source.clone(),
+        choice: HomeShareChoice {
+            way: Some(HomeShareAs::Pack),
+            ..Default::default()
+        },
+    };
+    f.jobs
+        .start(
+            HomeStartRequest {
+                work: request,
+                library_file: Some(f.library.to_string_lossy().into_owned()),
+                language: Language::English,
+            },
+            Fixture::engine,
+            f.settings.clone(),
+            f.changes.clone(),
+        )
+        .unwrap();
+    let share = prepare(&mut f, source.clone(), HomeShareChoice::default());
+    assert_eq!(share.ways.len(), 4);
+    assert!(share.scope.contains("Test.md") && share.has_style && share.can_copy);
+    fs::write(&path, "Changed").unwrap();
+    let job = f.run(HomeWork::PrepareShare {
+        source,
+        choice: Default::default(),
+    });
+    assert!(job.result.is_none() && job.status.contains("document changed"));
+}
+
+#[test]
+fn home_refuses_an_unseen_reference_and_never_truncates_a_large_list() {
+    let mut f = Fixture::new();
+    let library = ibis_sources::load_file(&f.library).unwrap();
+    let id = library.snapshot.objects()[0].object.id().clone();
+    let unshown = f.run(HomeWork::CopyCitation {
+        items: vec![id],
+        app: None,
+    });
+    assert!(unshown.result.is_none() && unshown.status.contains("again"));
+    let bib: String = (0..=ibis_core::syntax::MAX_CITATION_ITEMS)
+        .map(|n| format!("@book{{key{n},title={{Invented book {n}}}}}\n"))
+        .collect();
+    fs::write(&f.library, bib).unwrap();
+    f.rows();
+    let job = f.run(HomeWork::PrepareShare {
+        source: HomePackSource::Shown {
+            query: Default::default(),
+        },
+        choice: Default::default(),
+    });
+    assert!(
+        job.result.is_none() && job.status.contains("Choose up to"),
+        "{}",
+        job.status
     );
 }
 
@@ -2175,7 +2437,20 @@ fn a_document_with_its_own_bibliography_is_shared_until_a_key_there_moves() {
     };
     let job = f.run(share());
     assert!(job.result.is_some(), "{}", job.status);
+    // The sheet shows the entry of that bibliography, which the open library lacks.
+    let checked = HomePackSource::CheckedDocument { path: path.clone() };
+    let sheet = prepare(&mut f, checked.clone(), Default::default());
+    assert!(sheet.preview[0].contains("Kept Lanterns"), "{:?}", sheet.preview);
     fs::write(&refs, book("Invented Tide Tables")).unwrap();
+    let job = f.run(HomeWork::PrepareShare {
+        source: checked,
+        choice: Default::default(),
+    });
+    assert!(
+        job.result.is_none() && job.status.contains("Kept Lanterns"),
+        "{}",
+        job.status
+    );
     let job = f.run(share());
     assert!(
         job.result.is_none() && job.status.contains("Kept Lanterns"),

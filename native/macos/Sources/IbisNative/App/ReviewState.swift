@@ -38,8 +38,6 @@ enum ReviewState: String, CaseIterable {
     case settingsSearch = "settings-search"
     case settingsUpdates = "settings-updates"
     case settingsUpdatesReady = "settings-updates-ready"
-    case welcomeWriting = "welcome-writing"
-    case welcomeSettings = "welcome-settings"
     case welcomeLibrary = "welcome-library"
     case welcomePractice = "welcome-practice"
     case welcomeLanded = "welcome-landed"
@@ -178,8 +176,7 @@ enum ReviewState: String, CaseIterable {
 
     private var showsWelcome: Bool {
         switch self {
-        case .welcome, .welcomeLibrary, .welcomePractice, .welcomeLanded, .welcomeRecording, .welcomeWriting,
-             .welcomeSettings: true
+        case .welcome, .welcomeLibrary, .welcomePractice, .welcomeLanded, .welcomeRecording: true
         default: false
         }
     }
@@ -190,8 +187,8 @@ enum ReviewState: String, CaseIterable {
         }
         switch self {
         case .choose, .practice, .permission,
-             .welcome, .welcomeLibrary, .welcomePractice, .welcomeLanded, .welcomeRecording, .welcomeWriting,
-             .welcomeSettings, .demoLatex, .demoMarkdown, .demoWord, .demoAi, .demoAiEnd, .demoPicker, .demoTour, .demoPresentation, .demoCheck, .demoShare, .demoOutput, .demoIntro, .demoSlide, .demoFit, .demoWordWays,
+             .welcome, .welcomeLibrary, .welcomePractice, .welcomeLanded, .welcomeRecording,
+             .demoLatex, .demoMarkdown, .demoWord, .demoAi, .demoAiEnd, .demoPicker, .demoTour, .demoPresentation, .demoCheck, .demoShare, .demoOutput, .demoIntro, .demoSlide, .demoFit, .demoWordWays,
              .demoNotes, .demoReveal: return .none
         case .missingLibrary: return .missing
         case .unreadableLibrary: return .unreadable
@@ -307,17 +304,6 @@ enum ReviewState: String, CaseIterable {
     /// A small invented `.bib` with a journal spelled two ways, unprotected capitals and loose keys.
     /// Review uses only invented replies. It never requests vault access.
     private func showIntegrationsForReview() {
-        if self == .welcomeWriting {
-            let invented: [(IntegrationPane, PickerWord, PickerWord, IntegrationAction)] = [
-                (.word, .settingsWordNeeded, .settingsWordSetUp, .setUpWord),
-                (.libreOffice, .settingsLibreofficeNeeded, .settingsLibreofficeAdd, .addToLibreOffice),
-            ]
-            for (pane, status, label, action) in invented {
-                let button = IntegrationButton(action: action, before: nil, label: PickerWords.text(label), open: nil, progress: nil)
-                pane.showForReview(IntegrationResult(button: button, copies: nil, problem: nil,
-                                                     status: PickerWords.text(status), vaults: [], wordServer: nil))
-            }
-        }
         guard self == .settingsObsidian else { return }
         let folder = "/Users/mira/Documents/"
         let update = IntegrationButton(action: .updateVault(path: folder + "Lecture Notes"), before: nil,
@@ -439,14 +425,14 @@ enum ReviewState: String, CaseIterable {
                     await waitFor("the draft's references") { store.library?.query.query == "shore" }
                     guard let rows = store.library?.rows, !rows.isEmpty else { exit(1) }
                     store.setDraft(rows.map(\.item))
-                    if let words = store.model?.words { store.shareDraft(label: words.currentDraft) }
+                    store.shareDraft()
                 } else {
                     await waitFor("the references to share") { !store.libraryLoading && !store.libraryRows.isEmpty }
                     store.shareShown()
                 }
                 await waitFor("the Share sheet and draft summary") {
                     window.attachedSheet?.isVisible == true && !store.busy
-                        && store.reviewedPack != nil
+                        && store.sharing?.ready != nil
                 }
                 if let sheet = window.attachedSheet {
                     _ = await readyWindows { [sheet] }
@@ -537,11 +523,9 @@ enum ReviewState: String, CaseIterable {
         if showsWelcome {
             let welcome = welcome()
             welcome.showWindow(nil)
-            if self == .welcomePractice || self == .welcomeLanded {
+            if self == .welcomePractice || self == .welcomeLanded || self == .welcomeRecording {
                 welcome.showStepForReview(.practice)
             }
-            if self == .welcomeWriting { welcome.showStepForReview(.writing) }
-            if self == .welcomeSettings || self == .welcomeRecording { welcome.showStepForReview(.settings) }
             guard let window = welcome.window else { return }
             if let area = screen?.visibleFrame {
                 window.setFrameOrigin(NSPoint(x: area.midX - window.frame.width / 2,
@@ -791,9 +775,7 @@ enum ReviewState: String, CaseIterable {
             store.togglePeek()
             await waitFor("the rendered Peek window") {
                 guard let row = store.peekRow, let rendered = store.renderedPeek else { return false }
-                return NSApp.windows.contains {
-                    $0 is PeekPanel && $0.isVisible && $0.accessibilityLabel() == "\(row.title), \(rendered.heading)"
-                }
+                return !panel.peek.isHidden && panel.peek.accessibilityLabel() == "\(row.title), \(rendered.heading)"
             }
         case .previewLink:
             guard let file = CommandLine.arguments.firstIndex(of: "--file") else { exit(1) }
@@ -824,14 +806,13 @@ enum ReviewState: String, CaseIterable {
             let top = panel.frame.maxY
             store.run(.peek)
             await waitFor("the local PDF in Peek", timeout: .seconds(20)) { panel.peekHasPDF }
-            guard let window = NSApp.windows.first(where: { $0 is PeekPanel && $0.isVisible }) as? PeekPanel,
-                  let reader = window.engineReader else { exit(1) }
+            guard let reader = panel.peek.engineReader else { exit(1) }
             await waitFor("the displayed PDF page and steady search") {
                 reader.pageInfo[reader.current.page] != nil && store.settled
                     && store.query == query && abs(panel.frame.maxY - top) <= 1
             }
             if self == .peekPdfFind {
-                window.openReader()
+                panel.peek.openReader()
                 await waitFor("the Reader handoff") {
                     NSApp.windows.contains { ($0 as? PreviewNativeWindow)?.reader?.isReady == true }
                 }
@@ -901,7 +882,7 @@ enum ReviewState: String, CaseIterable {
                 return []
             }
             if [.peek, .peekPdf].contains(self),
-               !windows.contains(where: { $0 is PeekPanel }) { return [] }
+               panel.peek.isHidden { return [] }
             if self == .keyHelp, store.anchors[.emptyBody] == nil { return [] }
             if self == .details || self == .citationDetails {
                 guard store.citationDetailsOpen, store.anchors[.citation] != nil, expectedFrame(panel) else { return [] }
@@ -920,18 +901,22 @@ enum ReviewState: String, CaseIterable {
             measured[.measure("queryText")] = CGRect(x: start, y: query.minY, width: 1, height: query.height)
         }
         reportAnchors(measured, in: panel, capture: frame)
-        for case let peek as PeekPanel in windows { reportAnchors(peek.reviewAnchors, in: peek, capture: frame, prefix: "peek.") }
         reportPickerRegions(store, in: panel, capture: frame)
+        if !panel.peek.isHidden {
+            let pane = panel.peek.frame
+            let anchors = panel.peek.reviewAnchors.mapValues {
+                $0.offsetBy(dx: pane.minX, dy: panel.frame.height - pane.maxY)
+            }
+            reportAnchors(anchors, in: panel, capture: frame, prefix: "peek.")
+            if let button = anchors[.systemButton] {
+                reportContrastRegion("default-button", button, in: panel, capture: frame)
+            }
+            for case let (.sidebarIcon, beak) in anchors {
+                let mark = beak.insetBy(dx: -DesignTokens.gapTight, dy: -DesignTokens.gapTight)
+                reportContrastRegion("symbol", mark, in: panel, capture: frame)
+            }
+        }
         for window in windows {
-            if let reader = window as? PeekPanel, let button = reader.reviewAnchors[.systemButton] {
-                reportContrastRegion("default-button", button, in: reader, capture: frame)
-            }
-            if let peek = window as? PeekPanel {
-                for case let (.sidebarIcon, beak) in peek.reviewAnchors {
-                    let mark = beak.insetBy(dx: -DesignTokens.gapTight, dy: -DesignTokens.gapTight)
-                    reportContrastRegion("symbol", mark, in: peek, capture: frame)
-                }
-            }
             reportFieldRegions(in: window, capture: frame)
         }
         report(area(frame))

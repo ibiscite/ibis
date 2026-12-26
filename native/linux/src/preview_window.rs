@@ -135,6 +135,10 @@ struct ReaderSelection {
     value: RefCell<Option<Selection>>,
     generation: Cell<u64>,
     anchor: Cell<Option<PreviewPoint>>,
+    /// The engine is still reading what was just selected.
+    pending: Cell<bool>,
+    /// Share was pressed meanwhile, and whether to save. It goes on with the selection.
+    share_next: Cell<Option<bool>>,
 }
 
 impl ReaderSelection {
@@ -147,6 +151,8 @@ impl ReaderSelection {
     ) -> Option<(PreviewPoint, PreviewPoint)> {
         self.generation.set(self.generation.get() + 1);
         self.value.take();
+        self.pending.set(false);
+        self.share_next.take();
         let previous = self.anchor.take();
         let (from, to) = range.filter(|(from, to)| clicked || from != to)?;
         let start = PreviewPoint {
@@ -183,6 +189,8 @@ struct Reader {
     cite: gtk::Button,
     link: gtk::Button,
     linking: Cell<bool>,
+    /// The next shared file goes to a place the person picks.
+    save_next: Cell<bool>,
     print: gtk::Button,
     handoff: gtk::Button,
     zotero: gtk::Button,
@@ -640,7 +648,20 @@ pub fn open(
     let tools = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_RELATED);
     let zotero = gtk::Button::with_label(&word("preview-open-zotero"));
     zotero.set_visible(false);
-    let share = button("document-send-symbolic", "preview-share");
+    let share_label = word("preview-share");
+    let save = gio::Menu::new();
+    save.append(Some(&word("preview-save-as")), Some("share.save-as"));
+    let share = adw::SplitButton::builder()
+        .icon_name("document-send-symbolic")
+        .tooltip_text(&share_label)
+        .dropdown_tooltip(word("preview-save-as"))
+        .menu_model(&save)
+        .css_classes(["flat"])
+        .focus_on_click(false)
+        .build();
+    share
+        .upcast_ref::<gtk::Widget>()
+        .update_property(&[gtk::accessible::Property::Label(&share_label)]);
     let print = button("document-print-symbolic", "preview-print");
     let find_button = button("edit-find-symbolic", "preview-find");
     find_button.set_sensitive(false);
@@ -772,6 +793,7 @@ pub fn open(
         cite,
         link,
         linking: Cell::new(false),
+        save_next: Cell::new(false),
         print: print.clone(),
         handoff: handoff.clone(),
         zotero,
@@ -811,6 +833,27 @@ pub fn open(
         page_dialog: glib::WeakRef::new(),
     });
     OPEN_READERS.with(|readers| readers.borrow_mut().push(Rc::downgrade(&reader)));
+    window.connect_is_active_notify(|window| {
+        if !window.is_active() {
+            return;
+        }
+        let Some(reader) = find_reader(|reader| reader.window.upgrade().as_ref() == Some(window)) else {
+            return;
+        };
+        let Some(doc) = reader.doc.get() else { return };
+        let page = reader.place.get().page;
+        glib::spawn_future_local(async move {
+            let current = || reader.open.get() && reader.doc.get() == Some(doc);
+            if let Ok(Reply::Page { value }) = reader
+                .client
+                .request_preview_page(&PreviewPageRequest { doc, page }, current)
+                .await
+                && current()
+            {
+                reader.cite.set_label(&value.cite_label);
+            }
+        });
+    });
     let weak = Rc::downgrade(&reader);
     thumbnails.connect_bind(move |_, object| {
         if let Some(reader) = weak.upgrade()
@@ -856,7 +899,26 @@ pub fn open(
         }
     });
     reader.scroll.add_controller(secondary);
-    reader.connect(share, |reader| reader.act(Action::Share));
+    let commands = gio::SimpleActionGroup::new();
+    let save_as = gio::SimpleAction::new("save-as", None);
+    let weak = Rc::downgrade(&reader);
+    save_as.connect_activate(move |_, _| {
+        if let Some(reader) = weak.upgrade() {
+            reader.save_next.set(true);
+            reader.act(Action::Share);
+            reader.save_next.set(false);
+        }
+    });
+    commands.add_action(&save_as);
+    if let Some(window) = reader.window.upgrade() {
+        window.insert_action_group("share", Some(&commands));
+    }
+    let weak = Rc::downgrade(&reader);
+    share.connect_clicked(move |_| {
+        if let Some(reader) = weak.upgrade() {
+            reader.act(Action::Share);
+        }
+    });
     reader.connect(print, |reader| reader.print());
     reader.connect(find_button, |reader| reader.show_find());
     reader.connect(go_to, |reader| reader.go_to_page());
@@ -1777,6 +1839,7 @@ impl Reader {
     }
 
     fn add_page(self: &Rc<Self>, meta: PageMeta) {
+        self.cite.set_label(&meta.cite_label);
         let width = self.flow.borrow().width;
         let points_to_pixels = f64::from(width) / f64::from(meta.width);
         let device = f64::from(self.scroll.scale_factor());
@@ -2198,6 +2261,7 @@ impl Reader {
         let (Some(doc), Some((from, to))) = (self.doc.get(), points) else {
             return;
         };
+        self.selection.pending.set(true);
         let revision = self.page_revision.get();
         let generation = self.selection.generation.get();
         let reader = self.clone();
@@ -2211,19 +2275,34 @@ impl Reader {
                 .client
                 .request_preview_select(&PreviewSelectRequest { doc, from, to, mode }, current)
                 .await;
-            if current()
-                && let Ok(Reply::Selection { value: selected }) = result
-            {
+            if reader.selection.generation.get() == generation {
+                reader.selection.pending.set(false);
+            }
+            if !current() {
+                return;
+            }
+            let share = reader.selection.share_next.take();
+            if let Ok(Reply::Selection { value: selected }) = result {
                 reader.selection.value.replace(Some(selected));
                 reader.fill_pages();
                 reader.change_selection.set_visible(true);
                 reader.draw_marks();
+                if let Some(save) = share {
+                    reader.save_next.set(save);
+                    reader.act(Action::Share);
+                }
+            } else if share.is_some() {
+                // Never the whole PDF in place of the passage.
+                reader.say(&word("picker-native-request-failed"));
             }
         });
     }
 
     fn act(self: &Rc<Self>, action: Action) {
         let Some(doc) = self.doc.get() else { return };
+        if matches!(action, Action::Share) && self.selection.pending.get() {
+            return self.selection.share_next.set(Some(self.save_next.take()));
+        }
         let selection = action_selection(action, self.selection.value.borrow().as_ref());
         self.send_action(PreviewActRequest {
             page: Some(self.place.get().page),
@@ -2249,6 +2328,7 @@ impl Reader {
         } else {
             None
         };
+        let save = self.save_next.take();
         let reader = self.clone();
         glib::spawn_future_local(async move {
             let current = || reader.open.get() && reader.doc.get() == Some(doc);
@@ -2315,7 +2395,11 @@ impl Reader {
                 Effect::Uri { uri } => {
                     gtk::UriLauncher::new(&uri).launch(Some(&window), gio::Cancellable::NONE, |_| {})
                 }
-                Effect::File { path, name } => reader.share(&window, &path, &name, shared),
+                Effect::File { path, name } if save => reader.save_as(&window, &path, &name),
+                Effect::File { path, name } => match shared {
+                    Some(passage) => reader.share(&window, &path, &name, &passage),
+                    None => reader.open_with(&window, &path),
+                },
                 Effect::Page { problem } => reader.ask_pages(&problem),
                 Effect::None {} if matches!(action, Action::Zotero) => {
                     reader.zotero.set_visible(false);
@@ -2373,6 +2457,7 @@ impl Reader {
                 self.pages.splice(value.page - 1, 1, &[&short_label(&value)]);
             }
             if self.place.get().page == value.page {
+                self.cite.set_label(&value.cite_label);
                 self.indicator.set_label(&value.indicator);
                 self.indicator.set_tooltip_text(Some(&value.description));
             }
@@ -2471,7 +2556,45 @@ impl Reader {
         result
     }
 
-    fn share(self: &Rc<Self>, window: &adw::ApplicationWindow, path: &str, name: &str, selection: Option<String>) {
+    /// The system's own list of apps for a file.
+    fn open_with(self: &Rc<Self>, window: &adw::ApplicationWindow, path: &str) {
+        let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(path)));
+        launcher.set_always_ask(true);
+        let weak = Rc::downgrade(self);
+        launcher.launch(Some(window), gio::Cancellable::NONE, move |result| {
+            if result.is_err_and(|problem| !crate::dismissed(&problem))
+                && let Some(reader) = weak.upgrade()
+            {
+                reader.say(&word("picker-native-request-failed"));
+            }
+        });
+    }
+
+    fn save_as(self: &Rc<Self>, window: &adw::ApplicationWindow, path: &str, name: &str) {
+        let file = gio::File::for_path(path);
+        let dialog = gtk::FileDialog::builder().initial_name(name).modal(true).build();
+        let weak = Rc::downgrade(self);
+        dialog.save(Some(window), gio::Cancellable::NONE, move |destination| {
+            let Ok(destination) = destination else { return };
+            file.copy_async(
+                &destination,
+                gio::FileCopyFlags::OVERWRITE,
+                glib::Priority::DEFAULT,
+                gio::Cancellable::NONE,
+                None,
+                move |result| {
+                    if result.is_err()
+                        && let Some(reader) = weak.upgrade()
+                    {
+                        reader.say(&word("picker-native-request-failed"));
+                    }
+                },
+            );
+        });
+    }
+
+    /// A passage or part of a page is seen before it goes anywhere.
+    fn share(self: &Rc<Self>, window: &adw::ApplicationWindow, path: &str, name: &str, passage: &str) {
         let file = gio::File::for_path(path);
         let share = adw::Dialog::builder()
             .title(word("preview-share"))
@@ -2485,55 +2608,45 @@ impl Reader {
         view.set_margin_bottom(design::GAP_SECTION);
         let label = gtk::Label::builder().label(name).wrap(true).build();
         view.append(&label);
-        if let Some(text) = selection {
-            if name.ends_with(".bmp") {
-                let picture = gtk::Picture::for_file(&file);
-                picture.set_height_request(200);
-                view.append(&picture);
-            } else {
-                let preview = gtk::Label::builder().label(text).wrap(true).selectable(true).build();
-                let scroll = scroller(&preview);
-                scroll.set_min_content_height(160);
-                view.append(&scroll);
-            }
+        if name.ends_with(".bmp") {
+            let picture = gtk::Picture::for_file(&file);
+            picture.set_height_request(200);
+            view.append(&picture);
+        } else {
+            let preview = gtk::Label::builder().label(passage).wrap(true).selectable(true).build();
+            let scroll = scroller(&preview);
+            scroll.set_min_content_height(160);
+            view.append(&scroll);
         }
-        let save = gtk::Button::with_label(&word("preview-save-as"));
-        view.append(&save);
         let drag = gtk::DragSource::builder().actions(gdk::DragAction::COPY).build();
-        let staged = file.clone();
         drag.connect_prepare(move |_, _, _| {
-            let files = gdk::FileList::from_array(std::slice::from_ref(&staged));
+            let files = gdk::FileList::from_array(std::slice::from_ref(&file));
             Some(gdk::ContentProvider::for_value(&files.to_value()))
         });
         label.add_controller(drag);
-        let save_file = file.clone();
-        let window_weak = window.downgrade();
-        let name = name.to_owned();
-        let weak = Rc::downgrade(self);
-        save.connect_clicked(move |_| {
-            let Some(window) = window_weak.upgrade() else { return };
-            let dialog = gtk::FileDialog::builder().initial_name(&name).modal(true).build();
-            let file = save_file.clone();
-            let weak = weak.clone();
-            dialog.save(Some(&window), gio::Cancellable::NONE, move |destination| {
-                if let Ok(destination) = destination {
-                    file.copy_async(
-                        &destination,
-                        gio::FileCopyFlags::OVERWRITE,
-                        glib::Priority::DEFAULT,
-                        gio::Cancellable::NONE,
-                        None,
-                        move |result| {
-                            if result.is_err()
-                                && let Some(reader) = weak.upgrade()
-                            {
-                                reader.say(&word("picker-native-request-failed"));
-                            }
-                        },
-                    );
+        let buttons = gtk::Box::builder()
+            .spacing(design::GAP_RELATED)
+            .homogeneous(true)
+            .build();
+        let open = gtk::Button::with_label(&word("home-open-with"));
+        open.add_css_class("suggested-action");
+        let save = gtk::Button::with_label(&word("preview-save-as"));
+        let (path, name) = (path.to_owned(), name.to_owned());
+        for (button, saves) in [(save, true), (open, false)] {
+            let (weak, parent) = (Rc::downgrade(self), window.downgrade());
+            let (path, name) = (path.clone(), name.clone());
+            button.connect_clicked(move |_| {
+                if let (Some(reader), Some(window)) = (weak.upgrade(), parent.upgrade()) {
+                    if saves {
+                        reader.save_as(&window, &path, &name);
+                    } else {
+                        reader.open_with(&window, &path);
+                    }
                 }
             });
-        });
+            buttons.append(&button);
+        }
+        view.append(&buttons);
         body.set_content(Some(&view));
         share.set_child(Some(&body));
         share.present(Some(window));

@@ -67,6 +67,7 @@ extension PickerStore {
         switch command {
         case .focusFooter: moveKeyboardFocus(to: canHoldFocus(.delivery, focused: nil) ? .delivery : .actions)
         case .clearSearch: clearSearch()
+        case .suggestClipboard: suggestClipboard()
         case .searchFromScreen: searchFromScreen()
         case .respondToNotice: return false
         case .dismissNotice: if let notice = engineNotice { dismissNotice(notice) }
@@ -75,7 +76,6 @@ extension PickerStore {
         case .citationDetails: openCitationDetails()
         case .peek:
             togglePeek()
-            panel?.focusPeekWhenReady()
         case .format: openFormatMenu()
         case .whyFormat: openWhyFormat()
         case .startOver: startOver()

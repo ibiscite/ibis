@@ -66,6 +66,9 @@ macro_rules! picker_commands {
     ClearSearch [KeyClearSearch, Navigation, 0] => { PickerFix::ClearSearch.label_id(), symbol("xmark.circle", "\u{E894}", "edit-clear-symbolic"), "palette-citation", 14,
         |c| !c.input.query.trim().is_empty(), EmptySearch,
         keys: desktop(&["Control+Backspace"], &["Escape"]), target: Target::Search, run: Run::Session(|| I::ClearSearch), help: Some("picker-keys-search") }
+    SuggestClipboard [KeySuggestClipboard, Navigation, 4] => { "picker-native-suggest-clipboard", symbol("doc.on.clipboard", "\u{E77F}", "edit-paste-symbolic"), "palette-citation", 55,
+        |c| c.ready && c.input.clipboard_available, EmptySearch,
+        target: Target::Search, shown: |c| c.input.clipboard_available }
     SearchFromScreen [KeySearchFromScreen, Navigation, 1] => { "picker-native-search-from-screen", symbol("text.viewfinder", "\u{EE6F}", "edit-find-symbolic"), "palette-citation", 16,
         |c| c.ready && !c.input.practice, LibraryRequired,
         keys: desktop(&["Shift+Command+s"], &["Control+Shift+s"]), target: Target::Search, help: Some("picker-keys-search") }

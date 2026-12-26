@@ -15,7 +15,7 @@ struct ReferenceListRow: View {
             } content: {
                 VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
                     Text(store.title(.referenceList)).macTextStyle(.headline)
-                    Text(detail).macTextStyle(.subheadline).foregroundStyle(.secondary)
+                    Text(detail).macTextStyle(.subheadline).foregroundStyle(supportingInk)
                 }
                 .lineLimit(1)
             } trailing: {

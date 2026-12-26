@@ -37,6 +37,7 @@ enum PickerWord {
     case checkForUpdates
     case choose
     case chosenReferences
+    case citationBack
     case cite
     case cited
     case citedHere
@@ -75,6 +76,7 @@ enum PickerWord {
     case dismissSuggestion
     case done
     case dragFile
+    case editCitationLabel
     case editCopy
     case editCut
     case editMenu
@@ -229,6 +231,7 @@ enum PickerWord {
     case aiAppsWords
     case appTrayHelp
     case appTrayIdea
+    case appTrayOpen
     case appTrayProblem
     case appTraySettings
     case appTrayShortcuts
@@ -439,6 +442,7 @@ enum PickerWord {
     case pickerNativeSettingsPasteAccessNeeded
     case pickerNativeSettingsPasteReady
     case pickerNativeStartOver
+    case pickerNativeSuggestClipboard
     case pickerNativeTextLarger
     case pickerNativeTextReset
     case pickerNativeTextSmaller
@@ -793,6 +797,19 @@ enum PickerWord {
     case shortcutsDescription
     case shortcutsUseDefault
     case verifyCommand
+    case welcomeBeforeWriting
+    case welcomeCommands
+    case welcomeEditors
+    case welcomeLanded
+    case welcomeLook
+    case welcomeMoreSources
+    case welcomeNotNow
+    case welcomePracticeLine
+    case welcomePracticeTitle
+    case welcomePress
+    case welcomeRealMac
+    case welcomeSkip
+    case welcomeType
     case previewActualSize
     case previewBack
     case previewChooseFile
@@ -976,6 +993,7 @@ enum PickerWords {
             .checkForUpdates: "ابحث عن تحديثات…",
             .choose: "اختر مكتبة…",
             .chosenReferences: "المراجع المختارة",
+            .citationBack: "رجوع",
             .cite: "استشهد…",
             .cited: "في الاستشهاد",
             .citedHere: "استُشهد به هنا مؤخرًا",
@@ -1014,6 +1032,7 @@ enum PickerWords {
             .dismissSuggestion: "تجاهل",
             .done: "تم.",
             .dragFile: "اسحب الملف",
+            .editCitationLabel: "Edit citation",
             .editCopy: "نسخ",
             .editCut: "قص",
             .editMenu: "تحرير",
@@ -1168,6 +1187,7 @@ enum PickerWords {
             .aiAppsWords: "وكلاء ذكاء اصطناعي ربط فصل إزالة إعداد يدوي agents MCP Claude Codex Cursor VS Code Copilot Gemini Antigravity Devin Windsurf LM Studio Zed Cline ChatGPT AI apps connect disconnect remove manual setup",
             .appTrayHelp: "المساعدة",
             .appTrayIdea: "اقترح فكرة…",
+            .appTrayOpen: "افتح Ibis",
             .appTrayProblem: "أبلغ عن مشكلة…",
             .appTraySettings: "الإعدادات…",
             .appTrayShortcuts: "اختصارات لوحة المفاتيح",
@@ -1378,6 +1398,7 @@ enum PickerWords {
             .pickerNativeSettingsPasteAccessNeeded: "غير مسموح · ينسخ Ibis بدلًا من ذلك",
             .pickerNativeSettingsPasteReady: "مسموح",
             .pickerNativeStartOver: "ابدأ من جديد",
+            .pickerNativeSuggestClipboard: "البحث عن مرجع من الحافظة",
             .pickerNativeTextLarger: "نص أكبر",
             .pickerNativeTextReset: "حجم النص الافتراضي",
             .pickerNativeTextSmaller: "نص أصغر",
@@ -1732,6 +1753,19 @@ enum PickerWords {
             .shortcutsDescription: "انقر الاختصار، ثم اكتب اختصارًا جديدًا. يلغي Esc.",
             .shortcutsUseDefault: "استخدم الافتراضي",
             .verifyCommand: "تحقّق من الاستشهادات",
+            .welcomeBeforeWriting: "Before you write",
+            .welcomeCommands: "Find any command",
+            .welcomeEditors: "Word, LibreOffice and Obsidian",
+            .welcomeLanded: "That's all it takes",
+            .welcomeLook: "Look at the paper first",
+            .welcomeMoreSources: "More Sources",
+            .welcomeNotNow: "Not Now",
+            .welcomePracticeLine: "Practice here with a few famous papers. Your documents stay untouched.",
+            .welcomePracticeTitle: "Make your first citation",
+            .welcomePress: "Press",
+            .welcomeRealMac: "In your document, press your shortcut or open Ibis from the menu bar.",
+            .welcomeSkip: "Skip",
+            .welcomeType: "Type",
             .previewActualSize: "الحجم الفعلي",
             .previewBack: "رجوع",
             .previewChooseFile: "اختر ملف PDF…",
@@ -1851,6 +1885,7 @@ enum PickerWords {
             .checkForUpdates: "Check for Updates…",
             .choose: "Choose Library…",
             .chosenReferences: "Chosen references",
+            .citationBack: "Back",
             .cite: "Cite…",
             .cited: "In citation",
             .citedHere: "Cited here recently",
@@ -1889,6 +1924,7 @@ enum PickerWords {
             .dismissSuggestion: "Dismiss",
             .done: "Done.",
             .dragFile: "Drag File",
+            .editCitationLabel: "Edit citation",
             .editCopy: "Copy",
             .editCut: "Cut",
             .editMenu: "Edit",
@@ -2007,7 +2043,7 @@ enum PickerWords {
             .startupDisabledByUser: "Ibis is turned off in Windows. Turn it on in Settings › Apps › Startup.",
             .startupEnabledByPolicy: "Windows policy keeps Ibis on at sign-in.",
             .startupReadFailed: "Ibis couldn’t read the Windows startup setting.",
-            .suggestClipboard: "Find a reference from the clipboard",
+            .suggestClipboard: "Find Reference from Clipboard",
             .timedOut: "Ibis didn’t answer in time.",
             .token: "Citation: \u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "Try Again",
@@ -2043,6 +2079,7 @@ enum PickerWords {
             .aiAppsWords: "agents MCP Claude Codex Cursor VS Code Copilot Gemini Antigravity Devin Windsurf LM Studio Zed Cline ChatGPT AI apps connect disconnect remove manual setup",
             .appTrayHelp: "Help",
             .appTrayIdea: "Suggest an Idea…",
+            .appTrayOpen: "Open Ibis",
             .appTrayProblem: "Report a Problem…",
             .appTraySettings: "Settings…",
             .appTrayShortcuts: "Keyboard Shortcuts",
@@ -2253,6 +2290,7 @@ enum PickerWords {
             .pickerNativeSettingsPasteAccessNeeded: "Not allowed · Ibis copies instead",
             .pickerNativeSettingsPasteReady: "Allowed",
             .pickerNativeStartOver: "Start Over",
+            .pickerNativeSuggestClipboard: "Find Reference from Clipboard",
             .pickerNativeTextLarger: "Larger Text",
             .pickerNativeTextReset: "Default Text Size",
             .pickerNativeTextSmaller: "Smaller Text",
@@ -2607,6 +2645,19 @@ enum PickerWords {
             .shortcutsDescription: "Click the shortcut, then type a new one. Esc cancels.",
             .shortcutsUseDefault: "Use Default",
             .verifyCommand: "Check Citations",
+            .welcomeBeforeWriting: "Before you write",
+            .welcomeCommands: "Find any command",
+            .welcomeEditors: "Word, LibreOffice and Obsidian",
+            .welcomeLanded: "That's all it takes",
+            .welcomeLook: "Look at the paper first",
+            .welcomeMoreSources: "More Sources",
+            .welcomeNotNow: "Not Now",
+            .welcomePracticeLine: "Practice here with a few famous papers. Your documents stay untouched.",
+            .welcomePracticeTitle: "Make your first citation",
+            .welcomePress: "Press",
+            .welcomeRealMac: "In your document, press your shortcut or open Ibis from the menu bar.",
+            .welcomeSkip: "Skip",
+            .welcomeType: "Type",
             .previewActualSize: "Actual Size",
             .previewBack: "Back",
             .previewChooseFile: "Choose PDF…",
@@ -2726,6 +2777,7 @@ enum PickerWords {
             .checkForUpdates: "Buscar actualizaciones…",
             .choose: "Elegir biblioteca…",
             .chosenReferences: "Referencias elegidas",
+            .citationBack: "Atrás",
             .cite: "Citar…",
             .cited: "En la cita",
             .citedHere: "Citadas aquí recientemente",
@@ -2764,6 +2816,7 @@ enum PickerWords {
             .dismissSuggestion: "Cerrar",
             .done: "Listo.",
             .dragFile: "Arrastrar archivo",
+            .editCitationLabel: "Edit citation",
             .editCopy: "Copiar",
             .editCut: "Cortar",
             .editMenu: "Edición",
@@ -2918,6 +2971,7 @@ enum PickerWords {
             .aiAppsWords: "agentes MCP Claude Codex Cursor VS Code Copilot Gemini Antigravity Devin Windsurf LM Studio Zed Cline ChatGPT apps IA conectar desconectar quitar configuración manual",
             .appTrayHelp: "Ayuda",
             .appTrayIdea: "Sugerir una idea…",
+            .appTrayOpen: "Abrir Ibis",
             .appTrayProblem: "Informar de un problema…",
             .appTraySettings: "Ajustes…",
             .appTrayShortcuts: "Atajos de teclado",
@@ -3128,6 +3182,7 @@ enum PickerWords {
             .pickerNativeSettingsPasteAccessNeeded: "Sin permiso · Ibis copia la cita",
             .pickerNativeSettingsPasteReady: "Permitido",
             .pickerNativeStartOver: "Empezar de nuevo",
+            .pickerNativeSuggestClipboard: "Buscar una referencia en el portapapeles",
             .pickerNativeTextLarger: "Texto más grande",
             .pickerNativeTextReset: "Tamaño de texto por omisión",
             .pickerNativeTextSmaller: "Texto más pequeño",
@@ -3482,6 +3537,19 @@ enum PickerWords {
             .shortcutsDescription: "Haz clic en el atajo y pulsa la nueva combinación. Pulsa Esc para cancelar.",
             .shortcutsUseDefault: "Usar valor por omisión",
             .verifyCommand: "Comprobar citas",
+            .welcomeBeforeWriting: "Before you write",
+            .welcomeCommands: "Find any command",
+            .welcomeEditors: "Word, LibreOffice and Obsidian",
+            .welcomeLanded: "That's all it takes",
+            .welcomeLook: "Look at the paper first",
+            .welcomeMoreSources: "More Sources",
+            .welcomeNotNow: "Not Now",
+            .welcomePracticeLine: "Practice here with a few famous papers. Your documents stay untouched.",
+            .welcomePracticeTitle: "Make your first citation",
+            .welcomePress: "Press",
+            .welcomeRealMac: "In your document, press your shortcut or open Ibis from the menu bar.",
+            .welcomeSkip: "Skip",
+            .welcomeType: "Type",
             .previewActualSize: "Tamaño real",
             .previewBack: "Atrás",
             .previewChooseFile: "Elegir PDF…",
@@ -3601,6 +3669,7 @@ enum PickerWords {
             .checkForUpdates: "アップデートを確認…",
             .choose: "ライブラリを選択…",
             .chosenReferences: "選択した参考文献",
+            .citationBack: "戻る",
             .cite: "引用…",
             .cited: "引用に追加済み",
             .citedHere: "最近引用した参考文献",
@@ -3639,6 +3708,7 @@ enum PickerWords {
             .dismissSuggestion: "閉じる",
             .done: "完了しました。",
             .dragFile: "ファイルをドラッグ",
+            .editCitationLabel: "Edit citation",
             .editCopy: "コピー",
             .editCut: "カット",
             .editMenu: "編集",
@@ -3793,6 +3863,7 @@ enum PickerWords {
             .aiAppsWords: "エージェント MCP Claude Codex Cursor VS Code Copilot Gemini Antigravity Devin Windsurf LM Studio Zed Cline ChatGPT AIアプリ 接続 切断 削除 手動設定",
             .appTrayHelp: "ヘルプ",
             .appTrayIdea: "アイデアを提案…",
+            .appTrayOpen: "Ibisを開く",
             .appTrayProblem: "問題を報告…",
             .appTraySettings: "設定…",
             .appTrayShortcuts: "キーボードショートカット",
@@ -4003,6 +4074,7 @@ enum PickerWords {
             .pickerNativeSettingsPasteAccessNeeded: "未許可 · Ibisはコピーします",
             .pickerNativeSettingsPasteReady: "許可済み",
             .pickerNativeStartOver: "最初からやり直す",
+            .pickerNativeSuggestClipboard: "クリップボードから文献を探す",
             .pickerNativeTextLarger: "文字を大きくする",
             .pickerNativeTextReset: "デフォルトの文字サイズ",
             .pickerNativeTextSmaller: "文字を小さくする",
@@ -4357,6 +4429,19 @@ enum PickerWords {
             .shortcutsDescription: "ショートカットをクリックして、新しいキーを入力します。Escキーでキャンセルできます。",
             .shortcutsUseDefault: "デフォルトを使用",
             .verifyCommand: "引用を確認",
+            .welcomeBeforeWriting: "Before you write",
+            .welcomeCommands: "Find any command",
+            .welcomeEditors: "Word, LibreOffice and Obsidian",
+            .welcomeLanded: "That's all it takes",
+            .welcomeLook: "Look at the paper first",
+            .welcomeMoreSources: "More Sources",
+            .welcomeNotNow: "Not Now",
+            .welcomePracticeLine: "Practice here with a few famous papers. Your documents stay untouched.",
+            .welcomePracticeTitle: "Make your first citation",
+            .welcomePress: "Press",
+            .welcomeRealMac: "In your document, press your shortcut or open Ibis from the menu bar.",
+            .welcomeSkip: "Skip",
+            .welcomeType: "Type",
             .previewActualSize: "実際のサイズ",
             .previewBack: "戻る",
             .previewChooseFile: "PDFを選択…",
@@ -4476,6 +4561,7 @@ enum PickerWords {
             .checkForUpdates: "检查更新…",
             .choose: "选择文献库…",
             .chosenReferences: "已选参考文献",
+            .citationBack: "返回",
             .cite: "引用…",
             .cited: "在引用中",
             .citedHere: "最近在此引用",
@@ -4514,6 +4600,7 @@ enum PickerWords {
             .dismissSuggestion: "关闭",
             .done: "完成。",
             .dragFile: "拖移文件",
+            .editCitationLabel: "Edit citation",
             .editCopy: "拷贝",
             .editCut: "剪切",
             .editMenu: "编辑",
@@ -4668,6 +4755,7 @@ enum PickerWords {
             .aiAppsWords: "代理 连接 断开 移除 手动设置 agents MCP Claude Codex Cursor VS Code Copilot Gemini Antigravity Devin Windsurf LM Studio Zed Cline ChatGPT AI apps connect disconnect remove manual setup",
             .appTrayHelp: "帮助",
             .appTrayIdea: "提出建议…",
+            .appTrayOpen: "打开 Ibis",
             .appTrayProblem: "报告问题…",
             .appTraySettings: "设置…",
             .appTrayShortcuts: "键盘快捷键",
@@ -4878,6 +4966,7 @@ enum PickerWords {
             .pickerNativeSettingsPasteAccessNeeded: "未允许 · Ibis 改为拷贝",
             .pickerNativeSettingsPasteReady: "已允许",
             .pickerNativeStartOver: "重新开始",
+            .pickerNativeSuggestClipboard: "从剪贴板查找文献",
             .pickerNativeTextLarger: "放大文字",
             .pickerNativeTextReset: "默认文字大小",
             .pickerNativeTextSmaller: "缩小文字",
@@ -5232,6 +5321,19 @@ enum PickerWords {
             .shortcutsDescription: "点按快捷键，然后输入新的快捷键。按 Esc 取消。",
             .shortcutsUseDefault: "使用默认",
             .verifyCommand: "检查引用",
+            .welcomeBeforeWriting: "Before you write",
+            .welcomeCommands: "Find any command",
+            .welcomeEditors: "Word, LibreOffice and Obsidian",
+            .welcomeLanded: "That's all it takes",
+            .welcomeLook: "Look at the paper first",
+            .welcomeMoreSources: "More Sources",
+            .welcomeNotNow: "Not Now",
+            .welcomePracticeLine: "Practice here with a few famous papers. Your documents stay untouched.",
+            .welcomePracticeTitle: "Make your first citation",
+            .welcomePress: "Press",
+            .welcomeRealMac: "In your document, press your shortcut or open Ibis from the menu bar.",
+            .welcomeSkip: "Skip",
+            .welcomeType: "Type",
             .previewActualSize: "实际大小",
             .previewBack: "后退",
             .previewChooseFile: "选择 PDF…",

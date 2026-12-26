@@ -313,7 +313,6 @@ class LibraryPage:
 
     def __init__(self, native, folder):
         self.native, self.folder, self.picture = native, folder, native.picture
-        self.selected = 0  # How many references are chosen names the toolbar's menu.
         self.open()
 
     def open(self):
@@ -346,8 +345,7 @@ class LibraryPage:
     filter = menu
 
     def act(self, *entries):
-        # The toolbar menu is named by how many references are chosen.
-        self.menu(str(self.selected), *entries)
+        self.menu(say("picker-commands"), *entries)
 
     def typing(self, field):
         wait_for(lambda: self.control(self.fields, field).get("focused"), f"the keyboard starts in {field}")
@@ -426,21 +424,15 @@ class LibraryPage:
     def choose(self, *titles):
         wait_for(lambda: self.native.helper("select-rows", self.native.app.pid, *titles)["done"],
                  f"{', '.join(titles)} selected")
-        self.selected = len(titles)
 
     def select_all(self):
-        # Some references can still be chosen from before.
-        wait_for(lambda: any(self.native.helper("menu", self.native.app.pid, str(n), say("home-local-select-all"))["done"]
-                             for n in range(3)), "Select All is available")
+        self.act(say("home-local-select-all"))
 
     def counted(self, number):
-        wait_for(lambda: self.control("AXMenuButton,AXPopUpButton", str(number))["found"], f"the commands are for {number} references")
-        self.selected = number
+        wait_for(lambda: number in self.native.helper("chosen", self.native.app.pid)["counts"], f"{number} references chosen")
 
     def undo(self, button):
-        # A change can clear the choice or keep what is left of it.
-        wait_for(lambda: any(self.native.helper("menu", self.native.app.pid, str(count), button)["done"]
-                             for count in range(3)), f"{button} is available")
+        self.act(button)
 
     def said(self, message):
         wait_for(lambda: message in self.native.ibis_strings(), "the Library says what changed")
@@ -488,7 +480,7 @@ class LibraryPage:
         wait_for(lambda: words in self.control("AXTextArea", say("preview-page-text")).get("value", ""), "the page's words show")
 
     def leave_reader(self):
-        self.press(say("settings-cancel"))
+        self.press("OK")  # The system names an alert's only button.
         wait_for(lambda: not self.control("AXTextArea", say("preview-page-text"))["found"], "Page Text closes")
         self.keys("key", "w", "cmd")
 

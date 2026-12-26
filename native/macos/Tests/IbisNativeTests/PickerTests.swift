@@ -28,9 +28,9 @@ final class PickerTests: XCTestCase {
                                 fullByline: "Jon Aster, Lena Brook · Estuary Institute",
                                 id: ItemRef(key: "aster-report", library: "fixture"), itemType: "report",
                                 journal: "Estuary Institute", kind: .report, kindLabel: "Report",
-                                matchReasons: ["Matches the title"], title: "Invented estuary report", year: nil)
+                                lineParts: [], matchReasons: ["Matches the title"], title: "Invented estuary report", year: nil)
             let view = ResultRow(row: row, highlighted: true, emphasized: true, added: true,
-                                 note: nil, number: 1, density: .small)
+                                 note: nil, number: 1, size: .small)
             let byline = ["Invented estuary report", "Jon Aster", "Lena Brook", "Estuary Institute", "Matches the title"]
             let tail = [PickerWords.text(.cited), "Report", "aster-report"]
             XCTAssertEqual(view.spokenLabel, (byline + [date].compactMap { $0 } + tail).joined(separator: ", "))
@@ -198,12 +198,10 @@ final class PickerTests: XCTestCase {
             store.type("invented")
             try await eventually { store.canRun(.deliver) && store.settled }
             XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
-            if decision == IbisCopyOnly {
-                XCTAssertTrue(store.state?.status.contains { $0.kind == .library } == true)
-            }
             XCTAssertEqual(store.screen?.deliveryPlan.reason, reason)
             if decision == IbisCopyOnly {
-                XCTAssertEqual(store.engineNotice?.kind, .problem)
+                // Library names the entries to check; the picker only cites.
+                XCTAssertFalse(store.hasNotice)
             } else {
                 XCTAssertEqual(store.engineNotice?.text, store.screen?.deliveryPlan.recovery)
             }
@@ -874,7 +872,7 @@ final class PickerTests: XCTestCase {
         panel.summon()
         defer { panel.dismiss() }
         XCTAssertTrue(panel.styleMask.contains(.nonactivatingPanel))
-        XCTAssertFalse(panel.styleMask.contains(.resizable))
+        XCTAssertTrue(panel.styleMask.contains(.resizable))
         XCTAssertTrue(panel.canBecomeKey)
         XCTAssertFalse(panel.canBecomeMain)
         XCTAssertEqual(NSWorkspace.shared.menuBarOwningApplication?.processIdentifier, owner)

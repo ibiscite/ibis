@@ -122,20 +122,33 @@ struct HelpItem: Hashable, Sendable {
     let label: String
 }
 struct Onboarding: Hashable, Sendable {
+    let back: String
+    let beforeWriting: String
+    let birdSize: Int
     let choicesTitle: String
     let choose: String
     let cite: String
     let citeUnset: String
+    let columnWidth: Int
     let demo: Demo
+    let editorsLabel: String
+    let editorsPage: SettingsPageId
     let foundLimit: Int
     let home: String
+    let instructions: [OnboardingInstruction]
+    let landed: OnboardingStep
     let libraryLater: String
     let libraryNone: String
     let libraryTitle: String
+    let login: SettingsRow
+    let moreSources: String
     let moves: [OnboardingTip]
     let movesTitle: String
+    let nextMoves: [OnboardingTip]
+    let pages: [OnboardingStep]
     let previewTitle: String
     let recommended: SettingsRecommended
+    let secondarySources: [SettingsLibrarySourceId]
     let shortcut: SettingsRow
     let steps: [OnboardingStep]
     let title: String
@@ -147,6 +160,11 @@ struct Onboarding: Hashable, Sendable {
     let trySteps: [OnboardingTryStep]
     let writing: [OnboardingWriting]
     let writingSetUp: String
+}
+struct OnboardingInstruction: Hashable, Sendable {
+    let event: PracticeProgress
+    let key: String?
+    let title: String
 }
 struct OnboardingStep: Hashable, Sendable {
     let id: OnboardingStepId
@@ -177,6 +195,11 @@ struct OnboardingWriting: Hashable, Sendable {
     let line: String
     let setup: [SettingsRow]
     let title: String
+}
+enum PracticeProgress: String, Hashable, Sendable {
+    case opened = "opened"
+    case typed = "typed"
+    case submitted = "submitted"
 }
 enum SettingsAction: String, Hashable, Sendable {
     case showScreenAccess = "show-screen-access"
@@ -1977,6 +2000,19 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
+                            binding: .pickerKey(command: .suggestClipboard),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keySuggestClipboard,
+                            label: "picker-native-suggest-clipboard",
+                            searchWords: ["settings-key-words"],
+                            settingsKey: "keys.suggest-clipboard.macos",
+                            target: nil
+                        ),
+                        SettingsRow(
                             binding: .pickerKey(command: .sortRelevance),
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
@@ -2492,25 +2528,26 @@ enum SettingsDeclaration {
     static let keyDeliverBibliography = pages[5].groups[5].rows[2]
     static let keyReferenceList = pages[5].groups[5].rows[3]
     static let keyStartOver = pages[5].groups[5].rows[4]
-    static let keySortRelevance = pages[5].groups[5].rows[5]
-    static let keySortYear = pages[5].groups[5].rows[6]
-    static let keySortDateAdded = pages[5].groups[5].rows[7]
-    static let keyCitedSinceOpening = pages[5].groups[5].rows[8]
-    static let keyLookupOnline = pages[5].groups[5].rows[9]
-    static let keyRetractionCheck = pages[5].groups[5].rows[10]
-    static let keyFindFreeCopy = pages[5].groups[5].rows[11]
-    static let keyCopyOnlineResult = pages[5].groups[5].rows[12]
-    static let keyWordBibliography = pages[5].groups[5].rows[13]
-    static let keyWordRefresh = pages[5].groups[5].rows[14]
-    static let keyWordRestyle = pages[5].groups[5].rows[15]
-    static let keyLargerPicker = pages[5].groups[5].rows[16]
-    static let keyKeepOpen = pages[5].groups[5].rows[17]
-    static let keyResetPosition = pages[5].groups[5].rows[18]
-    static let keyOpenIbisWindow = pages[5].groups[5].rows[19]
-    static let keyShareReferences = pages[5].groups[5].rows[20]
-    static let keyVerifyCitations = pages[5].groups[5].rows[21]
-    static let keyPractice = pages[5].groups[5].rows[22]
-    static let resetPickerKeys = pages[5].groups[5].rows[23]
+    static let keySuggestClipboard = pages[5].groups[5].rows[5]
+    static let keySortRelevance = pages[5].groups[5].rows[6]
+    static let keySortYear = pages[5].groups[5].rows[7]
+    static let keySortDateAdded = pages[5].groups[5].rows[8]
+    static let keyCitedSinceOpening = pages[5].groups[5].rows[9]
+    static let keyLookupOnline = pages[5].groups[5].rows[10]
+    static let keyRetractionCheck = pages[5].groups[5].rows[11]
+    static let keyFindFreeCopy = pages[5].groups[5].rows[12]
+    static let keyCopyOnlineResult = pages[5].groups[5].rows[13]
+    static let keyWordBibliography = pages[5].groups[5].rows[14]
+    static let keyWordRefresh = pages[5].groups[5].rows[15]
+    static let keyWordRestyle = pages[5].groups[5].rows[16]
+    static let keyLargerPicker = pages[5].groups[5].rows[17]
+    static let keyKeepOpen = pages[5].groups[5].rows[18]
+    static let keyResetPosition = pages[5].groups[5].rows[19]
+    static let keyOpenIbisWindow = pages[5].groups[5].rows[20]
+    static let keyShareReferences = pages[5].groups[5].rows[21]
+    static let keyVerifyCitations = pages[5].groups[5].rows[22]
+    static let keyPractice = pages[5].groups[5].rows[23]
+    static let resetPickerKeys = pages[5].groups[5].rows[24]
     static let aiPage = pages[6]
     static let pauseAi = pages[6].groups[0].rows[0]
     static let aiApps = pages[6].groups[0].rows[1]
@@ -2523,10 +2560,14 @@ enum SettingsDeclaration {
     static let aboutDiagnostics = pages[7].groups[2].rows[1]
 
     static let onboarding = Onboarding(
+        back: "onboarding-back",
+        beforeWriting: "welcome-before-writing",
+        birdSize: 64,
         choicesTitle: "settings-welcome-choices-title",
         choose: "settings-welcome-choose",
         cite: "settings-welcome-cite",
         citeUnset: "settings-welcome-cite-unset",
+        columnWidth: 560,
         demo: Demo(
             chooseLibraryCopy: "demo-choose-library-copy",
             cite: "demo-cite",
@@ -2780,11 +2821,39 @@ enum SettingsDeclaration {
             tourTitle: "demo-tour-title",
             wordUnavailable: "demo-word-unavailable"
         ),
+        editorsLabel: "welcome-editors",
+        editorsPage: .editors,
         foundLimit: 2,
         home: "settings-welcome-home-mac",
+        instructions: [
+            OnboardingInstruction(event: .opened, key: nil, title: "welcome-press"),
+            OnboardingInstruction(event: .typed, key: "Shannon", title: "welcome-type"),
+            OnboardingInstruction(event: .submitted, key: "↩", title: "welcome-press")
+        ],
+        landed: OnboardingStep(
+            id: .practice,
+            line: "welcome-real-mac",
+            next: "settings-welcome-finish",
+            other: "settings-welcome-try-again",
+            title: "welcome-landed"
+        ),
         libraryLater: "settings-welcome-library-later",
         libraryNone: "settings-welcome-library-none",
         libraryTitle: "settings-welcome-library-title",
+        login: SettingsRow(
+            binding: .native(key: .loginItem),
+            capability: .loginItem,
+            control: .toggle(default: false),
+            enabledWhen: nil,
+            help: "general-login-description",
+            helpLine: "general-login-description",
+            id: .loginItem,
+            label: "general-login-label",
+            searchWords: ["settings-startup-words"],
+            settingsKey: nil,
+            target: nil
+        ),
+        moreSources: "welcome-more-sources",
         moves: [
             OnboardingTip(
                 command: .toggle,
@@ -2812,6 +2881,42 @@ enum SettingsDeclaration {
             )
         ],
         movesTitle: "settings-welcome-moves-title",
+        nextMoves: [
+            OnboardingTip(
+                command: .toggle,
+                keys: "⇧↩",
+                line: "settings-welcome-tip-several-line",
+                title: "settings-welcome-tip-several"
+            ),
+            OnboardingTip(
+                command: .peek,
+                keys: "⌘Y",
+                line: "settings-welcome-tip-peek-line",
+                title: "welcome-look"
+            ),
+            OnboardingTip(
+                command: .actions,
+                keys: "⌘K",
+                line: "settings-welcome-tip-commands-line",
+                title: "welcome-commands"
+            )
+        ],
+        pages: [
+            OnboardingStep(
+                id: .library,
+                line: "settings-welcome-library-line",
+                next: "onboarding-next",
+                other: "welcome-not-now",
+                title: "onboarding-title"
+            ),
+            OnboardingStep(
+                id: .practice,
+                line: "welcome-practice-line",
+                next: "app-tray-open",
+                other: "welcome-skip",
+                title: "welcome-practice-title"
+            )
+        ],
         previewTitle: "settings-welcome-preview-title",
         recommended: SettingsRecommended(
             allOn: "recommended-all-on",
@@ -2873,6 +2978,7 @@ enum SettingsDeclaration {
             title: "recommended-title",
             turnsOn: "recommended-turns-on"
         ),
+        secondarySources: [.previousZotero, .zoteroWeb],
         shortcut: SettingsRow(
             binding: .native(key: .openingShortcut),
             capability: .always,
@@ -3084,6 +3190,7 @@ enum SettingsDeclaration {
         "ai-apps-words": .aiAppsWords,
         "app-tray-help": .appTrayHelp,
         "app-tray-idea": .appTrayIdea,
+        "app-tray-open": .appTrayOpen,
         "app-tray-problem": .appTrayProblem,
         "app-tray-settings": .appTraySettings,
         "app-tray-shortcuts": .appTrayShortcuts,
@@ -3294,6 +3401,7 @@ enum SettingsDeclaration {
         "picker-native-settings-paste-access-needed": .pickerNativeSettingsPasteAccessNeeded,
         "picker-native-settings-paste-ready": .pickerNativeSettingsPasteReady,
         "picker-native-start-over": .pickerNativeStartOver,
+        "picker-native-suggest-clipboard": .pickerNativeSuggestClipboard,
         "picker-native-text-larger": .pickerNativeTextLarger,
         "picker-native-text-reset": .pickerNativeTextReset,
         "picker-native-text-smaller": .pickerNativeTextSmaller,
@@ -3648,6 +3756,19 @@ enum SettingsDeclaration {
         "shortcuts-description": .shortcutsDescription,
         "shortcuts-use-default": .shortcutsUseDefault,
         "verify-command": .verifyCommand,
+        "welcome-before-writing": .welcomeBeforeWriting,
+        "welcome-commands": .welcomeCommands,
+        "welcome-editors": .welcomeEditors,
+        "welcome-landed": .welcomeLanded,
+        "welcome-look": .welcomeLook,
+        "welcome-more-sources": .welcomeMoreSources,
+        "welcome-not-now": .welcomeNotNow,
+        "welcome-practice-line": .welcomePracticeLine,
+        "welcome-practice-title": .welcomePracticeTitle,
+        "welcome-press": .welcomePress,
+        "welcome-real-mac": .welcomeRealMac,
+        "welcome-skip": .welcomeSkip,
+        "welcome-type": .welcomeType,
         "preview-actual-size": .previewActualSize,
         "preview-back": .previewBack,
         "preview-choose-file": .previewChooseFile,

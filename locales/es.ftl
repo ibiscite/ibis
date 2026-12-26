@@ -997,14 +997,6 @@ picker-apply = Aplicar
 picker-tip-page = La próxima vez, pulsa { $key } para editar la página.
 picker-tip-add = La próxima vez, pulsa { $key } para añadir una referencia.
 picker-tip-actions = La próxima vez, pulsa { $key } para abrir { -commands-name }.
-picker-tip-card-commands = Escribe lo que quieres hacer, como «Ajustes». Los comandos aparecen debajo de tus referencias.
-picker-tip-card-peek = La vista rápida muestra los detalles de la referencia y el PDF junto al selector.
-picker-tip-card-details = Haz clic en la cita para añadir una página o texto antes o después.
-picker-tip-card-lookup = Pega un DOI o un enlace para añadir una referencia que no tienes.
-picker-tip-card-drag = Arrastra el pico junto a la cita hasta tu documento.
-picker-tip-card-bibliography = En Comandos, elige “Copiar bibliografía” para copiar la lista de referencias.
-picker-tip-card-verify = Usa «{ verify-command }» para contrastar las citas copiadas con tu biblioteca.
-picker-tip-card-fields = Escribe a:Vale o y:2021 para buscar un autor o un año.
 # $citation: exactly what Enter would paste.
 picker-copied = Copiado
 picker-key-formats = Formatos de clave

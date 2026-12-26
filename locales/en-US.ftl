@@ -1246,6 +1246,21 @@ setup-samples = Try Sample References
 setup-sample-title = Sample references
 # The Welcome window on first run and in the Help menu. $value is the step's number and $count how many there are.
 onboarding-title = Welcome to Ibis
+welcome-not-now = Not Now
+welcome-more-sources = More Sources
+welcome-practice-title = Make your first citation
+welcome-practice-line = Practice here with a few famous papers. Your documents stay untouched.
+welcome-skip = Skip
+welcome-press = Press
+welcome-type = Type
+welcome-landed = That's all it takes
+welcome-real-mac = In your document, press your shortcut or open Ibis from the menu bar.
+welcome-real-windows = In your document, press your shortcut or open Ibis from the notification area.
+welcome-real-linux = In your document, press your shortcut or open Ibis from Activities.
+welcome-look = Look at the paper first
+welcome-commands = Find any command
+welcome-before-writing = Before you write
+welcome-editors = Word, LibreOffice and Obsidian
 onboarding-progress = Step { $value } of { $count }
 onboarding-back = Back
 onboarding-next = Continue
@@ -1392,14 +1407,6 @@ picker-apply = Apply
 picker-tip-page = Next time, press { $key } to edit the page.
 picker-tip-add = Next time, press { $key } to add a reference.
 picker-tip-actions = Next time, press { $key } to open { -commands-name }.
-picker-tip-card-commands = Type what you want to do, such as Settings. Commands show below your references.
-picker-tip-card-peek = Peek shows a reference’s details and PDF beside the picker.
-picker-tip-card-details = Click the citation to add a page or words around it.
-picker-tip-card-lookup = Paste a DOI or a link to add a reference you don’t have.
-picker-tip-card-drag = Drag the beak beside the citation into your document.
-picker-tip-card-bibliography = Copy Bibliography in Commands copies the reference list.
-picker-tip-card-verify = { verify-command } checks copied citations against your library.
-picker-tip-card-fields = Type a:Vale or y:2021 to search one author or one year.
 # $citation: exactly what Enter would paste.
 picker-copied = Copied
 picker-key-formats = Key formats
@@ -1413,6 +1420,8 @@ picker-format-held = { $format } applies to this paste only.
 picker-pick-heading-default = Default format
 picker-citation-details = Citation Details
 picker-details = Details
+picker-edit-citation = Edit citation
+picker-works = { $count } works
 picker-undo = Undo
 picker-dismiss = Dismiss
 picker-references = References
@@ -2956,6 +2965,9 @@ picker-suggestion-zotero-selection =
 picker-missing-style = Style missing
 picker-native-format-value = Format, { $format }
 picker-native-search-hint = Search by anything in your library.
+picker-try-search = Try an author, title or DOI
+picker-first-return = Return cites, Shift+Return adds another
+picker-first-enter = Enter cites, Shift+Enter adds another
 picker-native-resumed-other-app = Your draft is open in a different app.
 picker-citation-missing =
     { $count ->
@@ -3160,6 +3172,7 @@ picker-token-two-authors = { $first } & { $last }
 picker-native-unmatched-segment = Choose a reference for “{ $query }”.
 picker-native-token = Citation: { $citation }
 picker-native-locator-type = Locator type
+# Stands inside the citation, where the page number will be: (Vale, 2024, add page)
 picker-native-edit-page = Edit Page or Locator
 picker-native-return = Return
 picker-native-open-source = Open Source
@@ -3179,7 +3192,7 @@ picker-native-screen-area = Drag over the text to read. Press Escape to cancel.
 # Windows: the snipping overlay would not open.
 picker-native-ocr-language = Install text recognition for your language in Windows Settings, or type your search.
 picker-native-ocr-unavailable = Windows couldn’t read this image. Type your search instead.
-picker-native-suggest-clipboard = Find a reference from the clipboard
+picker-native-suggest-clipboard = Find Reference from Clipboard
 picker-native-snip-unavailable = Windows couldn’t open its snipping tool. Copy a screenshot with Print Screen, then choose Use Copied Screenshot.
 picker-native-screen-recording-required = To draw a box, allow Screen Recording for Ibis in System Settings. You can also copy a screenshot with Control-Shift-Command-4, then choose Search from Screen again and select Use Copied Screenshot.
 picker-allow-screen-recording = Open Screen Recording Settings
@@ -4264,3 +4277,43 @@ home-export-short-dates = { $count ->
 }
 home-document-changed = The document changed. Check it again.
 home-reference-changed = “{ $title }” changed in your library. Choose it again.
+home-share-as = As
+home-share-format = File Format
+home-share-pdfs = Include PDFs
+home-share-files = Include Reference Files
+home-share-folder = Folder Instead of ZIP
+home-share-continue = Continue Without Them
+home-share-file = Reference File
+home-share-bundle = Pack
+home-share-limit = Choose up to { $count } references at a time.
+home-share-no-link = “{ $title }” has no web address.
+home-share-more = and { $count } more
+home-share-selected = { $count ->
+    [one] 1 selected reference
+   *[other] { $count } selected references
+}
+home-share-picker = { $count ->
+    [one] 1 reference from the picker
+   *[other] { $count } references from the picker
+}
+home-share-library = { $count ->
+    [one] 1 reference in your library
+   *[other] { $count } references in your library
+}
+home-share-matching = { $count ->
+    [one] 1 matching reference
+   *[other] { $count } matching references
+}
+home-share-document = { $count ->
+    [one] 1 reference cited in { $name }
+   *[other] { $count } references cited in { $name }
+}
+home-share-file-count = { $count ->
+    [one] 1 file
+   *[other] { $count } files
+}
+home-share-no-links = None of these references have a web address. Choose another way to share.
+home-share-unresolved = { $count ->
+    [one] Ibis couldn’t find one cited reference.
+   *[other] Ibis couldn’t find { $count } cited references.
+}

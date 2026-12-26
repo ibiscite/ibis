@@ -34,7 +34,7 @@ final class PickerAppearanceTests: XCTestCase {
         let row = PickerRow(authorCount: 0, authors: [], bylines: [], citationKey: nil,
                             cite: "fixture", command: nil, dateText: nil, firstAuthor: nil, flag: nil, fullByline: "",
                             id: ItemRef(key: "fixture", library: "fixture"), itemType: nil,
-                            journal: nil, kind: .other, kindLabel: "Reference", matchReasons: [],
+                            journal: nil, kind: .other, kindLabel: "Reference", lineParts: [], matchReasons: [],
                             title: "Shorelines in motion: sediment, memory and the invented coast during summer",
                             year: nil)
 
@@ -43,7 +43,7 @@ final class PickerAppearanceTests: XCTestCase {
         func titleFrame(textSize: TextSize, selected: Bool,
                         earlyHeight: CGFloat? = nil) async throws -> CGRect {
             let result = ResultRow(row: row, highlighted: selected, emphasized: selected, added: false,
-                                   note: nil, number: nil, density: .small,
+                                   note: nil, number: nil, size: .small,
                                    marksColumns: true, actions: RowActions(toggle: {}, peek: {}))
             var frame: CGRect?
             let scale = PickerScale(textSize)
@@ -203,7 +203,7 @@ final class PickerAppearanceTests: XCTestCase {
             let text = try XCTUnwrap(store.anchors[.citationText])
             let quote = try XCTUnwrap(store.anchors[.citationQuote])
             XCTAssertEqual(text.minX, textStart, accuracy: 0.5, interaction)
-            XCTAssertEqual(text.midY, quote.midY, accuracy: 0.5, interaction)
+            XCTAssertTrue((text.minY...text.maxY).contains(quote.midY), interaction)
         }
 
         let other = try XCTUnwrap(ids.first { $0 != store.highlight })
@@ -220,15 +220,16 @@ final class PickerAppearanceTests: XCTestCase {
         try await eventually {
             store.citationDetailsOpen && store.anchors[.emptyBody] != nil
         }
-        // The references take the results' place, so only the top edge holds.
+        let citation = try XCTUnwrap(store.anchors[.citation])
+        XCTAssertEqual(citation.minY, sampled[.citation]!.minY, accuracy: 0.5)
         XCTAssertEqual(panel.frame.maxY, top, accuracy: 0.5, "Opening the citation's references")
         FocusTrail.note("before shelf Escape: \(panel.keyboardState)", for: panel)
         try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
         FocusTrail.note("after shelf Escape: \(panel.keyboardState)", for: panel)
         try await eventually(details: "Escape closes the citation shelf and restores search",
                              observed: shelfState()) {
-            !store.citationDetailsOpen && panel.searchField?.hasFocus == true && store.anchors[.format] != nil
-                && abs(panel.frame.height - height) <= 0.5
+            !store.citationDetailsOpen && panel.searchField?.hasFocus == true
+                && store.anchors[.referenceRow(other)] != nil && abs(panel.frame.height - height) <= 0.5
         }
         try check("Closing the citation shelf")
 
@@ -244,7 +245,7 @@ final class PickerAppearanceTests: XCTestCase {
         FocusTrail.note("after locator Escape: \(panel.keyboardState)", for: panel)
         try await eventually(details: "Closing locator details restores search and the picker frame", observed: shelfState()) {
             store.editing == nil && !store.citationDetailsOpen && panel.searchField?.hasFocus == true
-                && store.anchors[.format] != nil && abs(panel.frame.height - height) <= 0.5
+                && store.anchors[.referenceRow(other)] != nil && abs(panel.frame.height - height) <= 0.5
         }
         try check("Closing locator details")
 

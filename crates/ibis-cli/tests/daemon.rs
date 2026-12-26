@@ -3946,19 +3946,12 @@ fn shell_replies_are_captured_for_the_shells() {
     let tips_home = Home::new();
     let mut tips = PrivateEngine::start(&tips_home);
     let open = json!({"file":library,"language":"en-US"});
-    // The day's catalogue tip takes the first opening; dismissed, it leaves
-    // later openings free to teach a shortcut.
-    let daily = tips.call("library/open", open.clone())["state"]["screen"]["notice"].clone();
-    assert_eq!(daily["kind"], "tip");
-    let dismissed =
-        json!({"intent":"notice-feedback","feedback":"dismissed","opening":daily["opening"],"prompt":daily["prompt"]});
-    tips.call("picker/act", dismissed);
     for opening in 1..=3 {
         let opened = tips.call("library/open", open.clone());
         assert!(opened["state"]["screen"]["notice"]["prompt"].is_null());
         assert_eq!(
             opened["state"]["screen"]["empty"]["title"],
-            "Search by anything in your library."
+            "Try an author, title or DOI"
         );
         let mouse = json!({"intent":"input-used","mouse":true,"action":"actions"});
         let turn = shell_turn(&mut tips, "picker/act", mouse);

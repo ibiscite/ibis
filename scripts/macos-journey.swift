@@ -280,6 +280,11 @@ case "menu":
 case "rows":
     guard arguments.count == 2, let target = pid_t(arguments[1]) else { fail("usage") }
     out(["rows": controls(pages(AXUIElementCreateApplication(target)), [kAXRowRole]).map { strings([$0])["strings"] as Any }])
+case "chosen":
+    // chosen PID: how many rows are selected in the lists after the first, which is the sidebar's.
+    guard arguments.count == 2, let target = pid_t(arguments[1]) else { fail("usage") }
+    out(["counts": controls(pages(AXUIElementCreateApplication(target)), [kAXOutlineRole, kAXTableRole]).dropFirst()
+        .map { elements($0, kAXSelectedRowsAttribute).count }])
 case "select-rows":
     // select-rows PID TITLE...: select only the list rows that show these titles.
     guard arguments.count >= 3, let target = pid_t(arguments[1]) else { fail("usage") }

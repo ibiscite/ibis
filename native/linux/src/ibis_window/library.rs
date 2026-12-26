@@ -111,16 +111,10 @@ impl Browser {
             .is_some_and(|a| a.value() + a.page_size() >= a.upper())
     }
 
-    pub(super) fn share_ids(&self) -> Vec<ItemRef> {
-        if !self.chosen.borrow().is_empty() {
-            return self.ids();
-        }
-        self.view
-            .borrow()
-            .iter()
-            .flat_map(|view| &view.rows)
-            .map(|row| row.item.clone())
-            .collect()
+    /// The question behind the list, once it has rows.
+    pub(super) fn listed(&self) -> Option<HomeLibraryQuery> {
+        self.view.borrow().as_ref().filter(|view| !view.rows.is_empty())?;
+        Some(self.query.borrow().clone())
     }
 
     pub(super) fn ids(&self) -> Vec<ItemRef> {
@@ -1414,7 +1408,7 @@ impl Home {
             &rest,
             "share",
             &words.share,
-            Box::new(move |home| home.share_options(HomePackSource::Selection { items: chosen.clone() }, None)),
+            Box::new(move |home| home.share_sheet(HomePackSource::Selection { items: chosen.clone() }, None)),
         );
         all.append_section(None, &main);
         all.append_section(None, &rest);

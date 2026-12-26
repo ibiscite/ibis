@@ -628,7 +628,7 @@ fn bylines(
     venue: Option<&str>,
     site: Option<&str>,
     language: Language,
-) -> (String, Vec<String>) {
+) -> (String, Vec<String>, Option<String>) {
     let join = |authors: &str, date, venue| {
         [(!authors.is_empty()).then_some(authors), date, venue]
             .into_iter()
@@ -644,7 +644,7 @@ fn bylines(
         } else {
             vec![best, site.to_owned()]
         };
-        return (full, choices);
+        return (full, choices, Some(site.to_owned()));
     }
     let names = authors
         .iter()
@@ -692,7 +692,7 @@ fn bylines(
     }
     let mut seen = HashSet::new();
     choices.retain(|choice| !choice.is_empty() && seen.insert(choice.clone()));
-    (full, choices)
+    (full, choices, (!main.is_empty()).then(|| main.clone()))
 }
 
 fn csl_text(csl: &Csl, field: &str) -> Option<String> {
@@ -772,7 +772,7 @@ pub(crate) fn row(item: &SnapshotObject, language: Language, details: RowDetails
     } else {
         &[]
     };
-    let (mut full_byline, mut bylines) = bylines(authors, date_text.as_deref(), venue, site, language);
+    let (mut full_byline, mut bylines, people) = bylines(authors, date_text.as_deref(), venue, site, language);
     let kind_label = if item_type == "article-journal" {
         crate::catalogue::say(language, "picker-native-journal-article", &[])
     } else {
@@ -804,10 +804,30 @@ pub(crate) fn row(item: &SnapshotObject, language: Language, details: RowDetails
         };
         full_byline = with_metadata(&full_byline);
         let mut choices = bylines.iter().map(|line| with_metadata(line)).collect::<Vec<_>>();
-        choices.push(metadata);
+        choices.push(metadata.clone());
         choices.extend(bylines);
         bylines = choices;
     }
+    // Keep people and date ahead of expendable detail. A search hit can
+    // replace that last part with evidence without parsing a display string.
+    let tail = [
+        venue,
+        matches!(item_type, "dataset" | "software").then_some(kind_label.as_str()),
+        (!metadata.is_empty()).then_some(metadata.as_str()),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" · ");
+    let line_parts = [(people, 1), (date_text.clone(), 2), (Some(tail), 0)]
+        .into_iter()
+        .filter_map(|(text, priority)| {
+            Some(PickerLinePart {
+                text: text.filter(|s| !s.is_empty())?,
+                priority,
+            })
+        })
+        .collect();
     let title = summary
         .title
         .filter(|title| !title.trim().is_empty())
@@ -822,6 +842,7 @@ pub(crate) fn row(item: &SnapshotObject, language: Language, details: RowDetails
         .flatten();
     Some(PickerRow {
         about,
+        line_parts,
         id: record.id.clone(),
         cite: item.fingerprints.cite.clone(),
         title,
@@ -864,6 +885,17 @@ fn search_row(
         language,
     );
     row.sentence = hit.said.as_ref().map(|said| sentence(said, language));
+    let tail = match &row.sentence {
+        Some(sentence) => sentence.place.clone(),
+        None => row.match_reasons.join(" · "),
+    };
+    if !tail.is_empty() {
+        row.line_parts.retain(|part| part.priority != 0);
+        row.line_parts.push(PickerLinePart {
+            text: tail,
+            priority: 0,
+        });
+    }
     if let LibraryObject::Record(record) = &hit.item.object {
         let retracted = zotero.is_some_and(|zotero| zotero.retracted(&record.id));
         row.flag = flag(status, record, retracted, language).map(|(flag, _)| flag);
@@ -1138,11 +1170,7 @@ fn source_status(health: health::SourceHealth, language: Language) -> Vec<Picker
                     let status = refresh_failed(language, reason);
                     (status.cause, status.text, status.fix)
                 }
-                health::SourceFinding::SourceWarnings { count, .. } => (
-                    PickerProblemKind::LibraryWarnings,
-                    health::entries_to_check(language, count),
-                    None,
-                ),
+                health::SourceFinding::SourceWarnings { .. } => return None,
             };
             Some(PickerStatus {
                 kind: PickerStatusKind::Library,

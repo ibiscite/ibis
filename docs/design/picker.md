@@ -11,25 +11,27 @@ the list.
 ## Search bar
 
 - Search takes the keyboard on open. Text typed while Ibis opens is kept.
-- While Search is empty, small tools sit at its trailing end, such as **Search from Screen** and choosing a library. They go once typing starts, so Search never changes width. The Clear button leaves the draft alone.
+- While Search is empty, Choose Library sits at its trailing end. Commands and the field’s menu offer clipboard and screen search. The chooser goes once typing starts, so Search never changes width. The Clear button leaves the draft alone.
 - Finished filters such as `author:`, `year:`, `type:`, `in:` and `#` show under Search as chips in words: `y:>2018` reads "since 2019". Pressing one takes it away. `in:`, `#` and `lib:` offer completions from the library. Tab reaches a choice and Return inserts it; on Windows and GNOME the arrow keys move between them. Until then Return still cites. The syntax is in [the command line guide](../cli.md#commands).
 - **Search from Screen** reads a drawn box on this device and puts the title or DOI in the search. It picks the likeliest title: lines that continue one another count as one, and the most title-like run wins over labels such as "Notes:". Colons on screen are dropped, so they never read as search syntax. On the Mac, Ibis hides its windows while you draw; without Screen Recording access, take a screenshot to the clipboard and choose **Use Copied Screenshot**. On Linux, the screenshot portal takes the whole screen, the person drags over the text, and Ibis deletes the portal's file. Escape cancels.
 - **Selected words start the search** on the Mac: a short selection in an app that can receive a paste opens as the search, all selected, so typing replaces it. It replaces an older search, never the citation ([delivery](delivery.md#copying-and-pasting)).
 
 ## Results
 
-- **Rows.** Title first, then one byline: people, venue, date and why it matched. The engine sends the people and venue as ordered alternatives, so a row fits whole parts: up to two names, or the first surname and "et al." from three. The tooltip and screen readers get every name, the kind and the citation key. The type icon stays in place through hover and selection; a reference in the citation shows a check. Settings › Citing › Result Details chooses which parts show.
-- **Row size** has three steps in Settings. Small is one line: the title with the people and date. Medium, the default, is the title over its byline. Large adds the first sentence of the abstract, or the sentence the reference was found by.
-- **One record summary.** Rows, `ibis search`, `ibis show` and agents read a record's title, authors, year and container from one engine summary, so a record shows the same year everywhere. The year is the date's year, else the source's own date text ("circa spring 1890s").
+Library and Choose Library show the count of entries to check. Search and formats still report incomplete results, problems with the chosen work and delivery failures.
+
+- **Rows.** Two steady lines show the title, then people, year and venue. The engine orders the parts and protects the year. Cut the venue first. Match evidence replaces it in upright secondary text. The tooltip and screen readers get every name, the kind and the citation key. The type icon stays in place through hover and selection; a reference in the citation shows a check. Settings › Citing › Result Details chooses which parts show.
+- **Row size** has three steps in Settings. It changes the rows only, and all rows of a size are equally high. Small is one line: the title with who and the year. Medium, the default, is the two lines above. Large adds the first sentence of the abstract, or the sentence the reference was found by.
+- **One record summary.** Rows, `ibis search`, `ibis show` and agents read a record's title, authors, year and container from one engine summary. Display and spoken titles omit formatting tags. Formatted citations retain the source italics. The year is the date's year, else the source's own date text ("circa spring 1890s").
 - **Why it matched** shows when it helps: "Closest match", "Spelling match" or the field that matched. A match in the title or authors needs no reason.
 - **Found by what it says.** When the words are in the abstract, a note, a highlight or the PDF, the sentence that has them leads the row with the words marked, and where it stands ("Highlight, p. 12") takes the place of the reason. The title follows. Words that stand far apart in a PDF show no sentence, because nothing says they belong together.
 - **A page is never asked for.** A citation without one is complete. A page Ibis knows, typed or from the highlight the paper was found by, stands in the citation. "Add page" shows in the citation line, where the style writes its page, only when a page is likely wanted: four or more searched words stand together in the paper's PDF or a highlight, or at least half of the works last cited in this document have pages. A setting offers it always. Otherwise the page is one key away, with Option/Alt and Return. Pressing the words opens the page field. They are never delivered, and a style that leaves pages out shows none.
 - **Marks.** A retraction, correction, expression of concern or dead link shows a mark on the row.
-- **Hover** only tints a row and shows its buttons. A click highlights, so reaching across rows never changes what is copied. Double-click delivers what the citation shows, when that is on in Settings.
+- **Hover** only tints a row and shows its buttons. Add and Peek also appear on selection or focus, with space reserved throughout. A click highlights, so reaching across rows never changes what is copied. Double-click delivers what the citation shows, when that is on in Settings.
 - **List scrolling.** Only the keyboard scrolls the highlight into view, and only as far as needed to show the whole row. Hover never scrolls. A clicked result stays under the pointer.
 - **Typing keeps the picker still.** Rows, headings and the citation stay until the next reply. A click on a row from an earlier query does nothing.
 - **Empty search** shows the last five citations made in this document, whole and with their pages, under **Cited in this document**. Return cites the marked one again; a page can be changed first. The row is the citation as the format in use writes it, over the title of its first work and how long ago it was made. One with a work that is no longer in the library is left out. Where the system doesn't tell Ibis which document is open, they are the last ones made in the app, under **Cited in this app**.
-- **A document without citations** starts with **Cited here recently**, then **Recently added**, up to twelve in all. So does an empty search once the citation holds something.
+- **A document without citations** starts with **Cited here recently**, then **Recently added**, up to twelve in all. So does an empty search once the citation holds something. The first eligible paper is selected. The first three openings can show one quiet reminder of the cite and add keys. With no library, choose one or try the sample. An empty library offers a first reference and a library choice. With no suggestions, try an author, title or DOI.
 - **No matches** always offers a next step: Look Up Online or Add Reference, and Clear Search. Before anyone looks online, the card shows the whole text that would be sent. Text from another app and Add Reference wait for that line and one press too; an identifier such as a DOI goes at once. When the filters are to blame, the card names the one that hides the matches, says how many there are without it, and Return searches again without it. It never lifts a filter by itself. When nothing matches every word, the nearest results show as closest matches. A closest match, a spelling match or a tie waits for the person to confirm it.
 - **A new paper.** A pasted DOI, link or PDF that isn't in the library shows at once what will be written and where: the open `.bib` file, or Zotero. Return saves it and cites it exactly as the citation shows. Save Reference only saves, and Cancel goes back to the result. If the file or the citation changed meanwhile, the new one is shown first and the next Return decides. The next opening offers Undo Addition.
 - **Dragging.** Drag a row to drop that reference in the app's format, or drag the citation to drop all of it: the same plain and rich text that Return delivers. A refused citation cannot be dragged. On the Mac a row's paperclip drags its PDF.
@@ -52,16 +54,6 @@ the type. Books show publisher and edition; chapters "in" the editor and book;
 theses the degree and institution; reports the series and number; video and
 audio the host and length; preprints the server and the word "Preprint";
 software its version.
-
-### Adaptive rows
-
-Planned for all three systems
-([#2417](https://github.com/ibiscite/ibis/issues/2417)). The engine decides for
-each row, and the apps only draw it.
-
-- One line by default: the authors, the year and the title.
-- A second line only when it helps: the container and a mark for a PDF, on the selected row and on rows that would otherwise look the same.
-- Still open: keeping the search, first row and action row still ([Nothing jumps](../design.md#principles)), the order of the first line, and where the match reason goes.
 
 ### One work in several libraries
 
@@ -137,8 +129,9 @@ type with, such as Ctrl+Alt on Windows and Linux.
 
 ## Window behaviour
 
-- **Opening**: on the display of the window being written in, centred, with the search row a quarter of the way down. Its size and place hold until it closes, unless the person asks for another size. On Wayland the compositor decides.
-- **Moving** (Mac): drag the header to remember a position for that display. **Reset Picker Position** in Commands forgets it. If the saved place no longer fits, or its display is gone, the picker centres. Settings › General can open it in a corner instead.
+- **Opening** (Mac): 8 pt under the line being written, or above it where only that side has room, and never over it. It is centred on the document and stays near the caret. It asks the app only for the caret's place, never for text, and waits at most a moment.
+- **Opening** elsewhere, and where an app doesn't say where the caret is: on the display of the window being written in, centred, with the search row a quarter of the way down. Its size and place hold until it closes, unless the person asks for another size. On Wayland the compositor decides.
+- **Moving** (Mac): drag the header to remember a position for that display. Beside a line a move holds only until the picker closes. **Reset Picker Position** in Commands forgets it. If the saved place no longer fits, or its display is gone, the picker centres. Settings › General can open it in a corner instead.
 - **Clicking away or Escape** hides Ibis and keeps the draft for ten minutes: the references, their details and order, and a one-time format. A delivery or **Start Over**, in Commands and the citation’s own menu, clears it, and Undo brings back what Start Over cleared. A citation of several references says how many on the button, so one kept from before is never inserted unseen. The stay-open cases are in [the shared rules](../patterns.md#rules).
 - **Keep Window Open** in Commands keeps the picker beside the document. It returns after a delivery without taking the keyboard, and a pin shows in the action row.
 - **Dropping a file** (Mac): a library file opens as the library, and a PDF is looked up.
@@ -155,11 +148,13 @@ One rule in the engine, `picker/place`, decides for every system.
 ## Native macOS app
 
 - Search, titles, card words and hints share one text column. The search mark, row and card symbols and the citation's beak share one icon column. Clear, row actions and dismiss buttons share a trailing column. Text Size scales all of them together.
-- The beak leads the citation in a Liquid Glass card right above the action row, so a message that leaves never moves it. Click it, press ⌥↩ or ⌘I, or Tab to it and press Return, to open the [citation details](inspector-and-reader.md#citation-details) in place.
+- Scarlet quotes lead the two-line citation on the same quiet system fill as state cards, right above the action row, so a message that leaves never moves it. Click it, press ⌥↩ or ⌘I, or Tab to it and press Return, to open the [citation details](inspector-and-reader.md#citation-details) in the middle. The disclosure says Edit, the locator or the number of works. Most citations carry no page. Where one is likely wanted, as for a paper found by its words, **add page** stands in the citation where it will be. It opens one small field: Return keeps the page, Escape does not. It is never part of what is delivered. Choose a work to edit its page first. Back or Escape restores the results and selection while the citation stays put.
 - The format list sits beside its sample at the same picker width, one line per format, ending on a whole line.
 - The keyboard guide has two columns, cut only between groups. It scrolls within the picker.
+- The window is one sheet of Liquid Glass with a frosted layer inside, so small text stays readable over a picture. **Reduce Transparency** makes it solid and **Increase Contrast** adds an edge.
+- Every list of references stands under one heading line, which also holds the count, how the search was read and the first openings' hint. The first row therefore keeps its place from opening to results, and a standard window ends on a whole row.
 - Standard opens 640 by 432 pt, whatever it shows, and keeps a 16 pt margin on the display. A short display takes room from the list first. **Larger Picker** in Commands lasts until the picker hides.
-- Peek follows the highlighted result, or the reference just added.
+- Peek is the window's right half, 380 pt wide and wider with larger text, its buttons on one line with the picker's. On a small display the list gives up to 80 pt of its width for it. Where even that is not enough, it lies over the results, never over the citation or its buttons. Peek follows the highlighted result or the reference just added. Search keeps focus. Title, people, year and venue precede the sentence the search found, large enough to read at a glance, or the page where there is none. **Open PDF** opens the paper beside the text being written: in the room its window leaves, otherwise over the side the caret is not on. Without a PDF, Peek shows the abstract, publication details and identifiers. The menu holds the key, citation, bibliography, key origin and history.
 
 ## Native Linux app
 

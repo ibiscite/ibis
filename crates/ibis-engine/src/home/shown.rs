@@ -56,38 +56,67 @@ impl Shown {
 pub(super) struct Checked {
     pub path: String,
     pub fingerprint: Fingerprint,
-    pub items: Vec<ItemRef>,
+    /// How many citations the library lacks.
+    pub unresolved: usize,
+    /// What the document cites, as the check read it. A list read later never replaces this.
+    pub works: Vec<(ItemRef, ConfirmedWork)>,
+}
+
+impl Checked {
+    pub fn items(&self) -> Vec<ItemRef> {
+        self.works.iter().map(|(item, _)| item.clone()).collect()
+    }
 }
 
 impl Work {
     /// Stop before anything leaves when a reference is no longer the work the person saw, or the
     /// document no longer the one that was checked. A corrected title or year is still the same work.
-    pub(super) fn verify(&self, work: &mut HomeWork, source: Option<&settings::LibrarySetting>) -> Result<(), String> {
+    pub(super) fn verify(
+        &mut self,
+        work: &mut HomeWork,
+        source: Option<&settings::LibrarySetting>,
+    ) -> Result<(), String> {
         use HomeWork::*;
         let changed = || self.words.get("home-document-changed");
         let opens = matches!(work, OpenReference { .. });
         let from_picker = matches!(
             work,
-            Share {
+            PrepareShare {
+                source: HomePackSource::Draft { .. },
+                ..
+            } | Share {
                 source: HomePackSource::Draft { .. },
                 ..
             }
         );
+        let shares = matches!(work, PrepareShare { .. } | Share { .. });
         let (items, path): (&mut [ItemRef], _) = match work {
             CopyCitation { items, .. }
             | ReviewBibliography { items, .. }
             | ExportReferences { items, .. }
+            | PrepareShare {
+                source: HomePackSource::Selection { items } | HomePackSource::Draft { items },
+                ..
+            }
             | Share {
                 source: HomePackSource::Selection { items } | HomePackSource::Draft { items },
                 ..
             } => (items, None),
             OpenReference { item } => (std::slice::from_mut(item), None),
             // Nothing was shown that could be out of date.
-            Share {
+            PrepareShare {
+                source: HomePackSource::Document { path },
+                ..
+            }
+            | Share {
                 source: HomePackSource::Document { path },
                 ..
             } if self.checked.as_ref().is_none_or(|doc| doc.path != *path) => return Ok(()),
-            Share {
+            PrepareShare {
+                source: HomePackSource::CheckedDocument { path } | HomePackSource::Document { path },
+                ..
+            }
+            | Share {
                 source: HomePackSource::CheckedDocument { path } | HomePackSource::Document { path },
                 ..
             }
@@ -98,6 +127,7 @@ impl Work {
         let mut cited = vec![];
         // The library the check read: a manuscript's own bibliography, or else the open one.
         let mut own = None;
+        let path_checked = path.is_some();
         if let Some(path) = path {
             let doc = self
                 .checked
@@ -120,7 +150,7 @@ impl Work {
             if Fingerprint::of_bytes(bytes) != doc.fingerprint {
                 return Err(changed());
             }
-            cited.clone_from(&doc.items);
+            cited.clone_from(&doc.works);
             own = self
                 .engine
                 .own_bibliography_engine(Path::new(&doc.path), &self.cancel)
@@ -129,7 +159,7 @@ impl Work {
         }
         let engine = own.as_ref().unwrap_or(&self.engine);
         let snapshot = engine.snapshot().map_err(|e| self.words.error(e))?;
-        for id in items.iter_mut().chain(&mut cited) {
+        for id in items {
             let known = if from_picker {
                 self.picked.work(id, source).or_else(|| self.shown.work(id, source))
             } else {
@@ -141,10 +171,25 @@ impl Work {
             }
             *id = self.locate(&snapshot, id, known.as_ref())?;
         }
+        for (id, work) in &cited {
+            self.locate(&snapshot, id, Some(work))?;
+        }
+        // What is shown and handed over are the very entries that were compared.
+        if shares && path_checked {
+            self.compared = true;
+            if let Some(own) = own {
+                self.engine = own;
+            }
+        }
         Ok(())
     }
 
-    fn locate(&self, snapshot: &Snapshot, id: &ItemRef, known: Option<&ConfirmedWork>) -> Result<ItemRef, String> {
+    pub(super) fn locate(
+        &self,
+        snapshot: &Snapshot,
+        id: &ItemRef,
+        known: Option<&ConfirmedWork>,
+    ) -> Result<ItemRef, String> {
         snapshot
             .get(id)
             .and_then(|row| row.object.as_record())

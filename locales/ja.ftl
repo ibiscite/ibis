@@ -986,14 +986,6 @@ picker-apply = 適用
 picker-tip-page = 次回は { $key } でページを編集できます。
 picker-tip-add = 次回は { $key } で参考文献を追加できます。
 picker-tip-actions = 次回は { $key } で「{ -commands-name }」を開けます。
-picker-tip-card-commands = 「設定」など、したいことを入力すると、コマンドが参考文献の下に表示されます。
-picker-tip-card-peek = プレビューでは、ピッカーの横に参考文献の詳細とPDFが表示されます。
-picker-tip-card-details = 引用をクリックすると、ページや前後のテキストを追加できます。
-picker-tip-card-lookup = DOIやリンクをペーストして、ライブラリにない文献を追加できます。
-picker-tip-card-drag = 引用の横にあるくちばしを、書類にドラッグできます。
-picker-tip-card-bibliography = コマンドの「文献リストをコピー」で文献リストをコピーできます。
-picker-tip-card-verify = 「{ verify-command }」で、コピーした引用をライブラリと照合できます。
-picker-tip-card-fields = 「a:Vale」や「y:2021」と入力すると、著者名や出版年で結果を絞り込めます。
 # $citation: exactly what Enter would paste.
 picker-copied = コピー済み
 picker-key-formats = キーで引用する形式

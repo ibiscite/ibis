@@ -87,7 +87,12 @@ struct PickerAdditionView: View {
 
     @ViewBuilder private func button(_ title: String, _ control: PickerAdditionControl, prominent: Bool = false,
                                      action: @escaping () -> Void) -> some View {
-        let button = Button(title, action: action)
+        let button = Button(action: action) {
+            HStack {
+                Text(title)
+                if prominent { PickerKeycap(glyph: "↩", selected: true) }
+            }
+        }
             .disabled(!store.settled)
             .pickerKeyboardFocus(enabled: store.settled, activate: action)
             .focused(focus, equals: .addition(control))

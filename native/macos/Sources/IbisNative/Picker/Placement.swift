@@ -2,7 +2,8 @@ import AppKit
 
 /// The picker remembers the top-left corner relative to a display, so moving
 /// that display in System Settings does not change the saved position on it.
-/// Without a remembered move it opens where Settings › General says.
+/// It opens beside the line being written where the app says where that is.
+/// Otherwise a remembered move wins, then where Settings › General says.
 @MainActor
 struct PickerPlacement {
     struct Display: Equatable {
@@ -25,26 +26,49 @@ struct PickerPlacement {
         }
     }
 
+    /// The window of the text being written, for what opens beside it.
+    struct Text {
+        let window: CGRect
+        let line: CGRect?
+    }
+
+    /// Both in screen coordinates, from the bottom left.
+    struct Writing: Equatable {
+        let line: CGRect
+        let window: CGRect?
+    }
+
     private static let defaultsKey = "PickerPositionsByDisplay"
     private let defaults: PreferenceStore?
     private var saved: [String: [Double]]
+    private static let sizesKey = "PickerSizesByDisplay"
+    private var sizes: [String: [Double]]
     private var dragAnchor: CGPoint?
     private var defaultTop: CGFloat?
     private var opening = OpeningPlacement.centre
+    /// The line being written when the picker opened, and the window it is in.
+    private(set) var writing: Writing?
     private(set) var display: Display?
 
     init(defaults: PreferenceStore? = nil) {
         self.defaults = defaults
+        sizes = defaults?.dictionary(forKey: Self.sizesKey) as? [String: [Double]] ?? [:]
         saved = defaults?.dictionary(forKey: Self.defaultsKey) as? [String: [Double]] ?? [:]
     }
 
     mutating func open(on display: Display, size: CGSize, header: CGFloat, restore: Bool = true, inset: CGFloat = 0,
-                       placement: OpeningPlacement = .centre) -> CGRect {
+                       placement: OpeningPlacement = .centre, writing: Writing? = nil) -> CGRect {
         self.display = display
         dragAnchor = nil
-        // The engine's `picker/place` knows the place under a sentence. Without one, this is it.
+        // Where the app doesn't say which line is being written, the middle.
         let placement = placement == .sentence ? OpeningPlacement.centre : placement
         opening = placement
+        self.writing = writing
+        if let writing, let frame = Self.frame(beside: writing, size: size, in: display.visible, margin: inset) {
+            opening = .centre
+            defaultTop = frame.maxY
+            return frame
+        }
         let area = Self.inset(display.visible, by: inset)
         let size = Self.fitted(size, in: area.size)
         defaultTop = switch placement {
@@ -73,6 +97,8 @@ struct PickerPlacement {
     /// A new size keeps the top edge, or the margins of the corner it opened in.
     func fit(_ frame: CGRect, size: CGSize, inset: CGFloat = 0) -> CGRect? {
         guard let display else { return nil }
+        if dragAnchor == nil, let writing,
+           let frame = Self.frame(beside: writing, size: size, in: display.visible, margin: inset) { return frame }
         let area = Self.inset(display.visible, by: inset)
         let size = Self.fitted(size, in: area.size)
         let top = opening == .centre ? defaultTop ?? frame.maxY
@@ -89,6 +115,30 @@ struct PickerPlacement {
         let x = Self.frame(opening, size: CGSize(width: width, height: 0), in: display.visible, margin: margin).minX
         return CGPoint(x: x, y: top)
     }
+
+    /// Under the line being written, above it where only that side holds the whole picker, and never
+    /// over it. Where neither side does, the roomier one takes a shorter picker.
+    static func frame(beside writing: Writing, size: CGSize, in visible: CGRect,
+                      margin: CGFloat = CGFloat(LayoutTokens.pickerInset)) -> CGRect? {
+        let line = writing.line, area = inset(visible, by: margin)
+        guard area.width > 0, visible.contains(CGPoint(x: line.midX, y: line.midY)) else { return nil }
+        let size = fitted(size, in: area.size)
+        let below = line.minY - DesignTokens.gapRelated - area.minY
+        // Above, the sentence's line before stays in sight too.
+        let above = area.maxY - line.maxY - line.height - DesignTokens.gapRelated
+        guard max(below, above) >= least else { return nil }
+        let under = below >= size.height || below >= above
+        let height = min(size.height, under ? below : above)
+        // Centred on the document, so it opens in one place across a page, yet always near the caret.
+        let centre = (writing.window?.midX ?? line.midX) - size.width / 2
+        let near = min(max(centre, line.maxX + margin - size.width), line.minX - margin)
+        let x = min(max(near, area.minX), area.maxX - size.width)
+        let y = under ? area.minY + below - height : area.maxY - above
+        return CGRect(x: x, y: y, width: size.width, height: height)
+    }
+
+    /// The shortest picker worth opening beside a line.
+    private static let least: CGFloat = 240
 
     /// Where a picker of `size` sits on a display's usable frame: `margin`
     /// from the corner's two edges, less where the frame would not fit, and
@@ -127,12 +177,29 @@ struct PickerPlacement {
         let size = Self.fitted(size, in: area.size)
         let frame = Self.clampedFrame(size, at: CGPoint(x: frame.minX, y: frame.maxY), in: area)
         dragAnchor = CGPoint(x: frame.minX, y: frame.maxY)
+        // Beside a line, a move holds until the picker closes: the next line is somewhere else.
+        guard writing == nil else { return frame }
         saved[display.id] = [frame.minX - display.bounds.minX, display.bounds.maxY - frame.maxY]
         defaults?.set(saved, forKey: Self.defaultsKey)
         return frame
     }
 
+    func size(on display: Display) -> CGSize? {
+        guard let pair = sizes[display.id], pair.count == 2, pair.allSatisfy({ $0.isFinite && $0 > 0 }) else { return nil }
+        return CGSize(width: pair[0], height: pair[1])
+    }
+
+    mutating func saveSize(_ size: CGSize?, on display: Display) {
+        sizes[display.id] = size.map { [$0.width, $0.height] }
+        defaults?.set(sizes, forKey: Self.sizesKey)
+    }
+
     mutating func reset(on display: Display) {
+        saveSize(nil, on: display)
+        forgetPosition(on: display)
+    }
+
+    mutating func forgetPosition(on display: Display) {
         saved.removeValue(forKey: display.id)
         defaults?.set(saved, forKey: Self.defaultsKey)
     }
@@ -168,6 +235,17 @@ struct PickerPlacement {
     private static func center(_ size: CGSize, in area: CGRect) -> CGRect {
         CGRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2,
                width: size.width, height: size.height)
+    }
+
+    /// The line being written in `app`, where the app says where that is.
+    static func writing(in app: NSRunningApplication?) -> Writing? {
+        guard let app, let line = AccessibilityWindow.writingLine(of: app) else { return nil }
+        return Writing(line: flipped(line.bounds), window: line.window.map(flipped))
+    }
+
+    /// Accessibility measures from the top left of the first display.
+    static func flipped(_ rect: CGRect) -> CGRect {
+        CGRect(x: rect.minX, y: (NSScreen.screens.first?.frame.maxY ?? 0) - rect.maxY, width: rect.width, height: rect.height)
     }
 
     static func targetScreen(for app: NSRunningApplication?) -> NSScreen? {

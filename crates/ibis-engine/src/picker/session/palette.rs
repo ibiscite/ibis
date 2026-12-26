@@ -159,12 +159,10 @@ impl PickerSession {
         if self.offers_cited() {
             return vec![self.cited_section()];
         }
-        // A lone list of matches needs no heading; any other list has one.
-        let several = sections.len() > 1;
+        // Every list of references stands under a heading, so the first row keeps its place from the
+        // recent references to the matches.
         for section in &mut sections {
-            section.heading = section.title.is_some()
-                || several
-                || !matches!(section.kind, PickerSectionKind::Best | PickerSectionKind::Closest);
+            section.heading = true;
         }
         sections
     }
@@ -223,6 +221,17 @@ impl Links {
             page: page.and_then(|page| pdf(Some(page))),
             zotero,
         }
+    }
+
+    /// Share only a public DOI or the work’s own web address.
+    pub(crate) fn share(record: &ibis_core::contract::Record) -> Option<String> {
+        let ids = ibis_core::identifier::of_record(record);
+        ["doi", "url"].into_iter().find_map(|kind| {
+            ids.iter()
+                .find(|id| id.kind == kind)?
+                .public_link()
+                .filter(|url| crate::actions::home::web_link(url))
+        })
     }
 
     /// The page on the web a reference names.
@@ -459,6 +468,7 @@ pub(super) fn row(action: &PickerAction) -> PickerRow {
             .map(|key| crate::keys::Binding::from(key).to_string())
     });
     PickerRow {
+        line_parts: Vec::new(),
         id: command_id(action.id),
         cite: Fingerprint::of_bytes(b"picker actions"),
         title: action.label.clone(),
