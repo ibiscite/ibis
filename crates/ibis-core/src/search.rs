@@ -1401,6 +1401,26 @@ fn matching(
     Some(records)
 }
 
+/// Whether the words of a note, a highlight or a PDF hold `term`: at the start
+/// of a word, or for one letter or digit as a whole word, so a sentence copied
+/// from a PDF is found with its "a" and its "3.4". Chinese, Japanese and Korean
+/// have no spaces between words.
+fn in_text(term: &Term, text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let cjk = term.chars.first().copied().is_some_and(is_cjk_char);
+    occurrences(&term.finder, bytes).any(|at| {
+        let starts = at == 0 || bytes[at - 1] == b' ';
+        let ends = || bytes.get(at + term.text.len()).is_none_or(|&next| next == b' ');
+        cjk || starts && (term.chars.len() > 1 || ends())
+    })
+}
+
+/// One letter alone is in nearly every PDF.
+fn tells_texts_apart(query: &Query) -> bool {
+    let tells = |term: &Term| term.chars.len() > 1 || term.chars.first().copied().is_some_and(is_cjk_char);
+    query.terms.iter().any(tells)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn matching_content(
     query: &Query,
@@ -1415,6 +1435,9 @@ fn matching_content(
     stop: &dyn Fn() -> bool,
 ) -> Option<Vec<Partial>> {
     let mut matches = Vec::new();
+    if !tells_texts_apart(query) {
+        return Some(matches);
+    }
     for (id, document) in content.documents() {
         if stop() {
             return None;
@@ -1441,10 +1464,7 @@ fn matching_content(
             let best = best_in(term, texts, n, true, stop)?;
             let (weight, bit) = if best != 0 {
                 unpack(best)
-            } else if term.fields & field.bit() != 0
-                && term.chars.len() > 1
-                && occurrences(&term.finder, text.as_bytes()).any(|at| at == 0 || text.as_bytes()[at - 1] == b' ')
-            {
+            } else if term.fields & field.bit() != 0 && in_text(term, text) {
                 (field.weight() * WORD_START, field as usize)
             } else {
                 fields = 0;
@@ -1479,14 +1499,11 @@ fn matching_highlights(
     stop: &dyn Fn() -> bool,
 ) -> Option<Vec<(Partial, HighlightPages)>> {
     const FIELD: MatchField = MatchField::Highlight;
-    let has = |mark: &Mark, term: &Term| {
-        let text = mark.text.as_bytes();
-        let cjk = term.chars.first().copied().is_some_and(is_cjk_char);
-        term.fields & FIELD.bit() != 0
-            && (term.chars.len() > 1 || cjk)
-            && occurrences(&term.finder, text).any(|at| cjk || at == 0 || text[at - 1] == b' ')
-    };
+    let has = |mark: &Mark, term: &Term| term.fields & FIELD.bit() != 0 && in_text(term, &mark.text);
     let mut matches = Vec::new();
+    if !tells_texts_apart(query) {
+        return Some(matches);
+    }
     for (id, marks) in content.marks() {
         if stop() {
             return None;
@@ -1911,6 +1928,43 @@ mod tests {
             ["fen", "vale"],
             "nothing tells them apart, so the newer leads"
         );
+    }
+
+    #[test]
+    fn a_sentence_copied_from_a_pdf_is_found_with_its_shortest_words() {
+        let index = build_index(vec![reference("vale", "Invented atlas", "Vale", 2024)]);
+        let id = || ItemRef {
+            library: library_id("t"),
+            key: "vale".into(),
+        };
+        let mut pdf = SearchContent::default();
+        pdf.add_attachment(
+            id(),
+            "The archive repeats a difference of 3.4 cm at low water.\n研究用の青い灯台",
+        );
+        let mut mark = SearchContent::default();
+        mark.add_highlight(id(), "The archive repeats a difference of 3.4 cm", "", Some("5"), true);
+        mark.add_highlight(id(), "研究用の青い灯台", "", Some("5"), true);
+        for content in [&pdf, &mark] {
+            let found = |query: &str| {
+                let options = SearchOptions {
+                    content: Some(content),
+                    ..SearchOptions::default()
+                };
+                let query = ParsedQuery::parse(query, &|| false).unwrap();
+                let (hits, _) = index
+                    .search_parsed(&query, 10, SearchScope::default(), options, &|| false)
+                    .unwrap();
+                hits.iter().any(|hit| !hit.partial)
+            };
+            for query in ["The archive repeats a difference of 3.4 cm", "a difference", "青い灯台"] {
+                assert!(found(query), "{query}");
+            }
+            // A short word counts only whole, and says nothing alone.
+            for query in ["difference 5", "difference t", "3"] {
+                assert!(!found(query), "{query}");
+            }
+        }
     }
 
     #[test]
