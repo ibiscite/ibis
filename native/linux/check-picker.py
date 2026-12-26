@@ -1386,7 +1386,7 @@ def try_practice(desktop, welcome):
     """Open the practice picker from Welcome, ready to type in."""
     click(welcome, say("settings-welcome-try-open"))
     frame = wait(lambda: showing_picker(desktop), "Welcome did not open the picker")
-    wait(lambda: named(frame, say("picker-sample-card-line")), "the practice picker did not show sample help")
+    wait(lambda: named(frame, say("picker-sample-card-line", words="shannon")), "the practice picker did not show sample help")
     wait(lambda: (search := named(frame, say("picker-search-label")))
          and search.getState().contains(pyatspi.STATE_FOCUSED), "practice Search did not take focus")
     type_text("shannon")
@@ -1452,11 +1452,11 @@ def first_run(binary, look):
                      "Welcome did not show the citation as LaTeX has it")
                 # One place's setup shows at a time; the others chosen keep a way back to theirs.
                 libreoffice = say("settings-libreoffice")
-                press(welcome, "settings-welcome-writing-word")
+                press(welcome, "settings-welcome-writing-writer")
                 wait(lambda: named(welcome, libreoffice), "Welcome did not offer LibreOffice")
                 press(welcome, "settings-welcome-writing-markdown")
                 wait(lambda: not named(welcome, libreoffice), "Welcome showed two setups at once")
-                click(welcome, f"{say('settings-welcome-writing-set-up')}, {say('settings-welcome-writing-word')}")
+                click(welcome, f"{say('settings-welcome-writing-set-up')}, {say('settings-welcome-writing-writer')}")
                 wait(lambda: named(welcome, libreoffice), "Set Up did not bring LibreOffice back")
                 click(welcome, say("onboarding-next"))
                 wait(lambda: named(welcome, say("settings-welcome-settings-title")), "Welcome did not reach the settings step")

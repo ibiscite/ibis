@@ -229,13 +229,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             engine: engine, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries,
             updates: updates.status ?? ReviewState.requested?.updateStatus,
             useSource: { [weak self] window, source in self?.useLibrarySource(source, in: window) },
-            openSettings: { [weak self] page in
-                self?.activateAppWindow()
-                self?.settings.show(page)
-            },
             tryPractice: { [weak self] in
-                guard let self, !updates.restarting, !panel.pickerIsOpen else { return }
-                panel.summonPractice()
+                guard let self, let welcomeWindow, !updates.restarting, !panel.pickerIsOpen else { return }
+                panel.summonPractice(welcomeWindow.setup)
             },
             applied: { [weak self] saved in
                 guard let self else { return }
@@ -246,13 +242,21 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 settingsWindow?.didSave(saved)
             }
         )
+        window.dismissPractice = { [weak self] in
+            guard let self, store.practiceDestination != nil else { return }
+            panel.dismiss()
+        }
+        store.practiceChooseLibrary = { [weak self, weak window] in
+            self?.panel.dismiss()
+            guard let window, window.window?.isVisible == true, window.setup.practising else { return }
+            window.setup.skip()
+            window.window?.makeKey()
+        }
         store.practiceProgress = { [weak window] progress in window?.practiceProgress(progress) }
-        store.practiceCompleted = { [weak self, weak window] citation in
-            guard let self, window?.practiceLanded(citation) == true else { return }
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(450))
-                self?.panel.dismiss()
-            }
+        store.practiceCompleted = { [weak self, weak window] citation, items in
+            self?.panel.dismiss(forDelivery: true)
+            guard let window, window.window?.isVisible == true else { return }
+            window.completePractice(citation, items)
         }
         welcomeWindow = window
         return window
@@ -1069,9 +1073,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     @objc private func toggle() {
         guard !updates.restarting else { return }
         toggleCount += 1
-        // On Welcome's practice step the shortcut opens the isolated sample picker.
+        // While Welcome asks for a citation, the shortcut opens the isolated sample picker.
         if let welcomeWindow, welcomeWindow.answersShortcut {
-            panel.summonPractice()
+            panel.summonPractice(welcomeWindow.setup)
             return
         }
         // In the Demo, the shortcut opens the demo's own picker over its document.

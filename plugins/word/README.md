@@ -15,8 +15,8 @@ method. When a citation style uses notes, Ibis creates Word footnotes.
 ## Desktop Word
 
 - **The picker.** With paste and **Editable citations in Word** enabled,
-  choose a formatted citation and press Enter. On Mac, the picker works
-  with the Office pane closed and needs macOS Automation access to Word.
+  choose a formatted citation and press Enter. The picker needs no Office
+  add-in on Mac or Windows. On Mac, allow Ibis to control Word when macOS asks.
   The picker also offers **Insert Bibliography**, **Update Citations** and
   **Restyle Document**. The picker and command line use Apple Events on Mac
   and COM through Windows PowerShell on Windows.

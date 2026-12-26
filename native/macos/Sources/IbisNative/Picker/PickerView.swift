@@ -125,9 +125,6 @@ struct PickerView: View {
     /// own gap below it, so the rhythm holds whichever are shown.
     @ViewBuilder private var referenceHeader: some View {
         Group {
-            if !store.showsList, store.query.isEmpty, let hint = store.screen?.emptySearchHint {
-                Text(hint).macTextStyle(.caption).foregroundStyle(supportingInk).pickerTextColumn()
-            }
             if store.showsSearchOptions {
                 PickerSearchOptions(store: store, focus: $focusedControl)
             }
@@ -376,7 +373,7 @@ private struct ResultsList: View {
                         // A count helps only where the rows are a search's; the recent lists are short by design.
                         SectionHeading(title: section.kind.label,
                                        count: section.kind.countsMatches ? section.rows.count(where: \.isReference) : nil,
-                                       note: index == 0 ? store.listNote : nil)
+                                       note: index == 0 ? store.readsAs : nil)
                             .pickerTextColumn()
                     }
                     ForEach(section.rows, id: \.id) { row in

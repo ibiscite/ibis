@@ -41,8 +41,11 @@ final class PickerStore: ObservableObject {
     }
     @Published private(set) var practicing = false
     @Published private(set) var practiceResult: PickerPracticeResult?
+    private(set) var practiceDestination: String?
+    private var practiceWords: String?
+    var practiceChooseLibrary: (() -> Void)?
     var practiceProgress: ((PracticeProgress) -> Void)?
-    var practiceCompleted: ((String) -> Void)?
+    var practiceCompleted: ((String, [CitationItem]) -> Void)?
     @Published private(set) var isOpening = false
     var isReloading: Bool { isOpening && opening?.reload == true }
     /// The opening's library is still being read: its loading card shows until it is.
@@ -459,8 +462,6 @@ final class PickerStore: ObservableObject {
         if readingScreen { return PickerWords.text(.readingScreenText) }
         return copiedScreenshot ? PickerWords.text(.copiedScreenshot) : state?.readsAs
     }
-    /// The first heading's other end: how the search was read, or the keys on the first openings.
-    var listNote: String? { readsAs ?? (query.isEmpty ? screen?.emptySearchHint : nil) }
     var isSearchingScreen: Bool { screenSearch != nil }
     var isCapturingScreen: Bool { screenSnip != nil }
 
@@ -961,8 +962,11 @@ final class PickerStore: ObservableObject {
         beginPractice()
     }
 
-    func presentPractice() {
+    /// `words` is what the introduction asks for at this step.
+    func presentPractice(_ words: String? = nil, output: String? = nil, destination: String? = nil) {
         dismiss()
+        practiceDestination = destination
+        practiceWords = words?.lowercased()
         catalog = nil
         targetName = nil
         targetPID = nil
@@ -972,8 +976,7 @@ final class PickerStore: ObservableObject {
         opening = PickerOpenRequest(app: nil, appRun: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: PickerWords.language,
                                     presentation: nil, reload: nil, resume: false, rowsFirst: true, site: nil, summoned: nil)
         openedOnlyForPractice = true
-        beginPractice()
-        practiceProgress?(.opened)
+        beginPractice(words, output: output)
     }
 
     func startReviewPractice() {
@@ -981,7 +984,7 @@ final class PickerStore: ObservableObject {
         beginPractice()
     }
 
-    private func beginPractice() {
+    private func beginPractice(_ words: String? = nil, output: String? = nil) {
         guard let opening else { return }
         practicing = true
         query = ""
@@ -994,7 +997,7 @@ final class PickerStore: ObservableObject {
             do {
                 await closing?.value
                 try Task.checkCancellation()
-                let reply = try await practiceEngine.openPractice(opening.language)
+                let reply = try await practiceEngine.openPractice(opening.language, words: words, output: output)
                 try Task.checkCancellation()
                 isOpening = false
                 practiceResult = reply
@@ -1026,6 +1029,8 @@ final class PickerStore: ObservableObject {
         inFlight = nil
         pendingReturn = nil
         practicing = false
+        practiceDestination = nil
+        practiceWords = nil
         practiceResult = nil
         query = ""
         state = catalog?.state
@@ -1045,6 +1050,10 @@ final class PickerStore: ObservableObject {
             return
         }
 
+        if openedOnlyForPractice, let practiceChooseLibrary {
+            practiceChooseLibrary()
+            return
+        }
         choosingLibrary = true
         endPractice()
         let generation = openingGeneration
@@ -1069,7 +1078,7 @@ final class PickerStore: ObservableObject {
                 if query == submitted {
                     practiceResult = reply
                     apply(reply.state)
-                    if let citation = reply.completed { practiceCompleted?(citation) }
+                    if openedOnlyForPractice, let citation = reply.completed { practiceCompleted?(citation, reply.cited) }
                 }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -1114,7 +1123,6 @@ final class PickerStore: ObservableObject {
 
     func type(_ text: String) {
         guard text != query else { return }
-        if practicing && openedOnlyForPractice && !text.isEmpty { practiceProgress?(.typed) }
         if isOpening || practicing { pendingReturn = nil }
         if readingScreen { cancelScreenSearch() }
         if isOpening || libraryComing { editedDuringOpen = true }
@@ -1436,6 +1444,12 @@ final class PickerStore: ObservableObject {
             }
         }
         state = next
+        if openedOnlyForPractice, practicing, next.query == query, practiceResult?.completed == nil {
+            // Keep the page number in sight while the name alone already matches.
+            let typed = query.lowercased()
+            let unfinished = practiceWords.map { $0 != typed && $0.hasPrefix(typed) } ?? false
+            practiceProgress?(practiceResult?.preview == nil || unfinished ? .opened : .typed)
+        }
         scheduleNoticeExpiry(next.screen.notice)
         if !showsList || (previous?.palette != nil) != inPalette { resetResultsScroll() }
         if let editingTarget, entry(editingTarget) == nil { closeEditing(refocus: false) }
@@ -1726,6 +1740,12 @@ final class PickerStore: ObservableObject {
         ibis_native_pressed()
         if choosingForHome, clicked == nil, screen?.enterAction == .deliver {
             openHomeWithCitation()
+        } else if practicing, runAction, let item = clicked ?? highlight,
+                  rows.contains(where: { $0.id == item && $0.command != nil }), state?.query == query {
+            // Only a command the person saw can run. A late match never takes Return.
+            guard settled else { return }
+            send(.enter(clicked: item, copy: false, page: nil, press: inputs, runAction: true,
+                        seen: nil, shown: state?.revision, variant: .primary))
         } else if isOpening || practicing {
             pendingReturn = (query, variant, copy, runAction)
             consumePracticeReturn()

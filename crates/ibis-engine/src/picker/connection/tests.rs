@@ -273,7 +273,6 @@ fn turning_tips_off_keeps_the_empty_picker_quiet() {
     let mut picker = rig.picker();
     let opened = picker.open(false).1.state;
     assert!(opened.screen.notice.is_none());
-    assert!(opened.screen.empty_search_hint.is_none());
 }
 
 #[test]

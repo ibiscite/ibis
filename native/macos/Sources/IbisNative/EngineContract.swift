@@ -100,6 +100,7 @@ enum ActionId: String, Codable, Hashable, Sendable {
     case libraryOpen = "library/open"
     case pickerPracticeOpen = "picker/practice-open"
     case pickerPractice = "picker/practice"
+    case pickerPracticePaper = "picker/practice-paper"
     case pickerFormat = "picker/format"
     case pickerFormatMenu = "picker/format-menu"
     case pickerFormatPreview = "picker/format-preview"
@@ -206,6 +207,15 @@ enum PickerPracticeMethod: PickerRPC {
     static let deadlineMs = 20000
     typealias Parameters = PickerPracticeRequest
     typealias Reply = PickerPracticeResult
+}
+
+/// The practice sheet's citations and reference list in one output.
+enum PickerPracticePaperMethod: ReconnectableRPC {
+    static let action = ActionId.pickerPracticePaper
+    static let name = action.rawValue
+    static let deadlineMs = 10000
+    typealias Parameters = PickerPracticePaperRequest
+    typealias Reply = PickerPracticePaper
 }
 
 /// One intent to the picker session.
@@ -782,6 +792,9 @@ extension EngineClient {
     func requestPickerPractice(_ request: PickerPracticeRequest) async throws -> PickerPracticeResult {
         try await sendChange(PickerPracticeMethod.self, request)
     }
+    func requestPickerPracticePaper(_ request: PickerPracticePaperRequest) async throws -> PickerPracticePaper {
+        try await sendRead(PickerPracticePaperMethod.self, request)
+    }
     func requestPickerAct(_ request: PickerIntent) async throws -> PickerState {
         try await sendChange(PickerActMethod.self, request)
     }
@@ -973,6 +986,7 @@ let pickerMethods: [any PickerRPC.Type] = [
     LibraryWatchMethod.self,
     PickerPracticeOpenMethod.self,
     PickerPracticeMethod.self,
+    PickerPracticePaperMethod.self,
     PickerActMethod.self,
     PickerFormatMethod.self,
     PickerFormatMenuMethod.self,
@@ -1291,6 +1305,30 @@ enum CitationForm: String, Codable, Hashable, Sendable {
     case yearOnly = "year-only"
     case full = "full"
     case bibliographyOnly = "bibliography-only"
+}
+
+struct CitationItem: Codable, Hashable, Sendable {
+    let annotation: ItemRef?
+    let expectedAnnotationCite: Fingerprint?
+    let expectedCite: Fingerprint?
+    let form: CitationForm?
+    let item: ItemRef
+    let locator: Locator?
+    let prefix: [TextRun]?
+    let suffix: [TextRun]?
+    let suppressAuthor: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case annotation = "annotation"
+        case expectedAnnotationCite = "expected_annotation_cite"
+        case expectedCite = "expected_cite"
+        case form = "form"
+        case item = "item"
+        case locator = "locator"
+        case prefix = "prefix"
+        case suffix = "suffix"
+        case suppressAuthor = "suppress_author"
+    }
 }
 
 struct CitationReview: Codable, Hashable, Sendable {
@@ -1634,6 +1672,11 @@ struct DisplayRun: Codable, Hashable, Sendable {
 
 struct DisplayTree: Codable, Hashable, Sendable {
     let nodes: [DisplayNode]
+}
+
+struct DocumentEntry: Codable, Hashable, Sendable {
+    let content: [DisplayRun]
+    let margin: [DisplayRun]
 }
 
 enum DropPlace: String, Codable, Hashable, Sendable {
@@ -5026,6 +5069,18 @@ struct PickerPlaceRequest: Codable, Hashable, Sendable {
 
 struct PickerPracticeOpenRequest: Codable, Hashable, Sendable {
     let language: Language
+    let output: String?
+    let words: String?
+}
+
+struct PickerPracticePaper: Codable, Hashable, Sendable {
+    let citations: [String]
+    let references: [DocumentEntry]
+}
+
+struct PickerPracticePaperRequest: Codable, Hashable, Sendable {
+    let citations: [[CitationItem]]
+    let output: String
 }
 
 struct PickerPracticePreview: Codable, Hashable, Sendable {
@@ -5037,6 +5092,7 @@ enum PickerPracticeRequest: Encodable, Hashable, Sendable {
     case type(query: String)
     case move(step: Int64)
     case highlight(item: ItemRef)
+    case command(item: ItemRef)
     case add
     case complete
 
@@ -5059,6 +5115,9 @@ enum PickerPracticeRequest: Encodable, Hashable, Sendable {
         case let .highlight(item):
             try container.encode("highlight", forKey: .action)
             try container.encode(item, forKey: .item)
+        case let .command(item):
+            try container.encode("command", forKey: .action)
+            try container.encode(item, forKey: .item)
         case .add:
             try container.encode("add", forKey: .action)
         case .complete:
@@ -5068,6 +5127,7 @@ enum PickerPracticeRequest: Encodable, Hashable, Sendable {
 }
 
 struct PickerPracticeResult: Codable, Hashable, Sendable {
+    let cited: [CitationItem]
     let completed: String?
     let preview: PickerPracticePreview?
     let state: PickerState
@@ -5295,7 +5355,6 @@ struct PickerScreen: Codable, Hashable, Sendable {
     let deliveryPlan: DeliveryPlan
     let disclosure: String?
     let empty: PickerEmpty?
-    let emptySearchHint: String?
     let enterAction: PickerEnterAction?
     let escapeSteps: [PickerEscapeStep]
     let filters: [PickerFilter]
@@ -5339,7 +5398,6 @@ struct PickerScreen: Codable, Hashable, Sendable {
         case deliveryPlan = "delivery_plan"
         case disclosure = "disclosure"
         case empty = "empty"
-        case emptySearchHint = "empty_search_hint"
         case enterAction = "enter_action"
         case escapeSteps = "escape_steps"
         case filters = "filters"
@@ -8507,6 +8565,13 @@ struct SystemReferenceChanged: Codable, Hashable, Sendable {
     let review: CitationReview?
 }
 
+struct TextRun: Codable, Hashable, Sendable {
+    let bold: Bool?
+    let italic: Bool?
+    let script: Script?
+    let text: String
+}
+
 enum TextSize: String, Codable, Hashable, Sendable {
     case smaller = "smaller"
     case `default` = "default"
@@ -8802,6 +8867,7 @@ enum WritingPlace: String, Codable, Hashable, Sendable {
     case latex = "latex"
     case markdown = "markdown"
     case word = "word"
+    case libreOffice = "libre-office"
     case googleDocs = "google-docs"
     case anywhere = "anywhere"
 }

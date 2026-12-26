@@ -1178,6 +1178,7 @@ pub enum WritingPlace {
     Latex,
     Markdown,
     Word,
+    LibreOffice,
     GoogleDocs,
     Anywhere,
 }
