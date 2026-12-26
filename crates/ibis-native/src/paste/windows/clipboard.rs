@@ -1,6 +1,8 @@
 //! Eager Windows clipboard writes and proof of the completed sequence.
 
 use ibis_core::contract::ClipboardContent;
+use std::task::Poll;
+use std::time::{Duration, Instant};
 
 #[cfg(target_os = "windows")]
 const FAILED: &str = "The clipboard could not be written.";
@@ -40,16 +42,42 @@ fn flavors<'a>(content: ClipboardContent<'a>, transient: bool) -> Vec<Flavor<'a>
     flavors
 }
 
-/// Clipboard history can open immediately after any close, including a give-back.
-fn wait_for_reader<T>(mut open: impl FnMut() -> Option<T>) -> Option<T> {
-    use std::time::{Duration, Instant};
-    let deadline = Instant::now() + Duration::from_millis(500);
-    let mut opened = open();
-    while opened.is_none() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(5));
-        opened = open();
+/// One budget per open, including when the picker yields to Windows between
+/// attempts. Only an unopened clipboard can be retried.
+#[derive(Default)]
+pub struct ReaderWait(Option<Instant>);
+
+impl ReaderWait {
+    pub fn poll<T>(&mut self, open: impl FnOnce() -> Option<T>) -> Poll<Option<T>> {
+        let deadline = *self.0.get_or_insert_with(|| Instant::now() + Duration::from_secs(1));
+        if Instant::now() >= deadline {
+            return Poll::Ready(None);
+        }
+        match open() {
+            Some(opened) => Poll::Ready(Some(opened)),
+            None => Poll::Pending,
+        }
     }
-    opened
+
+    fn wait<T>(mut self, mut open: impl FnMut() -> Option<T>) -> Option<T> {
+        loop {
+            if let Poll::Ready(result) = self.poll(&mut open) {
+                return result;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+pub(super) fn wait_for_reader<T>(open: impl FnMut() -> Option<T>) -> Option<T> {
+    ReaderWait::default().wait(open)
+}
+
+/// History can open immediately after any close. Keep the shorter limit
+/// for proving the write, which has already replaced the clipboard.
+#[cfg(target_os = "windows")]
+fn wait_for_proof<T>(open: impl FnMut() -> Option<T>) -> Option<T> {
+    ReaderWait(Some(Instant::now() + Duration::from_millis(500))).wait(open)
 }
 
 /// The final mark of a write no other app changed, or `None`. The
@@ -60,18 +88,18 @@ fn wait_for_reader<T>(mut open: impl FnMut() -> Option<T>) -> Option<T> {
 /// mark at Return: a clipboard changed since is left alone. `replacing`
 /// runs just before the write, with the clipboard held open.
 #[cfg(target_os = "windows")]
-pub fn write(
+pub(super) fn write(
     owner: usize,
+    open: clipboard_win::Clipboard,
     content: ClipboardContent<'_>,
     transient: bool,
-    pressed: impl FnOnce() -> ClipboardMark,
+    pressed: ClipboardMark,
     replacing: impl FnOnce(),
 ) -> Result<Option<ClipboardMark>, String> {
     let owner = owner as clipboard_win::types::HWND;
     use clipboard_win::Clipboard;
-    let open = wait_for_reader(|| Clipboard::new_for(owner).ok()).ok_or_else(|| FAILED.to_string())?;
     // No other app can write while it is open.
-    if !pressed().same(&ClipboardMark::capture()) {
+    if !pressed.same(&ClipboardMark::capture()) {
         return Err(FAILED.to_string());
     }
     replacing();
@@ -87,7 +115,7 @@ pub fn write(
     let completed = windows_sequence(owner, &written);
     if transient
         && completed.is_none()
-        && let Some(_open) = wait_for_reader(|| Clipboard::new_for(owner).ok())
+        && let Some(_open) = wait_for_proof(|| Clipboard::new_for(owner).ok())
         && written.sequence_while_open(owner).is_some()
     {
         // Keep the clipboard open between the proof and the ordinary copy.
@@ -121,12 +149,12 @@ pub(super) fn private() -> bool {
 #[cfg(target_os = "windows")]
 pub(super) fn put(
     owner: usize,
+    open: clipboard_win::Clipboard,
     written: &ClipboardMark,
     saved: &[(u32, Vec<u8>)],
 ) -> Option<(ClipboardMark, ClipboardMark)> {
-    use clipboard_win::{Clipboard, raw};
+    use clipboard_win::raw;
     let owner = owner as clipboard_win::types::HWND;
-    let open = wait_for_reader(|| Clipboard::new_for(owner).ok())?;
     let before = ClipboardMark::capture();
     if !written.same(&before) {
         return None;
@@ -197,7 +225,7 @@ fn windows_sequence(owner: clipboard_win::types::HWND, written: &ClipboardMark) 
     // foreign write during this proof. If another app wins the close/reopen
     // race, copy succeeds but automatic paste has no receipt. Never read data
     // (including a potentially blocked foreign delayed-rendering format).
-    let _open = wait_for_reader(|| clipboard_win::Clipboard::new_for(owner).ok())?;
+    let _open = wait_for_proof(|| clipboard_win::Clipboard::new_for(owner).ok())?;
     written.sequence_while_open(owner)
 }
 
@@ -381,6 +409,14 @@ mod tests {
     }
 
     #[test]
+    fn a_reader_can_hold_the_clipboard_past_half_a_second_but_not_indefinitely() {
+        let start = std::time::Instant::now();
+        let open = || (start.elapsed().as_millis() >= 650).then_some(());
+        assert_eq!(wait_for_reader(open), Some(()));
+        assert_eq!(wait_for_reader(|| None::<()>), None);
+    }
+
+    #[test]
     fn windows_clipboard_receipt_accounts_for_format_writes_and_synthesis_on_close() {
         for (formats, sequence) in [
             (vec![13], 19_u32),
@@ -525,13 +561,14 @@ mod tests {
         let pressed = ClipboardMark::pressed();
         let sequence = write(
             owner.ptr() as usize,
+            wait_for_reader(|| Clipboard::new_for(owner.ptr()).ok()).ok_or(FAILED)?,
             ClipboardContent {
                 text,
                 html: Some(html),
                 rtf: Some(rtf),
             },
             true,
-            || pressed,
+            pressed,
             || {},
         )?;
         let sequence = sequence.ok_or("clipboard sequence")?;
@@ -624,13 +661,14 @@ mod tests {
         let pressed = ClipboardMark::pressed();
         let next_sequence = write(
             owner.ptr() as usize,
+            wait_for_reader(|| Clipboard::new_for(owner.ptr()).ok()).ok_or(FAILED)?,
             ClipboardContent {
                 text: "[@Synthetic2026]",
                 html: None,
                 rtf: None,
             },
             false,
-            || pressed,
+            pressed,
             || {},
         )?;
         let next_sequence = next_sequence.ok_or("next clipboard sequence")?;

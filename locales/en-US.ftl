@@ -1638,6 +1638,7 @@ picker-delivery-v-held = Ibis sent paste. Press and release V, then delete the v
 picker-delivery-ctrl-and-v-held = Ibis sent paste. Press and release Ctrl, then V, and delete the v it types.
 picker-delivery-partial-input = Ibis couldn’t finish sending paste. Check your document before retrying.
 picker-delivery-no-answer = Ibis can’t say whether the citation went in. Check the document.
+picker-delivery-stopped = The citation stayed in the picker.
 picker-delivery-write-failed = The clipboard didn’t accept the citation. Try again.
 picker-delivery-not-taken = Not inserted. { $app } didn’t answer. The citation is still in the picker.
 picker-delivery-waiting = Waiting for { $app }…

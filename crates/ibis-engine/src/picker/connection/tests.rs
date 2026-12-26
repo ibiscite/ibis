@@ -442,6 +442,51 @@ fn titles(state: &PickerState) -> Vec<String> {
 }
 
 #[test]
+fn a_stopped_delivery_leaves_the_citation_and_undo_in_the_picker() {
+    let rig = Switching::new();
+    let harbour = rig.file("harbour.bib", HARBOUR);
+    std::fs::write(&rig.settings, json!({"library":{"bibtex":harbour}}).to_string()).unwrap();
+    let mut picker = rig.picker();
+    picker.open(false);
+    picker.act(PickerIntent::Type { query: "atlas".into() });
+    let added = picker.act(PickerIntent::Add {
+        shown: None,
+        details: None,
+    });
+    let preview = added.screen.preview.unwrap();
+    let id = "a".repeat(32);
+    let request = json!({
+        "delivery": id, "ticket": preview.ticket, "content_hash": preview.content_hash,
+        "intent": DeliveryIntent::Copy {}
+    });
+    let until = Instant::now() + crate::Deadline::Delivery.duration();
+    let turn = picker
+        .picker
+        .answer(ShellMethod::Deliver, &request, until, |_| Ok(DeliveryAck::Stopped));
+    assert!(matches!(turn, Ok(Turned::Delivered)));
+    let receipt = picker.call(
+        ShellMethod::DeliveryReceipt,
+        json!({"delivery":id,"effect":{"outcome":"stopped"}}),
+    );
+    assert_eq!(receipt["text"], "The citation stayed in the picker.");
+    assert_eq!(receipt["say_outside"], false);
+    assert_eq!(receipt["counts_for_login"], false);
+    assert!(picker.picker.history().last(&rig.settings).is_none());
+    let saved = picker.picker.owner().view();
+    let delights = saved.settings.device.delights.as_ref();
+    assert!(delights.is_none_or(|d| d.paste_count == 0));
+    let still_here = picker.act(PickerIntent::Preview);
+    assert_eq!(titles(&still_here), ["Island Atlas"]);
+    assert_ne!(still_here.screen.preview.unwrap().ticket, preview.ticket);
+    let typed = picker.act(PickerIntent::Type { query: "moss".into() });
+    assert_eq!(receipt["text"], typed.screen.notice.unwrap().text);
+    assert!(cited(&picker.act(PickerIntent::Undo)).is_empty());
+    picker.act(PickerIntent::Dismiss);
+    let reopened = picker.open(false).1.state;
+    assert!(reopened.screen.notice.is_none_or(|n| receipt["text"] != n.text));
+}
+
+#[test]
 fn a_citation_of_the_document_is_shown_as_the_document_holds_it() {
     use crate::CorrectedCite::Kept;
     let rig = Switching::new();
