@@ -22,6 +22,8 @@ pub(super) struct ScreenInput<'a> {
     pub query: &'a str,
     /// What Look Up Online would send, when it is offered.
     pub sends: Option<&'a str>,
+    /// What the question to go online says it would send.
+    pub question: Option<String>,
     pub has_rows: bool,
     /// What the search's filters hide, when nothing matches with them.
     pub hidden: Option<&'a super::filters::Hidden>,
@@ -243,6 +245,9 @@ impl ScreenInput<'_> {
                     } else if id == SaveCitationKeys {
                         let offer = self.key_offer.cloned();
                         offer.map(|offer| Box::new(PickerIntent::SaveCitationKeys { offer }))
+                    } else if id == EnableOnlineLookup {
+                        let sends = self.question.clone();
+                        Some(Box::new(PickerIntent::Online { command: id, sends }))
                     } else if id == LookupOnline {
                         let sends = self.sends.map(str::to_owned);
                         Some(Box::new(PickerIntent::Online { command: id, sends }))

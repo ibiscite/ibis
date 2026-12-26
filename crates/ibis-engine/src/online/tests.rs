@@ -819,6 +819,35 @@ fn a_lookup_goes_only_after_its_own_line_was_on_screen() {
     session.act(&engine, *now.intent.unwrap()).unwrap();
     assert!(asked());
 
+    // Commands covers the search. A key for the lookup sends neither, not even an identifier.
+    let mut session = over_a_file(&path, |_| {}, &engine);
+    let doi = PickerIntent::Type {
+        query: "10.5555/lanterns".into(),
+    };
+    let shown = session.act(&engine, doi).unwrap();
+    session
+        .act(&engine, PickerIntent::OpenPalette { target: None })
+        .unwrap();
+    for sends in [None, crate::online::sent(&shown.query)] {
+        let key = PickerIntent::Online {
+            command: PickerActionId::LookupOnline,
+            sends,
+        };
+        session.act(&engine, key).unwrap();
+        assert!(!asked());
+    }
+
+    // What went out once is forgotten when the search changes: it shows again first.
+    let mut session = over_a_file(&path, |_| {}, &engine);
+    session.act(&engine, look_up("zzqxv herons")).unwrap();
+    session.act(&engine, look_up("zzqxv herons")).unwrap();
+    assert!(asked());
+    session
+        .act(&engine, PickerIntent::Type { query: "quay".into() })
+        .unwrap();
+    session.act(&engine, look_up("zzqxv herons")).unwrap();
+    assert!(!asked());
+
     // Another text typed in Commands is not what the line was about.
     let mut session = over_a_file(&path, |_| {}, &engine);
     session.act(&engine, look_up("Invented mirrors")).unwrap();
@@ -2779,7 +2808,8 @@ fn no_way_of_using_a_row_takes_a_work_nobody_chose() {
             let mut session = over_a_file(&path, |_| {}, &engine);
             let mut act = |intent: Value| session.act(&engine, serde_json::from_value(intent).unwrap());
             act(json!({"intent":"lookup-text","text":"Invented open lanterns"})).unwrap();
-            let mut found = act(json!({"intent":"online","command":"lookup-online"})).unwrap();
+            let press = json!({"intent":"online","command":"lookup-online","sends":"Invented open lanterns"});
+            let mut found = act(press).unwrap();
             let rows = &found.screen.sections[0].rows;
             assert_eq!(rows.len(), 2, "{way}");
             let (item, year) = (rows[at].id.clone(), rows[at].year.clone());
@@ -2807,7 +2837,7 @@ fn no_way_of_using_a_row_takes_a_work_nobody_chose() {
         let mut session = over_a_file(&path, |_| {}, &engine);
         let mut act = |intent: Value| session.act(&engine, serde_json::from_value(intent).unwrap()).unwrap();
         act(json!({"intent":"lookup-text","text":"Invented open lanterns"}));
-        let found = act(json!({"intent":"online","command":"lookup-online"}));
+        let found = act(json!({"intent":"online","command":"lookup-online","sends":"Invented open lanterns"}));
         let item = found.screen.sections[0].rows[at].id.clone();
         for item in [Some(item), None] {
             let request = PickerDragRequest {

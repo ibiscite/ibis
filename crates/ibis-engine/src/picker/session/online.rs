@@ -141,6 +141,7 @@ impl Online {
         self.offered = None;
         self.pdf = None;
         self.pdf_lookup = None;
+        self.asked = None;
         self.dismiss();
     }
 
@@ -505,6 +506,20 @@ impl PickerSession {
         problem
     }
 
+    /// What the question to go online says a lookup would send.
+    pub(super) fn question(&self) -> Option<String> {
+        match &self.online.pdf_lookup {
+            Some(identifier) => Some(identifier.value.clone()),
+            None => crate::online::sent(self.online.confirmation.as_ref()?),
+        }
+    }
+
+    /// Whether the question still asks about what the pressed screen said, so a press
+    /// may switch lookups on and send it.
+    pub(in crate::picker) fn consents(&self, pressed: Option<&str>) -> bool {
+        self.awaiting_lookup_consent() && self.palette_input().is_none() && self.question().as_deref() == pressed
+    }
+
     pub(in crate::picker) fn awaiting_lookup_consent(&self) -> bool {
         !self.practice && self.online.confirmation.as_deref() == Some(self.reference_query().trim())
     }
@@ -601,6 +616,10 @@ impl PickerSession {
         let command = if confirmed {
             if !self.awaiting_lookup_consent() {
                 return Err(crate::online::input());
+            }
+            // The question changed under the press. The new one waits for its own answer.
+            if !self.consents(pressed) {
+                return Ok(());
             }
             PickerActionId::LookupOnline
         } else {
@@ -816,7 +835,10 @@ impl PickerSession {
         if self.practice || !accepts_query(&text) || !crate::online::accepts_text(&text) {
             return Err(crate::online::input());
         }
+        // Only the very text that went out may go again unseen.
+        let asked = self.online.asked.take().filter(|_| self.query == text);
         self.online.reset();
+        self.online.asked = asked;
         self.leave_palette();
         self.query = text;
         self.search(engine)?;
