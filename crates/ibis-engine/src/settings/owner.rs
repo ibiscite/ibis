@@ -545,8 +545,27 @@ impl Owner {
 
     /// Reports carry a queue receipt, allocated before the snapshot is read.
     /// Watch the settings and backup names, including their symlink targets.
+    /// Without a watcher the files are looked at every few seconds, so switching the citation
+    /// history off outside Ibis still clears it.
     pub fn watch(&self, edited: impl Fn(u64, Loaded) + Send + Sync + 'static) -> Option<Watching> {
-        use notify::Watcher;
+        self.watch_with(edited, |folder, relevant, signal| {
+            use notify::Watcher;
+            let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+                signal_edit(event, &relevant, &signal);
+            })?;
+            watcher.watch(folder, notify::RecursiveMode::NonRecursive)?;
+            Ok(watcher)
+        })
+    }
+    fn watch_with(
+        &self,
+        edited: impl Fn(u64, Loaded) + Send + Sync + 'static,
+        native: impl FnOnce(
+            &Path,
+            Arc<Mutex<BTreeSet<PathBuf>>>,
+            mpsc::SyncSender<()>,
+        ) -> notify::Result<notify::RecommendedWatcher>,
+    ) -> Option<Watching> {
         let folder = self.path.parent()?.to_path_buf();
         // A new profile has no file yet. Its folder must exist before native
         // watching starts, so the first editor save is observed too.
@@ -559,21 +578,47 @@ impl Owner {
         let tracked = Arc::new(Mutex::new(files.iter().cloned().collect()));
         let relevant = Arc::clone(&tracked);
         let (signal, events) = mpsc::sync_channel::<()>(1);
-        let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-            signal_edit(event, &relevant, &signal);
-        })
-        .ok()?;
-        watcher.watch(&folder, notify::RecursiveMode::NonRecursive).ok()?;
+        let mut watcher = native(&folder, relevant, signal)
+            .inspect_err(|error| crate::picker::watches::unwatched("settings", error))
+            .ok();
         let mut target_folders = BTreeSet::new();
-        rebind(&files, &folder, &mut target_folders, &mut watcher, &tracked);
+        if let Some(watcher) = &mut watcher {
+            rebind(&files, &folder, &mut target_folders, watcher, &tracked);
+        }
+        let polled = watcher.is_none();
         {
             let mut state = self.watch.recover_lock();
             state.edited = Some(Arc::new(edited));
-            state.watcher = Some(watcher);
+            state.watcher = watcher;
+        }
+        if polled {
+            let state = Arc::downgrade(&self.watch);
+            let jobs = Arc::downgrade(&self.jobs);
+            let look = move || {
+                state.upgrade()?.recover_lock().edited.as_ref()?;
+                Some(files.each_ref().map(|file| {
+                    let about = std::fs::metadata(file).ok()?;
+                    Some((about.len(), about.modified().ok()))
+                }))
+            };
+            let changed = move || {
+                if let Some(jobs) = jobs.upgrade() {
+                    enqueue(&jobs, Box::new(|_, _| Completion::default()));
+                }
+            };
+            if !crate::picker::watches::poll(look, changed) {
+                return None;
+            }
         }
         // Compare the opening fingerprint once after registration: an edit
         // during startup may have happened before native events were watched.
         enqueue(&self.jobs, Box::new(|_, _| Completion::default()))?;
+        let watching = Watching {
+            state: Arc::clone(&self.watch),
+        };
+        if polled {
+            return Some(watching);
+        }
         let state = Arc::clone(&self.watch);
         let jobs = Arc::clone(&self.jobs);
         std::thread::Builder::new()
@@ -591,9 +636,7 @@ impl Owner {
                 }
             })
             .ok()?;
-        Some(Watching {
-            state: Arc::clone(&self.watch),
-        })
+        Some(watching)
     }
     pub fn path(&self) -> &Path {
         &self.path
@@ -1280,6 +1323,22 @@ mod tests {
         assert_ne!(changes.settings.wait(initial, CHANNEL_LIMIT, None), initial);
         assert_eq!(owner.view().settings.portable.density, Some(Density::Comfortable));
         assert_eq!(changes.libraries.wait(0, Duration::ZERO, None), library);
+    }
+
+    #[test]
+    fn an_external_settings_edit_is_noticed_when_the_system_has_no_watcher_left() {
+        let (_directory, owner) = owner();
+        density(&owner, Density::Compact).unwrap();
+        let none_left = |_: &Path, _, _| Err(notify::Error::new(notify::ErrorKind::MaxFilesWatch));
+        let _watching = owner.watch_with(|_, _| {}, none_left).unwrap();
+        assert_eq!(done(owner.submit(|_| Ok::<_, SettingsError>(()))).map(|_| ()), Some(()));
+        let changes = owner.changes();
+        let initial = changes.settings.wait(0, Duration::ZERO, None);
+        let mut saved = owner.read().settings;
+        saved.portable.density = Some(Density::Comfortable);
+        replace(owner.path(), &serde_json::to_vec(&saved).unwrap());
+        assert_ne!(changes.settings.wait(initial, Duration::from_secs(20), None), initial);
+        assert_eq!(owner.view().settings.portable.density, Some(Density::Comfortable));
     }
 
     #[test]
