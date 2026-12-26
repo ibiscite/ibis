@@ -88,10 +88,10 @@ impl Client {
         } else {
             first?
         };
-        let Reply::Started { job } = reply else {
+        let Reply::Started { job, wait_seconds } = reply else {
             return Ok(reply);
         };
-        let terminal = glib::future_with_timeout(Duration::from_secs(20), async {
+        let terminal = glib::future_with_timeout(Duration::from_secs(wait_seconds.unwrap_or(20)), async {
             loop {
                 let (id, reply) = completions
                     .recv()
@@ -268,7 +268,10 @@ mod tests {
                                 assert_eq!(params, serde_json::json!({"doc":3,"page":2}));
                                 assert!(send.send(Some((6, Arc::new(Reply::Cancelled {})))).is_ok());
                                 assert!(send.send(frame.clone().map(|reply| (7, Arc::new(reply)))).is_ok());
-                                Reply::Started { job: 7 }
+                                Reply::Started {
+                                    job: 7,
+                                    wait_seconds: None,
+                                }
                             };
                             Box::pin(async move { Ok((reply, recv)) })
                         });

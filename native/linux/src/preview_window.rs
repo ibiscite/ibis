@@ -183,6 +183,7 @@ struct Reader {
     cite: gtk::Button,
     link: gtk::Button,
     linking: Cell<bool>,
+    reading: Cell<u64>,
     print: gtk::Button,
     handoff: gtk::Button,
     zotero: gtk::Button,
@@ -772,6 +773,7 @@ pub fn open(
         cite,
         link,
         linking: Cell::new(false),
+        reading: Cell::new(0),
         print: print.clone(),
         handoff: handoff.clone(),
         zotero,
@@ -1611,6 +1613,7 @@ impl Reader {
             self.page_list
                 .scroll_to(place.page.saturating_sub(1), gtk::ListScrollFlags::NONE, None);
             self.page_revision.set(self.page_revision.get() + 1);
+            self.reading.set(self.reading.get() + 1);
             self.say("");
         }
         let page = self.flow.borrow().loaded.get(&place.page).cloned();
@@ -2129,7 +2132,9 @@ impl Reader {
                     reader.draw_marks();
                 }
                 // None yet is not none: the rest of the paper is still searched.
-                if done || !reader.hits.borrow().is_empty() {
+                if let Some(notice) = found.notice {
+                    reader.show_count(&notice);
+                } else if done || !reader.hits.borrow().is_empty() {
                     reader.match_count();
                 }
                 if done {
@@ -2177,9 +2182,13 @@ impl Reader {
             message.push_str(" · ");
             message.push_str(&word("preview-find-incomplete"));
         }
-        self.find_count.set_text(&message);
+        self.show_count(&message);
+    }
+
+    fn show_count(&self, message: &str) {
+        self.find_count.set_text(message);
         self.find_count
-            .announce(&message, gtk::AccessibleAnnouncementPriority::Low);
+            .announce(message, gtk::AccessibleAnnouncementPriority::Low);
     }
 
     fn select(self: &Rc<Self>, range: Option<PageRange>, presses: i32, modifiers: gdk::ModifierType) {
@@ -2249,13 +2258,23 @@ impl Reader {
         } else {
             None
         };
+        let reading = matches!(params.action, Action::ReadPage);
+        if reading {
+            self.reading.set(self.reading.get() + 1);
+            self.say(&word("preview-reading"));
+        }
+        let turn = self.reading.get();
         let reader = self.clone();
         glib::spawn_future_local(async move {
-            let current = || reader.open.get() && reader.doc.get() == Some(doc);
+            let current =
+                || reader.open.get() && reader.doc.get() == Some(doc) && (!reading || reader.reading.get() == turn);
             let result = reader.client.request_preview_act(&params, current).await;
             let Some(window) = reader.window.upgrade().filter(|_| current()) else {
                 return;
             };
+            if reading && reader.status.text().as_str() == word("preview-reading") {
+                reader.say("");
+            }
             if proposing {
                 reader.linking.set(false);
             }

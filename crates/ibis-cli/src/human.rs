@@ -429,7 +429,7 @@ fn page_mark(page: Option<u32>, label: Option<&str>) -> Option<String> {
 fn find_in_summary(data: &ibis_engine::FindInResult) -> String {
     let passages = &data.passages;
     if passages.is_empty() {
-        return cli("cli-find-in-none", &[]);
+        return data.notice.clone().unwrap_or_else(|| cli("cli-find-in-none", &[]));
     }
     let mut lines = passages
         .iter()

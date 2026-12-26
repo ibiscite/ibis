@@ -5492,7 +5492,8 @@ public sealed partial record PreviewWireHit(
 public sealed partial record PreviewWireHits(
     [property: JsonPropertyName("done"), JsonRequired] bool Done,
     [property: JsonPropertyName("hits"), JsonRequired] PreviewWireHit[] Hits,
-    [property: JsonPropertyName("searched_pages"), JsonRequired] ulong SearchedPages);
+    [property: JsonPropertyName("searched_pages"), JsonRequired] ulong SearchedPages,
+    [property: JsonPropertyName("notice")] string? Notice = null);
 
 public sealed partial record PreviewWireJobRequest(
     [property: JsonPropertyName("job"), JsonRequired] ulong Job);
@@ -5665,7 +5666,8 @@ public abstract partial record PreviewWireReply
     };
 }
 public sealed partial record PreviewWireReplyStarted(
-    [property: JsonPropertyName("job"), JsonRequired] ulong Job) : PreviewWireReply;
+    [property: JsonPropertyName("job"), JsonRequired] ulong Job,
+    [property: JsonPropertyName("wait_seconds")] ulong? WaitSeconds = null) : PreviewWireReply;
 public sealed partial record PreviewWireReplyCancelled : PreviewWireReply;
 public sealed partial record PreviewWireReplyEmpty : PreviewWireReply;
 public sealed partial record PreviewWireReplyFailure(

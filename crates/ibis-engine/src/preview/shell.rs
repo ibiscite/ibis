@@ -57,7 +57,7 @@ enum ReplyTo {
     Cite,
     ShareRegion,
     Print,
-    ReadPage,
+    ReadPage(u32),
 }
 
 struct Pending {
@@ -69,6 +69,7 @@ struct Pending {
 #[derive(Default)]
 struct View {
     opening: u64,
+    find: Option<(String, crate::service::reading::SearchCoverage)>,
     dialog: Option<Box<link::Dialog>>,
     link_turn: u64,
     links: LibrarySession,
@@ -231,6 +232,7 @@ fn words() -> Vec<PreviewCatalogueWord> {
         "preview-no-matches",
         "preview-no-text",
         "preview-page-text",
+        "preview-reading",
         "preview-fit-width",
         "preview-actual-size",
         "preview-zoom-in",
@@ -401,6 +403,7 @@ impl Shell {
                     y: place.y.unwrap_or_default().max(0),
                 });
                 view.remember(place.page, None, &mut cx);
+                self.cancel_reading(doc, Some(place.page));
                 return Ok(Reply::Empty {});
             }
             ShellMethod::PreviewFind => {
@@ -411,6 +414,7 @@ impl Shell {
                         value: PreviewHits {
                             hits: vec![],
                             searched_pages: from.min(count),
+                            notice: None,
                             done: true,
                         },
                     });
@@ -535,7 +539,8 @@ impl Shell {
                         .page
                         .filter(|n| (1..=count).contains(n))
                         .ok_or(ErrorCode::BadInput)?;
-                    return self.start(doc, PreviewWork::ReadPage(page), ReplyTo::ReadPage);
+                    self.cancel_reading(doc, None);
+                    return self.start(doc, PreviewWork::ReadPage(page), ReplyTo::ReadPage(page));
                 } else if matches!(act.action, Action::Share)
                     && let Some(selection) = act
                         .selection
@@ -700,10 +705,13 @@ impl Shell {
         continuation: Option<u64>,
     ) -> Result<Reply, EngineError> {
         let started = self.start(doc, work, reply)?;
-        if let (Some(id), Reply::Started { job }) = (continuation, &started) {
+        if let (Some(id), Reply::Started { job, .. }) = (continuation, &started) {
             let pending = self.pending.remove(job).ok_or_else(unavailable)?;
             self.pending.insert(id, pending);
-            return Ok(Reply::Started { job: id });
+            return Ok(Reply::Started {
+                job: id,
+                wait_seconds: None,
+            });
         }
         Ok(started)
     }
@@ -737,8 +745,17 @@ impl Shell {
                 .map_err(|_| unavailable())?;
             (job.id, job)
         };
+        let wait_seconds = matches!(reply, ReplyTo::ReadPage(_)).then_some(jobs::READ_TIME.as_secs() + 5);
         self.pending.insert(id, Pending { job, doc, reply });
-        Ok(Reply::Started { job: id })
+        Ok(Reply::Started { job: id, wait_seconds })
+    }
+
+    fn cancel_reading(&mut self, doc: u64, keep_page: Option<u32>) {
+        if let Some((&id, _)) = self.pending.iter().find(|(_, pending)| {
+            pending.doc == doc && matches!(pending.reply, ReplyTo::ReadPage(page) if Some(page) != keep_page)
+        }) {
+            self.cancel(id);
+        }
     }
 
     fn cancel(&mut self, id: u64) {
@@ -831,7 +848,10 @@ impl Shell {
         }
         let (_, view) = self.views.get_mut(&pending.doc).ok_or(ErrorCode::NotFound)?;
         if let Err(error) = result {
-            let word = failure(error);
+            let word = match (&pending.reply, error) {
+                (ReplyTo::ReadPage(_), PreviewError::Renderer(RenderError::Timeout)) => "preview-reading-slow",
+                (_, error) => failure(error),
+            };
             return match pending.reply {
                 ReplyTo::Open { title, .. } => {
                     self.close(pending.doc);
@@ -1008,15 +1028,30 @@ impl Shell {
             (ReplyTo::Find { query, end }, PreviewResult::Inspected(pages)) => {
                 let count = view.info.as_ref().ok_or(ErrorCode::NotFound)?.pages;
                 let mut hits = Vec::new();
+                let mut coverage = view
+                    .find
+                    .take()
+                    .filter(|(last, coverage)| last == &query && coverage.pages + pages.len() as u32 == end)
+                    .map(|(_, coverage)| coverage)
+                    .unwrap_or_default();
                 for (info, text) in pages {
+                    coverage.page(text.as_ref().map(|words| words.text.as_str()));
                     if let Some(text) = text.as_ref() {
                         find_page(&query, info.page, text, &mut hits);
                     }
                     view.keep(info);
                 }
+                coverage.matched |= !hits.is_empty();
+                let notice = if end == count && coverage.pages == count {
+                    coverage.notice()
+                } else {
+                    view.find = Some((query, coverage));
+                    None
+                };
                 Ok(Reply::Hits {
                     value: PreviewHits {
                         hits,
+                        notice,
                         searched_pages: end,
                         done: end == count,
                     },
@@ -1043,7 +1078,7 @@ impl Shell {
                 view.selection = Some(selection);
                 Ok(result)
             }
-            (ReplyTo::ReadPage, PreviewResult::Reading(page, words, scan)) => {
+            (ReplyTo::ReadPage(_), PreviewResult::Reading(page, words, scan)) => {
                 view.authorize(cx.engine)?;
                 let scanned = words.is_none();
                 let text = words.as_ref().map(|w| w.text.clone()).unwrap_or(scan);

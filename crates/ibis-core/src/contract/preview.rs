@@ -274,6 +274,8 @@ pub struct PreviewOutline {
 pub struct PreviewHits {
     pub hits: Vec<PreviewHit>,
     pub searched_pages: u32,
+    /// Explanation for an empty search, on the final batch only.
+    pub notice: Option<String>,
     pub done: bool,
 }
 
@@ -387,6 +389,9 @@ pub struct PreviewLinkDialog {
 pub enum PreviewReply {
     Started {
         job: u64,
+        /// Extra time for a slow action, including delivery of the final reply.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        wait_seconds: Option<u64>,
     },
     Cancelled {},
     Empty {},

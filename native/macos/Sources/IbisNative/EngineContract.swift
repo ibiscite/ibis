@@ -5632,11 +5632,13 @@ struct PreviewWireHit: Codable, Hashable, Sendable {
 struct PreviewWireHits: Codable, Hashable, Sendable {
     let done: Bool
     let hits: [PreviewWireHit]
+    let notice: String?
     let searchedPages: UInt64
 
     enum CodingKeys: String, CodingKey {
         case done = "done"
         case hits = "hits"
+        case notice = "notice"
         case searchedPages = "searched_pages"
     }
 }
@@ -5826,7 +5828,7 @@ struct PreviewWireReleaseRequest: Codable, Hashable, Sendable {
 }
 
 enum PreviewWireReply: Codable, Hashable, Sendable {
-    case started(job: UInt64)
+    case started(job: UInt64, waitSeconds: UInt64?)
     case cancelled
     case empty
     case failure(message: String, noPdf: Bool, recovery: PreviewWireRecovery?, retry: Bool, title: String)
@@ -5848,6 +5850,7 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case kind = "kind"
         case job = "job"
+        case waitSeconds = "wait_seconds"
         case message = "message"
         case noPdf = "no_pdf"
         case recovery = "recovery"
@@ -5870,7 +5873,7 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .kind) {
-        case "started": self = .started(job: try container.decode(UInt64.self, forKey: .job))
+        case "started": self = .started(job: try container.decode(UInt64.self, forKey: .job), waitSeconds: try container.decodeIfPresent(UInt64.self, forKey: .waitSeconds))
         case "cancelled": self = .cancelled
         case "empty": self = .empty
         case "failure": self = .failure(message: try container.decode(String.self, forKey: .message), noPdf: try container.decode(Bool.self, forKey: .noPdf), recovery: try container.decodeIfPresent(PreviewWireRecovery.self, forKey: .recovery), retry: try container.decode(Bool.self, forKey: .retry), title: try container.decode(String.self, forKey: .title))
@@ -5895,9 +5898,10 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case let .started(job):
+        case let .started(job, waitSeconds):
             try container.encode("started", forKey: .kind)
             try container.encode(job, forKey: .job)
+            try container.encodeIfPresent(waitSeconds, forKey: .waitSeconds)
         case .cancelled:
             try container.encode("cancelled", forKey: .kind)
         case .empty:

@@ -377,7 +377,7 @@ public sealed partial class PreviewWindow
                 if (moveToFirstMatch && matchIndex < 0 && hits.Count > 0)
                     MoveMatch(1);
                 else
-                    UpdateMatchCount(batch.Done);
+                    UpdateMatchCount(batch.Done, batch.Notice);
                 if (SidebarMode.SelectedIndex == 2)
                     UpdateSidebar();
                 DrawMarks();
@@ -415,10 +415,10 @@ public sealed partial class PreviewWindow
         UpdateMatchCount(true);
     }
 
-    private void UpdateMatchCount(bool done)
+    private void UpdateMatchCount(bool done, string? notice = null)
     {
         MatchCount.Text = hits.Count == 0
-            ? (done ? Word("reader-no-matches") : "")
+            ? (done ? notice ?? Word("reader-no-matches") : "")
             : Phrase("preview-match-count", ("index", Number(matchIndex + 1)), ("count", Number(hits.Count)));
         if (findFailed)
             MatchCount.Text = (hits.Count == 0 ? "" : MatchCount.Text + " · ") + Word("preview-find-incomplete");
@@ -852,17 +852,34 @@ public sealed partial class PreviewWindow
         }
     }
 
+    private CancellationTokenSource? reading;
+
+    private void StopReading()
+    {
+        reading?.Cancel();
+        reading = null;
+        if (Notice.Message == Word("preview-reading")) Notice.IsOpen = false;
+    }
+
     /// `asShown` cites the pages on a button, whatever the field says.
     private async Task RunAction(string action, bool asShown = false)
     {
         if (document is not { Doc: > 0 } opened || cancelPageField is not null)
             return;
+        using var read = action == "read-page" ? CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token) : null;
+        if (read is not null)
+        {
+            StopReading();
+            reading = read;
+            SetNotice(Word("preview-reading"));
+        }
+        var token = read?.Token ?? lifetime.Token;
         try
         {
             uint physical = place.Page;
             ulong? selectionId = action is "copy" or "copy-with-citation" or "cite" or "share" ? selection?.Id : null;
-            var reply = await engine.ActionReply(opened.Doc, action, physical, asShown ? null : new(pages.Text, filledPages), selectionId, lifetime.Token);
-            if (lifetime.IsCancellationRequested || !opened.SameHandle(document))
+            var reply = await engine.ActionReply(opened.Doc, action, physical, asShown ? null : new(pages.Text, filledPages), selectionId, token);
+            if (token.IsCancellationRequested || !opened.SameHandle(document))
                 return;
             if (reply is PreviewWireReplyLinked linked && linked.Doc == opened.Doc)
             {
@@ -909,6 +926,7 @@ public sealed partial class PreviewWindow
                     finally { await engine.Release(opened.Doc, print.Lease); }
                     break;
                 case PreviewWireEffectPageText words:
+                    StopReading();
                     await ShowPageText(words);
                     break;
                 case PreviewWireEffectFile file:
@@ -928,6 +946,7 @@ public sealed partial class PreviewWindow
             }
         }
         catch (OperationCanceledException) { }
+        catch (Exception) when (token.IsCancellationRequested) { }
         catch (PreviewFailure error)
         {
             if (opened.SameHandle(document))
@@ -938,6 +957,10 @@ public sealed partial class PreviewWindow
         catch (Exception error) when (PickerWindow.IsShellError(error))
         {
             ShowProblem(Word("requestFailed"));
+        }
+        finally
+        {
+            if (read is not null && ReferenceEquals(reading, read)) StopReading();
         }
     }
 
