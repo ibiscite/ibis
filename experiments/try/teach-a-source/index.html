@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Teach Ibis a source</title>
+<meta name="claude:search" content="A sketch of how Ibis, the citation picker, could learn new places to look things up from a small text file instead of a plugin. Compare what a pasted name gives today and with a source card, edit a card and watch the citation change, cite the exact versions a project used, and open a shared list from an address. White page with a brick red header and three things to try.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#141414);--ink:light-dark(#1a1a1a,#f2f2f2);--mute:light-dark(#555,#b5b5b5);--line:light-dark(#dedede,#3d3d3d);--red:light-dark(#b5331a,#ff7f5e);--field:light-dark(#b5331a,#6d2110);--win:light-dark(#fff,#202020);--soft:light-dark(#f5f3f0,#1c1b1a);--ok:light-dark(#1d6b3a,#7fd39c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+section{padding:clamp(28px,4vw,56px) max(5vw,16px)}section>*{max-width:1120px;margin-inline:auto}
+h1,h2,h3,p,ul{margin:0}h1{font-size:clamp(32px,5vw,50px);line-height:1.05;letter-spacing:-.02em}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.15;margin-bottom:20px}h3{font-size:17px;line-height:1.3}
+button,input,textarea{font:inherit;color:inherit}button{background:none;border:0;cursor:pointer;text-align:start}
+:focus-visible{outline:3px solid #2f7de1;outline-offset:2px}
+#try{background:var(--field);color:#fff}#lead{font-size:18px;margin-top:10px;margin-bottom:20px;max-width:66ch;margin-inline:auto}
+#try>#lead{max-width:1120px}
+#tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#tabs button{min-height:52px;border-radius:10px;border:1.5px solid #ffffff73;font-weight:600;padding:6px 12px;text-align:center}
+#tabs button[aria-pressed=true]{background:#fff;color:#a5300f;border-color:#fff}#tabs :focus-visible{outline-color:#fff}
+#do{font-weight:600;font-size:17px;margin:18px auto 12px;min-height:3em}
+#stage{display:grid;grid-template-columns:1fr 1fr;gap:16px;color:var(--ink);min-height:400px;align-items:start}
+.w{background:var(--win);border-radius:14px;box-shadow:0 12px 34px #0004;padding:16px 18px;display:grid;gap:12px;min-height:400px;align-content:start}
+.w>h3{border-bottom:1px solid var(--line);padding-bottom:10px;color:var(--mute);font-size:15px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}.chips button{border:1.5px solid var(--line);border-radius:22px;padding:0 14px;min-height:44px;font-size:15px}.chips button[aria-pressed=true]{border-color:var(--red);background:var(--soft);font-weight:600}
+.typed{font-size:22px;font-weight:600;border:1.5px solid var(--line);border-radius:10px;padding:10px 14px;overflow-wrap:anywhere}
+.cite{font:17px/1.6 Georgia,serif;overflow-wrap:anywhere}.st{font-weight:600;font-size:15px}.good{color:var(--ok)}.bad{color:var(--red)}
+.box{border:1.5px solid var(--line);border-radius:10px;padding:12px 14px;display:grid;gap:6px}.fine{font-size:14px;color:var(--mute)}
+textarea{width:100%;height:290px;border:1.5px solid var(--line);border-radius:10px;background:none;font:14px/1.6 ui-monospace,Menlo,Consolas,monospace;padding:10px 12px;resize:vertical;white-space:pre;overflow:auto}
+.go{background:var(--red);color:var(--bg);border-radius:9px;min-height:44px;padding:0 16px;font-weight:600;justify-self:start}.sub{border:1.5px solid var(--line);border-radius:9px;min-height:44px;padding:0 14px;justify-self:start}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;border-top:1px solid var(--line);padding:10px 0}.row:first-child{border:0}.row small{color:var(--mute);font-size:14px;grid-column:1/-1}
+.board{background:var(--soft)}.kind{display:grid;grid-template-columns:200px 150px minmax(0,1fr);gap:4px 24px;padding:16px 0;border-top:1.5px solid var(--line)}.kind p{color:var(--mute)}.kind b{font-weight:600}
+#pick{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:30px}#pick p{color:var(--mute);margin-top:6px}
+@media(max-width:760px){#stage,#pick{grid-template-columns:1fr}#tabs{grid-template-columns:1fr 1fr}.w,#stage{min-height:0}.kind{grid-template-columns:1fr}#pick{gap:20px}}
+</style></head><body>
+<section id="try">
+<h1>Teach Ibis a source</h1>
+<p id="lead">Not a plugin shop. A new place to look things up is a short text file that Ibis reads. No program runs.</p>
+<div id="tabs" role="group" aria-label="Things to try"></div>
+<p id="do" aria-live="polite"></p>
+<div id="stage"></div>
+</section>
+<section class="board">
+<h2>“Plugin” is five different things</h2>
+<div id="kinds"></div>
+</section>
+<section>
+<h2>What I’d do</h2>
+<div id="pick">
+<div><h3>Now: two repairs</h3><p>A name Ibis doesn’t know can give an unrelated paper, and pypi:numpy gives no citation at all. Both are in today’s version.</p></div>
+<div><h3>After the first release: lists, then cards</h3><p>A list at an address comes first: its owner already wrote the references properly, so there’s nothing for Ibis to translate wrongly. Source cards follow, a few of them shipped with Ibis.</p></div>
+<div><h3>Not: plugins that run code</h3><p>They need a permission system, a review of every version and a promise never to change. That’s a second product for a small team.</p></div>
+</div>
+<p class="fine" style="margin-top:28px">Citations under “Today” and “With a card” came from the real Ibis command line on 26 December 2026, the second from a trial copy that is not in Ibis. Only the words for cpan:Moose are drawn. The windows are drawn, and the edited card runs on answers saved that day. Cite what I used shows what pypi.org answered, not a try in Ibis. The list at an address was fetched and then searched in Ibis as a file.</p>
+</section>
+<script>
+{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';');
+const names={
+'gem:nokogiri':['Sánchez, S. C. (2017). Es tu diapositiva de fácil lectura. In Archivo Digital UPM (Universidad Politécnica de Madrid). http://oa.upm.es/47188/','Dalessio, M., Patterson, A., Harada, Y., MUSHA, A., Shahid, J., Bucek, K., Ruby, S., Barnes, C., Checkoway, S., Kanis, L., Arbeo, S., Elliott, T., & Nakada, N. (2026). Nokogiri (Version 1.19.8) [Computer software]. RubyGems. https://rubygems.org/gems/nokogiri','rubygems.org','Wrong: a Spanish text about slides, for a Ruby program.','The program, with all 13 authors.'],
+'hex:phoenix':['Akkak, A., Scariot, V., Marinoni, D. T., Boccacci, P., Beltramo, C., & Botta, R. (2009). Development and evaluation of microsatellite markers in Phoenix dactylifera L. and their transferability to other Phoenix species. Biologia Plantarum, 53(1), 164–166. https://doi.org/10.1007/s10535-009-0026-y','Hex. (2026). Phoenix (Version 1.8.19) [Computer software]. https://hex.pm/packages/phoenix','hex.pm','Wrong: date palms, for a web framework.','The program. Hex lists no authors, so its name stands in.'],
+'crates:serde':['Scott, N. W., Hodson, D. D., Dill, R., & Grimaila, M. R. (2020, December 1). Using Serde to Serialize and Deserialize DIS PDUs. In International Conference on Computational Science and Computational Intelligence (CSCI) (pp. 1425–1428). https://doi.org/10.1109/csci51800.2020.00266','crates.io. (2026). Serde (Version 1.0.230) [Computer software]. https://crates.io/crates/serde','crates.io','Wrong: a paper that used Serde, instead of Serde.','The program. This card reads no authors, so the site’s name stands in.'],
+'archive:originofspecies00darwuoft':['Ibis couldn’t find a reference for that lookup.','Darwin, Charles, 1809-1882. (ca. 1909). The origin of species. New York : P.F. Collier. https://archive.org/details/originofspecies00darwuoft','archive.org','Nothing, for a scanned book on the Internet Archive.','Found, but the author and publisher come out as the archive wrote them.'],
+'cpan:Moose':['Reinhardt, S., Butschkow, C., Geissler, S., Dirnaichner, A., Olbrich, F., Lane, C. E., Schröer, D., & Hüttel, A. K. (2018). Lab::Measurement—A portable and extensible framework for controlling lab equipment and conducting measurements. Computer Physics Communications, 234, 216–222. https://doi.org/10.1016/j.cpc.2018.07.024','Ibis doesn’t know “cpan:”.','','Wrong: a physics paper, for a Perl program.','There’s no card for this one, so Ibis says so and nothing is sent.']};
+const answer={name:'nokogiri',version:'1.19.8',version_created_at:'2026-12-24T03:12:50.900Z',project_uri:'https://rubygems.org/gems/nokogiri',authors:'Mike Dalessio, Aaron Patterson, Yoko Harada, Akinori MUSHA, John Shahid, Karol Bucek, Sam Ruby, Craig Barnes, Stephen Checkoway, Lars Kanis, Sergio Arbeo, Timothy Elliott, Nobuyoshi Nakada',licenses:['MIT']};
+const first=`name: RubyGems
+match: gem:{id}
+ask: https://rubygems.org/api/v1/gems/{id}.json
+same: name
+
+type = software
+title: name
+author: authors split ", "
+version: version
+issued: version_created_at
+publisher = RubyGems
+URL: project_uri`;
+let tab=0,name='gem:nokogiri',card=first,added=false,fresh=false;
+const fields='type title author issued version publisher URL abstract license'.split(' ');
+function read(text){
+ const c={f:{}};
+ for(const l of text.split('\n').map(s=>s.trim()).filter(s=>s&&s[0]!='#')){
+  const at=l.search(/[:=]/);if(at<0)return{no:`Ibis can't read the line “${l}”.`};
+  const k=l.slice(0,at).trim(),v=l.slice(at+1).trim();
+  if(['name','match','ask','same'].includes(k))c[k]=v;else if(fields.includes(k))c.f[k]=[l[at]=='=',v];else return{no:`“${k}” isn't something a card can say, so Ibis won't use the card.`};
+ }
+ if(!/^[a-z][a-z0-9-]+:\{id\}$/.test(c.match||''))return{no:'“match” has to be a short word, a colon and {id}. A card never hears what else you type.'};
+ if(!/^https:\/\/[a-z0-9.-]+\/[^{]*\{id\}[^{]*$/i.test(c.ask||''))return{no:'“ask” has to be one fixed https address with {id} after the site name.'};
+ if(!c.same)return{no:'“same” is missing. Without it Ibis can’t tell whether the answer is about what you asked for.'};
+ const get=p=>{for(const q of p.split('|')){const v=q.trim().split('.').reduce((a,s)=>a&&a[s],answer);if(typeof v=='string'&&v)return v}};
+ const said=get(c.same);if(!said||said.toLowerCase()!='nokogiri')return{no:'The answer names something else, so there is no citation.'};
+ const g=k=>{const f=c.f[k];if(!f)return'';return f[0]?f[1].replace('{id}','nokogiri'):get(f[1].split(' split ')[0])||''};
+ if(!g('title'))return{no:'No title in the answer, so there is no citation.'};
+ if(!g('type'))return{no:'The card doesn’t say what kind of thing this is.'};
+ const a=c.f.author,sp=a&&a[1].split(' split ')[1],ppl=(sp?g('author').split(sp.trim().replace(/^"|"$/g,'')):[g('author')]).filter(Boolean).map(n=>{const w=n.trim().split(' ');return w.length==2?`${w[1]}, ${w[0][0]}.`:n.trim()});
+ const who=ppl.length>1?ppl.slice(0,-1).join(', ')+', & '+ppl.at(-1):ppl[0]||g('publisher'),t=g('title');
+ return{host:c.ask.split('/')[2],n:ppl.length,cite:`${who||t}${/\.$/.test(who)?'':'.'} (${(g('issued')||'n.d.').slice(0,4)}). ${t[0].toUpperCase()+t.slice(1)}${g('version')?` (Version ${g('version')})`:''}${g('type')=='software'?' [Computer software]':''}.${ppl.length&&g('publisher')?` ${g('publisher')}.`:''} ${g('URL')}`};
+}
+const list=[['numpy','1.26.4','2024','PyPI only says “Travis E. Oliphant et al.”','bad'],['pandas','2.2.3','2024','The Pandas Development Team','good'],['matplotlib','3.9.2','2024','John D. Hunter, Michael Droettboom','good'],['scipy','1.13.1','2024','PyPI names no author','bad'],['requests','2.31.0','2023','Kenneth Reitz','good']];
+const tabs=[
+['Paste a name','Pick a name. On the left is what Ibis answers today.',()=>{const [now,then,host,why,ok]=names[name];return`<div class="w"><h3>Today</h3><div class="chips">${Object.keys(names).map((n,i)=>`<button data-n="${n}" id="n${i}" aria-pressed="${n==name}">${n.length>20?n.slice(0,17)+'…':n}</button>`).join('')}</div><div class="typed">${esc(name)}</div><p class="cite">${esc(now)}</p><p class="st bad">${esc(why)}</p></div><div class="w"><h3>With a card</h3><div class="typed">${esc(name)}</div>${host?`<p class="fine">Asks ${host}, and sends only “${esc(name.split(':')[1])}”.</p>`:''}<p class="cite">${esc(then)}</p><p class="st ${host?'good':''}">${esc(ok)}</p></div>`}],
+['Write the card','This file is the whole source. Change it: delete the split after authors, or point it at another site name with {id} in it.',()=>`<div class="w"><h3>rubygems.txt</h3><textarea id="card" spellcheck="false" aria-label="Source card">${esc(card)}</textarea><button class="sub" id="reset">Put it back</button></div><div class="w"><h3>What Ibis makes of it</h3><div id="out"></div></div>`],
+['Cite what I used','A project already says which programs it used, and which version. Ibis could read that file and cite those.',()=>`<div class="w"><h3>requirements.txt</h3><div class="cite" style="font:15px/2 ui-monospace,Menlo,monospace">${list.map(l=>`${l[0]}==${l[1]}`).join('<br>')}</div><p class="fine">Asks pypi.org for five names, after you press. The file stays here.</p></div><div class="w"><h3>Found five, two need you</h3><div>${list.map(l=>`<div class="row"><b>${l[0]} ${l[1]}, ${l[2]}</b><span class="st ${l[4]}">${l[4]=='good'?'Ready':'Check the author'}</span><small>${l[3]}</small></div>`).join('')}</div><p class="fine">The version and year are right. Authors are often thin in these registries, so a person looks before anything is added.</p></div>`],
+['A list at an address','Someone shares a reading list as a web address. You search and cite from it like any other library, and never have to import it.',()=>`<div class="w"><h3>Add a library</h3><div class="typed" style="font-size:16px">https://zenodo.org/api/records?communities=turing</div><button class="go" id="add">${added?'Added':'Add this list'}</button><p class="fine">Any address that answers with BibTeX, RIS or CSL works: a file on a lab’s website, a Zenodo community. It’s read only. Ibis asks again when you press Refresh, and keeps the last good copy if the site is gone.</p></div><div class="w"><h3>Search</h3>${added?`<div class="typed" style="font-size:18px">data</div><div><div class="row"><b>Oba et al., 2026</b><span class="fine">Turing</span><small>Data for an article entitled “Electron paramagnetic resonance spectroscopy…”</small></div><div class="row"><b>Zhao, Kiat Ng, 2026</b><span class="fine">Turing</span><small>Control and Data Analysis Code for a Roll–Pitch Actuated Flexible Pectoral Fin</small></div><div class="row"><b>Sarkodie, 2026</b><span class="fine">Turing</span><small>Meridian Transition Credibility (Model #3)</small></div></div><button class="sub" id="ref">Refresh</button><p class="fine" aria-live="polite">${fresh?'25 references, none new.':'25 references.'}</p>`:'<p class="fine">Add the list first.</p>'}</div>`]];
+function out(){const r=read(card);$('out').innerHTML=r.no?`<div class="box"><p class="st bad">No citation</p><p>${esc(r.no)}</p></div>`:`<div class="box"><p class="fine">Asks ${esc(r.host)}, and sends only “nokogiri”.</p><p class="cite">${esc(r.cite)}</p><p class="st ${r.n==13?'good':'bad'}">${r.n==13?'13 of 13 authors':r.n?`${r.n} author${r.n>1?'s':''}, but the program has 13`:'No author'}</p></div>${r.n==13?'':'<p class="fine" style="margin-top:12px">This is the real danger of cards: a small mistake loses people without a word. So each card would carry one worked example, and Ibis refuses a card that no longer gives it.</p>'}`}
+function draw(){
+ $('tabs').innerHTML=tabs.map((t,i)=>`<button id="t${i}" aria-pressed="${i==tab}">${t[0]}</button>`).join('');
+ $('do').textContent=tabs[tab][1];$('stage').innerHTML=tabs[tab][2]();if(tab==1)out();
+}
+$('kinds').innerHTML=[['A list of references','Works today','A file, a folder or Zotero. A small program can hand one over too, from the command line only. An address would be new.'],['Somewhere to look things up','Source card','What this page shows. Ibis has 18 services built in. A card adds one without a new version of Ibis.'],['How a citation is written','Works today','A text file in a folder already adds a format, and there are thousands of citation styles.'],['Somewhere to write','The app asks Ibis','Word or Obsidian isn’t something Ibis loads. Another app can already ask the command line or the local service. LibreOffice support touches about 40 files of ours, so a card can’t do this.'],['A check, or a change to your files','Never from outside','A stranger’s check would speak in Ibis’s name. Your own AI app can use what Ibis finds.']].map(k=>`<div class="kind"><h3>${k[0]}</h3><b>${k[1]}</b><p>${k[2]}</p></div>`).join('');
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const id=b.id;if(/^t\d$/.test(id))tab=+id[1];else if(b.dataset.n)name=b.dataset.n;else if(id=='reset')card=first;else if(id=='add')added=true;else if(id=='ref')fresh=true;else return;draw();$(id)?.focus()});
+document.addEventListener('input',e=>{if(e.target.id=='card'){card=e.target.value;out();window.claude?.hot?.snapshot(()=>({tab,name,card,added}))}});
+const start=d=>{({tab=0,name='gem:nokogiri',card=first,added=false}=d||{});draw()};
+window.claude?.hot?.snapshot(()=>({tab,name,card,added}));
+window.claude?.hot?.ready?window.claude.hot.ready(start):start({});
+}
+</script></body></html>

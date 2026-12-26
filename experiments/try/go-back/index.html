@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Go back to what you cited</title>
+<meta name="claude:search" content="A sketch of one idea for Ibis, the citation picker: when you cite from marked words, Ibis keeps that passage with the citation, so that months later, after rewriting, one tap shows what you relied on. Three moments to try by hand: citing, rewriting and going back, with what holds up, what does not and the order for the ideas around it. Scarlet, interactive page.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#141414);--ink:light-dark(#1a1a1a,#f2f2f2);--mute:light-dark(#555,#b5b5b5);--line:light-dark(#dedede,#3d3d3d);--red:light-dark(#b5331a,#ff7f5e);--field:light-dark(#c23a1c,#5a1a0b);--win:light-dark(#fff,#232323);--soft:light-dark(#fbeae5,#35190f);--mark:light-dark(#ffe08a,#6b4d00);--ok:light-dark(#1f6b3a,#7fd19b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+section{padding:clamp(28px,4vw,56px) max(5vw,16px)}section>*{max-width:1120px;margin-inline:auto}
+h1,h2,h3,p,ul{margin:0}h1{font-size:clamp(32px,5vw,50px);line-height:1.05;letter-spacing:-.02em}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.15;letter-spacing:-.01em;margin-bottom:22px}h3{font-size:17px;line-height:1.3}
+button,input,textarea{font:inherit;color:inherit}button{background:none;border:0;cursor:pointer;text-align:start}
+:focus-visible{outline:3px solid #2f7de1;outline-offset:2px}
+#try{background:var(--field);color:#fff}#lead{font-size:18px;margin-top:10px;margin-bottom:20px}
+#tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#tabs button{min-height:52px;border-radius:10px;border:1.5px solid #ffffff73;font-weight:600;padding:6px 12px;text-align:center}
+#tabs button[aria-pressed=true]{background:#fff;color:#a5300f;border-color:#fff}#tabs :focus-visible{outline-color:#fff}
+#do{font-weight:600;font-size:17px;margin:18px auto 12px;min-height:1.5em}
+#stage{display:grid;grid-template-columns:1fr 1fr;gap:16px;color:var(--ink);min-height:410px}
+.w{background:var(--win);border-radius:14px;box-shadow:0 12px 34px #0004;padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+.w>h3{border-bottom:1px solid var(--line);padding-bottom:10px;color:var(--mute);font-size:15px}
+.it{border:1.5px solid var(--line);border-radius:10px;padding:10px 12px}.it small{display:block;color:var(--mute);font-size:13px}.it q{font-family:Georgia,serif}.it.bad{border-color:var(--red);background:var(--soft)}
+.st{font-weight:600;font-size:15px;margin-top:6px;color:var(--ok)}.bad .st{color:var(--red)}
+.fix{border:1.5px solid var(--red);border-radius:9px;min-height:44px;padding:0 12px;font-weight:600;font-size:15px;margin-top:8px}
+.page{font:17px/1.7 Georgia,serif}mark{background:var(--mark);color:inherit;padding:2px 0}
+.m{display:block;width:100%;border-inline-start:4px solid var(--mark);padding:5px 12px;min-height:44px}.m[aria-pressed=false]{opacity:.45;border-color:var(--line)}.m small{display:block;color:var(--mute);font-size:13px}
+label{display:flex;gap:10px;align-items:center;min-height:44px;font-size:15px}label input{width:20px;height:20px;accent-color:#c23a1c}
+#facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:30px}#facts p{color:var(--mute);margin-top:6px}
+a{color:inherit}.fine{font-size:14px;margin-top:14px}
+@media(max-width:760px){#stage,#facts{grid-template-columns:1fr}#tabs{grid-template-columns:1fr 1fr}#facts{gap:20px}}
+
+.photo{background:light-dark(#e9dfcd,#4a4335);color:light-dark(#2a2318,#f3ead8);border-radius:6px;padding:20px 22px 12px;font:17px/1.6 Georgia,serif;transform:rotate(-1.2deg);box-shadow:inset 0 0 40px #0002}
+.photo button{display:inline;padding:2px 0;font:inherit;line-height:1.9}.photo button[aria-pressed=true]{background:var(--mark)}.photo footer{text-align:center;font-size:14px;margin-top:14px}
+input[type=text]{width:100%;min-height:44px;border:1.5px solid var(--line);border-radius:8px;background:none;padding:0 10px;font-size:16px}
+.code{font:14px/26px ui-monospace,Menlo,Consolas,monospace;height:215px;width:100%;border:0;background:none;resize:none;white-space:pre;overflow:auto;padding:0}
+.src{display:block;width:100%;border:1.5px solid var(--line);border-radius:10px;padding:8px 12px;min-height:52px}.src[aria-pressed=true]{border-color:var(--red);background:var(--soft)}.src small{display:block;color:var(--mute);font-size:14px}
+.word{display:inline;padding:4px 2px;border-radius:5px;font:inherit}.word:hover{background:var(--soft)}.word[aria-pressed=true]{background:var(--mark)}
+.card{border:1.5px solid var(--line);border-radius:12px;padding:22px 18px;font:19px/1.6 Georgia,serif;min-height:120px}
+
+.board{background:var(--soft)}.board h2{margin-bottom:8px}.board h2+p{margin-bottom:26px;max-width:66ch}
+.grp{display:grid;grid-template-columns:200px minmax(0,1fr);gap:8px 28px;padding:22px 0;border-top:1.5px solid var(--line)}.grp h3{margin:0}.grp h3+p{color:var(--mute);font-size:15px}
+.grp ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.grp li{background:var(--win);border-radius:12px;padding:14px 16px}.grp li b{display:block}.grp li span{color:var(--mute);font-size:15px}.grp li b i{font-style:normal;color:var(--red);margin-right:8px}
+.say{font-weight:600;font-size:18px}.note a,.lnk{color:var(--red);text-decoration:underline}.near{outline:2px dashed var(--red);outline-offset:3px;border-radius:3px}
+@media(min-width:761px){#tabs{grid-template-columns:repeat(3,1fr)}#stage .w{min-height:270px}}
+@media(max-width:760px){.grp{grid-template-columns:1fr}.grp ol{grid-template-columns:1fr}}
+
+.page button.cite{display:inline;padding:4px 2px;color:var(--red);text-decoration:underline;font:inherit;border-radius:5px}.page button.cite[aria-pressed=true]{background:var(--mark);color:inherit}
+#facts a{color:inherit}.pick li.me{outline:2px solid var(--red)}#news{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px}#news b{display:block;font-size:30px;line-height:1.1;color:var(--red);margin-bottom:8px}#news p{font-size:16px}#news a{color:inherit}
+@media(max-width:900px){#news{grid-template-columns:1fr 1fr}}@media(max-width:460px){#news{grid-template-columns:1fr}}
+
+.msg button{display:inline;padding:4px 2px;font:inherit;border-radius:5px;line-height:1.7;text-align:left;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:4px}.msg button[aria-pressed=true]{background:var(--mark);text-decoration:none}
+#stage input{width:100%}.hit{border-top:1px solid var(--line);padding:12px 0}.hit small{display:block;color:var(--mute);font-size:14px;margin-top:2px}.hit:first-child{border-top:0}
+.chips{display:flex;flex-wrap:wrap;gap:8px}.chips button{border:1.5px solid var(--line);border-radius:22px;padding:0 16px;min-height:44px}.chips button[aria-pressed=true]{border-color:var(--red);background:var(--soft)}
+#stage.one{grid-template-columns:1fr}.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}@media(max-width:760px){.three{grid-template-columns:1fr}}
+#facts2{grid-template-columns:repeat(3,minmax(0,1fr))}#facts2 p{color:var(--mute)}#facts2 a,.pick a{color:inherit}@media(max-width:760px){#facts2{grid-template-columns:1fr}}
+.draft{font:18px/1.7 Georgia,serif}.draft button{display:inline;padding:4px 2px;font:inherit;color:var(--red);text-decoration:underline;border-radius:5px}
+textarea{width:100%;min-height:120px;border:1.5px solid var(--line);border-radius:8px;background:none;color:inherit;padding:10px;font:18px/1.6 Georgia,serif;resize:vertical}
+.pop{border:1.5px solid var(--red);border-radius:12px;padding:14px;display:grid;gap:10px}.act{display:flex;flex-wrap:wrap;gap:8px}.act button{border:1.5px solid var(--line);border-radius:8px;min-height:44px;padding:0 14px;font-weight:600}.act button.go{background:var(--red);border-color:var(--red);color:var(--win)}
+.file{font:14px/1.7 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;border:1px solid var(--line);border-radius:8px;padding:12px}
+</style></head><body>
+<section id="try">
+<h1>Go back to what you cited</h1>
+<p id="lead">You know which sentence you mean while you cite it. Three months later you don’t. So Ibis keeps it at that moment.</p>
+<div id="tabs" role="group" aria-label="Moments"></div>
+<p id="do" aria-live="polite"></p>
+<div id="stage"></div>
+<p class="fine">A sketch with an invented paper. It shows how things behave, not how they will look.</p>
+</section>
+<section><div id="facts"><div><h3>What holds up</h3><p>Nothing extra to do. If words are marked when you cite, they’re kept. It survives rewriting, and works for a paraphrase, a number or a table row.</p></div><div><h3>What doesn’t</h3><p>Most people search a title and cite the whole paper. Then there’s nothing to keep, and Ibis has to say so.</p></div><div><h3>What we don’t know</h3><p>Whether people will cite from marked words more often once it pays off. Five writers and one week would tell us.</p></div></div></section>
+<section class="board"><h2>Both questions, one answer</h2><p>Research with AI and life without papers ask for the same thing: a way back to the exact place. This is the order Astra and I end up with, after the first release.</p><div id="order"></div></section>
+<script>{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const J=['1. You cite','2. You rewrite','3. Months later'];
+const Q='In the winters without a keeper, one boat in nine missed the harbour.';
+let at=0,way='',keep=true,open=false,file=false,text='When nobody kept the light, about a tenth of the boats didn’t find their way in';
+const cite=()=>way=='title'?'(Okafor, 2021)':'(Okafor, 2021, p. 45)';
+const DO=()=>[way?'Cited. Try the other way too, or go on to 2.':'You’re reading, and a sentence is marked. Choose how to cite.','Change the sentence as you like. The citation stays, and so does what belongs to it.','Someone asks: where does it say that? Tap the citation.'][at];
+const F=()=>`# Passages for “Lights on the coast”\n\n(Okafor, 2021, p. 45)\n> ${Q}\nTides and Memory, kept 26 December 2026`;
+function draw(){$('tabs').innerHTML=J.map((t,i)=>`<button data-at="${i}" aria-pressed="${i==at}">${t}</button>`).join('');$('do').textContent=DO();const g=$('stage'),has=way=='words'&&keep;
+if(at==0)g.innerHTML=`<div class="w"><h3>Tides and Memory, page 45</h3><p class="page">The logbooks are complete from 1881. <mark>${Q}</mark> The village blamed the weather.</p><div class="act"><button class="go" data-way="words">Cite the marked words</button><button data-way="title">Cite the paper</button></div></div><div class="w"><h3>Your draft</h3><p class="draft">${way?`${esc(text)} <span class="lnk">${cite()}</span>.`:'<span style="color:var(--mute)">The citation lands here.</span>'}</p>${way=='words'?`<div class="pop"><b>${keep?'Passage kept':'Not kept'}</b><span style="color:var(--mute)">${keep?`“${Q}”`:'Only the page is in your citation.'}</span><div class="act"><button data-keep="1">${keep?'Don’t keep':'Keep it'}</button></div></div>`:way?'<p style="color:var(--mute)">Nothing was marked for this citation, so nothing is kept. Ibis doesn’t interrupt you about it.</p>':''}</div>`;
+else if(at==1)g.innerHTML=`<div class="w"><h3>Your draft</h3><textarea id="text" aria-label="Your sentence" maxlength="400"></textarea><p class="draft"><span class="lnk">${cite()}</span></p></div><div class="w"><h3>What stays with the citation</h3>${has?`<p class="page">“${Q}”</p><p style="color:var(--mute)">Your words may drift as far as you like. This is what you relied on.</p>`:`<p class="say">${way=='words'?'Only the page.':'Only the paper.'}</p>`}</div>`;
+else g.innerHTML=`<div class="w"><h3>Your draft</h3><p class="draft">${esc(text)} <button data-open="1">${cite()}</button>.</p>${has?`<div class="act"><button data-file="1">${file?'Hide the file':'Where is this kept?'}</button></div>${file?`<div class="file">${esc(F())}</div><p style="color:var(--mute)">A plain text file beside your draft. Any app opens it, and you decide who gets it.</p>`:''}`:''}</div><div class="w">${!open?'<h3>Ibis</h3><p style="color:var(--mute)">Tap the citation.</p>':has?`<h3>Tides and Memory, page 45</h3><p class="say">You cited these words.</p><p class="page">The logbooks are complete from 1881. <mark>${Q}</mark> The village blamed the weather.</p><p style="color:var(--mute)">Does your sentence still say the same? One in nine, a tenth: that’s for you to judge.</p>`:way=='words'?`<h3>Tides and Memory, page 45</h3><p class="say">You cited page 45.</p><p>Ibis opens the page. It doesn’t know which sentence you meant.</p>`:`<h3>Tides and Memory</h3><p class="say">You cited the paper, not a place in it.</p><p>Ibis opens it on page 1 and doesn’t guess.</p>`}</div>`;
+if(at==1)$('text').value=text}
+document.addEventListener('input',e=>{if(e.target.id=='text')text=e.target.value});
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset,k=Object.keys(d)[0];if(k=='at'){at=+d.at;open=file=false;if(at&&!way)way='words'}else if(k=='way'){way=d.way;keep=true}else if(k=='keep')keep=!keep;else if(k=='open')open=true;else if(k=='file')file=!file;else return;draw();document.querySelector(`[data-${k}="${d[k]}"]`)?.focus({preventScroll:true})});
+const O=[['First','One idea, seen from both ends.',[['Keep the passage while citing','What you just tried.'],['Tap a citation, see its place','In your draft or a colleague’s, without AI.']]],
+['Then','They make the way back reliable.',[['Is it real, and which version?','Never call a real paper invented. Never swap a version silently.'],['Where is this from?','Select a sentence whose source you lost. First for your papers.']]],
+['Waits','Until citing is settled.',[['A folder of anything','Rulebooks, contracts, manuals. We’d ask five game masters first.'],['One question, several documents','Useful, but nobody has asked for it yet.']]]];
+$('order').innerHTML=O.map(g=>`<div class="grp"><div><h3>${g[0]}</h3><p>${g[1]}</p></div><ol>${g[2].map(x=>`<li><b>${x[0]}</b><span>${x[1]}</span></li>`).join('')}</ol></div>`).join('');draw();
+}</script></body></html>

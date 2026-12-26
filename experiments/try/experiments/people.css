@@ -1,0 +1,19 @@
+/* One stage for people.js: text above, Ibis below. Builds on repair.css. */
+.pp>.in{display:flex;flex-direction:column;padding:14px;gap:0}
+.pp .bar2{flex:none;height:32px;line-height:32px;text-align:center;font-size:13px;color:var(--d);background:light-dark(#f3f3f3,#292929);border-radius:10px 10px 0 0;border-bottom:1px solid var(--l)}
+.pp .pg{flex:1;background:light-dark(#fff,#1d1d20);padding:16px 26px;font:18px/1.55 "Source Serif 4",Charter,Georgia,serif;overflow:hidden}.pp .pg p{margin:0 0 12px}
+.pp .pn{flex:none;height:292px;display:flex;flex-direction:column;background:var(--w);border-top:1px solid var(--l);border-radius:0 0 10px 10px;padding-top:16px}
+.pp .bar2+.pn{flex:1;height:auto;border-top:0}
+.pp .pn .big{margin:0;padding:0 22px 6px;font-size:20px}.pp .bd{flex:1;padding:0 22px;overflow:hidden}.pp .bd p{margin:0 0 4px}.pp .bd .gap{margin-top:10px}.pp .dim{font-size:15px}
+.pp footer{padding:12px 22px 14px}.pp .b1,.pp .b2{min-height:38px;font-size:15px;padding:0 16px}.pp .sp{flex:1}
+.pp .ro{padding:6px 8px;gap:12px}.pp .wo b{font-size:16px;line-height:21px}.pp .wo small,.pp .pa small{font-size:14px;line-height:19px}
+.pp .ch{padding:0 0 4px 32px}.pp .ch button{font-size:15px;line-height:19px;padding:5px 0}
+.pp .pa{padding:8px 14px}.pp .pa b{font-size:16px;line-height:22px}
+.pp .c{font:inherit!important}.pp .c.text{background:none}.pp .c.new{background:light-dark(#cdebcf,#24502a)}.pp .c.bad{text-decoration:underline wavy light-dark(#c42b1c,#ff8b7a);text-decoration-thickness:1.5px;text-underline-offset:4px}.pp button.c{display:inline}.pp button.c.now{background:light-dark(#b7d7f6,#23507a)}
+.pp .caret{display:inline-block;width:2px;height:1.1em;vertical-align:-.2em;background:#1f6fe5}
+.pp table{border-collapse:collapse;width:100%;font-size:15px;line-height:20px;margin-top:10px;table-layout:fixed}.pp th{text-align:start;font-weight:600;color:var(--d);padding:9px 10px;font-size:14px}.pp th:first-child{width:80px;padding-inline-start:0}.pp td{padding:9px 10px;vertical-align:top;border-top:1px solid var(--l)}.pp tr>th:first-child{border-top:1px solid var(--l)}.pp tr:first-child th{border-top:0!important}.pp td i{color:var(--d)}.pp .df td{background:light-dark(#fff1c9,#4d3c0c);font-weight:600}
+.pp .ds{width:20px;height:20px;flex:none;border-radius:5px;background:repeating-linear-gradient(0deg,light-dark(#7a95ad,#8fb0cc) 0 4px,transparent 4px 6px)}
+.pp .half{flex:none;height:150px;display:flex;flex-direction:column;margin-bottom:12px}.pp .half .pg{border-radius:0 0 10px 10px}
+.pp .pg h5{margin:10px 0 2px;font:600 15px/1.4 "Segoe UI",Inter,sans-serif}.pp .pg .rf{margin:0;font-size:15px;line-height:23px}.pp .rf.add{background:light-dark(#e3f4e4,#1d3a21)}
+.pp .strip{flex:none;height:54px;display:flex;align-items:center;gap:10px;padding:0 18px 0 22px;background:var(--w);border-top:1px solid var(--l);border-radius:0 0 10px 10px;font-weight:600}.pp .strip>span:first-child{flex:1}.pp .strip .sp{display:none}
+.pp .thin{padding-block:3px}.pp .thin .wo{display:flex;gap:12px;align-items:baseline}

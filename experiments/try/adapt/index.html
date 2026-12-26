@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How Ibis could adapt</title>
+<meta name="claude:search" content="Hands-on sketches of a citation picker. How papers relate: what a paper builds on, what connects two papers, what several share, the published version of a draft. Finding a half-remembered paper from clues such as author, journal, figure and when it was read, walking from one paper to its neighbours, and looking beyond the library. Four really different forms: at the cursor, written out as a citation, by what a paper said, by how it looked. Also one that changes with the app behind it: Zotero, Word, Obsidian, and the menu bar. A person tries actions in several steps, such as exporting a collection to a .bib, compares three ways to show commands, and switches between Mac, Windows and Linux looks. A second view holds layers of control, docking and shelf editing. Scarlet and glass, interactive mock-up.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#171717);--ink:light-dark(#171717,#f2f2f2);--soft:light-dark(#525252,#b5b5b5);--line:light-dark(#dedede,#454545);--red:light-dark(#b5331a,#ff7f5e);--field:light-dark(#f2552f,#4a0f04);--on:light-dark(#2b0702,#ffe3da);--win:light-dark(#fff,#2b2b2b);--fill:light-dark(#efefef,#3d3d3d);--sel:light-dark(#dbe9fd,#24456e);--blue:#2467c9}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+section{padding:clamp(28px,4vw,56px) max(5vw,16px)}section>*{max-width:1080px;margin-inline:auto}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.05;margin-block:0 12px;letter-spacing:-.02em;text-wrap:balance}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.12;margin-block:0 18px;letter-spacing:-.01em;text-wrap:balance}
+h3{font-size:19px;line-height:1.25;margin:0}p{margin:0}
+button,input,select{font:inherit;color:inherit}button{border:0;cursor:pointer;background:none}
+:focus-visible{outline:3px solid #2f7de1;outline-offset:2px}
+#try{background:var(--field);color:var(--on)}#try>p{font-size:18px;margin-bottom:20px;max-width:1080px}
+.ctl{display:flex;flex-wrap:wrap;gap:10px 28px;margin-bottom:14px}.ctl>div{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ctl span{font-weight:600;margin-inline-end:4px}
+.ctl button{min-height:44px;padding:0 14px;border-radius:10px;background:#ffffff38;font-weight:500}
+.ctl button[aria-pressed=true]{background:var(--on);color:light-dark(#fff,#4a0f04)}
+#desk{position:relative;height:580px;border-radius:14px;background:var(--win);color:var(--ink);overflow:hidden}
+#bar{height:36px;padding:0 14px;display:flex;align-items:center;background:var(--fill);font-size:14px;font-weight:600}
+#text{padding:22px 26px;color:var(--soft);font-size:16px;line-height:1.75;overflow-wrap:anywhere}
+#text b{color:var(--red);font-weight:600}#text .here{border-inline-end:3px solid var(--blue)}
+#text .car{border-inline-end:2px solid var(--ink)}
+.edge{position:absolute;top:36px;bottom:0;background:#2467c933;border:2px solid var(--blue);pointer-events:none;display:none}
+#pick{position:absolute;display:flex;flex-direction:column;background:var(--win);border:1px solid var(--line);border-radius:16px;box-shadow:0 14px 44px #0005;padding:8px;transition:opacity .15s}
+#pick.dock{border-radius:0;box-shadow:0 0 24px #0003}#pick.fade{opacity:.16}
+.top{display:flex;align-items:center;gap:4px;flex:none}
+#grip{width:44px;height:44px;flex:none;cursor:grab;touch-action:none;border-radius:10px;display:grid;place-items:center}#grip:active{cursor:grabbing}
+#grip i{width:16px;height:14px;background:radial-gradient(circle,var(--soft) 1.6px,transparent 2px) 0 0/8px 7px}
+#q{flex:1;font-size:18px;border:0;background:none;height:44px;padding:0 6px;border-radius:9px}#q:focus-visible{outline-offset:-3px}
+#chips{display:flex;gap:4px;flex:none;max-width:60%;overflow:hidden}#chips button{background:var(--sel);border-radius:8px;padding:5px 9px;font-size:14px;white-space:nowrap}
+#k{flex:none;min-width:44px;height:36px;border-radius:9px;background:var(--fill);font-size:14px;font-weight:600;padding:0 10px}#k[aria-pressed=true]{background:var(--blue);color:#fff}
+kbd{font:600 13px Figtree,system-ui,sans-serif;background:var(--fill);border-radius:6px;padding:3px 8px;white-space:nowrap;color:var(--ink)}
+.setk{font-size:13px;font-weight:600;color:var(--ink);border:1px solid var(--line);border-radius:8px;min-height:36px;padding:0 10px;flex:none;background:var(--win)}
+#rows .tag{flex:none;background:var(--red);color:light-dark(#fff,#2b0702);font-size:13px;font-weight:600;border-radius:6px;padding:2px 8px}
+#lay button{min-height:52px;padding:0 18px;font-weight:600}
+.new input{height:44px;border-radius:9px;border:1px solid var(--line);background:var(--win);padding:0 10px;width:130px;font-size:16px}
+#mid{flex:1;position:relative;min-height:0}
+#rows{position:absolute;inset:0;overflow:auto;list-style:none;margin:0;padding:0}
+#rows li{padding:6px 6px 6px 10px;border-radius:9px;display:flex;gap:8px;align-items:center;min-height:52px;cursor:default}
+#rows li>div{flex:1}#rows li.on{background:var(--sel)}
+strong,small{display:block}#rows strong,#rows small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+strong{font-weight:600;font-size:15px;line-height:1.3}small{font-size:13px;color:var(--soft)}
+.sq{width:44px;height:40px;flex:none;border-radius:8px;font-size:20px;line-height:1}.sq:hover{background:var(--fill)}
+#open{position:absolute;inset:auto 0 0 0;max-height:100%;overflow:auto;background:var(--win);border:1px solid var(--line);border-radius:12px;padding:6px;box-shadow:0 -6px 20px #0002}
+.it{display:flex;align-items:center;gap:6px;border-radius:8px;padding:2px;background:var(--win)}.it>div{flex:1}.it.mv{background:var(--sel)}
+.it .h{width:36px;height:44px;flex:none;touch-action:none;cursor:grab;display:grid;place-items:center;color:var(--soft)}
+.it label{font-size:13px;color:var(--soft);display:flex;align-items:center;gap:4px;flex:none}
+.it input{width:50px;height:36px;border:1px solid var(--line);border-radius:8px;background:none;padding:0 7px;color:var(--ink)}
+#open p{font-size:13px;color:var(--soft);padding:4px 8px}
+.new{border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:4px;font-size:14px;overflow:auto;max-height:100%}.new p{color:var(--soft);margin-bottom:6px}
+.new label{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:12px;font-weight:600}
+.new select{height:44px;border-radius:9px;border:1px solid var(--line);background:var(--win);padding:0 8px;max-width:100%}
+.new pre{font-size:12px;line-height:1.45;margin:10px 0 0;padding:10px;border-radius:9px;background:light-dark(#e3f4e6,#1f3d27);white-space:pre-wrap}
+#foot{display:flex;gap:8px;padding-top:8px;flex:none;align-items:stretch}
+#shelf{flex:1;display:flex;align-items:center;gap:8px;text-align:start;min-height:44px;border-radius:11px;background:var(--fill);padding:0 10px;touch-action:none;cursor:grab;font-size:14px;user-select:none}
+#shelf svg{flex:none}#shelf span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#go{flex:none;background:var(--blue);color:#fff;font-weight:600;border-radius:11px;padding:0 14px;font-size:14px}
+#size{position:absolute;right:0;bottom:0;width:22px;height:22px;cursor:nwse-resize;touch-action:none;z-index:2;background:linear-gradient(135deg,transparent 60%,var(--soft) 60% 66%,transparent 66% 78%,var(--soft) 78% 84%,transparent 84%)}
+#ghost{position:fixed;z-index:9;pointer-events:none;display:none;background:var(--red);color:light-dark(#fff,#2b0702);font-weight:600;font-size:14px;border-radius:9px;padding:7px 12px;max-width:320px}
+#say{margin-top:14px!important;font-weight:600;min-height:3em}
+.note{font-size:14px!important;margin-bottom:0!important}
+.row{display:grid;grid-template-columns:200px 1fr 1fr;gap:6px 32px;padding:22px 0;border-top:1px solid var(--line)}.row p{color:var(--soft)}.row p b{color:var(--ink);display:block}.row p+p b{color:var(--red)}
+.row .os{grid-column:2/-1;font-size:15px}
+#same{background:var(--field);color:var(--on)}#same p{max-width:66ch;margin-inline:0}#same>div{max-width:1080px}#same p+p{margin-top:10px}
+@media(max-width:760px){.row{grid-template-columns:1fr}.row .os{grid-column:auto}#text{padding:14px 16px;font-size:15px;line-height:1.55}#desk{height:620px}}
+@media(prefers-reduced-motion:reduce){#pick{transition:none}}
+/* Over each app */
+#views{display:flex;gap:6px;max-width:1180px;margin:0 auto 22px;flex-wrap:wrap}
+#views button{min-height:44px;padding:0 16px;border-radius:12px;font-weight:600}#views button[aria-pressed=true]{background:var(--on);color:light-dark(#fff,#4a0f04)}
+#stories{background:var(--field);color:var(--on)}#stories>*{max-width:1180px}
+#n-lead{font-size:18px;max-width:62ch;margin-bottom:18px}
+#stage{position:relative;height:640px;border-radius:20px;overflow:hidden;color:var(--ink);background:linear-gradient(light-dark(#f7c9a6,#2a1230),light-dark(#ef7d5b,#5a1f2c) 46%,light-dark(#7a9fb5,#16303d) 47%,light-dark(#33637c,#0c1c26));isolation:isolate}
+#stage>svg.sky{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+#n-bar{position:absolute;inset:0 0 auto;height:30px;display:flex;align-items:center;gap:16px;padding:0 14px;font-size:13px;font-weight:600;background:light-dark(#ffffff5c,#0000004d);backdrop-filter:blur(18px)}
+#n-bar i{flex:1}#stage.windows #n-bar{inset:auto 0 0;height:44px;background:light-dark(#eef1f6d9,#1d2026d9)}#stage.linux #n-bar{background:#131313;color:#fff}
+#n-bar button{width:34px;height:30px;border-radius:8px;display:grid;place-items:center;position:relative}
+#app{position:absolute;inset:48px 4% 34px;border-radius:14px;overflow:hidden;background:var(--win);box-shadow:0 20px 60px #0006;font-size:14px;display:grid}
+#stage.windows #app{inset:18px 4% 62px;border-radius:8px}
+.zt{grid-template-columns:200px 1fr;grid-template-rows:42px 1fr}.zt>header,.wd>header,.ob>header{grid-column:1/-1;background:var(--fill);display:flex;align-items:center;padding:0 16px;font-weight:600}
+.zt nav,.ob nav{padding:12px 10px;background:light-dark(#f6f6f6,#242424);color:var(--soft)}.zt nav p,.ob nav p{padding:5px 10px;border-radius:7px;display:flex;justify-content:space-between}.zt nav p.c{padding-inline-start:26px}.zt nav .on,.ob nav .on{background:var(--fill);color:var(--ink);font-weight:600}
+.zt ul{list-style:none;margin:0;padding:8px}.zt li{display:grid;grid-template-columns:2fr 1fr 60px;gap:10px;padding:7px 12px;border-radius:7px;white-space:nowrap}.zt li>*{overflow:hidden;text-overflow:ellipsis}.zt li.on{background:var(--blue);color:#fff}
+.wd{grid-template-rows:42px 1fr;background:light-dark(#e3e5e8,#1b1b1b)!important}.wd article{background:var(--win);margin:22px auto 0;width:min(640px,88%);padding:34px 44px;font:17px/1.8 "Source Serif 4",Georgia,serif;overflow:hidden}
+.wd b,.ob b{color:var(--red);font-weight:600}.car2{border-inline-end:2px solid var(--blue)}
+.ob{grid-template-columns:180px 1fr;grid-template-rows:42px 1fr}.ob article{padding:24px 34px;font-size:16px;line-height:1.7;overflow:hidden}.ob blockquote{margin:12px 0;padding-inline-start:14px;border-inline-start:3px solid var(--line);color:var(--soft)}.ob h4{font-size:22px;margin:0 0 8px}
+/* the picker, in each system's own material */
+#ip{position:absolute;left:50%;top:92px;translate:-50% 0;width:min(560px,calc(100% - 20px));height:456px;display:flex;flex-direction:column;font-size:15px;--r:14px;--acc:var(--blue)}
+#ip.mac{font-family:-apple-system,"SF Pro Text",Figtree,sans-serif;border-radius:28px;background:light-dark(#fbfbfdcc,#26262bcf);backdrop-filter:blur(34px) saturate(1.9);box-shadow:0 24px 70px #0007,inset 0 1px 0 light-dark(#fff,#ffffff40),inset 0 0 0 1px light-dark(#ffffff99,#ffffff1f)}
+#ip.windows{font-family:"Segoe UI Variable","Segoe UI",Figtree,sans-serif;border-radius:8px;--r:5px;background:light-dark(#f3f5faf0,#23262df0);backdrop-filter:blur(40px) saturate(1.4);border:1px solid light-dark(#0000001f,#ffffff24);box-shadow:0 18px 50px #0006;--acc:light-dark(#0f5fb5,#62b2f5)}
+#ip.linux{font-family:"Adwaita Sans",Inter,Figtree,sans-serif;border-radius:16px;--r:10px;background:light-dark(#fafafb,#2e2e32);box-shadow:0 16px 50px #0006,0 0 0 1px #0000001f;--acc:light-dark(#2a6fd1,#3584e4)}
+.fld{display:flex;align-items:center;gap:6px;padding:12px 14px 8px;flex:none}.fld svg{flex:none;margin-inline-end:4px}
+.windows .fld{margin:12px 12px 6px;padding:2px 10px;border-radius:5px;background:light-dark(#fff,#1b1d22);border:1px solid light-dark(#00000014,#ffffff14);border-bottom:2px solid var(--acc)}
+.linux .fld{margin:10px 10px 6px;padding:2px 12px;border-radius:12px;background:var(--fill)}
+#iq{flex:1;height:42px;border:0;background:none;font-size:20px;outline:0!important;min-width:90px}.windows #iq,.linux #iq{font-size:17px;height:40px}
+.tr{font-size:14px;font-weight:600;padding:5px 11px;background:color-mix(in srgb,var(--acc) 18%,transparent);border-radius:99px;white-space:nowrap;flex:none;max-width:150px;overflow:hidden;text-overflow:ellipsis}.windows .tr{border-radius:4px}.tr.dim{background:var(--fill)}
+#pills{display:flex;gap:7px;padding:2px 14px 8px;flex:none;overflow-x:auto;scrollbar-width:none}
+#pills button{min-height:36px;padding:0 13px;border-radius:99px;font-size:14px;font-weight:500;white-space:nowrap;background:light-dark(#0000000f,#ffffff1c)}.windows #pills button{border-radius:5px;border:1px solid light-dark(#0000001a,#ffffff1a)}.mac #pills button{box-shadow:inset 0 1px 0 light-dark(#fff,#ffffff33)}
+#il{flex:1;overflow:auto;padding:0 8px;min-height:0;position:relative}#il h5{margin:8px 10px 3px;font-size:13px;font-weight:600;color:var(--soft)}
+.ir{width:100%;display:flex;align-items:center;gap:11px;text-align:start;min-height:50px;padding:5px 11px;border-radius:var(--r);position:relative}.ir.act{min-height:42px}
+.ir>span{flex:1}.ir strong,.ir small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}.ir em{font-style:normal;font-size:13px;color:var(--soft);flex:none}
+.ir.on{background:var(--acc);color:light-dark(#fff,#fff)}.ir.on small,.ir.on em{color:inherit;opacity:.88}
+.windows .ir.on,.linux .ir.on{background:light-dark(#0000000f,#ffffff17);color:inherit}.windows .ir.on::before{content:"";position:absolute;inset-inline-start:0;top:28%;height:44%;width:3px;border-radius:3px;background:var(--acc)}.linux .ir.on{background:color-mix(in srgb,var(--acc) 22%,transparent)}
+.ir>svg{flex:none}
+.cd{margin:4px 6px;padding:14px 16px;border-radius:var(--r);background:light-dark(#ffffffa6,#ffffff12);font-size:14px}.linux .cd{background:var(--win);box-shadow:0 0 0 1px var(--line)}.cd strong{font-size:17px}.cd p{margin-top:6px;color:var(--soft)}
+.cd ul{list-style:none;padding:0;margin:12px 0 0}.cd li{display:flex;gap:10px;padding:5px 0}.cd li b{min-width:34px;text-align:end;font-variant-numeric:tabular-nums}
+.cd pre{margin:10px 0 0;padding:10px 12px;border-radius:9px;font-size:12.5px;line-height:1.5;background:light-dark(#e4f3e7,#1f3b27);white-space:pre-wrap}.cd pre s{text-decoration:none;display:block;background:light-dark(#fbe3dd,#4d241c);margin:0 -12px;padding:0 12px}
+.pb{height:6px;border-radius:9px;background:var(--fill);margin-top:12px;overflow:hidden}.pb i{display:block;height:100%;background:var(--acc,var(--blue))}
+#ift{display:flex;gap:8px;padding:10px 12px 12px;align-items:center;flex:none}#ift p{flex:1;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-inline-start:6px}
+#ift button{min-height:40px;border-radius:99px;padding:0 16px;font-weight:600;font-size:14px;flex:none}.windows #ift button{border-radius:5px}.linux #ift button{border-radius:10px}#igo{background:var(--acc);color:light-dark(#fff,#fff)}.windows #igo{color:light-dark(#fff,#04213b)}#ick{background:light-dark(#0000000f,#ffffff1c)}
+#ipn{position:absolute;right:12px;bottom:60px;width:min(300px,80%);max-height:300px;overflow:auto;border-radius:20px;padding:7px;background:light-dark(#fffffff2,#35353bf5);box-shadow:0 14px 44px #0006,inset 0 0 0 1px var(--line);z-index:3}.windows #ipn{border-radius:8px}
+/* the menu bar story */
+.menu{position:absolute;right:26px;top:38px;width:min(330px,calc(100% - 24px));padding:7px;border-radius:18px;font-size:14px;background:light-dark(#fbfbfdd6,#28282dd9);backdrop-filter:blur(34px) saturate(1.8);box-shadow:0 18px 50px #0006,inset 0 0 0 1px light-dark(#ffffff99,#ffffff22)}
+.windows .menu{top:auto;bottom:54px;border-radius:8px;background:light-dark(#f3f5fae8,#23262dee)}.linux .menu{background:light-dark(#fafafb,#36363a);border-radius:24px;padding:12px;width:min(370px,calc(100% - 24px))}
+.menu p{padding:8px 12px;border-radius:9px;display:flex;justify-content:space-between;gap:12px}.menu p em{font-style:normal;color:var(--soft)}.menu hr{border:0;border-top:1px solid var(--line);margin:5px 10px}.menu .job{padding:10px 12px;border-radius:12px;background:light-dark(#0000000a,#ffffff12)}.menu .job small{display:block;margin-top:2px}
+.qs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}.qs span{background:var(--fill);border-radius:99px;padding:11px 16px;font-weight:600}.qs .on{background:#3584e4;color:#fff}
+.bird{transition:none}.ring{position:absolute;inset:1px 3px;border-radius:50%}
+#n-say{margin-top:14px;font-weight:600;min-height:3em;font-size:17px}
+#needs{display:grid;grid-template-columns:1.1fr 1.4fr 1.6fr;gap:0 28px}#needs>*{padding:14px 0;border-top:1px solid var(--line)}#needs>b{font-size:17px}#needs .h{border:0;padding-top:0;color:var(--red);font-weight:600}#needs p{color:var(--soft)}
+@media(max-width:760px){.zt{grid-template-columns:1fr}.zt nav,.ob nav{display:none}.ob{grid-template-columns:1fr}#needs{grid-template-columns:1fr}#needs>*{padding:4px 0;border:0}#needs>b{border-top:1px solid var(--line);padding-top:16px}#needs .h{display:none}.zt li{grid-template-columns:1fr 60px}.zt li :nth-child(2){display:none}#stage{height:600px}#ip{top:70px}#ick kbd{display:none}.wd article{padding:22px}}
+
+[hidden]{display:none!important}
+#top{background:var(--field);color:var(--on);padding:32px max(5vw,16px) 0}#views{margin:0 auto!important}#far,#stories{padding-top:28px!important}
+/* really different pickers */
+#far{background:var(--field);color:var(--on)}#far>*{max-width:1180px}#far .lead{font-size:18px;max-width:62ch;margin-bottom:18px}#f-say{margin-top:14px;font-weight:600;min-height:3em;font-size:17px}
+#fst{position:relative;height:640px;border-radius:20px;overflow:hidden;color:var(--ink);background:linear-gradient(light-dark(#f7c9a6,#2a1230),light-dark(#ef7d5b,#5a1f2c) 46%,light-dark(#33637c,#0c1c26) 47%);isolation:isolate}
+#fst>.wd{position:absolute;inset:26px 4% 0;border-radius:14px 14px 0 0;overflow:hidden;box-shadow:0 20px 60px #0006;display:grid;font-size:14px}#fst .wd article{font-size:19px;padding:44px 54px;width:min(740px,92%)}
+#fq.inl{border:0;background:none;font:inherit;color:inherit;padding:0;outline:0!important;height:1.5em;min-width:12px;caret-color:var(--blue);max-width:100%}
+#fst .mac,#fst .windows,#fst .linux{--acc:var(--blue)}
+.mat.mac{font-family:-apple-system,"SF Pro Text",Figtree,sans-serif;background:light-dark(#fbfbfdd9,#26262bdb);backdrop-filter:blur(34px) saturate(1.9);box-shadow:0 18px 60px #0006,inset 0 1px 0 light-dark(#fff,#ffffff40),inset 0 0 0 1px light-dark(#ffffff99,#ffffff1f);--r:14px;--o:26px}
+.mat.windows{font-family:"Segoe UI Variable","Segoe UI",Figtree,sans-serif;background:light-dark(#f3f5faf5,#23262df5);backdrop-filter:blur(40px);box-shadow:0 14px 44px #0005,0 0 0 1px light-dark(#0000001f,#ffffff24);--r:5px;--o:8px}
+.mat.linux{font-family:"Adwaita Sans",Inter,Figtree,sans-serif;background:light-dark(#fafafb,#2e2e32);box-shadow:0 14px 44px #0005,0 0 0 1px #0000001f;--r:10px;--o:16px}
+.mat{border-radius:var(--o);position:absolute;font-size:15px}
+#strip{width:min(430px,calc(100% - 16px));padding:6px;border-radius:calc(var(--r) + 5px)}
+#strip button,.pick1 button{display:flex;width:100%;gap:12px;align-items:baseline;text-align:start;min-height:40px;padding:9px 12px;border-radius:var(--r)}#strip .on,.pick1 .on{background:var(--acc);color:#fff}#strip b{white-space:nowrap}#strip span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.8}#strip kbd{opacity:.65;font:inherit;font-size:13px;min-width:1ch}
+.big{left:50%;translate:-50% 0;top:74px;width:min(700px,calc(100% - 20px));display:flex;flex-direction:column;max-height:530px;overflow:hidden}.big input{border:0;background:none;outline:0!important;font-size:22px;padding:20px 24px 12px;width:100%;flex:none}
+.live{font:26px/1.45 "Source Serif 4",Georgia,serif;padding:8px 24px 18px;border-bottom:1px solid var(--line)}.live .q{border-bottom:3px dotted var(--red)}.live .n{color:var(--red);text-decoration:line-through 2px}
+.parts{padding:10px 14px;overflow:auto}.parts>div:not(.pick1){padding:9px 10px;display:grid;grid-template-columns:120px 1fr auto;gap:12px;align-items:baseline}.parts span{color:var(--soft)}.parts strong{font-size:16px}.pick1{padding:0 10px 10px 142px}
+.big footer{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:12px 14px 14px 24px;font-size:14px;color:var(--soft);flex:none}.big footer button{min-height:40px;padding:0 18px;font-weight:600;border-radius:var(--r);background:var(--acc);color:#fff}.mac footer button{border-radius:99px}.big footer button:disabled{background:var(--fill);color:var(--soft)}
+.saidg{display:grid;grid-template-columns:1fr 210px;gap:8px;overflow:hidden;min-height:0;padding:0 12px}.said{overflow:auto}.said button{display:block;width:100%;text-align:start;padding:12px 14px;border-radius:var(--r);font:17px/1.45 "Source Serif 4",Georgia,serif}.said small{display:block;font:500 13px/1.4 Figtree,sans-serif;margin-top:5px;opacity:.75}.said .on{background:color-mix(in srgb,var(--acc) 16%,transparent)}.said mark{background:light-dark(#ffe08a,#7a5a00);color:inherit;border-radius:3px}
+.leaf{background:#fdfcf8;color:#1d1a17;aspect-ratio:.74;border-radius:3px;box-shadow:0 2px 12px #0003;padding:9% 10%;position:relative;overflow:hidden;font-size:7px;line-height:1.35}.leaf i{display:block;height:2.5px;margin:4px 0;background:#c9c4b9;border-radius:2px}.leaf em{display:block;font-style:normal;background:#ffe08a;padding:2px;font-family:Georgia,serif;font-size:9px;margin:5px 0}.leaf h6{font:700 9px/1.2 Georgia,serif;margin:0 0 5px}
+.wall{width:min(900px,calc(100% - 20px));top:44px;max-height:580px}.wall .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px 18px;padding:4px 24px 10px;overflow:auto}.wall .grid button{text-align:start;border-radius:8px;padding:6px;font-size:13px;font-weight:600;min-width:0}.wall .grid button>span{display:block;margin-top:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.wall .on{background:var(--acc);color:#fff}.wall .off{opacity:.2}.wall .leaf{aspect-ratio:.95}
+.k1{background:#fff}.k1 h6{font-size:12px}.k2{column-count:2;column-gap:8px}.k3{background:#e9e1cf;filter:sepia(.3)}.k4{background:#183f52;color:#fff}.k4 i{background:#ffffff55}.k4 h6{font-size:17px;font-family:Figtree}.k5 .fig{height:44%;background:linear-gradient(170deg,#d7e6e6 40%,#8ab0b4 41% 60%,#48737a 61%);margin:4px 0}.k6{border-top:9px solid #c4472b}.k7{background:#f3c64a}.k7 h6{font:800 18px/1 Figtree}.k7 i{display:none}.k8 .fig{height:28%;background:repeating-linear-gradient(90deg,#94a6c9 0 7px,transparent 7px 12px);margin:6px 0}
+#f-tab{display:grid;grid-template-columns:.9fr 1.2fr 1.5fr 1.3fr;gap:0 26px}#f-tab>*{padding:14px 0;border-top:1px solid var(--line)}#f-tab>b{font-size:17px}#f-tab p{color:var(--soft)}#f-tab .h{border:0;padding-top:0;color:var(--red);font-weight:600}
+@media(max-width:760px){#f-tab{grid-template-columns:1fr}#f-tab>*{padding:4px 0;border:0}#f-tab>b{border-top:1px solid var(--line);padding-top:16px}#f-tab .h{display:none}#fst .wd article{padding:28px 20px;font-size:17px}.saidg{grid-template-columns:1fr}.saidg>.leaf{display:none}.wall .grid{grid-template-columns:repeat(2,1fr);padding:4px 12px}.parts>div:not(.pick1){grid-template-columns:1fr auto}.parts>div:not(.pick1)>span:first-child{display:none}.pick1{padding:0 10px 10px}.live{font-size:21px}.big{top:40px}.wall{top:20px}}
+.big footer button{white-space:nowrap;flex:none}
+/* finding a paper from clues */
+#rem{background:var(--field);color:var(--on);padding-top:28px!important}#rem>*{max-width:1180px}#rem .lead{font-size:18px;max-width:62ch;margin-bottom:18px}#r-say{margin-top:14px;font-weight:600;min-height:3em;font-size:17px}
+#rst{position:relative;height:640px;border-radius:20px;overflow:hidden;color:var(--ink);background:linear-gradient(light-dark(#f7c9a6,#2a1230),light-dark(#ef7d5b,#5a1f2c) 46%,light-dark(#33637c,#0c1c26) 47%);isolation:isolate}
+#rp{--acc:var(--blue);left:50%;translate:-50% 0;top:36px;width:min(760px,calc(100% - 20px));height:568px;display:flex;flex-direction:column}
+#rf{flex-wrap:wrap;max-height:120px;overflow:auto}#rf input{flex:1;min-width:120px;height:42px;border:0;background:none;font-size:19px;outline:0!important}
+.clue{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 6px 0 12px;border-radius:99px;background:color-mix(in srgb,var(--acc) 17%,transparent);font-size:14px;font-weight:600;white-space:nowrap}.clue small{font-weight:500;opacity:.75}.clue button{width:24px;height:24px;border-radius:99px;font-size:16px;line-height:1}.clue.no{background:var(--fill);opacity:.65}.windows .clue{border-radius:5px}
+#rs{display:flex;gap:7px;padding:2px 14px 9px;overflow-x:auto;scrollbar-width:none;flex:none;min-height:47px}#rs button{flex:none;display:inline-flex;align-items:center;min-height:36px;padding:0 13px;border-radius:99px;font-size:14px;font-weight:500;white-space:nowrap;background:light-dark(#0000000f,#ffffff1c)}#rs button[aria-pressed=true]{background:var(--ink);color:var(--win)}#rs small{display:inline;opacity:.65;margin-inline-end:5px}.windows #rs button{border-radius:5px}
+#ro{flex:1;overflow:auto;padding:0 8px;min-height:0;position:relative}#ro h5{margin:9px 11px 3px;font-size:13px;font-weight:600;color:var(--soft)}
+#ro .ir{min-height:54px}#ro .ir mark{background:none;color:inherit;font-weight:700}#ro .ir em{max-width:46%;text-align:end}#ro .ir .new{border:1px solid currentColor;border-radius:99px;padding:2px 9px;font-size:12px;opacity:.75}
+#rx{display:flex;gap:8px;padding:10px 12px 12px;align-items:center;flex:none;flex-wrap:wrap}#rx p{flex:1;font-size:14px;min-width:120px;padding-inline-start:6px;color:var(--soft)}#rx button{min-height:40px;border-radius:99px;padding:0 16px;font-weight:600;font-size:14px;background:light-dark(#0000000f,#ffffff1c)}#rx .main{background:var(--acc);color:#fff}.windows #rx button{border-radius:5px}.linux #rx button{border-radius:10px}
+#rx .seg{display:flex;padding:3px;border-radius:99px;background:light-dark(#0000000f,#ffffff1c)}#rx .seg button{min-height:34px;background:none}#rx .seg button[aria-pressed=true]{background:var(--win);box-shadow:0 1px 3px #0003}.windows #rx .seg{border-radius:7px}
+#r-bars>div{max-width:760px}#r-bars div{display:grid;grid-template-columns:210px 1fr 48px;gap:14px;align-items:center;padding:7px 0}#r-bars i{height:14px;border-radius:0 4px 4px 0;background:var(--red);display:block}#r-bars b{text-align:end;font-variant-numeric:tabular-nums}
+#r-tab{display:grid;grid-template-columns:.8fr 1.3fr 1.4fr;gap:0 28px}#r-tab>*{padding:14px 0;border-top:1px solid var(--line)}#r-tab>b{font-size:17px}#r-tab p{color:var(--soft)}#r-tab .h{border:0;padding-top:0;color:var(--red);font-weight:600}
+@media(max-width:760px){#r-tab{grid-template-columns:1fr}#r-tab>*{padding:4px 0;border:0}#r-tab>b{border-top:1px solid var(--line);padding-top:16px}#r-tab .h{display:none}#r-bars div{grid-template-columns:120px 1fr 42px}#rp{top:14px;height:610px}#rx p{flex-basis:100%;order:-1}#ro .ir em{max-width:38%}}
+/* how papers relate */
+#rel{background:var(--field);color:var(--on);padding-top:28px!important}#rel>*{max-width:1180px}#rel .lead{font-size:18px;max-width:62ch;margin-bottom:18px}#l-say{margin-top:14px;font-weight:600;min-height:3em;font-size:17px}
+#lst{position:relative;height:650px;border-radius:20px;overflow:hidden;color:var(--ink);background:linear-gradient(light-dark(#f7c9a6,#2a1230),light-dark(#ef7d5b,#5a1f2c) 46%,light-dark(#33637c,#0c1c26) 47%);isolation:isolate}
+#lp{--acc:var(--blue);left:50%;translate:-50% 0;top:30px;width:min(960px,calc(100% - 20px));height:590px;display:flex;flex-direction:column;overflow:hidden}
+#lp button{border-radius:var(--r)}#lh{padding:14px 16px 10px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;flex:none;min-height:66px}#lh strong{font-size:18px}#lh p{color:var(--soft);font-size:14px}
+#lh select{min-height:42px;max-width:100%;flex:1 1 240px;min-width:0;border:0;border-radius:var(--r);padding:0 12px;font:inherit;font-weight:600;background:light-dark(#0000000f,#ffffff1c);color:inherit}#lh select option{background:var(--win);color:var(--ink)}#lh .sw{min-width:44px;min-height:42px;font-size:18px;background:light-dark(#0000000f,#ffffff1c)}
+#lh .tk{display:inline-flex;align-items:center;gap:4px;min-height:36px;padding:0 5px 0 13px;border-radius:99px;font-weight:600;font-size:14px;background:color-mix(in srgb,var(--acc) 17%,transparent)}.windows #lh .tk{border-radius:5px}#lh .tk button{width:28px;height:28px;font-size:16px}#lh .add{min-height:36px;padding:0 13px;font-size:14px;font-weight:600;background:light-dark(#0000000f,#ffffff1c)}
+#lb{flex:1;min-height:0;overflow:auto;padding:0 12px}#lb h5{font-size:13px;font-weight:600;color:var(--soft);margin:10px 10px 5px}
+#lb .cols{display:grid;grid-template-columns:1fr 1.15fr 1fr;gap:14px;height:100%}#lb .cols>div{min-width:0;overflow:auto}
+#lb .pr{display:block;width:100%;text-align:start;padding:9px 11px;min-height:54px;margin-bottom:2px}#lb .pr strong{display:block;font-size:15px;line-height:1.3}#lb .pr small{display:inline;font-size:13px;color:var(--soft)}#lb .pr .new{display:inline-block;border:1px solid currentColor;border-radius:99px;padding:0 7px;margin-inline-start:6px;font-size:11.5px;font-style:normal;opacity:.8}
+#lb .pr.on{background:var(--acc);color:#fff}#lb .pr.on small{color:inherit}.windows #lb .pr.on{background:light-dark(#0000000d,#ffffff17);color:inherit;box-shadow:inset 3px 0 var(--acc)}
+#lb .hub{background:light-dark(#ffffffb8,#ffffff12);border-radius:calc(var(--r) + 4px);padding:18px;height:calc(100% - 12px)}#lb .hub strong{font-size:21px;line-height:1.2;display:block;margin-bottom:6px}#lb .hub p{font-size:14.5px;color:var(--soft)}#lb .hub q{display:block;margin-top:8px;font-family:"Iowan Old Style",Georgia,serif;font-size:17px;line-height:1.5;color:var(--ink)}#lb .hub .why{margin-top:22px;font-size:13px;font-weight:600}
+#lb .chain{padding:4px 0}#lb .chain em{display:block;font-style:normal;color:var(--soft);font-size:14px;padding:5px 0 5px 26px;margin-inline-start:14px;border-inline-start:2px solid var(--line)}
+#lb .vers p{padding:0 11px 8px;font-size:14px;color:var(--soft);max-width:66ch}
+#lf{display:flex;gap:8px;padding:10px 14px 13px;align-items:center;flex-wrap:wrap;flex:none}#lf p{flex:1;min-width:150px;font-size:14px;color:var(--soft)}#lf button{min-height:40px;padding:0 16px;font-weight:600;font-size:14px;background:light-dark(#0000000f,#ffffff1c)}#lf .main{background:var(--acc);color:#fff}.mac #lf button,.mac #lh .add{border-radius:99px}
+#l-tab,#l-try{display:grid;grid-template-columns:.9fr 1.5fr 1.3fr;gap:0 28px}#l-tab>*,#l-try>*{padding:14px 0;border-top:1px solid var(--line)}#l-tab>b,#l-try>b{font-size:17px}#l-tab p,#l-try p{color:var(--soft)}#l-tab .h,#l-try .h{border:0;padding-top:0;color:var(--red);font-weight:600}
+@media(max-width:760px){#lst{height:760px}#lp{top:12px;height:736px}#lb .cols{grid-template-columns:1fr;height:auto}#lb .cols>div{overflow:visible}#lb .hub{height:auto;order:-1}#l-tab,#l-try{grid-template-columns:1fr}#l-tab>*,#l-try>*{padding:4px 0;border:0}#l-tab>b,#l-try>b{border-top:1px solid var(--line);padding-top:16px}#l-tab .h,#l-try .h{display:none}#lf p{flex-basis:100%}}
+</style></head><body>
+<div id="top"><nav id="views" aria-label="Sketches"><button data-view="rel" aria-pressed="true">One paper to another</button><button data-view="rem" aria-pressed="false">Barely remember it</button><button data-view="far" aria-pressed="false">Really different</button><button data-view="new" aria-pressed="false">Over each app</button><button data-view="old" aria-pressed="false">Layers, docking and the shelf</button></nav></div>
+<section id="rel">
+<h1>One paper to another</h1>
+<p class="lead">You have a paper. The one you need is close to it: something it builds on, something that answers it, or the paper in between.</p>
+<div class="ctl" id="l-ctl"></div>
+<div id="lst"><div class="mat" id="lp"><div id="lh"></div><div id="lb"></div><div id="lf"></div></div></div>
+<p id="l-say" aria-live="polite"></p>
+<p class="note">A sketch with invented papers. Nothing is looked up.</p>
+</section>
+<div id="v-rel">
+<section><h2>Four questions, one small place</h2><div id="l-tab"></div></section>
+<section style="padding-top:0"><h2>I tried the lookups with real papers</h2><div id="l-try"></div></section>
+<section style="padding-top:0"><h2>What I’d leave out</h2><div id="l-no"></div></section>
+</div>
+<section id="rem">
+<h1>You barely remember it</h1>
+<p class="lead">Not the title, maybe only who wrote it, or that it had a map and you read it last spring. Every bit is a clue. Clues add up, and a wrong one never hides the paper.</p>
+<div class="ctl" id="r-ctl"></div>
+<div id="rst"><div class="mat" id="rp"><div class="fld" id="rf"></div><div id="rs" role="group" aria-label="Clues"></div><div id="ro"></div><div id="rx"></div></div></div>
+<p id="r-say" aria-live="polite"></p>
+<p class="note">A sketch with invented papers and people. Nothing is looked up.</p>
+</section>
+<div id="v-rem">
+<section><h2>What people still remember</h2><p class="sub">From 51 public posts by people looking for a paper they had seen before. Three in four were unsure about something they wrote. The study left names and journals out of its count.</p><div id="r-bars"></div><p class="note"><a href="https://arxiv.org/abs/2611.05829" style="color:inherit">SciToT, a study from 2026</a>. A small group, so read it as a hint.</p></section>
+<section style="padding-top:0"><h2>Which clues Ibis could follow</h2><div id="r-tab"></div></section>
+<section style="padding-top:0"><h2>Borrowed, and left behind</h2><div id="r-no"></div></section>
+</div>
+<section id="far">
+<h1>What do you still remember?</h1>
+<p class="lead">A list answers one thing well: a name. These four start from something else you might remember, and each one looks and works differently because of it.</p>
+<div class="ctl" id="f-ctl"></div>
+<div id="fst"></div>
+<p id="f-say" aria-live="polite"></p>
+<p class="note">A sketch with invented papers. Type in it: each one works from the keyboard.</p>
+</section>
+<div id="v-far">
+<section><h2>What each one is good for</h2><div id="f-tab"></div></section>
+<section style="padding-top:0"><h2>One picker, not four</h2><p class="sub">Nobody should have to choose a mode. The list stays what opens. What you type changes its shape.</p><div id="f-one"></div></section>
+<section style="padding-top:0"><h2>Too far</h2><div id="f-no"></div></section>
+</div>
+<section id="stories">
+<h1>One picker that knows what’s behind it</h1>
+<p id="n-lead"></p>
+<div class="ctl" id="n-ctl"></div>
+<div id="stage"></div>
+<p id="n-say" aria-live="polite"></p>
+<p class="note">A sketch with invented papers. Nothing here reads or changes your library.</p>
+</section>
+<div id="v-new">
+<section><h2>What Ibis would need from Zotero</h2><div id="needs"></div></section>
+<section style="padding-top:0"><h2>What stays out</h2><div id="n-no"></div></section>
+</div>
+<div id="v-old" hidden>
+
+<section id="try">
+<h2 style="font-size:clamp(30px,4.5vw,44px)">Simple until you ask for more</h2>
+<p>Start with the first button and go up a layer at a time. Everything from before still works: the dots, the shelf, dragging, the DOI.</p>
+<div class="ctl" id="lay"></div>
+<div class="ctl" id="ctl"></div>
+<div id="desk"><div id="bar"></div><p id="text"></p><div class="edge" id="edge"></div>
+<div id="pick"><div class="top"><button id="grip" aria-label="Move Ibis. Press Enter to dock it"><i></i></button><span id="chips"></span><input id="q" aria-label="Search the sample papers" placeholder="Search" autocomplete="off" spellcheck="false"><button id="k" aria-pressed="false" aria-label="Commands">&#8984;K</button></div>
+<div id="mid"><ul id="rows"></ul><div id="open" hidden></div></div>
+<div id="foot"><button id="shelf" aria-expanded="false"><svg width="20" height="14" viewBox="0 0 20 14" aria-hidden="true"><path d="M1 2C8 1 15 4 19 13C13 8 7 7 1 8Z" fill="var(--red)"/></svg><span></span><svg width="12" height="8" viewBox="0 0 12 8" aria-hidden="true"><path d="M1 7l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button><button id="go"></button></div>
+<div id="size" aria-hidden="true"></div></div></div>
+<p id="say" aria-live="polite"></p>
+<p class="note">A sketch of the behavior with invented papers, not a design. How it looks gets chosen from real builds. “Today” below comes from reading Ibis’s code, not from trying it.</p>
+</section>
+<section><h2>Three layers, and who meets them</h2><div id="lyr"></div></section>
+<section style="padding-top:0"><h2>What Raycast has that Ibis should skip</h2><div id="no"></div></section>
+<section style="padding-top:0"><h2>Moving, editing and adding</h2><div id="cmp"></div></section>
+<section id="same"><div><h2>What stays still</h2>
+<p>The window never grows by itself. A search with one result is as tall as a search with twenty. Only the shelf opens, and it opens inside the window.</p>
+<p>Rows look the same in Word and LaTeX. The shelf already shows the key, so rows don’t repeat it. If you search by a key, the row that matched shows it.</p></div></section>
+<div id="ghost"></div>
+</div>
+<script>{
+const $=i=>document.getElementById(i),esc=s=>s.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const mk=(title,who,year,src)=>({title,who,year,src,page:'',key:who.toLowerCase()+year+title.replace(/^(The|A|On) /,'').split(' ')[0].toLowerCase()});
+let papers=[mk('The Tidal Notebook','Lee',2026,'Estuary Press'),mk('Tides and Memory','Okafor',2021,'Journal of Coasts'),mk('Mapping a Moving Shore','Vale',2019,'Shoreline Studies'),mk('Light on Salt Water','Moreau',2023,'Marsh Letters'),mk('A Field Guide to Estuaries','Lindqvist',2017,'Estuary Press'),mk('Notes on Slow Rivers','Haddad',2020,'River Review'),mk('Wading Birds in Winter','Tan',2022,'Marsh Letters')];
+const fresh=mk('Salt and Season','Iyer',2024,'Journal of Coasts'),DOI='10.5555/salt.2024';
+papers.forEach((p,i)=>p.col=i%3==1||i==3||i==5?'Chapter 2':'Chapter 1');fresh.col='Chapter 2';
+const words='The shoreline moved twice that winter, and each time the maps were redrawn by hand. Nobody agreed on where the marsh ended. The birds, at least, kept to the same three channels.'.split(' ');
+const S={app:'Word',os:'Mac',dock:'',x:null,y:24,w:440,h:420},free={};let sel=0,shelf=[],own=0,cites=[],caret=5,place='',undo=null,was=null,chips=[],cmd=0,csel=0,naming=0,taking='',keysHit=0;let names={},keys={};
+const seg=(n,k,o)=>`<div role="group" aria-label="${n}"><span>${n}</span>${o.map(v=>`<button data-k="${k}" data-v="${v}">${v}</button>`).join('')}</div>`;
+$('lay').innerHTML=['Just type','One key more','Make it yours'].map((v,i)=>`<button data-lay="${i}" aria-pressed="${!i}">${v}</button>`).join('');
+$('ctl').innerHTML=seg('Writing in','app',['Word','LaTeX'])+seg('System','os',['Mac','Windows','Linux'])+`<div role="group" aria-label="Shortcuts"><button data-k="do" data-v="doi">Paste a DOI</button><button data-k="do" data-v="three">Put three in the shelf</button><button data-k="do" data-v="reset">Start over</button></div>`;
+$('cmp').innerHTML=[
+['Pulled to the edge','On the Mac you can drag it anywhere, and it can open in a corner. On Windows and Linux it opens where the system or Ibis puts it.','Pull it to a side and it becomes a tall column that stays open next to your text. Pull it away and it has its old size again. It remembers both.','Mac and Windows: Ibis does the docking. Linux: apps may not place themselves there, so the system’s own half-screen snap does it, and Ibis fits itself to that space.'],
+['Bigger or smaller','Three sizes in Settings. Only on Linux can you drag the edge.','Drag the edge on all three and it stays that size. One command resets it, and the setting can go.',''],
+['Dragging the citation','On the Mac only the small beak can be dragged. On Windows and Linux the whole shelf can. After the drop, Ibis still holds the citation, so it can go in twice.','The whole shelf drags everywhere. Ibis fades while you drag, so you see the text under it. After the drop it’s done, just like Enter.',''],
+['Editing in the shelf','A click opens the list. The page is one more step inside each paper. Moving a paper needs a menu or keys.','Every paper has its page field right there, and you drag papers into order. If the style sorts them itself, Ibis says so and keeps your order.',''],
+['Adding a paper','Look it up, choose where to save, review, save, then cite. In Zotero it always lands at the top of My Library.','One card shows what gets saved and where. Enter saves and cites. The next time Ibis opens, it offers to undo the save.','You chose this one. The core is built, and it still has to be tried in the real apps. Saving into the collection open in Zotero comes later.']
+].map(r=>`<div class="row"><h3>${r[0]}</h3><p><b>Today</b>${r[1]}</p><p><b>Idea</b>${r[2]}</p>${r[3]?`<p class="os">${r[3]}</p>`:''}</div>`).join('');
+$('lyr').innerHTML=[
+['Just type','Everyone, from the first minute','Type two words, press Enter. The button says where the citation goes. An empty search shows what you cited here recently.','Leave this alone. Every idea below stays out of sight until someone asks for it.'],
+['One key more','People who write every week','Commands (⌘K), pages typed after the name, filters such as in: and y:. The filters show as chips only on the Mac.','Chips on all three. When a filter hides the paper you want, Ibis says how many are outside it, and Enter looks there. You chose this one, and it’s being tried in the apps.'],
+['Make it yours','People who cite all day','Own keys for almost every command and formats kept per app, both mostly set in Settings.','Set a key right on the command. Give a paper or a whole search a short name: “c2” opens Chapter 2 since 2020.']
+].map(r=>`<div class="row"><div><h3>${r[0]}</h3><p>${r[1]}</p></div><p><b>Today</b>${r[2]}</p><p><b>Idea</b>${r[3]}</p></div>`).join('');
+$('no').innerHTML=[
+['Add-ons from a store','An add-on could change a citation without you noticing.'],
+['Choosing your own “nothing found” actions','One good order works for everyone: other places you have, then online, then by hand.'],
+['A global key for every command','Your computer runs out of free keys quickly. One key opens Ibis, and a short name gets you the rest.']
+].map(r=>`<div class="row"><h3>${r[0]}</h3><p style="grid-column:2/-1">${r[1]}</p></div>`).join('');
+const say=t=>$('say').textContent=t,tex=()=>S.app=='LaTeX';
+const order=(l,keep=own)=>keep||tex()?l:[...l].sort((a,b)=>a.who.localeCompare(b.who));
+const cite=(l,keep=own)=>tex()?(l.length==1&&l[0].page?`\\cite[${l[0].page}]{${l[0].key}}`:l.some(p=>p.page)?`\\cites`+l.map(p=>(p.page?`[${p.page}]`:'')+`{${p.key}}`).join(''):`\\cite{${l.map(p=>p.key).join(',')}}`):`(${order(l,keep).map(p=>`${p.who}, ${p.year}${p.page?`, p. ${p.page}`:''}`).join('; ')})`;
+const isNew=()=>$('q').value.trim()==DOI&&!papers.includes(fresh);
+const fits=(p,w)=>w.every(x=>[p.title,p.who,p.year,p.src,p.key].join(' ').toLowerCase().includes(x));
+const passes=p=>chips.every(c=>c.k=='in'?p.col==c.v:c.k=='y'?p.year>=+c.v:p.who.toLowerCase().startsWith(c.v));
+const found=(all)=>{const w=$('q').value.trim().toLowerCase();if(w==DOI)return papers.includes(fresh)?[fresh]:[];const n=names[w];
+ let r=papers.filter(p=>(all||passes(p))&&fits(p,w.split(/\s+/)));if(n?.key)r=[papers.find(p=>p.key==n.key),...r.filter(p=>p.key!=n.key)];if(!w&&!cmd)r=[...r.filter(p=>names['*'+p.key]),...r.filter(p=>!names['*'+p.key])];return r};
+const chipWord=c=>c.k=='in'?c.v:c.k=='y'?`since ${c.v}`:`by ${c.v[0].toUpperCase()+c.v.slice(1)}`;
+const cap=k=>k.replace('Mod+',S.os=='Mac'?'⌘':'Ctrl+').replace('Alt+',S.os=='Mac'?'⌥':'Alt+').replace('Shift+',S.os=='Mac'?'⇧':'Shift+').replace('Enter',S.os=='Mac'?'↩':'Enter');
+const cmds=()=>{const p=was,w=$('q').value.replace(/^>/,'').trim().toLowerCase(),pin=p&&names['*'+p.key];
+ return [p&&['cite','Cite it','Enter',1],p&&['add','Add it and keep searching','Shift+Enter',1],p&&['open','Open the paper','Mod+Enter',1],p&&['name','Give it a short name…'],p&&['pin',pin?'Take it off the top':'Keep it at the top'],
+ ['search',chips.length?'Give this search a short name…':'Search only in Chapter 2'],['dock',S.dock?'Take Ibis off the side':'Dock Ibis to the side']].filter(c=>c&&c[1].toLowerCase().includes(w))};
+const now=()=>shelf.length?shelf:cmd||naming?(was?[was]:[]):isNew()?[fresh]:found()[sel]?[{...found()[sel]}]:[];
+const spots=()=>S.app=='Word'?['Zotero, in “Chapter 2”','Zotero, My Library','references.bib']:['thesis.bib, next to this file','Zotero, in “Chapter 2”'];
+function text(){$('text').innerHTML=words.map((w,i)=>`<span data-w="${i}" class="${i==caret?'car':''}">${w}${cites.filter(c=>c.at==i).map(c=>` <b>${esc(cite(c.list,true))}</b>`).join('')}</span>`).join(' ')}
+function lay(){const d=$('desk'),W=d.clientWidth,H=d.clientHeight,p=$('pick'),half=S.os=='Linux';let x,y,w,h;
+ if(S.dock){w=half?W/2:Math.min(320,W*.8);h=H-36;y=36;x=S.dock=='left'?0:W-w}
+ else{w=Math.min(S.w,W-16);h=Math.min(S.h,H-60);x=S.x==null?(W-w)/2:S.x;x=Math.max(8,Math.min(x,W-w-8));y=Math.max(44,Math.min(S.x==null&&S.y==24?H-h-14:S.y,H-h-8))}
+ Object.assign(p.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'});p.classList.toggle('dock',!!S.dock);$('size').style.display=S.dock?'none':'';
+ if(W<600)return;const t=$('text').style;t.marginLeft=S.dock=='left'?w+'px':'';t.marginRight=S.dock=='right'?w+'px':''}
+function rows(){const r=found(),q=$('q').value.trim().toLowerCase();sel=Math.max(0,Math.min(sel,r.length-1));
+ if(isNew()){const o=spots();if(!o.includes(place))place=o[0];
+  $('rows').innerHTML=`<div class="new"><p>Not in your library yet</p><strong>${fresh.title}</strong><small>${fresh.who} · ${fresh.src} · ${fresh.year}</small><label>Save to <select id="to">${o.map(v=>`<option ${v==place?'selected':''}>${v}</option>`).join('')}</select></label>${/bib/.test(place)?`<pre>+ @article{${fresh.key},\n+   author = {Iyer, R.},\n+   title = {Salt and Season},\n+   year = {2024}\n+ }</pre>`:''}</div>`}
+ else if(naming){const c=naming=='search';$('rows').innerHTML=`<div class="new"><p>${c?'This search':'This paper'}</p><strong>${c?esc(chips.map(chipWord).join(', ')):esc(was.title)}</strong><label>Short name <input id="nm" maxlength="8" autocomplete="off" spellcheck="false" placeholder="${c?'c2':'tide'}"></label><p style="margin-top:12px">Type it in Search and press Enter. It stays on this computer and doesn’t touch your library.</p><button class="setk" id="nmgo">Save</button></div>`}
+ else if(cmd){const l=cmds();csel=Math.max(0,Math.min(csel,l.length-1));$('rows').innerHTML=l.map((c,i)=>{const k=keys[c[0]]||c[2];return `<li data-c="${i}" class="${i==csel?'on':''}"><div><strong>${c[1]}</strong></div>${taking==c[0]?'<small>Press the keys you want</small>':`${k?`<kbd>${cap(k)}</kbd>`:''}${i==csel&&!c[3]?`<button class="setk" data-set="${c[0]}">${k?'Change':'Set a key'}</button>`:''}`}</li>`}).join('')||'<li><div><strong>No command by that name</strong></div></li>'}
+ else{const part=/^in:(.*)$/i.exec(q),n=names[q];
+  if(part)$('rows').innerHTML=['Chapter 1','Chapter 2'].filter(c=>c.toLowerCase().startsWith(part[1].trim())).map((c,i)=>`<li data-in="${c}" class="${i?'':'on'}"><div><strong>${c}</strong><small>Collection in Zotero</small></div></li>`).join('');
+  else if(n?.chips)$('rows').innerHTML=`<li data-go class="on"><div><strong>${esc(n.chips.map(chipWord).join(', '))}</strong><small>Enter opens this search</small></div><span class="tag">${esc(q)}</span></li>`;
+  else{const out=r.length?0:found(1).length,top=q||chips.length?[]:r.filter(p=>names['*'+p.key]);
+   $('rows').innerHTML=r.map((p,i)=>`<li data-i="${i}" class="${i==sel?'on':''}"><div><strong>${esc(p.title)}</strong><small>${p.who} · ${p.src} · ${p.year}${q.length>5&&p.key.startsWith(q)?' · '+p.key:''}</small></div>${n?.key==p.key?`<span class="tag">${esc(q)}</span>`:top.includes(p)?'<span class="tag">kept</span>':''}<button class="sq" data-add="${i}" aria-label="Add ${esc(p.title)} to the shelf">+</button></li>`).join('')||(out?`<li data-out class="on"><div><strong>Nothing in ${esc(chips.map(chipWord).join(', '))}</strong><small>${out} outside it. Enter looks there.</small></div></li>`:'<li><div><strong>No matches</strong><small>Ibis offers to look it up online</small></div></li>')}}}
+function foot(){$('k').textContent=S.os=='Mac'?'⌘K':'Ctrl+K';$('k').setAttribute('aria-pressed',!!cmd);$('q').placeholder=cmd?'Search commands':'Search';$('chips').innerHTML=chips.map((c,i)=>`<button data-x="${i}" aria-label="Remove filter ${esc(chipWord(c))}">${esc(chipWord(c))} &#215;</button>`).join('');const l=now();$('shelf').querySelector('span').textContent=l.length?cite(l):'Nothing chosen yet';$('go').textContent=isNew()&&!shelf.length?'Save and Cite':shelf.length>1?`Cite ${shelf.length}`:'Cite'}
+function list(){const o=$('open');if(!shelf.length)o.hidden=true;$('shelf').setAttribute('aria-expanded',!o.hidden);if(o.hidden)return;
+ o.innerHTML=(tex()?'':`<p>${own?'Your order is kept.':'APA sorts these by name. Move one to keep your own order.'}</p>`)+order(shelf).map(p=>`<div class="it" data-k="${p.key}"><button class="h" aria-label="Move ${esc(p.title)}. Use the up and down arrows">&#8801;</button><div><strong>${esc(p.title)}</strong><small>${p.who} · ${p.year}</small></div><label>p. <input aria-label="Page in ${esc(p.title)}" inputmode="numeric" value="${esc(p.page)}"></label><button class="sq" data-del aria-label="Remove ${esc(p.title)}">&#215;</button></div>`).join('')}
+function draw(){$('bar').textContent=tex()?'thesis.tex':'Draft chapter.docx';document.querySelectorAll('#ctl button[data-k]').forEach(b=>b.dataset.k!='do'&&b.setAttribute('aria-pressed',S[b.dataset.k]==b.dataset.v));lay();text();rows();list();foot()}
+function add(p){if(!shelf.some(s=>s.key==p.key))shelf.push({...p})}
+function put(l,at,how){if(!l.length)return;const c={at,list:order(l).map(p=>({...p}))};cites.push(c);const saved=l.some(p=>p.key==fresh.key)&&!papers.includes(fresh);
+ if(saved)papers=[fresh,...papers];undo=null;keysHit=0;shelf=[];own=0;$('open').hidden=true;$('q').value='';sel=0;draw();
+ say(saved?`Saved to ${place.replace(', next to this file','')} and cited, in one step. Next time Ibis opens, it offers to undo the save.`:how)}
+$('ctl').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const{k,v}=b.dataset;
+ cmd=0;naming=0;taking='';
+ if(k=='do'){chips=[];if(v=='doi'){papers=papers.filter(p=>p!==fresh);shelf=[];$('open').hidden=true;$('q').value=DOI;say('One card: what it found, where it goes and what gets written. Then one button.')}
+  if(v=='three'){$('q').value='';shelf=[];own=0;[1,3,2].forEach(i=>add(papers.filter(p=>p!==fresh)[i]));$('open').hidden=false;say('Type a page, or drag a paper by its lines. The window stays the same size.')}
+  if(v=='reset'){Object.assign(S,{dock:'',x:null,y:24,w:440,h:420});shelf=[];own=0;cites=[];caret=5;names={};keys={};lit(0);papers=papers.filter(p=>p!==fresh);$('q').value='';$('open').hidden=true;sel=0;say('Back to the start.')}}
+ else{S[k]=v;if(k=='app')say(v=='LaTeX'?'Only the shelf changes: it shows the key. The rows stay as they are.':'The shelf shows the citation as Word gets it.');
+  else say({Mac:'Mac: Ibis can place itself and dock at either side.',Windows:'Windows: the same docking is possible, but today I found no way to move the window by hand.',Linux:'Linux: the system snaps windows to half the screen, so docked is wider here.'}[v])}
+ draw()});
+const lit=i=>document.querySelectorAll('#lay button').forEach((b,j)=>b.setAttribute('aria-pressed',i==j));
+const shut=()=>{cmd=0;naming=0;taking='';$('q').value=held;$('q').focus({preventScroll:true})};let held='';
+const openCmd=()=>{if(cmd||naming){const back=was;shut();sel=Math.max(0,found().findIndex(p=>p.key==back?.key));rows();foot();return}was=found()[sel]||null;held=$('q').value;cmd=1;csel=0;$('q').value='';lit(1);rows();foot();$('q').focus({preventScroll:true});say('What you can do with this paper, each with its key. Type to find one.')};
+const run=c=>{const p=was;if(taking)return;const back=()=>{shut();sel=Math.max(0,found().findIndex(x=>x.key==p?.key))};
+ if(c=='name'||c=='search'&&chips.length){cmd=0;naming=c=='name'?'paper':'search';lit(2);rows();foot();$('nm').focus({preventScroll:true});return say(c=='name'?'For the papers you cite in every chapter.':'For the corner of your library you work in this month.')}
+ back();if(c=='cite')return $('go').click();
+ if(c=='add'){add(p);draw();return say('Added to the shelf.')}if(c=='open')say('In Ibis, the paper opens beside the list.');
+ if(c=='pin'){const k='*'+p.key;names[k]?delete names[k]:names[k]=1;$('q').value='';sel=0;say(names[k]?'It stays on top of the empty search.':'It’s back in its usual place.')}
+ if(c=='search'){chips=[{k:'in',v:'Chapter 2'}];sel=0;say('Only Chapter 2 now. Backspace takes the filter away.')}
+ if(c=='dock')return dock(S.dock?'':'right');rows();foot()};
+const saveName=()=>{const n=$('nm').value.trim().toLowerCase();if(!n)return;if(names[n])return say(`“${n}” is taken. Choose another.`);const pap=naming=='paper';names[n]=pap?{key:was.key}:{chips:[...chips]};held='';chips=[];shut();sel=0;rows();foot();say(`Saved. Now type “${n}” and press Enter.`)};
+$('k').addEventListener('click',openCmd);
+$('chips').addEventListener('click',e=>{const b=e.target.closest('[data-x]');if(b){chips.splice(+b.dataset.x,1);sel=0;rows();foot();$('q').focus({preventScroll:true})}});
+$('lay').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const i=+b.dataset.lay;cmd=0;naming=0;taking='';chips=[];held='';$('q').value='';$('open').hidden=true;shelf=[];sel=0;keysHit=0;
+ if(i==0){draw();say('Type “tid” and press Enter. There’s nothing else to learn.')}
+ if(i==1){chips=[{k:'in',v:'Chapter 2'}];draw();openCmd();say('Commands are one key away. Close them and type “vale”: it isn’t in Chapter 2, so see what Ibis says.')}
+ if(i==2){chips=[{k:'in',v:'Chapter 2'},{k:'y',v:'2020'}];draw();run('search');say('Give this search a short name, such as c2. Then type c2 and press Enter.')}
+ lit(i);if(i<2)$('q').focus({preventScroll:true})});
+$('q').addEventListener('input',()=>{const q=$('q').value;sel=0;csel=0;if(!cmd&&!naming){if(q[0]=='>'){$('q').value='';openCmd();return}
+ const m=/^(a|y):(\S+)\s$/i.exec(q);if(m){chips.push({k:m[1].toLowerCase(),v:m[1]=='y'?(parseInt(m[2])||2000)+'':m[2].toLowerCase()});$('q').value='';lit(1);say('A filter becomes a chip. Backspace takes it away.')}}rows();foot()});
+$('rows').addEventListener('keydown',e=>{if(e.target.id=='nm'){e.stopPropagation();if(e.key=='Enter'){e.preventDefault();saveName()}if(e.key=='Escape'){shut();rows();foot()}}});
+$('pick').addEventListener('keydown',e=>{const mod=e.metaKey||e.ctrlKey;if(['Meta','Control','Alt','Shift'].includes(e.key))return;
+ if(taking){e.preventDefault();e.stopPropagation();const c=taking;if(e.key=='Escape'){taking='';rows();return}
+  const k=(mod?'Mod+':'')+(e.altKey?'Alt+':'')+(e.shiftKey?'Shift+':'')+(e.key.length==1?e.key.toUpperCase():e.key);
+  if(!mod&&!e.altKey)return say('Hold a key such as Ctrl, Command or Alt as well, so typing still searches.');
+  if(/Enter|Tab/.test(k)||k=='Mod+K'||k=='Mod+C')return say(`${cap(k)} always does the same thing in Ibis. Choose another.`);
+  const o=Object.keys(keys).find(x=>keys[x]==k&&x!=c);if(o)return say(`${cap(k)} is taken. Choose another.`);keys[c]=k;taking='';rows();$('q').focus({preventScroll:true});return say(`Set. ${cap(k)} now works from anywhere in Ibis.`)}
+ if(mod&&e.key.toLowerCase()=='k'){e.preventDefault();e.stopPropagation();return openCmd()}
+ const k=(mod?'Mod+':'')+(e.altKey?'Alt+':'')+(e.shiftKey?'Shift+':'')+(e.key.length==1?e.key.toUpperCase():e.key),c=Object.keys(keys).find(x=>keys[x]==k);
+ if(c&&!naming){e.preventDefault();e.stopPropagation();if(!cmd){was=found()[sel]||null;held=$('q').value}return run(c)}
+ if(e.key=='Escape'&&(cmd||naming)){e.preventDefault();openCmd()}
+ if(e.target.id=='q')keysHit++;
+ if(e.target.id=='q'&&e.key=='Backspace'&&!$('q').value&&chips.length&&!cmd){chips.pop();rows();foot()}},true);
+const special=()=>{const w=$('rows').querySelector('[data-out],[data-go],[data-in]');if(!w)return 0;
+ if('out'in w.dataset){chips=[];say('The filter is off, and your words are still there.')}
+ if('go'in w.dataset){chips=[...names[$('q').value.trim().toLowerCase()].chips];$('q').value='';say('Your corner of the library, in three keys. Keep typing to search in it.')}
+ if(w.dataset.in){chips.push({k:'in',v:w.dataset.in});$('q').value='';say('A filter becomes a chip. Backspace takes it away.')}
+ sel=0;rows();foot();$('q').focus({preventScroll:true});return 1};
+$('q').addEventListener('keydown',e=>{if(e.key=='ArrowDown'||e.key=='ArrowUp'){e.preventDefault();const d=e.key=='ArrowDown'?1:-1;if(cmd)csel=Math.max(0,Math.min(cmds().length-1,csel+d));else sel=Math.max(0,Math.min(found().length-1,sel+d));rows();foot();$('rows').querySelector('.on')?.scrollIntoView({block:'nearest'})}
+ if(e.key=='Enter'){e.preventDefault();if(cmd){const c=cmds()[csel];return c&&run(c[0])}if(special())return;if(e.shiftKey){const p=found()[sel];if(p){add(p);draw()}}else $('go').click()}});
+$('go').addEventListener('click',()=>{if(cmd||naming){shut();sel=Math.max(0,found().findIndex(p=>p.key==was?.key))}const n=keysHit;put(now(),caret,n>1?`Cited with ${n} keys.`:'Cited at the cursor. Ibis is ready for the next one.')});
+$('rows').addEventListener('change',e=>{if(e.target.id=='to'){place=e.target.value;rows();$('to').focus();say(/bib/.test(place)?'For a file you see the exact lines before they are written.':'For Zotero you see the collection it lands in.')}});
+$('open').addEventListener('input',e=>{const it=e.target.closest('.it');if(it){shelf.find(p=>p.key==it.dataset.k).page=e.target.value.trim();foot()}});
+$('open').addEventListener('click',e=>{if('del'in e.target.dataset){shelf=order(shelf).filter(p=>p.key!=e.target.closest('.it').dataset.k);list();foot()}});
+const move=(key,to)=>{shelf=order(shelf);const f=shelf.findIndex(p=>p.key==key);to=Math.max(0,Math.min(shelf.length-1,to));if(f==to)return;shelf.splice(to,0,shelf.splice(f,1)[0]);if(!own&&!tex())say('APA would sort these. You moved one, so your order is kept.');own=1;list();foot()};
+$('open').addEventListener('keydown',e=>{if(e.target.className=='h'&&/Arrow(Up|Down)/.test(e.key)){e.preventDefault();const k=e.target.closest('.it').dataset.k;move(k,order(shelf).findIndex(p=>p.key==k)+(e.key=='ArrowUp'?-1:1));$('open').querySelector(`[data-k="${k}"] .h`).focus()}});
+// One pointer helper: start(e) returns {move, end} or nothing.
+const drags=(el,start)=>el.addEventListener('pointerdown',e=>{if(e.button)return;const h=start(e);if(!h)return;const x=e.clientX,y=e.clientY;let on=0;
+ const mv=m=>{if(!on&&Math.hypot(m.clientX-x,m.clientY-y)<6)return;if(!on){on=1;document.body.style.userSelect='none'}m.preventDefault();h.move(m,m.clientX-x,m.clientY-y)};
+ const up=m=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);removeEventListener('pointercancel',up);document.body.style.userSelect='';if(on){h.end(m);const stop=c=>{c.stopPropagation();c.preventDefault()};addEventListener('click',stop,{capture:true,once:true});setTimeout(()=>removeEventListener('click',stop,true),50)}else h.tap?.()};
+ addEventListener('pointermove',mv,{passive:false});addEventListener('pointerup',up);addEventListener('pointercancel',up)});
+const dock=side=>{S.dock=side;draw();say(side?(S.os=='Linux'?'Snapped by the system to half the screen. Ibis fits itself to it.':'Docked: a tall column next to your text. It stays open while you write.'):'Pulled away: its old size is back.')};
+$('grip').addEventListener('keydown',e=>{if(e.key=='Enter'||e.key==' '){e.preventDefault();dock(S.dock?'':'right')}});
+drags($('grip'),e=>{const D=$('desk').getBoundingClientRect(),was=S.dock,p=$('pick').getBoundingClientRect();let side='';
+ return{move(m,dx,dy){const W=D.width,cx=m.clientX-D.left;if(S.dock){S.dock='';S.x=cx-30;lay()}
+  S.x=was?cx-30:p.left-D.left+dx;S.y=(was?m.clientY-D.top-26:p.top-D.top+dy);side=cx<36?'left':cx>W-Math.min(60,W*.12)?'right':'';lay();
+  const w=S.os=='Linux'?W/2:Math.min(320,W*.8),g=$('edge').style;g.display=side?'block':'none';g.width=w+'px';g.left=side=='left'?0:W-w+'px'},
+ end(){$('edge').style.display='none';if(side){S.x=null;S.y=24;dock(side)}else if(was)dock('');else say(S.os=='Linux'?'On Linux the system moves windows, so next time it opens where the system wants.':'Moved. It opens here next time, on this screen.')}}});
+drags($('size'),()=>{const p=$('pick').getBoundingClientRect(),D=$('desk').getBoundingClientRect();S.x=p.left-D.left;S.y=p.top-D.top;
+ return{move(m,dx,dy){S.w=Math.max(300,p.width+dx);S.h=Math.max(250,p.height+dy);lay()},end(){S.w=$('pick').offsetWidth;S.h=$('pick').offsetHeight;say('It keeps this size, also with one result.')}}});
+const spot=m=>{const p=$('pick');p.style.pointerEvents='none';const t=document.elementFromPoint(m.clientX,m.clientY);p.style.pointerEvents='';return t?.closest?.('[data-w]')};
+const carry=(l,tap)=>l.length&&{tap,move(m){const g=$('ghost').style;$('ghost').textContent=cite(l);g.display='block';g.left=Math.min(m.clientX+12,innerWidth-200)+'px';g.top=m.clientY+14+'px';$('pick').classList.add('fade');
+ document.querySelectorAll('.here').forEach(x=>x.classList.remove('here'));spot(m)?.classList.add('here')},
+ end(m){$('ghost').style.display='none';$('pick').classList.remove('fade');const t=spot(m);if(t&&m.type=='pointerup')put(l,+t.dataset.w,'Dropped in the text. The shelf is empty again, so it can’t go in twice.');else{text();say('Let go over a word in the text to drop it there.')}}};
+const toggle=()=>{if(!shelf.length&&!isNew()&&now()[0])add(now()[0]);$('open').hidden=!$('open').hidden;list();foot()};
+drags($('shelf'),()=>carry(now()));$('shelf').addEventListener('click',toggle);
+$('rows').addEventListener('click',e=>{const st=e.target.closest('[data-set]'),cr=e.target.closest('[data-c]');if(e.target.id=='nmgo')return saveName();if(st){taking=st.dataset.set;rows();$('q').focus({preventScroll:true});return say('Hold Ctrl, Command or Alt and press a letter. Escape stops.')}if(cr){const c=cmds()[+cr.dataset.c];return c&&run(c[0])}if(e.target.closest('[data-out],[data-go],[data-in]'))return void special();const a=e.target.closest('[data-add]'),l=e.target.closest('[data-i]');if(a){add(found()[+a.dataset.add]);rows();list();foot();say('Added to the shelf. The list didn’t move.')}else if(l){sel=+l.dataset.i;rows();foot()}});
+drags($('rows'),e=>{const l=e.target.closest('[data-i]');if(!l||e.target.closest('button')||e.pointerType=='touch')return;return carry([{...found()[+l.dataset.i]}])});
+drags($('open'),e=>{if(!e.target.closest('.h'))return;const k=e.target.closest('.it').dataset.k;return{move(m){const its=[...$('open').querySelectorAll('.it')],i=its.findIndex(x=>m.clientY<x.getBoundingClientRect().bottom);move(k,i<0?its.length-1:i);$('open').querySelector(`[data-k="${k}"]`).classList.add('mv')},end(){list()}}});
+$('text').addEventListener('click',e=>{const t=e.target.closest('[data-w]');if(t){caret=+t.dataset.w;text()}});
+draw();say('Type “tid” and press Enter. There’s nothing else to learn.');new ResizeObserver(lay).observe($('desk'));
+}</script>
+<script>{
+const $=i=>document.getElementById(i),low=s=>s.toLowerCase();
+const P=Object.fromEntries([
+['salt16','The Salt Tax and the Sea','Haddad',2016,0,[]],
+['field','A Field Guide to Estuaries','Lindqvist',2017,1,[]],
+['flood','After the Flood, a Town Remembers','Okafor & Haddad',2018,0,['salt16']],
+['shore','Mapping a Moving Shore','Vale',2019,1,['field','salt16']],
+['count','Counting Winter Birds','Tan & Brand',2020,0,['field']],
+['tides','Tides and Memory','Okafor & Tan',2021,1,['shore','flood','field']],
+['whose','Whose Shoreline?','Sharma',2022,0,['shore','tides']],
+['birds','Wading Birds in Winter','Tan',2022,1,['count','field']],
+['light','Light on Salt Water','Moreau',2023,1,['tides','shore']],
+['hold','Maps That Would Not Hold Still','Quill',2023,0,['shore','tides','flood']],
+['roads','Salt Roads','Okafor',2024,1,['salt16','tides','whose']],
+['moved','The Year the River Moved','Brand',2025,0,['roads','hold','shore']]
+].map(([id,t,w,y,own,c])=>[id,{id,t,w,y,own,c}]));
+const all=Object.values(P),by=id=>all.filter(p=>p.c.includes(id)),ref=id=>P[id].c.map(x=>P[x]);
+const Q={'tides>shore':['4','We walked the same streets that Vale had mapped two years before.'],'tides>flood':['9','The town’s own account is told in full elsewhere.'],'light>tides':['2','Every shore is remembered twice, once by the water.'],'light>shore':['6','The line between marsh and sea is taken from Vale.'],'roads>tides':['11','Memory of a flood outlasts its marks on the wall.'],'roads>salt16':['1','The tax rolls give the only dates we can trust.'],'shore>field':['3','Plants tell the old waterline better than walls do.'],'birds>count':['2','We repeat the winter counts at the same six sites.'],'tides>field':['14','Reeds were named after Lindqvist.'],'roads>whose':['7','Who owns a shoreline is a newer question.'],'shore>salt16':['5','Older maps survive because the sea was taxed.'],'birds>field':['1','Names follow the field guide.']};
+const S={os:'Mac',v:'walk',at:'tides',col:1,i:0,a:'shore',b:'roads',set:['tides','shore','light'],ver:'pre',back:[]};
+let rows=[];const say=t=>$('l-say').textContent=t;
+const nm=p=>`${p.w} ${p.y}`,isAre=p=>p.w.includes('&');
+const item=(p,extra)=>{rows.push(p.id);const n=rows.length-1;return`<button class="pr ${n==S.i?'on':''}" data-r="${n}" tabindex="${n==S.i?0:-1}"><strong>${p.t}</strong><small>${nm(p)}${extra?` · ${extra}`:''}</small>${p.own?'':'<i class="new">Not yours</i>'}</button>`};
+const quote=(from,to)=>P[from].own&&Q[from+'>'+to];
+const btn=(d,t,m)=>`<button ${d} class="${m?'main':''}">${t}</button>`;
+function foot(note){const p=P[rows[S.i]];$('lf').innerHTML=`<p>${note||''}</p>`+(p?(S.v=='walk'?btn('data-step','Step to It'):btn('data-walk','Walk From It'))+btn('data-cite',p.own?'Cite':'Save and Cite',1):'')}
+const V={
+walk(){const p=P[S.at],o=ref(S.at).sort((a,b)=>b.y-a.y),n=by(S.at).sort((a,b)=>a.y-b.y);$('lh').innerHTML=(S.back.length?btn('data-back class2','‹ '+nm(P[S.back.at(-1)])).replace('class2','').replace('class=""','class="add"'):'')+'<p>Left goes back in time, right goes forward.</p>';
+ const l=o.map(x=>item(x)).join(''),r=n.map(x=>item(x)).join(''),s=P[rows[S.i]],older=s&&p.c.includes(s.id),q=s&&(older?quote(p.id,s.id):quote(s.id,p.id));
+ $('lb').innerHTML=`<div class="cols"><div><h5>It builds on</h5>${l||'<h5>Nothing found</h5>'}</div><div><div class="hub"><strong>${p.t}</strong><p>${nm(p)}${p.own?'':', not yours'}</p>${s?`<p class="why">${q?`Page ${q[0]} of ${older?'this paper':s.w+' '+s.y}, where it cites ${older?nm(s):'this one'}`:`How ${older?'this paper':s.w} uses it shows once you have the PDF.`}</p>${q?`<q>${q[1]}</q>`:''}`:''}</div></div><div><h5>Built on it</h5>${r||'<h5>Nothing yet</h5>'}</div></div>`;foot('Enter steps to the marked paper')},
+two(){const a=P[S.a],b=P[S.b],opt=x=>all.filter(p=>p.own).map(p=>`<option value="${p.id}" ${p.id==x?'selected':''}>${p.t}</option>`).join('');$('lh').innerHTML=`<select data-sel="a" aria-label="First paper">${opt(S.a)}</select><button class="sw" data-sw aria-label="Swap">⇄</button><select data-sel="b" aria-label="Second paper">${opt(S.b)}</select>`;
+ if(a==b){$('lb').innerHTML='<h5>Pick two different papers</h5>';return foot()}
+ const h=[],[o,n]=a.y<=b.y?[a,b]:[b,a],cap=s=>s[0].toUpperCase()+s.slice(1);
+ if(n.c.includes(o.id)||o.c.includes(n.id)){const q=quote(n.id,o.id);h.push(`<h5>${nm(n)} cites ${nm(o)}${q?`, page ${q[0]}: “${q[1]}”`:''}</h5>`)}
+ const mid=all.filter(p=>n.c.includes(p.id)&&p.c.includes(o.id)),share=ref(a.id).filter(p=>b.c.includes(p.id)),both=by(a.id).filter(p=>p.c.includes(b.id));
+ if(mid.length)h.push(`<h5>In between: cites ${nm(o)}, and ${nm(n)} cites it</h5>`+mid.map(p=>item(p)).join(''));
+ if(share.length)h.push('<h5>Both cite this</h5>'+share.map(p=>item(p)).join(''));if(both.length)h.push('<h5>Cites them both</h5>'+both.map(p=>item(p)).join(''));
+ if(!h.length){const w=path(a.id,b.id);h.push(`<h5>Not close, but there is a way</h5><div class="chain">`+w.map((id,i)=>item(P[id])+(i<w.length-1?`<em>${P[id].c.includes(w[i+1])?'cites':'is cited by'}</em>`:'')).join('')+'</div>')}
+ $('lb').innerHTML=h.join('');foot(rows.length?'':'No other link found')},
+set(){const s=S.set.map(i=>P[i]),free=all.filter(p=>p.own&&!S.set.includes(p.id));$('lh').innerHTML=s.map(p=>`<span class="tk">${nm(p)}<button data-out="${p.id}" aria-label="Take out ${nm(p)}">×</button></span>`).join('')+(free[0]?`<button class="add" data-in="${free[0].id}">Add ${nm(free[0])}</button>`:'');
+ const c=all.filter(p=>!S.set.includes(p.id)).map(p=>({p,o:s.filter(x=>x.c.includes(p.id)).length,n:s.filter(x=>p.c.includes(x.id)).length})),word=(k)=>k==s.length?(k==2?'both':'all '+k):k==1?'one':k+' of them',lst=(k,f)=>c.filter(x=>x[k]>1).sort((a,b)=>b[k]-a[k]||a.p.own-b.p.own).map(x=>item(x.p,f(x[k]))).join('');
+ const o=lst('o',k=>`cited by ${word(k)}`),n=lst('n',k=>`cites ${word(k)}`);$('lb').innerHTML=(o?'<h5>These keep citing it</h5>'+o:'')+(n?'<h5>Newer, and cites several of these</h5>'+n:'')||`<h5>${s.length<2?'Needs at least two papers':'These have nothing in common'}</h5>`;foot(rows.length?'What your citation holds, and what sits near it':'')},
+ver(){const d={pre:['You’re about to cite the first draft','Wading Birds in Winter','Tan 2021, preprint','It came out in a journal a year later. The page numbers and one table changed.',[['Wading Birds in Winter','Tan 2022, Marsh Letters','Published version'],['Wading Birds in Winter: Correction','Tan 2023, Marsh Letters','Corrects table 2'],['On Counting in the Dark','Lindqvist 2023, Marsh Letters','Replies to it'],['Winter counts, six sites','Tan 2022, data','The data behind it']]]}[S.ver];$('lh').innerHTML=`<div><strong>${d[0]}</strong><p>${d[1]} · ${d[2]}</p></div>`;rows=d[4].map((_,i)=>'v'+i);
+ $('lb').innerHTML='<div class="vers"><p>'+d[3]+'</p>'+d[4].map((r,i)=>`<h5>${r[2]}</h5><button class="pr ${i==S.i?'on':''}" data-r="${i}" tabindex="${i==S.i?0:-1}"><strong>${r[0]}</strong><small>${r[1]}</small></button>`).join('')+'</div>';$('lf').innerHTML='<p>Nothing changes until you choose</p>'+btn('data-keep','Keep the Draft')+btn('data-cite',S.i?'Cite This Too':'Cite the Published One',1)}
+};
+function path(a,b){const from={[a]:null},q=[a];while(q.length){const x=q.shift();if(x==b)break;for(const p of [...ref(x),...by(x)])if(!(p.id in from)){from[p.id]=x;q.push(p.id)}}const r=[];for(let x=b;x;x=from[x])r.unshift(x);return r}
+function draw(f){rows=[];V[S.v]();if(S.i>=rows.length&&rows.length){S.i=0;rows=[];V[S.v]()}$('lp').className='mat '+low(S.os);document.querySelectorAll('#l-ctl button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.os?b.dataset.os==S.os:b.dataset.v==S.v&&(b.dataset.far?S.a=='birds':S.v!='two'||S.a!='birds')));if(f)$('lb').querySelector('.on')?.focus({preventScroll:true})}
+const step=id=>{S.back.push(S.at);S.at=id;S.i=0;S.v='walk';draw(1);say(`Now at ${nm(P[id])}. ${P[id].own?'':'It isn’t in your library, and you can still look around from it.'}`)};
+const back=()=>{if(S.back.length){S.at=S.back.pop();S.i=0;draw(1)}};
+const intro={walk:'Start at Okafor 2021. The middle shows the sentence where one paper cites the other, so you see why, not only that.',two:'Two papers you know are connected, and you forgot how. Every line says it in words.',set:'The papers in the citation you are writing. Below: what they have in common that you may have missed.',ver:'The relation that can make a citation wrong: a draft, when the real thing is out.'};
+$('l-ctl').innerHTML=`<div role="group" aria-label="Question"><span>Try</span>${[['walk','Back and forward'],['two','What connects two'],['two','Two far apart',1],['set','What several share'],['ver','The right version']].map(([v,t,f])=>`<button data-v="${v}" ${f?'data-far="1"':''}>${t}</button>`).join('')}</div><div role="group" aria-label="System"><span>System</span>${['Mac','Windows','Linux'].map(o=>`<button data-os="${o}">${o}</button>`).join('')}</div>`;
+$('l-ctl').addEventListener('click',e=>{const d=e.target.closest('button')?.dataset;if(!d)return;if(d.os){S.os=d.os;return draw()}S.v=d.v;S.i=0;S.back=[];if(d.v=='walk')S.at='tides';if(d.v=='two')[S.a,S.b]=d.far?['birds','roads']:['shore','roads'];if(d.v=='set')S.set=['tides','shore','light'];draw(1);say(d.far?'Nothing links these two directly. The chain reads from top to bottom.':intro[d.v])});
+$('lp').addEventListener('change',e=>{const k=e.target.dataset.sel;if(k){S[k]=e.target.value;S.i=0;draw();$('lh').querySelector(`[data-sel=${k}]`).focus()}});
+$('lp').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset,id=rows[S.i];
+ if(d.r){const n=+d.r;if(n==S.i&&S.v=='walk')return step(rows[n]);S.i=n;return draw(1)}
+ if('back'in d)return back();if('step'in d||'walk'in d)return step(id);if('sw'in d){[S.a,S.b]=[S.b,S.a];return draw()}
+ if(d.out){S.set=S.set.filter(x=>x!=d.out);S.i=0;return draw(1)}if(d.in){S.set.push(d.in);S.i=0;return draw(1)}
+ if('keep'in d)return say('The draft stays. Ibis won’t ask about this paper again.');
+ if('cite'in d)say(S.v=='ver'?(S.i?'Added beside it in the same citation.':'The published one is cited. Its page numbers may differ from the draft’s.'):P[id].own?`(${P[id].w}, ${P[id].y}) is in your text.`:`“${P[id].t}” is saved first, then cited. You see what gets saved before it happens.`)});
+$('lb').addEventListener('keydown',e=>{if(!e.target.closest('.pr'))return;const k=e.key,n=rows.length;
+ if(k=='ArrowDown'||k=='ArrowUp'){e.preventDefault();S.i=Math.max(0,Math.min(n-1,S.i+(k=='ArrowDown'?1:-1)));return draw(1)}
+ if(S.v=='walk'&&(k=='ArrowLeft'||k=='ArrowRight')){e.preventDefault();const o=P[S.at].c.length,older=S.i<o;if(k=='ArrowLeft'){if(older)return step(rows[S.i]);if(o)S.i=0}else{if(!older)return step(rows[S.i]);if(n>o)S.i=o}return draw(1)}
+ if(k=='Backspace'||k=='Escape'){e.preventDefault();back()}});
+const T=(id,h,r)=>$(id).innerHTML=h.map(x=>`<p class="h">${x}</p>`).join('')+r.map(x=>`<b>${x[0]}</b><p>${x[1]}</p><p>${x[2]}</p>`).join('');
+T('l-tab',['You ask','You get','What it takes'],[
+['What came before, and after?','Two sides around one paper. Keep pressing left to reach the roots, right to reach the newest.','A lookup per step. It sends that paper’s DOI. The sentence comes from the PDF on your computer, and only when the paper is yours. Finding that sentence is not tried yet.'],
+['How are these two connected?','A direct citation, a paper in between, a shared source, or a paper that cites both.','Three lookups. A longer chain takes many more, so I’d stop at one paper in between and say so.'],
+['What am I missing?','What the papers in your citation keep citing, with “Not yours” on the ones you lack.','One lookup for older papers. The newer ones need a few.'],
+['Is this the right version?','The published version of a draft, a correction, a reply, or the data.','Crossref keeps these links when publishers send them. Ibis already warns about pulled papers.']]);
+T('l-try',['Question','What came back','How long'],[
+['Between two well-known papers','“Deep learning” (2015) cites “Long Short-Term Memory” (1997), and 10 papers sit in between.','A quarter of a second each, in OpenAlex.'],
+['What both cite','Only one paper.','A quarter of a second.'],
+['What cites both','11,948 papers. A list this long needs an order, such as the most cited or the newest.','A quarter of a second.'],
+['Drafts with a published version','Crossref lists 736,152. Replies are thin: 5,326.','For one draft, about an eighth of a second. I tried five that have one, and each named its published paper.']]);
+$('l-no').innerHTML=[['A map of dots','Fun to look at, slow to read. Names in a list say more, and arrow keys work.'],['“87% similar”','A number nobody can check. Every link here can be opened and read.'],['Following links by itself','Each step sends a DOI, so each step is your press.']].map(r=>`<div class="row"><h3>${r[0]}</h3><p style="grid-column:2/-1">${r[1]}</p></div>`).join('');
+draw();say(intro.walk);
+}
+{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const I=p=>`<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+const ic={paper:I('<path d="M5 2.5h7L15.500 6v11.500H5zM12 2.500V6h3.500"/>'),who:I('<circle cx="10" cy="7" r="3.200"/><path d="M4 17c.6-3.500 3-5 6-5s5.400 1.500 6 5"/>'),where:I('<path d="M4 4h5a2 2 0 011 2v11a2 2 0 00-1-1H4zM16 4h-5a2 2 0 00-1 2v11a2 2 0 011-1h5z"/>'),cites:I('<path d="M4 10h11M11 6l4 4-4 4"/>'),by:I('<path d="M16 10H5M9 6l-4 4 4 4"/>'),with:I('<circle cx="7.500" cy="10" r="4.500"/><circle cx="12.500" cy="10" r="4.500"/>'),web:I('<circle cx="10" cy="10" r="7"/><path d="M3 10h14M10 3c5 5 5 9 0 14M10 3c-5 5-5 9 0 14"/>')};
+const D=[['tides','Tides and Memory','Ada Okafor|Wei Tan','Journal of Coasts',2021,'floods memory interviews','a map of the flooded streets','Last spring|Writing Chapter 2',1],
+['salt','Salt Roads','Ada Okafor','River Review',2024,'salt trade routes','a map of the salt routes','Last week',1],
+['shore','Mapping a Moving Shore','Ines Vale','Shoreline Studies',2019,'maps erosion shoreline','four maps of one shoreline','Last spring|Writing Chapter 2',1],
+['light','Light on Salt Water','Jules Moreau','Marsh Letters',2023,'marsh light','a photo of the marsh at dusk','Writing Chapter 2',1],
+['birds','Wading Birds in Winter','Wei Tan','Marsh Letters',2022,'birds counting winter','a bar chart of bird counts','Last spring',1],
+['guide','A Field Guide to Estuaries','Elin Lindqvist','Estuary Press',2017,'estuaries plants','drawings of reeds','Last year',1],
+['flood','After the Flood, a Town Remembers','Ada Okafor|Sami Haddad','Journal of Coasts',2018,'floods memory town','','',0],
+['whose','Whose Shoreline?','Priya Sharma','Shoreline Studies',2022,'maps law shoreline','','',0],
+['hold','Maps That Would Not Hold Still','Tom Quill','Journal of Coasts',2023,'maps erosion','','',0],
+['count','Counting Winter Birds','Wei Tan|Lena Brand','Bird Notes',2020,'birds counting','','',0],
+['tax','The Salt Tax and the Sea','Sami Haddad','River Review',2016,'salt trade','','',0]
+].map(([id,t,w,j,y,a,f,d,own])=>({id,t,w:w.split('|'),j,y,a,f,d:d.split('|').filter(Boolean),own}));
+const by=id=>D.find(p=>p.id==id),C={tides:['flood','shore','birds'],salt:['tax','tides'],shore:['guide'],hold:['shore','tides'],whose:['shore','tides'],light:['tides','guide'],birds:['count']},cited=id=>Object.keys(C).filter(k=>C[k].includes(id)),beside={tides:['shore','light'],shore:['tides','light'],light:['tides','shore']};
+const last=n=>n.split(' ').at(-1),kinds={who:'Who',where:'Journal',about:'About',fig:'In a figure',when:'When'};
+const S={os:'Mac',far:0};let clues=[],trail=[],q='',sel=0,ask='',rows=[];
+const say=t=>$('r-say').textContent=t,low=s=>s.toLowerCase();
+const fits=(p,c)=>({who:()=>p.w.includes(c.v),where:()=>p.j==c.v,about:()=>low(p.a+' '+p.t).includes(low(c.v)),fig:()=>low(p.f).includes(low(c.v)),when:()=>p.d.includes(c.v)})[c.k]();
+const goesOut=c=>/who|where|about/.test(c.k),uniq=a=>[...new Set(a)],mine=D.filter(p=>p.own);
+const text=p=>low([p.t,...p.w,p.j,p.y,p.a,p.f].join(' '));
+const values={who:()=>uniq(mine.flatMap(p=>p.w)),where:()=>uniq(mine.map(p=>p.j)),about:()=>['floods','maps','salt','marsh','birds'],fig:()=>['map','photo','bar chart','drawing'],when:()=>['Last week','Last spring','Writing Chapter 2','Last year']};
+/* the clues that what is typed could be */
+function guess(){const w=low(q.trim());if(ask)return values[ask]().filter(v=>low(v).includes(w)).map(v=>({k:ask,v}));if(w.length<2)return[];return Object.keys(values).flatMap(k=>values[k]().filter(v=>low(v).split(' ').some(x=>x.startsWith(w))).map(v=>({k,v}))).filter(g=>!clues.some(c=>c.k==g.k&&c.v==g.v)).slice(0,5)}
+const row=(p,note)=>({p,i:'paper',n:p.t,s:`${p.w.map(last).join(', ')} · ${p.j} · ${p.y}`,e:note||'',go:()=>done(p)});
+const plural=(n,w)=>`${n} ${w}${n==1?'':'s'}`;
+function around(p){const c=(C[p.id]||[]).map(by),b=cited(p.id).map(by),yours=l=>`${l.filter(x=>x.own).length} yours`;return[...p.w.map(w=>({h:w==p.w[0]?'People':'',i:'who',n:w,e:plural(D.filter(x=>x.w.includes(w)).length,'paper'),list:()=>D.filter(x=>x.w.includes(w)),name:last(w)})),{h:'Journal',i:'where',n:p.j,e:plural(D.filter(x=>x.j==p.j).length,'paper'),list:()=>D.filter(x=>x.j==p.j),name:p.j},...(beside[p.id]?[{h:'Beside it',i:'with',n:'You cited these in the same place',e:plural(beside[p.id].length,'paper'),list:()=>beside[p.id].map(by),name:'Cited beside it'}]:[]),...(b.length?[{h:'Papers',i:'by',n:'Cite this one',e:`${b.length}, ${yours(b)}`,list:()=>b,name:'Cite this one'}]:[]),...(c.length?[{h:b.length?'':'Papers',i:'cites',n:'This one cites',e:`${c.length}, ${yours(c)}`,list:()=>c,name:'This one cites'}]:[])].map(r=>({...r,go:()=>step({name:r.name,list:r.list()})}))}
+const split=l=>{const a=l.filter(p=>p.own).map(p=>row(p)),b=l.filter(p=>!p.own).map(p=>row(p));if(a[0])a[0].h='Yours';if(b[0])b[0].h='Not yours yet';return[...a,...b]};
+function find(){const t=trail.at(-1),w=low(q.trim()).split(/\s+/).filter(Boolean);if(t){const r=t.p?around(t.p):split(t.list);return r.filter(x=>w.every(k=>low(x.n+' '+(x.s||'')).includes(k)))}
+ if(ask)return[];const n=clues.length;const score=(p,cs)=>cs.filter(c=>fits(p,c)).length,ok=p=>w.every(k=>text(p).includes(k)),out=[];
+ let l=mine.filter(ok).map(p=>({p,s:score(p,clues)})).filter(x=>!n||x.s).sort((a,b)=>b.s-a.s),h=-1;
+ for(const{p,s}of l){const miss=clues.filter(c=>!fits(p,c)).map(c=>c.k=='fig'?`no ${c.v}`:`not ${c.k=='who'?last(c.v):low(c.v[0])+c.v.slice(1)}`),r=row(p,n&&s<n?miss.join(', '):n&&p.f&&clues.some(c=>c.k=='fig')?p.f:'');if(s!=h&&n>1){r.h=s==n?`Fits all ${n}`:`Fits ${s} of ${n}`;h=s}else if(!out.length&&S.far)r.h='Yours';out.push(r)}
+ if(S.far){const cs=clues.filter(goesOut);const o=D.filter(p=>!p.own&&ok(p)).map(p=>({p,s:score(p,cs)})).filter(x=>cs.length?x.s==cs.length:w.length).map(x=>row(x.p));if(o[0])o[0].h='Not yours yet';out.push(...o)}
+ return out}
+function draw(){rows=find();sel=Math.max(0,Math.min(sel,rows.length-1));const g=trail.length?[]:guess(),f=$('rf'),r=rows[sel],t=trail.at(-1);$('rp').className='mat '+low(S.os);document.querySelectorAll('#r-ctl [data-os]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.os==S.os));
+ const chips=trail.length?trail.map((x,i)=>`<span class="tr ${i<trail.length-1?'dim':''}">${esc(x.name)}</span>`).join(''):clues.map((c,i)=>`<span class="clue ${S.far&&!goesOut(c)?'no':''}"><small>${kinds[c.k]}</small>${esc(c.k=='who'?last(c.v):c.v)}<button data-x="${i}" aria-label="Remove ${esc(c.v)}">×</button></span>`).join('');
+ const had=document.activeElement==$('rq');f.innerHTML=chips+`<input id="rq" aria-label="Search" autocomplete="off" spellcheck="false" placeholder="${ask?{who:'Which person?',where:'Which journal?',about:'What about?',fig:'What did the figure show?',when:'When did you last have it?'}[ask]:trail.length?'Search here':clues.length?'What else?':'Anything you remember'}" value="${esc(q)}">`;if(had)$('rq').focus({preventScroll:true});
+ $('rs').innerHTML=trail.length?'':g.length?g.map((c,i)=>`<button data-g="${i}"><small>${kinds[c.k]}</small>${esc(c.v)}</button>`).join(''):Object.entries(kinds).map(([k,v])=>`<button data-k="${k}">${v}</button>`).join('');$('rs').hidden=!!trail.length;
+ $('ro').innerHTML=(t?.p&&!q?`<div class="cd"><strong>${t.p.t}</strong><p>${t.p.w.join(', ')} · ${t.p.j} · ${t.p.y}</p></div>`:'')+rows.map((r,i)=>`${r.h?`<h5>${r.h}</h5>`:''}<button class="ir ${i==sel?'on':''}" data-r="${i}" tabindex="-1">${ic[r.i]}<span><strong>${esc(r.n)}</strong>${r.s?`<small>${esc(r.s)}</small>`:''}</span>${r.p&&!r.p.own?'<em class="new">Not yours</em>':r.e?`<em>${esc(r.e)}</em>`:''}</button>`).join('')+(!rows.length?`<div class="cd"><strong>${ask?'Pick one above, or type':'Nothing in your library fits'}</strong><p>${ask?'Tab takes the first.':'Everywhere looks beyond it.'}</p></div>`:'');
+ const sent=clues.filter(goesOut).map(c=>c.k=='who'?last(c.v):c.v),keep=clues.filter(c=>!goesOut(c));
+ $('rx').innerHTML=(trail.length?'<p>Backspace goes back</p>':`<div class="seg" role="group" aria-label="Where to look"><button data-far="0" aria-pressed="${!S.far}">Your library</button><button data-far="1" aria-pressed="${!!S.far}">Everywhere</button></div><p>${S.far?(sent.length||q?`Looks up only: ${esc([...sent,q.trim()].filter(Boolean).join(', '))}`:'Type or pick a clue first')+(keep.length?`. “${keep[0].v}” stays with you.`:''):''}</p>`)+(r?.p?`<button data-around>Around It <kbd>→</kbd></button><button class="main" data-go>${r.p.own?'Cite':'Save and Cite'}</button>`:r?'<button class="main" data-go>Open</button>':'');
+ const on=$('ro').querySelector('.on');if(on&&sel)on.scrollIntoView({block:'nearest'});else $('ro').scrollTop=0}
+const focus=()=>$('rq').focus({preventScroll:true});
+const step=x=>{trail.push(x);q='';sel=0;draw();focus();say(x.p?'Everything one step away from this paper. Pick a person, the journal, or the papers it’s tied to.':'Yours come first. Enter cites one, and → goes on from there.')};
+const done=p=>{say(p.own?`(${p.w.map(last).join(' & ')}, ${p.y}) is in your text.`:`“${p.t}” is saved to your library first, then cited. You see what gets saved before it happens.`)};
+const take=c=>{clues.push(c);ask='';q='';sel=0;draw();focus();say(clues.length>1?'Papers that miss one clue stay in the list, lower down, and say what doesn’t fit.':'One clue. Add another, or just type.')};
+const stories={bits:['Only bits of it',()=>{clues=[{k:'who',v:'Ada Okafor'},{k:'fig',v:'map'},{k:'when',v:'Last spring'}];S.far=0;trail=[]},'Somebody called Okafor, a map, last spring. Take a clue away, or add one.'],around:['From one paper to the next',()=>{clues=[];S.far=0;trail=[{p:by('tides'),name:'Okafor 2021'}]},'You have one paper and need its neighbours. Open “Cite this one”.'],far:['Beyond your library',()=>{clues=[{k:'who',v:'Ada Okafor'},{k:'about',v:'floods'}];S.far=1;trail=[]},'The same clues, looked up everywhere. Yours stay on top, and nothing is sent until you press Everywhere.'],blank:['Start empty',()=>{clues=[];S.far=0;trail=[]},'Type “oka”, “marsh” or “spring”, then Tab.']};
+$('r-ctl').innerHTML=`<div role="group" aria-label="Try"><span>Try</span>${Object.entries(stories).map(([k,v])=>`<button data-s="${k}" aria-pressed="false">${v[0]}</button>`).join('')}</div><div role="group" aria-label="System"><span>System</span>${['Mac','Windows','Linux'].map(o=>`<button data-os="${o}">${o}</button>`).join('')}</div>`;
+const tell=(k,f=1)=>{q='';ask='';sel=0;stories[k][1]();document.querySelectorAll('#r-ctl [data-s]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s==k));draw();if(f)focus();say(stories[k][2])};
+$('r-ctl').addEventListener('click',e=>{const d=e.target.closest('button')?.dataset;if(!d)return;if(d.s)tell(d.s);else{S.os=d.os;draw()}});
+$('rp').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return focus();const d=b.dataset;
+ if(d.x!=null){clues.splice(+d.x,1);sel=0;draw();return focus()}if(d.g)return take(guess()[+d.g]);if(d.k){ask=d.k;q='';draw();focus();return say({who:'Any author, not only the first.',where:'Journals and publishers from your own library.',about:'A word for the subject. It looks in titles, abstracts and tags.',fig:'Looks in the text under the figures of your PDFs, so it finds “map” if the caption says map.',when:'When you added it or last cited it. That stays on this computer.'}[d.k])}
+ if(d.far){S.far=+d.far;sel=0;draw();focus();return say(S.far?'Only who, journal and subject can be looked up elsewhere. When you read it, nobody else knows.':'Only your own papers.')}
+ if('around'in d)return step({p:rows[sel].p,name:`${last(rows[sel].p.w[0])} ${rows[sel].p.y}`});if('go'in d)return rows[sel].go();
+ if(d.r){const n=+d.r;if(!rows[n].p||n==sel)return sel=n,rows[n].go();sel=n;draw();focus()}});
+$('rp').addEventListener('input',e=>{if(e.target.id!='rq')return;q=e.target.value;sel=0;draw();const n=$('rq');n.focus({preventScroll:true});n.setSelectionRange(q.length,q.length)});
+$('rp').addEventListener('keydown',e=>{if(e.target.id!='rq')return;const k=e.key;
+ if(k=='ArrowDown'||k=='ArrowUp'){e.preventDefault();sel=Math.max(0,Math.min(rows.length-1,sel+(k=='ArrowDown'?1:-1)));draw();return focus()}
+ if(k=='Tab'&&!e.shiftKey&&!trail.length&&(q||ask)&&guess()[0]){e.preventDefault();return take(guess()[0])}
+ if(k=='ArrowRight'&&e.target.selectionStart==q.length&&rows[sel]){e.preventDefault();return rows[sel].p?step({p:rows[sel].p,name:`${last(rows[sel].p.w[0])} ${rows[sel].p.y}`}):rows[sel].go()}
+ if(k=='Enter'){e.preventDefault();if(ask){const v=guess()[0]||(q&&/about|fig/.test(ask)&&{k:ask,v:q.trim()});return v&&take(v)}return rows[sel]?.go()}
+ if(k=='Backspace'&&!q||k=='Escape'){e.preventDefault();if(ask)ask='';else if(q)q='';else if(trail.length)trail.pop();else clues.pop();sel=0;draw();focus()}});
+$('r-bars').innerHTML=[['The subject',93],['How it was done',38],['One claim it made',35],['When they last saw it',34],['What it found',28],['A word or phrase',20],['That it had a figure',16]].map(([n,v])=>`<div><span>${n}</span><i style="width:${v}%"></i><b>${v}%</b></div>`).join('');
+$('r-tab').innerHTML='<p class="h">Clue</p><p class="h">Today in Ibis</p><p class="h">What it would take</p>'+[
+['Who, journal','You can type “author:” or “journal:”, but you have to know that.','Only a better way to pick them. Quick to build.'],
+['When','Ibis keeps your latest 192 citations. Zotero keeps when you added a paper.','Remembering for longer, and words such as “last spring”. All of it stays on your computer.'],
+['In a figure','Not there.','Reading the text under figures in your PDFs. Finding a picture by its look would need AI, so that stays out.'],
+['Papers around one','Not there.','“Cites” and “cited by” come from OpenAlex, which Ibis already uses for lookups. I tried both, and each took about a quarter of a second. It misses some papers.'],
+['Cited beside it','Ibis remembers citations with several papers in them.','Only a list from that memory, for as long as it goes back.'],
+['Everywhere','Look Up Online finds a paper by its title.','The same list with yours on top. Saving one is the step you picked before.']
+].map(r=>`<b>${r[0]}</b><p>${r[1]}</p><p>${r[2]}</p>`).join('');
+$('r-no').innerHTML=[['Citation Graph for Zotero','A free add-on that shows which papers your library cites but doesn’t have. Borrowed: “yours” and “not yours” side by side.'],['Inciteful','Finds the papers that link two others. Borrowed: going on from a paper. Two at once could come later.'],['ResearchRabbit, Connected Papers','They draw a map of dots. Left behind: a list with names reads faster, and works from the keyboard.'],['Chat that guesses the paper','Left behind. It can name a paper that doesn’t exist, and a citation should never go wrong.']].map(r=>`<div class="row"><h3>${r[0]}</h3><p style="grid-column:2/-1">${r[1]}</p></div>`).join('');
+tell('bits',0);
+}
+{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const P=[['Mapping a Moving Shore','Vale',2019,'k5'],['Tides and Memory','Okafor',2021,'k1'],['Salt Roads','Okafor',2024,'k8'],['Light on Salt Water','Moreau',2023,'k4'],['A Field Guide to Estuaries','Lindqvist',2017,'k7'],['The Tidal Notebook','Lee',2026,'k6'],['Wading Birds in Winter','Tan',2022,'k2'],['Harbour Dues, 1911','Haddad',1911,'k3']].map(([t,w,y,k])=>({t,w,y,k}));
+const Q=[[0,'417','The marsh does not end; it is drawn to an end.'],[0,'422','Every map of the shore is a map of one tide.'],[1,'4','People remember the flood by its smell, and the marsh by its sound.'],[3,'88','At low water the marsh gives back the light it kept.'],[6,'12','Birds keep to the same three channels, winter after winter.'],[2,'31','Salt was carried along the shore long before it was carried inland.']];
+const S={form:'At the cursor',os:'Mac'};let sel=0,opts=[],docs=[];
+const say=t=>$('f-say').textContent=t,has=(p,w)=>(p.t+' '+p.w+' '+p.y).toLowerCase().includes(w),starts=(p,w)=>(p.t+' '+p.w+' '+p.y).toLowerCase().split(/\s+/).some(x=>x.startsWith(w));
+const words=s=>s.toLowerCase().split(/\s+/).filter(Boolean);
+const paper=(p,x='')=>`<div class="leaf ${p.k}"><h6>${p.t}</h6>${/k5|k8/.test(p.k)?'<div class="fig"></div>':''}${x}${'<i></i>'.repeat(p.k=='k4'?3:16)}</div>`;
+/* what the typed words mean */
+const parse=s=>{let pre='',pg='';const w=words(s).filter(x=>{if(/^(see|cf\.?)$/.test(x)&&!pre){pre=x;return 0}return 1});if(w.length>1&&/^\d+([-–]\d+)?$/.test(w.at(-1))&&!P.some(p=>p.y==w.at(-1)))pg=w.pop();return{pre,pg,w,m:w.length?P.filter(p=>w.every(x=>starts(p,x))):[]}};
+const one=(p,pg)=>`${p.w}, ${p.y}${pg?`, p${/[-–]/.test(pg)?'p':''}. ${pg}`:''}`;
+const intro={'At the cursor':'There’s no window. Type a bracket and two letters where you write, and the papers show up right there.','Written out':'The search field is the citation. Write it the way you’d say it, and it takes shape while you type.','What it said':'You remember a sentence, not who wrote it. Search what your papers say, and the page comes along.','How it looked':'You remember a yellow cover or a scanned page. Every paper keeps its place; typing only dims the others.'};
+const start={'At the cursor':'(va','Written out':'see vale 417; okafor','What it said':'marsh','How it looked':''};
+const article=x=>`<div class="wd"><header>Chapter 2.docx</header><article>The shoreline moved twice that winter, and each time the maps were redrawn by hand. Nobody agreed on where the marsh ended${docs.map(d=>' '+d).join('')} ${x}</article></div>`;
+function draw(){sel=0;const f=S.form,o=S.os.toLowerCase(),box=$('fst');
+ const inp=(p,c='')=>`<input id="fq" class="${c}" value="${esc(start[f])}" aria-label="${p}" placeholder="${c?'':p}" autocomplete="off" spellcheck="false">`;
+ box.innerHTML=f=='At the cursor'?article(inp('Write here','inl'))+`<div id="strip" class="mat ${o}"></div>`:article('<span class="car2"></span>')+`<div class="mat big ${o} ${f=='How it looked'?'wall':''}">${inp({'Written out':'Write the citation','What it said':'What did it say?','How it looked':'Search'}[f])}<div id="fo" style="display:contents"></div></div>`;
+ document.querySelectorAll('#f-ctl button').forEach(x=>x.setAttribute('aria-pressed',S[x.dataset.k]==x.dataset.v));up()}
+function up(){const q=$('fq').value,f=S.form;({'At the cursor':cur,'Written out':wri,'What it said':sai,'How it looked':loo})[f](q)}
+function cur(q){const i=$('fq'),s=$('strip'),m=q.match(/[(@]([^()@]*)$/);i.style.width=Math.max(1,q.length+1)+'ch';const a=m&&m[1].trim()?parse(m[1]):{m:[]};opts=a.m.slice(0,4).map(p=>({p,pg:a.pg}));sel=Math.min(sel,Math.max(0,opts.length-1));s.hidden=!opts.length;if(s.hidden)return;
+ s.innerHTML=opts.map((o,n)=>`<button tabindex="-1" data-i="${n}" class="${n==sel?'on':''}"><kbd>${n+1}</kbd><b>${one(o.p,o.pg)}</b><span>${o.p.t}</span></button>`).join('');
+ const b=$('fst').getBoundingClientRect(),r=i.getBoundingClientRect();s.style.left=Math.max(8,Math.min(r.left-b.left-12,b.width-s.offsetWidth-8))+'px';s.style.top=r.bottom-b.top+8+'px'}
+let part=-1;
+function wri(q){const ps=q.split(';').map(s=>s.trim()).filter(Boolean).map(s=>({s,...parse(s)}));part=ps.findIndex(p=>p.m.length>1);opts=part>=0?ps[part].m:[];sel=Math.min(sel,Math.max(0,opts.length-1));const ok=ps.length&&ps.every(p=>p.m.length==1);
+ const sorted=ok?[...ps].sort((a,b)=>a.m[0].w.localeCompare(b.m[0].w)||a.m[0].y-b.m[0].y):ps;
+ const t=p=>p.m.length==1?esc((p.pre?p.pre+' ':'')+one(p.m[0],p.pg)):p.m.length?`${p.pre?p.pre+' ':''}<span class="q">${esc(p.m[0].w)}, which one?</span>`:`<span class="n">${esc(p.s)}</span>`;
+ const live=ps.length?'('+sorted.map(t).join('; ')+')':'<span style="opacity:.4">(Vale, 2019)</span>';
+ $('fo').innerHTML=`<div class="live">${live}</div><div class="parts">${ps.map((p,i)=>`<div><span>${esc(p.s)}</span><strong>${p.m.length==1?p.m[0].t:p.m.length?`${p.m.length} papers fit`:'No paper fits this'}</strong><span>${p.m.length==1&&p.pg?'page '+p.pg:''}</span></div>${i==part?`<div class="pick1">${p.m.map((x,n)=>`<button tabindex="-1" data-i="${n}" class="${n==sel?'on':''}"><b>${x.y}</b>${x.t}</button>`).join('')}</div>`:''}`).join('')}</div><footer><span>${ok?'Goes in exactly like this':part>=0?'Enter picks the marked one':'A semicolon starts the next paper'}</span><button data-go ${ok||part>=0?'':'disabled'}>${part>=0?'Pick':'Cite'}</button></footer>`;S.ready=ok&&live}
+function sai(q){const w=words(q);opts=Q.filter(([,,t])=>w.every(x=>t.toLowerCase().includes(x)));sel=Math.min(sel,Math.max(0,opts.length-1));const mk=t=>w.length?esc(t).replace(new RegExp('('+w.map(x=>x.replace(/[^\p{L}\p{N}]/gu,'\\$&')).join('|')+')','gi'),'<mark>$1</mark>'):t,c=opts[sel];
+ $('fo').innerHTML=`<div class="saidg"><div class="said">${opts.map(([i,g,t],n)=>`<button tabindex="-1" data-i="${n}" class="${n==sel?'on':''}">${mk(t)}<small>${one(P[i],g)} · ${P[i].t}</small></button>`).join('')||'<p style="padding:14px">None of your papers say that.</p>'}</div>${c?`<div class="leaf"><i></i><i></i><i></i><i></i><i></i><em>${c[2]}</em>${'<i></i>'.repeat(16)}<div style="text-align:center">${c[1]}</div></div>`:'<div></div>'}</div><footer><span>${c?'The page comes from the PDF itself':''}</span><button data-go ${c?'':'disabled'}>Insert Quote</button></footer>`}
+const ok=(p,w)=>w.every(x=>has(p,x));
+function loo(q){const w=words(q);opts=P;if(!ok(P[sel],w)){const n=P.findIndex(p=>ok(p,w));if(n>=0)sel=n}$('fo').innerHTML=`<div class="grid">${P.map((p,n)=>`<button tabindex="-1" data-i="${n}" class="${ok(p,w)?n==sel?'on':'':'off'}" aria-label="${p.t}, ${p.w}, ${p.y}">${paper(p)}<span>${p.w}, ${p.y}</span></button>`).join('')}</div><footer><span>${P[sel].t}</span><button data-go ${ok(P[sel],w)?'':'disabled'}>Cite</button></footer>`}
+const land=(h,t)=>{docs.push(h);if(docs.length>3)docs.shift();const f=S.form,k=start[f];if(f=='At the cursor'){start[f]='';draw();start[f]=k}else{$('fq').value='';const a=$('fst').querySelector('article');a.innerHTML=a.innerHTML.replace('<span class="car2">',h+' <span class="car2">');up()}$('fq').focus({preventScroll:true});say(t)};
+function go(){const f=S.form,o=opts[sel];if(f=='At the cursor'){if(!o)return;const v=$('fq').value.replace(/[(@][^()@]*$/,'');return land(esc(v)+`<b>(${one(o.p,o.pg)})</b>`,'It’s in, and your hands never left the sentence. Type ( and two letters again.')}
+ if(f=='Written out'){if(part>=0){const a=$('fq').value.split(';').map(s=>s.trim()).filter(Boolean),p=parse(a[part]);a[part]=[p.pre,o.w.toLowerCase(),o.y,p.pg].filter(Boolean).join(' ');$('fq').value=a.join('; ');sel=0;up();$('fq').focus({preventScroll:true});return say('Picked. Now the whole citation is clear, and Enter puts it in.')}if(S.ready)land(`<b>${S.ready}</b>`,'Two papers, a page and a “see”, without opening an editor.');return}
+ if(f=='What it said'&&o)return land(`“${o[2].replace(/\.$/,'')}” <b>(${one(P[o[0]],o[1])})</b>.`,'Quote, paper and page went in together, so none of the three can be wrong.');
+ if(f=='How it looked'&&ok(o,words($('fq').value)))land(`<b>(${one(o)})</b>`,'Found by sight. Its place on the wall stays the same next time.')}
+const cols=()=>getComputedStyle($('fst').querySelector('.grid')).gridTemplateColumns.split(' ').length;
+$('fst').addEventListener('input',()=>{sel=0;up()});
+$('fst').addEventListener('keydown',e=>{const k=e.key;if(e.isComposing)return;if(k=='Enter'){e.preventDefault();return go()}if(k=='Escape'){e.preventDefault();if(S.form=='At the cursor'){$('strip').hidden=true;opts=[];return say('It stays plain text, as if Ibis had never been there.')}$('fq').value='';sel=0;return up()}
+ if(S.form=='At the cursor'&&/^[1-4]$/.test(k)&&(e.metaKey||e.altKey)&&opts[k-1]){e.preventDefault();sel=k-1;return go()}
+ const wall=S.form=='How it looked',d={ArrowDown:wall?cols():1,ArrowUp:wall?-cols():-1,ArrowRight:wall&&1,ArrowLeft:wall&&-1}[k];if(!d||!opts.length)return;e.preventDefault();
+ if(wall){const w=words($('fq').value);let n=sel+d;while(n>=0&&n<P.length&&!ok(P[n],w))n+=d;if(n>=0&&n<P.length)sel=n}else sel=Math.max(0,Math.min(opts.length-1,sel+d));up();$('fst').querySelector('.said .on,.grid .on')?.scrollIntoView({block:'nearest'})});
+$('fst').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return $('fq').focus({preventScroll:true});if(b.dataset.i!=null){const n=+b.dataset.i,same=n==sel;sel=n;if(same||S.form=='At the cursor'||S.form=='Written out')return go();up();return $('fq').focus({preventScroll:true})}if('go' in b.dataset)go()});
+const grp=(n,k,o)=>`<div role="group" aria-label="${n}"><span>${n}</span>${o.map(v=>`<button data-k="${k}" data-v="${v}">${v}</button>`).join('')}</div>`;
+$('f-ctl').innerHTML=grp('You remember','form',[]).replace('</div>',[['At the cursor','The name'],['Written out','Several, with pages'],['What it said','What it said'],['How it looked','How it looked']].map(([v,l])=>`<button data-k="form" data-v="${v}">${l}</button>`).join('')+'</div>')+grp('System','os',['Mac','Windows','Linux']);
+$('f-ctl').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S[b.dataset.k]=b.dataset.v;if(b.dataset.k=='form')docs=[];draw();say(b.dataset.k=='form'?intro[S.form]:'Same shape and keys, in the material of that system.');$('fq').focus({preventScroll:true})});
+$('f-tab').innerHTML='<p class="h">You remember</p><p class="h">Why it could win</p><p class="h">What’s there, what’s missing</p><p class="h">What could go wrong</p>'+[
+['The name','The fastest there is: no shortcut, no window, your eyes stay on the sentence.','You already chose that Ibis picks up “(Okafor” before the cursor. New is that no window opens. Ibis has to see what you type there: likely in many Mac and Windows apps, in Obsidian and in Word. On Linux probably only in apps with an Ibis add-on.','A bracket isn’t always a citation. It may never take Enter from you unless a paper fits. Some people won’t want Ibis reading along, so it starts switched off.'],
+['Several, with pages','Three papers with pages in one line. No editor, no shelf to open.','“vale 417” works today for one paper. New is writing several, and seeing the finished citation while you type. It’s all inside Ibis, so it’s the same on all three systems.','Two papers by one person. Ibis asks and never guesses.'],
+['What it said','Quote and page come from the paper itself, so they can’t be typed wrong.','Highlights in the search are planned already. Searching the whole text of your PDFs is new, and needs a check of how fast it is with many papers.','Scanned papers have bad text. Ibis has to show the page beside the quote.'],
+['How it looked','Good for books, slides and scans.','New. Ibis would have to draw and keep a small picture of every first page.','Most papers in one journal look alike, so for them it’s slower than a name.']
+].map(r=>`<b>${r[0]}</b>${r.slice(1).map(x=>`<p>${x}</p>`).join('')}`).join('');
+const rows=a=>a.map(r=>`<div class="row"><h3>${r[0]}</h3><p style="grid-column:2/-1">${r[1]}</p></div>`).join('');
+$('f-one').innerHTML=rows([['A name','The list, as now. This is what everyone gets.'],['A semicolon','The field becomes the citation, and shows it finished.'],['A quotation mark','It searches what your papers say.'],['A bracket in your text','The papers show at the cursor, if you switched that on.'],['Show as Pages','An action, for the day you only remember the cover.']]);
+$('f-no').innerHTML=rows([['Hold a key, type, let go','The old Enso launcher worked like this. It’s quick, but one slip of the finger cites the wrong paper.'],['Ibis suggests a paper for your sentence','That would be a guess, and a citation should never be one.'],['A ring of actions around the pointer','Pretty, but it needs the mouse just when your hands are on the keys.'],['A map of papers in space','Nice to look at once. You’d have to arrange it yourself before it helps.']]);
+draw();say(intro[S.form]);
+window.ibisFar=()=>up();
+}
+{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const I=(p,w=20)=>`<svg width="${w}" height="${w}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+const ic={paper:I('<path d="M5 2.5h7l3.5 3.5v11.5H5zM12 2.5V6h3.5"/>'),out:I('<path d="M10 12V3M6.5 6L10 2.5 13.500 6M4 11v6h12v-6"/>'),folder:I('<path d="M2.500 5.500V16h15V6.500H10L8.500 4.500h-6z"/>'),share:I('<circle cx="5" cy="10" r="2.200"/><circle cx="15" cy="5" r="2.200"/><circle cx="15" cy="15" r="2.200"/><path d="M7 9l6-3M7 11l6 3"/>'),check:I('<path d="M4 10.500l4 4 8-9"/>'),quote:I('<path d="M4 13c3-1 4-3 4-7H3.500v4H6M12 13c3-1 4-3 4-7h-4.500v4H14"/>'),note:I('<path d="M4 3h12v9l-4.500 5H4zM11.500 17v-5H16"/>'),clock:I('<circle cx="10" cy="10" r="7"/><path d="M10 6v4.500l3 1.500"/>'),undo:I('<path d="M4 8h8a4 4 0 010 8H8M4 8l3.500-3.500M4 8l3.500 3.500"/>'),open:I('<path d="M8 4H4v12h12v-4M11 3.500h5.500V9M16 4l-7 7"/>'),stop:I('<path d="M10 6v5M10 14v.1"/><circle cx="10" cy="10" r="7.500"/>')};
+const bird=(c='var(--red)',w=22)=>`<svg width="${w}" height="${w*.7}" viewBox="0 0 20 14" aria-hidden="true"><path d="M1 2C8 1 15 4 19 13C13 8 7 7 1 8Z" fill="${c}"/></svg>`;
+const P=[['Tides and Memory','Okafor',2021,'Journal of Coasts','4'],['Mapping a Moving Shore','Vale',2019,'Shoreline Studies','417'],['Light on Salt Water','Moreau',2023,'Marsh Letters',''],['The Tidal Notebook','Lee',2026,'Estuary Press',''],['A Field Guide to Estuaries','Lindqvist',2017,'Estuary Press',''],['Exporting Water: a History of Canals','Haddad',2020,'River Review',''],['Wading Birds in Winter','Tan',2022,'Marsh Letters','']].map(([t,w,y,s,g])=>({t,w,y,s,g,k:w.toLowerCase()+y}));
+const N={story:'Zotero',os:'Mac',cmd:'Below the papers',job:'Quiet'};
+const L={Zotero:'You picked three papers in Zotero and opened Ibis. They are already there. Enter copies the citation, and the three buttons do what takes Zotero several windows.',Word:'You’re in a chapter. Enter still cites. Ibis also knows what this document cites already, and can check it or hand over its references.',Obsidian:'You’re in a note. Enter inserts the key. The quote and the paper’s own note are one step further.','Menu bar':'The bird is quiet nearly always. It says something only while Ibis works, when it’s done, or when it needs you.'};
+let st,sel,q,panel,psel,shelf,doc,note,moved,saved,timer,jobn,back;
+const reset=()=>{st=[];sel=0;q='';panel=0;psel=0;shelf=[];doc=[];note=[];moved=0;saved=0;jobn=140;back='';clearInterval(timer)};reset();
+const say=t=>$('n-say').textContent=t,mac=()=>N.os=='Mac',key=k=>mac()?k:k.replace('⌘','Ctrl+').replace('↩','Enter');
+const cite=(l,app=N.story)=>app=='Obsidian'?`[${l.map(p=>'@'+p.k).join('; ')}]`:`(${[...l].sort((a,b)=>a.w.localeCompare(b.w)).map(p=>`${p.w}, ${p.y}${p.g&&app=='Word'&&l.length==1?', p. '+p.g:''}`).join('; ')})`;
+const many=(n,w='paper')=>`${n} ${w}${n==1?'':'s'}`;
+/* every action: name, words that find it, picture, start */
+const A={
+ exp:['Export to a .bib…','export bib bibtex save file','out',()=>what()],
+ col:['Add to a collection…','add file collection move folder','folder',()=>coll()],
+ shr:['Share…','share send reading list','share',()=>share()],
+ again:['Cited in this chapter','cited again document references','clock',()=>again()],
+ chk:['Check this document','check verify problems missing','check',()=>check()],
+ refs:['Save its references…','export save references bib file','out',()=>where('31 references')],
+ quo:['Insert a quote…','quote highlight page insert','quote',()=>quotes()],
+ nte:['Open its note','note literature open make','note',()=>lit()],
+ opn:['Open the paper','open pdf read','open',()=>say('Ibis opens the PDF beside the list.')],
+ his:['Recent citations','recent history last clipboard','clock',()=>hist()]};
+const mine={Zotero:['exp','col','shr'],Word:['again','chk','refs'],Obsidian:['quo','nte','chk']},all=()=>[...new Set([...mine[N.story]||[],'opn','shr','his','exp'])];
+const obj=()=>shelf.length?shelf:N.story=='Zotero'&&!q&&!st.length&&sel==0?P.slice(0,3):cur()?[cur()]:P.slice(0,3);
+const cur=()=>home().filter(r=>r.p)[0]&&home()[sel]?.p;
+const push=s=>{if(!st.length)back=q;st.push(s);q='';sel=s.at||0;panel=0;draw();focus()};
+const pop=()=>{st.pop();if(!st.length)q=back;sel=0;draw();focus()};
+const done=t=>{st=[];q='';sel=0;shelf=[];draw();focus();say(t)};
+const focus=()=>$('iq')?.focus({preventScroll:true});
+/* steps */
+function what(){const o=obj();push({chips:['Export'],ask:'What?',rows:[{n:o.length>1?`These ${o.length} papers`:o[0].t,s:o.map(p=>p.w).join(', '),i:'paper',go:()=>where(many(o.length),o.length)},{n:'Chapter 2',s:'24 papers in this collection',i:'folder',go:()=>where('Chapter 2',24)},{n:'Whole library',s:'214 papers',i:'folder',go:()=>where('Whole library',214)}]});say('The papers you picked come first, so Enter goes straight on. Backspace takes one step back.')}
+function where(w,n=31){push({chips:['Export',w],ask:'Where to?',rows:[{n:'thesis.bib',s:'Exported here yesterday',i:'paper',go:()=>review(w,n)},{n:'references.bib',s:'Better BibTeX keeps this one up to date',i:'stop',go:()=>say('Ibis leaves this file alone: Better BibTeX writes it, and would undo what Ibis adds.')},{n:'New file…',s:'Next to your last document',i:'out',go:()=>review(w,n,'new.bib')}]});say('Ibis knows the files you used before, and which one Better BibTeX already looks after.')}
+function review(w,n,f='thesis.bib'){const nw=f=='new.bib'?n:n>24?9:n>3?3:1,ch=f=='new.bib'||n<2?0:1;push({chips:['Export',w,f],card:`<strong>${f}</strong><ul><li><b>${nw}</b> new</li>${ch?`<li><b>${ch}</b> changed</li>`:''}<li><b>${n-nw-ch}</b> already the same</li></ul>${ch?`<pre><s>- @article{vale2019, pages = {41-47}</s>+ @article{vale2019, pages = {411-417}</pre>`:`<pre>+ @article{okafor2021, title = {Tides and Memory}, …</pre>`}`,go:'Save',run:()=>n>99?work(w,n,f):finish(w,n,f,nw,ch)});say('You see what will change before anything is written. Enter saves.')}
+function work(w,n,f){jobn=0;N.job='Working';push({chips:['Export',w,f],job:1,f,n});clearInterval(timer);timer=setInterval(()=>{jobn=Math.min(n,jobn+6);if(jobn>=n){clearInterval(timer);if(st.at(-1)?.job){N.job='Quiet';return finish(w,n,f,9,1)}N.job='Done';if(N.story=='Menu bar')draw()}else if(st.at(-1)?.job)tick();else if(N.story=='Menu bar'&&N.job=='Working')draw()},140);say('Long work never holds you up. Close Ibis, and the bird in the menu bar carries on.')}
+const tick=()=>{const b=document.querySelector('#il .pb i');if(b){b.style.width=jobn/2.14+'%';$('jn').textContent=`${jobn} of 214`}};
+function finish(w,n,f,nw,ch){st=[];saved=f;push({chips:[f],ask:'And now?',card:`<strong>Saved to ${f}</strong><p>${nw} added${ch?`, ${ch} changed`:''}. The old file is kept until you close Ibis.</p>`,rows:[{n:'Undo',s:'Puts the old file back',i:'undo',go:()=>{saved=0;done(`${f} is exactly as it was.`)}},{n:'Share this file…',i:'share',go:()=>share(f)},{n:'Open it',i:'open',go:()=>done(`${f} opens in your editor.`)}],at:2});say('What comes out becomes the next thing you can act on. Esc leaves.')}
+function coll(){const o=obj();push({chips:[many(o.length)],ask:'Which collection?',rows:[['Chapter 1','Thesis',11],['Chapter 2','Thesis',24],['Seminar','Top level',8]].map(([n,s,c])=>({n,s:`${s}, ${c} papers`,i:'folder',go:()=>push({chips:[many(o.length),n],card:`<strong>${n}</strong><ul><li><b>${o.length>1?o.length-1:1}</b> put in</li>${o.length>1?'<li><b>1</b> already there</li>':''}</ul><p>They stay in their other collections. The first time, Zotero itself asks you to allow Ibis.</p>`,go:'Add',run:()=>{moved=o.length>1?o.length-1:1;st=[];push({chips:[n],ask:'And now?',card:`<strong>Added to ${n}</strong>`,rows:[{n:'Undo',s:`Takes ${moved>1?'them':'it'} out of ${n} again`,i:'undo',go:()=>{moved=0;done('Zotero is as it was.')}},{n:`Export ${n} to a .bib…`,i:'out',go:()=>where(n,24)}],at:1});say('One step leads to the next: the collection is now the thing in hand.')}})}))});say('Type a few letters of the collection. In a deep library that’s quicker than dragging.')}
+function share(f){const o=f?[f]:obj(),n=f||many(o.length);push({chips:['Share',n],ask:'As what?',rows:[['Reading list','Plain text, for a message'],['BibTeX','For someone else’s library'],['With PDFs','One folder, only the files you may pass on']].map(([a,s])=>({n:a,s,i:'share',go:()=>done(`${a} copied. Paste it anywhere.`)}))});say('For this one time. Your usual format doesn’t change.')}
+function again(){push({chips:['Cited in this chapter'],ask:'Search in 31',rows:P.slice(0,4).map((p,i)=>({n:p.t,s:`${p.w}, ${p.y}`,e:`${[6,3,2,1][i]} times${p.g?', last p. '+p.g:''}`,i:'paper',p,go:()=>insert([p])}))});say('With the page you gave last time. Enter cites it again.')}
+function check(){const o=N.story=='Obsidian';push({chips:[o?'This note':'This document'],card:`<strong>${o?'2 citations':'31 citations'}, 1 to look at</strong><p>The quote from Vale, 2019 isn’t on page 417. It’s on page 418.</p>`,rows:[{n:'Go to that citation',i:'open',go:()=>done('Your document scrolls there. Ibis changes nothing by itself.')},{n:'Save the references…',i:'out',go:()=>where('31 references')}],at:0});say('A check always ends with where to go, not just with a list.')}
+function quotes(){push({chips:['Quote'],ask:'Search your highlights',rows:[['The marsh does not end; it is drawn to an end.',1,'417'],['Every map of the shore is a map of one tide.',1,'422'],['People remember the flood by its smell.',0,'4']].map(([t,i,g])=>({n:t,s:`${P[i].w}, ${P[i].y}, p. ${g}`,i:'quote',go:()=>{note.push(`<blockquote>${t}<br><b>[@${P[i].k}, p. ${g}]</b></blockquote>`);done('The quote, its key and its page went in together.')}}))});say('These are your highlights from Zotero, with their page.')}
+function lit(){const p=cur()||P[1];push({chips:[p.w+' '+p.y],card:`<strong>${esc(p.t)}</strong><p>There’s no note for it yet. Ibis makes one from your own template and opens it.</p><pre>+ Reading/${p.k}.md</pre>`,go:'Make and Open',run:()=>done(`${p.k}.md is open. Undo is in the empty search.`)});say('If the note exists, Enter opens it without this step.')}
+function hist(){push({chips:['Recent citations'],ask:'Search',rows:[[[P[1]],'Word','10 min ago'],[[P[0],P[2]],'Word','Yesterday'],[[P[3]],'Overleaf','Monday']].map(([l,a,w])=>({n:l.length>1?cite(l,'x'):`(${l[0].w}, ${l[0].y}${l[0].g?', p. '+l[0].g:''})`,s:l.map(p=>p.t).join(' and '),e:`${a}, ${w}`,i:'clock',go:()=>insert(l)}))});say('Like a clipboard history, but only for citations: whole, with their pages. Up opens it from an empty search.')}
+function insert(l){if(N.story=='Word')doc.push(cite(l));if(N.story=='Obsidian')note.push(`<p><b>${cite(l)}</b></p>`);done(N.story=='Zotero'?`${cite(l)} copied. There’s nowhere to paste in Zotero.`:'Cited at the cursor.')}
+/* lists */
+function home(){const w=q.trim().toLowerCase().split(/\s+/).filter(Boolean),hit=p=>w.every(x=>(p.t+p.w+p.y+p.s+p.k).toLowerCase().includes(x));
+ const rows=P.filter(hit).map(p=>({n:p.t,s:`${p.w} · ${p.s} · ${p.y}`,i:'paper',p,add:1,go:()=>insert(shelf.length?shelf:[p])}));
+ if(!w.length){if(N.story=='Zotero')rows.unshift({h:'Picked in Zotero',n:'3 papers',s:'Okafor, Vale, Moreau',i:'paper',go:()=>insert(P.slice(0,3))});if(rows[N.story=='Zotero'?1:0])rows[N.story=='Zotero'?1:0].h=N.story=='Obsidian'?'Used in this note lately':'Cited lately'}
+ if(N.cmd=='Below the papers'&&w.length){const a=all().filter(k=>w.every(x=>(A[k][0]+' '+A[k][1]).toLowerCase().includes(x)));a.forEach((k,i)=>rows.push({h:i?'':'Actions',n:A[k][0],i:A[k][2],act:1,go:A[k][3]}))}
+ return rows}
+const cmds=w=>all().filter(k=>(A[k][0]+' '+A[k][1]).toLowerCase().includes(w.trim().toLowerCase()));
+function openCmd(){const t=N.cmd;if(t=='A panel'){panel=!panel;psel=0;draw();if(panel)say('What you can do with the paper that’s marked. The list stays where it was.');return focus()}
+ if(t=='A word in the field'){if(st.at(-1)?.cmd)return pop();const k=all();push({cmd:1,chips:['Actions'],ask:'What do you want to do?',rows:k.map((c,i)=>({h:i==0?`In front of ${N.story}`:i==3?'Everywhere':'',n:A[c][0],i:A[c][2],act:1,w:A[c][1],go:()=>{st=[];A[c][3]()}}))});return say('The > turns into a word. Backspace takes it away.')}
+ q='';back='';const r=home();st=[];push({chips:[],ask:'Search papers and actions',mix:1,rows:all().map((c,i)=>({h:i?'':'Actions for '+(shelf.length?many(shelf.length):N.story=='Zotero'?'the 3 papers':'the marked paper'),n:A[c][0],i:A[c][2],act:1,w:A[c][1],go:()=>{st=[];A[c][3]()}}))});say('No symbol at all. Actions answer in the same list, below the papers, and never first while a paper fits.')}
+const list=()=>{const s=st.at(-1);if(!s)return home();const w=q.trim().toLowerCase();return(s.rows||[]).filter(r=>(r.n+' '+(r.s||'')+' '+(r.w||'')).toLowerCase().includes(w))};
+/* drawing */
+function behind(){if(N.story=='Zotero')return `<div id="app" class="zt"><header>Zotero</header><nav><p>My Library</p><p class="c">Thesis</p><p class="c">Chapter 1</p><p class="c on">Chapter 2 <span>${24+moved}</span></p><p>Seminar</p><p>Trash</p></nav><ul>${P.map((p,i)=>`<li class="${i<3?'on':''}"><span>${p.t}</span><span>${p.w}</span><span>${p.y}</span></li>`).join('')}</ul></div>`;
+ if(N.story=='Word')return `<div id="app" class="wd"><header>Chapter 2.docx</header><article>The shoreline moved twice that winter, and each time the maps were redrawn by hand <b>(Vale, 2019, p. 417)</b>. Nobody agreed on where the marsh ended${doc.map(c=>` <b>${c}</b>`).join('')}<span class="car2"></span>. The birds, at least, kept to the same three channels, winter after winter.</article></div>`;
+ return `<div id="app" class="ob"><header>Tides, a reading note</header><nav><p>Reading</p><p class="on">Tides</p><p>Ideas</p><p>Thesis</p></nav><article><h4>Tides</h4>Two books disagree about where the marsh ends <b>[@vale2019]</b>.${note.join('')}<span class="car2"></span></article></div>`}
+const rowsHtml=l=>l.map((r,i)=>`${r.h?`<h5>${r.h}</h5>`:''}<button class="ir ${r.act?'act':''} ${i==sel?'on':''}" data-r="${i}" tabindex="-1">${ic[r.i]||''}<span><strong>${esc(r.n)}</strong>${r.s?`<small>${esc(r.s)}</small>`:''}</span>${r.p&&shelf.includes(r.p)?'<em>In the citation</em>':r.e?`<em>${r.e}</em>`:''}</button>`).join('')||'<div class="cd"><strong>Nothing by that name</strong><p>Backspace brings the list back.</p></div>';
+function picker(){const s=st.at(-1),l=list();sel=Math.max(0,Math.min(sel,l.length-1));const m=mine[N.story];
+ const go=s?.run?s.go:s?(l[sel]?s.cmd||s.mix?'Continue':/again|Recent|chapter/.test(s.chips[0])?(N.story=='Zotero'?'Copy':'Cite'):s.chips[0]=='Quote'?'Insert':'Continue':''):l[sel]?.act?'Continue':N.story=='Zotero'?'Copy Citation':N.story=='Word'?`Cite${shelf.length>1?' '+shelf.length:''}`:'Insert';
+ const foot=s?(s.job?'You can close Ibis now':s.chips.length?'Backspace goes one step back':'Or just type'):l[sel]?.act?'':cite(shelf.length?shelf:l[sel]?.p?[l[sel].p]:N.story=='Zotero'?P.slice(0,3):P.slice(0,1));
+ return `<div id="ip" class="${N.os.toLowerCase()}"><div class="fld">${bird()}${(s?.chips||[]).map((c,i,a)=>`<span class="tr ${i<a.length-1?'dim':''}">${esc(c)}</span>`).join('')}<input id="iq" aria-label="Search" placeholder="${s?s.ask||'':'Search'}" autocomplete="off" spellcheck="false" value="${esc(q)}"></div>${!s&&!q?`<div id="pills" role="group" aria-label="In front of ${N.story}">${m.map(k=>`<button data-a="${k}">${A[k][0]}</button>`).join('')}</div>`:''}<div id="il">${s?.card?`<div class="cd">${s.card}</div>`:''}${s?.job?`<div class="cd"><strong>Writing ${s.f}</strong><p id="jn">${jobn} of 214</p><div class="pb"><i style="width:${jobn/2.14}%"></i></div></div>`:''}${s?.card&&!s.rows||s?.job?'':rowsHtml(l)}</div><div id="ift"><p>${esc(foot)}</p>${s?.job?'<button id="ick" data-bird>Close Ibis</button>':`<button id="ick" aria-label="Actions"${panel?' aria-pressed="true"':''}>Actions <kbd>${mac()?'⌘K':'Ctrl+K'}</kbd></button>${go?`<button id="igo">${go}</button>`:''}`}</div>${panel?`<div id="ipn" class="pnl">${cmds('').map((k,i)=>`<button class="ir act ${i==psel?'on':''}" data-p="${k}" tabindex="-1">${ic[A[k][2]]}<span><strong>${A[k][0]}</strong></span></button>`).join('')}</div>`:''}</div>`}
+function menubar(){const j=N.job,c=jobn/214,r=2*Math.PI*13,o=N.os,col=o=='Linux'?'#fff':'var(--ink)';
+ const icon=`<button aria-label="Ibis, ${j.toLowerCase()}">${j=='Working'?`<svg class="ring" width="28" height="28" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="13" fill="none" stroke="currentColor" opacity=".25" stroke-width="2.200"/><circle cx="15" cy="15" r="13" fill="none" stroke="currentColor" stroke-width="2.200" stroke-dasharray="${r*c} ${r}" transform="rotate(-90 15 15)"/></svg>`:''}${j=='Done'?`<span style="color:${col}">${ic.check}</span>`:bird(col,j=='Working'?15:20)}${j=='Needs you'?'<svg width="9" height="9" style="position:absolute;right:3px;top:3px" aria-hidden="true"><circle cx="4.500" cy="4.500" r="4" fill="#e5432a"/></svg>':''}</button>`;
+ const job={Quiet:'',Working:`<div class="job"><b>Writing thesis.bib</b><small>${jobn} of 214</small><div class="pb"><i style="width:${c*100}%"></i></div></div>`,Done:'<div class="job"><b>thesis.bib is saved</b><small>9 added, 1 changed. Undo or share it.</small></div>','Needs you':'<div class="job"><b>thesis.bib couldn’t be written</b><small>Another app has it open. Try again.</small></div>'}[j];
+ const items=`<p>Open Ibis <em>${mac()?'⇧⌘Y':'Ctrl+Shift+Y'}</em></p><p>Add a Reference…</p><hr><p>(Vale, 2019, p. 417) <em>Word</em></p><p>(Moreau, 2023; Okafor, 2021) <em>Word</em></p><hr><p>Settings…</p>`;
+ const m=o=='Linux'?`<div class="menu"><div class="qs"><span class="on">Wired</span><span>Dark Style</span></div><p><b>Background Apps</b></p>${job?job.replace('<b>','<b>Ibis: '):'<div class="job"><b>Ibis</b><small>Ready</small></div>'}</div>`:`<div class="menu">${job}${job?'<hr>':''}${items}</div>`;
+ return{icon,m}}
+function draw(){const b=N.story=='Menu bar',mb=menubar(),c=$('stage');c.className=N.os.toLowerCase();$('n-lead').textContent=L[N.story];
+ const bar=N.os=='Linux'?`<i></i><span>Sat 26 Dec 09:41</span><i></i>${b?mb.icon.replace('<button','<button style="color:#fff"'):''}<span>Quick Settings</span>`:N.os=='Mac'?`<span>${b?'Finder':N.story}</span><span>File</span><span>Edit</span><i></i>${mb.icon}<span>Sat 09:41</span>`:`<i></i><span>${b?'Start':N.story}</span><i></i>${mb.icon}<span>09:41</span>`;
+ const old=$('iq'),pos=old?.selectionStart;c.innerHTML=`<svg class="sky" viewBox="0 0 1200 640" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><circle cx="870" cy="220" r="78" fill="#fff" opacity=".5"/><path d="M0 300C200 250 380 320 620 292S1000 250 1200 296V640H0Z" fill="#13303f" opacity=".5"/><path d="M0 420C260 370 420 470 700 430S1060 400 1200 440V640H0Z" fill="#0c222e" opacity=".55"/></svg>${b?mb.m:behind()+picker()}<div id="n-bar">${bar}</div>`;
+ document.querySelectorAll('#n-ctl button').forEach(x=>x.setAttribute('aria-pressed',N[x.dataset.k]==x.dataset.v));$('g-cmd').hidden=b;$('g-job').hidden=!b;
+ if(old===document.activeElement||old&&!document.activeElement?.closest?.('#n-ctl')&&pos!=null){}
+ const on=document.querySelector('#il .on');if(on&&sel)on.scrollIntoView({block:'nearest'})}
+const grp=(n,k,o,id='')=>`<div role="group" aria-label="${n}" ${id}><span>${n}</span>${o.map(v=>`<button data-k="${k}" data-v="${v}">${v}</button>`).join('')}</div>`;
+$('n-ctl').innerHTML=grp('In front of','story',['Zotero','Word','Obsidian','Menu bar'])+grp('System','os',['Mac','Windows','Linux'])+grp('Instead of >','cmd',['Below the papers','A panel','A word in the field'],'id="g-cmd"')+grp('Ibis is','job',['Quiet','Working','Done','Needs you'],'id="g-job"');
+$('n-ctl').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const{k,v}=b.dataset;N[k]=v;
+ if(k=='story'){if(v=='Menu bar'&&N.job=='Quiet')N.job='Working';const j=jobn,running=st.at(-1)?.job;reset();jobn=j;draw();say({Zotero:'Press Export, then Enter each time. Watch the search field.',Word:'Type “export”: one paper has that word in its title, and it stays first.',Obsidian:'Press Insert a quote, then Enter.','Menu bar':'Switch between the four moods, and between systems.'}[v])}
+ else if(k=='cmd'){st=[];q='';panel=0;sel=0;draw();openCmd()}
+ else if(k=='job'){clearInterval(timer);jobn=v=='Working'?140:214;draw();say({Quiet:'One colour, like every other icon there. No number, no dot.',Working:'A thin ring fills up. It shows only if the work takes longer than two seconds.',Done:'A tick for three seconds, then the bird is back. No message pops up.','Needs you':'The only time there’s a dot. It stays until you’ve looked.'}[v])}
+ else{draw();say({Mac:'Mac: one sheet of glass, with your document showing through.',Windows:'Windows: acrylic, tighter corners, and the accent line of Windows 11.',Linux:N.story=='Menu bar'?'GNOME has no icons up here. Ibis can say what it’s doing under Background Apps instead. Ubuntu can show the bird too.':'GNOME: solid and calm, with its own round corners.'}[v])}});
+$('stage').addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return focus();const d=t.dataset;
+ if('bird'in d){N.story='Menu bar';N.job='Working';st=[];draw();return say('Ibis is closed, and the bird shows how far it is.')}
+ if(d.a)return A[d.a][3]();if(d.p){panel=0;return A[d.p][3]()}
+ if(d.r!=null){const r=list()[+d.r];if(sel!=+d.r&&r.p&&!st.length){sel=+d.r;draw();return focus()}sel=+d.r;return r.go()}
+ if(t.id=='ick')return openCmd();if(t.id=='igo')return enter()});
+const enter=()=>{if(panel){const k=cmds('')[psel];panel=0;return A[k][3]()}const s=st.at(-1);if(s?.run)return s.run();if(s?.job)return;const r=list()[sel];if(r)r.go()};
+$('stage').addEventListener('input',e=>{if(e.target.id!='iq')return;q=e.target.value;panel=0;sel=0;if(q[0]=='>'&&!st.length){q='';return openCmd()}
+ if(st.at(-1)?.mix&&q){st=[];back=''}const v=q;draw();const n=$('iq');n.focus({preventScroll:true});n.setSelectionRange(v.length,v.length)});
+$('stage').addEventListener('keydown',e=>{if(e.target.id!='iq')return;const m=e.metaKey||e.ctrlKey,k=e.key;
+ if(m&&k.toLowerCase()=='k'){e.preventDefault();return openCmd()}
+ if(k=='ArrowDown'||k=='ArrowUp'){e.preventDefault();const d=k=='ArrowDown'?1:-1;if(panel)psel=Math.max(0,Math.min(cmds('').length-1,psel+d));else if(d<0&&!st.length&&!q&&sel==0)return hist();else sel=Math.max(0,Math.min(list().length-1,sel+d));draw();return focus()}
+ if(k=='Enter'){e.preventDefault();if(e.shiftKey&&!st.length){const p=list()[sel]?.p;if(p&&!shelf.includes(p)){shelf.push(p);q='';draw();focus();say(`${many(shelf.length)} in hand. Every action now works on ${shelf.length>1?'all of them':'it'}.`)}return}return enter()}
+ if(k=='Backspace'&&!q&&st.length||k=='Escape'&&(st.length||panel||q)){e.preventDefault();if(panel){panel=0;draw();return focus()}if(st.length)return pop();q='';draw();focus()}});
+const go=v=>{for(const [k,a] of Object.entries({rel:['rel','v-rel'],rem:['rem','v-rem'],far:['far','v-far'],new:['stories','v-new'],old:['v-old']}))a.forEach(x=>$(x).hidden=k!=v);document.querySelectorAll('#views button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view==v));if(v=='old')dispatchEvent(new Event('resize'));if(v=='far')window.ibisFar?.()};
+$('views').addEventListener('click',e=>{const b=e.target.closest('button');if(b)go(b.dataset.view)});
+$('needs').innerHTML='<p class="h">What you do</p><p class="h">Why here and not in Zotero</p><p class="h">Does Zotero allow it?</p>'+[
+['Copy or cite what you picked','Nothing to do again in a second window.','Yes, it works today. It’s surest with Better BibTeX.'],
+['Export a collection or the whole library','Zotero writes a new file each time. Ibis shows what changes in the one you have.','Yes. Ibis only reads. If Better BibTeX already keeps the file, Ibis leaves it alone.'],
+['Add to a collection','A few letters find a collection deep down.','Probably. Zotero 10 asks you once, in its own window. Still to be tried.'],
+['Take out of a collection','Only as Undo of what Ibis just did.','Probably, in the same way. Still to be tried.'],
+['Delete a paper','It isn’t better here. Zotero has a key and a trash for it.','Not clear whether it lands in the trash, so Ibis doesn’t offer it.'],
+['Know which collection is open','New papers could land where you’re working.','No official way found yet.']
+].map(r=>`<b>${r[0]}</b><p>${r[1]}</p><p>${r[2]}</p>`).join('');
+$('n-no').innerHTML=[['A history of everything you copy','Your system has one, or an app you chose. Ibis remembers citations only, and you can turn that off.'],['Chains you build yourself','Three steps at most, always the same ones. More than that belongs in a script, and Ibis has a command line for it.'],['Changing Better BibTeX for you','Ibis reads which files it looks after and never touches its settings.'],['A different picker for each app','The first line and three buttons change. The keys, the list and the size never do.']].map(r=>`<div class="row"><h3>${r[0]}</h3><p style="grid-column:2/-1">${r[1]}</p></div>`).join('');
+draw();go('rel');say('Press Export, then Enter each time. Watch the search field.');
+}
+</script></body></html>

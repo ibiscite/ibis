@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Find the words again</title>
+<meta name="claude:search" content="A proposal for what Ibis, the citation picker, could learn after its first release, as a hands-on sketch: a link in a note opens the exact sentence in a source, and says so when the edition, the wording or the file is different. Below, the order for twelve ideas, from packing a draft's sources to a table that knows its pages. Scarlet, interactive proposal page.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#141414);--ink:light-dark(#1a1a1a,#f2f2f2);--mute:light-dark(#555,#b5b5b5);--line:light-dark(#dedede,#3d3d3d);--red:light-dark(#b5331a,#ff7f5e);--field:light-dark(#c23a1c,#5a1a0b);--win:light-dark(#fff,#232323);--soft:light-dark(#fbeae5,#35190f);--mark:light-dark(#ffe08a,#6b4d00);--ok:light-dark(#1f6b3a,#7fd19b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+section{padding:clamp(28px,4vw,56px) max(5vw,16px)}section>*{max-width:1120px;margin-inline:auto}
+h1,h2,h3,p,ul{margin:0}h1{font-size:clamp(32px,5vw,50px);line-height:1.05;letter-spacing:-.02em}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.15;letter-spacing:-.01em;margin-bottom:22px}h3{font-size:17px;line-height:1.3}
+button,input,textarea{font:inherit;color:inherit}button{background:none;border:0;cursor:pointer;text-align:start}
+:focus-visible{outline:3px solid #2f7de1;outline-offset:2px}
+#try{background:var(--field);color:#fff}#lead{font-size:18px;margin-top:10px;margin-bottom:20px}
+#tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#tabs button{min-height:52px;border-radius:10px;border:1.5px solid #ffffff73;font-weight:600;padding:6px 12px;text-align:center}
+#tabs button[aria-pressed=true]{background:#fff;color:#a5300f;border-color:#fff}#tabs :focus-visible{outline-color:#fff}
+#do{font-weight:600;font-size:17px;margin:18px auto 12px;min-height:1.5em}
+#stage{display:grid;grid-template-columns:1fr 1fr;gap:16px;color:var(--ink);min-height:410px}
+.w{background:var(--win);border-radius:14px;box-shadow:0 12px 34px #0004;padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+.w>h3{border-bottom:1px solid var(--line);padding-bottom:10px;color:var(--mute);font-size:15px}
+.it{border:1.5px solid var(--line);border-radius:10px;padding:10px 12px}.it small{display:block;color:var(--mute);font-size:13px}.it q{font-family:Georgia,serif}.it.bad{border-color:var(--red);background:var(--soft)}
+.st{font-weight:600;font-size:15px;margin-top:6px;color:var(--ok)}.bad .st{color:var(--red)}
+.fix{border:1.5px solid var(--red);border-radius:9px;min-height:44px;padding:0 12px;font-weight:600;font-size:15px;margin-top:8px}
+.page{font:17px/1.7 Georgia,serif}mark{background:var(--mark);color:inherit;padding:2px 0}
+.m{display:block;width:100%;border-inline-start:4px solid var(--mark);padding:5px 12px;min-height:44px}.m[aria-pressed=false]{opacity:.45;border-color:var(--line)}.m small{display:block;color:var(--mute);font-size:13px}
+label{display:flex;gap:10px;align-items:center;min-height:44px;font-size:15px}label input{width:20px;height:20px;accent-color:#c23a1c}
+#facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:30px}#facts p{color:var(--mute);margin-top:6px}
+a{color:inherit}.fine{font-size:14px;margin-top:14px}
+@media(max-width:760px){#stage,#facts{grid-template-columns:1fr}#tabs{grid-template-columns:1fr 1fr}#facts{gap:20px}}
+
+.photo{background:light-dark(#e9dfcd,#4a4335);color:light-dark(#2a2318,#f3ead8);border-radius:6px;padding:20px 22px 12px;font:17px/1.6 Georgia,serif;transform:rotate(-1.2deg);box-shadow:inset 0 0 40px #0002}
+.photo button{display:inline;padding:2px 0;font:inherit;line-height:1.9}.photo button[aria-pressed=true]{background:var(--mark)}.photo footer{text-align:center;font-size:14px;margin-top:14px}
+input[type=text]{width:100%;min-height:44px;border:1.5px solid var(--line);border-radius:8px;background:none;padding:0 10px;font-size:16px}
+.code{font:14px/26px ui-monospace,Menlo,Consolas,monospace;height:215px;width:100%;border:0;background:none;resize:none;white-space:pre;overflow:auto;padding:0}
+.src{display:block;width:100%;border:1.5px solid var(--line);border-radius:10px;padding:8px 12px;min-height:52px}.src[aria-pressed=true]{border-color:var(--red);background:var(--soft)}.src small{display:block;color:var(--mute);font-size:14px}
+.word{display:inline;padding:4px 2px;border-radius:5px;font:inherit}.word:hover{background:var(--soft)}.word[aria-pressed=true]{background:var(--mark)}
+.card{border:1.5px solid var(--line);border-radius:12px;padding:22px 18px;font:19px/1.6 Georgia,serif;min-height:120px}
+
+.board{background:var(--soft)}.board h2{margin-bottom:8px}.board h2+p{margin-bottom:26px;max-width:66ch}
+.grp{display:grid;grid-template-columns:200px minmax(0,1fr);gap:8px 28px;padding:22px 0;border-top:1.5px solid var(--line)}.grp h3{margin:0}.grp h3+p{color:var(--mute);font-size:15px}
+.grp ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.grp li{background:var(--win);border-radius:12px;padding:14px 16px}.grp li b{display:block}.grp li span{color:var(--mute);font-size:15px}.grp li b i{font-style:normal;color:var(--red);margin-right:8px}
+.say{font-weight:600;font-size:18px}.note a,.lnk{color:var(--red);text-decoration:underline}.near{outline:2px dashed var(--red);outline-offset:3px;border-radius:3px}
+@media(min-width:761px){#tabs{grid-template-columns:repeat(5,1fr)}#stage .w{min-height:270px}}
+@media(max-width:760px){.grp{grid-template-columns:1fr}.grp ol{grid-template-columns:1fr}}
+</style></head><body>
+<section id="try">
+<h1>Find the words again</h1>
+<p id="lead">You quoted a sentence months ago. One press takes you back to it, and Ibis tells you when something is different.</p>
+<div id="tabs" role="group" aria-label="What happened to the source"></div>
+<p id="do" aria-live="polite"></p>
+<div id="stage"></div>
+<p class="fine">A sketch with an invented book. It shows how things behave, not how they will look.</p>
+</section>
+<section class="board"><h2>What comes first</h2><p>Your twelve ideas, in the order Astra and I would build them after the first release. Numbers 2, 3 and 4 share the part you just tried.</p><div id="order"></div></section>
+<section><div id="facts"><div><h3>Why this part first</h3><p>A link, a check and a reply letter all ask the same question: are these words still there? Built once, it serves all three.</p></div><div><h3>What could go wrong</h3><p>Ibis opens the wrong edition and sounds sure. One such mistake costs more trust than ten times “not found”.</p></div><div><h3>A cheap test</h3><p>Five people, invented papers in two editions, ten passages to find. If they’d rather copy the quote and page by hand, we stop.</p></div></div></section>
+<script>{
+const $=i=>document.getElementById(i),Q='The keeper lit a brass lantern by the door.';
+const S=[
+{t:'Nothing changed',d:'The file is the one you quoted from.',h:'Tides and Memory, page 45',say:'Here it is, on page 45.',p:`Nobody had climbed the tower since autumn. <mark>${Q}</mark> The sea was quiet that night.`},
+{t:'Another edition',d:'You have a newer edition now. The page moved.',h:'Tides and Memory, second edition, page 52',say:'Same words, but on page 52 of this edition. Your note says 45.',p:`Nobody had climbed the tower since autumn. <mark>${Q}</mark> The sea was quiet that night.`},
+{t:'Other wording',d:'The sentence reads differently in this file.',h:'Tides and Memory, page 45',say:'Your words aren’t in this file. The closest passage is on page 45.',p:'Nobody had climbed the tower since autumn. <span class="near">The keeper carried a brass lamp to the door.</span> The sea was quiet that night.'},
+{t:'In two places',d:'The author wrote the sentence twice. Choose one.',two:1},
+{t:'No file here',d:'A colleague opens your link and has no copy.',h:'Tides and Memory',say:'You don’t have this file. This is what the note points to.',p:`“${Q}”<br>Okafor, 2021, p. 45`}];
+const T=[['Tides and Memory, page 45',`Nobody had climbed the tower since autumn. <mark>${Q}</mark> The sea was quiet that night.`],['Tides and Memory, page 112',`He told it the same way each year. <mark>${Q}</mark> Then he stopped and looked at us.`]];
+let at=0,two=0;
+function draw(){const s=S[at],h=s.two?T[two][0]:s.h,p=s.two?T[two][1]:s.p,say=s.two?`These words are in two places. This is page ${two?112:45}.`:s.say;
+$('tabs').innerHTML=S.map((x,i)=>`<button data-at="${i}" aria-pressed="${i==at}">${x.t}</button>`).join('');$('do').textContent=s.d;
+$('stage').innerHTML=`<div class="w"><h3>Your note</h3><p class="page">“${Q}”</p><p><span class="lnk">Okafor, 2021, p. 45</span></p><p style="color:var(--mute)">The link holds the source, the page and the words. It never holds a file or a folder on your computer.</p></div><div class="w"><h3>${h}</h3><p class="say">${say}</p>${s.two?`<div style="display:flex;gap:8px">${[45,112].map((n,i)=>`<button class="src" data-two="${i}" aria-pressed="${i==two}">Page ${n}</button>`).join('')}</div>`:''}<p class="page">${p}</p></div>`}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.at){at=+b.dataset.at;two=0;draw();document.querySelector(`[data-at="${at}"]`).focus({preventScroll:true})}else if(b.dataset.two){two=+b.dataset.two;draw();document.querySelector(`[data-two="${two}"]`).focus({preventScroll:true})}});
+const O=[['First','Packing is mostly there today. The next three share one part.',[['Pack a draft’s sources','Drop the draft, see the list. Files go along only if you say so.'],['A link to the exact place','Select words in the preview, copy the link.'],['Check one citation','Select a quotation in any draft, see where it stands.'],['Reply to reviewers','Drop the letter and the manuscript, see the quotes that no longer match.']]],
+['Then','One at a time, the hardest last.',[['A week of reading','Pick a date, copy what you marked since then.'],['The minute of a recording','Paste a link with a time in it. Asking the player comes later.'],['A page of a printed book','Pick the book once, then photograph several pages.'],['Two languages side by side','Select both editions and cite them together.'],['Which version of a method','Ask if a newer version exists. Ibis never swaps it.'],['A table that knows its pages','Copy a number with its row, column and source. Hard, because PDF tables often read badly.']]],
+['Rests','Not built on its own for now.',[['Papers in code','Waits until somebody asks for it.'],['Sources that disagree','You can already write your own words around each citation.']]]];
+let n=0;$('order').innerHTML=O.map((g,k)=>`<div class="grp"><div><h3>${g[0]}</h3><p>${g[1]}</p></div><ol>${g[2].map(x=>`<li><b>${k<2?`<i>${++n}</i>`:''}${x[0]}</b><span>${x[1]}</span></li>`).join('')}</ol></div>`).join('');draw();
+}</script></body></html>

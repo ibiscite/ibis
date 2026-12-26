@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ibis on three systems</title>
+<style>
+/* VOICE work: a choice board, calm, every option drawn
+   IDEA a fitting-room mirror: the same Ibis seen three times, each in its own system's clothes
+   PICTURE the same picker state side by side on macOS, Windows 11 and GNOME, then each choice drawn per system
+   COLOUR Ibis paper and ink, scarlet only for the brand bird and "recommended"; each mock uses its system's own accent
+   TYPE the reader's system face for the page; each mock uses its platform's face
+   LAYOUT finding and the three pickers first; the surface map; numbered choices with A/B drawings; picks bar at the foot */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#16181D);--ink:light-dark(#16181D,#EFF0F4);--soft:light-dark(#575B64,#A1A4AC);--line:light-dark(#DFE1E6,#3F424B);--tint:light-dark(#F5F5F7,#1F2227);--scarlet:light-dark(#C23A1C,#FF7A5C);
+--macglass:light-dark(rgba(246,246,248,.93),rgba(42,43,48,.93));--macsel:#0a64d6;
+--winbg:light-dark(rgba(249,249,249,.96),rgba(40,40,40,.96));--winacc:light-dark(#005FB8,#60CDFF);--winaccink:light-dark(#fff,#000);--winfill:light-dark(rgba(0,0,0,.04),rgba(255,255,255,.06));--wincard:light-dark(#fff,#2b2b2b);
+--gbg:light-dark(#fafafb,#222226);--gview:light-dark(#fff,#1d1d20);--gacc:#3584e4;--gsel:light-dark(rgba(53,132,228,.16),rgba(53,132,228,.3));--gfill:light-dark(rgba(0,0,6,.07),rgba(255,255,255,.08))}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI","Adwaita Sans",Cantarell,Inter,Roboto,sans-serif;overflow-x:clip}
+a{color:inherit;text-underline-offset:2px}
+.band{padding:clamp(24px,4vw,52px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(30px,4.2vw,44px);line-height:1.06;letter-spacing:-.02em;margin:0 0 12px;max-width:26ch;text-wrap:balance}
+h2{font-size:26px;line-height:1.15;margin:0 0 8px}
+h3{font-size:18px;margin:0 0 4px}
+p{margin:0 0 12px;max-width:72ch}
+.lede{font-size:18px;color:var(--soft)}
+.small{font-size:13.5px;color:var(--soft)}
+.trio{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:18px;margin-top:22px}
+.os{display:flex;flex-direction:column;gap:8px}
+.os>b{font-size:14px}
+.stage{background:linear-gradient(140deg,light-dark(#c9d4e4,#283040),light-dark(#e8ddd2,#3b3036));border-radius:14px;padding:18px 14px;display:flex;justify-content:center;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.os .stage{flex:1}
+.mk{width:20px;height:20px;color:var(--scarlet);flex:none}
+.ic{width:16px;height:16px;border-radius:4px;border:1.5px solid currentColor;opacity:.5;flex:none}
+/* macOS */
+.mac{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;background:var(--macglass);border-radius:22px;box-shadow:0 16px 40px rgba(0,0,0,.24),0 0 0 .5px rgba(0,0,0,.2);width:100%;max-width:360px;font-size:12.5px;overflow:hidden}
+.mac .f{display:flex;gap:10px;align-items:center;padding:11px 14px;font-size:18px}
+.mac .h{font-size:11px;font-weight:600;color:var(--soft);padding:4px 14px 2px}
+.mac .r{display:flex;gap:10px;align-items:center;margin:0 6px;padding:5px 8px;border-radius:8px}
+.mac .r.s{background:var(--macsel);color:#fff}.mac .r.s small{color:rgba(255,255,255,.8)}
+.mac .ft{display:flex;gap:8px;align-items:center;padding:8px 14px;border-top:1px solid var(--line);margin-top:6px}
+.mac .bt{background:var(--macsel);color:#fff;border-radius:6px;padding:2px 8px;white-space:nowrap}
+/* Windows 11 */
+.win{font-family:"Segoe UI Variable Text","Segoe UI",sans-serif;background:var(--winbg);border-radius:8px;box-shadow:0 16px 32px rgba(0,0,0,.26),0 0 0 1px light-dark(rgba(0,0,0,.08),rgba(255,255,255,.08));width:100%;max-width:360px;font-size:13px;overflow:hidden}
+.win .f{display:flex;gap:10px;align-items:center;margin:10px;padding:7px 10px;background:var(--wincard);border-radius:4px;border-bottom:2px solid var(--winacc);font-size:15px}
+.win .h{font-size:12px;font-weight:600;padding:2px 14px 2px}
+.win .r{position:relative;display:flex;gap:10px;align-items:center;margin:0 6px;padding:6px 10px;border-radius:4px}
+.win .r.s{background:var(--winfill)}.win .r.s::before{content:"";position:absolute;left:0;top:50%;width:3px;height:16px;margin-top:-8px;border-radius:2px;background:var(--winacc)}
+.win .ft{display:flex;gap:8px;align-items:center;padding:10px 12px;border-top:1px solid var(--line);margin-top:6px;background:light-dark(rgba(0,0,0,.02),rgba(255,255,255,.02))}
+.win .bt{background:var(--winacc);color:var(--winaccink);border-radius:4px;padding:4px 10px;white-space:nowrap}
+.win .tb{display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:12px}
+.win .tb i{margin-left:auto;font-style:normal;letter-spacing:14px;color:var(--soft)}
+/* GNOME */
+.gn{font-family:"Adwaita Sans",Cantarell,Inter,system-ui,sans-serif;background:var(--gbg);border-radius:12px;box-shadow:0 10px 28px rgba(0,0,0,.24),0 0 0 1px light-dark(rgba(0,0,6,.1),rgba(0,0,0,.6));width:100%;max-width:360px;font-size:13px;overflow:hidden}
+.gn .hb{display:flex;gap:8px;align-items:center;padding:8px 8px}
+.gn .se{flex:1;display:flex;gap:8px;align-items:center;background:var(--gfill);border-radius:6px;padding:5px 10px;font-size:14px}
+.gn .ib{width:30px;height:30px;border-radius:6px;display:grid;place-items:center;color:var(--soft)}
+.gn .cl{width:22px;height:22px;border-radius:50%;background:var(--gfill);display:grid;place-items:center;font-size:11px;color:var(--soft)}
+.gn .h{font-size:12px;font-weight:700;color:var(--soft);padding:8px 14px 2px}
+.gn .r{display:flex;gap:10px;align-items:center;margin:0 6px;padding:7px 8px;border-radius:6px}
+.gn .r.s{background:var(--gsel)}
+.gn .ft{display:flex;gap:8px;align-items:center;padding:8px 10px;border-top:1px solid var(--line);margin-top:6px}
+.gn .bt{background:var(--gacc);color:#fff;border-radius:6px;padding:4px 12px;font-weight:700;white-space:nowrap}
+.tx{flex:1;display:flex;flex-direction:column;line-height:1.3}.tx b{font-weight:600}.tx small{color:var(--soft);font-size:11.5px}
+.pv{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.k{font-size:11px;opacity:.7;white-space:nowrap}
+.dim{color:var(--soft)}
+/* map */
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{text-align:left;font-size:13px;color:var(--soft);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line)}
+td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
+td:first-child{font-weight:600}
+.map{min-width:880px;table-layout:fixed}
+.map th:first-child{width:14%}
+/* questions */
+.q{padding:26px 0;border-top:1px solid var(--line)}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr));gap:18px;margin-top:12px}
+.opt{border:1.5px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px;background:var(--bg)}
+.opt.on{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
+.opt h4{margin:0;font-size:16px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.rec{font-size:12px;font-weight:600;color:var(--scarlet);border:1.5px solid var(--scarlet);border-radius:6px;padding:0 6px}
+.opt p{margin:0;font-size:14.5px}
+.pick{align-self:flex-start;font:inherit;font-size:14px;min-height:40px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--tint);color:var(--ink);cursor:pointer}
+.opt.on .pick{background:var(--ink);color:var(--bg)}
+.pick:focus-visible,.copy:focus-visible{outline:3px solid color-mix(in srgb,#0a64d6 60%,transparent);outline-offset:2px}
+.mini{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.mini>*{max-width:220px}
+.menu{border-radius:8px;padding:5px;font-size:12.5px;width:210px;box-shadow:0 10px 26px rgba(0,0,0,.22),0 0 0 .5px rgba(0,0,0,.2)}
+.menu div{display:flex;justify-content:space-between;gap:10px;padding:3px 8px;border-radius:4px}
+.menu .sp{height:1px;background:var(--line);margin:4px 6px;padding:0}
+.menu .hd{color:var(--soft);font-size:11px;font-weight:600}
+.cap{font-size:12px;color:var(--soft);text-align:center;margin-top:4px}
+.settled{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19em),1fr));gap:10px 24px;padding:0;list-style:none}
+.settled li{padding-left:14px;border-left:3px solid var(--line);font-size:14.5px}
+.bar{position:sticky;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:10px max(5vw,16px);display:flex;gap:12px;align-items:center;flex-wrap:wrap;z-index:5}
+.bar code{font-size:14px;overflow-wrap:anywhere}
+.copy{font:inherit;font-size:14px;min-height:40px;padding:8px 14px;border-radius:8px;border:0;background:var(--ink);color:var(--bg);cursor:pointer;margin-left:auto}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <h1>One Ibis, three systems: the same picker, each in its own system's parts.</h1>
+  <p class="lede">A board for the next design rounds across macOS, Windows and Linux, built on what shipped (see the <a href="index.html">design reference</a>), the guidelines current in November 2026, and the features planned to 1.0. Choices 11 to 18 (rows, onboarding, updates, Linux paste and packaging, shortcut help), all picked as A too, are on <a href="patterns.html">Patterns</a><a href="review.html">Review</a>. Ten choices below. <b>All ten were picked on 29 Nov 2026, each as recommended (A)</b>, and are recorded in the repository's <a href="https://github.com/ibiscite/ibis/blob/main/docs/design/windows-and-linux.md">Windows and Linux design guide</a> (<a href="https://github.com/ibiscite/ibis/pull/2282">#2282</a>) with Backlog issues <a href="https://github.com/ibiscite/ibis/issues/2277">#2277</a> to <a href="https://github.com/ibiscite/ibis/issues/2280">#2280</a>. The B options stay here as the record of what was weighed.</p>
+  <div class="trio" id="trio"></div>
+  <p class="small" style="margin-top:12px">The same moment on each system: “shore 417” typed with Vale 2021 already added, and the format set by the app in front. The Mac panel is drawn from the app on main; Windows and GNOME are proposals for their shells, which today are development builds with a titled window and copy only. All references are invented.</p>
+</div></header>
+
+<section class="band" style="background:var(--tint)"><div class="wrap">
+  <h2>Every part of Ibis, on every system, through 1.0</h2>
+  <p>One row per surface. The middle columns name the system part each shell uses, so a new feature is designed once and drawn three times. The last column lists the features that land on that surface before 1.0.</p>
+  <div class="scroll"><table class="map"><thead><tr><th>Surface</th><th>macOS 15 to 27</th><th>Windows 11 (WinUI 3, App SDK 2)</th><th>GNOME 50 and 51 (GTK 4, libadwaita)</th><th>What it gains before 1.0</th></tr></thead><tbody id="map"></tbody></table></div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>Ten choices</h2>
+  <p>Questions 1 to 4 decide how Windows and Linux feel next to the Mac. 5 to 7 make the parts that every future feature plugs into. 8 to 10 decide which system features Ibis leans on.</p>
+  <div id="qs"></div>
+</div></section>
+
+<section class="band" style="background:var(--tint)"><div class="wrap">
+  <h2>Already settled, not asked again</h2>
+  <ul class="settled">
+    <li>Native toolkits per system, no cross-platform UI layer (decision 0066).</li>
+    <li>Same hierarchy everywhere: bird and search, two-line results, citation and the main action at the foot (0066 point 7, 29 Nov).</li>
+    <li>The engine owns the picker session, words and fixes; shells own windows, focus and keys.</li>
+    <li>System accent, not scarlet, for selection and buttons; the bird is the only brand colour.</li>
+    <li>No chips in the field; ⇥ adds and the footer menu edits added references.</li>
+    <li>First run is a sample practice citation, not a welcome window (PR #2137).</li>
+    <li>Peek glances, the picker cites, the Library and reader open only when asked.</li>
+    <li>Spotlight indexing asked once per library; no network use without your yes.</li>
+  </ul>
+</div></section>
+
+<section class="band small"><div class="wrap">
+  <p><b>What changed in the systems that this board uses.</b> macOS 27 refines Liquid Glass, adds a system transparency slider from clear to tinted, and lets App Intents entity schemas feed Spotlight's semantic index (<a href="https://developer.apple.com/macos/whats-new/">Apple</a>, <a href="https://www.macrumors.com/2026/06/10/how-liquid-glass-is-changing-in-ios-27/">MacRumors</a>). Windows App SDK 2.x adds SystemBackdropElement for Mica or Acrylic anywhere, a TitleBar with draggable empty space around a search box, and experimental TableView (<a href="https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/release-notes/windows-app-sdk-2-0">Microsoft</a>, <a href="https://devblogs.microsoft.com/ifdef-windows/winui-gallery-3-0-is-here-tableview-charts-inkcanvas-and-more">WinUI Gallery 3.0</a>). Libadwaita 1.9 in GNOME 50 adds AdwSidebar and honours a system reduced-motion setting; GNOME 51 (Ubuntu 26.10) exposes Reduced Motion in Settings, while Ubuntu 26.04 LTS stays on GNOME 50 (<a href="https://release.gnome.org/50/developers/">GNOME</a>, <a href="https://www.omgubuntu.co.uk/2026/09/gnome-51-released">OMG! Ubuntu</a>).</p>
+</div></section>
+
+<div class="bar" role="region" aria-label="Your picks"><span>Your picks:</span><code id="picks"></code><button class="copy" id="copy" type="button">Copy picks</button></div>
+
+<script>
+{
+const BIRD='<svg class="mk" viewBox="12.6 16.8 76.9 76.9" aria-hidden="true"><path d="M36 80C35 70 30 62 32 52 33.5 45 36.5 40.5 41 38" fill="none" stroke="currentColor" stroke-width="10.5" stroke-linecap="round"/><path d="M41 25C62 25.5 77 39 84.5 69 75 50 63 41.5 43 43.2z" fill="currentColor"/><circle cx="41" cy="34.5" r="9.5" fill="currentColor"/></svg>';
+const ROWS=[['Shorelines in Motion','Okafor &amp; Lin · Coastal Studies · 2019'],['Shore Platforms and Sea-Level Rise','Haddad &amp; Moreau · Marine Geology · 2022'],['Reading the Tide Line','Vale · Harbour Press · 2021']];
+const rows=(n=3)=>ROWS.slice(0,n).map((r,i)=>`<div class="r${i?'':' s'}"><span class="ic"></span><span class="tx"><b>${r[0]}</b><small>${r[1]}</small></span></div>`).join('');
+const mac=(o={})=>`<div class="mac"><div class="f">${BIRD}<span>${o.q??'shore 417'}</span></div>${o.line?`<div class="h" style="padding:2px 14px 6px;font-weight:400">${o.line}</div>`:''}<div class="h">Best matches</div>${rows(o.n)}<div class="ft"><span class="dim">APA</span><span class="pv">(Okafor &amp; Lin, 2019, p. 417; Vale, 2021)</span><span class="bt">${o.act??'Paste into Word'} ↩</span><span class="k">Actions ⌘K</span></div></div>`;
+const win=(o={})=>`<div class="win">${o.title?'<div class="tb">'+BIRD.replace('class="mk"','class="mk" style="width:16px;height:16px"')+'<span>Ibis</span><i>–▢✕</i></div>':''}<div class="f">${BIRD}<span>${o.q??'shore 417'}</span></div><div class="h">Best matches</div>${rows(o.n)}<div class="ft"><span class="dim">APA ⌄</span><span class="pv">(Okafor &amp; Lin, 2019, p. 417; Vale, 2021)</span><span class="bt">${o.act??'Paste into Word'}</span><span class="k">Ctrl+K</span></div></div>`;
+const gn=(o={})=>`<div class="gn">${o.sep?`<div class="hb"><span class="ib">☰</span><b style="flex:1;text-align:center">Ibis</b><span class="cl">✕</span></div><div class="hb" style="padding-top:0"><div class="se">${BIRD}<span>shore 417</span></div></div>`:`<div class="hb"><div class="se">${BIRD}<span>${o.q??'shore 417'}</span></div><span class="ib">☰</span><span class="cl">✕</span></div>`}<div class="h">Best Matches</div>${rows(o.n)}<div class="ft"><span class="dim">APA ⌄</span><span class="pv">(Okafor &amp; Lin, 2019, p. 417; Vale, 2021)</span><span class="bt">${o.act??'Paste'}</span></div></div>`;
+document.getElementById('trio').innerHTML=[['macOS · on main today',mac()],['Windows 11 · proposed',win()],['GNOME · proposed',gn()]].map(x=>`<div class="os"><b>${x[0]}</b><div class="stage">${x[1]}</div></div>`).join('');
+const MAP=[
+['Background presence','Menu bar item with a plain NSMenu (built)','Notification-area icon with a context menu','No tray: the Background portal lists Ibis under Background Apps in Quick Settings','Recent citations, Cite Again, library status, Reset Position'],
+['Opening shortcut','Carbon hot key, recorder in Settings (built)','RegisterHotKey, recorder in Settings','GlobalShortcuts portal; the desktop shows and stores the binding (built in dev)','A chord with a free alternative offered when taken (#2099)'],
+['Picker window','Non-activating NSPanel on Liquid Glass or HUD material (built)','Borderless popup window with an Acrylic SystemBackdropElement, rounded 8','AdwWindow without title, the search entry in the header bar, solid view background','Keep Open (#2103), placement per display (#2097), click-away draft (built)'],
+['Results and sections','SwiftUI rows, sections, ⌘ numbers (built)','ListView with Fluent selection pill, group headers','GtkListView in a flat list, accent-tinted selection','In this document (#2101), This page (#2121), passages “In the text”, document check row (#2115)'],
+['Citation details','Popover from the footer (built)','Flyout from the footer','GtkPopover from the footer','Every locator type (#1315), edit the citation at the caret (#2105)'],
+['Actions and formats','NSMenu ⌘K, format NSMenu (built)','MenuFlyout Ctrl+K, format DropDownButton (built in dev)','GMenu PopoverMenu Ctrl+K, format MenuButton (built in dev)','Generated from the engine\'s command table; Link format (#2107), Share… (#2119)'],
+['Status and feedback','Status line and HUD “Copied. Press ⌘V” (built)','InfoBar in the picker, said before Enter','AdwBanner or status row in the picker, AdwToast after copy (toast built in dev)','Unreadable library (#2104), why it can\'t paste (built on Mac, #2113)'],
+['Peek','Glass panel beside the picker (record card built)','Teaching-tip-sized Acrylic flyout beside the picker','GtkPopover or side sheet (AdwBottomSheet on narrow)','First page, passage, notes, story, where cited (#2118)'],
+['Settings','Sidebar with search: General, Appearance, Library (built)','Own window: NavigationView with SettingsCard rows (sidebar search)','AdwPreferencesDialog now; AdwNavigationSplitView with AdwSidebar when pages grow','A page per library and per app (#2110), Spotlight per library, tips switch, surprises switch'],
+['First run','Sample practice citation in the picker (planned, #2136)','The same, in the picker','The same, in the picker','Detected libraries and apps offered after the sample'],
+['Library and reader','NavigationSplitView window: PDFs, passage search, page preview (started)','NavigationView window, ListView now, TableView when it leaves experimental','AdwNavigationSplitView with AdwSidebar, GtkListView','Job lists (#2116), suggestions review (#2117), quote cards (#2123), cited page (#2124)'],
+['System doors','App Intents, Spotlight, Shortcuts, Services, Control Center','App Actions and Share target after the Store MSIX, PowerToys Command Palette extension','GNOME Shell search provider, KRunner on Plasma','Cite from Shortcuts, Spotlight, Raycast and Alfred (#2111), Control Center and Services (#2112)']];
+const iss=s=>s.replace(/#(\d{2,4})/g,'<a href="https://github.com/ibiscite/ibis/issues/$1">#$1</a>');
+document.getElementById('map').innerHTML=MAP.map(r=>`<tr>${r.map((c,i)=>`<td>${i===4?iss(c):c}</td>`).join('')}</tr>`).join('');
+const menuW=`<div class="menu win" style="max-width:210px;border-radius:8px"><div><b>Open Ibis</b><span class="k">your shortcut</span></div><div>Cite Again</div><div class="sp"></div><div class="hd">Recent</div><div>Shorelines in Motion</div><div>Reading the Tide Line</div><div class="sp"></div><div class="dim">thesis.bib · 1,204</div><div>Settings</div><div>Quit</div></div>`;
+const bgG=`<div class="gn" style="max-width:220px;padding:10px"><div style="font-weight:700;margin-bottom:6px">Background Apps</div><div class="r" style="margin:0;background:var(--gfill)">${BIRD}<span class="tx"><b>Ibis</b><small>Ready · your shortcut</small></span><span class="cl">✕</span></div></div>`;
+const Q=[
+{t:'How the picker window looks on Windows',d:'Today\'s development build is a titled, resizable window. Windows\' own quick surfaces (Search, the Command Palette) are borderless popups that close when you click away.',
+ A:['A borderless popup',`${win()}`,'Rounded 8 on Acrylic, centred in the upper third, no title bar, closes on click-away like the Mac panel. Ctrl+K opens Actions.'],
+ B:['A normal window',`${win({title:true})}`,'Title bar with minimise and close, appears in Alt+Tab and the taskbar. Familiar, but heavier for a three-second task.'],r:'A'},
+{t:'Where the search sits on GNOME',d:'GNOME apps put a search entry in the header bar when search is the main job (Characters, Software).',
+ A:['Search is the header bar',`${gn()}`,'One row: the bird and query fill the header bar, the menu and close at its end. Closest to the Mac and Windows hierarchy.'],
+ B:['A titled header bar, search below',`${gn({sep:true})}`,'The standard “Ibis” title with the search on its own row. More Adwaita-typical, one row taller.'],r:'A'},
+{t:'Where Ibis lives when it is closed',d:'The Mac has the menu bar bird. Windows has the notification area. GNOME has no tray; since GNOME 44 the Background Apps list in Quick Settings shows running background apps.',
+ A:['Each system\'s own place',`<div class="mini">${menuW}${bgG}</div><div class="cap">Windows notification-area menu, GNOME Background Apps</div>`,'Windows gets a tray icon with the Mac\'s menu. GNOME gets the Background portal entry, with no extension needed.'],
+ B:['Shortcut and launcher only',`<div class="mini"><div class="win" style="max-width:220px;padding:12px">Start › Ibis<br><span class="dim">or your shortcut</span></div></div>`,'Nothing visible when closed on Windows and Linux. Simplest, but people forget Ibis is there and can\'t see its state.'],r:'A'},
+{t:'One family on Linux, or more',d:'Ubuntu, Fedora and Debian ship GNOME; Plasma users run GTK apps too, and portals work on both. A second toolkit doubles the work.',
+ A:['One GTK and libadwaita app everywhere',`<div class="mini">${gn({n:1})}</div><div class="cap">Follows the system accent and dark style through portals on GNOME and Plasma</div>`,'Uses portals for the shortcut, background, accent and file choosing, so it behaves on Plasma, Sway and others. KRunner gets a plugin later.'],
+ B:['Add a Qt and Kirigami shell for Plasma',`<div class="mini"><div class="win" style="max-width:240px;padding:12px;border-radius:4px">A Breeze-styled picker for Plasma<br><span class="dim">a fourth shell to keep in step</span></div></div>`,'Looks perfect on Plasma, costs a whole shell. The long-term advice listed a KDE Qt shell under “don\'t”.'],r:'A'},
+{t:'How Settings grows into a page per library and per app (#2110)',d:'Round four picked pages for what you have. The three systems each have a sidebar part made for this.',
+ A:['A sidebar with Libraries and Apps groups',`<div class="mini"><div class="mac" style="max-width:300px;display:grid;grid-template-columns:110px 1fr;font-size:12px"><div style="padding:10px;border-right:1px solid var(--line)"><div class="dim" style="font-size:11px">Search</div><b>General</b><div class="dim" style="font-size:11px;margin-top:6px">Libraries</div><div>Zotero</div><div>thesis.bib</div><div class="dim" style="font-size:11px;margin-top:6px">Apps</div><div style="background:var(--macsel);color:#fff;border-radius:5px;padding:0 4px">Word</div><div>TeXShop</div></div><div style="padding:10px"><b>Word</b><div class="dim">Format · APA 7th</div><div class="dim">Paste · Formatted</div><div class="dim">DOI links · On</div><div class="dim">Details…</div></div></div></div><div class="cap">Same shape: NavigationSplitView, NavigationView, AdwSidebar</div>`,'General first, then each library and each app found as you use them. Search finds every option. Room for every future switch.'],
+ B:['A small fixed dialog with subpages',`<div class="mini"><div class="gn" style="max-width:260px;padding:12px"><b>Preferences</b><div class="dim">General · Appearance · Library</div><div style="margin-top:8px;background:var(--gview);border-radius:8px;padding:8px">Apps › Word ›</div></div></div>`,'Three tabs as today, with per-app rules one level down. Smaller, but apps and libraries hide behind a row.'],r:'A'},
+{t:'Where Actions come from (⌘K, Ctrl+K)',d:'Every future feature (Share, Keep Open, Link format, document check) appears as an action. Decision 0066 moves the command table into the engine.',
+ A:['The system menu, built from one table',`<div class="mini"><div class="menu mac" style="max-width:210px;border-radius:10px"><div class="hd">Citation</div><div>Add to Citation<span class="k">⇥</span></div><div>Details…<span class="k">⌘L</span></div><div>Keep Open<span class="k">⇧⌘P</span></div><div class="sp"></div><div>Share…</div><div>Change Format…</div></div><div class="menu win" style="max-width:210px"><div>Add to citation<span class="k">Tab</span></div><div>Details…<span class="k">Ctrl+L</span></div><div>Keep open<span class="k">Ctrl+Shift+P</span></div><div class="sp"></div><div>Share…</div></div></div>`,'The engine names, groups and enables each command; each shell draws its own menu with its own key words and case. A feature added once shows up on all three.'],
+ B:['A searchable palette drawn by Ibis',`<div class="mini"><div class="win" style="max-width:240px;padding:8px"><div class="f" style="margin:0 0 6px">Search actions…</div><div class="r s">Add to citation</div><div class="r">Keep open</div><div class="r">Share…</div></div></div>`,'Faster with many commands, but it is a custom control on every system, which 0066 avoids.'],r:'A'},
+{t:'Materials for quick surfaces',d:'macOS 27 adds a system slider from clear to tinted glass; Windows uses Acrylic for transient surfaces and Mica for long-lived windows; GNOME 51\'s compositor can blur but GNOME itself uses none.',
+ A:['Each system\'s own rule',`<div class="mini"><div class="mac" style="max-width:120px;padding:10px">Glass,<br>follows the slider</div><div class="win" style="max-width:120px;padding:10px">Acrylic popup,<br>Mica windows</div><div class="gn" style="max-width:120px;padding:10px;background:var(--gview)">Solid,<br>as GNOME</div></div>`,'Ibis looks like the apps around it. Reduce Transparency and high contrast come for free.'],
+ B:['The same frosted look everywhere',`<div class="mini"><div class="gn" style="max-width:200px;padding:10px;background:color-mix(in srgb,var(--gbg) 70%,transparent);backdrop-filter:blur(8px)">Blurred GNOME picker</div></div>`,'Recognisable across systems, but it would be the only blurred window on GNOME and needs the compositor\'s help.'],r:'A'},
+{t:'When Ibis can only copy, on Windows and Linux',d:'Automatic paste is not built there yet, and some apps never accept it. The Mac already says so before ↩ (#2113).',
+ A:['Say it before Enter, confirm in the picker',`<div class="mini">${win({act:'Copy',n:1})}</div><div class="cap">The button reads Copy; an InfoBar says why</div>`,'The main button names what will happen. After copying, a one-line confirmation (InfoBar, AdwToast) says “Copied. Press Ctrl+V”.'],
+ B:['A system notification afterwards',`<div class="mini"><div class="win" style="max-width:240px;padding:12px"><b>Ibis</b><br>Citation copied. Press Ctrl+V.</div></div>`,'Works even after the picker hides, but notifications pile up in the Action Centre and arrive late.'],r:'A'},
+{t:'The Library window on Windows and Linux (#2116)',d:'Round five chose a writing workspace on the Mac: job lists first, then collections, with Peek and the reader one step away.',
+ A:['Design it now for all three, build after picker parity',`<div class="mini"><div class="win" style="max-width:300px;display:grid;grid-template-columns:100px 1fr;font-size:12px"><div style="padding:10px;border-right:1px solid var(--line)"><div class="r s" style="margin:0;padding:3px 6px">This document</div><div style="padding:3px 6px">Reading now</div><div style="padding:3px 6px">Needs a fix</div><div style="padding:3px 6px">Suggestions</div></div><div style="padding:10px"><b>chapter-2.docx</b><div class="dim">14 citations · 2 need a fix</div></div></div></div>`,'The same job lists in NavigationView and AdwSidebar. Windows\' TableView waits until it leaves the experimental channel.'],
+ B:['Picker only on Windows and Linux for now',`<div class="mini">${gn({n:1})}</div>`,'Smaller scope; the Library stays a Mac feature until people ask. Risks a design that only fits the Mac.'],r:'A'},
+{t:'Which system doors come first',d:'Each system now lets apps answer from its own search: Spotlight and Shortcuts (App Intents), Windows App Actions after an MSIX, the GNOME Shell search provider and KRunner.',
+ A:['The system\'s own search, one engine command',`<div class="mini"><div class="mac" style="max-width:240px"><div class="f" style="font-size:15px">cite vale</div><div class="r s"><span class="ic"></span><span class="tx"><b>Cite “Reading the Tide Line”</b><small>Ibis · Paste into Word</small></span></div></div></div>`,'“Cite” is one engine command that each system\'s search calls. Needs the Store MSIX on Windows (waiting on the Partner Center identity).'],
+ B:['Launcher plugins first',`<div class="mini"><div class="win" style="max-width:240px;padding:10px">Raycast, Alfred, PowerToys Command Palette and Ulauncher extensions over the ibis CLI</div></div>`,'Quick to make over the CLI and liked by power users; invisible to everyone else.'],r:'A'}];
+const DECIDED={date:'29 Nov 2026',k:['A','A','A','A','A','A','A','A','A','A']};
+const picks={};DECIDED.k.forEach((k,i)=>picks[i]=k);try{Object.assign(picks,JSON.parse(localStorage.getItem('ibis-three-systems')||'{}'))}catch(e){}DECIDED.k.forEach((k,i)=>picks[i]=k);
+const qs=document.getElementById('qs');
+qs.innerHTML=Q.map((q,i)=>`<div class="q" id="q${i+1}"><h3>${i+1}. ${q.t}</h3><p class="small" style="font-size:15px">${q.d.replace(/#(\d{2,4})/g,'<a href="https://github.com/ibiscite/ibis/issues/$1">#$1</a>')}</p><div class="opts">${['A','B'].map(k=>`<div class="opt" data-q="${i}" data-k="${k}"><h4>${k} · ${q[k][0]}${DECIDED.k[i]===k?'<span class="rec">Picked '+DECIDED.date+'</span>':q.r===k?'<span class="rec">Recommended</span>':''}</h4><div class="stage" style="min-height:0">${q[k][1]}</div><p>${q[k][2]}</p><button class="pick" type="button" id="p${i}${k}" aria-pressed="false">Choose ${k}</button></div>`).join('')}</div></div>`).join('');
+const show=()=>{document.querySelectorAll('.opt').forEach(o=>{const on=picks[o.dataset.q]===o.dataset.k;o.classList.toggle('on',on);o.querySelector('.pick').setAttribute('aria-pressed',on)});
+  document.getElementById('picks').textContent=Q.map((q,i)=>`${i+1}${picks[i]||q.r}${picks[i]?'':'*'}`).join(' ')+'  (* = recommendation)'};
+qs.addEventListener('click',e=>{const b=e.target.closest('.pick');if(!b)return;const o=b.closest('.opt');picks[o.dataset.q]=o.dataset.k;try{localStorage.setItem('ibis-three-systems',JSON.stringify(picks))}catch(e){}show()});
+show();
+const c=document.getElementById('copy');
+c.addEventListener('click',async()=>{const t='Ibis on three systems picks: '+Q.map((q,i)=>`${i+1}${picks[i]||q.r}`).join(' ');try{await navigator.clipboard.writeText(t);c.textContent='Copied'}catch(e){c.textContent='Select the picks to copy'}setTimeout(()=>c.textContent='Copy picks',2000)});
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,429 @@
+# Twelve layouts
+
+[All themes](../README.md)
+
+How the whole window could be laid out, each in the same four situations. The maintainer’s answer: “None yet, keep exploring”. Go on in this order: the citation line right under the search with steady rows, the small window at the sentence, holes with ??word, no window, the pairs.
+
+<a name="layout-today"></a>
+
+## Today
+
+**In Ibis.** How Ibis looked when the twelve were drawn.
+
+You know it. But: you look 338 points down to check the citation and back up to type.
+
+### Citing
+
+
+<img src="../pictures/layout--01-today--1-citing.webp" width="620" alt="Citing">
+
+### Looking at a paper
+
+
+<img src="../pictures/layout--01-today--2-looking-at-a-paper.webp" width="620" alt="Looking at a paper">
+
+### An hour beside the text
+
+
+<img src="../pictures/layout--01-today--3-an-hour-beside-the-text.webp" width="620" alt="An hour beside the text">
+
+### An hour of reading
+
+
+<img src="../pictures/layout--01-today--4-an-hour-of-reading.webp" width="620" alt="An hour of reading">
+
+
+To try it, open `try/laid-out-again/index.html` on your computer.
+
+<a name="layout-the-line"></a>
+
+## The line
+
+**Kept for later.** Its place for the citation, right under the search, was the strongest part.
+
+As big as the doubt that is left. Fastest when you know what you want. But: little room when you don’t.
+
+### Citing
+
+
+<img src="../pictures/layout--02-the-line--1-citing.webp" width="620" alt="Citing">
+
+### Looking at a paper
+
+
+<img src="../pictures/layout--02-the-line--2-looking-at-a-paper.webp" width="620" alt="Looking at a paper">
+
+### An hour beside the text
+
+
+<img src="../pictures/layout--02-the-line--3-an-hour-beside-the-text.webp" width="620" alt="An hour beside the text">
+
+### An hour of reading
+
+
+<img src="../pictures/layout--02-the-line--4-an-hour-of-reading.webp" width="620" alt="An hour of reading">
+
+
+To try it, open `try/laid-out-again/index.html` on your computer.
+
+<a name="layout-the-margin"></a>
+
+## The margin
+
+**Kept for later.** Kept as an idea for reading beside your text.
+
+Stands beside your text and never covers a word. But: 320 points is all a laptop leaves.
+
+### Citing
+
+
+<img src="../pictures/layout--03-the-margin--1-citing.webp" width="620" alt="Citing">
+
+### Looking at a paper
+
+
+<img src="../pictures/layout--03-the-margin--2-looking-at-a-paper.webp" width="620" alt="Looking at a paper">
+
+### An hour beside the text
+
+
+<img src="../pictures/layout--03-the-margin--3-an-hour-beside-the-text.webp" width="620" alt="An hour beside the text">
+
+### An hour of reading
+
+
+<img src="../pictures/layout--03-the-margin--4-an-hour-of-reading.webp" width="620" alt="An hour of reading">
+
+
+To try it, open `try/laid-out-again/index.html` on your computer.
+
+<a name="layout-the-page"></a>
+
+## The page
+
+**Dropped.** Dropped: too much screen for a two-second job.
+
+You choose by seeing the paper. But: covers more than half of a laptop.
+
+### Citing
+
+
+<img src="../pictures/layout--04-the-page--1-citing.webp" width="620" alt="Citing">
+
+### Looking at a paper
+
+
+<img src="../pictures/layout--04-the-page--2-looking-at-a-paper.webp" width="620" alt="Looking at a paper">
+
+### An hour beside the text
+
+
+<img src="../pictures/layout--04-the-page--3-an-hour-beside-the-text.webp" width="620" alt="An hour beside the text">
+
+### An hour of reading
+
+
+<img src="../pictures/layout--04-the-page--4-an-hour-of-reading.webp" width="620" alt="An hour of reading">
+
+
+To try it, open `try/laid-out-again/index.html` on your computer.
+
+<a name="layout-at-the-sentence"></a>
+
+## At the sentence
+
+**Kept for later.** The recommended one, and first in the order to go on with. The maintainer: “None yet, keep exploring”.
+
+The sentence stays in view, and a paper you keep is an ordinary window. But: two windows instead of one.
+
+### Citing
+
+
+<img src="../pictures/layout--05-at-the-sentence--1-citing.webp" width="620" alt="Citing">
+
+### Looking at a paper
+
+
+<img src="../pictures/layout--05-at-the-sentence--2-looking-at-a-paper.webp" width="620" alt="Looking at a paper">
+
+### An hour beside the text
+
+
+<img src="../pictures/layout--05-at-the-sentence--3-an-hour-beside-the-text.webp" width="620" alt="An hour beside the text">
+
+### An hour of reading
+
+
+<img src="../pictures/layout--05-at-the-sentence--4-an-hour-of-reading.webp" width="620" alt="An hour of reading">
+
+
+To try it, open `try/laid-out-again/index.html` on your computer.
+
+<a name="layout-no-window"></a>
+
+## No window
+
+**Kept for later.** Fourth in the order to go on with.
+
+“vale 417” turns into the citation where you wrote it. Nothing is covered. But: only for what you know by heart.
+
+### Citing
+
+
+<img src="../pictures/layout--06-no-window--1-citing.webp" width="620" alt="Citing">
+
+### Looking at a paper
+
+
+<img src="../pictures/layout--06-no-window--2-looking-at-a-paper.webp" width="620" alt="Looking at a paper">
+
+### An hour beside the text
+
+
+<img src="../pictures/layout--06-no-window--3-an-hour-beside-the-text.webp" width="620" alt="An hour beside the text">
+
+### An hour of reading
+
+
+<img src="../pictures/layout--06-no-window--4-an-hour-of-reading.webp" width="620" alt="An hour of reading">
+
+
+To try it, open `try/laid-out-again/index.html` on your computer.
+
+<a name="layout-the-citation-itself"></a>
+
+## The citation itself
+
+**Kept for later.** Later: its words as buttons.
+
+The thing you came for is the only control. But: large text and long names need room.
+
+### Citing
+
+
+<img src="../pictures/layout--07-the-citation-itself--1-citing.webp" width="620" alt="Citing">
+
+### Looking at a paper
+
+
+<img src="../pictures/layout--07-the-citation-itself--2-looking-at-a-paper.webp" width="620" alt="Looking at a paper">
+
+### An hour beside the text
+
+
+<img src="../pictures/layout--07-the-citation-itself--3-an-hour-beside-the-text.webp" width="620" alt="An hour beside the text">
+
+### An hour of reading
+
+
+<img src="../pictures/layout--07-the-citation-itself--4-an-hour-of-reading.webp" width="620" alt="An hour of reading">
+
+
+To try it, open `try/laid-out-again/index.html` on your computer.
+
+<a name="layout-the-tray"></a>
+
+## The tray
+
+**Dropped.** Dropped: cards say less than rows, and they cover the bottom of the text.
+
+You compare what papers say. But: few fit at once.
+
+### Citing
+
+
+<img src="../pictures/layout--08-the-tray--1-citing.webp" width="620" alt="Citing">
+
+### Looking at a paper
+
+
+<img src="../pictures/layout--08-the-tray--2-looking-at-a-paper.webp" width="620" alt="Looking at a paper">
+
+### An hour beside the text
+
+
+<img src="../pictures/layout--08-the-tray--3-an-hour-beside-the-text.webp" width="620" alt="An hour beside the text">
+
+### An hour of reading
+
+
+<img src="../pictures/layout--08-the-tray--4-an-hour-of-reading.webp" width="620" alt="An hour of reading">
+
+
+To try it, open `try/laid-out-again/index.html` on your computer.
+
+<a name="layout-pieces"></a>
+
+## Pieces
+
+**Kept for later.** Later, as the kept sentence.
+
+Keep the sentence or figure and let the rest go. But: loose pieces need tidying.
+
+### Citing
+
+
+<img src="../pictures/layout--09-pieces--1-citing.webp" width="620" alt="Citing">
+
+### Looking at a paper
+
+
+<img src="../pictures/layout--09-pieces--2-looking-at-a-paper.webp" width="620" alt="Looking at a paper">
+
+### An hour beside the text
+
+
+<img src="../pictures/layout--09-pieces--3-an-hour-beside-the-text.webp" width="620" alt="An hour beside the text">
+
+### An hour of reading
+
+
+<img src="../pictures/layout--09-pieces--4-an-hour-of-reading.webp" width="620" alt="An hour of reading">
+
+
+To try it, open `try/laid-out-again/index.html` on your computer.
+
+<a name="layout-the-pairs"></a>
+
+## The pairs
+
+**Kept for later.** Fifth in the order to go on with, for checking a chapter.
+
+Starts from your sentence and asks what backs it up. But: covers your text.
+
+### Citing
+
+
+<img src="../pictures/layout--10-the-pairs--1-citing.webp" width="620" alt="Citing">
+
+### Looking at a paper
+
+
+<img src="../pictures/layout--10-the-pairs--2-looking-at-a-paper.webp" width="620" alt="Looking at a paper">
+
+### An hour beside the text
+
+
+<img src="../pictures/layout--10-the-pairs--3-an-hour-beside-the-text.webp" width="620" alt="An hour beside the text">
+
+### An hour of reading
+
+
+<img src="../pictures/layout--10-the-pairs--4-an-hour-of-reading.webp" width="620" alt="An hour of reading">
+
+
+To try it, open `try/laid-out-again/index.html` on your computer.
+
+<a name="layout-from-the-paper"></a>
+
+## From the paper
+
+**Kept for later.** Later: your sentence in the reading window.
+
+You see where it lands without leaving the paper. But: only when you start from reading.
+
+### Citing
+
+
+<img src="../pictures/layout--11-from-the-paper--1-citing.webp" width="620" alt="Citing">
+
+### Looking at a paper
+
+
+<img src="../pictures/layout--11-from-the-paper--2-looking-at-a-paper.webp" width="620" alt="Looking at a paper">
+
+### An hour beside the text
+
+
+<img src="../pictures/layout--11-from-the-paper--3-an-hour-beside-the-text.webp" width="620" alt="An hour beside the text">
+
+### An hour of reading
+
+
+<img src="../pictures/layout--11-from-the-paper--4-an-hour-of-reading.webp" width="620" alt="An hour of reading">
+
+
+To try it, open `try/laid-out-again/index.html` on your computer.
+
+<a name="layout-the-marks"></a>
+
+## The marks
+
+**Kept for later.** Later.
+
+A strip 56 points wide, one mark for each source. But: you have to learn the marks.
+
+### Citing
+
+
+<img src="../pictures/layout--12-the-marks--1-citing.webp" width="620" alt="Citing">
+
+### Looking at a paper
+
+
+<img src="../pictures/layout--12-the-marks--2-looking-at-a-paper.webp" width="620" alt="Looking at a paper">
+
+### An hour beside the text
+
+
+<img src="../pictures/layout--12-the-marks--3-an-hour-beside-the-text.webp" width="620" alt="An hour beside the text">
+
+### An hour of reading
+
+
+<img src="../pictures/layout--12-the-marks--4-an-hour-of-reading.webp" width="620" alt="An hour of reading">
+
+
+To try it, open `try/laid-out-again/index.html` on your computer.
+
+<a name="one-hour"></a>
+
+## One hour with Ibis
+
+**Kept for later.** Shows the layouts together. Filling marks before the deadline was chosen (“Leave a mark”). The wall of papers and the pairs rest.
+
+Eight moments of one writing session, from the first sentence to the deadline.
+
+### You are reading. Mark a sentence, and your own sentence comes to the page.
+
+
+<img src="../pictures/hour-00.webp" width="620" alt="You are reading. Mark a sentence, and your own sentence comes to the page.">
+
+### You know this one. Write “okafor 88” and press the shortcut.
+
+
+<img src="../pictures/hour-02.webp" width="620" alt="You know this one. Write “okafor 88” and press the shortcut.">
+
+### You half know it. A small window opens under the sentence.
+
+
+<img src="../pictures/hour-05.webp" width="620" alt="You half know it. A small window opens under the sentence.">
+
+### It grows and shows the page.
+
+
+<img src="../pictures/hour-06.webp" width="620" alt="It grows and shows the page.">
+
+### Not now. Write ?? and a word, and go on.
+
+
+<img src="../pictures/hour-08.webp" width="620" alt="Not now. Write ?? and a word, and go on.">
+
+### You remember its look: the wall, every paper in its place.
+
+
+<img src="../pictures/hour-09.webp" width="620" alt="You remember its look: the wall, every paper in its place.">
+
+### The deadline. Ibis goes from hole to hole.
+
+
+<img src="../pictures/hour-13.webp" width="620" alt="The deadline. Ibis goes from hole to hole.">
+
+### A co-author’s part: each sentence beside what its source says.
+
+
+<img src="../pictures/hour-17.webp" width="620" alt="A co-author’s part: each sentence beside what its source says.">
+
+
+To try it, open `try/one-hour/index.html` on your computer.
+

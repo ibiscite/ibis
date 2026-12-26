@@ -1,0 +1,239 @@
+/* One likeness of the Mac picker, in real points (640 by 432), scaled as a whole. Used by every experiment. */
+.fk{position:relative;overflow:hidden;border-radius:14px;background:light-dark(#dfe1e8,#101013);width:100%;isolation:isolate}
+.fk>.in{position:absolute;left:0;top:0;transform-origin:0 0;color:light-dark(#111,#f4f4f5);font:14px/1.35 -apple-system,"SF Pro Text",Inter,"Segoe UI",sans-serif}
+.fk *{box-sizing:border-box;min-width:0}
+.fk button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;text-align:start}
+.fk .page{position:absolute;top:22px;bottom:-40px;left:50%;translate:-50% 0;width:var(--pw,660px);padding:30px var(--pad,40px);background:light-dark(#fff,#1d1d20);box-shadow:0 2px 14px #0002;font:17px/1.62 "Source Serif 4",Charter,Georgia,serif}
+.fk .page h4{font-size:27px;line-height:1.2;margin:0 0 10px;font-weight:700}
+.fk .page p{margin:0 0 12px}
+.fk .page svg{display:block;width:100%;height:215px;border-radius:6px;margin:4px 0 14px}
+.fk .caret{display:inline-block;width:2px;height:1.15em;vertical-align:-.2em;background:#1f6fe5;margin-inline:1px}
+.fk .landed{color:light-dark(#1b55b8,#8db9ff);border-radius:5px}
+.fk .landed.glow{animation:fkglow 1.5s ease-out both}
+@keyframes fkglow{0%,35%{background:light-dark(#ffcf9e,#8a4a12);box-shadow:0 0 0 5px light-dark(#ffcf9e,#8a4a12)}100%{background:transparent;box-shadow:0 0 0 5px transparent}}
+.fk .pk{position:absolute;width:640px;height:432px;display:flex;border-radius:24px;overflow:hidden;background:light-dark(#fdfdfecc,#26262ad4);backdrop-filter:blur(26px) saturate(1.7);-webkit-backdrop-filter:blur(26px) saturate(1.7);box-shadow:0 18px 50px #0004,0 0 0 1px light-dark(#0002,#fff3),inset 0 1px 0 light-dark(#fff,#fff3)}
+.fk .pk.look{width:1030px}
+.fk .pk.side{width:340px;border-radius:0}
+.fk .pk[hidden]{display:none}
+.fk .main{flex:1;display:flex;flex-direction:column}
+.fk .find{height:54px;flex:none;display:flex;align-items:center;gap:0;padding:0 20px 0 18px}
+.fk .find>svg{width:26px;height:26px;flex:none;margin-inline-end:16px}
+.fk .find .box{position:relative;flex:1;height:34px}
+.fk .find input{position:absolute;inset:0;width:100%;border:0;background:none;outline:0;font:inherit;font-size:20px;color:inherit;padding:0;caret-color:#1f6fe5}
+.fk .find .ghost{position:absolute;inset:0;font-size:20px;line-height:34px;white-space:pre;pointer-events:none;color:transparent}
+.fk .find .ghost i{font-style:normal;color:light-dark(#5d5d63,#b2b2b8);font-size:14px}
+.fk .find .x{width:18px;height:18px;border-radius:99px;background:light-dark(#47474b,#c9c9ce);color:light-dark(#fff,#1b1b1e);font-size:12px;line-height:18px;text-align:center;flex:none;margin-inline-start:12px}
+.fk .find .x[hidden]{visibility:hidden;display:block}
+.fk .head{height:24px;flex:none;padding:0 18px 0 60px;font-size:13px;font-weight:600;display:flex;gap:9px}
+.fk .head span{color:light-dark(#5d5d63,#b2b2b8);font-weight:400}
+.fk .acts{height:50px;flex:none;padding:0 14px 0 58px;display:flex;gap:8px;align-items:center}
+.fk .chip{height:32px!important;padding:0 13px!important;border-radius:99px;background:light-dark(#0000000d,#ffffff1f)!important;font-size:13px!important;font-weight:500;white-space:nowrap;display:inline-flex;align-items:center;gap:8px}
+.fk .rows{flex:1;padding:0 8px;overflow:hidden}
+.fk .r{height:56px;border-radius:12px;display:flex!important;align-items:center;gap:14px;padding:0 14px 0 14px!important;width:100%;position:relative}
+.fk .r>svg{width:20px;height:20px;flex:none;color:light-dark(#66666c,#a9a9af)}
+.fk .r .tx{flex:1}
+.fk .r b,.fk .r small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fk .r b{font-size:15px;font-weight:600;line-height:21px}
+.fk .r small{font-size:13px;line-height:18px;color:light-dark(#55555b,#b9b9bf)}
+.fk .r mark,.fk .pane mark,.fk .fill mark{background:light-dark(#ffe08a,#775a08);color:inherit;border-radius:3px;padding:0 1px}
+.fk .r .ic{display:flex;gap:16px;align-items:center}.fk .r .ic svg{width:19px;height:19px;display:block}
+.fk .r.one{height:36px;border-radius:9px}.fk .r.one .tx{display:flex;gap:10px;align-items:baseline}.fk .r.one b{flex:0 1 auto}.fk .r.one small{flex:none;margin-inline-start:auto}
+.fk .r.on.strong{background:#2563dc;color:#fff}.fk .r.on.strong small,.fk .r.on.strong>svg{color:#ffffffe0}
+.fk .r.on.strong mark{background:#ffffff38}
+.fk .r.on.quiet{background:light-dark(#2563dc21,#6ba0ff38)}
+.fk .r.on.quiet::before{content:"";position:absolute;left:3px;top:27%;height:46%;width:3px;border-radius:3px;background:light-dark(#2563dc,#7eadff)}
+.fk .r .mine{font-size:16px;white-space:nowrap;display:flex;align-items:center;gap:8px}
+.fk .r.on.strong .mine .qm{color:#fff}
+.fk .qm{color:light-dark(#b5331a,#ff7f5e);width:20px;height:18px;flex:none;display:block}
+.fk .cite{height:54px;flex:none;margin:0 8px 6px;border-radius:12px;background:light-dark(#0000000f,#ffffff17);display:flex;align-items:center;gap:15px;padding:0 14px}
+.fk .cite .t{flex:1;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:8px}
+.fk .cite .e{font-size:13px;color:light-dark(#5d5d63,#b2b2b8)}
+.fk .foot{height:48px;flex:none;display:flex;align-items:center;gap:8px;padding:0 14px 6px}
+.fk .foot .sp{flex:1;display:flex;align-items:center;gap:11px;font-size:17px;padding-inline-start:6px;white-space:nowrap;overflow:hidden}
+.fk .go{height:32px!important;border-radius:99px;background:#2a73f5!important;color:#fff!important;font-size:14px!important;font-weight:500!important;padding:0 7px 0 14px!important;display:inline-flex!important;gap:9px;align-items:center;white-space:nowrap}
+.fk kbd{font:500 12px/20px -apple-system,Inter,sans-serif;border-radius:6px;background:light-dark(#fff9,#fff2);padding:0 6px}.fk .go kbd{background:#0004;color:#fff;font-size:14px}
+.fk .inline{display:flex;align-items:center;gap:9px;font-size:17px;white-space:nowrap;margin-inline-start:12px;flex:none}
+.fk .pf{border-bottom:2px dotted light-dark(#b5331a,#ff7f5e)!important;font-size:.92em!important;color:light-dark(#8f2812,#ff9a80)!important;font-weight:500;line-height:1.3}
+.fk .pf input{width:44px;border:0;background:none;font:inherit;color:inherit;outline:0;padding:0}
+.fk .pane{width:390px;flex:none;border-inline-start:1px solid light-dark(#0000001a,#ffffff24);display:flex;flex-direction:column;background:light-dark(#ffffff8c,#0000001f);padding:14px 18px 0}
+.fk .pane h5{font-size:15px;margin:0;font-weight:600;line-height:1.3}.fk .pane>small{font-size:13px;color:light-dark(#55555b,#b9b9bf);margin-top:2px}
+.fk .pane .said{font:19px/1.5 "Source Serif 4",Georgia,serif;margin:16px 0 0}
+.fk .pane .near{color:light-dark(#66666c,#a9a9af)}
+.fk .pane .fold{flex:1;overflow:hidden;margin-top:12px}
+.fk .sheet{background:#fdfdfb;color:#1b1b1b;box-shadow:0 1px 8px #0003;padding:26px 24px;height:520px;font:7.6px/1.55 "Source Serif 4",Georgia,serif}
+.fk .sheet h6{font-size:15px;margin:0 0 10px;line-height:1.2}.fk .sheet div{columns:2;column-gap:14px;text-align:justify}.fk .sheet p{margin:0 0 5px}.fk .sheet mark{background:#ffe08a;color:inherit}
+.fk .pane footer{height:50px;flex:none;display:flex;align-items:center;gap:8px;font-size:13px}.fk .pane footer span{flex:1}
+.fk .fill{margin:12px 14px 0 48px;font:18px/1.5 "Source Serif 4",Georgia,serif;animation:fkin .25s .45s both}
+.fk .fill small{display:block;font:13px/1.4 -apple-system,Inter,sans-serif;color:light-dark(#55555b,#b9b9bf);margin-top:8px}
+.fk .fill.list{font:inherit;margin:10px 0 0}.fk .fill.list>small{margin:0 0 2px 52px;font-weight:600;color:inherit}
+@keyframes fkin{from{opacity:0}}
+.fk .none{padding:18px 60px;color:light-dark(#55555b,#b9b9bf)}
+@media(prefers-reduced-motion:reduce){.fk .fill,.fk .landed.glow{animation:none}.fk .landed.glow{background:light-dark(#ffe3c7,#6b3a10)}}
+
+/* Finding keeps the same 60 point text edge inside the inset list. */
+.fk.finding{container-type:inline-size}
+.finding .results{position:relative;overflow:auto}
+.finding .results .head{padding-left:52px;align-items:center;height:22px}
+.finding .tools{padding:0 8px 0 52px;min-height:40px;display:flex;align-items:center}
+.finding .tools .chip{height:auto!important;min-height:32px;white-space:normal;overflow-wrap:anywhere}
+.finding .scope{display:flex;background:light-dark(#0001,#fff2);padding:2px;border-radius:9px}
+.finding .scope button{padding:5px 12px;font-size:13px;border-radius:7px}
+.finding .scope [aria-pressed=true]{background:light-dark(white,#57575d);box-shadow:0 1px 3px #0002}
+.finding .timeline{display:grid;grid-template-columns:1fr 1fr}
+.finding .timeline .r .ic{display:none}
+.finding .timeline .r b,.finding .r small{white-space:normal;overflow:visible}
+.finding .r{height:auto;min-height:56px;padding-block:6px!important}
+.finding .r small,.finding .cite .e,.finding input::placeholder{color:light-dark(#38383e,#dedee3)}
+.finding .r.on.strong small{color:white}
+.finding .r mark{color:light-dark(#29292d,white)}
+.finding .r.on.strong mark{background:none;color:white;text-decoration:underline}
+.finding .go{background:#205acb!important}
+.finding .go:disabled{background:light-dark(#e6e6ea,#46464c)!important;color:light-dark(#606067,#ceced4)!important;cursor:default}
+.finding .pk.look{width:640px}
+.finding .look .pane{position:absolute;inset:54px 0 108px;width:100%;background:light-dark(#fafafa,#29292d)}
+.finding .look .fold{display:none}
+.finding .look footer{margin-top:auto}
+.finding .look .results{visibility:hidden}
+@media(max-width:480px){
+ main:has(.finding) .top{gap:4px}
+ main:has(.finding) .top .txt{padding:0 6px}
+ main:has(.finding) .top strong,main:has(.finding) .top{font-size:14px}
+}
+.finding.compact .page svg{margin-top:40px}
+ .finding.compact>.in{transform:none!important;width:100%!important;height:100%!important}
+ .finding.compact .page{width:calc(100% - 12px);padding:16px;top:0;font-size:14px}
+ .finding.compact .page h4{font-size:20px}
+ .finding.compact .pk,.finding.compact .pk.look{width:calc(100% - 12px);left:6px!important;top:126px!important;height:calc(100% - 138px)!important}
+ .finding.compact .r .ic,.finding.compact .foot span.chip:nth-last-child(2),.finding.compact .foot:has(.check) span.chip{display:none}
+ .finding.compact .r b{white-space:normal;overflow:visible}
+ .finding.compact .timeline .r>svg{display:none}
+ .finding.compact .results .timeline .head{padding-left:14px}
+ .finding.compact .timeline .r{align-items:start}
+ .finding.compact .results .head{height:auto;min-height:22px}
+ .finding.compact .cite .t{font-size:14px;overflow:auto}
+ .finding.compact .tools{padding-left:52px}
+.finding .look .pane{overflow:auto;padding-right:40px}
+.finding .pane .close{position:absolute;right:14px;top:8px;font-size:20px}
+.finding .pane footer{flex-wrap:wrap;height:auto;padding:8px 0}
+.finding .pane footer span.chip{display:none}
+.finding .tools button:focus-visible{outline-offset:0}
+.finding .results small{overflow-wrap:anywhere}
+
+/* Citation controls share the list's text edge. Keep real type sizes at narrow widths. */
+.fk.citation{height:620px;aspect-ratio:auto!important}
+.citation>.in{transform:none!important;width:100%!important;height:100%!important}
+.citation .page{width:calc(100% - 16px);max-width:660px;padding:16px 24px;top:10px;font-size:16px}
+.citation .page h4{font-size:24px}
+.citation .pk{width:calc(100% - 32px);max-width:640px;top:140px!important;left:50%!important;translate:-50% 0;height:462px!important}
+.citation .r .ic{display:none}
+.citation .r{gap:18px}
+.citation .r b{white-space:normal}
+.citation .paper{position:relative}
+.citation .paper:has(.plus) .r{padding-right:48px!important}
+.citation .plus{position:absolute;right:10px;top:50%;translate:0 -50%;width:32px;padding:6px}
+.citation .on+.plus{color:white}
+.citation .cite{height:auto;min-height:64px;padding:12px 14px;gap:18px}
+.citation .reading{flex:1;font-size:17px;line-height:32px}
+.citation .detail,.citation .reading small{font-size:14px;color:light-dark(#343439,#eeeef2)}
+.citation .reading small{margin-left:6px;white-space:nowrap}
+.citation .piece,.citation .reading button{display:inline-block;border-radius:7px}
+.citation .piece{background:light-dark(#fff9,#ffffff20);white-space:nowrap}
+.citation .piece button{padding:0 6px}
+.citation .piece .cross{padding:0 9px 0 3px}
+.citation .current{background:#205acb;color:white}
+.citation [draggable]{cursor:grab}
+.citation .lift{transform:translateY(-9px);position:relative}
+.citation .word{color:light-dark(#792410,#ffb199);text-decoration:underline dotted;text-underline-offset:4px}
+.citation .word.current{color:white}
+.citation .locator{margin-left:20px}
+.citation [data-number]{width:64px;border:1px solid light-dark(#777,#aaa);background:light-dark(white,#303034);color:inherit;border-radius:6px;padding:3px 6px;font-family:inherit;font-size:16px;line-height:22px;margin-right:4px}
+.citation .editing{outline:2px solid #4485ed}
+.citation article{margin:6px 10px 0;padding:20px 18px 16px 42px;border-radius:6px;background:light-dark(#fff,#242427);font:18px/1.5 Georgia,serif}
+.citation article footer{display:flex;align-items:center;justify-content:space-between;font:14px -apple-system,Inter,sans-serif}
+.citation .sample{width:100%;display:flex;align-items:center;gap:12px;min-height:64px;padding:10px 18px 10px 52px;border-radius:12px;font-size:16px}
+.citation .sample strong{width:96px;flex:none}
+.citation .sample span{font:19px/1.4 Georgia,serif}
+.citation button:hover:not(.current,.go,.on){box-shadow:inset 0 0 0 1px currentColor}
+@container (max-width:600px){
+ .citation .page{font-size:14px;padding:14px 16px}
+ .citation .page h4{font-size:19px;margin-bottom:4px}
+ .citation .pk{width:calc(100% - 12px);top:158px!important;height:448px!important}
+ .citation .sample{display:block;padding:8px 16px 8px 52px}
+ .citation .sample span{display:block;font-size:16px}
+ .citation .reading{font-size:15px}
+ .citation .reading small{margin-left:2px;font-size:13px}
+ .citation [data-number]{width:56px;padding-inline:4px}
+ .citation .r small{font-size:12px}
+ .citation .piece button{padding:0 4px}
+ .citation article{font-size:16px;padding-block:10px}
+}
+.citation .unit{display:inline-block;white-space:nowrap}
+.citation .reason{width:30px;text-align:center;font-size:20px;color:light-dark(#84260d,#ffb199)}
+.citation .chip.pressed{background:#205acb!important;color:white}
+.citation .page svg{margin-top:52px}
+.citation .expanded .reading{min-height:64px}
+.citation .target{border-left:3px solid #3979ed;padding:5px 0}
+.citation .reading button:focus-visible{outline-offset:0}
+.citation .reading .word.current{padding-inline:3px}
+
+/* Looks and motion. Keep real text sizes even with three pickers across. */
+.fk.looks{height:554px;aspect-ratio:auto!important}
+.looks>.in{transform:none!important;width:100%!important;height:100%!important}
+.looks .page{top:8px;width:calc(100% - 16px);max-width:660px;padding:16px 24px;font-size:16px}
+.looks .page h4{font-size:23px;margin-bottom:6px}
+.looks .page svg{margin-top:36px}
+.looks .pk,.looks .pk.look{width:calc(100% - 32px);max-width:640px;height:432px!important;top:104px!important;left:50%!important;translate:-50% 0}
+.looks.clear .pk{background:light-dark(#ffffffac,#101014b8);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.looks.solid .pk{background:light-dark(#fdfdfeF9,#26262af9)}
+.looks .head span,.looks .r small,.looks input::placeholder{color:light-dark(#28282d,#f1f1f4)}
+.looks .source{display:flex;align-items:center;border-radius:12px;position:relative}
+.looks .source.on{color:white;background:#2563dc}
+.looks .source.on small{color:white}
+.looks .r{gap:18px;flex:1}
+.looks .r b{white-space:normal}
+.looks .sign{width:20px;flex:none;display:flex}
+.looks .sign svg{width:100%;height:20px}
+.looks .toolsRow,.looks .used{display:flex;align-items:center;padding-right:10px}
+.looks .toolsRow button{width:32px;padding:6px}
+.looks .toolsRow svg{display:block;width:20px}
+.looks .used{font-size:13px;white-space:nowrap;padding-right:6px}
+.looks .used span{font-size:17px}
+.looks .cite{gap:18px}
+.looks .foot [data-command]{font-size:13px;padding:8px 4px}
+.looks .commands{position:absolute;bottom:48px;left:16px;padding:6px;border-radius:12px;background:light-dark(white,#29292d);box-shadow:0 2px 14px #0003}
+.looks .commands button{display:block;width:100%;padding:7px 12px;border-radius:6px}
+.looks .commands button:hover{background:#2563dc;color:white}
+.looks .look .pane{padding:18px 36px 0 18px}
+.looks .look footer{justify-content:space-between}
+.looks .look .said{font-size:17px}
+.looks .notice,.looks .motion{font:14px/1.4 -apple-system,Inter,sans-serif}
+.looks .notice{position:absolute;top:238px;left:50%;translate:-50% 0;white-space:nowrap;background:light-dark(white,#29292d);padding:10px 16px;border-radius:12px;box-shadow:0 2px 12px #0003}
+.looks .notice button{color:light-dark(#184ba7,#a7cbff);font-weight:600}
+.looks .notice button{margin-left:16px}
+.looks .motion{margin-top:-8px}
+@container(max-width:520px){
+ .looks .page{padding:16px;font-size:15px}
+ .looks .page h4{font-size:20px}
+ .looks .pk,.looks .pk.look{width:calc(100% - 12px)}
+ .looks .r small{font-size:12px}
+ .looks .toolsRow button{width:28px;padding:4px}
+ .looks .source:has(.toolsRow) .r{padding-right:4px!important}
+}
+.looks .look .results{visibility:visible}
+.looks .toolsRow,.looks .used{flex:none}
+.looks .used{position:absolute;right:42px;top:7px}
+.looks .source:not(.on) .used{right:10px}
+.looks .source.long .toolsRow{position:absolute;right:0;top:4px}
+.looks .source.long .r{padding-right:14px!important}
+.looks .source.long small{margin-top:3px}
+.looks .source.long .tx{align-self:start}
+@container(max-width:420px){
+ .looks .page circle{cx:390px}
+ .looks .source.long .r{min-height:72px}
+ .looks .source.long small{max-width:220px}
+}
+
+@media(min-width:641px) and (max-width:960px){
+ #vote:has(.looks) .opt h2{min-height:49px}
+ #vote:has(.looks) .opt h2 i{display:block;margin:2px 0 0 36px}
+}

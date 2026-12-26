@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Where is this from?</title>
+<meta name="claude:search" content="What Ibis, the citation picker, could be for people who never cite: game masters, engineers, teachers, anyone with manuals, contracts and rulebooks. Three sketches to try by hand: selecting any sentence to find the document it came from, searching a folder of rulebooks and policies down to the page, and one question put to several documents. With an honest judgement of who it fits and what it costs. Scarlet, interactive page.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#141414);--ink:light-dark(#1a1a1a,#f2f2f2);--mute:light-dark(#555,#b5b5b5);--line:light-dark(#dedede,#3d3d3d);--red:light-dark(#b5331a,#ff7f5e);--field:light-dark(#c23a1c,#5a1a0b);--win:light-dark(#fff,#232323);--soft:light-dark(#fbeae5,#35190f);--mark:light-dark(#ffe08a,#6b4d00);--ok:light-dark(#1f6b3a,#7fd19b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+section{padding:clamp(28px,4vw,56px) max(5vw,16px)}section>*{max-width:1120px;margin-inline:auto}
+h1,h2,h3,p,ul{margin:0}h1{font-size:clamp(32px,5vw,50px);line-height:1.05;letter-spacing:-.02em}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.15;letter-spacing:-.01em;margin-bottom:22px}h3{font-size:17px;line-height:1.3}
+button,input,textarea{font:inherit;color:inherit}button{background:none;border:0;cursor:pointer;text-align:start}
+:focus-visible{outline:3px solid #2f7de1;outline-offset:2px}
+#try{background:var(--field);color:#fff}#lead{font-size:18px;margin-top:10px;margin-bottom:20px}
+#tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#tabs button{min-height:52px;border-radius:10px;border:1.5px solid #ffffff73;font-weight:600;padding:6px 12px;text-align:center}
+#tabs button[aria-pressed=true]{background:#fff;color:#a5300f;border-color:#fff}#tabs :focus-visible{outline-color:#fff}
+#do{font-weight:600;font-size:17px;margin:18px auto 12px;min-height:1.5em}
+#stage{display:grid;grid-template-columns:1fr 1fr;gap:16px;color:var(--ink);min-height:410px}
+.w{background:var(--win);border-radius:14px;box-shadow:0 12px 34px #0004;padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+.w>h3{border-bottom:1px solid var(--line);padding-bottom:10px;color:var(--mute);font-size:15px}
+.it{border:1.5px solid var(--line);border-radius:10px;padding:10px 12px}.it small{display:block;color:var(--mute);font-size:13px}.it q{font-family:Georgia,serif}.it.bad{border-color:var(--red);background:var(--soft)}
+.st{font-weight:600;font-size:15px;margin-top:6px;color:var(--ok)}.bad .st{color:var(--red)}
+.fix{border:1.5px solid var(--red);border-radius:9px;min-height:44px;padding:0 12px;font-weight:600;font-size:15px;margin-top:8px}
+.page{font:17px/1.7 Georgia,serif}mark{background:var(--mark);color:inherit;padding:2px 0}
+.m{display:block;width:100%;border-inline-start:4px solid var(--mark);padding:5px 12px;min-height:44px}.m[aria-pressed=false]{opacity:.45;border-color:var(--line)}.m small{display:block;color:var(--mute);font-size:13px}
+label{display:flex;gap:10px;align-items:center;min-height:44px;font-size:15px}label input{width:20px;height:20px;accent-color:#c23a1c}
+#facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:30px}#facts p{color:var(--mute);margin-top:6px}
+a{color:inherit}.fine{font-size:14px;margin-top:14px}
+@media(max-width:760px){#stage,#facts{grid-template-columns:1fr}#tabs{grid-template-columns:1fr 1fr}#facts{gap:20px}}
+
+.photo{background:light-dark(#e9dfcd,#4a4335);color:light-dark(#2a2318,#f3ead8);border-radius:6px;padding:20px 22px 12px;font:17px/1.6 Georgia,serif;transform:rotate(-1.2deg);box-shadow:inset 0 0 40px #0002}
+.photo button{display:inline;padding:2px 0;font:inherit;line-height:1.9}.photo button[aria-pressed=true]{background:var(--mark)}.photo footer{text-align:center;font-size:14px;margin-top:14px}
+input[type=text]{width:100%;min-height:44px;border:1.5px solid var(--line);border-radius:8px;background:none;padding:0 10px;font-size:16px}
+.code{font:14px/26px ui-monospace,Menlo,Consolas,monospace;height:215px;width:100%;border:0;background:none;resize:none;white-space:pre;overflow:auto;padding:0}
+.src{display:block;width:100%;border:1.5px solid var(--line);border-radius:10px;padding:8px 12px;min-height:52px}.src[aria-pressed=true]{border-color:var(--red);background:var(--soft)}.src small{display:block;color:var(--mute);font-size:14px}
+.word{display:inline;padding:4px 2px;border-radius:5px;font:inherit}.word:hover{background:var(--soft)}.word[aria-pressed=true]{background:var(--mark)}
+.card{border:1.5px solid var(--line);border-radius:12px;padding:22px 18px;font:19px/1.6 Georgia,serif;min-height:120px}
+
+.board{background:var(--soft)}.board h2{margin-bottom:8px}.board h2+p{margin-bottom:26px;max-width:66ch}
+.grp{display:grid;grid-template-columns:200px minmax(0,1fr);gap:8px 28px;padding:22px 0;border-top:1.5px solid var(--line)}.grp h3{margin:0}.grp h3+p{color:var(--mute);font-size:15px}
+.grp ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.grp li{background:var(--win);border-radius:12px;padding:14px 16px}.grp li b{display:block}.grp li span{color:var(--mute);font-size:15px}.grp li b i{font-style:normal;color:var(--red);margin-right:8px}
+.say{font-weight:600;font-size:18px}.note a,.lnk{color:var(--red);text-decoration:underline}.near{outline:2px dashed var(--red);outline-offset:3px;border-radius:3px}
+@media(min-width:761px){#tabs{grid-template-columns:repeat(3,1fr)}#stage .w{min-height:270px}}
+@media(max-width:760px){.grp{grid-template-columns:1fr}.grp ol{grid-template-columns:1fr}}
+
+.page button.cite{display:inline;padding:4px 2px;color:var(--red);text-decoration:underline;font:inherit;border-radius:5px}.page button.cite[aria-pressed=true]{background:var(--mark);color:inherit}
+#facts a{color:inherit}.pick li.me{outline:2px solid var(--red)}#news{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px}#news b{display:block;font-size:30px;line-height:1.1;color:var(--red);margin-bottom:8px}#news p{font-size:16px}#news a{color:inherit}
+@media(max-width:900px){#news{grid-template-columns:1fr 1fr}}@media(max-width:460px){#news{grid-template-columns:1fr}}
+
+.msg button{display:inline;padding:4px 2px;font:inherit;border-radius:5px;line-height:1.7;text-align:left;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:4px}.msg button[aria-pressed=true]{background:var(--mark);text-decoration:none}
+#stage input{width:100%}.hit{border-top:1px solid var(--line);padding:12px 0}.hit small{display:block;color:var(--mute);font-size:14px;margin-top:2px}.hit:first-child{border-top:0}
+.chips{display:flex;flex-wrap:wrap;gap:8px}.chips button{border:1.5px solid var(--line);border-radius:22px;padding:0 16px;min-height:44px}.chips button[aria-pressed=true]{border-color:var(--red);background:var(--soft)}
+#stage.one{grid-template-columns:1fr}.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}@media(max-width:760px){.three{grid-template-columns:1fr}}
+#facts2{grid-template-columns:repeat(3,minmax(0,1fr))}#facts2 p{color:var(--mute)}#facts2 a,.pick a{color:inherit}@media(max-width:760px){#facts2{grid-template-columns:1fr}}</style></head><body>
+<section id="try">
+<h1>Where is this from?</h1>
+<p id="lead">Ibis without papers: a policy, a rulebook, a manual. The same three steps: find it, see the exact place, take it along with a way back.</p>
+<div id="tabs" role="group" aria-label="Ideas"></div>
+<p id="do" aria-live="polite"></p>
+<div id="stage"></div>
+<p class="fine">A sketch with invented documents. It shows how things behave, not how they will look.</p>
+</section>
+<section><div id="facts"></div></section>
+<section class="board"><h2>Who it would fit</h2><p>My judgement, from web pages and one try with invented files. I haven’t asked any of these people.</p>
+<div class="grp"><div><h3>Close to today</h3><p>They have a folder of PDFs, and pages matter.</p></div><ol class="pick"><li><b>Game masters</b><span>Rules looked up in the middle of a game. Today: many open tabs and Find.</span></li><li><b>Engineers and standards</b><span>A clause, in the right edition. The edition is the hard part.</span></li><li><b>Contracts and insurance</b><span>The exact sentence decides, and not everyone wants to upload it.</span></li><li><b>Teachers</b><span>A line from a handout or textbook, with its page.</span></li></ol></div>
+<div class="grp"><div><h3>Only partly</h3><p>The main thing lives somewhere else.</p></div><ol class="pick"><li><b>Journalists</b><span>Good for documents. Recordings need a transcript first, and other apps make those.</span></li><li><b>Support people</b><span>Only if the manual is a file. Most of it sits in web systems.</span></li><li><b>Family researchers</b><span>The records fit. The family tree stays in its own app.</span></li></ol></div>
+<div class="grp"><div><h3>Another product</h3><p>I’d leave these alone.</p></div><ol class="pick"><li><b>Cooks</b><span><a href="https://eatyourbooks.com/quick-tour">Eat Your Books</a> already finds a recipe’s page in your own cookbooks.</span></li><li><b>Developers</b><span>Their documents are web pages, and browsers can link to exact words there.</span></li><li><b>Designers</b><span>Pictures have no words to find.</span></li><li><b>Planning a move</b><span>Mails, dates and photos, not documents.</span></li></ol></div>
+</section>
+<section><h2 style="margin-bottom:22px">What it would cost people who only cite</h2><div id="facts2" style="display:grid;gap:24px"><div><h3>On screen: nothing</h3><p>That has to be the rule. Nothing new appears until you add such a folder. The picker, Return and Welcome stay about citing.</p></div><div><h3>Behind it: our time</h3><p>That is the real price. Every week on rulebooks is a week not spent on citing, on three systems.</p></div><div><h3>The danger</h3><p>Becoming one more file finder. <a href="https://www.raycast.com/changelog/macos/0-67">Raycast</a> has searched inside text files since July. Ibis should win on the exact place and the way back, or stay out.</p></div></div></section>
+<script>{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const J=['Where is this from?','A folder of anything','One question, three documents'];
+const DO=['The bold one. Someone sent you this. Tap a sentence and Ibis looks for it in your folders and your papers.','Type a word, or tap one. You get the sentence, the page, and a copy that says where it’s from.','Three insurance offers. Pick a question and read the three sentences side by side.'];
+const F=[
+['You have the words and not the place. Everyone copies sentences around, and the source falls off on the way.','<a href="https://www.devontechnologies.com/blog/20250225-search-services">DEVONthink</a> on the Mac comes close: select text in any app and search your collection for it.','Close. I gave it a whole sentence, and it found the right one of three small files at once. One missing comma, or a sentence that runs onto the next page, and it can miss it.'],
+['Find works if you remember the exact word and the right file. In the middle of a game or a phone call you know neither.','<a href="https://alternativeto.net/software/docfetcher/?license=opensource">Recoll and DocFetcher</a> search many files, free and without a cloud. They find the file. Taking the words along with their page is left to you.','It reads any folder of PDFs and finds the page. But it calls them “untitled”, and it won’t copy a quote from a file without an author.'],
+['You read three documents in three windows and keep the differences in your head.','NotebookLM answers with quotes from your files. They go to Google’s servers, and the AI chooses what you see.','It can look in one document at a time. Side by side is new. It would also help people who compare papers.']];
+const S=[['We don’t pay for slow leaks.','Home policy 2026, page 2','Your folder “House”','We pay for damage caused by a burst pipe. <mark>We don’t pay for slow leaks.</mark> Your excess is 300.'],
+['The loser is held until their next turn.','Lantern Keepers rulebook, page 41','Your folder “Games”','Roll strength against agility. <mark>The loser is held until their next turn.</mark>'],
+['The keeper lit a brass lantern by the door.','Tides and Memory, page 45','Okafor, 2021. In your library, so you can cite it','Nobody had climbed the tower since autumn. <mark>The keeper lit a brass lantern by the door.</mark>'],
+['Everyone gets a refund within a week.','Not in your folders or your papers','','Ibis read 212 files and found no such sentence. That doesn’t make it false.']];
+const D=[['Home policy 2026',2,'We pay for water damage caused by a burst pipe, but not for slow leaks.'],['Home policy 2026',5,'Tell us about a theft within three days.'],['WM-200 washer manual',18,'Error E18 means the drain pump is blocked by lint.'],['Lantern Keepers rulebook',41,'When grappling, the loser is held until their next turn.'],['Lantern Keepers rulebook',57,'Falling: take one die of damage for every three metres.'],['Ladder safety standard, edition 3',12,'Clause 7.1.5: a ladder must carry 150 kg without damage.']];
+const T=['leak','E18','fall','7.1.5'];
+const C={'Water':['Burst pipes only. Slow leaks are not covered.|2','All water damage up to 5,000.|7','Burst pipes and leaks, if reported within a week.|3'],'Bicycles':['Covered at home and in a locked cellar.|6','“Bicycle” isn’t in this document.|','Covered anywhere, up to 800.|9'],'Cancelling':['Three months before the year ends.|11','Any time, with one month’s notice.|14','Three months before the year ends.|8']};
+const N=['Harbour Mutual','Northlight','Old Bridge'];
+let at=0,s=0,w='leak',k='Water',cp='';
+function hits(){const r=D.filter(d=>w.trim()&&(d[0]+' '+d[2]).toLowerCase().includes(w.trim().toLowerCase()));const m=x=>{const i=x.toLowerCase().indexOf(w.trim().toLowerCase());return i<0?esc(x):esc(x.slice(0,i))+'<mark>'+esc(x.slice(i,i+w.trim().length))+'</mark>'+esc(x.slice(i+w.trim().length))};
+$('hits').innerHTML=r.map(d=>`<div class="hit"><div class="page">${m(d[2])}</div><small>${d[0]}, page ${d[1]}</small><button class="fix" data-c="${D.indexOf(d)}">Copy with its place</button></div>`).join('')||`<p>${w.trim()?'Nothing in this folder has that word.':'Type a word.'}</p>`}
+function pasted(){$('cp').innerHTML=cp===''?'<p style="color:var(--mute)">Copy a sentence to see what arrives in your mail or notes.</p>':`<p class="page">“${D[cp][2]}”</p><p><span class="lnk">${D[cp][0]}, page ${D[cp][1]}</span></p><p style="color:var(--mute)">No author, no style. Just where it stands, and a way back.</p>`}
+function draw(){$('tabs').innerHTML=J.map((t,i)=>`<button data-at="${i}" aria-pressed="${i==at}">${t}</button>`).join('');$('do').textContent=DO[at];
+$('facts').innerHTML=['Where it hurts','What exists','What Ibis has today'].map((h,i)=>`<div><h3>${h}</h3><p>${F[at][i]}</p></div>`).join('');const g=$('stage');g.className=at==2?'one':'';
+if(at==0){const x=S[s];g.innerHTML=`<div class="w"><h3>A message</h3><p class="page msg">${S.map((y,i)=>`<button data-s="${i}" aria-pressed="${i==s}">${y[0]}</button>`).join(' ')}</p></div><div class="w"><h3>${x[1]}</h3>${x[2]?`<p style="color:var(--mute)">${x[2]}</p><p class="page">${x[3]}</p>`:`<p class="say">${x[3]}</p>`}</div>`}
+else if(at==1){g.innerHTML=`<div class="w"><h3>Your folder, 4 files</h3><input type="text" id="word" aria-label="Find in the folder" maxlength="40"><div class="chips">${T.map(t=>`<button data-t="${t}">${t}</button>`).join('')}</div><div id="hits"></div></div><div class="w"><h3>What you paste</h3><div id="cp" style="display:grid;gap:12px"></div></div>`;$('word').value=w;hits();pasted()}
+else g.innerHTML=`<div class="w"><div class="chips">${Object.keys(C).map(x=>`<button data-k="${x}" aria-pressed="${x==k}">${x}</button>`).join('')}</div><div class="three">${C[k].map((x,i)=>{const [a,p]=x.split('|');return `<div><h3>${N[i]}</h3><p class="page" ${p?'':'style="color:var(--mute)"'}>${a}</p>${p?`<p><span class="lnk">page ${p}</span></p>`:''}</div>`}).join('')}</div><p style="color:var(--mute)">Ibis shows the sentences. It doesn’t say which offer is better.</p></div>`}
+document.addEventListener('input',e=>{if(e.target.id=='word'){w=e.target.value;hits()}});
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset,q=Object.keys(d)[0];if(q=='at')at=+d.at;else if(q=='s')s=+d.s;else if(q=='k')k=d.k;else if(q=='t'){w=d.t;$('word').value=w;hits();return}else if(q=='c'){cp=+d.c;pasted();return}else return;draw();document.querySelector(`[data-${q}="${d[q]}"]`).focus({preventScroll:true})});draw();
+}</script></body></html>

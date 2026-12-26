@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Show me the sentence</title>
+<meta name="claude:search" content="Where research is going with preprints and AI, and what Ibis, the citation picker, should be known for. Three directions to try by hand: checking whether each reference in a list an AI wrote is real, opening the exact sentence behind a citation, and knowing which version of a paper was read. With today's test results, an opinion and what to leave out. Scarlet, interactive page.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#141414);--ink:light-dark(#1a1a1a,#f2f2f2);--mute:light-dark(#555,#b5b5b5);--line:light-dark(#dedede,#3d3d3d);--red:light-dark(#b5331a,#ff7f5e);--field:light-dark(#c23a1c,#5a1a0b);--win:light-dark(#fff,#232323);--soft:light-dark(#fbeae5,#35190f);--mark:light-dark(#ffe08a,#6b4d00);--ok:light-dark(#1f6b3a,#7fd19b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+section{padding:clamp(28px,4vw,56px) max(5vw,16px)}section>*{max-width:1120px;margin-inline:auto}
+h1,h2,h3,p,ul{margin:0}h1{font-size:clamp(32px,5vw,50px);line-height:1.05;letter-spacing:-.02em}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.15;letter-spacing:-.01em;margin-bottom:22px}h3{font-size:17px;line-height:1.3}
+button,input,textarea{font:inherit;color:inherit}button{background:none;border:0;cursor:pointer;text-align:start}
+:focus-visible{outline:3px solid #2f7de1;outline-offset:2px}
+#try{background:var(--field);color:#fff}#lead{font-size:18px;margin-top:10px;margin-bottom:20px}
+#tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#tabs button{min-height:52px;border-radius:10px;border:1.5px solid #ffffff73;font-weight:600;padding:6px 12px;text-align:center}
+#tabs button[aria-pressed=true]{background:#fff;color:#a5300f;border-color:#fff}#tabs :focus-visible{outline-color:#fff}
+#do{font-weight:600;font-size:17px;margin:18px auto 12px;min-height:1.5em}
+#stage{display:grid;grid-template-columns:1fr 1fr;gap:16px;color:var(--ink);min-height:410px}
+.w{background:var(--win);border-radius:14px;box-shadow:0 12px 34px #0004;padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+.w>h3{border-bottom:1px solid var(--line);padding-bottom:10px;color:var(--mute);font-size:15px}
+.it{border:1.5px solid var(--line);border-radius:10px;padding:10px 12px}.it small{display:block;color:var(--mute);font-size:13px}.it q{font-family:Georgia,serif}.it.bad{border-color:var(--red);background:var(--soft)}
+.st{font-weight:600;font-size:15px;margin-top:6px;color:var(--ok)}.bad .st{color:var(--red)}
+.fix{border:1.5px solid var(--red);border-radius:9px;min-height:44px;padding:0 12px;font-weight:600;font-size:15px;margin-top:8px}
+.page{font:17px/1.7 Georgia,serif}mark{background:var(--mark);color:inherit;padding:2px 0}
+.m{display:block;width:100%;border-inline-start:4px solid var(--mark);padding:5px 12px;min-height:44px}.m[aria-pressed=false]{opacity:.45;border-color:var(--line)}.m small{display:block;color:var(--mute);font-size:13px}
+label{display:flex;gap:10px;align-items:center;min-height:44px;font-size:15px}label input{width:20px;height:20px;accent-color:#c23a1c}
+#facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:30px}#facts p{color:var(--mute);margin-top:6px}
+a{color:inherit}.fine{font-size:14px;margin-top:14px}
+@media(max-width:760px){#stage,#facts{grid-template-columns:1fr}#tabs{grid-template-columns:1fr 1fr}#facts{gap:20px}}
+
+.photo{background:light-dark(#e9dfcd,#4a4335);color:light-dark(#2a2318,#f3ead8);border-radius:6px;padding:20px 22px 12px;font:17px/1.6 Georgia,serif;transform:rotate(-1.2deg);box-shadow:inset 0 0 40px #0002}
+.photo button{display:inline;padding:2px 0;font:inherit;line-height:1.9}.photo button[aria-pressed=true]{background:var(--mark)}.photo footer{text-align:center;font-size:14px;margin-top:14px}
+input[type=text]{width:100%;min-height:44px;border:1.5px solid var(--line);border-radius:8px;background:none;padding:0 10px;font-size:16px}
+.code{font:14px/26px ui-monospace,Menlo,Consolas,monospace;height:215px;width:100%;border:0;background:none;resize:none;white-space:pre;overflow:auto;padding:0}
+.src{display:block;width:100%;border:1.5px solid var(--line);border-radius:10px;padding:8px 12px;min-height:52px}.src[aria-pressed=true]{border-color:var(--red);background:var(--soft)}.src small{display:block;color:var(--mute);font-size:14px}
+.word{display:inline;padding:4px 2px;border-radius:5px;font:inherit}.word:hover{background:var(--soft)}.word[aria-pressed=true]{background:var(--mark)}
+.card{border:1.5px solid var(--line);border-radius:12px;padding:22px 18px;font:19px/1.6 Georgia,serif;min-height:120px}
+
+.board{background:var(--soft)}.board h2{margin-bottom:8px}.board h2+p{margin-bottom:26px;max-width:66ch}
+.grp{display:grid;grid-template-columns:200px minmax(0,1fr);gap:8px 28px;padding:22px 0;border-top:1.5px solid var(--line)}.grp h3{margin:0}.grp h3+p{color:var(--mute);font-size:15px}
+.grp ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.grp li{background:var(--win);border-radius:12px;padding:14px 16px}.grp li b{display:block}.grp li span{color:var(--mute);font-size:15px}.grp li b i{font-style:normal;color:var(--red);margin-right:8px}
+.say{font-weight:600;font-size:18px}.note a,.lnk{color:var(--red);text-decoration:underline}.near{outline:2px dashed var(--red);outline-offset:3px;border-radius:3px}
+@media(min-width:761px){#tabs{grid-template-columns:repeat(3,1fr)}#stage .w{min-height:270px}}
+@media(max-width:760px){.grp{grid-template-columns:1fr}.grp ol{grid-template-columns:1fr}}
+
+.page button.cite{display:inline;padding:4px 2px;color:var(--red);text-decoration:underline;font:inherit;border-radius:5px}.page button.cite[aria-pressed=true]{background:var(--mark);color:inherit}
+#facts a{color:inherit}.pick li.me{outline:2px solid var(--red)}#news{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px}#news b{display:block;font-size:30px;line-height:1.1;color:var(--red);margin-bottom:8px}#news p{font-size:16px}#news a{color:inherit}
+@media(max-width:900px){#news{grid-template-columns:1fr 1fr}}@media(max-width:460px){#news{grid-template-columns:1fr}}
+</style></head><body>
+<section id="try">
+<h1>Show me the sentence</h1>
+<p id="lead">AI makes citations cheap. What gets rare is knowing the paper is real, the words are in it, and it’s the version you read.</p>
+<div id="tabs" role="group" aria-label="Directions"></div>
+<p id="do" aria-live="polite"></p>
+<div id="stage"></div>
+<p class="fine" id="fine"></p>
+</section>
+<section><div id="facts"></div></section>
+<section class="board"><h2>What Ibis should be known for</h2><p>My opinion after Astra challenged it. The newer page, “Go back to what you cited”, goes one step further.</p>
+<div class="grp"><div><h3>Known for</h3><p>Others open a passage too. Ibis can do it on your own computer, without AI, whatever app you write in.</p></div><ol class="pick" style="grid-template-columns:1fr"><li class="me"><b>Every citation can show its sentence</b><span>For your own draft, a colleague’s, or an answer from Claude. Ibis finds the words or says they aren’t there. You judge what they mean.</span></li></ol></div>
+<div class="grp"><div><h3>Holds it up</h3><p>Needed, but not what people would tell a friend.</p></div><ol class="pick"><li><b>Is it real?</b><span>The way in. Many free checkers exist.</span></li><li><b>Which version?</b><span>What makes the sentence trustworthy when a paper has four versions.</span></li></ol></div>
+<div class="grp"><div><h3>Leave out</h3><p>Others do it, or it can’t be done honestly.</p></div><ol class="pick"><li><b>Saying if a source supports a claim</b><span>That needs AI or a person. Ibis hands them the exact words.</span></li><li><b>Spotting AI writing</b><span>Not Ibis’s job. A citation can be checked, a style can’t.</span></li><li><b>Its own search for papers</b><span>AI tools do it, and more of them every month.</span></li><li><b>Reviews and publishing</b><span>New kinds of journals are worth citing well, not running.</span></li></ol></div>
+<div class="grp"><div><h3>Matters less</h3><p>Still has to work, but nobody will choose Ibis for it.</p></div><ol class="pick"><li><b>Formatting a reference list</b><span>An AI app does it in seconds.</span></li><li><b>Typing in a reference</b><span>One number or link is enough today.</span></li></ol></div>
+</section>
+<section><h2 style="margin-bottom:22px">What is happening</h2><div id="news">
+<div><b>1 in 277</b><p>papers in the medical index PubMed had an invented reference in early 2026, <a href="https://retractionwatch.com/2026/05/07/one-in-277-pubmed-indexed-papers-in-2026-shows-fabricated-references-says-analysis/">one count says</a>.</p></div>
+<div><b>Over 100</b><p>accepted papers were <a href="https://2026.aclweb.org/acl_statement/">sent back by one conference</a>, ACL 2026, because they cited work that doesn’t exist.</p></div>
+<div><b>37 to 61%</b><p>of wrong page numbers in court citations were caught by <a href="https://arxiv.org/abs/2608.12571">14 AI setups in one test</a>. Wrong cases: 93% or more.</p></div>
+<div><b>1 January</b><p>is when a US appeals court <a href="https://www.ca10.uscourts.gov/local-rule/2027-frap-and-local-rules">starts to require</a> that a person has checked every authority and quotation.</p></div>
+</div></section>
+<script>{
+const $=i=>document.getElementById(i);
+const J=['Is it real?','Where does it say that?','Which version did I read?'];
+const DO=['I wrote nine references the way an AI does and gave them to today’s Ibis. Tap one of these six to see its answer.','An AI app wrote this. Tap a citation to see the sentence behind it.','You quoted version 1. Tap a later one and see what became of your sentence.'];
+const FINE=['Real papers, and Ibis’s real answers from today. The invented one is mine.','A sketch with an invented paper. It shows how things behave, not how they will look.','A sketch with an invented paper. It shows how things behave, not how they will look.'];
+const F=[
+['Conferences now turn papers away for invented references. People get blamed for lists they didn’t check.','Many free checkers, most of them web pages or research tools. <a href="https://arxiv.org/abs/2607.22693">Six compared</a>: all miss some, and several accuse real papers.','It works today, in the app’s check and for AI apps. It must stop calling arXiv papers “not found”. That’s now on the fault list.'],
+['The paper is real and the claim isn’t in it. In <a href="https://www.gwern.net/doc/statistics/bias/2023-cobb.pdf">top psychology journals</a>, about 19% of citations bent or missed what the source said.','<a href="https://github.com/lartpang/zotero-cite-check">Cite Check</a> for Zotero lets an AI judge and opens the passage. Zotero itself links a highlight to its page.','The hard part works: it finds a quote, says “it is on 12”, or says it isn’t there. Tapping a citation to see it doesn’t exist yet.'],
+['A paper is now a chain: first version, second, reviewed, published, sometimes withdrawn. Numbers change on the way.','Preprint sites link their own versions. I found no tool that looks for your sentence in the next one.','It knows withdrawn papers. It doesn’t know versions: I asked for version 1 of a paper and got version 2, without a word.']];
+const R=[['The PRISMA 2020 statement','Page and others, 2021','In your library','Right. It’s in the library I gave it.',0],
+['Ileal-lymphoid-nodular hyperplasia','Wakefield and others, 1998','Retracted','Right. A real paper, withdrawn in 2010.',1],
+['Adaptive citation behaviour in scholarly writing','Harrison and Okoye, 2022','Not found','Right. I invented it, with a DOI that looks real.',1],
+['Deep learning','Smith and Doe, 2018','First author differs, year differs','Right. The paper is real, by LeCun and others in 2015. The authors were made up.',1],
+['Attention is all you need','Vaswani and others, 2017','Several references match','Half right. Someone registered five copies of this famous paper in 2025. Ibis should know the original.',1],
+['LLM hallucinations in the wild','Zhao and others, 2026, arXiv','Not found','Wrong. It’s real. Ibis doesn’t look on arXiv here, so it accused a real paper. This one has to be fixed first.',1]];
+const Q=[{c:'(Tan, 2022, p. 4)',h:'Evening light on tidal gauges, page 4',s:'The words are there, on page 4.',p:'At the outer gauge <mark>the water stayed two days longer</mark> than in any year before.'},
+{c:'(Tan, 2022, p. 7)',h:'Evening light on tidal gauges, page 12',s:'The words are there, but on page 12, not 7.',p:'We conclude that <mark>storms explain most of the change</mark> in the north.'},
+{c:'(Tan, 2022, p. 9)',h:'Evening light on tidal gauges',s:'These words aren’t in the paper.',p:'Ibis read all 14 pages. It doesn’t guess what the AI meant.',plain:1}];
+const V=[{t:'Version 1, March',h:'Version 1, page 4',s:'This is the one you read.',p:'<mark>The marsh rose by 14 cm in ten years.</mark>'},
+{t:'Version 2, June',h:'Version 2, page 5',s:'Same words, now on page 5.',p:'<mark>The marsh rose by 14 cm in ten years.</mark>'},
+{t:'Published, November',h:'Journal version, page 812',s:'Your words aren’t here. The closest passage has another number.',p:'<span class="near">The marsh rose by 9 cm in ten years.</span>'}];
+let at=1,r=5,q=1,v=2;
+function draw(){$('tabs').innerHTML=J.map((t,i)=>`<button data-at="${i}" aria-pressed="${i==at}">${t}</button>`).join('');$('do').textContent=DO[at];$('fine').textContent=FINE[at];
+$('facts').innerHTML=['What goes wrong','What exists','What Ibis has today'].map((h,i)=>`<div><h3>${h}</h3><p>${F[at][i]}</p></div>`).join('');const g=$('stage');
+if(at==0){const x=R[r];g.innerHTML=`<div class="w"><h3>The list</h3>${R.map((y,i)=>`<button class="src" data-r="${i}" aria-pressed="${i==r}"><b>${y[0]}</b><small>${y[1]}</small></button>`).join('')}</div><div class="w"><h3>What Ibis said today</h3><div class="it ${x[4]?'bad':''}"><small>${x[1]}</small><b>${x[0]}</b><div class="st">${x[2]}</div></div><p>${x[3]}</p></div>`}
+else if(at==1){const x=Q[q],b=i=>`<button class="cite" data-q="${i}" aria-pressed="${i==q}">${Q[i].c}</button>`;g.innerHTML=`<div class="w"><h3>Answer from an AI app</h3><p class="page">Tan found that “the water stayed two days longer” ${b(0)}. The study concludes that “storms explain most of the change” ${b(1)}, and warns that “the gauges cannot be trusted” ${b(2)}.</p></div><div class="w"><h3>${x.h}</h3><p class="say">${x.s}</p><p ${x.plain?'style="color:var(--mute)"':'class="page"'}>${x.p}</p></div>`}
+else{const x=V[v];g.innerHTML=`<div class="w"><h3>How the marsh grows</h3>${V.map((y,i)=>`<button class="src" data-v="${i}" aria-pressed="${i==v}"><b>${y.t}</b></button>`).join('')}</div><div class="w"><h3>${x.h}</h3><p class="say">${x.s}</p><p class="page">${x.p}</p>${v?'<p style="color:var(--mute)">Your text keeps version 1 until you change it.</p>':''}</div>`}}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset,k=Object.keys(d)[0];if(k=='at')at=+d.at;else if(k=='r')r=+d.r;else if(k=='q')q=+d.q;else if(k=='v')v=+d.v;else return;draw();document.querySelector(`[data-${k}="${d[k]}"]`).focus({preventScroll:true})});draw();
+}</script></body></html>

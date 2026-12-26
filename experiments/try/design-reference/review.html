@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ibis design review, 29 November evening</title>
+<style>
+/* VOICE a critical friend's review: plain, specific, each point with a next step
+   IDEA a review sheet: where things stand, what to do first, what to rethink, choices 19-23
+   PICTURE the one notice line ranked, a row whose trailing edge has a budget
+   COLOUR Ibis paper and ink; scarlet only for "recommended" and blockers
+   LAYOUT status, do-first list, design critique cards, choices, process, follow-up prompt */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#16181D);--ink:light-dark(#16181D,#EFF0F4);--soft:light-dark(#575B64,#A1A4AC);--line:light-dark(#DFE1E6,#3F424B);--tint:light-dark(#F5F5F7,#1F2227);--scarlet:light-dark(#C23A1C,#FF7A5C);--sel:#0a64d6;--glass:light-dark(rgba(246,246,248,.95),rgba(42,43,48,.95));--ok:light-dark(#1f8a3b,#30D158)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI","Adwaita Sans",Cantarell,Inter,Roboto,sans-serif;overflow-x:clip}
+a{color:inherit;text-underline-offset:2px}
+.band{padding:clamp(24px,4vw,52px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.toc{display:flex;gap:18px;flex-wrap:wrap;font-size:14px;padding:12px max(5vw,16px);border-bottom:1px solid var(--line);background:var(--bg)}
+@media(min-width:900px){.toc{position:sticky;top:0;z-index:5}}
+.toc a{text-decoration:none;color:var(--soft)}
+h1{font-size:clamp(30px,4.2vw,44px);line-height:1.06;letter-spacing:-.02em;margin:0 0 12px;max-width:24ch;text-wrap:balance}
+h2{font-size:26px;line-height:1.15;margin:0 0 8px}
+h3{font-size:18px;margin:0 0 4px}
+p{margin:0 0 12px;max-width:72ch}
+.lede{font-size:18px;color:var(--soft)}
+.small{font-size:13.5px;color:var(--soft)}
+.first{display:grid;gap:28px}
+@media(min-width:980px){.first{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);align-items:start}}
+.stage{background:linear-gradient(140deg,light-dark(#c9d4e4,#283040),light-dark(#e8ddd2,#3b3036));border-radius:14px;padding:16px;display:flex;justify-content:center;gap:12px;flex-wrap:wrap}
+.pn{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;background:var(--glass);border-radius:22px;box-shadow:0 16px 40px rgba(0,0,0,.24),0 0 0 .5px rgba(0,0,0,.2);width:100%;max-width:600px;font-size:12.5px;overflow:hidden;padding:6px 0}
+.h{font-size:11px;font-weight:600;color:var(--soft);padding:6px 16px 2px}
+.r{display:grid;grid-template-columns:22px minmax(0,1fr) auto auto;gap:4px 10px;align-items:center;margin:0 6px;padding:5px 10px;border-radius:8px}
+.r.s{background:var(--sel);color:#fff}.r.s small,.r.s .y,.r.s .m{color:rgba(255,255,255,.85)}
+.r svg{width:18px;height:18px;opacity:.6}
+.r.s svg{opacity:.9}
+.tx{display:flex;flex-direction:column;line-height:1.3;overflow:hidden}
+.tx b{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tx small{color:var(--soft);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m{display:flex;gap:6px;color:var(--soft);font-size:11px;white-space:nowrap}
+.y{font-variant-numeric:tabular-nums;color:var(--soft);font-size:12px;min-width:3.6em;text-align:right;white-space:nowrap}
+.ret{color:var(--scarlet);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{text-align:left;font-size:13px;color:var(--soft);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line)}
+td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
+td:first-child{font-weight:600}
+.wide{min-width:860px;table-layout:fixed}
+.wide th:first-child{width:16%}
+.q{padding:24px 0;border-top:1px solid var(--line)}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:18px;margin-top:12px}
+.opt{border:1.5px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.opt.on{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
+.opt h4{margin:0;font-size:16px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.rec{font-size:12px;font-weight:600;color:var(--scarlet);border:1.5px solid var(--scarlet);border-radius:6px;padding:0 6px}
+.opt p{margin:0;font-size:14.5px}
+.pick{align-self:flex-start;font:inherit;font-size:14px;min-height:40px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--tint);color:var(--ink);cursor:pointer}
+.opt.on .pick{background:var(--ink);color:var(--bg)}
+.pick:focus-visible,.copy:focus-visible{outline:3px solid color-mix(in srgb,var(--sel) 60%,transparent);outline-offset:2px}
+.frames{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:14px}
+.fr{border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--bg)}
+.fr .n{font-size:28px;font-weight:700;line-height:1;color:var(--soft)}
+.fr ul,.cols ul{margin:6px 0 0;padding-left:18px}.fr li,.cols li{margin:3px 0;font-size:14.5px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22em),1fr));gap:18px 28px}
+.card{border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.bar{position:sticky;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:10px max(5vw,16px);display:flex;gap:12px;align-items:center;flex-wrap:wrap;z-index:5}
+.copy{font:inherit;font-size:14px;min-height:40px;padding:8px 14px;border-radius:8px;border:0;background:var(--ink);color:var(--bg);cursor:pointer;margin-left:auto}
+.k{display:inline-block;font-size:12px;font-weight:600;border-radius:6px;padding:0 6px;border:1.5px solid currentColor}
+.k.keep{color:var(--ok)}.k.tweak{color:var(--soft)}.k.rethink{color:var(--scarlet)}
+ol.do{padding-left:22px;max-width:80ch}ol.do li{margin:10px 0}
+.stat{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:18px 0}
+.stat div{border:1px solid var(--line);border-radius:12px;padding:12px 14px}.stat b{display:block;font-size:28px;line-height:1.1}
+.note{display:flex;gap:10px;align-items:center;margin:0 6px 4px;padding:6px 10px;border-radius:8px;background:light-dark(rgba(0,0,0,.05),rgba(255,255,255,.07));font-size:12px}
+.lad{list-style:none;padding:0;margin:8px 0 0;font-size:13.5px}.lad li{padding:4px 8px;border-left:3px solid var(--line);margin:3px 0}.lad li:first-child{border-color:var(--scarlet)}
+.mnu{font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:var(--glass);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.25);padding:5px;width:260px;font-size:13px}
+.mnu div{padding:3px 10px;border-radius:5px;display:flex;justify-content:space-between;gap:10px}.mnu .sep{height:1px;background:var(--line);margin:4px 6px;padding:0}.mnu small{color:var(--soft);display:block;font-size:11px}.mnu .warn{color:var(--scarlet)}
+pre{white-space:pre-wrap;background:var(--tint);border:1px solid var(--line);border-radius:12px;padding:16px;font-size:13.5px;line-height:1.5;max-width:none}
+</style>
+
+</head>
+<body>
+<nav class="toc scroll" aria-label="Sections"><a href="index.html">‹ Reference</a><a href="three-systems.html">Three systems</a><a href="patterns.html">Patterns</a><a href="menus.html">Menus</a><a href="#update">Update, 30 Nov</a><a href="#status">Where it stood</a><a href="#first">Do first</a><a href="#critique">Design critique</a><a href="#choices">Choices 19–23</a><a href="#process">Process</a><a href="#prompt">Follow-up prompt</a></nav>
+<section class="band" id="update" style="background:var(--tint)"><div class="wrap">
+  <h2>Update, 30 November, 03:30 UTC</h2>
+  <div class="cols">
+    <div class="card"><h3><span class="k keep">Done</span> The blocker went first</h3><p><a href="https://github.com/ibiscite/ibis/pull/2297">#2297</a> fixed <a href="https://github.com/ibiscite/ibis/issues/2268">#2268</a> by moving the layout into one calculated value, as proposed. <a href="https://github.com/ibiscite/ibis/pull/2289">#2289</a>, <a href="https://github.com/ibiscite/ibis/pull/2281">#2281</a> and <a href="https://github.com/ibiscite/ibis/pull/2286">#2286</a> merged, and main is green. Claims now carry real titles (<code>feat(windows): …</code>). The local-only PRs <a href="https://github.com/ibiscite/ibis/pull/2258">#2258</a>, <a href="https://github.com/ibiscite/ibis/pull/2245">#2245</a> and <a href="https://github.com/ibiscite/ibis/pull/2188">#2188</a> are pushed, and <a href="https://github.com/ibiscite/ibis/pull/2198">#2198</a> is closed.</p></div>
+    <div class="card"><h3><span class="k rethink">Still slow</span> A fixed landing order</h3><p><a href="https://github.com/ibiscite/ibis/pull/2254">#2254</a> (Linux), <a href="https://github.com/ibiscite/ibis/pull/2166">#2166</a> (formatting) and <a href="https://github.com/ibiscite/ibis/pull/2264">#2264</a> (CI) change different files, but each waited for the one before it. That's about two hours of finished work sitting idle. I refreshed all three in the cloud: merged main, ran the checks, turned auto-merge on, and reviewed <a href="https://github.com/ibiscite/ibis/pull/2264">#2264</a>. Order should only apply where paths overlap. One catch: <code>check.sh</code> can't pass on main in a cloud container. It runs as root, so ibis-os's unreadable-file test can't make a file unreadable, and Ubuntu's Pandoc 3.1.3 fails three ibis-core Pandoc cases.</p></div>
+    <div class="card"><h3><span class="k tweak">Not started</span> The structural fixes</h3><p>The hotspot split and <a href="https://github.com/ibiscite/ibis/issues/2288">#2288</a> (the engine sends the finished row) have no pull request yet. <a href="https://github.com/ibiscite/ibis/pull/2293">#2293</a>, <a href="https://github.com/ibiscite/ibis/pull/2294">#2294</a> and <a href="https://github.com/ibiscite/ibis/pull/2295">#2295</a> have been claims with no code for five hours. <a href="https://github.com/ibiscite/ibis/pull/2221">#2221</a> and <a href="https://github.com/ibiscite/ibis/pull/2238">#2238</a> have been stale for 12 to 19 hours.</p></div>
+    <div class="card"><h3><span class="k tweak">Waiting on you</span></h3><p>Choices 24 to 27 on <a href="menus.html">Menus</a>. Whether the Word task pane (<a href="https://github.com/ibiscite/ibis/pull/2238">#2238</a>) gets its hand-run sideload now or is parked. And the 0.4.0 release pull request (<a href="https://github.com/ibiscite/ibis/pull/2050">#2050</a>), which is yours to decide, since stable waits until the native Mac app has its features.</p></div>
+  </div>
+</div></section>
+
+<header class="band" id="status"><div class="wrap">
+  <h1>Good parts, too many open at once. Unblock one test, then finish before starting.</h1>
+  <p class="lede">A critical read of the work since the picks (29 Nov, 15:00 to 22:00 UTC), checked against <code>main</code> at ac3cef5 and every open pull request. The direction holds. The waste is in the flow: one flaky test holds six pull requests, seven claims have no pushed code, and two Swift files serialise the Mac work.</p>
+  <div class="stat">
+    <div><b>21</b>pull requests merged since 15:00 UTC</div>
+    <div><b>19</b>open, 13 of them drafts</div>
+    <div><b>6</b>held by one Mac test (<a href="https://github.com/ibiscite/ibis/issues/2268">#2268</a>)</div>
+    <div><b>7</b>claims with no pushed code</div>
+    <div><b>2</b>Swift files over 830 lines that three PRs wait on</div>
+  </div>
+  <p class="small">What is going well: the engine owns the picker session, and the shells follow it. Pull requests are small and checked on the real system with larger text, light and dark. Follow-ups are split out cleanly (<a href="https://github.com/ibiscite/ibis/issues/2288">#2288</a>, <a href="https://github.com/ibiscite/ibis/issues/2290">#2290</a>). The new design pages are being followed: <a href="https://github.com/ibiscite/ibis/pull/2287">#2287</a> built the year column within an hour of the pick.</p>
+</div></section>
+
+<section class="band" id="first" style="background:var(--tint)"><div class="wrap">
+  <h2>Do first, in this order</h2>
+  <ol class="do">
+    <li><b>Fix <a href="https://github.com/ibiscite/ibis/issues/2268">#2268</a> at its root.</b> <code>testDensePickerFitsShortDisplayAndRevealsArrowSelection</code> failed once on main (c5eb45b) and is the only Mac failure on <a href="https://github.com/ibiscite/ibis/pull/2289">#2289</a>, <a href="https://github.com/ibiscite/ibis/pull/2281">#2281</a>, <a href="https://github.com/ibiscite/ibis/pull/2254">#2254</a> and <a href="https://github.com/ibiscite/ibis/pull/2166">#2166</a>. <a href="https://github.com/ibiscite/ibis/pull/2264">#2264</a> and <a href="https://github.com/ibiscite/ibis/pull/2256">#2256</a> wait behind it. It fails in three places, and each time it is measuring drawn geometry on a hosted runner. Compute the viewport, the visible rows, the ⌘-numbers and the reveal target as one pure layout value, and test that value. <a href="https://github.com/ibiscite/ibis/issues/2268#issuecomment-7263343859">Evidence and plan on the issue.</a></li>
+    <li><b>Land what is ready</b> once that is green: <a href="https://github.com/ibiscite/ibis/pull/2289">#2289</a> (needs main merged in), <a href="https://github.com/ibiscite/ibis/pull/2254">#2254</a>, <a href="https://github.com/ibiscite/ibis/pull/2166">#2166</a>, <a href="https://github.com/ibiscite/ibis/pull/2264">#2264</a>, <a href="https://github.com/ibiscite/ibis/pull/2286">#2286</a>. Each is done work waiting.</li>
+    <li><b>Split the hotspots.</b> <code>PickerView.swift</code> (863 lines) and <code>PickerStore.swift</code> (832) make <a href="https://github.com/ibiscite/ibis/pull/2292">#2292</a> wait for <a href="https://github.com/ibiscite/ibis/pull/2225">#2225</a>, which waits for <a href="https://github.com/ibiscite/ibis/pull/2281">#2281</a>, and <a href="https://github.com/ibiscite/ibis/pull/2293">#2293</a> wait for the row. One small refactor pull request moves the row, the footer and the notice line into their own files. After that, the Mac work runs in parallel.</li>
+    <li><b>Push or drop the empty claims.</b> <a href="https://github.com/ibiscite/ibis/pull/2188">#2188</a>, <a href="https://github.com/ibiscite/ibis/pull/2245">#2245</a> and <a href="https://github.com/ibiscite/ibis/pull/2258">#2258</a> say their code is committed only on the Mac. <a href="https://github.com/ibiscite/ibis/pull/2198">#2198</a> has no code yet. A claim with nothing pushed blocks other agents and can't be resumed from GitHub, which <code>AGENTS.md</code> requires. Also decide <a href="https://github.com/ibiscite/ibis/pull/2221">#2221</a>: it's 1,235 lines, untouched for 14 hours, red, and closes no issue.</li>
+    <li><b>Do <a href="https://github.com/ibiscite/ibis/issues/2288">#2288</a> before the Windows and Linux rows.</b> The Mac row now builds part of its byline and its spoken label in Swift (<code>bylineKind</code>, <code>spokenLabel</code>, the No date fallback). Unless the engine sends a finished row, the C# and Rust apps will copy that logic and drift from it.</li>
+    <li><b>Limit work in progress</b> to one pull request per system, plus the blocker. Finish before claiming. Three claims were opened tonight (<a href="https://github.com/ibiscite/ibis/pull/2293">#2293</a>, <a href="https://github.com/ibiscite/ibis/pull/2294">#2294</a>, <a href="https://github.com/ibiscite/ibis/pull/2295">#2295</a>) while ready work sat red.</li>
+  </ol>
+</div></section>
+
+<section class="band" id="critique"><div class="wrap">
+  <h2>Design critique</h2>
+  <p>Each card is tagged <span class="k keep">Keep</span>, <span class="k tweak">Tweak</span> or <span class="k rethink">Rethink</span>. Nothing here is approved. The A/B choices below carry the ones that need your call.</p>
+  <div class="cols">
+    <div class="card"><h3><span class="k rethink">Rethink</span> One notice line, eight contenders</h3><p>The picker has one line for news. It will carry: copy-only reasons (<a href="https://github.com/ibiscite/ibis/issues/2113">#2113</a>, <a href="https://github.com/ibiscite/ibis/issues/2280">#2280</a>), the resumed draft, the shorthand hint, tips (<a href="https://github.com/ibiscite/ibis/issues/1496">#1496</a>), Open at Login (<a href="https://github.com/ibiscite/ibis/issues/2285">#2285</a>), Restart to Update (<a href="https://github.com/ibiscite/ibis/issues/2135">#2135</a>), Secure Keyboard Entry and paste permission. In Swift it is a single <code>notice: String?</code> that whichever code ran last overwrites. Without a ranking, the newest feature wins. See choice 19.</p></div>
+    <div class="card"><h3><span class="k tweak">Tweak</span> Give the row's trailing edge a budget</h3><p>The year column, the hover Add and Peek buttons, the ↩ hint and the marks all compete for the right side of a 640 pt row, and <a href="https://github.com/ibiscite/ibis/issues/2290">#2290</a> exists because of it. Rule: the title line ends with ↩, and only on the selected row. The byline line ends with the year. At most one mark sits just before the year. Hover buttons draw over the title's end and never take width away from it (choice 20).</p>
+      <div class="pn" style="max-width:420px;margin-top:8px"><div class="r s"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="3" width="12" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span class="tx"><b>Reading the Tide Line: Coastal Commons and Their Keepers</b><small>Vale · Harbour Press · 2nd ed.</small></span><span class="m"></span><span class="y">2021</span></div><div class="r"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="3" width="12" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span class="tx"><b>Shorelines in Motion</b><small>Okafor &amp; Lin · Coastal Studies 12(3)</small></span><span class="m">PDF</span><span class="y">2019</span></div></div></div>
+    <div class="card"><h3><span class="k tweak">Tweak</span> The menu bar menu is turning into a dashboard</h3><p><a href="https://github.com/ibiscite/ibis/pull/2274">#2274</a> added the shortcut, the current library, a recovery line, Open Library and Allow Paste. Restart to Update and a Recent list will follow. A native menu stays short: the shortcut as Open Ibis's key equivalent, the library as Choose Library's subtitle (<code>NSMenuItem.subtitle</code>), and other lines only when they need you (choice 21).</p></div>
+    <div class="card"><h3><span class="k rethink">Rethink</span> Settings is being built three times</h3><p>The Mac, Windows (<a href="https://github.com/ibiscite/ibis/pull/2270">#2270</a>) and GTK (<a href="https://github.com/ibiscite/ibis/pull/2269">#2269</a>) Settings each build their own pages by hand. No engine schema exists today. The planned page per library and per app (<a href="https://github.com/ibiscite/ibis/issues/2110">#2110</a>) and searchable options would triple that work. If the engine describes the pages, options, words and validation, each app only draws them with its own system controls (choice 22).</p></div>
+    <div class="card"><h3><span class="k tweak">Tweak</span> On Linux, pasting matters more than the header bar</h3><p>Linux only copies today, and Ibis's whole promise is that it pastes for you. Moving the search into the header bar (<a href="https://github.com/ibiscite/ibis/issues/2278">#2278</a>, already claimed) is polish next to <a href="https://github.com/ibiscite/ibis/issues/2284">#2284</a>. Suggested order: <a href="https://github.com/ibiscite/ibis/issues/2280">#2280</a>, then <a href="https://github.com/ibiscite/ibis/issues/2284">#2284</a>, then <a href="https://github.com/ibiscite/ibis/issues/2278">#2278</a> (choice 23).</p></div>
+    <div class="card"><h3><span class="k keep">Keep</span> Practice first, offers later</h3><p><a href="https://github.com/ibiscite/ibis/pull/2281">#2281</a> keeps the practice citation inside Ibis, and <a href="https://github.com/ibiscite/ibis/pull/2292">#2292</a> counts real deliveries before it offers Open at Login. Both follow the first-run pick without asking for anything early. Keep them, and route the offer through the ranked notice line.</p></div>
+    <div class="card"><h3><span class="k tweak">Tweak</span> Review pictures, not pull requests</h3><p>Three systems now change at once, and you review each through pull request text. Give every app the same review states under the same names: empty, results, several references, copy-only, problem, Peek. Capture them into one side-by-side contact sheet. The Mac already has <code>native-macos.sh shots</code>, and the GTK check runs under xvfb, so Linux shots can come from CI.</p></div>
+    <div class="card"><h3><span class="k rethink">Rethink</span> No real person has used the native apps yet</h3><p>Every check uses invented data and is driven by an agent. Once the practice citation and Word paste land on the Mac, run one 20-minute session per system with a tester. Use three tasks: a first citation in Word, adding a page, and citing two works. Record what they did in <code>docs/design/research.md</code>. It's cheap, and it is the only check of whether the design actually works for people.</p></div>
+  </div>
+</div></section>
+
+<section class="band" id="choices" style="background:var(--tint)"><div class="wrap">
+  <h2>Choices 19 to 23</h2>
+  <p><b>Picked on 30 Nov 2026: 19A, 20A, 21B, 22A, 23A.</b> 19, 20, 22 and 23 are recorded in the repository (<a href="https://github.com/ibiscite/ibis/pull/2304">#2304</a>, with issues <a href="https://github.com/ibiscite/ibis/issues/2302">#2302</a> and <a href="https://github.com/ibiscite/ibis/issues/2303">#2303</a>). 21B (a status block at the top) goes to a deeper round on <a href="menus.html">Menus, notices and Settings</a>, choices 24 to 27.</p>
+  <div id="qs"></div>
+</div></section>
+
+<section class="band" id="process"><div class="wrap">
+  <h2>Process changes, structure first</h2>
+  <div class="cols">
+    <div class="card"><h3>Claims carry their real title</h3><p><code>land.sh start</code> titles every claim <code>chore: NAME</code>. That's why <a href="https://github.com/ibiscite/ibis/pull/2293">#2293</a>, <a href="https://github.com/ibiscite/ibis/pull/2294">#2294</a> and <a href="https://github.com/ibiscite/ibis/pull/2295">#2295</a> read "chore: native windows popup". Take the type and area from the issue's labels instead (<code>type:feature</code> plus <code>platform:windows</code> gives <code>feat(windows): …</code>, with the issue title), so a claim already reads like its release note. This is in <code>scripts/</code>, so it needs an independent review.</p></div>
+    <div class="card"><h3>A draft holds the code</h3><p>Push work in progress to the draft at every pause, even when it's red. "Committed locally" can't be resumed by another agent, and it hides overlaps from <code>inflight.mjs</code>.</p></div>
+    <div class="card"><h3>Hosted tests check values, not drawing</h3><p>Geometry tests on hosted runners keep failing intermittently (<a href="https://github.com/ibiscite/ibis/issues/2268">#2268</a>, and earlier <a href="https://github.com/ibiscite/ibis/issues/2066">#2066</a>). Put layout decisions in pure values the test can assert, and keep the pixel checks in the local shots on a real display.</p></div>
+    <div class="card"><h3>Shared logic goes down first</h3><p>Before the second app copies something, move it into the engine: the row (<a href="https://github.com/ibiscite/ibis/issues/2288">#2288</a>), the notice ranking, the Settings description. Once three apps need it, it belongs in the engine.</p></div>
+  </div>
+</div></section>
+
+<section class="band" id="prompt" style="background:var(--tint)"><div class="wrap">
+  <h2>Follow-up prompt for the outside agent</h2>
+  <p>The latest one, saved as <code>FOLLOW-UP-2026-11-30.md</code> in the same folder. The first follow-up (<code>FOLLOW-UP-2026-11-29.md</code>) still applies.</p>
+  <pre id="promptText">Follow-up for Ibis, 30 Nov 2026 morning. Everything in the first hand-off and the 29 Nov follow-up still applies. This one changes how landing is ordered and lists what is next.
+
+What changed overnight: #2297 fixed #2268 at its root, and #2289, #2281 and #2286 merged. Main is green. Claims now carry real titles. The PRs that existed only locally are pushed (#2258, #2245, #2188).
+
+1. Order landings only when paths overlap. #2254 (Linux), #2166 (formatting) and #2264 (CI) touch different files, yet they waited about two hours for a fixed order. Arm auto-merge on every ready pull request whose files don&#x27;t overlap an earlier one. When one merges and another then conflicts, merge main into it, run bash scripts/check.sh, and push again.
+
+2. #2254, #2166 and #2264 were refreshed in the cloud on 30 Nov: main was merged in, and auto-merge is on. #2264 has a new independent review comment for its new head. bash scripts/check.sh passed up to the Rust tests. There it stopped on cases that also fail on main in that container: the ibis-os unreadable-bundle test fails because the container runs as root, and three ibis-core Pandoc cases fail because Ubuntu ships Pandoc 3.1.3. If hosted CI fails on any of these, the cause is real. Fix it. Before you touch any of these branches, run git fetch and reset your local branch to origin.
+
+3. Mac chain, next: #2225. Merge main, rerun its checks, and land it. Then #2292 (the Open at Login offer). Route the offer through the existing notice line. Choice 19 (notice ranking) isn&#x27;t picked yet, so don&#x27;t add a ranking.
+
+4. Before #2293 or any more row and footer work: open one refactor pull request that moves ResultRow, the footer and the notice line out of native/macos/Sources/IbisNative/Picker/PickerView.swift and PickerStore.swift into their own files. Change no behaviour, and the tests must pass unchanged.
+
+5. #2288 (the engine sends the finished row) comes before any Windows or Linux row work.
+
+6. Claims #2293, #2294 and #2295 have had no code for five hours. In this session, either push work to them or close the draft so the issue is free again.
+
+7. Stale work:
+   - #2221 (1,235 lines, red, closes nothing): say on it whether it is still needed. If not, close it.
+   - #2238 (Word task pane) needs a Mac Word sideload by hand. Ask the maintainer once whether to do that now or park the PR.
+   - #2245 and #2256 were red on the old test. Merge main and rerun. #2256 touches CI, so it needs an independent review of its new head.
+   - #2258 waits for #2254 because both change website/pages/get.html.
+
+8. The maintainer picked choices 19 to 23 on 30 Nov. Four of them are recorded in the repo (PR #2304, docs/design/picker.md, windows-and-linux.md, settings.md):
+   - #2302: the engine decides the picker&#x27;s one notice line. Land it before #2292 wires the Open at Login offer, so the offer goes through it.
+   - #2290: Add and Peek draw over the end of the title line on a fade. The title keeps its width.
+   - #2303: Settings options are declared once in the engine. rows.ts moves there and every app draws from it. Land it before Windows or Linux Settings grow.
+   - Linux order: #2280, then #2284 (paste), then #2278 (header bar). It&#x27;s already reordered on #2014.
+   The fifth pick, the menu bar menu, is choice 21: a status block at the top. Its exact build is still open as choices 24 to 27, so don&#x27;t change the menu bar menu or the Windows tray until they&#x27;re recorded.
+
+9. Keep each pull request&#x27;s Handoff line current: what merged, what is next, and what blocks it.
+</pre>
+</div></section>
+
+<div class="bar"><span id="picks" class="small" aria-live="polite"></span><button class="copy" id="copy" type="button">Copy picks</button></div>
+<script>
+{
+const Q=[
+{t:'Who decides what the one notice line says',d:'Eight features want the same line. Today the last code to run wins.',
+ A:['The engine ranks them','<div class="pn" style="max-width:380px"><div class="note">Word can’t receive a paste here. Return copies.</div><ol class="lad"><li>A problem that changes what Enter does</li><li>What Enter will do, if not a paste</li><li>The resumed draft</li><li>At most one offer per opening (Open at Login, Restart to Update), never two openings in a row</li><li>A tip, only on an empty search</li></ol></div>','The engine knows every reason and remembers what was shown on this computer, so the three apps say the same thing in the same order.'],
+ B:['Each feature finds its own place','<div class="pn" style="max-width:380px;padding:12px">Offers move to the menu bar menu and Settings; the line keeps only problems</div>','Simpler today, but offers become invisible, and each app decides alone.'],r:'A'},
+{t:'Where row actions go on hover',d:'Add and Peek appear on hover and squeeze the title (#2290).',
+ A:['Float over the title’s end, on a fade','<div class="pn" style="max-width:380px">'+`<div class="r"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="3" width="12" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span class="tx"><b>Reading the Tide Line: Coastal Commons and…</b><small>Vale · Harbour Press</small></span><span class="m">Add · Peek</span><span class="y">2021</span></div>`+'</div>','Keeps your round 2 pick. Nothing reflows, the title keeps its width and the year stays put.'],
+ B:['No hover buttons; menus and keys only','<div class="pn" style="max-width:380px;padding:12px">Right-click or ⌘K for Add and Peek; ⇥ adds, ⌘Y peeks</div>','As in Spotlight and Raycast. Cleaner rows, but the pointer path is harder to find.'],r:'A'},
+{t:'What the menu bar menu shows',d:'It now shows the shortcut, the library, a recovery line, Open Library and Allow Paste.',
+ A:['Short, with state inside the items','<div class="mnu"><div>Open Ibis<span>⌃⌥I</span></div><div>Choose Library…<small>thesis.bib</small></div><div class="warn">Allow Paste…</div><div class="sep"></div><div>Settings…<span>⌘,</span></div><div>Quit Ibis</div></div>','The shortcut is Open Ibis’s key equivalent, and the library is a subtitle. Problem lines (red) only when they need you.'],
+ B:['A status block at the top','<div class="mnu"><div><b>thesis.bib</b></div><div><small>Shortcut ⌃⌥I · Paste allowed</small></div><div class="sep"></div><div>Open Ibis</div><div>Open Library</div><div>Choose Library…</div><div class="sep"></div><div>Settings…</div><div>Quit Ibis</div></div>','Everything visible at a glance, as Dropbox does it. Longer, and less like a Mac menu.'],r:'A'},
+{t:'How Settings is built on three systems',d:'Three apps are building Settings by hand, and a page per library and per app is coming.',
+ A:['The engine describes it, each app draws it','<div class="pn" style="max-width:380px;padding:12px"><code>settings/describe</code> → pages, groups, options (kind, words, value, choices, validation)<br><span class="small">Mac: Form · Windows: SettingsCard · GNOME: AdwPreferencesRow</span></div>','One set of options and words, and search over every option for free. Each app keeps its own controls.'],
+ B:['Each app builds its own','<div class="pn" style="max-width:380px;padding:12px">Swift, C# and Rust pages, kept in step by review</div>','Most freedom per system. Three times the work, and they drift as the pages grow.'],r:'A'},
+{t:'Linux order',d:'Linux copies only today.',
+ A:['Paste first: #2280, then #2284, then #2278','<div class="pn" style="max-width:380px;padding:12px">Says “copies” before Enter → pastes after one prompt → header bar</div>','The core promise first. The header bar is polish.'],
+ B:['As listed: header bar, then paste','<div class="pn" style="max-width:380px;padding:12px">#2278 is claimed already</div>','No change to the claim, and the window looks native sooner.'],r:'A'}];
+const DECIDED={date:'30 Nov 2026',k:['A','A','B','A','A']};
+const picks={};try{Object.assign(picks,JSON.parse(localStorage.getItem('ibis-review-1')||'{}'))}catch(e){}DECIDED.k.forEach((k,i)=>picks[i]=k);
+const qs=document.getElementById('qs');
+qs.innerHTML=Q.map((q,i)=>`<div class="q"><h3>${i+19}. ${q.t}</h3><p class="small" style="font-size:15px">${q.d.replace(/#(\d{2,4})/g,'<a href="https://github.com/ibiscite/ibis/issues/$1">#$1</a>')}</p><div class="opts">${['A','B'].map(k=>`<div class="opt" data-q="${i}" data-k="${k}"><h4>${k} · ${q[k][0].replace(/#(\d{2,4})/g,'#$1')}${DECIDED.k[i]===k?'<span class="rec">Picked '+DECIDED.date+'</span>':q.r===k?'<span class="rec">Recommended</span>':''}</h4><div class="stage">${q[k][1]}</div><p>${q[k][2]}</p><button class="pick" type="button" aria-pressed="false">Choose ${k}</button></div>`).join('')}</div></div>`).join('');
+const show=()=>{document.querySelectorAll('.opt').forEach(o=>{const on=picks[o.dataset.q]===o.dataset.k;o.classList.toggle('on',on);o.querySelector('.pick').setAttribute('aria-pressed',on)});document.getElementById('picks').textContent=Q.map((q,i)=>`${i+19}${picks[i]||q.r}${picks[i]?'':'*'}`).join(' ')+'  (* = recommendation)'};
+qs.addEventListener('click',e=>{const b=e.target.closest('.pick');if(!b)return;const o=b.closest('.opt');picks[o.dataset.q]=o.dataset.k;try{localStorage.setItem('ibis-review-1',JSON.stringify(picks))}catch(e){}show()});show();
+const c=document.getElementById('copy');c.addEventListener('click',async()=>{const t='Ibis review picks: '+Q.map((q,i)=>`${i+19}${picks[i]||q.r}`).join(' ');try{await navigator.clipboard.writeText(t);c.textContent='Copied'}catch(e){c.textContent='Select the picks to copy'}setTimeout(()=>c.textContent='Copy picks',2000)});
+}
+</script>
+</body>
+</html>

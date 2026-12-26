@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Wider than papers</title>
+<meta name="claude:search" content="Four more jobs to try with sources, as a hands-on sketch for Ibis, the citation picker: quoting from a photo of a printed book, code comments that name a paper, a fact on which sources disagree, and study cards that know their page. Below, a board of sixteen ideas where you tap the ones you would use and the choice is kept. Scarlet, interactive idea board.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#141414);--ink:light-dark(#1a1a1a,#f2f2f2);--mute:light-dark(#555,#b5b5b5);--line:light-dark(#dedede,#3d3d3d);--red:light-dark(#b5331a,#ff7f5e);--field:light-dark(#c23a1c,#5a1a0b);--win:light-dark(#fff,#232323);--soft:light-dark(#fbeae5,#35190f);--mark:light-dark(#ffe08a,#6b4d00);--ok:light-dark(#1f6b3a,#7fd19b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+section{padding:clamp(28px,4vw,56px) max(5vw,16px)}section>*{max-width:1120px;margin-inline:auto}
+h1,h2,h3,p,ul{margin:0}h1{font-size:clamp(32px,5vw,50px);line-height:1.05;letter-spacing:-.02em}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.15;letter-spacing:-.01em;margin-bottom:22px}h3{font-size:17px;line-height:1.3}
+button,input,textarea{font:inherit;color:inherit}button{background:none;border:0;cursor:pointer;text-align:start}
+:focus-visible{outline:3px solid #2f7de1;outline-offset:2px}
+#try{background:var(--field);color:#fff}#lead{font-size:18px;margin-top:10px;margin-bottom:20px}
+#tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#tabs button{min-height:52px;border-radius:10px;border:1.5px solid #ffffff73;font-weight:600;padding:6px 12px;text-align:center}
+#tabs button[aria-pressed=true]{background:#fff;color:#a5300f;border-color:#fff}#tabs :focus-visible{outline-color:#fff}
+#do{font-weight:600;font-size:17px;margin:18px auto 12px;min-height:1.5em}
+#stage{display:grid;grid-template-columns:1fr 1fr;gap:16px;color:var(--ink);min-height:410px}
+.w{background:var(--win);border-radius:14px;box-shadow:0 12px 34px #0004;padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+.w>h3{border-bottom:1px solid var(--line);padding-bottom:10px;color:var(--mute);font-size:15px}
+.it{border:1.5px solid var(--line);border-radius:10px;padding:10px 12px}.it small{display:block;color:var(--mute);font-size:13px}.it q{font-family:Georgia,serif}.it.bad{border-color:var(--red);background:var(--soft)}
+.st{font-weight:600;font-size:15px;margin-top:6px;color:var(--ok)}.bad .st{color:var(--red)}
+.fix{border:1.5px solid var(--red);border-radius:9px;min-height:44px;padding:0 12px;font-weight:600;font-size:15px;margin-top:8px}
+.page{font:17px/1.7 Georgia,serif}mark{background:var(--mark);color:inherit;padding:2px 0}
+.m{display:block;width:100%;border-inline-start:4px solid var(--mark);padding:5px 12px;min-height:44px}.m[aria-pressed=false]{opacity:.45;border-color:var(--line)}.m small{display:block;color:var(--mute);font-size:13px}
+label{display:flex;gap:10px;align-items:center;min-height:44px;font-size:15px}label input{width:20px;height:20px;accent-color:#c23a1c}
+#facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:30px}#facts p{color:var(--mute);margin-top:6px}
+a{color:inherit}.fine{font-size:14px;margin-top:14px}
+@media(max-width:760px){#stage,#facts{grid-template-columns:1fr}#tabs{grid-template-columns:1fr 1fr}#facts{gap:20px}}
+
+.photo{background:light-dark(#e9dfcd,#4a4335);color:light-dark(#2a2318,#f3ead8);border-radius:6px;padding:20px 22px 12px;font:17px/1.6 Georgia,serif;transform:rotate(-1.2deg);box-shadow:inset 0 0 40px #0002}
+.photo button{display:inline;padding:2px 0;font:inherit;line-height:1.9}.photo button[aria-pressed=true]{background:var(--mark)}.photo footer{text-align:center;font-size:14px;margin-top:14px}
+input[type=text]{width:100%;min-height:44px;border:1.5px solid var(--line);border-radius:8px;background:none;padding:0 10px;font-size:16px}
+.code{font:14px/26px ui-monospace,Menlo,Consolas,monospace;height:215px;width:100%;border:0;background:none;resize:none;white-space:pre;overflow:auto;padding:0}
+.src{display:block;width:100%;border:1.5px solid var(--line);border-radius:10px;padding:8px 12px;min-height:52px}.src[aria-pressed=true]{border-color:var(--red);background:var(--soft)}.src small{display:block;color:var(--mute);font-size:14px}
+.word{display:inline;padding:4px 2px;border-radius:5px;font:inherit}.word:hover{background:var(--soft)}.word[aria-pressed=true]{background:var(--mark)}
+.card{border:1.5px solid var(--line);border-radius:12px;padding:22px 18px;font:19px/1.6 Georgia,serif;min-height:120px}
+.board{background:var(--soft)}#ideas{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+#ideas button{background:var(--win);border-radius:12px;padding:14px;border:2px solid transparent;display:flex;flex-direction:column;gap:4px;min-height:132px}#ideas span{color:var(--mute);font-size:15px}
+#ideas em{margin-top:auto;font-style:normal;font-weight:600;font-size:14px;color:var(--mute)}#ideas button[aria-pressed=true]{border-color:var(--red)}#ideas button[aria-pressed=true] em{color:var(--red)}
+#saved{margin-top:18px;font-weight:600;min-height:1.5em}.board h2{margin-bottom:8px}.board h2+p{margin-bottom:22px}
+@media(max-width:900px){#ideas{grid-template-columns:1fr 1fr}}@media(max-width:460px){#ideas{grid-template-columns:1fr}#ideas button{min-height:0}}
+</style></head><body>
+<section id="try">
+<h1>Wider than papers</h1>
+<p id="lead">Four places where a source gets lost and nobody is writing a paper. Try each one, then tap the ideas you’d use yourself.</p>
+<div id="tabs" role="group" aria-label="Jobs"></div>
+<p id="do" aria-live="polite"></p>
+<div id="stage"></div>
+<p class="fine">A sketch with invented books, papers and dates. It shows how things behave, not how they will look.</p>
+</section>
+<section><div id="facts"></div></section>
+<section class="board"><h2>All the ideas so far</h2><p>Tap the ones you’d use yourself. Leave the rest.</p><div id="ideas"></div><p id="saved" aria-live="polite"></p></section>
+<script>{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const J=['A printed book','Code that follows a paper','Sources that disagree','Study cards'];
+const DO=['A photo of a page. Tap the sentences you want.','Change a name after the @, or the equation, and see what Ibis says.','Tap the source you follow. The note still tells the reader about the others.','Tap the words to hide. The card remembers its page.'];
+const F=[
+['Many students <a href="https://openaccess.city.ac.uk/id/eprint/20115/1/journal.pone.0197444.pdf">prefer reading in print</a>. A quote from paper gets typed by hand, and the page number is easy to forget.','Note apps read the words from a photo. The source and page are usually still added by hand.','Ibis can read words off your screen to search for a title. It doesn’t take a photo or keep the page.'],
+['Researchers put papers in code comments, and nobody checks them. In one large study, <a href="https://arxiv.org/abs/1901.07440">about one link in ten</a> in comments was dead.','I found studies of the problem, and no everyday tool.','I tried it: Ibis refuses a code file. When I gave the same file a text ending, it found the name that no library has.'],
+['Local historians, family researchers and reporters often have two dates for one event. The choice, and the reason, end up in someone’s head.','Teachers use a <a href="https://faculty.chass.ncsu.edu/slatta/hi216/learning/matrix.htm">table of sources and claims</a>, filled in by hand.','Ibis cites several sources together. It doesn’t know what each one says.'],
+['A card says something you no longer trust, and you can’t find where it came from.','Anki holds the cards. People build long chains of add-ons from Zotero to get there.','Ibis copies selected words with their citation and page. It has no form for a card yet.']];
+const B=[{t:'The lamp stood unlit for most of that winter.',on:0},{t:'On the third of March the keeper climbed the tower and lit it again.',on:1},{t:'Nobody in the village spoke of it, though everyone had seen.',on:0}];let pg='88';
+let code='# How fast the gauge drifts.\n# From @tan2022, eq. 4\nRATE = 0.42\n\n# Storm days are left out,\n# as in @okafor2012, p. 45\nSTORM = 1.8';const K={tan2022:['Evening light on tidal gauges','Tan, 2022',[1,2,3,4,5,6]],okafor2021:['Tides and Memory','Okafor, 2021',null]};
+const X=[{w:'Haddad to Lind',p:'letter, box 12, folder 3',d:'3 March 1911'},{w:'The keeper’s diary',p:'page 14, front',d:'5 March 1911'},{w:'Harbour Gazette',p:'9 March 1911, p. 2',d:'“last Friday”, so 3 March'}];let fol=0;
+const P='The marsh floods twice a day and keeps a layer of mud from every tide'.split(' ');let hid=new Set([3,4,5]),show=false;
+const near=k=>Object.keys(K).find(x=>x.slice(0,4)==k.slice(0,4));
+function cards(){const out=[];code.split('\n').forEach((l,i)=>{for(const m of l.matchAll(/@([\w-]+)(?:,\s*(eq\.|p\.)\s*(\d+))?/g)){const r=K[m[1]],n=!r&&near(m[1]);let bad='',ok='';if(!r)bad='No library has this name';else if(m[2]=='eq.'&&r[2]&&!r[2].includes(+m[3]))bad=`The paper has no equation ${m[3]}`;else ok=m[2]?`Opens at ${m[2]=='eq.'?'equation':'page'} ${m[3]}`:'Opens the paper';
+out.push(`<div class="it ${bad?'bad':''}"><small>Line ${i+1}, @${esc(m[1])}</small>${r?`<b>${r[0]}</b><br>${r[1]}`:''}<div class="st">${bad||ok}</div>${n?`<button class="fix" data-key="${esc(m[1])}" data-to="${n}">Use @${n}</button>`:''}</div>`)}});$('found').innerHTML=out.join('')||'<p>No paper is named in these comments.</p>'}
+function quote(){const q=B.filter(x=>x.on).map(x=>x.t).join(' ');$('q').innerHTML=q?`<p class="page">“${q}” (Haddad, 1974${pg.trim()?`, p. ${esc(pg.trim())}`:''})</p>${pg.trim()?'':'<div class="it bad"><div class="st">No page yet. Add it while the book is still in your hand.</div></div>'}`:'<p>Tap a sentence in the photo.</p>'}
+function draw(){$('tabs').innerHTML=J.map((t,i)=>`<button data-at="${i}" aria-pressed="${i==at}">${t}</button>`).join('');$('do').textContent=DO[at];
+$('facts').innerHTML=['Where it hurts','What exists','What Ibis has today'].map((h,i)=>`<div><h3>${h}</h3><p>${F[at][i]}</p></div>`).join('');const g=$('stage');
+if(at==0){g.innerHTML=`<div class="w"><h3>Photo from your phone</h3><div class="photo">${B.map((b,i)=>`<button data-b="${i}" aria-pressed="${!!b.on}">${b.t}</button>`).join(' ')}<footer>88</footer></div></div><div class="w"><h3>What Ibis makes of it</h3><p>Slow Nights on the Coast<br><small style="color:var(--mute)">Haddad, 1974. The book you cited last</small></p><label for="pg" style="min-height:0">Page, read from the foot of the photo</label><input type="text" id="pg" inputmode="numeric" maxlength="8" value="${esc(pg)}"><div id="q"></div></div>`;quote()}
+else if(at==1){g.innerHTML='<div class="w"><h3>drift.py</h3><textarea class="code" id="code" aria-label="Code" spellcheck="false"></textarea></div><div class="w"><h3>Papers this file names</h3><div id="found" style="display:grid;gap:10px"></div></div>';$('code').value=code;cards()}
+else if(at==2){const a=X[fol],o=X.filter((_,i)=>i!=fol);g.innerHTML=`<div class="w"><h3>When was the lamp lit again?</h3>${X.map((x,i)=>`<button class="src" data-f="${i}" aria-pressed="${i==fol}"><b>${x.d}</b><small>${x.w}, ${x.p}</small></button>`).join('')}</div><div class="w"><h3>In your text</h3><p class="page">The lamp was lit again on ${fol==1?'5':'3'} March 1911.<sup>1</sup></p><div class="it"><small>Note 1</small>${a.w}, ${a.p}. ${o.map(x=>(fol==1||x.d.startsWith('5')?`${x.w} gives ${x.d.replace(' 1911','')}`:`${x.w} agrees`)+` (${x.p})`).join('. ')}.</div><p style="color:var(--mute)">Ibis lines them up. You decide which one is right.</p></div>`}
+else{const c=P.map((w,i)=>hid.has(i)&&!show?'<span aria-label="hidden">____</span>':hid.has(i)?`<mark>${w}</mark>`:w).join(' ');g.innerHTML=`<div class="w"><h3>Tides and Memory, page 45</h3><p class="page">${P.map((w,i)=>`<button class="word" data-h="${i}" aria-pressed="${hid.has(i)}">${w}</button>`).join(' ')}.</p></div><div class="w"><h3>Your card</h3><div class="card">${c}.</div><button class="fix" id="flip" style="margin:0">${show?'Hide the answer':'Show the answer'}</button><p style="color:var(--mute)">From Okafor, 2021, p. 45. Months later, one press opens that page.</p></div>`}}
+let at=0;const keep=(sel,f)=>{f();document.querySelector(sel)?.focus({preventScroll:true})};
+document.addEventListener('input',e=>{if(e.target.id=='pg'){pg=e.target.value;quote()}if(e.target.id=='code'){code=e.target.value;cards()}});
+const I=[['words','Drag the exact words out','Quote, page and citation land together'],['link','A link to the exact place','Opens the source at that page or minute'],['shelf','A shelf that lasts','Keep places from several apps until you write'],['minute','The minute of a recording','Ibis asks the player where it is'],['one','Check one citation','In a colleague’s draft, without checking it all'],['pack','Pack a draft’s sources','Right-click the file, get one folder'],['reply','Reply to reviewers','Quotes and lines follow your manuscript'],['table','A table that knows its pages','Every number can show where it came from'],['slides','The last slide','Ibis reads the deck and lists its sources'],['week','A week of reading','Your marks from several papers on one page'],['book','A page of a printed book','Photo in, quote with page out'],['code','Papers in code','Comments that name a paper get checked'],['facts','Sources that disagree','Who says what, side by side'],['cards','Study cards','Each card can open its page'],['two','Two languages side by side','The original and its translation, each with its page'],['lab','Which version of a method','Your lab notes name the exact protocol you followed']];
+const on=new Set();let db=null,busy=Promise.resolve();
+const ideas=()=>$('ideas').innerHTML=I.map(x=>`<button data-i="${x[0]}" aria-pressed="${on.has(x[0])}"><b>${x[1]}</b><span>${x[2]}</span><em>${on.has(x[0])?'I’d use this':'Tap if you’d use it'}</em></button>`).join('');
+const said=t=>$('saved').textContent=t,count=()=>on.size?`${on.size} chosen. Saved.`:'';
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+if(d.at){at=+d.at;keep(`[data-at="${at}"]`,draw)}
+else if(d.b){B[d.b].on^=1;keep(`[data-b="${d.b}"]`,draw)}
+else if(d.key){code=code.replace('@'+d.key,'@'+d.to);$('code').value=code;cards();$('code').focus({preventScroll:true})}
+else if(d.f){fol=+d.f;keep(`[data-f="${d.f}"]`,draw)}
+else if(d.h){const h=+d.h;hid.has(h)?hid.delete(h):hid.add(h);show=false;keep(`[data-h="${h}"]`,draw)}
+else if(b.id=='flip'){show=!show;keep('#flip',draw)}
+else if(d.i){const k=d.i,v=!on.has(k);v?on.add(k):on.delete(k);keep(`[data-i="${k}"]`,ideas);
+if(!db){said('Not saved here. Tell Claude which ones in the thread.');return}said('Saving');busy=busy.then(()=>db.doc('ideas/'+k).set({on:v,at:Date.now()})).then(()=>said(count()||'Saved.'),()=>said('Couldn’t save that one. Tell Claude in the thread.'))}});
+draw();ideas();
+(async()=>{try{const x=await window.claude?.use?.('db');if(!x)return;const s=await x.collection('ideas').get();if(!on.size)s.docs.forEach(d=>{if(d.data().on===true&&I.some(i=>i[0]==d.id))on.add(d.id)});db=x;ideas();said(count())}catch{}})();
+}</script></body></html>

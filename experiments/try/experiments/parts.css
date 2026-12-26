@@ -1,0 +1,38 @@
+/* parts.js: a line of five parts. Real type sizes at every width. */
+.pt{--w:light-dark(#fff,#1f1f22);--g:light-dark(#f6f4f3,#28282c);--l:light-dark(#0000001c,#ffffff29);--d:light-dark(#5a5552,#bdb7b4);--b:light-dark(#1b56c4,#8db8ff);--r:light-dark(#b5331a,#ff8f75);container-type:inline-size;background:var(--w);border-radius:16px;padding:16px;font-size:15px;line-height:1.4}
+.pt button{border:1px solid var(--l);background:var(--w);border-radius:12px;min-height:44px;padding:6px 14px;text-align:start}
+.pt button:hover{border-color:var(--d)}
+.pt h3{font-size:15px;font-weight:600;margin:0 0 8px}.pt p{margin:0}
+.pt .ln{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:18px}
+.pt .ln [aria-pressed=true]{background:var(--b);border-color:var(--b);color:light-dark(#fff,#08172f);font-weight:600}
+.pt .own{float:inline-end;color:var(--r);font-weight:600}
+.pt .ch{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0 14px}
+.pt .bk{position:relative;display:flex;flex-direction:column;transition:opacity .2s}
+.pt .bk.wait{opacity:.35}
+.pt .bk:not(:first-child)::before{content:"";position:absolute;left:-14px;top:48px;width:14px;height:2px;background:var(--d)}
+.pt .pa{width:100%;height:98px;padding:9px 12px;border-width:2px;border-color:var(--d);display:flex;flex-direction:column;justify-content:flex-start;gap:1px;background:var(--g)}
+.pt .pa span{font-size:13px;color:var(--d)}.pt .pa b{font-weight:600;line-height:1.2}
+.pt .pa[aria-expanded=true]{border-color:var(--b);background:light-dark(#edf3ff,#23324d)}
+.pt .pa.new{border-style:dashed;border-color:var(--r)}.pt .pa.off{border-color:var(--l);background:none}.pt .pa.off b{font-weight:400;color:var(--d)}
+.pt .fl{font-size:13px;color:var(--r);font-weight:500}
+.pt .tks{display:flex;flex-direction:column;gap:5px;padding-top:9px;min-height:132px}
+.pt .tk{font-size:13.5px;line-height:1.35;border-inline-start:3px solid var(--b);padding:1px 0 1px 8px;overflow-wrap:anywhere;animation:ptin .25s}
+.pt .tk.q{border-color:var(--l);color:var(--d)}.pt .tk b{font-weight:600}.pt .tk i,.pt .tk u,.pt .tk em{display:block;text-decoration:none}
+.pt .tk u{color:light-dark(#1d6b32,#86d69a);font-weight:500}.pt .tk em{font-style:normal;color:var(--r);font-weight:500}
+@keyframes ptin{from{opacity:0;transform:translateX(-8px)}}@media(prefers-reduced-motion:reduce){.pt .tk{animation:none}}
+.pt .hint{color:var(--d);padding:9px 0;min-height:44px}
+.pt .mn{grid-column:1/-1;order:1;border-top:1px solid var(--l);padding:14px 0 16px}.pt .mn div{display:flex;flex-wrap:wrap;gap:6px}
+.pt .mn [aria-pressed=true]{border-color:var(--b);background:light-dark(#edf3ff,#23324d);font-weight:600}.pt .mn .fl{margin-inline-start:8px}
+.pt .rs{background:var(--g);border-radius:12px;padding:14px 18px 16px;min-height:148px}.pt .rs h3{color:var(--d)}
+.pt .rs mark{background:light-dark(#ffe1c4,#6b3a10);color:inherit;border-radius:4px;padding:1px 4px}.pt .doc{font:18px/1.55 "Source Serif 4",Charter,Georgia,serif}.pt .rs .doc p{margin-bottom:8px}
+.pt .rs p>mark:only-child{font-size:17px}.pt .rs a{color:var(--b);text-decoration:underline;font-size:17px;display:inline-block;padding:2px 0;margin-inline-end:12px}
+.pt .rs pre,.pt .cl{font:14px/1.5 ui-monospace,"SF Mono",Menlo,monospace;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.pt .ref{padding-inline-start:20px;text-indent:-20px;margin-bottom:4px!important}
+.pt .cl{background:light-dark(#211d1c,#0f0f10);color:#f5efec;border-radius:12px;padding:16px 18px;margin-bottom:14px;min-height:150px}
+.pt .fo{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}.pt .fo span{background:var(--w);border:1px solid var(--l);border-radius:8px;padding:6px 12px}
+.pt .lost{color:var(--r);margin-top:8px!important}.pt .stop p{margin-bottom:10px}
+@container(max-width:640px){
+ .pt .ln{flex-wrap:nowrap;overflow-x:auto;margin:0 -16px 14px;padding:2px 16px 8px}.pt .ln button{flex:none}
+ .pt .ch{grid-template-columns:1fr;gap:12px}.pt .bk{display:grid;grid-template-columns:142px minmax(0,1fr);gap:12px;align-items:start}
+.pt .mn{order:0;border:0;padding:0 0 6px}
+ .pt .bk:not(:first-child)::before{left:24px;top:-12px;width:2px;height:12px}.pt .pa{height:auto;min-height:62px;padding:7px 12px}.pt .tks{min-height:62px;padding-top:2px;justify-content:center}
+}

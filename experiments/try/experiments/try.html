@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Try an Ibis experiment</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:wght@400;700&display=swap">
+<link rel="stylesheet" href="likeness.css"><link rel="stylesheet" href="repair.css"><link rel="stylesheet" href="second.css"><link rel="stylesheet" href="people.css"><link rel="stylesheet" href="wider.css"><link rel="stylesheet" href="finder.css"><link rel="stylesheet" href="near.css"><link rel="stylesheet" href="writing.css"><link rel="stylesheet" href="parts.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#161617);--ink:light-dark(#1a1513,#f3efed);--dim:light-dark(#5f5652,#b9aeaa);--line:light-dark(#0000001f,#ffffff2b);--soft:light-dark(#f7ebe6,#2b201d);--red:light-dark(#b5331a,#ff8062);--onred:light-dark(#fff,#2b0702)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+button,textarea{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:3px solid #2f7de1;outline-offset:2px}
+.txt{border:0;background:none;min-height:44px;padding:0 12px;border-radius:10px;font-weight:500}.txt:hover{background:var(--soft)}.txt:disabled{opacity:.35;cursor:default}
+.stage{border:1px solid var(--line)}
+.tabs{display:none;flex-wrap:wrap;gap:6px;margin-bottom:10px}.tabs button{flex:1 1 30%;min-height:44px;border-radius:12px;border:0;background:var(--soft);font-weight:600;padding:4px 10px;line-height:1.2}.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.one .tabs{display:flex}.one #stages{display:block}.one .stage:not(.show){display:none}.one #stages{max-width:900px;margin:auto}
+.play{display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin:8px 0 12px;font-size:14px;color:var(--dim)}.play .txt{color:var(--ink)}
+button.li:hover{background:var(--soft)}.li b{font-weight:600}.li small{display:block;font-size:14px;color:var(--dim)}.li>span:last-child{font-size:14px;color:var(--dim);text-align:end}.li .st small{font-weight:400}
+[hidden]{display:none!important}
+body{margin:0;padding:12px;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,"SF Pro Text",Inter,"Segoe UI",sans-serif;overflow-x:clip}
+.grid{display:grid;gap:14px 18px;grid-template-columns:repeat(var(--n),minmax(0,1fr))}
+</style></head><body><main><div class="tabs" id="tabs" role="group" aria-label="Which one to look at"></div><div class="grid" id="stages"></div>
+<div class="play"><button class="txt" id="again">Play again</button><button class="txt" id="type">Try it yourself</button><span>A drawing with invented papers, not the app.</span></div></main>
+<script src="likeness.js"></script><script src="first.js"></script><script src="repair.js"></script><script src="second.js"></script><script src="people.js"></script><script src="wider.js"></script><script src="finder.js"></script><script src="finding.js"></script><script src="near.js"></script><script src="citation.js"></script><script src="writing.js"></script><script src="looks.js"></script><script src="parts.js"></script><script src="order.js"></script>
+<script>{
+const $=i=>document.getElementById(i),e=window.EXPERIMENTS.find(x=>x.id==location.hash.slice(1))||window.EXPERIMENTS[0],K=window[e.kit||'Likeness'],s=new K.Session(),n=e.options.length,m=document.querySelector('main');let c=null,at=0;
+$('stages').style.setProperty('--n',n);$('stages').innerHTML=e.options.map(()=>'<div class="stage"></div>').join('');const st=[...$('stages').children];
+$('tabs').innerHTML=e.options.map((x,k)=>`<button data-k="${k}">${'ABCDEF'[k]}. ${x.name}</button>`).join('');
+const look=k=>{at=k;st.forEach((x,i)=>x.classList.toggle('show',i==k));[...$('tabs').children].forEach((b,i)=>b.setAttribute('aria-pressed',i==k));s.draw()},
+fit=()=>{m.classList.toggle('one',n>3||e.alone||innerWidth/n<(e.size?.[0]>1000?520:380));s.draw()},
+run=()=>{c?.abort();c=new AbortController();K.play(s,e.play,c.signal)};s.onTouch=()=>c?.abort();
+fit();e.options.forEach((x,k)=>new K.Stage(st[k],s,{...e.base,...x.set},e.size));look(0);
+$('tabs').onclick=v=>{const b=v.target.closest('button');if(b)look(+b.dataset.k)};$('again').onclick=run;$('type').onclick=()=>{c?.abort();s.reset();(st[at].querySelector('[data-focus]')||st[at].querySelector('input,.main1')||st[at].querySelector('button'))?.focus()};
+addEventListener('resize',fit);new ResizeObserver(()=>parent.postMessage({height:m.offsetHeight+24},'*')).observe(m);
+addEventListener('message',v=>{if(v.data?.theme)document.documentElement.dataset.theme=v.data.theme});
+if(!matchMedia('(prefers-reduced-motion:reduce)').matches)run();else if(K.calm)K.calm(s,e);else if(s.calm)s.calm();
+}</script></body></html>

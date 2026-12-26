@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Gather now, write later</title>
+<meta name="claude:search" content="A hands-on sketch for Ibis, the citation picker. Walk through six moments of someone’s work: reading a PDF, listening to a recording, finding a web page, writing, checking a colleague’s draft and sending it. Ibis opens on what is in front and a small shelf carries the places along. Below: what Mac, Windows and Linux allow. Scarlet, interactive user flow story.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#141414);--ink:light-dark(#1a1a1a,#f2f2f2);--mute:light-dark(#555,#b5b5b5);--line:light-dark(#dedede,#3d3d3d);--red:light-dark(#b5331a,#ff7f5e);--field:light-dark(#c23a1c,#5a1a0b);--win:light-dark(#fff,#232323);--app:light-dark(#f4f1ee,#1b1b1b);--soft:light-dark(#fbeae5,#35190f);--mark:light-dark(#ffe08a,#6b4d00)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+section{padding:clamp(28px,4vw,56px) max(5vw,16px)}section>*{max-width:1120px;margin-inline:auto}
+h1,h2,h3,p,ul,ol{margin:0}h1{font-size:clamp(32px,5vw,50px);line-height:1.05;letter-spacing:-.02em}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.15;letter-spacing:-.01em;margin-bottom:22px}h3{font-size:18px;line-height:1.3}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:start}
+:focus-visible{outline:3px solid #2f7de1;outline-offset:2px}
+#try{background:var(--field);color:#fff}#lead{font-size:18px;margin-top:10px;margin-bottom:20px}
+#path{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+#path button{min-height:48px;border-radius:10px;border:1.5px solid #ffffff73;font-weight:600;text-align:center;padding:4px}
+#path button[aria-pressed=true]{background:#fff;color:#a5300f;border-color:#fff}#path :focus-visible{outline-color:#fff}
+#stage{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);margin-top:16px;color:var(--ink);align-items:end}
+#app{background:var(--app);border-radius:14px;min-height:430px;align-self:stretch;overflow:hidden;box-shadow:0 12px 34px #0004}
+#app header{padding:10px 16px;font-size:14px;font-weight:600;color:var(--mute);border-bottom:1px solid var(--line)}
+#scene{padding:22px 70px 22px 24px;font-size:17px;line-height:1.65}#scene .page{font-family:Georgia,serif}#scene mark{background:var(--mark);color:inherit;padding:2px 0}#scene small{display:block;color:var(--mute);font-size:14px;margin-bottom:8px}
+.bar{height:8px;border-radius:9px;background:var(--line);margin:26px 0 8px}.bar i{display:block;width:33%;height:100%;border-radius:9px;background:var(--red)}
+.big{font-size:40px;font-weight:700;letter-spacing:-.02em}.files{list-style:none;padding:0}.files li{padding:8px 12px;border-radius:8px}.files .on{background:var(--mark)}
+#ibis{background:var(--win);border-radius:16px;box-shadow:0 18px 44px #0006;margin:44px 0 18px -46px;padding:14px;display:flex;flex-direction:column;gap:8px;min-height:380px;z-index:1}
+.from{display:flex;gap:10px;align-items:center;border-bottom:1px solid var(--line);padding-bottom:10px;font-size:17px}.from svg{flex:none}
+.row{display:block;width:100%;padding:8px 12px;border-radius:10px;min-height:52px}.row b,.row span{display:block}.row span{font-size:14px;color:var(--mute)}.row[aria-pressed=true]{background:var(--soft)}
+#act{margin-top:auto;display:flex;flex-wrap:wrap;gap:8px}#act button{min-height:44px;border-radius:10px;padding:0 14px;font-weight:600;border:1.5px solid var(--line)}#act .go{background:#b5331a;color:#fff;border-color:#b5331a}
+#shelf{border-radius:12px;background:var(--soft);padding:10px 12px;font-size:14px;min-height:62px}#shelf b{display:block}#shelf ul{list-style:none;padding:0}#shelf{border:1.5px dashed var(--line);background:none}
+#say{margin-top:16px;font-weight:600;font-size:17px;min-height:3.2em}.fine{font-size:14px}
+.r{display:grid;grid-template-columns:.9fr 1fr 1fr 1fr;gap:6px 24px;padding:16px 0;border-top:1px solid var(--line)}.r.h{border:0;padding-top:0;color:var(--red);font-weight:600}.sys{background:var(--soft)}.sys .r{border-color:light-dark(#e9c9bf,#5c3021)}
+.sys .fine{margin-top:16px;color:var(--mute)}
+.why{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:30px}.why p{color:var(--mute);margin-top:6px}
+a{color:inherit}
+@media(max-width:760px){.why{grid-template-columns:1fr}.r{grid-template-columns:1fr}.r.h{display:none}.r [data-l]::before{content:attr(data-l) ": ";font-weight:600}
+#stage{grid-template-columns:1fr}#app{min-height:0}#scene{padding:16px 18px 34px}#ibis{margin:-18px 0 0;min-height:340px}#path{grid-template-columns:repeat(3,minmax(0,1fr))}}
+</style></head><body>
+<section id="try">
+<h1>Gather now, write later</h1>
+<p id="lead">Ibis opens on whatever is in front of you. Its shelf comes along, so the places you find while reading are ready when you write. Walk through one piece of work.</p>
+<div id="path" role="group" aria-label="Moments"></div>
+<div id="stage"><div id="app"><header id="name"></header><div id="scene"></div></div><div id="ibis"></div></div>
+<p id="say" aria-live="polite"></p>
+<p class="fine">A sketch with invented sources. It shows how things behave, not how they will look. “Today” comes from reading Ibis’s code.</p>
+</section>
+<section><h2>Why it works this way</h2><div class="why">
+<div><h3>You never start from an empty box</h3><p>What you selected or played is in Search already, or one paste away. Type, and it goes away.</p></div>
+<div><h3>Keeping isn’t filing</h3><p>The shelf holds places for the piece you’re on. Citing empties it. Your library stays in Zotero or your .bib file.</p></div>
+<div><h3>The same keys in every moment</h3><p>Shift+Enter keeps, as it adds to the shelf today. Enter does the main thing, and its button always says what that is.</p></div>
+</div></section>
+<section class="sys"><h2>What each system lets Ibis do</h2>
+<div class="r h"><span>Starting from</span><span>Mac</span><span>Windows</span><span>Linux (GNOME)</span></div>
+<div class="r"><h3>Selected words</h3><span data-l="Mac">A few selected words already start the search.</span><span data-l="Windows">The same.</span><span data-l="Linux">The same.</span></div>
+<div class="r"><h3>A recording’s minute</h3><span data-l="Mac">Only from players that can be asked, such as QuickTime Player.</span><span data-l="Windows">From players that report to the system.</span><span data-l="Linux">From players that report to the desktop.</span></div>
+<div class="r"><h3>A web page</h3><span data-l="Mac">The page in front, or paste its address.</span><span data-l="Windows">The same.</span><span data-l="Linux">Paste its address.</span></div>
+<div class="r"><h3>A file you right-click</h3><span data-l="Mac">A Quick Action in Finder.</span><span data-l="Windows">An entry in File Explorer’s menu. It needs an installed app package.</span><span data-l="Linux">“Open With” in Files.</span></div>
+<p class="fine">The first row is built, and the rest are ideas, apart from the page in front. I read this in the code and the systems’ guides, and tried none of it on a real computer. For the minute: <a href="https://learn.microsoft.com/en-us/uwp/api/windows.media.control">Windows</a> and <a href="https://specifications.freedesktop.org/mpris/latest/Player_Interface.html">Linux</a>. For the menu: <a href="https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/integrate-packaged-app-with-file-explorer">Windows</a>.</p>
+</section>
+<script>{
+const $=i=>document.getElementById(i),mk=(t,w,p,c)=>({t,w,p,c});
+const A=mk('Tides and Memory','Okafor, 2021','p. 45','Okafor, 2021, p. 45'),B=mk('Interview with the harbour master','Recording, 38 minutes','12:34','Harbour master, interview, 12:34'),C=mk('Sea wall report','Harbour council, 2024','web page','Harbour council, 2024');
+const M=[
+{n:'Read',app:'Your PDF reader',scene:'<small>Tides and Memory, page 45</small><div class="page">Nobody wrote it down at the time. <mark>The marsh remembers every flood</mark>, and the people who live beside it learn to read what it keeps.</div>',
+from:'“The marsh remembers every flood”',rows:[[A,'Tides and Memory','Page 45. The same words'],[mk('Mapping a Moving Shore','Vale, 2019','p. 12','Vale, 2019, p. 12'),'Mapping a Moving Shore','Page 12. Quotes the same words']],keep:1,
+now:'Much of this works today: a few selected words start the search, and Ibis looks inside your PDFs. New: the row shows the page, and one key keeps it.'},
+{n:'Listen',app:'Your player',scene:'<small>harbour-interview.mp3</small><div class="big">12:34</div><div class="bar"><i></i></div><p>“We knew about the wall in March.”</p>',
+from:'Playing now, 12:34',rows:[[B,'Interview with the harbour master','At 12:34']],keep:1,now:'Today you find the interview and type the minute yourself.'},
+{n:'Find',app:'Your browser',scene:'<small>harbour-council.example/sea-wall</small><h3 style="font-size:24px">Sea wall report</h3><p>The council’s own account of the repairs, with the inspection dates.</p>',
+from:'harbour-council.example/sea-wall',rows:[[C,'Sea wall report','Not in your library yet. Ibis shows what it would save first']],keep:1,label:'Save and keep',now:'Today you can paste an address and Ibis looks it up. On Mac and Windows it also offers the page in front, if that’s already in your library.'},
+{n:'Write',app:'Your document',scene:'',write:1,from:'Search',now:'Today an unfinished citation waits ten minutes, then it’s gone. This needs it to wait until you use it.'},
+{n:'Check',app:'A colleague’s draft',scene:'<div class="page">As one study puts it, “the marsh remembers each flood” <mark>(Okafor, 2021, p. 54)</mark>. The council disagreed.</div>',
+from:'(Okafor, 2021, p. 54)',rows:[[0,'The words stand on page 45, not 54','Tides and Memory, Okafor, 2021'],[0,'The quote says “each”, the source “every”','See both side by side']],main:'Open page 45',done:'Ibis opens the source at the words. The draft is your colleague’s, so Ibis changes nothing in it.',
+now:'Today Ibis checks a whole document. Starting from one citation is an idea.'},
+{n:'Send',app:'Finder, Explorer or Files',scene:'<small>Sea wall story</small><ul class="files"><li>Notes</li><li class="on">Sea wall story.docx</li><li>Photos</li></ul>',
+from:'Sea wall story.docx',rows:[[0,'Pack its sources','The list, the files and the exact places'],[0,'Check it first','Every citation and quote']],main:'Pack its sources',done:'One folder with the draft’s sources. Whoever checks it can follow every place, even without Ibis.',
+now:'Today Ibis can check a document and pack its sources from its own window. The exact places aren’t in the pack yet.'}];
+let at=0,sel=0,shelf=[],text='';
+const bird='<svg aria-hidden="true" width="26" height="18" viewBox="0 0 20 14"><path d="M1 2C8 1 15 4 19 13C13 8 7 7 1 8Z" fill="var(--red)"/></svg>',say=t=>$('say').textContent=t;
+function draw(){const m=M[at];$('path').innerHTML=M.map((x,i)=>`<button data-at="${i}" aria-pressed="${i==at}">${x.n}</button>`).join('');
+$('name').textContent=m.app;$('scene').innerHTML=m.write?`<div class="page">The town had been warned${text?` <mark>(${text})</mark>`:''}. For a year, nobody said so in public.</div>`:m.scene;
+const rows=m.write?(shelf.length?'<p class="fine" style="padding:6px 12px;color:var(--mute)">Everything you kept is in the shelf below.</p>':`<p class="fine" style="padding:6px 12px;color:var(--mute)">${text?'The shelf is empty again.':'Nothing kept yet. Go back to Read, Listen or Find, and keep something.'}</p>`):m.rows.map((r,i)=>`<button class="row" data-row="${i}" aria-pressed="${i==sel}"><b>${r[1]}</b><span>${r[2]}</span></button>`).join('');
+const go=m.write?(shelf.length?`<button class="go" data-go="write">Cite ${shelf.length>1?'all '+shelf.length:'it'} (Enter)</button>`:text?'<button class="go" data-at="4">Next: Check</button>':'<button class="go" data-at="0">Go to Read</button>'):m.keep?`<button class="go" data-go="keep">${m.label||'Keep'} (Shift+Enter)</button>`:`<button class="go" data-go="main">${m.main} (Enter)</button>`;
+$('ibis').innerHTML=`<div class="from">${bird}<span${m.write?' style="color:var(--mute)"':''}>${m.from}</span></div>${rows}<div id="shelf"><b>Shelf</b>${shelf.length?`<ul>${shelf.map(s=>`<li>${s.t}, ${s.p}</li>`).join('')}</ul>`:'Empty'}</div><div id="act">${go}${at<5&&!(m.write&&(!shelf.length))?`<button data-at="${at+1}">Next: ${M[at+1].n}</button>`:''}</div>`}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset,m=M[at];
+if(d.at){at=+d.at;sel=0;if(at==0&&text){text='';shelf=[]}draw();say(M[at].now);$('path').children[at].focus({preventScroll:true})}
+else if(d.row){sel=+d.row;if(!m.keep)M[at].main=['Open page 45','See both','Pack its sources','Check it'][(at-4)*2+sel];draw();document.querySelector(`[data-row="${sel}"]`).focus()}
+else if(d.go=='keep'){const s=m.rows[sel][0],had=shelf.some(x=>x.c==s.c);if(!had)shelf.push(s);draw();say(had?'That place is already in the shelf.':`Kept: ${s.t}, ${s.p}. You stay where you are.`);document.querySelector('[data-go]').focus()}
+else if(d.go=='write'){const n=shelf.length;text=shelf.map(s=>s.c).join('; ');shelf=[];draw();say(n>1?'One citation, with every exact place you found. Nothing to look up again.':'Cited, with the exact place. Nothing to look up again.')}
+else if(d.go=='main'){const x=at*2+sel;say(x==9?'The two versions side by side. You decide which is right, and Ibis changes nothing.':x==11?'Ibis lists what it found, and each problem has its own fix.':m.done)}});
+shelf.push(A);draw();say('Kept: Tides and Memory, p. 45. You stay in your reader. Next, the recording.');
+}</script></body></html>

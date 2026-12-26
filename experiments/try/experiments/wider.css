@@ -1,0 +1,16 @@
+/* Searching wider: a search field with a list under it, on the stage of people.css. */
+.wd .pn{flex:1!important;height:auto!important;border-radius:10px!important;border-top:0!important;padding-top:0!important}
+.wd .sf{display:flex;align-items:center;gap:8px;height:58px;padding:0 22px;border-bottom:1px solid var(--l);font-size:20px;flex:none}
+.wd .sf .caret{height:24px;vertical-align:middle}.wd .sf .ph{color:var(--d)}
+.wd .chip{display:inline-flex;align-items:center;min-height:32px;padding:0 12px;border-radius:16px;font-size:15px;font-weight:600;background:light-dark(#dcebfa,#1e405f)}
+.wd .hd{margin:12px 8px 4px!important;font-size:14px;color:var(--d);font-weight:600}
+.wd .ro{width:100%;border:0;background:none;color:inherit;text-align:start;font:inherit;border-radius:8px;display:flex;align-items:center}
+.wd button.ro{cursor:pointer}.wd button.ro:hover,.wd .ro.on{background:light-dark(#0000000d,#ffffff14)}
+.wd .wo{flex:1;min-width:0}.wd .wo b,.wd .wo small{display:block}
+.wd .tg{flex:none;font-size:13px;font-weight:600;padding:3px 9px;border-radius:6px;background:light-dark(#ececec,#3a3a3d)}
+.wd .tg.have{background:light-dark(#dff2e0,#1f4425)}.wd .tg.off{background:light-dark(#fde6c8,#553a10)}.wd .tg.no{background:light-dark(#fbdcd7,#5a231b)}
+.wd .say{margin:16px 8px 0!important;font-size:16px;line-height:23px}.wd .sent{font-size:14px;color:var(--d);margin:0;flex:1}
+.wd .bars{display:flex;align-items:flex-end;gap:6px;height:86px;margin:14px 8px 4px}
+.wd .bars button{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;gap:4px;border:0;background:none;color:var(--d);font:600 13px/16px inherit;font-size:13px;padding:0;cursor:pointer}
+.wd .bars i{display:block;border-radius:4px 4px 0 0;background:light-dark(#c3ccd4,#4e5a66)}.wd .bars .in i{background:light-dark(#2f7de1,#5da0f5)}
+.wd .pick2{display:flex;gap:8px;padding:12px 8px 0}

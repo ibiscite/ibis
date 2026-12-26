@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ibis design patterns</title>
+<style>
+/* VOICE work: design notes an agent keeps open while building
+   IDEA a type specimen sheet: each kind of reference set the same way, then the rules around it
+   PICTURE the result row set for every kind of reference, year in its own right-hand column
+   COLOUR Ibis paper and ink; system blue for selection; scarlet only for the bird, retracted and "recommended"
+   TYPE the reader's system face; rows in the Mac's sizes
+   LAYOUT specimen first, then numbered choices, then reference tables (onboarding, updates, permissions, windows, shortcuts, Linux, fixes, new ideas) */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#16181D);--ink:light-dark(#16181D,#EFF0F4);--soft:light-dark(#575B64,#A1A4AC);--line:light-dark(#DFE1E6,#3F424B);--tint:light-dark(#F5F5F7,#1F2227);--scarlet:light-dark(#C23A1C,#FF7A5C);--sel:#0a64d6;--glass:light-dark(rgba(246,246,248,.95),rgba(42,43,48,.95));--ok:light-dark(#1f8a3b,#30D158)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI","Adwaita Sans",Cantarell,Inter,Roboto,sans-serif;overflow-x:clip}
+a{color:inherit;text-underline-offset:2px}
+.band{padding:clamp(24px,4vw,52px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.toc{display:flex;gap:18px;flex-wrap:wrap;font-size:14px;padding:12px max(5vw,16px);border-bottom:1px solid var(--line);background:var(--bg)}
+@media(min-width:900px){.toc{position:sticky;top:0;z-index:5}}
+.toc a{text-decoration:none;color:var(--soft)}
+h1{font-size:clamp(30px,4.2vw,44px);line-height:1.06;letter-spacing:-.02em;margin:0 0 12px;max-width:24ch;text-wrap:balance}
+h2{font-size:26px;line-height:1.15;margin:0 0 8px}
+h3{font-size:18px;margin:0 0 4px}
+p{margin:0 0 12px;max-width:72ch}
+.lede{font-size:18px;color:var(--soft)}
+.small{font-size:13.5px;color:var(--soft)}
+.first{display:grid;gap:28px}
+@media(min-width:980px){.first{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);align-items:start}}
+.stage{background:linear-gradient(140deg,light-dark(#c9d4e4,#283040),light-dark(#e8ddd2,#3b3036));border-radius:14px;padding:16px;display:flex;justify-content:center;gap:12px;flex-wrap:wrap}
+.pn{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;background:var(--glass);border-radius:22px;box-shadow:0 16px 40px rgba(0,0,0,.24),0 0 0 .5px rgba(0,0,0,.2);width:100%;max-width:600px;font-size:12.5px;overflow:hidden;padding:6px 0}
+.h{font-size:11px;font-weight:600;color:var(--soft);padding:6px 16px 2px}
+.r{display:grid;grid-template-columns:22px minmax(0,1fr) auto auto;gap:4px 10px;align-items:center;margin:0 6px;padding:5px 10px;border-radius:8px}
+.r.s{background:var(--sel);color:#fff}.r.s small,.r.s .y,.r.s .m{color:rgba(255,255,255,.85)}
+.r svg{width:18px;height:18px;opacity:.6}
+.r.s svg{opacity:.9}
+.tx{display:flex;flex-direction:column;line-height:1.3;overflow:hidden}
+.tx b{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tx small{color:var(--soft);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m{display:flex;gap:6px;color:var(--soft);font-size:11px;white-space:nowrap}
+.y{font-variant-numeric:tabular-nums;color:var(--soft);font-size:12px;min-width:3.6em;text-align:right;white-space:nowrap}
+.ret{color:var(--scarlet);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{text-align:left;font-size:13px;color:var(--soft);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line)}
+td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
+td:first-child{font-weight:600}
+.wide{min-width:860px;table-layout:fixed}
+.wide th:first-child{width:16%}
+.q{padding:24px 0;border-top:1px solid var(--line)}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:18px;margin-top:12px}
+.opt{border:1.5px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.opt.on{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
+.opt h4{margin:0;font-size:16px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.rec{font-size:12px;font-weight:600;color:var(--scarlet);border:1.5px solid var(--scarlet);border-radius:6px;padding:0 6px}
+.opt p{margin:0;font-size:14.5px}
+.pick{align-self:flex-start;font:inherit;font-size:14px;min-height:40px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--tint);color:var(--ink);cursor:pointer}
+.opt.on .pick{background:var(--ink);color:var(--bg)}
+.pick:focus-visible,.copy:focus-visible{outline:3px solid color-mix(in srgb,var(--sel) 60%,transparent);outline-offset:2px}
+.frames{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:14px}
+.fr{border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--bg)}
+.fr .n{font-size:28px;font-weight:700;line-height:1;color:var(--soft)}
+.fr ul,.cols ul{margin:6px 0 0;padding-left:18px}.fr li,.cols li{margin:3px 0;font-size:14.5px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22em),1fr));gap:18px 28px}
+.card{border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.bar{position:sticky;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:10px max(5vw,16px);display:flex;gap:12px;align-items:center;flex-wrap:wrap;z-index:5}
+.copy{font:inherit;font-size:14px;min-height:40px;padding:8px 14px;border-radius:8px;border:0;background:var(--ink);color:var(--bg);cursor:pointer;margin-left:auto}
+</style>
+</head>
+<body>
+<nav class="toc scroll" aria-label="Sections"><a href="index.html">‹ Reference</a><a href="three-systems.html">Three systems</a><a href="review.html">Review</a><a href="#rows">Rows</a><a href="#choices">Choices 11–18</a><a href="#onboarding">Onboarding</a><a href="#updates">Updates</a><a href="#permissions">Permissions</a><a href="#windows">Windows and corners</a><a href="#keys">Shortcuts</a><a href="#custom">Customising</a><a href="#linux">Linux desktops</a><a href="#moves">Move or merge</a><a href="#new">New ideas</a></nav>
+
+<header class="band" id="rows"><div class="wrap first">
+  <div>
+    <h1>Every kind of reference reads the same way: what it is, who made it, where, and when.</h1>
+    <p class="lede">The row is the part people read most. One grammar for every type keeps it scannable; the year moves to its own right-hand column so it lines up and never gets cut.</p>
+    <p>Left to right: the kind symbol (SF Symbols on Mac, Segoe Fluent Icons on Windows, Adwaita symbolic on GNOME), the title, then a byline whose middle part changes with the type, then marks that change the decision, then the year. A web page shows the date read when it has no date; a video shows its length.</p>
+    <p class="small">The rules: title first because it is what people recognise; byline in the order authors · container · detail; at most two marks; the year column is tabular and right-aligned; “n.d.” never hides the date read. Invented records.</p>
+  </div>
+  <div class="stage"><div class="pn" id="specimen"></div></div>
+</div></header>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>The byline for each type</h2>
+  <div class="scroll"><table class="wide"><thead><tr><th>Type</th><th>Byline (middle part)</th><th>Right column</th><th>Peek adds</th><th>Locator it takes</th></tr></thead><tbody id="types"></tbody></table></div>
+</div></section>
+
+<section class="band" id="choices" style="background:var(--tint)"><div class="wrap">
+  <h2>Choices 11 to 18</h2>
+  <p class="small" style="font-size:15px"><b>All eight were picked on 29 Nov 2026, each as recommended (A)</b>, and are recorded in the repository (<a href="https://github.com/ibiscite/ibis/pull/2286">#2286</a>): rows in <code>docs/design/picker.md</code>, first run in <code>choice-screens.md</code>, updates in decision 0019, Linux paste, Flathub and shortcut help in <code>windows-and-linux.md</code>. New issues: <a href="https://github.com/ibiscite/ibis/issues/2283">#2283</a>, <a href="https://github.com/ibiscite/ibis/issues/2284">#2284</a>, <a href="https://github.com/ibiscite/ibis/issues/2285">#2285</a>. The B options stay as the record of what was weighed.</p>
+  <p>These continue the ten on <a href="three-systems.html">Ibis on three systems</a>. Each had a recommendation.</p>
+  <div id="qs"></div>
+</div></section>
+
+<section class="band" id="onboarding"><div class="wrap">
+  <h2>Onboarding: one citation first, everything else when it is needed</h2>
+  <p>Builds on the decision of 29 Nov (sample practice citation, PR #2137). Nothing is asked before it is used: the shortcut when Ibis first opens, the library after the practice, paste permission at the first real paste.</p>
+  <div class="frames" id="frames"></div>
+</div></section>
+
+<section class="band" id="updates" style="background:var(--tint)"><div class="wrap">
+  <h2>Updates: quiet, never mid-citation, and said in plain words</h2>
+  <div class="scroll"><table class="wide"><thead><tr><th>System</th><th>Channel</th><th>How it updates</th><th>What the person sees</th></tr></thead><tbody>
+    <tr><td>macOS</td><td>Signed DMG; Nightly and Stable</td><td>Sparkle in the app, downloads in the background, installs only when the picker is closed (draft PR #2225)</td><td>A “Restart to Update” item in the menu bar menu and Settings › General; About shows what is new in two lines</td></tr>
+    <tr><td>Windows</td><td>Microsoft Store MSIX (waiting on the Partner Center identity), NSIS installer</td><td>The Store updates MSIX installs by itself; the NSIS build checks the same feed and installs at the next quit</td><td>Nothing for Store installs; the tray menu gains “Restart to Update” otherwise</td></tr>
+    <tr><td>Linux</td><td>.deb, AppImage today; Flathub proposed (choice 17)</td><td>apt or the software centre for .deb; Flatpak updates through GNOME Software or Discover</td><td>Nothing inside Ibis for packaged installs; AppImage shows a one-line notice with a link</td></tr>
+  </tbody></table></div>
+  <ul class="small" style="margin-top:12px;font-size:14.5px;color:var(--ink)">
+    <li>Never restart while a draft citation exists; wait for the next idle moment.</li>
+    <li>One switch in General: “Updates: Stable · Nightly”. No “check now” button unless an update failed.</li>
+    <li>“What's new” is two plain lines in About, from the release note, not a window at launch.</li>
+    <li>An update that changes a citation format says so once, in the status line, the first time that format is used.</li>
+  </ul>
+</div></section>
+
+<section class="band" id="permissions"><div class="wrap">
+  <h2>Permissions: asked at the moment of need, with the system's own prompt, and recoverable</h2>
+  <div class="scroll"><table class="wide"><thead><tr><th>Need</th><th>macOS</th><th>Windows</th><th>GNOME and Plasma</th><th>When Ibis asks</th></tr></thead><tbody id="perms"></tbody></table></div>
+  <p class="small" style="margin-top:12px">Pattern on every system: say what the permission is for in one line, open the system's own place, watch for the change and finish the waiting action. If it is refused, Ibis copies and says why; it never asks twice in one session.</p>
+</div></section>
+
+<section class="band" id="windows" style="background:var(--tint)"><div class="wrap">
+  <h2>Windows, corners and default sizes</h2>
+  <div class="scroll"><table class="wide"><thead><tr><th>Surface</th><th>macOS</th><th>Windows 11</th><th>GNOME</th></tr></thead><tbody id="wins"></tbody></table></div>
+  <p class="small" style="margin-top:12px">Corner rule everywhere: the system sets the outer radius; inner shapes are concentric (inner = outer − inset). Ibis sets no radius of its own on native controls. Sizes are starting points to measure against the system apps named, not fixed numbers.</p>
+</div></section>
+
+<section class="band" id="keys"><div class="wrap">
+  <h2>Shortcuts, in each system's words</h2>
+  <div class="scroll"><table class="wide"><thead><tr><th>Command</th><th>macOS</th><th>Windows</th><th>GNOME</th><th>Note</th></tr></thead><tbody id="keystbl"></tbody></table></div>
+  <p class="small" style="margin-top:12px">Keys come from the engine's command table with a binding per system (decision 0066 point 3). Windows and GNOME rows are proposals to test against Word, LibreOffice and the desktop's own keys.</p>
+</div></section>
+
+<section class="band" id="custom" style="background:var(--tint)"><div class="wrap">
+  <h2>Customising without an “Advanced” section</h2>
+  <div class="cols">
+    <div class="card"><h3>1. Defaults that work</h3><p style="margin:0">Format suggested per app, paste on, the system's accent, appearance and text size. Most people change nothing.</p></div>
+    <div class="card"><h3>2. Appearance</h3><p style="margin:0">Search field symbol (built), density (built), Larger Text (built), rows shown (6, 8, 10), later themes in Alfred's spirit. Previewed live in Settings.</p></div>
+    <div class="card"><h3>3. Pages for what you have</h3><p style="margin:0">One page per library and per app (#2110): format, paste, DOI links, text rules, Spotlight per library. Details… holds depth.</p></div>
+    <div class="card"><h3>4. Power</h3><p style="margin:0">Custom CSL styles, citation key formats, the settings file and the ibis CLI. Search in Settings finds all of it; nothing is hidden behind a mode.</p></div>
+  </div>
+</div></section>
+
+<section class="band" id="linux"><div class="wrap">
+  <h2>Linux: one GTK app, tiers by desktop</h2>
+  <div class="scroll"><table class="wide"><thead><tr><th>Desktop</th><th>Who</th><th>Window and look</th><th>Shortcut and background</th><th>Search door</th></tr></thead><tbody id="lin"></tbody></table></div>
+  <p class="small" style="margin-top:12px">Portals do the work on every Wayland desktop: GlobalShortcuts, Background, Settings (accent, dark style, contrast, reduced motion), FileChooser and, for paste, RemoteDesktop (choice 16). Ubuntu 26.04 LTS stays on GNOME 50, so libadwaita 1.9 is the floor to design for; the repository builds against GTK 4.10 and libadwaita 1.4 today.</p>
+</div></section>
+
+<section class="band" id="moves" style="background:var(--tint)"><div class="wrap">
+  <h2>Things to move or merge</h2>
+  <div class="cols" id="movecards"></div>
+</div></section>
+
+<section class="band" id="new"><div class="wrap">
+  <h2>Features nobody has asked for yet</h2>
+  <p>Ideas that fit the direction and reuse what the engine already has. Each needs your yes before it becomes a Backlog issue.</p>
+  <div class="cols" id="newcards"></div>
+</div></section>
+
+<div class="bar" role="region" aria-label="Your picks"><span>Your picks:</span><code id="picks"></code><button class="copy" id="copy" type="button">Copy picks</button></div>
+
+<script>
+{
+const SYM={doc:'<path d="M5 2h7l4 4v12H5z" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M12 2v4h4M8 10h5M8 13h5" stroke="currentColor" stroke-width="1.4"/>',
+book:'<path d="M4 3h11v14H6a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M4 15a2 2 0 0 1 2-2h9" stroke="currentColor" stroke-width="1.4" fill="none"/>',
+chap:'<path d="M4 3h11v14H6a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M11 3v6l-2-1.5L7 9V3" stroke="currentColor" stroke-width="1.4" fill="none"/>',
+cap:'<path d="M2 8l8-4 8 4-8 4z" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5 9.5v4c1.4 1.3 3 2 5 2s3.6-.7 5-2v-4" fill="none" stroke="currentColor" stroke-width="1.4"/>',
+rep:'<path d="M5 2h10v16H5z" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 14v-3M10 14V8M12 14v-4" stroke="currentColor" stroke-width="1.4"/>',
+web:'<circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2.5 10h15M10 2.5c2.2 2.2 3 4.7 3 7.5s-.8 5.3-3 7.5c-2.2-2.2-3-4.7-3-7.5s.8-5.3 3-7.5z" fill="none" stroke="currentColor" stroke-width="1.4"/>',
+vid:'<rect x="2.5" y="4.5" width="15" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8.5 7.5v5l4-2.5z" fill="currentColor"/>',
+aud:'<path d="M3 10h1M6 7v6M9 4v12M12 6v8M15 8v4M17 10h0" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+pre:'<path d="M5 2h7l4 4v12H5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2 1.6"/><path d="M12 2v4h4" stroke="currentColor" stroke-width="1.4" fill="none"/>',
+data:'<rect x="3" y="3" width="14" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3 8h14M3 12.5h14M8 3v14" stroke="currentColor" stroke-width="1.4"/>'};
+const sv=k=>`<svg viewBox="0 0 20 20" aria-hidden="true">${SYM[k]}</svg>`;
+const PDF='<svg viewBox="0 0 20 20" style="width:12px;height:12px;opacity:.8" aria-label="PDF attached"><path d="M13 6l-5.5 5.5a1.6 1.6 0 0 0 2.3 2.3L15.5 8a3 3 0 0 0-4.3-4.3L5.5 9.5a4.4 4.4 0 0 0 6.2 6.2L16 11.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
+const CITED='<svg viewBox="0 0 20 20" style="width:12px;height:12px" aria-label="Cited in this document"><circle cx="10" cy="10" r="8" fill="var(--ok)"/><path d="M6.5 10.2l2.4 2.4 4.6-5" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>';
+const R=[
+['doc','Shorelines in Motion','Okafor &amp; Lin · Coastal Studies 12(3)',[CITED,PDF],'2019'],
+['book','Reading the Tide Line','Vale · Harbour Press · 2nd ed.',[PDF],'2021'],
+['chap','Salt and Custom','Ibsen · in Moreau (ed.), Coastal Commons',[],'2020'],
+['cap','Commons on the Shore','Ibsen · PhD thesis, Northshore University',[PDF],'2016'],
+['rep','Salt Marsh Field Notes','Estuary Trust · Report 14',[],'2018'],
+['web','Shoreline Change Viewer','Coastal Data Service · coastdata.example',[],'read 3 Nov'],
+['vid','How Platforms Retreat','Coastal Lab · video.example · 18:42',[],'2024'],
+['aud','The Tide Tables, episode 12','Marsh Radio · podcast · 41 min',[],'2025'],
+['pre','Faster Retreat on Narrow Platforms','Haddad · Preprint, earthrxiv.example',['<span class="ret">Retracted</span>'],'2023'],
+['data','Platform Widths, 1950–2020','Haddad &amp; Moreau · dataset · v2',[],'2024']];
+document.getElementById('specimen').innerHTML='<div class="h">Best matches</div>'+R.map((r,i)=>`<div class="r${i?'':' s'}">${sv(r[0])}<span class="tx"><b>${r[1]}</b><small>${r[2]}</small></span><span class="m">${r[3].join('')}</span><span class="y">${r[4]}</span></div>`).join('');
+const T=[
+['Journal article','Authors · Journal volume(issue)','Year','Abstract, DOI, pages, first page, where cited','Page, figure, table'],
+['Book','Authors or editors · Publisher · edition','Year','Contents, ISBN, edition, where cited','Page, chapter'],
+['Book chapter','Chapter authors · in Editor (ed.), Book title','Year','Pages of the chapter, the book\'s record','Page'],
+['Thesis','Author · degree, institution','Year','Abstract, supervisor if present','Page, chapter'],
+['Report','Institution or authors · series and number','Year','Publisher, URL','Page, section'],
+['Web page','Site or author · host name','Date, or “read” date','Date read, archived copy if present, URL','Paragraph, section'],
+['Video','Creator · platform host · length','Year','Length, the time at the caret (#2120)','Time, e.g. 12:34'],
+['Podcast or audio','Show or host · episode · length','Year','Episode number, time','Time'],
+['Preprint','Authors · server name; a “Preprint” word, not a badge','Year','Published version if one exists, link to it','Page'],
+['Dataset or software','Authors · “dataset” or “software” · version','Year','Version, repository, licence','Version'],
+['Legal and other','The style\'s own short form','Year or date','The full record','The type\'s own']];
+document.getElementById('types').innerHTML=T.map(r=>`<tr>${r.map(c=>`<td>${c.replace(/#(\d{2,4})/g,'<a href="https://github.com/ibiscite/ibis/issues/$1">#$1</a>')}</td>`).join('')}</tr>`).join('');
+const row=(r,o={})=>`<div class="r${o.s?' s':''}">${sv(r[0])}<span class="tx"><b>${o.authorFirst?r[2].split(' · ')[0]+' '+r[4]:r[1]}</b><small>${o.authorFirst?r[1]+' · '+r[2].split(' · ').slice(1).join(' · '):(o.yearIn?r[2]+' · '+r[4]:r[2])}</small></span><span class="m">${(o.marks??r[3]).join('')}</span>${o.yearIn||o.authorFirst?'<span></span>':`<span class="y">${r[4]}</span>`}</div>`;
+const panel=rows=>`<div class="pn" style="max-width:420px">${rows}</div>`;
+const BADGES=['<span style="font-size:10px;border:1px solid currentColor;border-radius:4px;padding:0 3px">DOI</span>','<span style="font-size:10px;border:1px solid currentColor;border-radius:4px;padding:0 3px">OA</span>','<span style="font-size:10px;border:1px solid currentColor;border-radius:4px;padding:0 3px">Peer reviewed</span>'];
+const Q=[
+{t:'Where the year sits',d:'Today the native picker puts the year at the end of the byline, where a long author list can cut it.',
+ A:['Its own right-hand column',panel(row(R[0],{s:1})+row(R[1])+row(R[5])),'Years line up for scanning, never truncate, and a web page\'s “read 3 Nov” or a video\'s year fits the same slot. Like Finder\'s list and Zotero\'s columns.'],
+ B:['In the byline, as today',panel(row(R[0],{s:1,yearIn:1})+row(R[1],{yearIn:1})+row(R[5],{yearIn:1})),'One less column and closer to how a citation reads. The year is lost first when space runs out.'],r:'A'},
+{t:'What the first line says',d:'People often remember “Okafor 2019” rather than the title.',
+ A:['The title, as today',panel(row(R[0],{s:1})+row(R[2])),'The title is unique and recognisable; the search already matches authors, and “Reads as” shows how it was understood.'],
+ B:['Author and year first',panel(row(R[0],{s:1,authorFirst:1})+row(R[2],{authorFirst:1})),'Reads like the citation that will be pasted, but similar works by one author look alike.'],r:'A'},
+{t:'Marks on a row',d:'Marks help trust, but each one costs attention on every row.',
+ A:['Only what changes the decision',panel(row(R[0],{s:1})+row(R[8])),'Cited in this document, PDF attached, Retracted. Everything else (DOI, open access, peer review) lives in Peek.'],
+ B:['Every fact as a badge',panel(row(R[0],{s:1,marks:[...BADGES,PDF]})+row(R[8],{marks:[BADGES[0],'<span class="ret">Retracted</span>']})),'More to trust at a glance, but rows get noisy and badges read differently on each system.'],r:'A'},
+{t:'How setup unfolds',d:'The sample practice is decided. The question is what comes after it.',
+ A:['Each step at the moment it is needed','<div class="stage" style="padding:10px"><div class="pn" style="max-width:360px;padding:12px">Practice done ✓<br><span style="color:var(--soft)">Next: Use Your Own Library… · found Zotero and thesis.bib</span></div></div>','Library right after the practice, paste permission at the first real paste, Open at Login offered after the third citation.'],
+ B:['A setup checklist that stays','<div class="stage" style="padding:10px"><div class="pn" style="max-width:360px;padding:12px"><b>Set up Ibis</b><br>✓ Try a citation<br>○ Choose a library<br>○ Allow paste<br>○ Open at login</div></div>','Visible progress, like a new phone, but it asks for things before they are useful.'],r:'A'},
+{t:'How updates show',d:'Mac uses Sparkle; the Store updates MSIX installs itself.',
+ A:['Quiet, restart when idle','<div class="stage" style="padding:10px"><div class="pn" style="max-width:260px;padding:6px 10px">Open Ibis<br>Restart to Update<br><span style="color:var(--soft)">Settings…</span></div></div>','Downloads in the background, one menu item, applies when no draft exists. Two lines of “what’s new” in About.'],
+ B:['A classic update window','<div class="stage" style="padding:10px"><div class="pn" style="max-width:320px;padding:12px"><b>A new version of Ibis is available</b><br><span style="color:var(--soft)">Release notes…</span><br>Skip · Remind Me Later · Install</div></div>','Familiar Sparkle dialog with notes; interrupts the moment Ibis is opened to cite.'],r:'A'},
+{t:'How Ibis pastes on Linux',d:'Linux copies today and the person pastes. Wayland blocks sending keys without consent.',
+ A:['The RemoteDesktop portal, asked once','<div class="stage" style="padding:10px"><div class="pn" style="max-width:320px;padding:12px;font-family:\'Adwaita Sans\',Cantarell,sans-serif"><b>Allow Ibis to type for you?</b><br><span style="color:var(--soft)">Ibis will press Ctrl+V after you choose a citation.</span><br>Deny · Allow</div></div>','The same model as Mac and Windows: put the citation on the clipboard, send Ctrl+V. One desktop prompt; works on GNOME and Plasma.'],
+ B:['An input method that types the citation','<div class="stage" style="padding:10px"><div class="pn" style="max-width:320px;padding:12px">IBus or Fcitx engine “Ibis”<br><span style="color:var(--soft)">commits the text into the focused field, no clipboard</span></div></div>','No key faking and no clipboard, the most Wayland-native path, but people must add an input source. Worth a trial later.'],r:'A'},
+{t:'How Ibis is installed on Linux',d:'Today: .deb and AppImage. The earlier advice put Flathub last.',
+ A:['Flathub once the GTK app pastes','<div class="stage" style="padding:10px"><div class="pn" style="max-width:300px;padding:12px">GNOME Software · Discover<br><b>Ibis</b> · Install<br><span style="color:var(--soft)">Updates with the system</span></div></div>','Reaches every distribution, updates itself, and portals fit its sandbox. Needs read access to Zotero and .bib folders, asked through the file chooser.'],
+ B:['.deb and AppImage only','<div class="stage" style="padding:10px"><div class="pn" style="max-width:300px;padding:12px">Ibis-Linux.deb<br>Ibis-Linux.AppImage</div></div>','No sandbox questions, as today; fewer people find it and updates are manual.'],r:'A'},
+{t:'Where people learn the keys',d:'libadwaita 1.8 brought a new shortcuts dialog; Mac menus show keys; Windows shows accelerators in tooltips.',
+ A:['Each system\'s own way','<div class="stage" style="padding:10px"><div class="pn" style="max-width:300px;padding:12px">Mac: keys in every menu<br>GNOME: Ctrl+? opens the shortcuts dialog<br>Windows: keys in tooltips and menus</div></div>','No Ibis-only sheet to maintain; one-at-a-time tips (#1496) teach the rest.'],
+ B:['One Ibis cheat sheet everywhere','<div class="stage" style="padding:10px"><div class="pn" style="max-width:300px;padding:12px"><b>Keyboard</b><br>↩ Paste · ⇥ Add · ⌘K Actions · ⌘Y Peek</div></div>','Same on every system and easy to print, but it is a custom overlay.'],r:'A'}];
+const DECIDED={date:'29 Nov 2026',k:['A','A','A','A','A','A','A','A']};
+const picks={};try{Object.assign(picks,JSON.parse(localStorage.getItem('ibis-patterns')||'{}'))}catch(e){}DECIDED.k.forEach((k,i)=>picks[i]=k);
+const qs=document.getElementById('qs');
+qs.innerHTML=Q.map((q,i)=>`<div class="q"><h3>${i+11}. ${q.t}</h3><p class="small" style="font-size:15px">${q.d}</p><div class="opts">${['A','B'].map(k=>`<div class="opt" data-q="${i}" data-k="${k}"><h4>${k} · ${q[k][0]}${DECIDED.k[i]===k?'<span class="rec">Picked '+DECIDED.date+'</span>':q.r===k?'<span class="rec">Recommended</span>':''}</h4>${q[k][1].startsWith('<div class="pn"')?`<div class="stage">${q[k][1]}</div>`:q[k][1]}<p>${q[k][2]}</p><button class="pick" type="button" aria-pressed="false">Choose ${k}</button></div>`).join('')}</div></div>`).join('');
+const show=()=>{document.querySelectorAll('.opt').forEach(o=>{const on=picks[o.dataset.q]===o.dataset.k;o.classList.toggle('on',on);o.querySelector('.pick').setAttribute('aria-pressed',on)});document.getElementById('picks').textContent=Q.map((q,i)=>`${i+11}${picks[i]||q.r}${picks[i]?'':'*'}`).join(' ')+'  (* = recommendation)'};
+qs.addEventListener('click',e=>{const b=e.target.closest('.pick');if(!b)return;const o=b.closest('.opt');picks[o.dataset.q]=o.dataset.k;try{localStorage.setItem('ibis-patterns',JSON.stringify(picks))}catch(e){}show()});show();
+const c=document.getElementById('copy');c.addEventListener('click',async()=>{const t='Ibis patterns picks: '+Q.map((q,i)=>`${i+11}${picks[i]||q.r}`).join(' ');try{await navigator.clipboard.writeText(t);c.textContent='Copied'}catch(e){c.textContent='Select the picks to copy'}setTimeout(()=>c.textContent='Copy picks',2000)});
+const F=[
+['1','Open Ibis','<li>The shortcut is offered, free of clashes (#2099); on GNOME and Plasma the desktop\'s own shortcut prompt.</li><li>The picker shows Sample References and a practice line.</li>'],
+['2','One practice citation','<li>Type, ↩, see it land in the practice line.</li><li>No permission, no library yet.</li>'],
+['3','Your library','<li>“Use Your Own Library…” lists what was found: Zotero, .bib files, EndNote; one click.</li><li>A file dropped on the picker works too (built).</li>'],
+['4','The first real paste','<li>Mac: the helper card beside System Settings (built). GNOME and Plasma: the RemoteDesktop prompt. Windows: nothing to grant.</li><li>Refused: Ibis copies and says why.</li>'],
+['5','Later, once','<li>After a few citations: Open at Login (#2231 draft).</li><li>The first time an app is cited: its suggested format, with “Remember for Word”.</li><li>Tips one at a time (#1496).</li>']];
+document.getElementById('frames').innerHTML=F.map(f=>`<div class="fr"><div class="n">${f[0]}</div><h3>${f[1]}</h3><ul>${f[2].replace(/#(\d{2,4})/g,'<a href="https://github.com/ibiscite/ibis/issues/$1">#$1</a>')}</ul></div>`).join('');
+const PM=[
+['Paste into other apps','Accessibility (helper card, built)','None for normal apps; elevated apps and password fields copy','RemoteDesktop portal (proposed); copy until then','First real paste'],
+['Opening shortcut','None (hot key)','None (RegisterHotKey)','GlobalShortcuts portal (built in dev)','First launch'],
+['Read the selection for search','Accessibility, already granted','UI Automation, no prompt','AT-SPI where available; else skip quietly','Never asked separately'],
+['Run in the background','Login item (Open at Login)','Startup task (MSIX) or Run key','Background portal','After a few citations'],
+['Library folders','None outside the sandbox; security-scoped bookmarks if sandboxed later','None (unpackaged); broadFileSystemAccess avoided','FileChooser portal grants the folder (Flatpak)','When choosing a library'],
+['Network (DOI lookup, decision 0069)','Asked once in Ibis','Asked once in Ibis','Asked once in Ibis','First missing DOI'],
+['Notifications','Not used','Not used','Not used','Never']];
+document.getElementById('perms').innerHTML=PM.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('');
+const W=[
+['Picker','Non-activating panel, 26 pt corners (built), width close to Spotlight\'s, height fits rows','Borderless popup, 8 px corners, Acrylic, about Command Palette\'s width','Undecorated window, the system\'s window radius, solid background'],
+['Peek','Panel beside the picker, 22 pt corners (built)','Flyout beside the popup, 8 px','Popover or side sheet'],
+['Settings','Standard window, sidebar 220 pt, Form grouped','Standard window with Mica, NavigationView, SettingsCard rows','AdwPreferencesDialog, then AdwNavigationSplitView'],
+['Library and reader','Standard window, remembers its frame, full screen and tabs allowed','Standard window with Mica, remembers its size (App SDK 2.6.6 keeps the restored size)','AdwApplicationWindow, adaptive breakpoints for narrow widths'],
+['Menus','NSMenu, system radius','MenuFlyout, 8 px','PopoverMenu, system radius'],
+['Feedback','Status line, HUD for Copied','InfoBar inside the popup','AdwBanner or status row, AdwToast']];
+document.getElementById('wins').innerHTML=W.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('');
+const K=[
+['Open the picker','A chord, ⌥Space suggested','A chord; Alt+Space is the window menu and PowerToys, so offer another','Assigned by the desktop through the portal','#2099'],
+['Paste / Copy instead','↩ / ⌥↩','Enter / Shift+Enter','Enter / Shift+Enter','Shift avoids Alt+Enter (Properties on Windows)'],
+['Add another reference','⇥','Tab','Tab','Windows and GNOME use Tab to move focus; Ibis keeps Tab for Add while the search or list has focus, Shift+Tab leaves'],
+['Actions','⌘K','Ctrl+K','Ctrl+K',''],
+['Details (page, prefix)','⌘L','Ctrl+L','Ctrl+L',''],
+['Peek','Space or ⌘Y','Space (as File Explorer\'s preview)','Space (as Sushi and Nautilus)',''],
+['Cite row 1 to 9','Hold ⌘, press 1–9 (built)','Hold Ctrl, press 1–9','Hold Ctrl, press 1–9 (Alt shows mnemonics)',''],
+['Keep Open','⇧⌘P','Ctrl+Shift+P','Ctrl+Shift+P','#2103'],
+['Settings','⌘,','Ctrl+,','Ctrl+,',''],
+['Shortcut help','Menus show keys','Tooltips and menus','Ctrl+? shortcuts dialog','Choice 18']];
+document.getElementById('keystbl').innerHTML=K.map(r=>`<tr>${r.map(c=>`<td>${c.replace(/#(\d{2,4})/g,'<a href="https://github.com/ibiscite/ibis/issues/$1">#$1</a>')}</td>`).join('')}</tr>`).join('');
+const L=[
+['GNOME 50, 51','Ubuntu, Fedora, Debian; first','libadwaita, follows accent and dark style','GlobalShortcuts and Background portals','GNOME Shell search provider'],
+['KDE Plasma 6','Second; testers exist','Same GTK app; Breeze GTK theme and the portal accent make it fit','Plasma supports both portals; Plasma has a tray, so a StatusNotifierItem icon there','KRunner plugin over the CLI'],
+['COSMIC','Pop!_OS; new','Same GTK app through portals','Portals as COSMIC adds them','Its launcher, later'],
+['Cinnamon, XFCE, MATE (X11)','Linux Mint and older setups','Same GTK app, the theme\'s look','X11 hot key fallback (built in Tauri), tray via StatusNotifierItem','None'],
+['Tiling (Sway, Hyprland, i3)','Power users','Same app, floating','Bind `ibis toggle` themselves; documented','Their launcher (rofi, fuzzel) over the CLI']];
+document.getElementById('lin').innerHTML=L.map(r=>`<tr>${r.map(c=>`<td>${c.replace(/`([^`]+)`/g,'<code>$1</code>')}</td>`).join('')}</tr>`).join('');
+const MV=[
+['One record view, three places','Peek, the details popover\'s header and the Library preview each describe a reference. Make one record view the engine fills, shown at three sizes.'],
+['“Projects” and “per document” are one idea','The Tauri app\'s writings (projects) and the native plan for per-document memory (#2101) both remember a library and format for a piece of writing. Keep one concept: the document, with a name you can change.'],
+['“Cited here recently” and “In this document”','Two sections that answer the same question once per-document memory lands. Merge into “In this document”, falling back to “Cited in Word recently”.'],
+['Allow Paste… in the menu bar menu','A permission sits in the main menu forever. Show it only while paste is not allowed, and in the status line where the problem appears.'],
+['Format choices in three places','The format menu, Settings and projects can each set a format. One owner: the app\'s (or document\'s) page in Settings; the format menu writes there, with “This paste only” as the exception.'],
+['Choose Library in three places','Menu bar, picker empty state and Settings. Fine as entry points, but all should open the same chooser with the found libraries first.']];
+document.getElementById('movecards').innerHTML=MV.map(m=>`<div class="card"><h3>${m[0]}</h3><p style="margin:0">${m[1].replace(/#(\d{2,4})/g,'<a href="https://github.com/ibiscite/ibis/issues/$1">#$1</a>')}</p></div>`).join('');
+const NW=[
+['Cite Again','One shortcut repeats the last citation in the app in front without opening the picker (round two F4, never built).'],
+['A clipboard DOI waits for you','If a DOI or a reference-looking line is on the clipboard when the picker opens, the first row offers it (“Cite the DOI you copied”). Read only on open, never polled.'],
+['Ibis notices a duplicate','When two records match the same work across libraries, the row shows once, with “in Zotero and thesis.bib” in Peek.'],
+['A quick “why this result”','Hovering the year column or pressing ⌘I shows which words matched (the engine already has match reasons for the tooltip).'],
+['Focus-friendly','Respect Focus and Do Not Disturb: no surprises, tips or milestone notes while they are on.'],
+['Spotlight passages on macOS 27','The new semantic index could hold passage text from PDFs, so Spotlight finds “the 1953 storm surge” and offers Cite. Asked per library like references.'],
+['Copy as a reference card','From Peek, copy a small rich card (title, authors, year, DOI link) for chats and email, beside the plain citation.'],
+['Accessibility rotor','VoiceOver and Narrator jump between sections (Best matches, In this document) with their own rotor or landmarks.']];
+document.getElementById('newcards').innerHTML=NW.map(m=>`<div class="card"><h3>${m[0]}</h3><p style="margin:0">${m[1]}</p></div>`).join('');
+}
+</script>
+</body>
+</html>

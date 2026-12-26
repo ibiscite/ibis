@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Around the papers</title>
+<meta name="claude:search" content="Four jobs to try around research papers, as a hands-on sketch for Ibis, the citation picker: a reply to reviewers checked against the manuscript, a review table whose numbers remember their page, a slide deck that writes its own source list, and a week of reading on one page. Edit the text and numbers and watch the checks change. Scarlet, interactive workflow concept.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#141414);--ink:light-dark(#1a1a1a,#f2f2f2);--mute:light-dark(#555,#b5b5b5);--line:light-dark(#dedede,#3d3d3d);--red:light-dark(#b5331a,#ff7f5e);--field:light-dark(#c23a1c,#5a1a0b);--win:light-dark(#fff,#232323);--soft:light-dark(#fbeae5,#35190f);--mark:light-dark(#ffe08a,#6b4d00);--ok:light-dark(#1f6b3a,#7fd19b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+section{padding:clamp(28px,4vw,56px) max(5vw,16px)}section>*{max-width:1120px;margin-inline:auto}
+h1,h2,h3,p,ul{margin:0}h1{font-size:clamp(32px,5vw,50px);line-height:1.05;letter-spacing:-.02em}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.15;letter-spacing:-.01em;margin-bottom:22px}h3{font-size:17px;line-height:1.3}
+button,input,textarea{font:inherit;color:inherit}button{background:none;border:0;cursor:pointer;text-align:start}
+:focus-visible{outline:3px solid #2f7de1;outline-offset:2px}
+#try{background:var(--field);color:#fff}#lead{font-size:18px;margin-top:10px;margin-bottom:20px}
+#tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#tabs button{min-height:52px;border-radius:10px;border:1.5px solid #ffffff73;font-weight:600;padding:6px 12px;text-align:center}
+#tabs button[aria-pressed=true]{background:#fff;color:#a5300f;border-color:#fff}#tabs :focus-visible{outline-color:#fff}
+#do{font-weight:600;font-size:17px;margin:18px auto 12px;min-height:1.5em}
+#stage{display:grid;grid-template-columns:1fr 1fr;gap:16px;color:var(--ink);min-height:410px}
+.w{background:var(--win);border-radius:14px;box-shadow:0 12px 34px #0004;padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+.w>h3{border-bottom:1px solid var(--line);padding-bottom:10px;color:var(--mute);font-size:15px}
+.ed{display:grid;grid-template-columns:24px 1fr;gap:8px;font:16px/28px Georgia,serif}.ed pre{margin:0;font:14px/28px Figtree,sans-serif;color:var(--mute);text-align:end}
+textarea{border:0;background:none;font:inherit;width:100%;resize:none;white-space:pre;overflow-x:auto;padding:0;height:240px}
+.it{border:1.5px solid var(--line);border-radius:10px;padding:10px 12px}.it small{display:block;color:var(--mute);font-size:13px}.it q{font-family:Georgia,serif}.it.bad{border-color:var(--red);background:var(--soft)}
+.st{font-weight:600;font-size:15px;margin-top:6px;color:var(--ok)}.bad .st{color:var(--red)}
+.fix{border:1.5px solid var(--red);border-radius:9px;min-height:44px;padding:0 12px;font-weight:600;font-size:15px;margin-top:8px}
+table{border-collapse:collapse;width:100%}th{text-align:start;font-size:14px;color:var(--mute);font-weight:600}td,th{padding:6px 6px 6px 0;border-bottom:1px solid var(--line)}
+td input{width:100%;max-width:90px;min-height:44px;border:1.5px solid var(--line);border-radius:8px;background:none;padding:0 10px;font-size:16px}td input.bad{border-color:var(--red);background:var(--soft)}td input.on{box-shadow:0 0 0 3px #2f7de155}
+.page{font:17px/1.7 Georgia,serif}mark{background:var(--mark);color:inherit;padding:2px 0}
+.slides{display:grid;grid-template-columns:1fr 1fr;gap:12px}.s{border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;text-align:start;min-height:130px;display:flex;flex-direction:column;gap:6px;width:100%}.s[aria-pressed=false]{opacity:.45}.s i{display:block;flex:1;border-radius:6px;background:var(--soft)}.s small{font-size:13px;color:var(--mute)}
+.last{list-style:none;padding:0}.last li{padding:7px 0;border-bottom:1px solid var(--line)}
+.m{display:block;width:100%;border-inline-start:4px solid var(--mark);padding:5px 12px;min-height:44px}.m[aria-pressed=false]{opacity:.45;border-color:var(--line)}.m small{display:block;color:var(--mute);font-size:13px}
+label{display:flex;gap:10px;align-items:center;min-height:44px;font-size:15px}label input{width:20px;height:20px;accent-color:#c23a1c}
+#facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:30px}#facts p{color:var(--mute);margin-top:6px}
+a{color:inherit}.idea{background:var(--soft)}.idea p{font-size:18px;max-width:66ch;margin-inline:0}.idea p+p{margin-top:12px}.idea>div{max-width:1120px}
+.r{display:grid;grid-template-columns:.7fr 1.6fr;gap:4px 28px;padding:13px 0;border-top:1px solid var(--line)}.r span{color:var(--mute)}
+.fine{font-size:14px;margin-top:14px}
+@media(max-width:760px){#stage,#facts{grid-template-columns:1fr}#tabs{grid-template-columns:1fr 1fr}.r{grid-template-columns:1fr}#facts{gap:20px}}
+</style></head><body>
+<section id="try">
+<h1>Four jobs around the papers</h1>
+<p id="lead">None of them is putting in a citation. Each one falls between two programs, and that’s where time and mistakes go. Change things and see what happens.</p>
+<div id="tabs" role="group" aria-label="Jobs"></div>
+<p id="do" aria-live="polite"></p>
+<div id="stage"></div>
+<p class="fine">A sketch with invented papers and numbers. It shows how things behave, not how they will look.</p>
+</section>
+<section><div id="facts"></div></section>
+<section class="idea"><div><h2>What the first two share</h2><p>A quote or a number remembers where it came from. Later, Ibis goes back and looks again.</p><p>Your own manuscript is just another source, so one check in the engine serves a reply letter, a review table, a guideline or a client report. Ibis says whether it still stands there. It never judges whether it’s right.</p></div></section>
+<section><h2>Also looked at, and why they come after</h2><div id="also"></div></section>
+<script>{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';'),norm=s=>s.toLowerCase().replace(/[.,;“”"’']/g,'').replace(/\s+/g,' ').trim();
+const J=['Answer reviewers','Fill a review table','Finish the slides','Look back on a week'];
+const DO=['Edit your manuscript. The reply notices when it quotes something you’ve since changed.','Tap a number to see where it came from. Change one, and Ibis compares it with the page.','Tap a slide to leave it out. The last slide follows.','Tap a mark to leave it out. What’s left is the page you’d bring to the meeting.'];
+const F=[
+['Reviewers want every change quoted, with its line. Then you edit once more, and the quotes and lines are wrong. <a href="https://www.aats.org/aats-publications-resource-center/author-resource-center/requirements-for-responding-to-editor-and-reviewer-comments">One journal’s rules</a>','LaTeX has <a href="https://ctan.org/pkg/minorrevision">a package</a> for it. I found nothing for Word.','I tried it with invented Word files: Ibis’s quote check already notices the changed sentence, once the letter cites the manuscript as a source. Lines and the fix are missing.'],
+['Two people copy numbers from papers into a sheet. Studies found errors in <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC5704562">up to half</a> of what was extracted. Cochrane’s form asks for the page or table each came from.','A research tool, <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC5784663/">Data Abstraction Assistant</a>, pins the place in the PDF. A plain spreadsheet has nothing like it.','Ibis can find words in a PDF and give their page. It can’t read a spreadsheet or compare a number yet.'],
+['People type sources on slides by hand, then build the list in Word and paste it on the last slide.','Zotero says a PowerPoint plug-in is <a href="https://forums.zotero.org/discussion/comment/322078">very unlikely</a>. One outside experiment exists for Windows.','Ibis pastes a plain citation into PowerPoint and Keynote. It doesn’t read a deck yet.'],
+['You mark up several papers in a week. By Monday the marks sit in separate files.','Zotero has <a href="https://forums.zotero.org/discussion/comment/493304/">been testing search across marks</a>. I found no view by week.','Ibis shows one paper’s Zotero marks, each with its citation and page. Not several papers, and not by date.']];
+$('also').innerHTML=[['Reviewing someone’s manuscript','Checking its reference list helps, and must never send a confidential text anywhere. Close to what Ibis checks today.'],['A thesis over years','Preprints get published and papers get withdrawn after you cite them. Ibis can already ask about withdrawn ones.'],['Joining chapters','Two .bib files name one paper differently. Several small tools already join them, most for the command line.'],['Changing reference manager','Zotero already takes over many Mendeley documents. EndNote ones are still work by hand.'],['Course reading lists','Links break and need a yearly check. University library systems own this.'],['Grant forms','Funders have their own form tools, and the rules change often.']].map(r=>`<div class="r"><h3>${r[0]}</h3><span>${r[1]}</span></div>`).join('');
+let at=0;
+let ms='We inspected each gauge weekly\nbetween March and June.\nTwo observers read every gauge,\nand a third settled differences.\nOur sample covers one harbour,\nso the results may not hold\nfor open coasts.';
+const L=[{a:'Reviewer 1: How often were gauges read?',q:'We inspected each gauge weekly between March and June'},{a:'Reviewer 1: Who settled disagreements?',q:'a third settled differences'},{a:'Reviewer 2: Say what the sample can’t show.',q:'Our sample covers two harbours, so the results may not hold for open coasts'}];
+const flat=()=>{let t='',at=[];ms.split('\n').forEach((l,i)=>{for(const w of norm(l).split(' ').filter(Boolean)){t+=(t?' ':'');while(at.length<t.length)at.push(i);t+=w;while(at.length<t.length)at.push(i)}});return{t,at}};
+const find=q=>{const f=flat(),n=norm(q),k=n?(' '+f.t+' ').indexOf(' '+n+' '):-1;return k<0?null:[f.at[k]+1,f.at[k+n.length-1]+1]};
+const near=q=>{const all=ms.replace(/\n/g,' ').split(/(?<=\.)\s+/),w=new Set(norm(q).split(' '));let best='',b=0;for(const s of all){const x=norm(s).split(' ').filter(y=>w.has(y)).length;if(x>b)b=x,best=s}return b>2?best.replace(/\.$/,''):''};
+function letter(){$('letter').innerHTML=L.map((l,i)=>{const f=find(l.q),n=f?'':near(l.q);return `<div class="it ${f?'':'bad'}"><small>${l.a}</small>We now write: <q>${esc(l.q)}</q><div class="st">${f?`Still there, ${f[0]==f[1]?'line '+f[0]:'lines '+f[0]+' to '+f[1]}`:'Not in your manuscript any more'}</div>${n?`<button class="fix" data-fix="${i}">Use the sentence as it stands now</button>`:''}</div>`}).join('')}
+const lines=()=>$('nums').textContent=ms.split('\n').map((_,i)=>i+1).join('\n');
+const S=[{n:'Tan, 2022',v:[128,14],r:[128,41],p:'p. 212, Table 2',x:n=>`Of the ${n[0]} people who took part, ${n[1]} slept longer in the second week.`},{n:'Moreau, 2023',v:[96,30],r:[96,30],p:'p. 7',x:n=>`We followed ${n[0]} patients. At the end, ${n[1]} reported better sleep.`},{n:'Haddad, 2020',v:[210,77],r:[210,77],p:'p. 88, Table 1',x:n=>`Sleep improved in ${n[1]} of ${n[0]} participants.`}];let c=[0,1];
+function table(){const row=S[c[0]],k=c[1],bad=+row.v[k]!==row.r[k];document.querySelectorAll('td input').forEach(e=>{const[i,j]=e.dataset.c.split('-').map(Number);e.classList.toggle('bad',+S[i].v[j]!==S[i].r[j]);e.classList.toggle('on',i==c[0]&&j==c[1])});
+$('src').innerHTML=`<h3>${row.n}, ${row.p}</h3><p class="page">${row.x(row.r.map((n,i)=>i==k?`<mark>${n}</mark>`:n))}</p><div class="it ${bad?'bad':''}"><small>${k?'Slept better':'People'}, in your table: ${esc(row.v[k]||'empty')}</small><div class="st">${bad?`The page says ${row.r[k]}`:'The same as on the page'}</div>${bad?'<button class="fix" data-num>Use the number on the page</button>':''}</div>`}
+const D=[{t:'Sleep after surgery',s:'Tan, 2022',f:'Tan, A. (2022). Evening light after surgery. Invented Journal of Rest.',on:1},{t:'What nurses saw',s:'Moreau, 2023',f:'Moreau, L. (2023). Nights on the ward. Marsh Letters.',on:1},{t:'Ten years of data',s:'Haddad, 2020',f:'Haddad, S. (2020). Slow nights. River Review.',on:1},{t:'The new ward',s:'Photo from the web',f:'',on:1}];
+const W=[['Mon','Tides and Memory','Okafor, 2021, p. 45','The marsh remembers every flood','Use in the opening'],['Mon','Mapping a Moving Shore','Vale, 2019, p. 12','Maps were redrawn by hand twice',''],['Wed','Light on Salt Water','Moreau, 2023, p. 3','Two methods gave opposite answers','Ask about this'],['Thu','Slow Rivers','Haddad, 2020, p. 88','No station measured in winter','A gap we could fill'],['Fri','Wading Birds in Winter','Tan, 2022, p. 9','The birds kept to three channels','']].map(m=>({m,on:1}));let own=false;
+const keep=(sel,f)=>{f();document.querySelector(sel)?.focus()};
+function draw(){$('tabs').innerHTML=J.map((t,i)=>`<button data-at="${i}" aria-pressed="${i==at}">${t}</button>`).join('');$('do').textContent=DO[at];
+$('facts').innerHTML=['Where it hurts','What exists','What Ibis has today'].map((h,i)=>`<div><h3>${h}</h3><p>${F[at][i]}</p></div>`).join('');const g=$('stage');
+if(at==0){g.innerHTML='<div class="w"><h3>Your manuscript</h3><div class="ed"><pre id="nums" aria-hidden="true"></pre><textarea id="ms" aria-label="Your manuscript" spellcheck="false"></textarea></div></div><div class="w"><h3>Your reply to the reviewers</h3><div id="letter" style="display:grid;gap:10px"></div></div>';$('ms').value=ms;lines();letter()}
+else if(at==1){g.innerHTML=`<div class="w"><h3>Your spreadsheet</h3><table><thead><tr><th>Study</th><th>People</th><th>Slept better</th></tr></thead><tbody>${S.map((s,i)=>`<tr><td>${s.n}</td>${[0,1].map(j=>`<td><input id="n${i}${j}" data-c="${i}-${j}" inputmode="numeric" maxlength="5" aria-label="${s.n}, ${j?'slept better':'people'}" value="${esc(s.v[j])}"></td>`).join('')}</tr>`).join('')}</tbody></table></div><div class="w" id="src" aria-live="polite"></div>`;table()}
+else if(at==2){const on=D.filter(d=>d.on),l=on.filter(d=>d.f).sort((a,b)=>a.f.localeCompare(b.f)),no=on.filter(d=>!d.f);g.innerHTML=`<div class="w"><h3>Your deck</h3><div class="slides">${D.map((d,i)=>`<button class="s" data-s="${i}" aria-pressed="${!!d.on}"><b>${d.t}</b><i></i><small>${d.s}</small></button>`).join('')}</div></div><div class="w"><h3>The last slide, made by Ibis</h3><b style="font-size:22px">Sources</b><ul class="last">${l.map(d=>`<li>${d.f}</li>`).join('')||'<li>No sources on the slides you kept</li>'}</ul>${no.length?`<div class="it bad"><small>${no[0].t}</small><div class="st">“${no[0].s}” isn’t a source anyone can find</div></div>`:''}</div>`}
+else{const l=W.filter(w=>w.on&&(!own||w.m[4]));g.innerHTML=`<div class="w"><h3>Marks you made in Zotero this week</h3><label><input type="checkbox" id="own" ${own?'checked':''}>Only marks with my own note</label>${W.map((w,i)=>own&&!w.m[4]?'':`<button class="m" data-w="${i}" aria-pressed="${!!w.on}">${w.m[3]}<small>${w.m[0]}, ${w.m[1]}</small></button>`).join('')}</div><div class="w"><h3>For Monday’s meeting</h3>${l.map(w=>`<div><p class="page">“${w.m[3]}” (${w.m[2]})</p>${w.m[4]?`<b>${w.m[4]}</b>`:''}</div>`).join('')||'<p>Nothing chosen</p>'}</div>`}}
+document.addEventListener('input',e=>{const t=e.target;if(t.id=='ms'){ms=t.value;lines();letter()}else if(t.dataset.c){const[i,j]=t.dataset.c.split('-').map(Number);S[i].v[j]=t.value.trim();c=[i,j];table()}});
+document.addEventListener('change',e=>{if(e.target.id=='own'){own=e.target.checked;keep('#own',draw)}});
+document.addEventListener('focusin',e=>{if(e.target.dataset?.c){c=e.target.dataset.c.split('-').map(Number);table()}});
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+if(d.at){at=+d.at;keep(`[data-at="${at}"]`,draw)}
+else if(d.fix){L[d.fix].q=near(L[d.fix].q);letter();$('ms').focus({preventScroll:true})}
+else if('num' in d){S[c[0]].v[c[1]]=S[c[0]].r[c[1]];const i=$('n'+c.join(''));i.value=S[c[0]].v[c[1]];i.focus();table()}
+else if(d.s){D[d.s].on^=1;keep(`[data-s="${d.s}"]`,draw)}
+else if(d.w){W[d.w].on^=1;keep(`[data-w="${d.w}"]`,draw)}});
+draw();
+}</script></body></html>

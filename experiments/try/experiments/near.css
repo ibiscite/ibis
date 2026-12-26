@@ -1,0 +1,44 @@
+/* Nothing matches, drawn again: real sizes at every width, one quiet panel, and one line that says what Return does. */
+.nr{position:relative;overflow:hidden;border-radius:16px;height:610px;container-type:inline-size;background:light-dark(#e9ebef,#0e0e10);color:light-dark(#17171a,#f2f2f4);font:15px/20px -apple-system,"SF Pro Text",Inter,"Segoe UI",sans-serif;--dim:light-dark(#5b5b62,#adadb5);--hair:light-dark(#0000001a,#ffffff21);--blue:light-dark(#0a62d6,#2b7cf0);--red:light-dark(#b5331a,#ff7f5e)}
+.nr *{box-sizing:border-box;min-width:0}
+.nr button{font:inherit;color:inherit;border:0;background:none;padding:0;text-align:start;cursor:pointer}
+.nr :focus-visible{outline-offset:-2px}.nr input:focus-visible{outline:0}
+.nr .doc{position:absolute;inset:18px max(18px,calc(50cqw - 370px)) -20px;padding:30px clamp(20px,7cqw,56px);background:light-dark(#fff,#1b1b1e);box-shadow:0 1px 10px #00000014;font:17px/27px "Source Serif 4",Charter,Georgia,serif}
+.nr .doc h4{margin:0 0 6px;font-size:24px;line-height:31px;font-weight:700}.nr .doc p{margin:0}
+.nr .car{display:inline-block;width:2px;height:20px;vertical-align:-4px;background:var(--blue);margin-inline-start:2px}
+.nr .put{border-radius:4px;animation:nrput 1.4s ease-out both}@keyframes nrput{0%,40%{background:light-dark(#ffd9b0,#7a4415);box-shadow:0 0 0 4px light-dark(#ffd9b0,#7a4415)}}
+.nr .pan{position:absolute;top:146px;left:50%;translate:-50% 0;width:min(640px,calc(100% - 24px));height:444px;border-radius:22px;overflow:hidden;display:flex;flex-direction:column;background:light-dark(#fbfbfcfa,#26262afa);box-shadow:0 0 0 1px light-dark(#00000024,#ffffff2b),0 16px 44px light-dark(#0000002e,#000000a6)}
+.nr .pan[hidden]{display:none}
+.nr .sea{height:58px;flex:none;display:flex;align-items:center;padding:0 20px;gap:14px;border-bottom:1px solid var(--hair)}
+.nr .sea>svg{width:24px;height:26px;flex:none}
+.nr .sea input{flex:1;height:44px;border:0;background:none;color:inherit;font:inherit;font-size:21px;letter-spacing:-.005em;outline:0;padding:0;caret-color:var(--blue)}
+.nr .sea input::placeholder{color:var(--dim)}
+.nr .sea button{width:32px;height:32px;margin-inline-end:-8px;display:grid;place-items:center;border-radius:99px;color:var(--dim)}.nr .sea button:hover{background:light-dark(#0000000f,#ffffff1c)}.nr .sea button svg{width:15px;height:15px}
+.nr .lst{flex:1;padding:6px 8px;overflow:hidden auto;scrollbar-width:thin;display:flex;flex-direction:column}
+.nr .grp,.nr .ttl{display:flex;align-items:center;gap:8px;min-height:32px;padding:4px 12px 0!important;font-size:13px;line-height:18px;color:var(--dim);flex:none}
+.nr .grp strong{font-weight:600;color:light-dark(#17171a,#f2f2f4)}
+.nr .grp .all{margin-inline-start:auto;white-space:nowrap}.nr button.grp{border-radius:8px;width:100%}.nr button.grp:hover .all{text-decoration:underline;text-underline-offset:3px}
+.nr .rw{display:flex;align-items:center;gap:14px;width:100%;min-height:50px;padding:5px 12px!important;border-radius:11px;flex:none}
+.nr .rw>svg{width:20px;height:20px;flex:none;color:var(--dim)}
+.nr .rw .w{flex:1}.nr .rw b,.nr .rw small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nr .rw b{font-weight:600}.nr .rw small{font-size:13px;line-height:18px;color:var(--dim)}
+.nr .rw i{font-style:normal;text-decoration:underline;text-decoration-color:var(--red);text-decoration-thickness:2px;text-underline-offset:3px}
+.nr .rw:hover:not(.on){background:light-dark(#0000000a,#ffffff12)}
+.nr .rw.on{background:var(--blue);color:#fff}.nr .rw.on small,.nr .rw.on>svg,.nr .rw.on .has{color:#fff}.nr .rw.on i{text-decoration-color:#fff}
+.nr .has{flex:none;font-size:13px;color:var(--dim);white-space:nowrap}.nr .has s{text-decoration-thickness:1.5px;margin-inline-start:8px}
+.nr .web{margin-top:auto}.nr .web.top{margin-top:0}.nr .web:not(.top){position:sticky;bottom:0}
+.nr .cut{height:1px;background:var(--hair);margin:5px 12px;flex:none}
+.nr .wait{padding:18px 12px;color:var(--dim)}
+.nr .ret{height:64px;flex:none;border-top:1px solid var(--hair);display:flex;align-items:center;gap:14px;padding:0 14px 0 20px}
+.nr .ret .q{width:22px;height:18px;flex:none;color:var(--red)}
+.nr .ret .t{flex:1;font-size:17px;line-height:22px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.nr .ret .t.how{font-size:14px;line-height:19px;color:var(--dim);white-space:normal}
+.nr .ret .go{height:36px;padding:0 8px 0 16px!important;border-radius:99px;background:var(--blue);color:#fff;font-weight:600;display:inline-flex;align-items:center;gap:10px;white-space:nowrap;flex:none}
+.nr .ret .go kbd{font:500 14px/22px -apple-system,Inter,sans-serif;padding:0 7px;border-radius:99px;background:#ffffff33}
+@container(max-width:520px){
+ .nr .doc{padding:20px;font-size:16px;line-height:25px}.nr .doc h4{font-size:21px;line-height:27px}
+ .nr .sea{padding:0 14px;gap:10px}.nr .sea input{font-size:19px}
+ .nr .ret .go{padding:0 14px!important}.nr .ret .go kbd{display:none}
+ .nr .rw{gap:11px}.nr .ret{padding:0 10px 0 14px;gap:10px}.nr .has s{margin-inline-start:6px}
+ .nr .rw b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+}
+@media(prefers-reduced-motion:reduce){.nr .put{animation:none;background:light-dark(#ffe7cd,#5e3511)}}
