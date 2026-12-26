@@ -685,7 +685,7 @@ impl<'a, 's> Resolver<'a, 's> {
     /// Concatenate parts, expanding macros (and macros used inside macros).
     /// Values larger than [`MAX_VALUE_BYTES`], or needing more than
     /// [`MAX_EXPANSION_STEPS`] expansions, are left empty and reported.
-    fn expand(
+    pub(super) fn expand(
         &self,
         field: &str,
         parts: &[Part<'_>],

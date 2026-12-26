@@ -693,7 +693,7 @@ final class EngineClient: @unchecked Sendable {
     func deliver(
         _ request: PickerDeliverRequest,
         started: ContinuousClock.Instant? = Diagnostics.timingStart(),
-        wordDestination: @escaping @MainActor @Sendable () -> AccessibilityWindow.WordDestination.Binding? = { nil },
+        wordDestination: @escaping @MainActor @Sendable () -> AccessibilityWindow.WordDestination.Answer = { .elsewhere },
         write: @escaping @MainActor @Sendable (PickerDeliverResult) -> UInt32
     ) async throws -> DeliveryReceipt? {
         try await onQueue {
@@ -740,12 +740,15 @@ final class EngineClient: @unchecked Sendable {
                             // Demo binds the disposable document itself.
                             let front = DispatchQueue.main.sync { self.frontApp()?.lowercased() }
                             insertion = front == app?.lowercased() ? insert(citation, self.lastOpening?.file) : .refused(reason: .notInFront)
-                        } else if let destination = DispatchQueue.main.sync(execute: wordDestination) {
-                            insertion = WordPane.insert(citation, binary: self.binary, configuration: self.configuration,
-                                                        destination: destination,
-                                                        until: deadline - .seconds(5)) // Left for the receipt.
                         } else {
-                            insertion = .refused(reason: .notInFront)
+                            switch Self.settled(ask: { DispatchQueue.main.sync(execute: wordDestination) }) {
+                            case let .inFront(destination):
+                                insertion = WordPane.insert(citation, binary: self.binary, configuration: self.configuration,
+                                                            destination: destination,
+                                                            until: deadline - .seconds(5)) // Left for the receipt.
+                            case .elsewhere: insertion = .refused(reason: .notInFront)
+                            case .silent: insertion = .refused(reason: .noAnswer)
+                            }
                         }
                         effectAt = Diagnostics.timingStart()
                         word = insertion
@@ -799,6 +802,17 @@ final class EngineClient: @unchecked Sendable {
                 if let receipt = self.recordedReceipt(lookup) { return receipt }
                 throw error
             }
+        }
+    }
+
+    /// A busy Word is asked again for a few seconds. Nothing is written until it says which document it shows.
+    static func settled(for limit: Duration = .seconds(5),
+                        ask: () -> AccessibilityWindow.WordDestination.Answer) -> AccessibilityWindow.WordDestination.Answer {
+        let end = ContinuousClock.now + limit
+        while true {
+            let answer = ask()
+            guard case .silent = answer, ContinuousClock.now < end else { return answer }
+            Thread.sleep(forTimeInterval: 0.1)
         }
     }
 

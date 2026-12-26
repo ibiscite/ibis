@@ -101,6 +101,8 @@ pub enum WarningCode {
     DuplicateKey,
     /// An earlier entry of a `.bib` has this key and is the one that is read.
     RepeatedKey,
+    /// Both spellings remain independently citable.
+    KeyCase,
     Field,
     WorkLimit,
     InvalidAttachment,
@@ -112,7 +114,7 @@ pub enum WarningCode {
 pub struct SourceWarning {
     pub code: WarningCode,
     pub line: Option<usize>,
-    /// The repeated citation key or CSL `id`, for `duplicate-key` and `repeated-key` only. It is the person's
+    /// The repeated citation key or CSL `id`, including a case-only collision. It is the person's
     /// own data and is shown only in their library diagnostics. Display text
     /// is bounded to 256 characters plus a truncation marker.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -145,6 +147,12 @@ impl SourceWarning {
 
     pub fn for_entry(mut self, label: Option<&str>) -> Self {
         self.entry = label.filter(|label| !label.trim().is_empty()).map(diagnostic_label);
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_key(mut self, key: &str) -> Self {
+        self.key = Some(diagnostic_label(key));
         self
     }
 

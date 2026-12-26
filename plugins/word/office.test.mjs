@@ -819,6 +819,25 @@ test("a pane insertion renumbers existing fields and keeps the document style", 
   assert.equal((await run("refresh", {}, doc, ibis)).written, 0);
 });
 
+test("one revision keeps the added words when the old citation number changes", async () => {
+  const word = new Word();
+  const doc = document(word.context);
+  await run("insert", { style: "ieee", key: "fen2023" }, doc, ibis);
+  word.main[0].result.insertText("[1 (see also)]", "Replace");
+  word.caret = 0;
+  const { kept: [stale], stale: message } = await run("insert", { key: "vale2024" }, doc, ibis);
+  assert.match(message, /see also/);
+  assert.equal(stale.original.text, "[1 (see also)]");
+  const revise = () => run("revise", {
+    field: stale.id, original: stale.original, references: stale.correction.correct.cites,
+  }, doc, ibis);
+  await revise();
+  const [, updated] = await citations(doc);
+  assert.match(updated.text, /2.*see also/);
+  assert.equal(updated.items[0].suffix.trim(), "(see also)");
+  await assert.rejects(revise(), { word: "actionCitationChanged" });
+});
+
 async function numberedPaper() {
   const word = new Word();
   const doc = document(word.context);

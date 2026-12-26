@@ -569,3 +569,40 @@ fn pack_names_the_key_and_withheld_field() {
         "{stdout}{stderr}"
     );
 }
+
+#[test]
+fn page_words_in_a_real_pdf() {
+    let library = Library::new();
+    let pages = include_str!("../../../fixtures/page-words.txt")
+        .trim()
+        .split("\n\n")
+        .collect::<Vec<_>>();
+    std::fs::write(
+        library.root.join("papers/atlas.pdf"),
+        ibis_sources::pdf::invented::invented_pdf(&pages, None),
+    )
+    .unwrap();
+    for (query, expected) in [
+        (
+            "author's claim about \"quiet lanterns\"",
+            "author’s claim about “quiet lanterns”",
+        ),
+        ("well-known problem", "well-known problem"),
+        ("wellknown problem", "wellknown problem"),
+        ("representative", "representative"),
+    ] {
+        let result = library.json(&["find", "atlas2026", query]);
+        assert_eq!(result["data"]["passages"][0]["quote"], expected);
+        let shown = result["data"]["passages"][0]["text"].as_str().unwrap();
+        assert!(
+            shown.contains(if query == "representative" {
+                "representative"
+            } else {
+                "well-known"
+            }),
+            "{shown}"
+        );
+        let result = library.json(&["quote", "atlas2026", query]);
+        assert_eq!(result["data"]["quote"], expected);
+    }
+}

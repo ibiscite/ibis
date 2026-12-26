@@ -8431,6 +8431,7 @@ enum WordRefusal: String, Codable, Hashable, Sendable {
     case noDocument = "no-document"
     case automation = "automation"
     case notInFront = "not-in-front"
+    case noAnswer = "no-answer"
     case changed = "changed"
     case selection = "selection"
     case protected = "protected"

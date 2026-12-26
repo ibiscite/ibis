@@ -155,8 +155,12 @@ impl Engine {
                 ibis_csl::DocumentAnswer::Refused(refused) if refused.is_empty() => return Ok(written),
                 ibis_csl::DocumentAnswer::Refused(refused) => {
                     let mut changed = false;
+                    let mut seen = std::collections::HashSet::new();
                     for (item, _) in refused {
                         let Some(&index) = owner.get(item) else { continue };
+                        if !seen.insert(index) {
+                            continue;
+                        }
                         let Some(cites) = &mut candidates[index] else { continue };
                         if cites.iter().any(|(cite, _)| cite.form.is_some()) {
                             // A style without the author in the sentence, as numbered

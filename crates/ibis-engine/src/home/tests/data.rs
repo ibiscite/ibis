@@ -116,9 +116,13 @@ fn document_findings_distinguish_a_damaged_entry_and_keep_the_recovered_one() {
     let path = fixture.path("draft.md");
     fs::write(&path, "See [@broken].\nThen [@recovered].\n").unwrap();
     let report = fixture.report(HomeWork::CheckDocumentLocal { path });
-    let [damaged] = report.findings.as_slice() else {
-        panic!("expected one finding, found {}", report.findings.len());
+    let [damaged, unclosed] = report.findings.as_slice() else {
+        panic!(
+            "expected the citation and the unclosed bibliography entry, found {}",
+            report.findings.len()
+        );
     };
+    assert!(unclosed.text.contains("line 1"), "{}", unclosed.text);
     assert!(matches!(damaged.kind, HomeFindingKind::Citation));
     assert!(crate::catalogue::unmarked(&damaged.text).contains("The entry for broken can’t be read"));
     assert_eq!(damaged.place.as_ref().map(|place| place.line), Some(1));

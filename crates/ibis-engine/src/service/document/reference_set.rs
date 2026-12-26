@@ -136,13 +136,14 @@ fn path_and_scope(path: &Path) -> Result<(PathBuf, String), EngineError> {
 }
 
 fn write_if_same(
+    stage: fn(&Path, &[u8]) -> std::io::Result<AtomicFile>,
     path: &Path,
     before: Option<&[u8]>,
     after: &[u8],
     limit: u64,
     cancel: &Cancellation,
 ) -> Result<(), EngineError> {
-    let staged = AtomicFile::new(path, after)
+    let staged = stage(path, after)
         .and_then(AtomicFile::stored)
         .map_err(|_| unavailable())?;
     if read_optional(path, limit, cancel)?.as_deref() != before {
@@ -382,7 +383,14 @@ impl Engine {
         };
         let save_pins = || {
             if let Some(bytes) = &pins_after {
-                write_if_same(&pins_path, saved.as_deref(), bytes, MAX_PINS_BYTES as u64, cancel)?;
+                write_if_same(
+                    AtomicFile::new,
+                    &pins_path,
+                    saved.as_deref(),
+                    bytes,
+                    MAX_PINS_BYTES as u64,
+                    cancel,
+                )?;
             }
             Ok::<_, EngineError>(())
         };
@@ -390,7 +398,14 @@ impl Engine {
             save_pins()?;
         }
         if before.as_deref() != Some(after.as_bytes()) && (!forgetting || before.is_some()) {
-            write_if_same(&path, before.as_deref(), after.as_bytes(), MAX_SET_BYTES, cancel)?;
+            write_if_same(
+                AtomicFile::export,
+                &path,
+                before.as_deref(),
+                after.as_bytes(),
+                MAX_SET_BYTES,
+                cancel,
+            )?;
         }
         if forgetting {
             save_pins()?;
@@ -510,7 +525,21 @@ impl Engine {
                 }
             }
         }
-        scanned.findings.sort_by_key(|finding| finding.place);
+        scanned
+            .findings
+            .sort_by_key(|finding| (finding.place.is_none(), finding.place, finding.line));
         Ok(())
+    }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn project_pins_stay_private_on_creation_and_replacement() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().canonicalize().unwrap().join("project-keys.json");
+    for before in [None, Some(b"{}".as_slice())] {
+        write_if_same(AtomicFile::new, &path, before, b"{}", 1024, &Cancellation::default()).unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
     }
 }

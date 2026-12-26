@@ -296,3 +296,15 @@ fn a_file_someone_changed_is_left_alone_until_it_is_set_aside() {
     assert_eq!(kept.error.unwrap().reason, Some(ErrorReason::DestinationChanged));
     assert_eq!(std::fs::read_to_string(&target).unwrap(), theirs);
 }
+
+#[test]
+fn both_spellings_of_a_biber_key_are_exported() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("both.bib");
+    std::fs::write(&path, "@book{Vale2024,title={North}}\n@book{vale2024,title={South}}").unwrap();
+    let engine = Engine::new().unwrap().without_file_watches();
+    engine.open_file_id(&path, &Cancellation::default()).unwrap();
+    let result = export(&engine, json!({"items":keys(&["Vale2024","vale2024"])})).unwrap();
+    assert_eq!(result.keys, ["Vale2024", "vale2024"]);
+    assert!(result.bibtex.contains("North") && result.bibtex.contains("South"));
+}

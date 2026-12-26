@@ -85,10 +85,13 @@ impl Engine {
             };
             cancel.check()?;
             if !cited.contains_key(page) {
-                cited.insert(
-                    page.clone(),
-                    self.page_citation(&state, id, page.clone(), request.style.as_deref(), None, cancel)?,
-                );
+                match self.page_citation(&state, id, page.clone(), request.style.as_deref(), None, cancel) {
+                    Ok(citation) => {
+                        cited.insert(page.clone(), citation);
+                    }
+                    Err(e) if e.reason == Some(ErrorReason::AttachmentOutsideLibrary) => continue,
+                    Err(e) => return Err(e),
+                }
             }
             mark.citation = Some(format!("“{words}” {}", cited[page]));
         }
@@ -184,7 +187,7 @@ impl Engine {
 }
 
 fn entry(found: &ItemAnnotation, library: ibis_core::zotero::Library) -> HighlightEntry {
-    let words = Some(found.text.clone()).filter(|text| !text.is_empty());
+    let words = Some(PageWords::new(&found.text).text).filter(|text| !text.is_empty());
     HighlightEntry {
         kind: match found.kind {
             AnnotationKind::Highlight => HighlightKind::Highlight,

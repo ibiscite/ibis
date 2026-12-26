@@ -30,7 +30,12 @@ pub struct MissingHelp {
     pub decided: bool,
 }
 
-pub(super) fn help(state: &State, findings: &mut [Finding], cancel: &Cancellation) -> Result<(), EngineError> {
+pub(super) fn help(
+    state: &State,
+    library: Option<&State>,
+    findings: &mut [Finding],
+    cancel: &Cancellation,
+) -> Result<(), EngineError> {
     if !findings.iter().any(|finding| finding.problem == Problem::Missing) {
         return Ok(());
     }
@@ -58,7 +63,20 @@ pub(super) fn help(state: &State, findings: &mut [Finding], cancel: &Cancellatio
                 continue;
             }
             cancel.check()?;
-            let (candidates, decided) = candidates(state, &key, cancel)?;
+            let (candidates, decided) = match library {
+                Some(open) => match exact_candidate(open, &key) {
+                    Some(candidate) => (vec![candidate], true),
+                    None => {
+                        let found = candidates(open, &key, cancel)?;
+                        if !found.0.is_empty() {
+                            found
+                        } else {
+                            candidates(state, &key, cancel)?
+                        }
+                    }
+                },
+                None => candidates(state, &key, cancel)?,
+            };
             let help = MissingHelp {
                 near_keys: near_keys(&keys, &key),
                 candidates,
@@ -70,6 +88,28 @@ pub(super) fn help(state: &State, findings: &mut [Finding], cancel: &Cancellatio
         finding.help = helped.get(&key).cloned().flatten();
     }
     Ok(())
+}
+
+fn exact_candidate(state: &State, key: &str) -> Option<ClueCandidate> {
+    let selected = super::super::select(
+        state.index.snapshot(),
+        &state.libraries,
+        &crate::request::ItemSelector::Key(key.to_owned()),
+    )
+    .ok()?;
+    let LibraryObject::Record(record) = &selected.object else {
+        return None;
+    };
+    let summary = ibis_core::summary::RecordSummary::citable(&ibis_core::citable::CitableFields::for_shared_file(
+        record.csl.to_map(),
+    ));
+    Some(ClueCandidate {
+        item: record.id.clone(),
+        key: record.citation_key().ok().flatten().map(str::to_owned),
+        title: summary.title,
+        authors: summary.authors.into_iter().map(|author| author.name).collect(),
+        year: summary.year,
+    })
 }
 
 /// A suggested work in a line: "Okafor (2019), Tidal Gardens".

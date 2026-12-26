@@ -89,8 +89,9 @@ impl SearchContent {
         self.add(parent, MatchField::Note, &strip_markup(text));
     }
 
-    pub fn add_attachment(&mut self, parent: ItemRef, text: &str) {
-        self.add(parent, MatchField::Attachment, text);
+    /// False when the search budget left some of this attachment out.
+    pub fn add_attachment(&mut self, parent: ItemRef, text: &str) -> bool {
+        self.add(parent, MatchField::Attachment, text)
     }
 
     /// Add a highlight of `parent`, in reading order. `whole` is false when some of it is missing.
@@ -122,16 +123,17 @@ impl SearchContent {
         self.bytes < MAX_BYTES - 2
     }
 
-    fn add(&mut self, parent: ItemRef, field: MatchField, text: &str) {
+    fn add(&mut self, parent: ItemRef, field: MatchField, text: &str) -> bool {
         let room = MAX_BYTES.saturating_sub(self.bytes + 2);
         if room == 0 {
-            return;
+            return text.is_empty();
         }
         let max = room.min(MAX_DOCUMENT_BYTES).min(text.len());
         let normalized = normalize(fit(text, max));
         if normalized.is_empty() {
-            return;
+            return max == text.len();
         }
+        let complete = max == text.len() && normalized.len() <= room;
         let max = room.min(normalized.len());
         let document = self.texts.entry(parent).or_default();
         let field = if field == MatchField::Note {
@@ -142,6 +144,7 @@ impl SearchContent {
         let before = field.len();
         push_apart(field, fit(&normalized, max));
         self.bytes += field.len() - before;
+        complete
     }
 
     pub(super) fn documents(&self) -> impl Iterator<Item = (&ItemRef, &Document)> {

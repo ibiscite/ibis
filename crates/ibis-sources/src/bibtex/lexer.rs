@@ -465,6 +465,12 @@ struct Parser<'a> {
     part_end: usize,
 }
 
+pub(super) fn single_literal(written: &str, close: char) -> Option<&str> {
+    let mut parser = Parser::new(written);
+    parser.delimited(close).ok()?;
+    (parser.pos == written.len()).then(|| &written[1..written.len() - 1])
+}
+
 impl<'a> Parser<'a> {
     fn new(src: &'a str) -> Self {
         Parser {

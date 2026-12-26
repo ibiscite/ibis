@@ -524,11 +524,13 @@ fn a_citation_edited_by_hand_or_marked_dont_update_is_kept() {
         vec![
             KeptField {
                 id: "c1".into(),
-                reason: KeptReason::Edited
+                reason: KeptReason::Edited,
+                correction: None,
             },
             KeptField {
                 id: "c2".into(),
-                reason: KeptReason::DontUpdate
+                reason: KeptReason::DontUpdate,
+                correction: None,
             },
         ]
     );
@@ -1954,6 +1956,13 @@ fn a_page_the_new_style_does_not_print_stops_no_restyle_and_comes_back() {
     request.style = Some("nature".into());
     let restyled = answer(&engine, &request);
     assert_eq!(restyled.unprinted, [request.fields[0].id.clone()]);
+    assert!(
+        restyled
+            .style_back
+            .as_ref()
+            .unwrap()
+            .contains("doesn’t print the pages")
+    );
     apply(&mut request, &restyled);
     assert_eq!(request.fields[0].text, "1");
     // A page asked for now would be lost in silence, so it is refused.
@@ -2328,4 +2337,103 @@ fn citing_the_work_that_got_a_key_leaves_the_earlier_citation_alone() {
     let item = |index: usize| code_json(&request.fields[index].code)["citationItems"][0].clone();
     assert_eq!(item(0), code_json(&before)["citationItems"][0]);
     assert_eq!(item(1)["itemData"]["title"], "A Field Guide to Reeds");
+}
+
+#[test]
+fn words_in_the_middle_have_no_one_press_correction() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request = numbered(&engine, &["vale2024", "fen2023"]);
+    request.fields[0].set = Some(on_page("17"));
+    let result = answer(&engine, &request);
+    apply(&mut request, &result);
+    request.fields.swap(0, 1);
+    let field = &mut request.fields[1];
+    field.text = field.text.replacen("1,", "1 (see also),", 1);
+    let original = field.text.clone();
+    assert!(original.contains("see also"));
+    let result = answer(&engine, &request);
+    assert!(result.stale.is_some());
+    assert!(result.kept[0].correction.is_none());
+    apply(&mut request, &result);
+    assert_eq!(request.fields[1].text, original);
+}
+
+#[test]
+fn an_exact_addition_can_become_an_affix_in_one_correction() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    for (shown, key) in [("[1 (see also)]", "suffix"), ("[see also 1]", "prefix")] {
+        let mut request = numbered(&engine, &["vale2024", "fen2023"]);
+        request.fields.swap(0, 1);
+        request.fields[1].text = shown.into();
+        let stale = answer(&engine, &request);
+        assert!(stale.stale.is_some());
+        request.fields[1].set = Some(stale.kept[0].correction.clone().unwrap());
+        let updated = answer(&engine, &request);
+        apply(&mut request, &updated);
+        let field = &request.fields[1];
+        assert!(
+            field.text.contains('2') && field.text.contains("see also"),
+            "{}",
+            field.text
+        );
+        assert_eq!(
+            code_json(&field.code)["citationItems"][0][key].as_str().unwrap().trim(),
+            if key == "prefix" { "see also" } else { "(see also)" }
+        );
+        assert!(answer(&engine, &request).kept.is_empty());
+    }
+    let mut request = numbered(&engine, &["vale2024"]);
+    let mut data = code_json(&request.fields[0].code);
+    data["properties"]["plainCitation"] = json!("[2, p. 17]");
+    data["citationItems"][0]["locator"] = json!("17");
+    request.fields[0].code = citation_code(FieldsApp::Word, data.as_object().unwrap(), "").unwrap();
+    request.fields[0].text = "[2, p. 17 (see also)]".into();
+    assert_eq!(affix_correction(&request.fields[0]).unwrap().1, " (see also)");
+    let mut request = numbered(&engine, &["vale2024"]);
+    for shown in [
+        "[1 and 1]",
+        "[see 1 also]",
+        "by hand",
+        "[3]",
+        "[12]",
+        "[1, 2]",
+        "[1–5]",
+        "[1, ٢]",
+        "[1, …]",
+        "[1, 2031]",
+        "[1; Lee, 2031]",
+        "[1a]",
+    ] {
+        request.fields[0].text = shown.into();
+        assert!(affix_correction(&request.fields[0]).is_none());
+    }
+    let mut date = request.fields[0].clone();
+    let mut data = code_json(&date.code);
+    data["properties"]["plainCitation"] = json!("(Vale, 2024)");
+    date.code = citation_code(FieldsApp::Word, data.as_object().unwrap(), "").unwrap();
+    for addition in [", 2031", "; Lee, 2031", "a"] {
+        date.text = format!("(Vale, 2024{addition})");
+        assert!(affix_correction(&date).is_none());
+    }
+    stored(&mut request, 0, |item| item["suffix"] = json!("already"));
+    request.fields[0].text = "[1 also]".into();
+    assert!(affix_correction(&request.fields[0]).is_none());
+}
+
+#[test]
+fn going_back_names_only_an_existing_different_style() {
+    let (engine, _folder) = open(None);
+    let mut request = word_fixture("apa");
+    request.style = Some("apa".into());
+    assert!(answer(&engine, &request).style_back.is_none());
+    request.style = Some("ieee".into());
+    assert!(
+        answer(&engine, &request)
+            .style_back
+            .unwrap()
+            .contains(ibis_csl::style_title("apa").unwrap())
+    );
+    request.prefs = None;
+    request.fields.clear();
+    assert!(answer(&engine, &request).style_back.is_none());
 }

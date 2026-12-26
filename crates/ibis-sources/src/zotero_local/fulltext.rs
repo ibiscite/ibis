@@ -98,7 +98,7 @@ pub(crate) struct SearchChildren {
     pub pdfs: Option<BTreeSet<String>>,
     pub notes: Option<BTreeSet<String>>,
     pub note_text: Vec<(String, String)>,
-    pub attachments: Vec<(String, String, u64)>,
+    pub attachments: Vec<(String, String, u64, bool)>,
     /// Each parent's newest reader time among its attachments, in seconds since 1970.
     pub read: BTreeMap<String, i64>,
 }
@@ -134,7 +134,7 @@ pub(crate) fn search_children(
             ) && let Some(key) = data.get("key").and_then(Value::as_str).filter(|key| valid_key(key))
             {
                 let version = data.get("version").and_then(Value::as_u64).unwrap_or_default();
-                attachments.push((parent.to_owned(), key.to_owned(), version));
+                attachments.push((parent.to_owned(), key.to_owned(), version, pdf(data)));
             }
             Ok(())
         },
@@ -188,7 +188,7 @@ impl AnnotationList {
         let parents: BTreeMap<_, _> = children
             .attachments
             .iter()
-            .map(|(paper, file, _)| (file, paper))
+            .map(|(paper, file, _, _)| (file, paper))
             .collect();
         let mut found: Vec<_> = self
             .rows

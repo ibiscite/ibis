@@ -279,6 +279,7 @@ impl JsonSchema for ItemOutcome {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum LossField {
+    PublicationDate,
     Title,
     Publisher,
     OriginalPublisher,

@@ -1572,7 +1572,15 @@ fn replace_program(client: &Client, home: &Home, add: &[&str], old: &Value) -> R
     } else {
         let path = copy.to_string_lossy();
         Previous::Lost {
-            command: format!("{program} {} - < {}", restore.join(" "), shell_argument(&path)),
+            command: if cfg!(windows) {
+                format!(
+                    "Get-Content -Raw -Encoding UTF8 -LiteralPath {} | {program} {} -",
+                    shell_argument(&path),
+                    restore.join(" ")
+                )
+            } else {
+                format!("{program} {} - < {}", restore.join(" "), shell_argument(&path))
+            },
             copy: path.into_owned(),
         }
     });
@@ -1591,6 +1599,13 @@ fn run_program(home: &Home, program: &str, args: &[&str], input: Option<&[u8]>) 
     let dirs = home.path.iter().chain(&beside).chain(&home.program_dirs);
     let dirs = std::env::join_paths(dirs).map_err(|_| "the command PATH could not be used".to_owned())?;
     let mut command = std::process::Command::new(path);
+    if program == "claude" {
+        if let Some(dir) = &home.claude_config_dir {
+            command.env("CLAUDE_CONFIG_DIR", dir);
+        } else {
+            command.env_remove("CLAUDE_CONFIG_DIR");
+        }
+    }
     // The engine daemon has no console: without this, each client command
     // would open a console window.
     #[cfg(windows)]

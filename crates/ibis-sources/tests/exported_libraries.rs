@@ -148,7 +148,7 @@ fn conference_papers_keep_their_event_and_proceedings_separate_on_reimport() {
         .iter()
         .map(|paper| {
             let fields = CitableFields::new(paper.as_object().unwrap().clone());
-            ris::record(&fields).unwrap()
+            ris::record(&fields).unwrap().text
         })
         .collect::<String>();
     let dir = tempfile::tempdir().unwrap();

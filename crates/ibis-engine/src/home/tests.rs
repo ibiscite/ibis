@@ -272,7 +272,12 @@ fn opening_checks_offline_even_when_online_actions_are_enabled() {
     let Some(HomeResult::Report { report }) = opened.result else {
         panic!("{}", opened.status)
     };
-    assert_eq!(report.note, Some(Words(Language::default()).get("home-local-first")));
+    assert!(
+        report
+            .note
+            .unwrap()
+            .contains(&Words(Language::default()).get("home-local-first"))
+    );
     assert_eq!(report.citations[0].works, ["An Invented Lantern"]);
 }
 
@@ -475,6 +480,38 @@ fn excluded_files_hold_the_staged_pack_until_this_review_is_acknowledged() {
     assert!(Path::new(&handoff.path).exists());
     assert!(fixture.run(accept).result.is_none());
     fs::remove_dir_all(Path::new(&handoff.path).parent().unwrap()).unwrap();
+}
+
+#[test]
+fn an_unwritten_ris_date_names_the_reference_in_the_pack_review() {
+    let mut fixture = Fixture::new();
+    fixture.library = fixture.path("invented.csljson").into();
+    fs::write(
+        &fixture.library,
+        r#"[{"id":"ancient","type":"book","title":"Ancient Notes","citation-key":"ancient","issued":{"date-parts":[[-44]]}}]"#,
+    )
+    .unwrap();
+    let path = fixture.path("notes.md");
+    fs::write(&path, "Read [@ancient].").unwrap();
+    let job = fixture.run(HomeWork::Share {
+        source: HomePackSource::Document { path },
+        options: HomePackOptions {
+            reference_files: true,
+            ..Default::default()
+        },
+    });
+    let Some(HomeResult::Pack { pack }) = job.result else {
+        panic!("{}", job.status)
+    };
+    assert!(
+        pack.exclusions
+            .iter()
+            .any(|line| line.contains("References.ris") && line.contains("Ancient Notes")),
+        "{:?}",
+        pack.exclusions
+    );
+    assert_eq!(pack.acknowledge, Some(job.id));
+    assert!(pack.handoff.is_none());
 }
 
 #[test]
@@ -1102,6 +1139,55 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
             .unwrap()
             .iter()
             .all(|c| c["event"]["kind"] != "job")
+    );
+}
+
+#[test]
+fn missing_bibliography_uses_the_open_library_and_names_unread_files() {
+    let mut fixture = Fixture::new();
+    fs::write(fixture.path("empty.bib"), "@book{other, title={Other}}").unwrap();
+    let path = fixture.path("missing.tex");
+    fs::write(&path, r"\cite{lantern2026}\input{part.tex}\bibliography{empty,gone}").unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path });
+    assert!(!report.citations[0].works.is_empty());
+    let note = report.note.unwrap();
+    assert!(note.contains("gone.bib") && note.contains("part.tex"), "{note}");
+}
+
+#[test]
+fn a_check_uses_the_manuscripts_own_bibliography_and_names_it() {
+    let mut fixture = Fixture::new();
+    let refs = fixture.path("refs.bib");
+    fs::write(
+        &refs,
+        "@book{paper2025, author={Fen, Tavi}, title={Kept Lanterns}, year={2025}}\n",
+    )
+    .unwrap();
+    let path = fixture.path("draft.tex");
+    fs::write(
+        &path,
+        "\\cite{paper2025} and \\cite{lantern2026}.\n\\bibliography{refs}\n",
+    )
+    .unwrap();
+
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path });
+    assert!(
+        report
+            .note
+            .as_deref()
+            .is_some_and(|note| crate::catalogue::unmarked(note).contains("Checked against refs.bib.")),
+        "{:?}",
+        report.note
+    );
+    assert_eq!(report.citations[0].works, ["Kept Lanterns"]);
+    assert!(report.citations[1].works.is_empty());
+    let [finding] = report.findings.as_slice() else {
+        panic!("{:?}", report.findings.iter().map(|f| &f.text).collect::<Vec<_>>());
+    };
+    assert!(finding.text.contains("lantern2026"), "{}", finding.text);
+    assert_eq!(
+        crate::catalogue::unmarked(&finding.action.as_ref().unwrap().label),
+        "Add to refs.bib"
     );
 }
 

@@ -457,6 +457,7 @@ fn edit(
             Outcome::Written {
                 written,
                 kept,
+                style_back,
                 held,
                 unresolved,
                 outdated,
@@ -491,10 +492,11 @@ fn edit(
                         )?;
                     }
                     let kept = kept - held;
-                    if kept == 0 {
-                        return Ok(());
+                    if kept > 0 {
+                        writeln!(output, "Left {kept} field(s) as they were: edited by hand.")?;
                     }
-                    writeln!(output, "Left {kept} field(s) as they were: edited by hand.")
+                    if let Some(back) = style_back { writeln!(output, "{back}")?; }
+                    Ok(())
                 })
             }
         }

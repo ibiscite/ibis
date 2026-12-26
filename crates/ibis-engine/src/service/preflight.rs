@@ -98,7 +98,7 @@ fn inspect(loaded: LoadedLibrary, bibtex: bool) -> ImportPreflight {
     if bibtex {
         for record in records.iter().filter_map(|object| object.object.as_record()) {
             if let Some(key) = record.citation_keys.first() {
-                *keys.entry(key.value.to_ascii_lowercase()).or_default() += 1;
+                *keys.entry(key.value.clone()).or_default() += 1;
             }
         }
     }
@@ -132,7 +132,7 @@ fn inspect(loaded: LoadedLibrary, bibtex: bool) -> ImportPreflight {
         let reason = key.and_then(|key| {
             if placeholder_citation_key(key) {
                 Some(PlaceholderKey)
-            } else if keys.get(&key.to_ascii_lowercase()).is_some_and(|count| *count > 1) {
+            } else if keys.get(key).is_some_and(|count| *count > 1) {
                 Some(DuplicateKey)
             } else {
                 None

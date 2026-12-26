@@ -2,6 +2,17 @@ import XCTest
 @testable import IbisNative
 
 final class PermissionAlertTests: XCTestCase {
+    @MainActor
+    func testTheAlertSaysWhyAndOpensSettingsByDefault() {
+        let alert = PermissionHelper.alert()
+
+        XCTAssertEqual(alert.buttons.map(\.title), [PickerWords.text(.openSystemSettings), PickerWords.text(.cancel)])
+        XCTAssertEqual(alert.buttons.first?.keyEquivalent, "\r")
+        let recovery = PickerWords.text(.accessReadd, PermissionHelper.appName)
+        XCTAssertTrue(recovery.contains("−"))
+        XCTAssertEqual(alert.informativeText, PickerWords.text(.accessWhy, PermissionHelper.appName) + " " + recovery)
+    }
+
     /// macOS's own prompt comes once, across launches, and never after the
     /// person answered an earlier ask: later pastes only copy.
     @MainActor

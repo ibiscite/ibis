@@ -544,6 +544,7 @@ fn with_args() -> Vec<(&'static str, &'static str, &'static str, &'static str)> 
         ("paste", "picker-bar-paste", "app", VALUE),
         ("accessTitle", "picker-native-access-title", "app", VALUE),
         ("accessWhy", "picker-native-access-why", "app", VALUE),
+        ("accessReadd", "picker-native-access-readd", "app", VALUE),
         ("token", "picker-native-token", "citation", VALUE),
         ("settingsNoResults", "settings-no-results", "query", VALUE),
         (

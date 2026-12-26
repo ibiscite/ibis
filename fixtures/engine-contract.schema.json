@@ -2019,6 +2019,7 @@
         {
           "type": "string",
           "enum": [
+            "publication-date",
             "title",
             "publisher",
             "original-publisher",

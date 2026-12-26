@@ -643,7 +643,7 @@ fn is_time(text: &str) -> bool {
 }
 
 /// A well-formed Roman numeral from 1 to 3999, in either case.
-fn is_roman(text: &str) -> bool {
+pub fn is_roman(text: &str) -> bool {
     text.len() <= 15 && roman(text).is_some_and(|value| value <= 3999)
 }
 

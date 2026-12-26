@@ -72,6 +72,7 @@ final class PermissionHelper {
         let alert = NSAlert()
         alert.messageText = PickerWords.text(.accessTitle, appName)
         alert.informativeText = PickerWords.text(.accessWhy, appName)
+            + " " + PickerWords.text(.accessReadd, appName)
         alert.addButton(withTitle: PickerWords.text(.openSystemSettings))
         alert.addButton(withTitle: PickerWords.text(.cancel))
         return alert

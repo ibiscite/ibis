@@ -174,6 +174,7 @@ pub struct SnapshotIndex {
     pub(super) texts: Texts,
     exact_keys: Vec<(Box<str>, usize)>,
     scans: Mutex<Vec<Arc<TermMatches>>>,
+    pdfs: Vec<usize>,
 }
 
 fn fold_key(key: &str) -> String {
@@ -197,8 +198,12 @@ impl SnapshotIndex {
             .flat_map(|index| index.entries.iter().enumerate())
             .peekable();
         let mut related = BTreeMap::<&ItemRef, Related>::new();
-        for item in snapshot.objects() {
+        let mut pdfs = Vec::new();
+        for (position, item) in snapshot.objects().iter().enumerate() {
             match &item.object {
+                LibraryObject::Attachment(a) if a.media_type.eq_ignore_ascii_case("application/pdf") => {
+                    pdfs.push(position)
+                }
                 LibraryObject::Tag(tag) => {
                     let name = normalize(&tag.name);
                     for id in &tag.items {
@@ -370,7 +375,18 @@ impl SnapshotIndex {
             texts: texts.shrink(),
             exact_keys,
             scans: Mutex::default(),
+            pdfs,
         }
+    }
+    /// PDF positions are collected with the other child objects so starting
+    /// a search never walks every reference to discover there are none.
+    pub fn pdfs(&self) -> impl Iterator<Item = &Attachment> {
+        self.pdfs
+            .iter()
+            .filter_map(|&i| match &self.snapshot.objects()[i].object {
+                LibraryObject::Attachment(a) => Some(a),
+                _ => None,
+            })
     }
     pub fn snapshot(&self) -> &Arc<Snapshot> {
         &self.snapshot

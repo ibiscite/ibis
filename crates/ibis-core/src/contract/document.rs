@@ -137,6 +137,9 @@ pub struct Manuscript {
     /// `\nocite{*}`: every entry of the bibliography counts as cited.
     #[serde(default)]
     pub cites_everything: bool,
+    /// Files the manuscript includes that were not read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread_files: Vec<String>,
 }
 
 impl Manuscript {

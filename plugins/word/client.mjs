@@ -431,6 +431,17 @@ export function checkUnchanged(now, snapshot) {
 async function store(doc, snapshot, answer, beginWrite) {
   checkUnchanged(await doc.read(), snapshot);
   const result = await whole(doc, snapshot, () => doc.apply(snapshot, answer, beginWrite));
+  return reportChanges(result, snapshot, answer);
+}
+
+function reportChanges(result, snapshot, answer) {
+  for (const kept of result.kept ?? []) {
+    if (!kept.correction) continue;
+    const field = snapshot.fields.find(({ id }) => id === kept.id);
+    const code = answer.edits.find(({ id }) => id === kept.id)?.code ?? field.code;
+    kept.original = { ...field, code, unsorted: kept.correction.correct.unsorted };
+  }
+  if (answer.style_back) result.styleBack = answer.style_back;
   if (answer.stale) result.stale = answer.stale;
   if (answer.warning) result.warning = answer.warning;
   if (answer.unresolved) result.unresolved = answer.unresolved;
@@ -506,9 +517,25 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
     // Word can prepare a field at the caret in memory, so
     // Word sees just one change including the result and any renumbering.
     if (command === "insert" && doc.insertCitation) {
-      const result = await doc.insertCitation(target, snapshot, notes, (ordered, id) =>
-        ask(ibis, request(app, ordered, style, { [id]: citation })), beginWrite);
-      return listKept(snapshot, result) ? { ...result, listKept: true } : result;
+      let answer;
+      const result = await doc.insertCitation(target, snapshot, notes, async (ordered, id) => {
+        answer = await ask(ibis, request(app, ordered, style, { [id]: citation }));
+        return answer;
+      }, beginWrite);
+      reportChanges(result, snapshot, answer);
+      // Word numbers fields by position. An insertion can move an edited
+      // field, so offer the action only for a unique, unchanged match.
+      const actions = result.kept?.filter(({ original }) => original);
+      if (actions?.length) {
+        const current = await doc.read();
+        for (const kept of actions) {
+          const { code, text } = kept.original;
+          const matches = current.fields.filter(field => field.code === code && field.text === text);
+          if (matches.length === 1) kept.id = kept.original.id = matches[0].id;
+          else delete kept.original;
+        }
+      }
+      return result;
     }
     // A new bibliography goes under a heading of its own, as the style names its list.
     const insert = command === "insert"

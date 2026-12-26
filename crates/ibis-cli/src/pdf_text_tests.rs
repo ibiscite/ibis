@@ -3,7 +3,10 @@ use super::*;
 #[test]
 fn a_word_broken_at_a_lines_end_keeps_its_hyphen() {
     let shown = "repre\u{2}sentative \u{fb01}gure\r\nnext\u{0} \r\n";
-    assert_eq!(clean(shown.chars()), "repre-\nsentative figure\nnext");
+    assert_eq!(
+        ibis_core::search::PageWords::lines(shown.chars()).trim_end(),
+        "repre-\nsentative figure\nnext"
+    );
 }
 
 #[cfg(unix)]

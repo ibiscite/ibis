@@ -19,7 +19,7 @@ fn preflight_reports_rejections_without_writing_and_key_outputs_refuse_them() {
         (
             "refs.bib",
             "@book{vale,title={Invented atlas}}\n@book{zotero-item,title={Invented temporary key}}\n@book{Lantern,title={Invented lanterns}}\n@book{lantern,title={Invented variations}}",
-            3,
+            1,
         ),
         (
             "refs.ris",
@@ -35,7 +35,12 @@ fn preflight_reports_rejections_without_writing_and_key_outputs_refuse_them() {
         let file = home.path().join(name);
         std::fs::write(&file, input).unwrap();
         let report = run(&["import-preview", name]);
-        assert_eq!(report["data"]["accepted"], 1, "{report}");
+        // Biber distinguishes Lantern and lantern. Only the temporary key is rejected.
+        assert_eq!(
+            report["data"]["accepted"],
+            if name == "refs.bib" { 3 } else { 1 },
+            "{report}"
+        );
         assert_eq!(report["data"]["rejected"], rejected, "{report}");
         assert_eq!(report["data"]["rejections"].as_array().unwrap().len(), rejected);
         assert_eq!(std::fs::read_to_string(file).unwrap(), input);
@@ -49,5 +54,8 @@ fn preflight_reports_rejections_without_writing_and_key_outputs_refuse_them() {
     );
     assert!(entry.to_string().contains("invalid-key"), "{entry}");
     let export = run(&["cite", "Lantern", "--format", "bibtex", "--file", "refs.bib"]);
-    assert!(export.to_string().contains("ambiguous-key"), "{export}");
+    assert!(
+        export["data"]["text"].as_str().unwrap().contains("@book{Lantern,"),
+        "{export}"
+    );
 }

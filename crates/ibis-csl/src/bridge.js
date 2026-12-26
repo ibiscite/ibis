@@ -399,9 +399,35 @@
     { ...cite, suffix, locator, label, "suppress-author": true, "author-only": false, "narrative-tail": true },
   ];
   const joinNarrative = (parts) => parts.filter(Boolean).join(" ");
-  const cluster = (engine, cites) => {
+  // makeCitationCluster omits the grouped author sort used in documents.
+  // When names have had to expand, let the document processor order this
+  // one cluster too, before collecting the runs for the card and copies.
+  const expandedOrder = (engine, cites) => {
+    if (!engine.opt.grouped_sort || !engine.citation_sort.tokens.length || cites.length < 2) return;
+    const records = cites.map(({ id }) => engine.registry.registry[id]);
+    const seen = new Set();
+    if (!records.some(record => {
+      if (!(record.disambig.names[0] > 1)) return false;
+      if (seen.has(record.ambig)) return true;
+      seen.add(record.ambig);
+      return false;
+    })) return;
+    const citation = {
+      citationID: "ibis-selection",
+      citationItems: cites.map((cite, index) => ({ ...cite, "ibis-order": index })),
+      properties: { noteIndex: 0, unsorted: false },
+    };
+    engine.process_CitationCluster = () => "";
+    try {
+      engine.processCitationCluster(citation, [], [], CSL.ASSUME_ALL_ITEMS_REGISTERED);
+    } finally {
+      delete engine.process_CitationCluster;
+    }
+    return citation.sortedItems.map(([, cite]) => cite["ibis-order"]);
+  };
+  const cluster = (engine, cites, order) => {
     const make = (list) => {
-      const output = engine.makeCitationCluster(list);
+      const output = engine.makeCitationCluster(order ? order.map(index => list[index]) : list);
       if (engine.tmp.citation_errors.length) throw unverified;
       return output;
     };
@@ -713,6 +739,13 @@
       // representations.
       engine.setOutputFormat("text");
       engine.updateItems(request.items.map((item) => item.id));
+      const order = !request.bibliography && !request.keep_order && expandedOrder(engine, request.cites);
+      if (order) {
+        // This processor now holds a document. Keep the established order
+        // for every representation and discard the processor afterwards.
+        engines.delete(key);
+        engine.citation_sort.tokens = [];
+      }
       for (const format of includeRtf ? ["text", "html", "rtf"] : ["text", "html"]) {
         engine.setOutputFormat(format);
         const capture = observed(engine, format, request.bibliography ? "bibliography" : "citation", indices, format === "text");
@@ -750,7 +783,7 @@
             });
           }
         } else {
-          output = cluster(engine, request.cites);
+          output = cluster(engine, request.cites, order);
           output = writeAffixes(engine, format, output, request.affixes ?? []);
           if (format === "text") {
             owned = ownedText(engine, capture, request.cites.length);
@@ -783,7 +816,7 @@
           const capture = observed(engine, "text", "citation", indices, true);
           observation = capture;
           try {
-            cluster(engine, request.cites.map((other, at) => at === index ? without : other));
+            cluster(engine, request.cites.map((other, at) => at === index ? without : other), order);
             same = ownedText(engine, capture, request.cites.length)[index] === owned[index];
           } catch (error) {
             const refused = error === unverified || error instanceof TypeError
