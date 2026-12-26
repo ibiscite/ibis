@@ -443,14 +443,15 @@ fn edit(
         let mut word = word.map_err(|problem| unavailable(&problem.sentence()))?;
         let result = word
             .watch_style()
-            .and_then(|()| document::run(&mut word, command, style.as_deref(), true, &mut fields));
+            .and_then(|()| document::run(&mut word, command, style.as_deref(), true, &mut fields))
+            .and_then(|outcome| word.finish_style().map(|undo| (outcome, undo)));
         let mut report = Vec::new();
         let (back, undo) = match result {
-            Ok(outcome) => {
+            Ok((outcome, undo)) => {
                 let Outcome::Written { ref style_back, .. } = outcome;
                 let back = style_back.clone();
                 report_edit(name, outcome, true, from_library, false, &mut report)?;
-                (back, word.finish_style())
+                (back, undo)
             }
             Err(problem) => {
                 report = problem.sentence().into_bytes();

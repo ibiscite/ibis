@@ -707,9 +707,10 @@ fn word_style_undo_checks_the_paper_before_and_after_every_stop() {
     };
     for step in [
         (0, "ADDIN A  "),
-        // Word undoes the field, the default text and the reference separately.
+        // Word undoes the code, field, default text and reference separately.
         (4, "mark"),
         (2, "No Reference"),
+        (2, " AUTOTEXTLIST  "),
         (2, "ADDIN A  "),
         (0, ""),
         (1, "[1]"),

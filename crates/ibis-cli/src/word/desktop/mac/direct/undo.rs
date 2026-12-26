@@ -2,6 +2,7 @@
 use super::*;
 use crate::word::document::PREF;
 use ibis_engine::word_undo::{self, Checkpoint, History, Mark, Outcome};
+use std::collections::BTreeMap;
 
 #[derive(Clone, PartialEq, Eq)]
 struct Paper {
@@ -38,6 +39,18 @@ impl Paper {
             .collect();
         prefs.sort_by_key(|(name, _)| name[PREF.len()..].parse::<u32>().unwrap_or(u32::MAX));
         Ok(Self { facts, fields, prefs })
+    }
+
+    fn check_fills(&self, mut pending: BTreeMap<String, String>) -> Result<()> {
+        if pending.is_empty() {
+            return Ok(());
+        }
+        for (field, (_, _, shown)) in jobs(&self.facts).iter().zip(&self.fields) {
+            if pending.remove(&field.id()).is_some_and(|text| text != *shown) {
+                return Err(Problem::ChangeUnconfirmed);
+            }
+        }
+        pending.is_empty().then_some(()).ok_or(Problem::ChangeUnconfirmed)
     }
 
     fn joined(&self) -> String {
@@ -123,6 +136,7 @@ pub(in crate::word::desktop::mac) struct Recording {
     before: Paper,
     first: Boundary,
     started: bool,
+    pub(in crate::word::desktop::mac) pending: BTreeMap<String, String>,
     after: Option<(Paper, Boundary)>,
 }
 
@@ -144,6 +158,7 @@ impl Word {
                 before,
                 first,
                 started: false,
+                pending: BTreeMap::new(),
                 after: None,
             });
             Ok((bound, recording))
@@ -176,16 +191,19 @@ impl Word {
         Ok(Some(id))
     }
 
-    pub(crate) fn finish_style(&mut self) -> bool {
+    pub(crate) fn finish_style(&mut self) -> Result<bool> {
         let Some(r) = self.recording.as_mut().filter(|r| r.started) else {
-            return false;
+            return Ok(false);
         };
+        let pending = std::mem::take(&mut r.pending);
+        let must_confirm = !pending.is_empty();
         let (b, pid) = (r.bound.clone(), r.pid);
-        r.after = run(ScriptKind::Change, 16, move |s| {
+        let receipt = run(ScriptKind::Change, 16, move |s| {
             if s.pid() != pid {
                 return Err(Problem::Switched);
             }
             let paper = Paper::read(s, &b)?;
+            paper.check_fills(pending)?;
             let last = paper.boundary(s, &b)?.ok_or(Problem::Changed)?;
             last.mark(s, &b)?;
             let after = Paper::read(s, &b)?;
@@ -193,10 +211,14 @@ impl Word {
                 return Err(Problem::ChangeUnconfirmed);
             }
             Ok((after, last))
-        })
-        .ok()
-        .filter(|(after, _)| after.facts.tracked == r.before.facts.tracked);
-        r.after.is_some()
+        });
+        if must_confirm && receipt.is_err() {
+            return Err(Problem::ChangeUnconfirmed);
+        }
+        r.after = receipt
+            .ok()
+            .filter(|(after, _)| after.facts.tracked == r.before.facts.tracked);
+        Ok(r.after.is_some())
     }
 
     pub(crate) fn undo_style(&mut self) -> Outcome {
@@ -311,6 +333,42 @@ impl History for WordHistory<'_> {
     }
 }
 
+#[test]
+fn text_behind_an_addin_is_not_its_result() {
+    let marked = format!("{} ", crate::word::document::PLACEHOLDER);
+    let mut paper = Paper {
+        facts: Survey {
+            fields: 1,
+            notes: [vec![(42, 1)], vec![]],
+            ..Survey::default()
+        },
+        fields: vec![],
+        prefs: vec![],
+    };
+    let expected = BTreeMap::from([("b1".into(), "Body".into()), ("n1.1".into(), "Note".into())]);
+    for (kind, confirmed) in [(0x0246ffff, false), (AUTO_TEXT_LIST, true)] {
+        paper.fields.clear();
+        let mut behind = String::new();
+        for (at, shown) in [(1, "Body"), (3, "Note")] {
+            // Setting the code later cannot add a missing result part.
+            let mut result = (kind == 0x02470059).then(String::new);
+            result.as_mut().unwrap_or(&mut behind).push_str(shown);
+            paper.fields.push((at, marked.clone(), result.unwrap_or_default()));
+        }
+        assert_eq!(behind, if confirmed { "" } else { "BodyNote" });
+        assert_eq!(
+            paper.check_fills(expected.clone()),
+            if confirmed {
+                Ok(())
+            } else {
+                Err(Problem::ChangeUnconfirmed)
+            }
+        );
+    }
+    paper.fields.pop();
+    assert_eq!(paper.check_fills(expected), Err(Problem::ChangeUnconfirmed));
+}
+
 #[cfg(test)]
 fn restyle(word: &mut Word, style: &str) {
     use crate::word::document::{self, Command};
@@ -322,7 +380,7 @@ fn restyle(word: &mut Word, style: &str) {
             .map_err(|_| Problem::Engine)
     })
     .unwrap();
-    assert!(word.finish_style());
+    assert!(word.finish_style().unwrap());
 }
 
 #[test]

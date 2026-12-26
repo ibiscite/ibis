@@ -8,6 +8,9 @@ use super::{
 pub(super) use undo::Recording;
 type Key = &'static [u8; 4];
 const FIELD: Key = b"w170";
+const AUTO_TEXT_LIST: u32 = 0x02470059;
+const ADDIN: u32 = 0x02470051;
+const EMPTY_LIST: &str = " AUTOTEXTLIST  ";
 const NOTES: [Key; 2] = [b"w156", b"w157"];
 const MAIN: u32 = 0x02300001;
 const TEXT: Key = b"wTxR";
@@ -555,30 +558,36 @@ fn advance(p: i32, text: &str) -> Result<i32> {
 }
 
 impl Sender {
-    fn make_field(&self, at: &Desc, code: &str) -> Result<()> {
-        // One Undo removes the whole field. Never set the code by an index Undo can redirect.
+    fn make_field(&self, at: &Desc) -> Result<()> {
+        // A field born as ADDIN has no result. Word writes behind it.
         self.event(
             b"sWRD",
             b"2492",
             &[
                 (b"w122", at),
-                (b"wFtP", &choice(0x0246ffff)),
-                (b"2477", &string(code.trim())),
+                (b"wFtP", &choice(AUTO_TEXT_LIST)),
+                (b"2477", &string("")),
                 (b"wPrF", &boolean(false)),
             ],
         )
         .map(drop)
     }
 
-    fn verify_field(&self, field: &Desc, code: &str) -> Result<Desc> {
+    fn set_placeholder(&self, field: &Desc, code: &str) -> Result<Desc> {
         let c = prop(b"2469", field)?;
         let result = prop(b"2475", field)?;
-        if self.value(b"wFtP", field)?.enumCodeValue() != 0x02470051
-            || self.shown(CONTENT, &c)? != code
-            || !self.shown(CONTENT, &result)?.is_empty()
-        {
-            return Err(Problem::ChangeUnconfirmed);
-        }
+        let check = |kind, expected: &str| {
+            if self.value(b"wFtP", field)?.enumCodeValue() != kind
+                || !self.shown(CONTENT, &result)?.is_empty()
+                || self.shown(CONTENT, &c)? != expected
+            {
+                return Err(Problem::ChangeUnconfirmed);
+            }
+            Ok(())
+        };
+        check(AUTO_TEXT_LIST, EMPTY_LIST)?;
+        self.set(CONTENT, &c, &string(code))?;
+        check(ADDIN, code)?;
         Ok(result)
     }
 
@@ -613,9 +622,9 @@ impl Sender {
 
     fn insert(&self, b: &Bound, d: &Desc, p: i32, code: &str, footnote: bool) -> Result<(String, Desc)> {
         let point = self.range(d, p, p)?;
+        let fields = self.count(FIELD, d)?;
         if footnote {
             let notes = self.count(NOTES[0], d)?;
-            let fields = self.count(FIELD, d)?;
             let left = self.count(NOTES[0], &self.range(d, 0, p)?)?;
             // A click elsewhere can leave an old, field-free note at p.
             let mut adjacent = Vec::new();
@@ -649,23 +658,23 @@ impl Sender {
                 return Err(Problem::ChangeUnconfirmed);
             }
             // Only the whole note replaces Word's default text. A collapsed range writes in the body.
-            self.make_field(&body, code)?;
+            self.make_field(&body)?;
             if self.count(FIELD, d)? != fields || self.position(START, &mark)? != p || self.count(FIELD, &body)? != 1 {
                 return Err(Problem::ChangeUnconfirmed);
             }
-            self.verify_field(&item(FIELD, 1, &body)?, code)?;
+            self.set_placeholder(&item(FIELD, 1, &body)?, code)?;
             return Ok((format!("n{j}.1"), mark));
         }
-        self.make_field(&point, code)?;
+        self.make_field(&point)?;
         let zone = self.range(d, p, self.position(END, &prop(TEXT, d)?)?)?;
         let f = item(FIELD, 1, &zone)?;
         let local = self.position(START, &prop(b"2469", &f)?)?;
         let i = self.position(b"MSix", &f)?;
         let field = item(FIELD, i, d)?;
-        if !at_caret(p, local, self.position(START, &prop(b"2469", &field)?)?) {
+        if self.count(FIELD, d)? != fields + 1 || !at_caret(p, local, self.position(START, &prop(b"2469", &field)?)?) {
             return Err(Problem::ChangeUnconfirmed);
         }
-        Ok((format!("b{i}"), self.verify_field(&field, code)?))
+        Ok((format!("b{i}"), self.set_placeholder(&field, code)?))
     }
 }
 impl Bound {

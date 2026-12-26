@@ -401,6 +401,7 @@ end run
             // The scripts' own numbers, below.
             9001 => Problem::Selection,
             9002 => Problem::Protected,
+            9003 => Problem::ChangeUnconfirmed,
             -1712 => kind.timeout(),
             -1743 => Problem::Automation,
             code => Problem::Word(Some(code)),
@@ -511,17 +512,9 @@ on writePreferences(d, pieces)
   end tell
 end writePreferences"#;
 
-    // A single Undo removes the field, with no generated date in between.
+    // Only AutoTextList gives the new field an empty, writable result.
     const INSERT_FIELD: &str = r#"
--- Word supplies one space at each end. Keep any extra space marking Undo.
-on newFieldText(code)
-  if code starts with " " then set code to text 2 thru -1 of code
-  if code ends with " " then set code to text 1 thru -2 of code
-  return code
-end newFieldText
-
 on insertField(d, code, p, inNote)
-  set code to my newFieldText(code)
   tell application "Microsoft Word"
     set bodyFields to count of fields of d
     if inNote then
@@ -552,7 +545,7 @@ on insertField(d, code, p, inNote)
       set pointRange to create range d start p end p
       if (start of content of pointRange) is not p or (end of content of pointRange) is not p then error number -2700
     end if
-    create new field text range pointRange field type field empty field text code without preserve formatting
+    create new field text range pointRange field type field auto text list field text "" without preserve formatting
     if inNote then
       if (count of fields of d) is not bodyFields then error number -2700
       set holder to text object of footnote j of d
@@ -568,11 +561,14 @@ on insertField(d, code, p, inNote)
       if (start of content of field code of made) is not (p + 1) then error number -2700
       set placed to "b" & i
     end if
-    if field type of made is not field addin then error number -2700
-    set madeCode to content of field code of made
-    if my shownText(content of result range of made) is not "" then error number -2700
+    if field type of made is not field auto text list then error number 9003
+    my requireSame(my shownText(content of result range of made), "", 9003)
+    my requireSame(content of field code of made, " AUTOTEXTLIST  ", 9003)
+    set content of field code of made to code
+    if field type of made is not field addin then error number 9003
+    my requireSame(content of field code of made, code, 9003)
+    my requireSame(my shownText(content of result range of made), "", 9003)
   end tell
-  my requireSame(madeCode, " " & code & " ", -2700)
   return placed
 end insertField"#;
 
@@ -692,7 +688,7 @@ on moveToNote(d, n, gapText, said)
     my showAs(result range of field 1 of text object of footnote j of d, result range of field n of d, shown)
     if inserted then my trackInsertion(d, false)
     -- Where it is now: words typed before it meanwhile have moved it.
-    my requireSame(my shownText(content of result range of field 1 of text object of footnote j of d), shown, -2700)
+    my requireSame(my shownText(content of result range of field 1 of text object of footnote j of d), shown, 9003)
     my requireSame(content of field code of field n of d, said, -2700)
     my requireSame(my shownText(content of result range of field n of d), shown, -2700)
     set p to (start of content of field code of field n of d) - 1
@@ -711,8 +707,9 @@ on showAs(target, source, shown)
   tell application "Microsoft Word"
     try
       set formatted text of target to formatted text of source
+    on error
+      set content of target to shown
     end try
-    if my shownText(content of target) is not shown then set content of target to shown
   end tell
 end showAs
 
@@ -742,7 +739,7 @@ on moveToText(d, kind, j, said, citations)
       set holder to my noteOf(d, kind, j)
       my showAs(result range of field movedIndex of d, result range of field n of text object of holder, shown)
       set holder to my noteOf(d, kind, j)
-      my requireSame(my shownText(content of result range of field movedIndex of d), shown, -2700)
+      my requireSame(my shownText(content of result range of field movedIndex of d), shown, 9003)
       if (start of content of note reference of holder) is not ((end of content of result range of field movedIndex of d) + 1) then error number -2700
     end repeat
     if inserted then my trackInsertion(d, false)
@@ -874,8 +871,13 @@ on resetFont(r)
         Ok(source)
     }
 
-    fn edit_handler(index: usize, id: &str) -> Result<String, Problem> {
+    fn edit_handler(index: usize, id: &str, read_back: bool) -> Result<String, Problem> {
         let field = field_ref(id).ok_or(Problem::Word(None))?;
+        let verify = if read_back {
+            format!("    my requireSame(my shownText(content of result range of {field}), txt, 9003)\n")
+        } else {
+            String::new()
+        };
         let caret = caret_after(id, &field);
         Ok(format!(
             r#"
@@ -915,7 +917,7 @@ on writeField{index}(d, args)
         error whyNot number whyNumber
       end try
     end if
-    set r to result range of {field}
+{verify}    set r to result range of {field}
     if spans is not "" then set base to start of content of r
     my resetFont(r)
     if leftIndent is not "" then
@@ -1031,7 +1033,13 @@ end writeField{index}"#
                     arguments[0].push(' ');
                 }
                 args.extend(arguments);
-                source.push_str(&edit_handler(index, &edit.id)?);
+                // A picker restyle already reads the whole paper after writing.
+                let deferred = edits.len() > 1 && !edit.old_text.is_empty() && !edit.code_only;
+                let batch = self.recording.as_mut().filter(|_| deferred);
+                source.push_str(&edit_handler(index, &edit.id, batch.is_none())?);
+                if let Some(recording) = batch {
+                    recording.pending.insert(edit.id.clone(), edit.text.clone());
+                }
                 // Argument offsets and the edit number are generated here; the
                 // document's text and field code travel only as arguments.
                 writeln!(
@@ -1153,26 +1161,35 @@ end run"#,
         }
     }
 
-    #[cfg(test)]
     #[test]
     fn undo_leaves_an_empty_field_in_body_and_notes() {
-        assert!(INSERT_FIELD.contains("field type field empty field text code without preserve formatting"));
-        assert!(!INSERT_FIELD.contains("set content of field code"));
-        let word = Word::front(None, None).unwrap();
-        assert_eq!(word.shown(), Some(""));
-        assert!(INSERT_FIELD.contains(r#"my requireSame(madeCode, " " & code & " ", -2700)"#));
-        assert_eq!(REMOVE.matches("shown is \"\"").count(), 2);
+        let (created, set) = INSERT_FIELD
+            .split_once("set content of field code of made to code")
+            .unwrap();
+        assert!(created.contains(r#"field type field auto text list field text "" without preserve formatting"#));
+        assert!(created.contains(r#"my requireSame(content of field code of made, " AUTOTEXTLIST  ", 9003)"#));
+        assert!(set.contains("my requireSame(content of field code of made, code, 9003)"));
+        assert_eq!(Word::front(None, None).unwrap().shown(), Some(""));
+        assert_eq!(REMOVE.matches(r#"shown is """#).count(), 2);
     }
 
     #[test]
-    fn word_moves_preserve_the_extra_space_marking_undo() {
-        let (handler, _) = INSERT_FIELD.split_once("on insertField").unwrap();
-        let script = format!("{handler}\non run argv\n  return my newFieldText(item 1 of argv)\nend run");
-        for extra in ["", " "] {
-            let code = format!("{}{extra}", super::super::document::PLACEHOLDER);
-            let sent = osascript(&script, &[&code], ScriptKind::Read).unwrap();
-            assert_eq!(format!(" {sent} "), code);
-        }
+    fn a_missing_result_cannot_confirm_a_fill() {
+        let (check, _) = BOUND_DOCUMENT.split_once("property boundFile").unwrap();
+        let handler = edit_handler(0, "n1.1", true).unwrap();
+        let verify = handler.lines().find(|line| line.ends_with(", txt, 9003)")).unwrap();
+        assert!(!edit_handler(0, "n1.1", false).unwrap().contains(verify));
+        let missing = verify.replace(
+            "content of result range of field 1 of text object of footnote 1 of d",
+            "missing value",
+        );
+        let script =
+            format!("{PLAIN}{check}\non run argv\n set txt to item 1 of argv\n{missing}\n return \"\"\nend run");
+        assert_eq!(
+            osascript(&script, &["SHOWN"], ScriptKind::Change),
+            Err(Problem::ChangeUnconfirmed)
+        );
+        assert_eq!(osascript(&script, &[""], ScriptKind::Change), Ok(String::new()));
     }
 
     #[test]
@@ -1208,7 +1225,7 @@ end run"#,
         assert!(INSERT_FIELD.contains("start of content of field code of field 1 of fieldZone) is not (p + 1)"));
         assert!(INSERT_FIELD.contains("start of content of field code of made) is not (p + 1)"));
         assert!(!CONVERT.contains("selection"));
-        let handler = edit_handler(0, "n1.1").unwrap();
+        let handler = edit_handler(0, "n1.1", true).unwrap();
         assert!(!handler.contains("of selection to"));
         assert!(handler.contains("font object of selection of active window of d"));
     }
@@ -1236,6 +1253,7 @@ end run"#;
             ("-1712", Problem::ChangeUnconfirmed),
             ("9001", Problem::Selection),
             ("9002", Problem::Protected),
+            ("9003", Problem::ChangeUnconfirmed),
         ] {
             assert_eq!(osascript(script, &["", number], ScriptKind::Change), Err(expected));
         }
@@ -1244,7 +1262,7 @@ end run"#;
     #[cfg(test)]
     #[test]
     fn a_field_reads_the_font_once_and_only_spans_need_the_range_start() {
-        let field = edit_handler(0, "b16").ok().unwrap();
+        let field = edit_handler(0, "b16", true).ok().unwrap();
         assert_eq!(field.matches("my resetFont(r)").count(), 1);
         assert!(!field.contains("font object of r"));
         assert_eq!(field.matches("start of content of r").count(), 1);
