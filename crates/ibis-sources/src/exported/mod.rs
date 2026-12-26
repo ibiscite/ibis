@@ -18,6 +18,9 @@ type RecordProblem = (WarningCause, Option<&'static str>);
 /// `A. B. Vale` or `J.-P. van der Vale`, as IEEE writes its authors: initials,
 /// then one family name. `U. S. Example Survey` has two words and stays whole.
 fn initials_first(text: &str) -> Option<(&str, &str)> {
+    if ibis_core::model::names_a_group(text) {
+        return None;
+    }
     let initial = |word: &str| {
         word.ends_with('.')
             && word.split_terminator('.').all(|part| {
@@ -40,8 +43,8 @@ fn initials_first(text: &str) -> Option<(&str, &str)> {
         .then_some((initials, family))
 }
 
-/// One person as written: `Family, Given` (or `Family, Given, Suffix`) or initials before
-/// one family name, only when that is clear, otherwise the whole name as a literal. An explicit separator
+/// One person as written: `Family, Given` (or `Family, Given, Suffix`) when
+/// that is clear, otherwise the whole name as a literal. An explicit separator
 /// from a structured name export also gives the parts of a CJK name.
 pub(crate) fn person(text: &str, explicit_separator: bool) -> Option<Value> {
     let text = text.trim();
@@ -51,10 +54,7 @@ pub(crate) fn person(text: &str, explicit_separator: bool) -> Option<Value> {
     let unsplit_cjk = !explicit_separator && text.chars().any(|c| {
         matches!(c as u32, 0x1100..=0x11FF | 0x2E80..=0x9FFF | 0xAC00..=0xD7AF | 0xF900..=0xFAFF | 0x20000..=0x3FFFF)
     });
-    let mut parts: Vec<_> = text.split(',').map(str::trim).collect();
-    if let Some((initials, family)) = initials_first(text) {
-        parts = vec![family, initials];
-    }
+    let parts: Vec<_> = text.split(',').map(str::trim).collect();
     let given = match parts[..] {
         [family, given] if !unsplit_cjk && !family.is_empty() && !given.is_empty() => given.to_owned(),
         [family, given, suffix] if !unsplit_cjk && !family.is_empty() && !given.is_empty() && !suffix.is_empty() => {

@@ -1155,6 +1155,11 @@ pub(crate) fn written_record(text: &str) -> Option<serde_json::Map<String, Value
             (Some(last), _) => (head, last, None),
             _ => return None,
         };
+        // More than a journal: the end of a title, or a volume before pages
+        // such as `14, 18`.
+        if journal.contains(|c: char| c.is_ascii_digit() || matches!(c, '.' | '?' | '!')) {
+            return None;
+        }
         put("type", "article-journal".into());
         put(
             "container-title",
