@@ -865,7 +865,7 @@ impl Engine {
                 let after = bib::appended(&bibliography, &entry, &[&key])?;
                 let mut pdfs = saved::Copies::new(&file.path, &before, &bibliography)?;
                 if let Some(pdf) = pdf {
-                    pdfs.add_or_name(&key, &fields, pdf)?;
+                    pdfs.add(&key, &fields, pdf)?;
                 }
                 let after = pdfs.attached(after)?;
                 let appended = &after[before.len()..];

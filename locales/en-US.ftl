@@ -2168,7 +2168,15 @@ picker-online-saved-zotero = Reference saved to Zotero.
 picker-online-saved-pdf = Reference and PDF saved to Zotero.
 picker-online-pdf-failed = Reference saved to Zotero. Zotero didn’t attach the PDF.
 picker-online-undone = Addition undone.
-picker-online-undone-pdf = Addition undone. The PDF stays at { $file }.
+undone-pdfs-stay =
+    { $count ->
+        [one] The PDF stays at { $file }.
+       *[other]
+            { $where ->
+                [folder] { $count } PDFs stay in the folder { $folder }.
+               *[beside] { $count } PDFs stay beside the references file.
+            }
+    }
 picker-online-pdf-held =
     { $where ->
         [file] The PDF wasn’t added to it. In the Library, choose Attach PDF.

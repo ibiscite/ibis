@@ -1136,7 +1136,7 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
         words.with("home-bib-damaged-at", &[("line", &line.to_string())])
     );
     fs::write(&refs, whole).unwrap();
-    assert!(matches!(change(undo), HomeChangeResult::Undone {}));
+    assert!(matches!(change(undo), HomeChangeResult::Undone { message: None }));
     assert_eq!(fs::read_to_string(&refs).unwrap(), existing);
     assert_eq!(fs::read_to_string(&path).unwrap(), manuscript);
     assert_eq!(fs::read_to_string(&fixture.library).unwrap(), edited_library);
@@ -1295,7 +1295,10 @@ fn undo_of_a_corrected_key_outlives_the_window() {
     assert_ne!(fs::read_to_string(&fixture.library).unwrap(), tidy);
     let label = offered(&mut open()).unwrap().label;
     assert_eq!(crate::catalogue::unmarked(&label), "Undo Change to test.bib");
-    assert!(matches!(bib(&mut second, undo), HomeChangeResult::Undone {}));
+    assert!(matches!(
+        bib(&mut second, undo),
+        HomeChangeResult::Undone { message: None }
+    ));
     assert_eq!(fs::read_to_string(&fixture.library).unwrap(), tidy);
     assert!(offered(&mut second).is_none());
 }
@@ -1496,7 +1499,7 @@ fn multiple_missing_keys_offer_one_batch_for_the_manuscripts_file() {
             path: refs.clone().into(),
             token: applied.undo.unwrap()
         }),
-        BibResult::Undone {}
+        BibResult::Undone { .. }
     ));
     assert_eq!(fs::read_to_string(&refs).unwrap(), "");
 

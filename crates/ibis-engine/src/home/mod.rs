@@ -356,7 +356,7 @@ impl Session {
     /// Answer the window, and keep the change that Undo takes back.
     pub(crate) fn changed(&self, change: Change, result: BibResult) -> HomeChangeResult {
         let (words, last) = (Words(crate::catalogue::language()), &self.browse.last);
-        if let (BibResult::Undone {}, BibRequest::Undo { token, .. }) = (&result, &change.request) {
+        if let (BibResult::Undone { .. }, BibRequest::Undo { token, .. }) = (&result, &change.request) {
             library::taken_back(last, token);
         }
         let reply = change.reply(words, result);
@@ -795,6 +795,10 @@ impl Words {
             (_, Some(line)) => self.with("home-bib-damaged-at", &[("line", &line.to_string())]),
             _ => self.problem(refusal.problem()),
         }
+    }
+
+    fn pdfs_stay(self, pdfs: &[String]) -> Option<String> {
+        catalogue::pdfs_stay(Some(self.0), pdfs)
     }
 
     fn error(self, error: EngineError) -> String {

@@ -147,11 +147,6 @@ impl Engine {
         bib::check_write(file, &before, cancel)?;
         let done = pdfs.save(&file.path)?;
         let token = bib::replace(&store, file, &before, &after, cancel).inspect_err(|_| saved::remove(&done))?;
-        let token = if done.is_empty() {
-            token
-        } else {
-            saved::token(&token, &done)
-        };
         let _ = self.reload_libraries(Some(&file.library), &Cancellation::default());
         let item = (self.snapshot().ok())
             .zip(keys.last())
@@ -258,14 +253,14 @@ impl Engine {
         })
     }
 
-    /// Take a batch back. What someone changed since stays, and is what the
+    /// Take a batch back, and return the PDFs it leaves. What someone changed since stays, and is what the
     /// next try is for.
     pub(crate) fn undo_works(
         &self,
         settings: &Path,
         undo: BatchUndo,
         cancel: &Cancellation,
-    ) -> Result<(), (WriteError, BatchUndo)> {
+    ) -> Result<Vec<String>, (WriteError, BatchUndo)> {
         let store = Proposals::beside(settings);
         let ids = match undo {
             BatchUndo::File { path, token } => {
@@ -289,7 +284,7 @@ impl Engine {
         }
         let _ = self.reload_libraries(None, &Cancellation::default());
         left.reverse();
-        why.map_or(Ok(()), |error| Err((error, BatchUndo::Each(left))))
+        why.map_or(Ok(Vec::new()), |error| Err((error, BatchUndo::Each(left))))
     }
 }
 

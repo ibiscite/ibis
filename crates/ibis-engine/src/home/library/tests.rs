@@ -821,9 +821,22 @@ fn intake_attaches_pdfs_and_undo_takes_them_away() {
     assert!(view.rows.iter().all(|row| row.has_pdf), "{}", page.text());
     let new: BTreeSet<_> = papers.iter().map(|path| std::fs::read(path).unwrap()).collect();
     assert_eq!(kept(), &old | &new);
-    page.take_back();
+    // Undo leaves the PDFs and says where, and the next try names the same ones.
+    let undo = page.all().undo.unwrap();
+    let HomeResult::LibraryChanged { message, .. } = page.change(Undo { change: undo.change }) else {
+        panic!("expected the undo")
+    };
+    assert_eq!(
+        crate::catalogue::unmarked(&message),
+        "Addition undone. 2 PDFs stay in the folder papers."
+    );
     assert_eq!(page.text(), before);
-    assert_eq!(kept(), old);
+    assert_eq!(kept(), &old | &new);
+    let files = || std::fs::read_dir(&beside).unwrap().count();
+    let count = files();
+    let open = page.files(&[&incoming]);
+    page.change(ticked(&open));
+    assert_eq!((page.all().total, files()), (3, count));
     assert!(papers.iter().all(|path| path.exists()));
 }
 

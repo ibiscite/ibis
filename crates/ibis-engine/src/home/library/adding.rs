@@ -218,14 +218,20 @@ impl Work {
             TakeBack::Manuscript(path) => {
                 let store = write::Proposals::beside(&self.settings);
                 write::manuscript::undo(&store, &path, change, &self.cancel)
+                    .map(|()| Vec::new())
                     .map_err(|error| (error, TakeBack::Manuscript(path)))
             }
         };
         match undone {
-            Ok(()) => {
+            Ok(pdfs) => {
                 let (item, message) = added.kept.unzip();
+                let undone = || {
+                    let stay = self.words.pdfs_stay(&pdfs);
+                    let said = [Some(self.words.get("picker-online-undone")), stay];
+                    said.into_iter().flatten().collect::<Vec<_>>().join(" ")
+                };
                 Ok(HomeResult::LibraryChanged {
-                    message: message.unwrap_or_else(|| self.words.get("picker-online-undone")),
+                    message: message.unwrap_or_else(undone),
                     item,
                     undo: None,
                 })

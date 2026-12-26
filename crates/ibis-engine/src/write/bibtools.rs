@@ -32,15 +32,17 @@ const MAX_ADDED: usize = 500;
 #[serde(tag = "outcome", rename_all = "kebab-case")]
 pub enum BibResult {
     /// What `check` found; empty when nothing.
-    Checked {
-        findings: Vec<Finding>,
-    },
+    Checked { findings: Vec<Finding> },
     /// The change, not yet made. Send `changes.confirm` as `apply` to make it.
     Preview(BibChange),
     /// The change, made. `undo` restores the earlier bytes while the file is
     /// as the change left it.
     Applied(BibChange),
-    Undone {},
+    Undone {
+        /// PDFs the change saved, from the file's folder. They stay there.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pdfs: Vec<String>,
+    },
     /// Nothing was written, and why.
     Refused {
         refusal: WriteProblem,
@@ -68,7 +70,7 @@ impl BibResult {
                 WriteStatus::Committed,
                 change.undo.as_ref().map(|token| token.as_str().to_owned()),
             ),
-            Self::Undone {} => (WriteStatus::Undone, None),
+            Self::Undone { .. } => (WriteStatus::Undone, None),
             Self::Refused { .. } => (WriteStatus::Refused, None),
         };
         Some(WriteOutcome {
@@ -104,8 +106,7 @@ pub struct BibChange {
     /// Attached files renamed with the change, and named back by its undo.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<RenamedFile>,
-    /// Free PDFs the change saves and attaches; its undo removes them while
-    /// they are as saved.
+    /// Free PDFs the change saves and attaches. Its undo leaves them there.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub free_pdfs: Vec<FreePdf>,
     /// Keys whose free PDF could not be downloaded, so were left as they were.
@@ -664,7 +665,7 @@ impl Engine {
                         .project_store()
                         .and_then(|store| bib::undo(&store, &path, token, cancel))
                     {
-                        Ok(()) => BibResult::Undone {},
+                        Ok(pdfs) => BibResult::Undone { pdfs },
                         Err(error) => refused(error),
                     },
                 )
@@ -1090,9 +1091,7 @@ fn write(
         Alongside::Saved(downloaded) => {
             bib::check_write(&target, before, cancel)?;
             let done = saved::save(path, downloaded.into_iter().map(|(pdf, file)| (pdf.to, file)))?;
-            bib::replace(store, &target, before, after, cancel)
-                .map(|token| saved::token(&token, &done))
-                .inspect_err(|_| saved::remove(&done))
+            bib::replace(store, &target, before, after, cancel).inspect_err(|_| saved::remove(&done))
         }
     }
 }
@@ -1536,9 +1535,10 @@ mod tests {
             if let Some(earlier) = at.checked_sub(1) {
                 assert!(bib::undo(&store, &path, &undos[earlier], &cancel).is_err());
             }
-            bib::undo(&store, &path, undo, &cancel).unwrap_or_else(|error| panic!("{at}: {error:?}"));
+            let left = bib::undo(&store, &path, undo, &cancel).unwrap_or_else(|error| panic!("{at}: {error:?}"));
+            assert_eq!(left, if at == 2 { vec!["free.pdf"] } else { vec![] });
             assert_eq!(std::fs::read_to_string(&path).unwrap_or_default(), texts[at]);
-            assert_eq!(dir.join("free.pdf").exists(), at > 2);
+            assert!(dir.join("free.pdf").exists());
             assert_eq!(dir.join("Atlas.pdf").exists(), at > 1);
             assert_eq!(dir.join("scan.pdf").exists(), at <= 1);
             assert!(bib::undo(&store, &path, undo, &cancel).is_err());
@@ -1601,7 +1601,7 @@ mod tests {
             path: path.clone(),
             token: applied.undo.unwrap_or_else(|| panic!("no undo")),
         };
-        assert!(matches!(engine.bib(&undo, &cancel), Ok(BibResult::Undone {})));
+        assert!(matches!(engine.bib(&undo, &cancel), Ok(BibResult::Undone { .. })));
         assert_eq!(std::fs::read_to_string(&path).unwrap_or_default(), FILE);
     }
 
@@ -1669,7 +1669,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&to).unwrap(), written);
         std::fs::remove_file(&to).unwrap();
         std::fs::rename(original, &to).unwrap();
-        assert!(matches!(engine.bib(&undo, &cancel), Ok(BibResult::Undone {})));
+        assert!(matches!(engine.bib(&undo, &cancel), Ok(BibResult::Undone { .. })));
         assert!(!to.exists());
     }
 
@@ -1787,7 +1787,7 @@ mod tests {
             path: path.clone(),
             token: applied.undo.unwrap_or_else(|| panic!("no undo")),
         };
-        assert!(matches!(engine.bib(&undo, &cancel), Ok(BibResult::Undone {})));
+        assert!(matches!(engine.bib(&undo, &cancel), Ok(BibResult::Undone { .. })));
         assert_eq!(std::fs::read_to_string(&path).unwrap_or_default(), FILE);
     }
 
