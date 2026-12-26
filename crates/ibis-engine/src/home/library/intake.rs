@@ -956,6 +956,11 @@ impl Read<'_> {
                 } else if let Some(page) = online::lookup_input::web_address(line) {
                     fields.insert("URL".into(), json!(page));
                 }
+                // The whole reference as a title would be cited as one, and would
+                // hide that the library has the work.
+                if let Some(written) = crate::service::verification::written_record(line) {
+                    fields = written.into();
+                }
                 self.offer_from(local_record(fields), None, vec![], lines, Origin::Line, note)
             }
         }
