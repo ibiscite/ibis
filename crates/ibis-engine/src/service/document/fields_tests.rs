@@ -1766,13 +1766,14 @@ fn malformed_codes_and_ambiguous_preferences_are_refused_before_conversion() {
     let mut request = word_fixture("apa");
     request.app = FieldsApp::Libreoffice;
     let original = request.fields[1].code.clone();
-    for broken in [
-        format!("{original} {{}}"),
-        original.replace(r#""locator":"7""#, r#""locator":["7"]"#),
-    ] {
-        request.fields[1].code = broken;
-        assert_eq!(refused(&engine, &request), FieldsRefusal::UnreadableField("c2".into()));
-    }
+    request.fields[1].code = format!("{original} {{}}");
+    let refusal = refused(&engine, &request);
+    assert!(
+        matches!(&refusal, FieldsRefusal::Damaged { field, .. } if field == "c2"),
+        "{refusal:?}"
+    );
+    request.fields[1].code = original.replace(r#""locator":"7""#, r#""locator":["7"]"#);
+    assert_eq!(refused(&engine, &request), FieldsRefusal::UnreadableField("c2".into()));
     request.fields[1].code = original;
     let prefs = request.prefs.take().unwrap();
     request.prefs = Some(prefs.replace("<style ", "<style id='bogus'/><style "));
