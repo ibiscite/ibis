@@ -244,6 +244,10 @@ pub struct Proposal {
     pub status: Status,
     pub decided_ms: Option<u64>,
     pub receipt: Option<Receipt>,
+    /// The `.bib` an undo of this began on. The entry is gone from any later
+    /// one, or an equal entry was added since.
+    #[serde(default)]
+    pub undoing: Option<Fingerprint>,
     pub notified: bool,
 }
 
@@ -262,6 +266,7 @@ impl Proposal {
             status: Status::Pending,
             decided_ms: None,
             receipt: None,
+            undoing: None,
             notified: true,
         }
     }
@@ -294,6 +299,11 @@ impl Proposal {
     /// Its receipt then holds the key it was sent under.
     fn broke_off(&self) -> bool {
         matches!(self.status, Status::Pending | Status::Writing) && matches!(self.receipt, Some(Receipt::Zotero { .. }))
+    }
+
+    /// Whether an undo of it began and nobody noted how it ended.
+    fn undo_broke_off(&self) -> bool {
+        self.undoing.is_some() && matches!(self.status, Status::Applied | Status::Kept)
     }
 
     /// Nothing was written. A request from an AI app waits again, so a passing
@@ -637,6 +647,7 @@ impl Engine {
             status: Status::Pending,
             decided_ms: None,
             receipt: None,
+            undoing: None,
             notified: false,
         };
         self.submit_add(settings_path, proposal, cancel)

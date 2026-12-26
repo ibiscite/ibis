@@ -150,7 +150,7 @@ pub(super) fn backup_of(store: &Proposals, target: &Target, after: &str, named: 
     store.replaced_by(target, is).ok().map(|(backup, ..)| backup)
 }
 
-/// Names the creation of `path` holding `after`: it may be removed while unchanged.
+/// Names the file at `path`, not only its text `after`: every save makes another one.
 pub(super) fn created(path: &Path, object: &Path, after: &str) -> Result<Fingerprint, WriteError> {
     use super::folder::FileIdentity;
     let FileIdentity(volume, index, birth) = FileIdentity::of(object, false).ok_or(WriteProblem::Changed)?;
@@ -247,12 +247,15 @@ pub(crate) fn undo(
 }
 
 /// Remove one appended entry its receipt names, while that entry is as it
-/// was added; an entry already gone is left gone. The caller holds the
-/// store's writer lock.
-pub(crate) fn remove_appended(
+/// was added; an entry already gone is left gone. `begun` names the file an
+/// earlier try to remove it began on, and `begin` notes this one's. The caller
+/// holds the store's writer lock.
+pub(super) fn remove_appended(
     store: &Proposals,
     file: &Target,
     receipt: &super::Receipt,
+    begun: Option<&Fingerprint>,
+    begin: impl FnOnce(Fingerprint) -> Result<(), WriteError>,
     cancel: &Cancellation,
 ) -> Result<(), WriteError> {
     let super::Receipt::Bibtex {
@@ -298,5 +301,13 @@ pub(crate) fn remove_appended(
     };
     let mut after = before.clone();
     after.replace_range(bounds, separator);
+    let whole = created(&file.path, &file.resolved, &before).ok();
+    // Another file by now: that try may have removed the entry, and this one,
+    // however equal, was added since.
+    if begun.is_some() && begun != whole.as_ref() {
+        return Err(WriteProblem::Changed.into());
+    }
+    // A drive that can't tell its files apart never matches again.
+    begin(whole.unwrap_or_else(|| entry.clone()))?;
     replace(store, file, &before, &after, cancel).map(|_| ())
 }

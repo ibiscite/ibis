@@ -31,6 +31,18 @@ impl Proposals {
                 self.save(proposal)?;
                 continue;
             }
+            if proposal.undo_broke_off() {
+                if let (Destination::Bibtex { file, .. }, Some(key)) = (
+                    &proposal.target,
+                    proposal.receipt.as_ref().and_then(Receipt::bibtex_key),
+                ) && let Ok(text) = bib::read(&file.path)
+                    && BibFile::for_adding(&text).is_ok_and(|file| !file.key_taken(key))
+                {
+                    proposal.status = Status::Undone;
+                    self.save(proposal)?;
+                }
+                continue;
+            }
             if proposal.status != Status::Writing && !proposal.broke_off() {
                 continue;
             }
@@ -198,6 +210,7 @@ fn review_page(
     let entries = if entries.iter().any(|proposal| {
         proposal.status == Status::Writing
             || proposal.broke_off()
+            || proposal.undo_broke_off()
             || proposal.status == Status::Pending && proposal.source.is_none()
     }) {
         let _lock = store.lock()?;
@@ -449,13 +462,35 @@ impl Engine {
         id: &str,
         cancel: &Cancellation,
     ) -> Result<Proposal, WriteError> {
-        let proposal = store.get(id)?;
+        let mut proposal = store.get(id)?;
         if !matches!(proposal.status, Status::Applied | Status::Kept) {
             return Err(WriteProblem::Decided.into());
         }
         match (&proposal.target, proposal.receipt.as_ref()) {
             (Destination::Bibtex { file, .. }, Some(receipt @ Receipt::Bibtex { .. })) => {
-                bib::remove_appended(store, file, receipt, cancel)?;
+                let begin = |whole| {
+                    let mut begun = proposal.clone();
+                    begun.undoing = Some(whole);
+                    store.save(&begun)
+                };
+                let removed = bib::remove_appended(store, file, receipt, proposal.undoing.as_ref(), begin, cancel);
+                if let Err(error) = removed {
+                    // A try that failed on a file it left alone holds up no later one.
+                    if let Ok(begun) = store.get(id)
+                        && let Ok(text) = bib::read(&file.path)
+                        && begun.undoing == bib::created(&file.path, &file.resolved, &text).ok()
+                    {
+                        proposal.undoing = None;
+                        let _ = store.save(&proposal);
+                    }
+                    return Err(error);
+                }
+                // It is out, also where that can't be noted now: `recover` finds it gone.
+                if let Ok(undone) = store.decide(id, Status::Undone) {
+                    return Ok(undone);
+                }
+                proposal.status = Status::Undone;
+                return Ok(proposal);
             }
             (
                 Destination::Zotero { zotero, route, .. },

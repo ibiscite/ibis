@@ -506,6 +506,42 @@ fn a_relocated_copy_is_not_the_append_named_by_undo() {
 }
 
 #[test]
+fn an_undo_that_broke_off_never_takes_out_an_equal_entry_added_since() {
+    let fixture = messy(MESSY);
+    let store = Proposals::beside(&fixture.settings);
+    let new = json!({"type":"book", "title":"Quiet Signals of the Coast"});
+    let add = || match fixture.add_by_person(new.clone()) {
+        Ok(AddOutcome::Added { proposal, .. }) => proposal,
+        _ => panic!("added"),
+    };
+    let undo = |id: &str| (fixture.engine).undo_addition(&fixture.settings, id, &Cancellation::default());
+    let text = || fs::read_to_string(&fixture.bib).unwrap();
+    let first = add();
+    let with = text();
+    // Stopped just before the file is replaced: the same file takes the next try.
+    let mut begun = first.clone();
+    begun.undoing = Some(super::bib::created(&fixture.bib, &fixture.bib, &with).unwrap());
+    store.save(&begun).unwrap();
+    assert_eq!(undo(&first.id).unwrap().status, Status::Undone);
+    assert_eq!(text(), MESSY);
+    // Stopped just after it, and the person pastes the entry back.
+    store.save(&begun).unwrap();
+    let pasted = fixture.bib.with_file_name("pasted.bib");
+    fs::write(&pasted, &with).unwrap();
+    fs::rename(&pasted, &fixture.bib).unwrap();
+    assert_eq!(undo(&first.id).unwrap_err().kind(), WriteProblem::Changed);
+    assert_eq!(text(), with);
+    // Or adds it again: the next addition finds the first one gone.
+    fs::write(&fixture.bib, MESSY).unwrap();
+    let second = add();
+    assert_eq!(text(), with);
+    assert_eq!(undo(&first.id).unwrap_err().kind(), WriteProblem::Decided);
+    assert_eq!(text(), with);
+    assert_eq!(undo(&second.id).unwrap().status, Status::Undone);
+    assert_eq!(text(), MESSY);
+}
+
+#[test]
 fn undo_leaves_the_added_text_where_it_became_part_of_another_entry() {
     let fixture = messy(MESSY);
     let new = json!({"type":"book", "title":"Quiet Signals of the Coast"});
