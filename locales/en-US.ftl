@@ -2795,6 +2795,7 @@ cli-set-offer-forget = Forget { $key } with ibis reference-set SET_FILE --forget
 cli-check-cites-everything = \nocite{"{"}*{"}"} cites the whole bibliography; only the keys cited by name were checked.
 cli-check-quote-not-found = The quotation isn’t in the cited reference’s text
 cli-check-quote-on-other-page = The quotation isn’t on the cited page; it is on { $pages }
+cli-check-quote-page-differs = The attached files have the quotation on different pages: { $pages }. Check which one you cite
 cli-check-quote-page-unknown = The quotation is in the reference, but its printed pages are unknown, so the cited page wasn’t checked
 cli-check-quote-unchecked = Quotation not checked. Attachment text was unavailable. Run ibis attachments on this reference to check for files outside the library folder.
 cli-check-quote-without-locator = The quotation is cited without a page or other locator

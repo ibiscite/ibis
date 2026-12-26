@@ -907,9 +907,8 @@ fn finding_kind(problem: DocumentProblem) -> HomeFindingKind {
         | CitesEverything
         | BibliographyCaseDuplicate
         | BibliographyNotClosed => HomeFindingKind::Document,
-        QuoteNotFound | QuoteOnOtherPage | QuotePageUnknown | QuoteUnchecked | QuoteWithoutLocator => {
-            HomeFindingKind::Quote
-        }
+        QuoteNotFound | QuoteOnOtherPage | QuotePageDiffers | QuotePageUnknown | QuoteUnchecked
+        | QuoteWithoutLocator => HomeFindingKind::Quote,
         _ => HomeFindingKind::Citation,
     }
 }
