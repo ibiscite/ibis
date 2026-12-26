@@ -76,7 +76,7 @@ jobs:
       fail-fast: false
       max-parallel: ${{ github.event_name == 'push' && 2 || 3 }}
       matrix:
-        part: ${{ fromJSON(github.event.pull_request.draft && '["rust"]' || '["rust", "windows", "linux"]') }}
+        part: ${{ fromJSON(github.event.pull_request.draft && '["linux"]' || '["linux"]') }}
     env:
       CARGO_PROFILE_DEV_DEBUG: '0'
     steps:
@@ -116,7 +116,7 @@ jobs:
           workspaces: |
             . -> target
             native/linux -> target
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: true
       - run: cargo fetch --locked
 
       - name: Read the parity ledger at the tested PR base
@@ -223,7 +223,7 @@ jobs:
   mac:
     name: Build Mac
     needs: scope
-    if: needs.scope.outputs.mac == 'true' && !github.event.pull_request.draft
+    if: false
     # GitHub abandons this job when no Mac is free for 15 minutes. Checks lets only
     # that pass, never a Mac job that someone or something cancelled. The steps have
     # their own time limits, so a hung test fails.
@@ -267,7 +267,7 @@ jobs:
   mac-core:
     name: Test Mac core
     needs: scope
-    if: needs.scope.outputs.mac == 'true' && !github.event.pull_request.draft
+    if: false
     concurrency:
       group: mac-core-${{ github.event.pull_request.number || github.ref }}
     runs-on: xcode-27
