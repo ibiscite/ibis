@@ -36,6 +36,28 @@ class NativeCheck(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, r"cited \(Taylor, 2026\), not \(Vale, 2020\)"):
             check.matches(app, None)
 
+    def test_repeat_only_the_expired_round_once(self):
+        app = MagicMock()
+        app.listed.return_value = ["A quartz census", "Quartzite atlas"]
+        first, page = "(Vale, 2020)", "(Taylor, 2026, p. 23)"
+        expired = check.PasteExpired("Paste=PasteExpired")
+        app.cited.side_effect = [first, first, page, page, page, expired, expired]
+        with patch("sys.stdout", io.StringIO()) as output, self.assertRaises(check.PasteExpired):
+            check.matches(app, MagicMock())
+        self.assertEqual(output.getvalue().count("PasteExpired"), 1)
+        self.assertEqual(app.picker.call_count, 7)
+        self.assertEqual(app.press_down.call_count, 5)
+        self.assertEqual([call.args[0] for call in app.typed.call_args_list[-4:]], ["quart", "z p. 23"] * 2)
+
+    def test_no_repeat_without_a_proven_expiry(self):
+        for outcome in (None, "(Taylor, 2026)", AssertionError("Paste=TargetChanged")):
+            app = MagicMock()
+            app.listed.return_value = ["A quartz census", "Quartzite atlas"]
+            app.cited.side_effect = [outcome]
+            with self.assertRaises(AssertionError):
+                check.matches(app, None)
+            app.press_return.assert_called_once()
+
     def test_parallel_children(self):
         keys = "HOME USERPROFILE IBIS_CONFIG_DIR APPDATA LOCALAPPDATA XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_RUNTIME_DIR TMPDIR TEMP TMP".split()
         home = self.root / "real"
