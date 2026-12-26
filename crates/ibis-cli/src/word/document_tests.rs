@@ -537,6 +537,7 @@ fn a_restyle_moves_citations_between_the_text_and_footnotes() {
     .unwrap();
     run(&mut paper, Command::Bibliography, None, false, &mut ask(&engine)).unwrap();
     let notes = Some("chicago-notes-bibliography");
+    paper.fields[0].0.push(' '); // The first Undo mark travels with the citation.
     run(&mut paper, Command::Refresh, notes, true, &mut ask(&engine)).unwrap();
     assert_eq!(
         paper.noted,
@@ -559,6 +560,7 @@ fn a_restyle_moves_citations_between_the_text_and_footnotes() {
     .unwrap();
     assert_eq!(paper.noted.iter().filter(|noted| **noted).count(), 2);
     paper.prose.insert("n2.1".into(), " See , for contrast.".into());
+    paper.fields[0].0.push(' ');
     run(&mut paper, Command::Refresh, Some("apa"), true, &mut ask(&engine)).unwrap();
     // The second note says something of its own, so its citation stays there.
     assert_eq!(paper.noted, [false, false, true]);
@@ -635,6 +637,9 @@ fn word_style_undo_checks_the_paper_before_and_after_every_stop() {
             self.body[..4] == body[..4] && self.prefs.concat() == prefs.concat()
         }
         fn first(&self) -> Option<Mark> {
+            if self.body[2] != BEFORE[2] {
+                return Some(Mark::Other);
+            }
             Some(match self.body[0] {
                 "ADDIN A  " => Mark::Present,
                 "ADDIN A " => Mark::Removed,

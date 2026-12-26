@@ -494,10 +494,6 @@ pub(crate) trait Document {
     fn capture_placement(&mut self, _bibliography: bool) -> Result<(), Problem> {
         Ok(())
     }
-    /// The exact code the host will return, including its padding.
-    fn placeholder_code(&self, code: &str) -> String {
-        code.into()
-    }
     /// Adds an empty field with `insert`'s code at the end of the selection and
     /// returns its id. A bibliography with a heading gets its own paragraph
     /// under it, unless one the person wrote is just above.
@@ -787,10 +783,9 @@ fn run_steps(
         Command::Bibliography => (BIBLIOGRAPHY, FieldSet::Bibliography),
     };
     let code = match app {
-        FieldsApp::Word => document.placeholder_code(code),
-        FieldsApp::Libreoffice | FieldsApp::GoogleDocs => code.trim().trim_start_matches("ADDIN ").into(),
+        FieldsApp::Word => code,
+        FieldsApp::Libreoffice | FieldsApp::GoogleDocs => code.trim().trim_start_matches("ADDIN "),
     };
-    let code = code.as_str();
     // Resolve the new references, and hear any refusal, before Word can change
     // the selection or add a space. When the new citation lands at the end as
     // projected, reuse this answer instead of formatting again.

@@ -505,6 +505,11 @@ fn edit(
                     .map_err(|_| unavailable("Ibis could not write to the terminal."))?;
                 return Ok(code);
             }
+            Err(problem @ document::Problem::ChangeUnconfirmed) if name != "refresh" => {
+                let message = ibis_engine::catalogue::text("picker-word-field-unconfirmed", None, &[])
+                    .unwrap_or_else(|| problem.sentence());
+                return Err(unavailable(&message));
+            }
             outcome => outcome.map_err(|problem| unavailable(&problem.sentence()))?,
         };
     report_edit(name, outcome, restyle, from_library, json, output)

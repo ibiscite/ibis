@@ -513,13 +513,15 @@ end writePreferences"#;
 
     // A single Undo removes the field, with no generated date in between.
     const INSERT_FIELD: &str = r#"
+-- Word supplies one space at each end. Keep any extra space marking Undo.
+on newFieldText(code)
+  if code starts with " " then set code to text 2 thru -1 of code
+  if code ends with " " then set code to text 1 thru -2 of code
+  return code
+end newFieldText
+
 on insertField(d, code, p, inNote)
-  repeat while code starts with " "
-    set code to text 2 thru -1 of code
-  end repeat
-  repeat while code ends with " "
-    set code to text 1 thru -2 of code
-  end repeat
+  set code to my newFieldText(code)
   tell application "Microsoft Word"
     set pointRange to create range d start p end p
     if inNote then
@@ -550,7 +552,7 @@ on insertField(d, code, p, inNote)
     set madeCode to content of field code of made
     if my shownText(content of result range of made) is not "" then error number -2700
   end tell
-  my requireSame(madeCode, " " & code & "  ", -2700)
+  my requireSame(madeCode, " " & code & " ", -2700)
   return placed
 end insertField"#;
 
@@ -864,7 +866,7 @@ on writeField{index}(d, args)
       set content of field code of {field} to code
       return
     end if
-    if expect ends with " {{}}" or expect ends with " {{}} " or expect ends with " {{}}  " then
+    if expect ends with " {{}}" or expect ends with " {{}} " then
       -- A new citation is never seen without its reference.
       set content of field code of {field} to code
       set content of result range of {field} to txt
@@ -943,11 +945,6 @@ end writeField{index}"#
 
         fn capture_placement(&mut self, bibliography: bool) -> Result<(), Problem> {
             self.place(bibliography)
-        }
-
-        fn placeholder_code(&self, code: &str) -> String {
-            // Create New Field adds one more trailing space than Word's code setter.
-            format!("{code} ")
         }
 
         fn placeholder(&mut self, insert: WordInsertion) -> Result<String, Problem> {
@@ -1130,11 +1127,19 @@ end run"#,
         assert!(!INSERT_FIELD.contains("set content of field code"));
         let word = Word::front(None, None).unwrap();
         assert_eq!(word.shown(), Some(""));
-        assert_eq!(
-            word.placeholder_code(super::super::document::PLACEHOLDER),
-            " ADDIN ZOTERO_ITEM CSL_CITATION {}  "
-        );
+        assert!(INSERT_FIELD.contains(r#"my requireSame(madeCode, " " & code & " ", -2700)"#));
         assert_eq!(REMOVE.matches("shown is \"\"").count(), 2);
+    }
+
+    #[test]
+    fn word_moves_preserve_the_extra_space_marking_undo() {
+        let (handler, _) = INSERT_FIELD.split_once("on insertField").unwrap();
+        let script = format!("{handler}\non run argv\n  return my newFieldText(item 1 of argv)\nend run");
+        for extra in ["", " "] {
+            let code = format!("{}{extra}", super::super::document::PLACEHOLDER);
+            let sent = osascript(&script, &[&code], ScriptKind::Read).unwrap();
+            assert_eq!(format!(" {sent} "), code);
+        }
     }
 
     #[test]

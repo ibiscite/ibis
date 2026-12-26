@@ -1677,7 +1677,7 @@ picker-word-inserted-edited =
 # $stale: a sentence that names the citations and what they would be now.
 picker-word-inserted-stale = { picker-word-inserted } { $stale }
 picker-word-tracking-off = Word stopped responding. Track Changes may still be off. Check Track Changes and the citation before trying again.
-picker-word-field-unconfirmed = Word didn’t confirm the insert. Check whether the citation is in the document before retrying.
+picker-word-field-unconfirmed = Word didn’t confirm the insert. An empty field may remain. Check the document before retrying.
 library-entries-to-check =
     { $count ->
         [one] 1 entry to check

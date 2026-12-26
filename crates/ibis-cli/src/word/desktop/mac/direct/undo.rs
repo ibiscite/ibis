@@ -311,12 +311,36 @@ impl History for WordHistory<'_> {
     }
 }
 
-#[test]
-#[ignore = "changes the front Word document from APA to IEEE and back"]
-fn undo_front_word_style() {
+#[cfg(test)]
+fn restyle(word: &mut Word, style: &str) {
     use crate::word::document::{self, Command};
     use ibis_engine::{Cancellation, Engine};
     let engine = Engine::new().unwrap().without_file_watches();
+    document::run(word, Command::Refresh, Some(style), true, &mut |request| {
+        engine
+            .document_fields(request, &Cancellation::default())
+            .map_err(|_| Problem::Engine)
+    })
+    .unwrap();
+    assert!(word.finish_style());
+}
+
+#[test]
+#[ignore = "moves the front Word document's citations into or out of notes and back"]
+fn undo_front_word_note_move() {
+    let mut word = Word::front(None, None).unwrap();
+    word.watch_style().unwrap();
+    let in_body = word.recording.as_ref().unwrap().first.field.story == 0;
+    restyle(&mut word, if in_body { "chicago-notes-bibliography" } else { "apa" });
+    let (_, last) = word.recording.as_ref().unwrap().after.as_ref().unwrap();
+    let moved = (last.field.story == 0) != in_body;
+    assert!(matches!(word.undo_style(), Outcome::Restored(_)));
+    assert!(moved);
+}
+
+#[test]
+#[ignore = "changes the front Word document from APA to IEEE and back"]
+fn undo_front_word_style() {
     let mut word = Word::front(None, None).unwrap();
     word.watch_style().unwrap();
     let b = word.binding().unwrap();
@@ -325,13 +349,7 @@ fn undo_front_word_style() {
         run(ScriptKind::Read, 16, move |s| Paper::read(s, &b)).unwrap()
     };
     let before = read();
-    document::run(&mut word, Command::Refresh, Some("ieee"), true, &mut |request| {
-        engine
-            .document_fields(request, &Cancellation::default())
-            .map_err(|_| Problem::Engine)
-    })
-    .unwrap();
-    assert!(word.finish_style());
+    restyle(&mut word, "ieee");
     // Cover the last mark with a formatting edit, then remove only that edit.
     let receipt = word.recording.clone();
     let target = b.clone();

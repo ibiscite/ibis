@@ -561,7 +561,7 @@ impl Sender {
         .map(drop)
     }
 
-    fn verify_field(&self, field: &Desc, p: i32, local: i32, code: &str) -> Result<i32> {
+    fn verify_field(&self, field: &Desc, p: i32, local: i32, code: &str) -> Result<Desc> {
         let c = prop(b"2469", field)?;
         let result = prop(b"2475", field)?;
         if !at_caret(p, local, self.position(START, &c)?)
@@ -571,7 +571,7 @@ impl Sender {
         {
             return Err(Problem::ChangeUnconfirmed);
         }
-        Ok(self.position(END, &result)? + 1)
+        Ok(result)
     }
 
     fn select_point(&self, d: &Desc, p: i32) -> Result<()> {
@@ -603,7 +603,7 @@ impl Sender {
         self.set(b"1695", p, &choice(0x02470000 | u32::from(id as u16)))
     }
 
-    fn insert(&self, d: &Desc, p: i32, code: &str, footnote: bool) -> Result<(String, i32)> {
+    fn insert(&self, d: &Desc, p: i32, code: &str, footnote: bool) -> Result<(String, Desc)> {
         let point = self.range(d, p, p)?;
         if footnote {
             let note = self
@@ -631,15 +631,15 @@ impl Sender {
                 return Err(Problem::ChangeUnconfirmed);
             }
             self.verify_field(&item(FIELD, 1, &body)?, start, start + 1, code)?;
-            return Ok((format!("n{j}.1"), self.position(END, &mark)?));
+            return Ok((format!("n{j}.1"), mark));
         }
         self.make_field(&point, code)?;
         let zone = self.range(d, p, self.position(END, &prop(TEXT, d)?)?)?;
         let f = item(FIELD, 1, &zone)?;
         let local = self.position(START, &prop(b"2469", &f)?)?;
         let i = self.position(b"MSix", &f)?;
-        let end = self.verify_field(&item(FIELD, i, d)?, p, local, code)?;
-        Ok((format!("b{i}"), end))
+        let result = self.verify_field(&item(FIELD, i, d)?, p, local, code)?;
+        Ok((format!("b{i}"), result))
     }
 }
 impl Bound {
@@ -663,10 +663,12 @@ impl Bound {
                 WordStep::SetStyle { id } => s.style(&s.paragraph(&d, pos)?, id)?,
                 WordStep::InsertText { text } => pos = s.insert_text(&d, pos, &text)?,
                 WordStep::InsertField { code, footnote } => {
-                    let (id, end) = s.insert(&d, pos, &code, footnote)?;
-                    // The citation already stands if the cursor can't be moved.
-                    if s.front().is_ok_and(|file| file == self.file) {
-                        let _ = s.select_point(&d, end);
+                    let (id, target) = s.insert(&d, pos, &code, footnote)?;
+                    // Failure to place the cursor must not strand a verified field.
+                    if let Ok(end) = s.position(END, &target)
+                        && s.front().is_ok_and(|file| file == self.file)
+                    {
+                        let _ = s.select_point(&d, end + i32::from(!footnote));
                     }
                     return Ok(id);
                 }
@@ -737,7 +739,11 @@ mod tests {
     }
     #[test]
     fn both_field_references_must_start_at_the_caret() {
-        assert!(at_caret(2, 3, 3));
+        assert!(at_caret(2789, 2790, 2790));
+        assert_eq!(
+            crate::word::document::PLACEHOLDER,
+            " ADDIN ZOTERO_ITEM CSL_CITATION {} "
+        );
         assert!(!at_caret(2, 3, 4));
         assert!(!at_caret(2, 4, 4));
     }
