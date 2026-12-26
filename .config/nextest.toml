@@ -1,3 +1,9 @@
 # A test that hangs fails after four minutes instead of holding the run for good.
 [profile.default]
 slow-timeout = { period = "60s", terminate-after = 4 }
+
+# Start the three-minute deadline and the slow Writer journey while their
+# shards still have other work. Both tests keep their full time budgets.
+[[profile.ci.overrides]]
+filter = 'test(=a_stalled_word_write_expires_unknown_without_a_second_grant) | test(=plugins::writer_leaves_what_a_person_wrote_alone)'
+priority = 100
