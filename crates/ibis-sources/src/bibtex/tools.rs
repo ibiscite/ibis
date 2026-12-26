@@ -227,6 +227,8 @@ pub fn readable(text: &str) -> (Cow<'_, str>, Vec<usize>) {
     for block in blocks.iter().filter(|block| malformed(block)) {
         let start = block.text.as_ptr() as usize - text.as_ptr() as usize;
         kept.push_str(&text[from..start]);
+        // A location shown for a later entry still names its original line.
+        kept.extend(block.text.matches('\n'));
         from = start + block.text.len();
         lines.push(block.line);
     }
@@ -711,7 +713,10 @@ pub fn rekey(file: &BibFile<'_>, renames: &[(String, String)]) -> (String, Vec<S
 }
 
 mod merge;
-pub use merge::{Difference, Label, MergeProblem, Merged, RenameReason, Renamed, invalid_day, merge};
+pub use merge::{
+    Difference, Label, LinkEffect, MergeProblem, Merged, NewReference, RenameReason, Renamed, invalid_day, merge,
+    missing_link,
+};
 
 /// What each entry of a file says of its work, by its lowercase key, with
 /// what it takes from `@string` definitions and from a parent.
@@ -780,6 +785,14 @@ pub fn extract(file: &BibFile<'_>, keys: &[String]) -> (String, Vec<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn merge(ours: &BibFile<'_>, theirs: &BibFile<'_>) -> Result<Merged, MergeProblem> {
+        super::merge(ours, theirs, |_| Default::default())
+    }
+
+    fn added(merged: &Merged) -> Vec<&str> {
+        merged.added.iter().map(|entry| entry.key.as_str()).collect()
+    }
 
     const FILE: &str = "@comment{jabref-meta: grouping:\n0 AllEntriesGroup:;\n1 StaticGroup:Lamps\\;0\\;vale2024\\;;\n}\n\
         @string{jis = {Journal of Invented Studies}}\n\n\
@@ -912,7 +925,7 @@ mod tests {
             let one = paper(&format!("{field}=1"));
             let two = paper(&format!("{field}=2"));
             let result = merge(&read(&one), &read(&two)).unwrap();
-            assert_eq!(result.added, ["va"], "{field}");
+            assert_eq!(added(&result), ["va"], "{field}");
             assert!(matches!(result.renamed[0].reason, RenameReason::Clash(..)));
         }
         let one = paper("pages={1--3}");
@@ -928,7 +941,7 @@ mod tests {
         assert!(result.added.is_empty() && result.renamed.is_empty(), "{result:?}");
         assert_eq!(result.differences[0].field, "year");
         let result = merge(&read(&one), &read(&paper("year=2021"))).unwrap();
-        assert_eq!(result.added, ["va"]);
+        assert_eq!(added(&result), ["va"]);
     }
 
     #[test]
@@ -977,9 +990,9 @@ mod tests {
             };
             let ours = format!("{definition}@book{{p,title={{Ours}}}}\n@inbook{{c,crossref={link}}}");
             let result = merge(&read(&ours), &read("@book{p,title={Theirs}}")).unwrap();
-            assert_eq!(result.added, ["pb"], "{link}");
+            assert_eq!(added(&result), ["pb"], "{link}");
             let result = merge(&read(&ours), &read("@book{pa,title={Theirs}}")).unwrap();
-            assert_eq!(result.added, ["paa"], "{link}");
+            assert_eq!(added(&result), ["paa"], "{link}");
         }
     }
 
@@ -1119,7 +1132,7 @@ mod tests {
             let (ours, theirs) = (book("a", ours), book("b", theirs) + chapter);
             let merged = merge(&read(&ours), &read(&theirs)).unwrap_or_else(|problem| panic!("{problem:?}"));
             assert_eq!(merged.duplicates, [], "{theirs}");
-            assert_eq!(merged.added, ["b", "part"]);
+            assert_eq!(added(&merged), ["b", "part"]);
             assert!(merged.text.contains(chapter.trim()), "{}", merged.text);
         }
         // One chapter in both files, each time of another book.
@@ -1128,7 +1141,7 @@ mod tests {
             book("b", "author = {Lake, Ida}, ") + chapter,
         );
         let merged = merge(&read(&ours), &read(&theirs)).unwrap_or_else(|problem| panic!("{problem:?}"));
-        assert_eq!(merged.added, ["ba", "parta"]);
+        assert_eq!(added(&merged), ["ba", "parta"]);
         assert!(
             merged.text.contains("@inbook{parta, crossref = {ba},"),
             "{}",

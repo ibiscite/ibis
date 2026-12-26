@@ -47,6 +47,17 @@ pub(crate) struct KeyScan {
 }
 
 impl KeyScan {
+    pub(super) fn retains(&self, old: &Self) -> bool {
+        old.occurrences
+            .iter()
+            .all(|(key, entries)| self.occurrences(key).len() >= entries.len())
+            && old.aliases.iter().all(|(alias, owners)| {
+                owners
+                    .iter()
+                    .all(|(_, owner)| self.alias_owners(alias).any(|current| current == owner.as_str()))
+            })
+    }
+
     pub fn occurrences(&self, key: &str) -> &[Occurrence] {
         self.occurrences.get(key).map_or(&[], Vec::as_slice)
     }

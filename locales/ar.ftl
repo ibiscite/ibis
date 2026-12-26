@@ -3616,7 +3616,6 @@ cli-bib-file-renamed = سيتغيّر الملف { $from } إلى { $to }.
 cli-bib-free-pdf = { $key }: حُفظ ملف PDF المجاني ({ $version }) من { $url } باسم { $to }.
 cli-bib-not-saved = { $key }: تعذّر تنزيل ملف PDF المجاني. افتح رابط المرجع لحفظه بنفسك.
 cli-bib-kept = يبقى المفتاح { $key } لأن مجموعة في كتلة ‎@comment تذكره.
-cli-bib-duplicate = استُبعد { $key } لأن العمل موجود في الملف بالمفتاح { $existing }.
 cli-bib-missing = ورد الاستشهاد بـ { $key } ولا مدخل له في الملف.
 cli-bib-skipped = تعذّرت قراءة المدخل في السطر { $line } من { $name } فاستُبعد.
 cli-bib-damaged-at = تعذّرت قراءة مدخل السطر { $line } فترك Ibis الملف كما هو. أصلحه وأعد تشغيل الأمر. يعرض ibis bib check كل المشكلات.

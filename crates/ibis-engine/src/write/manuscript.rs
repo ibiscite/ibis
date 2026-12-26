@@ -8,16 +8,9 @@ use ibis_core::contract::{Fingerprint, TextKind};
 use std::ops::Range;
 use std::path::Path;
 
-/// Manuscripts whose citations are plain text Ibis can rewrite in place.
-pub(crate) const EXTENSIONS: &[&str] = &["tex", "md", "qmd", "rmd", "typ"];
-
 /// The manuscript at `path`, which must be an absolute plain-text manuscript.
 pub(crate) fn target(path: &Path) -> Result<Target, WriteError> {
-    let plain = path
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| EXTENSIONS.iter().any(|known| ext.eq_ignore_ascii_case(known)));
-    if !path.is_absolute() || !plain {
+    if !path.is_absolute() || TextKind::of(path).is_none() {
         return Err(WriteProblem::Invalid.into());
     }
     Target::standing(Chosen::saved(path))
@@ -43,25 +36,45 @@ pub(crate) struct Renamed {
 /// `line` of `text` (counted from 1) with `to` for each `from` it cites, whose
 /// `keys` stand there. `None` when the line does not cite `from`.
 pub(crate) fn renamed(text: &str, keys: &[Range<usize>], line: usize, from: &str, to: &str) -> Option<Renamed> {
-    let mut lines = text.split_inclusive('\n');
-    let start: usize = lines.by_ref().take(line.checked_sub(1)?).map(str::len).sum();
-    let body = lines.next()?;
-    let body = body.strip_suffix('\n').unwrap_or(body);
-    let line = start..start + body.strip_suffix('\r').unwrap_or(body).len();
-    let mut cited = keys
-        .iter()
-        .filter(|key| line.start <= key.start && key.end <= line.end && &text[(*key).clone()] == from)
-        .peekable();
-    let at = cited.peek()?.start - line.start;
-    let mut after = String::with_capacity(line.len() + to.len());
-    let mut done = line.start;
-    for key in cited {
-        after.push_str(&text[done..key.start]);
-        after.push_str(to);
-        done = key.end;
+    renamed_lines(text, keys, |number, key| (number == line && key == from).then_some(to))
+        .into_iter()
+        .next()
+        .map(|(_, change)| change)
+}
+
+/// One pass over the original ranges. A replacement is never itself a candidate.
+pub(super) fn renamed_lines<'a>(
+    text: &str,
+    keys: &[Range<usize>],
+    mut replace: impl FnMut(usize, &str) -> Option<&'a str>,
+) -> Vec<(usize, Renamed)> {
+    let mut changes = Vec::new();
+    let mut keys = keys.iter().peekable();
+    let mut start = 0;
+    for (i, body) in text.split_inclusive('\n').enumerate() {
+        let end = start + body.len();
+        let line = start..start + body.trim_end_matches(['\r', '\n']).len();
+        let mut after = String::new();
+        let mut at = None;
+        let mut done = start;
+        while let Some(key) = keys.next_if(|key| key.start < end) {
+            if key.start >= done
+                && key.end <= line.end
+                && let Some(to) = replace(i + 1, &text[key.clone()])
+            {
+                at.get_or_insert(key.start - start);
+                after.push_str(&text[done..key.start]);
+                after.push_str(to);
+                done = key.end;
+            }
+        }
+        if let Some(at) = at {
+            after.push_str(&text[done..line.end]);
+            changes.push((i + 1, Renamed { line, after, at }));
+        }
+        start = end;
     }
-    after.push_str(&text[done..line.end]);
-    Some(Renamed { line, after, at })
+    changes
 }
 
 /// Write `from` as `to` on `line` of the manuscript, keeping the earlier

@@ -3560,7 +3560,6 @@ cli-bib-file-renamed = El archivo { $from } pasa a ser { $to }.
 cli-bib-free-pdf = { $key }: el PDF gratuito ({ $version }) de { $url } se guarda como { $to }.
 cli-bib-not-saved = { $key }: no se pudo descargar el PDF gratuito. Abre el enlace de la referencia para guardarlo.
 cli-bib-kept = { $key } conserva su clave. Aparece en un grupo de un bloque @comment.
-cli-bib-duplicate = Se omite { $key }. La obra ya figura en el archivo como { $existing }.
 cli-bib-missing = Se cita { $key } pero no tiene entrada en el archivo.
 cli-bib-skipped = Se omite la entrada de la línea { $line } de { $name } porque no se puede leer.
 cli-bib-damaged-at = No se puede leer la entrada de la línea { $line }. Ibis deja el archivo intacto. Corrige la entrada y repite el comando. ibis bib check enumera los problemas.
